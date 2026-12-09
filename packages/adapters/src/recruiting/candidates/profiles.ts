@@ -6,6 +6,7 @@ import type {
   RecruitingProfileExperience,
   RecruitingProfilesToolInput,
   RecruitingSavedProfile,
+  RunTrigger,
 } from "@rakazo/contracts";
 import {
   ExaCompletedPeopleRun,
@@ -27,6 +28,7 @@ import {
   roleRequestFacts,
   saveRecruitingSavedProfile,
   saveRecruitingSavedProfiles,
+  submitConversationWakeOnce,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -1144,7 +1146,7 @@ const complete = (profile: RecruitingSavedProfile | undefined) =>
 export async function projectRecruitingCandidateProfiles(
   deps: {
     prisma: PrismaClient;
-    events: Pick<ThreadEvents, "notify">;
+    events: Pick<ThreadEvents, "notify" | "wakeSessions">;
     artifacts?: ArtifactStore;
     judge?: LanguageService;
   },
@@ -1288,8 +1290,10 @@ export async function projectRecruitingCandidateProfiles(
       ? [{ ...item, photo: item.profile_image_url }]
       : [],
   );
+  let woken: { sessionId: string } | null = null;
   const event = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
+      woken = null;
       if (!(await authorized(tx, true))) return null;
       if (language.lease) {
         const owned = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM external_effects
@@ -1317,6 +1321,30 @@ export async function projectRecruitingCandidateProfiles(
           },
         },
       });
+      // A language check that makes saved people count is news for the role, like a search that
+      // returns: it reaches the role as a follow-up (round N 12-09: two people verified seven
+      // seconds after the search's notice were counted and never posted in the chat).
+      const after = before
+        ? (await roleRequestFacts(tx, scope, [scope.roleId], undefined, "discovery")).get(scope.roleId)
+        : undefined;
+      const verifiedNow = after
+        ? [...after.qualifiedAwaiting].filter((person) => !before?.qualifiedAwaiting.has(person))
+        : [];
+      if (verifiedNow.length)
+        woken = await submitConversationWakeOnce(
+          tx,
+          { spaceId, userId, threadId: run.threadId, botId: run.botId },
+          {
+            kind: "followUp",
+            trigger: "recruiting_research" satisfies RunTrigger,
+            payload: {
+              text: `Language checks finished for people saved in Results. Now verified and not yet shown in this chat: ${JSON.stringify(verifiedNow)}. The role's current count is in recruiting_candidates request_state.`,
+              internal: true,
+              wakeKey: `recruiting-language-check:${marker.id}:${language.lease ?? "complete"}`,
+              ...(after?.progress.requestId ? { recruitingRequestId: after.progress.requestId } : {}),
+            },
+          },
+        );
       if (before?.calibrated && before.awaitingLanguageChecks && before.progress.requestId)
         await continueChangedRoleDiscovery(
           tx,
@@ -1337,6 +1365,8 @@ export async function projectRecruitingCandidateProfiles(
     }),
   );
   if (event) await deps.events.notify(run.threadId, event.seq);
+  const wake = woken as { sessionId: string } | null;
+  if (event && wake) await deps.events.wakeSessions([wake.sessionId]);
   if (event && language.retry)
     throw new Error("A candidate language check is awaiting its provider response.");
 }
