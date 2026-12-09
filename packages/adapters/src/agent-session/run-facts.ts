@@ -110,13 +110,16 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(role.progress.target === null
       ? ["no saved search target"]
       : [
-          `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified in Results for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}`,
+          // The count moves within a turn; it comes only from request_state (user decision
+          // 2026-12-09: one role-state read; round J: Kruit repeated this snapshot as 19 while the
+          // request counted 10).
+          `asked for ${role.progress.target} on its current request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}`,
         ]),
     ...(budget?.firstStartedAt
       ? [`first accepted search ${minute(budget.firstStartedAt)} (${Math.max(0, Math.floor((asOf.getTime() - Date.parse(budget.firstStartedAt)) / 60000))} min elapsed since then)`]
       : []),
     ...(role.progress.providerRefusal
-      ? [`HTTP 402: ${role.progress.providerRefusal}; ${role.progress.remaining} still needed`]
+      ? [`HTTP 402: ${role.progress.providerRefusal}`]
       : []),
     ...(role.progress.searchReadIssue
       ? [
