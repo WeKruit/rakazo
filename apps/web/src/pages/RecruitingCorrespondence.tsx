@@ -528,13 +528,15 @@ function SavedCorrespondenceView({
   const data = current?.data;
   const workspaceRead = useKeyedRead(
     !page && view === "inbox" && data?.roleId && threadId
-      ? JSON.stringify([scopeKey, data.roleId, threadId, refreshSignal, refresh])
+      ? JSON.stringify([scopeKey, data.roleId, threadId])
       : null,
     async () => {
       const workspace = await rpc.recruiting.getWorkspace({ threadId: threadId! });
       if (workspace?.role.id !== data?.roleId) throw new Error("Role changed");
       return workspace;
     },
+    {},
+    [refreshSignal, refresh],
   );
   const workspace = page?.workspace ?? workspaceRead.data;
   const target = workspace?.crmTarget?.target;

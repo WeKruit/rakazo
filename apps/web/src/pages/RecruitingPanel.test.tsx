@@ -7751,3 +7751,35 @@ it("uses only the Shell navigation's fresh workspace and waits for its next refr
   expect(api.readView).toHaveBeenCalled();
   expect(api.getWorkspace).not.toHaveBeenCalled();
 });
+
+it("lands the first candidate read while a running search keeps refreshing, then reads once more", async () => {
+  let finish!: (value: ReturnType<typeof candidatePage>) => void;
+  api.listCandidates.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const view = await mounted();
+  expect(api.listCandidates).toHaveBeenCalledTimes(1);
+  const first = api.listCandidates.mock.lastCall?.[1]?.signal as AbortSignal;
+  for (const signal of [1, 2, 3]) await view.render("thread-1", signal);
+  expect(first.aborted).toBe(false);
+  expect(api.listCandidates).toHaveBeenCalledTimes(1);
+  let finishNext!: (value: ReturnType<typeof candidatePage>) => void;
+  api.listCandidates.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishNext = resolve;
+    }),
+  );
+  await act(async () => finish(candidatePage([candidateFixture("candidate-early")])));
+  expect(api.listCandidates).toHaveBeenCalledTimes(2);
+  // Round K: refreshes kept arriving, so every read was an earlier one and the list stayed frozen.
+  await view.render("thread-1", 4);
+  api.listCandidates.mockReturnValueOnce(new Promise(() => {}));
+  await act(async () =>
+    finishNext(candidatePage([candidateFixture("candidate-early"), candidateFixture("candidate-late")])),
+  );
+  await view.click("Evidence");
+  expect(view.container.querySelector('[aria-label="Shortlist candidate-late"]')).not.toBeNull();
+  expect(view.container.textContent).not.toContain("Could not load candidates");
+});

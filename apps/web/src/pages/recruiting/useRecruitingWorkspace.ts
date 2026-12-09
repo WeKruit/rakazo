@@ -27,6 +27,17 @@ import { noteShortlistFailure } from "./ShortlistSaveError";
 /** Candidates per numbered page. */
 const CANDIDATE_PAGE = 30;
 
+type CandidateFlight = {
+  /** The list read: role, revision, filters, offset and limit. */
+  key: string;
+  /** The refresh generation the read started in; an older one is shown, then read again. */
+  readKey: string;
+  abort: AbortController;
+  result: Promise<Awaited<ReturnType<typeof rpc.recruiting.readView>>>;
+  /** Shown already: a later refresh reads afresh instead of joining it. */
+  landed?: boolean;
+};
+
 export function useRecruitingWorkspace({
   workspaceRead,
   shortlistWeekFilter,
@@ -125,6 +136,7 @@ export function useRecruitingWorkspace({
     update: (current: RecruitingPanelState["filters"]) => RecruitingPanelState["filters"],
   ) {
     candidateGeneration.current++;
+    contactsShown.current = CANDIDATE_PAGE;
     setCandidatePage(null);
     setCandidateList((current) => ({ ...current, filters: update(current.filters), page: 1 }));
   }
@@ -138,8 +150,15 @@ export function useRecruitingWorkspace({
   const shortlistMutation = useRef<object | null>(null);
   const candidateGeneration = useRef(0);
   const candidateReadAbort = useRef<AbortController | null>(null);
+  // The candidate list's read in flight. A live refresh of the same list joins it instead of
+  // aborting it, so a running search's frequent updates cannot keep the first page from landing.
+  const candidateFlight = useRef<CandidateFlight | null>(null);
+  useEffect(() => () => candidateFlight.current?.abort.abort(), []);
   const previousCandidateSearch = useRef<{ scope: string; query?: string } | undefined>(undefined);
   const loadingMore = useRef(false);
+  // How many Contacts rows "Load more" has shown: a refresh while a search saves people re-reads
+  // that many, not only the first page (round H 12-09: "Load more" fell back to the first 30).
+  const contactsShown = useRef(CANDIDATE_PAGE);
   const readEpoch = useRef(0);
   const candidateValidation = useRef<number | undefined>(undefined);
   const [candidateReread, setCandidateReread] = useState(0);
@@ -233,6 +252,7 @@ export function useRecruitingWorkspace({
       editScope.current.roleId = roleId;
       editScope.current.generation++;
       candidateGeneration.current++;
+      contactsShown.current = CANDIDATE_PAGE;
       setCriteriaEdit(null);
       setSavingCriteria(false);
       setCriteriaFailed(false);
@@ -550,6 +570,12 @@ export function useRecruitingWorkspace({
           : undefined) ?? (retainCandidatePage ? current : null),
     );
     displayedCandidateQuery.current = candidateListKey;
+    const limit = contactsView ? Math.min(200, contactsShown.current) : CANDIDATE_PAGE;
+    const flightKey = JSON.stringify([candidateQueryKey, limit, summary]);
+    if (candidateFlight.current && candidateFlight.current.key !== flightKey) {
+      candidateFlight.current.abort.abort();
+      candidateFlight.current = null;
+    }
     if (!roleId || summary || validatedWorkspaceRead !== workspaceReadKey) return;
     const abort = new AbortController();
     candidateReadAbort.current = abort;
@@ -558,22 +584,56 @@ export function useRecruitingWorkspace({
       previousCandidateSearch.current?.scope === scope &&
       previousCandidateSearch.current.query !== candidateFilters.query;
     previousCandidateSearch.current = { scope, query: candidateFilters.query };
+    const readKey = `${workspaceReadKey}:${cacheEpoch}`;
     const load = async () => {
-      const result = await rpc.recruiting.readView(
-        {
-          kind: "candidates",
-          threadId,
-          roleId,
-          roleRevisionId: roleRevisionId!,
-          query: {
-            limit: CANDIDATE_PAGE,
-            ...candidateFilters,
-            ...(candidateOffset ? { offset: candidateOffset } : {}),
-          },
-        },
-        { signal: abort.signal },
-      );
+      let flight = candidateFlight.current;
+      if (!flight || flight.landed || flight.key !== flightKey || flight.abort.signal.aborted) {
+        const flightAbort = new AbortController();
+        flight = {
+          key: flightKey,
+          readKey,
+          abort: flightAbort,
+          result: rpc.recruiting.readView(
+            {
+              kind: "candidates",
+              threadId,
+              roleId,
+              roleRevisionId: roleRevisionId!,
+              query: {
+                limit,
+                ...candidateFilters,
+                ...(candidateOffset ? { offset: candidateOffset } : {}),
+              },
+            },
+            { signal: flightAbort.signal },
+          ),
+        };
+        candidateFlight.current = flight;
+      }
+      const joined = flight;
+      // Started before this refresh: show it now, then read once more for the latest rows.
+      const earlier = joined.readKey !== readKey;
+      const result = await joined.result.catch((error: unknown) => {
+        if (candidateFlight.current === joined) candidateFlight.current = null;
+        // A failure of the superseded read is not this refresh's answer; its own read decides.
+        if (!earlier) throw error;
+      });
       if (!isCurrent()) return rereadIfInvalidated();
+      if (earlier || !result) {
+        if (candidateFlight.current === joined) candidateFlight.current = null;
+        setCandidateReread((value) => value + 1);
+        if (
+          result &&
+          result.kind === "candidates" &&
+          result.data &&
+          result.workspace?.role.id === roleId &&
+          result.workspace.revision.id === roleRevisionId
+        )
+          // Its rows are newer than the displayed page; while refreshes keep arriving every read
+          // is an earlier one, so holding the old page froze the list (round K: 13 shown, 46 saved).
+          setCandidatePage(result.data);
+        return;
+      }
       if (
         result.kind !== "candidates" ||
         !result.data ||
@@ -586,6 +646,7 @@ export function useRecruitingWorkspace({
         setRefresh((value) => value + 1);
         return;
       }
+      joined.landed = true;
       const page = result.data;
       if (resetUnavailableCandidateSort(page, candidateFilters)) return;
       if (candidateOffset && !page.items.length) {
@@ -730,6 +791,13 @@ export function useRecruitingWorkspace({
   }
   async function loadMoreCandidates() {
     if (!candidatePage?.nextCursor || !roleId || loadingMore.current) return;
+    if (contactsView && candidatePage.items.length < 200) {
+      // The contacts list is the first N rows. Live search updates re-run the main read and
+      // drop a separate cursor read, so a longer first page through that read is what sticks.
+      contactsShown.current = Math.min(200, candidatePage.items.length + CANDIDATE_PAGE);
+      setCandidateReread((value) => value + 1);
+      return;
+    }
     const generation = candidateGeneration.current;
     const epoch = readEpoch.current;
     const signal = candidateReadAbort.current?.signal;
@@ -762,9 +830,11 @@ export function useRecruitingWorkspace({
         return;
       }
       if (resetUnavailableCandidateSort(page, candidateFilters)) return;
-      setCandidatePage((current) =>
-        current ? { ...page, items: current.items.concat(page.items) } : page,
-      );
+      setCandidatePage((current) => {
+        const next = current ? { ...page, items: current.items.concat(page.items) } : page;
+        contactsShown.current = Math.max(CANDIDATE_PAGE, next.items.length);
+        return next;
+      });
     } catch (error) {
       if (
         !signal?.aborted &&
@@ -775,14 +845,14 @@ export function useRecruitingWorkspace({
         setCandidateFailed(true);
       }
     } finally {
+      // A refresh that replaced this read must not leave "Load more" disabled for good.
+      loadingMore.current = false;
       if (
         !signal?.aborted &&
         generation === candidateGeneration.current &&
         epoch === readEpoch.current
-      ) {
-        loadingMore.current = false;
+      )
         setCandidateLoading(false);
-      }
     }
   }
   const candidatesCurrent = () =>
