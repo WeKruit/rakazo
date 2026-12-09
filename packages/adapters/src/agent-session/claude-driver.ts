@@ -301,7 +301,9 @@ async function runClaudeQuery(
   const progressSteps = new Map<string, number>();
   /** The tool step a recruiter's turn is on, for its delayed progress line. */
   const runningTool = new Map<string, string>();
-  let scheduleFirstLine: ((r: Run) => void) | undefined;
+  /** The recruiter message a run's progress line answers: its own, or one steered into it. */
+  const progressInput = new Map<string, Input>();
+  let scheduleFirstLine: ((r: Run, input?: Input) => void) | undefined;
   let openingRun: Promise<void> | undefined;
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome | "reload_tools" = "released";
@@ -1152,7 +1154,13 @@ async function runClaudeQuery(
           input: i,
           source: await source(i),
         });
-      else if (i.messageId) await deps.runner.operations?.steered(run.id, i.messageId);
+      else if (i.messageId) {
+        await deps.runner.operations?.steered(run.id, i.messageId);
+        // A message steered into a running turn gets the same progress line as one that starts
+        // a turn (round L: mid-run questions waited 10-16 s for the running turn to reach them).
+        progressSteps.set(run.id, 0);
+        scheduleFirstLine?.(run, i);
+      }
       const recruiterMessageId =
         endpoint.title === "kruit" && i.trigger === "user" && !i.payload.internal && i.messageId
           ? i.messageId
@@ -1289,8 +1297,8 @@ async function runClaudeQuery(
       : undefined;
     let progressLanguage: Promise<"zh" | "en" | undefined> | undefined;
     // A recruiter's own message shows a progress line when no reply is visible soon after it.
-    scheduleFirstLine = (r) => {
-      const input = r.input;
+    scheduleFirstLine = (r, steeredInput) => {
+      const input = steeredInput ?? r.input;
       if (
         !(
           endpoint.recruiting &&
@@ -1302,9 +1310,16 @@ async function runClaudeQuery(
         )
       )
         return;
+      progressInput.set(r.id, input);
       setTimeout(
         () => {
-          if (run !== r || settling || (progressSteps.get(r.id) ?? 0) < 0) return;
+          if (
+            run !== r ||
+            settling ||
+            progressInput.get(r.id) !== input ||
+            (progressSteps.get(r.id) ?? 0) < 0
+          )
+            return;
           progressSteps.set(r.id, -1);
           void (async () => {
             progressLanguage ??= screen
@@ -1496,7 +1511,7 @@ async function runClaudeQuery(
                   // The recruiter sees only the final answer of a recruiting turn; a second step
                   // on their own message, or a hand-off to a role, shows one plain progress line
                   // (user decision 12-06).
-                  const input = run?.input;
+                  const input = run ? (progressInput.get(run.id) ?? run.input) : undefined;
                   const steps = run ? (progressSteps.get(run.id) ?? 0) : -1;
                   if (
                     endpoint.recruiting &&
@@ -1851,7 +1866,7 @@ async function runClaudeQuery(
           // The model's own first words before it starts working on a recruiter's message are
           // shown at once, in the progress line's place, the way Claude Code shows text written
           // before a tool call (user 12-09: answer in several parts so the first lands at once).
-          const input = run.input;
+          const input = progressInput.get(run.id) ?? run.input;
           if (
             endpoint.recruiting &&
             text.trim() &&
