@@ -113,13 +113,15 @@ export function useKeyedRead<T>(
   load: (signal?: AbortSignal) => Promise<T>,
   slot: CacheSlot = {},
   refresh?: unknown,
+  /** False holds the read without dropping its rows or the read in flight. */
+  enabled = true,
 ) {
   const cache = useRecruitingQueryCache(slot.cache);
   const queryKey = ["recruiting", slot.key ?? key, key];
   const read = useQuery(
     {
       queryKey,
-      enabled: key !== null,
+      enabled: key !== null && enabled,
       // TanStack Query cancels a query on unmount only when its queryFn reads `signal`
       // (https://tanstack.com/query/v5/docs/framework/react/guides/query-cancellation). Forward it
       // only to loaders that take it, so a remount keeps the in-flight read instead of starting
@@ -161,11 +163,16 @@ export function useKeyedRead<T>(
   }, [read.data, read.isSuccess, read.isPlaceholderData, slot.cache, slot.key]);
   const data =
     read.data ?? (slot.key ? (savedRecruitingRead(cache, slot.key) as T | undefined) : undefined);
-  return {
+  const result = {
     loading: key !== null && read.isPending && data === undefined,
     failed: read.isError,
     data: key === null || read.isError ? undefined : data,
-  };
+  } as { loading: boolean; failed: boolean; data: T | undefined; fetching: boolean; error: unknown };
+  // Read on demand: TanStack re-renders only for the result fields a caller reads, and a caller
+  // that reads `isFetching` re-renders on every fetch change.
+  Object.defineProperty(result, "fetching", { get: () => read.isFetching });
+  Object.defineProperty(result, "error", { get: () => read.error });
+  return result;
 }
 
 export type RoleCrm =
