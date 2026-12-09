@@ -64,7 +64,12 @@ export function ConnectionState({
   );
 }
 
-type CacheSlot = { cache?: RecruitingReadCache; key?: string };
+type CacheSlot = {
+  cache?: RecruitingReadCache;
+  key?: string;
+  /** How long a landed read stays current without a refresh (TanStack staleTime); data that never changes, such as a sent email's body, passes Infinity. */
+  staleTime?: number;
+};
 
 /**
  * The Shell's display cache for reads every panel repeats, such as the role's CRM binding, so a
@@ -123,6 +128,7 @@ export function useKeyedRead<T>(
     {
       queryKey,
       enabled: key !== null && enabled,
+      ...(slot.staleTime !== undefined ? { staleTime: slot.staleTime } : {}),
       // TanStack Query cancels a query on unmount only when its queryFn reads `signal`
       // (https://tanstack.com/query/v5/docs/framework/react/guides/query-cancellation). Forward it
       // only to loaders that take it, so a remount keeps the in-flight read instead of starting
