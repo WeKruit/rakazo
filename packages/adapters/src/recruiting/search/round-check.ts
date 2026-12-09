@@ -1,9 +1,4 @@
-import {
-  type RecruitingCriterion,
-  type RecruitingCriterionExpression,
-  type RecruitingRequestProgress,
-  verifiedRequestCount,
-} from "@rakazo/contracts";
+import type { RecruitingCriterion, RecruitingCriterionExpression } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { roleRequestProgress } from "@rakazo/db";
 
@@ -101,17 +96,6 @@ export async function withoutShownBefore(
 }
 
 export const requestCounts = roleRequestProgress;
-
-export function roundCountLine(
-  counts: Pick<RecruitingRequestProgress, "counted" | "target" | "verifiedAwaitingPresentation">,
-  chinese: boolean,
-): string {
-  if (counts.target === null) return "";
-  const verified = verifiedRequestCount(counts);
-  return chinese
-    ? `本次请求已核实达标 ${verified} / ${counts.target} 人。`
-    : `${verified} / ${counts.target} verified for this request.`;
-}
 
 type StoredBlock = { kind?: unknown; text?: unknown; recruitingRoundList?: { roundId?: unknown } };
 const storedBlocks = (blocks: unknown) => (Array.isArray(blocks) ? (blocks as StoredBlock[]) : []);

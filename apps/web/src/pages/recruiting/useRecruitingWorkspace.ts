@@ -125,6 +125,7 @@ export function useRecruitingWorkspace({
     update: (current: RecruitingPanelState["filters"]) => RecruitingPanelState["filters"],
   ) {
     candidateGeneration.current++;
+    contactsShown.current = CANDIDATE_PAGE;
     setCandidatePage(null);
     setCandidateList((current) => ({ ...current, filters: update(current.filters), page: 1 }));
   }
@@ -140,6 +141,9 @@ export function useRecruitingWorkspace({
   const candidateReadAbort = useRef<AbortController | null>(null);
   const previousCandidateSearch = useRef<{ scope: string; query?: string } | undefined>(undefined);
   const loadingMore = useRef(false);
+  // How many Contacts rows "Load more" has shown: a refresh while a search saves people re-reads
+  // that many, not only the first page (round H 12-09: "Load more" fell back to the first 30).
+  const contactsShown = useRef(CANDIDATE_PAGE);
   const readEpoch = useRef(0);
   const candidateValidation = useRef<number | undefined>(undefined);
   const [candidateReread, setCandidateReread] = useState(0);
@@ -233,6 +237,7 @@ export function useRecruitingWorkspace({
       editScope.current.roleId = roleId;
       editScope.current.generation++;
       candidateGeneration.current++;
+      contactsShown.current = CANDIDATE_PAGE;
       setCriteriaEdit(null);
       setSavingCriteria(false);
       setCriteriaFailed(false);
@@ -566,7 +571,7 @@ export function useRecruitingWorkspace({
           roleId,
           roleRevisionId: roleRevisionId!,
           query: {
-            limit: CANDIDATE_PAGE,
+            limit: contactsView ? Math.min(200, contactsShown.current) : CANDIDATE_PAGE,
             ...candidateFilters,
             ...(candidateOffset ? { offset: candidateOffset } : {}),
           },
@@ -730,6 +735,13 @@ export function useRecruitingWorkspace({
   }
   async function loadMoreCandidates() {
     if (!candidatePage?.nextCursor || !roleId || loadingMore.current) return;
+    if (contactsView && candidatePage.items.length < 200) {
+      // The contacts list is the first N rows. Live search updates re-run the main read and
+      // drop a separate cursor read, so a longer first page through that read is what sticks.
+      contactsShown.current = Math.min(200, candidatePage.items.length + CANDIDATE_PAGE);
+      setCandidateReread((value) => value + 1);
+      return;
+    }
     const generation = candidateGeneration.current;
     const epoch = readEpoch.current;
     const signal = candidateReadAbort.current?.signal;
@@ -762,9 +774,11 @@ export function useRecruitingWorkspace({
         return;
       }
       if (resetUnavailableCandidateSort(page, candidateFilters)) return;
-      setCandidatePage((current) =>
-        current ? { ...page, items: current.items.concat(page.items) } : page,
-      );
+      setCandidatePage((current) => {
+        const next = current ? { ...page, items: current.items.concat(page.items) } : page;
+        contactsShown.current = Math.max(CANDIDATE_PAGE, next.items.length);
+        return next;
+      });
     } catch (error) {
       if (
         !signal?.aborted &&
@@ -775,14 +789,14 @@ export function useRecruitingWorkspace({
         setCandidateFailed(true);
       }
     } finally {
+      // A refresh that replaced this read must not leave "Load more" disabled for good.
+      loadingMore.current = false;
       if (
         !signal?.aborted &&
         generation === candidateGeneration.current &&
         epoch === readEpoch.current
-      ) {
-        loadingMore.current = false;
+      )
         setCandidateLoading(false);
-      }
     }
   }
   const candidatesCurrent = () =>

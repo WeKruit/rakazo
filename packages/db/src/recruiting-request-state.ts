@@ -1,0 +1,65 @@
+import type { Actor } from "@rakazo/contracts";
+import { verifiedRequestCount } from "@rakazo/contracts";
+import type { PrismaClient } from "./client.js";
+import { roleRequestFacts } from "./recruiting-request-progress.js";
+
+type StateDb = Pick<PrismaClient, "$queryRaw" | "user" | "recruitingCandidateOccurrence">;
+
+/**
+ * The role's current find-N request as one read: the server's count and the people behind it.
+ * Every count an agent states comes from here (big-ask plays 12-08: notices, chat list footers and
+ * list reads each carried their own snapshot, and agents reconciled them wrongly, e.g. 45 vs 81).
+ */
+export async function roleRequestState(
+  db: StateDb,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  roleId: string,
+  detail: "concise" | "detailed" = "concise",
+) {
+  const facts = (await roleRequestFacts(db, actor, [roleId])).get(roleId);
+  if (!facts) return null;
+  const { progress } = facts;
+  const keys = [...facts.candidates.keys()];
+  const names = new Map<string, string>();
+  if (keys.length) {
+    const rows = await db.recruitingCandidateOccurrence.findMany({
+      where: { roleId, candidateKey: { in: keys }, name: { not: null } },
+      distinct: ["candidateKey"],
+      select: { candidateKey: true, name: true },
+    });
+    for (const row of rows) if (row.name) names.set(row.candidateKey, row.name);
+  }
+  const person = (key: string) => ({
+    name: names.get(key) ?? null,
+    candidateKey: key,
+    grade: facts.grades.get(key) ?? null,
+    shownInList: facts.shownInList.get(key) ?? null,
+  });
+  // Counted: verified people of this request, shown or not (P5). Pending: saved, not yet verified.
+  const counted = keys.filter(
+    (key) => facts.candidates.get(key)?.state === "verified"
+      && (facts.shownInList.get(key) != null || facts.qualifiedAwaiting.has(key)),
+  );
+  const pending = keys.filter((key) => facts.candidates.get(key)?.state === "pending");
+  const notShown = counted.filter((key) => facts.shownInList.get(key) === null);
+  return {
+    // calibration_round names the request it serves (round G 12-09: a top-up list could not be
+    // posted because no read gave the new request's id).
+    requestId: progress.requestId,
+    target: progress.target,
+    verified: verifiedRequestCount(progress),
+    remaining: progress.remaining,
+    stopped: progress.stopped,
+    searching: facts.searching || Boolean(progress.activeSearchRunId),
+    ...(progress.limit ? { limit: progress.limit } : {}),
+    chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
+    countedNotShownInChat: notShown.map(person),
+    pendingCount: pending.length,
+    ...(detail === "detailed"
+      ? {
+          counted: counted.map(person),
+          pending: pending.map((key) => ({ ...person(key), unconfirmed: facts.openRequirements.get(key) ?? [] })),
+        }
+      : {}),
+  };
+}
