@@ -876,7 +876,7 @@ it("discards late CRM role reads and rejects a mismatched returned organization"
   expect(view.container.textContent).not.toContain("Foreign organization person");
 });
 
-it("restarts an invalidated pending CRM read using the existing refresh signal", async () => {
+it("keeps an invalidated pending CRM read and reads once more on the existing refresh signal", async () => {
   const selection = {
     serverId: "crm-source",
     serverRevision: 2,
@@ -918,8 +918,10 @@ it("restarts an invalidated pending CRM read using the existing refresh signal",
   const view = await mounted("thread-1", undefined, false, undefined, options);
   cache.epoch++;
   await view.render("thread-1", 1, false, undefined, options);
-  expect(api.crmData).toHaveBeenCalledTimes(2);
+  // The read in flight is kept, not restarted; the refresh reads once more after it lands.
+  expect(api.crmData).toHaveBeenCalledTimes(1);
   await act(async () => finish(page));
+  expect(api.crmData).toHaveBeenCalledTimes(2);
   expect(view.container.textContent).not.toContain("Loading candidate records");
   expect(view.container.textContent).toContain("No records matched");
 });

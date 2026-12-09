@@ -167,7 +167,16 @@ export function useKeyedRead<T>(
     loading: key !== null && read.isPending && data === undefined,
     failed: read.isError,
     data: key === null || read.isError ? undefined : data,
-  } as { loading: boolean; failed: boolean; data: T | undefined; fetching: boolean; error: unknown };
+    // Only the saved display copy is shown; this page has not answered for the key yet.
+    saved: key !== null && read.data === undefined && data !== undefined,
+  } as {
+    loading: boolean;
+    failed: boolean;
+    data: T | undefined;
+    saved: boolean;
+    fetching: boolean;
+    error: unknown;
+  };
   // Read on demand: TanStack re-renders only for the result fields a caller reads, and a caller
   // that reads `isFetching` re-renders on every fetch change.
   Object.defineProperty(result, "fetching", { get: () => read.isFetching });
