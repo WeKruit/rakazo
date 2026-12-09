@@ -1,5 +1,12 @@
+import type { Actor } from "@rakazo/contracts";
 import type { CandidateQualification, PrismaClient } from "@rakazo/db";
-import { RECRUITING_GRADES, readOriginalExaGrades, readRecruitingAssessments } from "@rakazo/db";
+import {
+  IsolationError,
+  RECRUITING_GRADES,
+  readOriginalExaGrades,
+  readRecruitingAssessments,
+  readRecruitingCalibrationRound,
+} from "@rakazo/db";
 import { inGroupOrder } from "./recruiting/search/round-check.js";
 
 type RoundPrisma = Pick<PrismaClient, "recruitingAssessment" | "$queryRaw"> & {
@@ -423,4 +430,37 @@ export function roundPassage(snippet: string | null | undefined): string | undef
   const cut = text.slice(0, PASSAGE_MAX);
   const space = cut.lastIndexOf(" ");
   return `${(space > PASSAGE_MAX * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+/**
+ * A published round's spreadsheet, built from the saved records when the recruiter downloads it
+ * (12-09: building and storing a file on every list post held the posting path for nothing).
+ */
+export async function recruitingRoundCsv(
+  prisma: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  input: { threadId: string; roundId: string },
+): Promise<{ name: string; csv: string }> {
+  const read = await readRecruitingCalibrationRound(prisma, actor as Actor, input);
+  if (!read.roleId || !read.round) throw new IsolationError();
+  const role = await prisma.recruitingRole.findFirstOrThrow({
+    where: { id: read.roleId, userId: actor.userId, spaceId: actor.spaceId },
+    select: { title: true },
+  });
+  const qualifications = new Map(
+    read.round.candidates.flatMap((person) =>
+      person.qualification ? [[person.candidateKey, person.qualification] as const] : [],
+    ),
+  );
+  const delivery = await recruitingRoundDelivery(prisma, {
+    roleTitle: role.title,
+    round: read.round.round,
+    chinese: false,
+    qualifications,
+    threadId: input.threadId,
+    spaceId: actor.spaceId,
+    roleId: read.roleId,
+    candidateKeys: read.round.candidates.map((person) => person.candidateKey),
+  });
+  return { name: `candidates-round-${read.round.round}.csv`, csv: delivery.csv };
 }

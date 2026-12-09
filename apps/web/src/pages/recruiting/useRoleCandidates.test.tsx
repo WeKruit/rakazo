@@ -14,6 +14,7 @@ vi.mock("./shared", async () => {
     useRecruitingQueryCache: () => cache,
     useRoleCrm: () => reads.crm,
     useCrmPages: () => reads.pages,
+    useRefreshRevalidation: () => {},
   };
 });
 

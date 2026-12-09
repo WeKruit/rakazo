@@ -17,6 +17,7 @@ import { BriefcaseBusiness, Mail, Search, Send, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { PersonAvatar } from "./ProfileImage";
+import { useKeyedRead } from "./shared";
 import { campaignName } from "./SequenceTab";
 
 export function recruitingTargetHref(target: RecruitingSearchTarget) {
@@ -35,14 +36,12 @@ export function recruitingContactHref(person: RecruitingContact, query: string) 
 }
 
 type Results = {
-  key: string;
   contacts: RecruitingContact[];
   targets: RecruitingSearchTarget[];
   mail: GlobalRecruitingInboxOutput["items"];
   moreContacts: boolean;
   moreMail: boolean;
   failed: boolean;
-  pending: number;
 };
 
 /** Search existing owned stores, never fetch providers or copy records into another index. */
@@ -60,58 +59,58 @@ export function RecruitingGlobalSearch({
   const { t } = useLingui();
   const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Results>();
   const [retry, setRetry] = useState(0);
   const needle = query.trim();
-  const key = JSON.stringify([spaceId, needle, retry]);
+  const [settled, setSettled] = useState("");
   useEffect(() => {
-    if (!open) {
-      setQuery("");
-      setResults(undefined);
-    }
+    if (!open) setQuery("");
   }, [open]);
   useEffect(() => {
-    if (!open || !spaceId || !needle) return;
-    const abort = new AbortController();
-    const timer = setTimeout(() => {
-      let next: Results = {
-        key,
-        contacts: [],
-        targets: [],
-        mail: [],
-        moreContacts: false,
-        moreMail: false,
-        failed: false,
-        pending: 3,
-      };
-      setResults(next);
-      const complete = (change: Partial<Results>) => {
-        if (abort.signal.aborted) return;
-        next = { ...next, ...change, pending: next.pending - 1 };
-        setResults(next);
-      };
-      const failed = () => complete({ failed: true });
-      void rpc.recruiting.contacts
-        .list({ filters: { query: needle }, sort: "name", limit: 8 }, { signal: abort.signal })
-        .then(
-          (contacts) =>
-            complete({ contacts: contacts.items, moreContacts: Boolean(contacts.nextCursor) }),
-          failed,
-        );
-      void rpc.search
-        .recruitingTargets({ q: needle }, { signal: abort.signal })
-        .then((targets) => complete({ targets: targets.items }), failed);
-      void rpc.recruiting
-        .globalInbox({ spaceId, query: needle, limit: 8 }, { signal: abort.signal })
-        .then((mail) => complete({ mail: mail.items, moreMail: Boolean(mail.nextCursor) }), failed);
-    }, 300);
-    return () => {
-      abort.abort();
-      clearTimeout(timer);
-    };
-  }, [open, spaceId, needle, key]);
-  const current = results?.key === key && needle ? results : undefined;
-  const loading = Boolean(open && spaceId && needle && (!current || current.pending > 0));
+    const timer = setTimeout(() => setSettled(needle), 300);
+    return () => clearTimeout(timer);
+  }, [needle]);
+  // Each store answers through the shared keyed read once typing pauses, and shows as it lands.
+  const searchKey = (store: string) =>
+    open && spaceId && needle && settled === needle
+      ? JSON.stringify([store, spaceId, needle])
+      : null;
+  const contactsRead = useKeyedRead(
+    searchKey("contacts"),
+    (signal) =>
+      rpc.recruiting.contacts.list(
+        { filters: { query: needle }, sort: "name", limit: 8 },
+        { signal },
+      ),
+    {},
+    retry,
+  );
+  const targetsRead = useKeyedRead(
+    searchKey("targets"),
+    (signal) => rpc.search.recruitingTargets({ q: needle }, { signal }),
+    {},
+    retry,
+  );
+  const mailRead = useKeyedRead(
+    searchKey("mail"),
+    (signal) =>
+      rpc.recruiting.globalInbox({ spaceId: spaceId!, query: needle, limit: 8 }, { signal }),
+    {},
+    retry,
+  );
+  const reads = [contactsRead, targetsRead, mailRead];
+  const current: Results | undefined = searchKey("all")
+    ? {
+        contacts: contactsRead.data?.items ?? [],
+        targets: targetsRead.data?.items ?? [],
+        mail: mailRead.data?.items ?? [],
+        moreContacts: Boolean(contactsRead.data?.nextCursor),
+        moreMail: Boolean(mailRead.data?.nextCursor),
+        failed: reads.some((read) => read.failed && !read.fetching),
+      }
+    : undefined;
+  const loading = Boolean(
+    open && spaceId && needle && (!current || reads.some((read) => read.loading || read.fetching)),
+  );
   const navigate = (href: string) => {
     onNavigate(href);
     onOpenChange(false);
