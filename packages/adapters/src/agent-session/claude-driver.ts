@@ -93,7 +93,7 @@ import {
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
-import { firstProgressLine, showsItself } from "./claude-first-progress.js";
+import { firstProgressLine, handsOff, showsItself } from "./claude-first-progress.js";
 import { ownSearchRunning } from "../work-estimate.js";
 
 const STATE = "claude-agent-sdk";
@@ -117,6 +117,14 @@ type Input = SessionInputRow & {
   } & ClaudeCardAnswer;
 };
 /** Correspondence and room facts enter the native conversation as text blocks. */
+/**
+ * How long a recruiting session (Kruit or a role) stays open after its last activity: reopening
+ * one from storage cost 6.6–8.6 s of a reply (round G/H 12-09).
+ */
+const RECRUITING_IDLE_MS = 10 * 60_000;
+/** A first tool step still running this long shows its progress line. */
+const FIRST_STEP_LINE_MS = 3_000;
+
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
   nativeSessionId: string,
@@ -1006,9 +1014,14 @@ async function runClaudeQuery(
       endpoint,
       handoffSource,
       withdrawn,
-      (runId, address, original, opening) => {
+      (runId, address, original, opening, deliveredId) => {
         if (!run || run.id !== runId) throw new Error("The originating recruiter turn has ended.");
-        (run.handoffs ??= new RoleHandoffs()).prepare(address, original, opening);
+        const handoffs = (run.handoffs ??= new RoleHandoffs());
+        handoffs.prepare(address, original, opening);
+        if (deliveredId) {
+          handoffs.submitting(address, deliveredId);
+          handoffs.acknowledge(deliveredId, deliveredId);
+        }
       },
     );
     toolEndpoint = await listenClaudeTools(tools.server);
@@ -1231,14 +1244,15 @@ async function runClaudeQuery(
           pumping = undefined;
         });
     };
-    const idle = () =>
-      !run && !submitted.size && Date.now() - lastActivity >= SESSION_HOST_TIMING.idleEvictMs;
+    const idleMs = endpoint.recruiting ? RECRUITING_IDLE_MS : SESSION_HOST_TIMING.idleEvictMs;
+    const idle = () => !run && !submitted.size && Date.now() - lastActivity >= idleMs;
     afterRenew = async () => {
       pump();
       if (!idle()) return;
-      // A people search this agent started wakes it on completion; reopening from storage costs
-      // several seconds, so the session waits for that wake, then idles out as usual.
-      if (await ownSearchRunning(db, key)) lastActivity = Date.now();
+      // A people search this agent started (or, for Kruit, one it handed to a role) wakes it or
+      // brings the recruiter back; reopening from storage costs several seconds, so the session
+      // stays for it, then idles out as usual.
+      if (await ownSearchRunning(db, key, Date.now(), endpoint.title === "kruit")) lastActivity = Date.now();
       else if (idle()) close();
     };
     const addresses = await endpoint.addresses();
@@ -1341,7 +1355,7 @@ async function runClaudeQuery(
               ? "Answer questions about this role from its own records and finish once the requested outcome is clear. Keep internal handoffs private. When the recruiter explicitly requests checks across roles from this role, complete this role’s part and use native SendMessage to kruit in this turn for the outstanding roles. Include the recruiter’s exact request, originating role and your checked result. The recruiter can stay in this conversation."
               : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role.",
           ] : []),
-          "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role binds the selected recruiter message and returns the role address. Send the assignment directly to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat prepares the exact address and binds the selected request. ToolSearch discovers deferred tools. Current peers:",
+          "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role delivers the selected recruiter message to the role it opens and returns the role address; when assignmentDispatched is false, send the assignment to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat prepares the exact address and binds the selected request. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -1420,7 +1434,8 @@ async function runClaudeQuery(
                 async (event) => {
                   if (event.hook_event_name !== "PreToolUse") return {};
                   // The recruiter sees only the final answer of a recruiting turn; a second step
-                  // on their own message shows one plain progress line (user decision 12-06).
+                  // on their own message, or a hand-off to a role, shows one plain progress line
+                  // (user decision 12-06).
                   const input = run?.input;
                   const steps = run ? (progressSteps.get(run.id) ?? 0) : -1;
                   if (
@@ -1435,8 +1450,27 @@ async function runClaudeQuery(
                     !input.payload.internal &&
                     !input.payload.nativePeer
                   ) {
-                    const visible = showsItself(event.tool_name) || steps + 1 >= 2;
+                    const visible =
+                      showsItself(event.tool_name) || handsOff(event.tool_name) || steps + 1 >= 2;
                     progressSteps.set(run.id, visible ? -1 : steps + 1);
+                    // A first step still working after a few seconds shows its line then, as chat
+                    // products show activity once a reply is not instant (round H 12-09: a role's
+                    // second step came 16 s after the recruiter's message).
+                    if (!visible && steps === 0) {
+                      const turn = run;
+                      const tool = event.tool_name;
+                      setTimeout(() => {
+                        if (run !== turn || settling || (progressSteps.get(turn.id) ?? 0) < 0) return;
+                        progressSteps.set(turn.id, -1);
+                        void (async () => {
+                          progressLanguage ??= screen
+                            ? Promise.resolve(screen)
+                            : recruiterScreenLanguage(db, key).catch(() => undefined);
+                          const line = firstProgressLine(tool, await progressLanguage);
+                          if (line) await projection.postProgress(turn.id, line);
+                        })().catch((error) => getLogger().error("first progress line", error));
+                      }, FIRST_STEP_LINE_MS).unref?.();
+                    }
                     // Ordinary turns do not read the screen language up front (only resumes do).
                     progressLanguage ??= screen
                       ? Promise.resolve(screen)
@@ -1761,6 +1795,28 @@ async function runClaudeQuery(
             .join("");
           if (resumeInput?.kind === "cardAnswer" && run.answer?.approved && !humanDecisionSent)
             continue;
+          // The model's own first words before it starts working on a recruiter's message are
+          // shown at once, in the progress line's place, the way Claude Code shows text written
+          // before a tool call (user 12-09: answer in several parts so the first lands at once).
+          const input = run.input;
+          if (
+            endpoint.recruiting &&
+            text.trim() &&
+            m.message.content.some((b) => b.type === "tool_use") &&
+            (progressSteps.get(run.id) ?? 0) >= 0 &&
+            input?.kind === "message" &&
+            input.trigger === "user" &&
+            input.messageId &&
+            !input.payload.internal &&
+            !input.payload.nativePeer &&
+            !activeMailInput()
+          ) {
+            progressSteps.set(run.id, -1);
+            await projection.postProgress(run.id, text.trim()).catch((error) =>
+              getLogger().error("first words", error),
+            );
+            continue;
+          }
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
             // Recruiting progress is a deliberate message_user action. Tool-turn narration

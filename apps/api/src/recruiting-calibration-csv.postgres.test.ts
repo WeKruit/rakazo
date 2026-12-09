@@ -248,7 +248,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
             company: i === 2 ? "=formula" : "Company",
             reason: p.reason,
             profileSourceEffectId: provider.id,
-            matchFields: { match_tier: "Strong", match_score: 90 },
+            // Person 9's finding has no linked source; a Partial grade keeps them pending (P5).
+            matchFields: { match_tier: i === 9 ? "Partial" : "Strong", match_score: 90 },
             evidenceUrls: [p.source],
             issues: [],
           },
@@ -390,7 +391,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           "Hiring role": title,
           Round: "1",
           Name: p.name,
-          Grade: "Strong",
+          Grade: p.key.endsWith("-9") ? "Partial" : "Strong",
           "Match score": "90",
           "Current title": p.title,
           LinkedIn: p.profile,
