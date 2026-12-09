@@ -481,7 +481,7 @@ export function useSavedCorrespondence(
 ) {
   const { conversation, spaceId, roleId, refreshSignal } = props;
   return useKeyedRead<RecruitingCorrespondence>(
-    conversation ? JSON.stringify([spaceId, roleId, conversation, view, refreshSignal]) : null,
+    conversation ? JSON.stringify([spaceId, roleId, conversation, view]) : null,
     async () => {
       const value = await rpc.recruiting.correspondence({ ...conversation!, view, limit: 200 });
       // A conversation bound to a different role must not leak into this role's tab.
@@ -515,6 +515,7 @@ export function useSavedCorrespondence(
       return value;
     },
     tabCacheSlot(props, ["correspondence", spaceId, roleId, conversation, view]),
+    refreshSignal,
   );
 }
 
