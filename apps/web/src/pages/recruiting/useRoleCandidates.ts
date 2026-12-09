@@ -25,6 +25,8 @@ export type SourcedCandidatesRead = {
   total: number | null;
   hasMore: boolean;
   loadMore: () => void;
+  /** A longer page was asked for and has not landed yet. */
+  loadingMore?: boolean;
   /** Saved contact lookup email for a result, used to recognise the same CRM contact. */
   email?: (candidate: RecruitingCandidate) => string | null;
   /** False while a search-only filter (shortlist, round, verdict) is active. */
@@ -241,7 +243,7 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
     more: {
       hasMore: sourcedMore || contactsRead.hasMore,
       loadMore: sourcedMore ? sourced!.loadMore : contactsRead.loadMore,
-      loadingMore: contactsRead.loadingMore,
+      loadingMore: sourcedMore ? Boolean(sourced!.loadingMore) : contactsRead.loadingMore,
       moreFailed: contactsRead.moreFailed,
     },
   };

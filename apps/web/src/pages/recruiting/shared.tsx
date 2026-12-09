@@ -423,7 +423,13 @@ export function LoadMore({
           <Trans>Could not load candidate records. Try refreshing.</Trans>
         </TabNotice>
       ) : null}
-      <Button variant="outline" size="sm" disabled={pages.loadingMore} onClick={pages.loadMore}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={pages.loadingMore}
+        aria-busy={pages.loadingMore || undefined}
+        onClick={pages.loadMore}
+      >
         <Trans>Load more</Trans>
       </Button>
     </div>

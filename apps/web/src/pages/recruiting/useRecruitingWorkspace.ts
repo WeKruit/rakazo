@@ -618,7 +618,23 @@ export function useRecruitingWorkspace({
         // A failure of the superseded read is not this refresh's answer; its own read decides.
         if (!earlier) throw error;
       });
-      if (!isCurrent()) return rereadIfInvalidated();
+      if (!isCurrent()) {
+        // Invalidated while it loaded (a search invalidates about once a second): its rows are
+        // still newer than the page shown (round L: Results stayed at 30 of 44 after Load more).
+        if (
+          !cancelled &&
+          generation === candidateGeneration.current &&
+          epoch === readEpoch.current &&
+          result?.kind === "candidates" &&
+          result.data &&
+          result.workspace?.role.id === roleId &&
+          result.workspace.revision.id === roleRevisionId
+        ) {
+          joined.landed = true;
+          setCandidatePage(result.data);
+        }
+        return rereadIfInvalidated();
+      }
       if (earlier || !result) {
         if (candidateFlight.current === joined) candidateFlight.current = null;
         setCandidateReread((value) => value + 1);
@@ -1127,6 +1143,12 @@ export function useRecruitingWorkspace({
     selectCandidate,
     discussCandidate,
     loadMoreCandidates,
+    // Round L: "Load more" showed no change while the longer page was still being read.
+    candidateMoreLoading: Boolean(
+      contactsView &&
+        candidatePage?.nextCursor &&
+        contactsShown.current > candidatePage.items.length,
+    ),
     goToCandidatePage,
     candidatePageIndex,
     setShortlist,
