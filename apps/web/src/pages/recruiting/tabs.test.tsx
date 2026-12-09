@@ -530,9 +530,11 @@ it("selects an exact campaign from its actual loaded page and resets on role cha
   await view.rerender(<SequenceTab {...props} crmTarget={target} />);
   expect(selector().value).toBe("");
   expect(roleCampaign).toHaveBeenLastCalledWith({ groupId: "group-1" });
+  // Back on the first role, the pages it loaded come back and are revalidated in place under
+  // the same list (the shared paged read): the appended page is read once more, not dropped.
   expect(
     crmData.mock.calls.filter(([input]) => input.operation === "roleCampaigns" && input.cursor),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
 });
 
 const roleMailPage = (supported: boolean, items: unknown[] = []) => ({
