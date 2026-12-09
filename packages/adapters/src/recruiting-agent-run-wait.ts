@@ -2,15 +2,14 @@ import type { ArtifactStore, BackgroundJobPayloads, JobPublisher } from "@rakazo
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import {
   type MessageBlock,
-  type RecruitingCandidateQualification,
   type RecruitingRequestProgress,
   type RecruitingSearchReadIssue,
   type RunTrigger,
   recruitingSearchBudgetStatus,
-  verifiedRequestCount,
 } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  appendEvent,
   appendEventInTransaction,
   continueRoleDiscovery,
   nativeRecruiterDeliveryKey,
@@ -76,54 +75,39 @@ export function runningAgentRunId(result: unknown): string | undefined {
     : undefined;
 }
 
-/** Summarize the committed result page at completion, independently of the role-wide target. */
+/**
+ * What this search did, at completion. The role's count and the people behind it are not repeated
+ * here: they come from one live read, recruiting_candidates request_state (big-ask plays 12-08:
+ * per-notice snapshots of the count disagreed with later reads and with each other).
+ */
 export function completedSearchFacts(
   rows: readonly { candidateKey: string; alreadyInPool: boolean }[],
-  candidates: ReadonlyMap<string, RecruitingCandidateQualification>,
   progress: RecruitingRequestProgress,
   savedProfiles: ReadonlySet<string> = new Set(),
-  openRequirements: ReadonlyMap<string, readonly string[]> = new Map(),
 ) {
   const people = new Map(rows.map(row => [row.candidateKey, row]));
   const added = [...people.values()].filter(row => !row.alreadyInPool);
-  const states = { verified: 0, pending: 0, ineligible: 0, unknown: 0 };
-  for (const person of added) states[candidates.get(person.candidateKey)?.state ?? "unknown"]++;
-  // How many of the added people each hard requirement leaves unconfirmed.
-  const open = new Map<string, number>();
-  for (const person of added)
-    if (candidates.get(person.candidateKey)?.state === "pending")
-      for (const requirement of openRequirements.get(person.candidateKey) ?? [])
-        open.set(requirement, (open.get(requirement) ?? 0) + 1);
-  const unconfirmedByRequirement = [...open].sort((a, b) => b[1] - a[1])
-    .map(([requirement, people]) => ({ requirement, people }));
-  return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
-    ...(unconfirmedByRequirement.length ? { unconfirmedByRequirement } : {}),
+  return { added: added.length, alreadySaved: people.size - added.length,
     roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
     addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
-      qualification: candidates.get(person.candidateKey)?.state ?? "unknown",
       fullProfileSaved: savedProfiles.has(person.candidateKey) })) };
 }
 
 export function recruitingCompletionMessage(
-  progress: RecruitingRequestProgress,
   completion: ReturnType<typeof completedSearchFacts> | undefined,
   fulfilledInResults: boolean,
   asked: string,
 ) {
-  const next = fulfilledInResults
-    ? "If Results was the only destination, keep names and profiles there and finish quietly."
-    : "Complete any outstanding delivery from the saved evidence. Report only new information. Respect the recruiter's current spending decision and its duration.";
-  const breakdown = progress.verifiedAwaitingPresentation === undefined
-    ? ""
-    : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
-  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results. All of these profiles are available to open now, including ${completion.addedQualification.pending} pending verification. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
-  return `${saved}${verifiedRequestCount(progress)} of ${progress.target} verified people count toward the requested target.${breakdown} Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
+  // Facts only: how to present a returned batch lives in the role's skills.
+  const next = fulfilledInResults ? "The requested number is met in Results." : "";
+  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results, all available to open now. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
+  return `${saved}The role's current count and the people it covers are in recruiting_candidates request_state. Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
 
 ${asked}`;
 }
 
 /** The recruiter's own words for a request, as delivered to the role. */
-async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
+export async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
   const request = await tx.message.findFirst({
     where: {
       threadId,
@@ -205,32 +189,36 @@ async function observeSearchProgress(
   const previous = saved && Array.isArray(saved.eventIds) ? saved : null;
   const next = await readEvents(bound.runId, previous);
   if (!next) return;
-  return prisma.$transaction(async (tx) => {
-    if (!(await lockSearchRole(tx, thread, bound.roleId))) return;
-    const changed =
-      await tx.$executeRaw`UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingSearchPreview}',${JSON.stringify(next)}::jsonb)
-      FROM recruiting_search_requests q
-      WHERE e.id=${original.id} AND e."spaceId"=${thread.spaceId} AND e.status='completed'
-        AND q."roleId"=${bound.roleId} AND q."sourceMessageId"=${bound.requestId}
-        AND q."activeSearchKey"=e."idempotencyKey" AND q."stoppedAt" IS NULL
-        AND NOT EXISTS (SELECT 1 FROM recruiting_search_requests newer
-          WHERE newer."roleId"=q."roleId" AND newer."sourceSeq">q."sourceSeq")
-        AND e.result #>> '{recruitingSearchBinding,runId}'=${bound.runId}
-        AND NOT (e.result ? 'recruitingTerminalEffectId')
-        AND (e.result -> 'recruitingSearchPreview') IS NOT DISTINCT FROM ${saved ? JSON.stringify(saved) : null}::jsonb`;
-    if (
-      changed &&
-      (next.sources !== (previous?.sources ?? 0) || (next.started && !previous?.started))
-    ) {
-      return appendEventInTransaction(tx, {
-        spaceId: thread.spaceId,
-        threadId: thread.id,
-        botId,
-        type: "recruiting.changed",
-        payload: { roleId: bound.roleId },
-      });
-    }
-  });
+  // One compare-and-set statement, no role or conversation lock: the preview is progress only,
+  // the update names the active request and the previous preview, and the change event is one
+  // statement of its own (stage round K 12-09: this 5 s observer held the role row while waiting
+  // for the conversation row, and every recruiting tool's role guard queued behind it, up to 12 s).
+  const changed =
+    await prisma.$executeRaw`UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingSearchPreview}',${JSON.stringify(next)}::jsonb)
+    FROM recruiting_search_requests q, recruiting_roles r, threads t
+    WHERE e.id=${original.id} AND e."spaceId"=${thread.spaceId} AND e.status='completed'
+      AND r.id=${bound.roleId} AND r."archivedAt" IS NULL AND t.id=${thread.id}
+      AND t."activeRecruitingRoleId"=r.id AND r."sourceThreadId"=t.id
+      AND t."userId"=${thread.userId} AND t."spaceId"=${thread.spaceId}
+      AND q."roleId"=r.id AND q."sourceMessageId"=${bound.requestId}
+      AND q."activeSearchKey"=e."idempotencyKey" AND q."stoppedAt" IS NULL
+      AND NOT EXISTS (SELECT 1 FROM recruiting_search_requests newer
+        WHERE newer."roleId"=q."roleId" AND newer."sourceSeq">q."sourceSeq")
+      AND e.result #>> '{recruitingSearchBinding,runId}'=${bound.runId}
+      AND NOT (e.result ? 'recruitingTerminalEffectId')
+      AND (e.result -> 'recruitingSearchPreview') IS NOT DISTINCT FROM ${saved ? JSON.stringify(saved) : null}::jsonb`;
+  if (
+    changed &&
+    (next.sources !== (previous?.sources ?? 0) || (next.started && !previous?.started))
+  ) {
+    return appendEvent(prisma, {
+      spaceId: thread.spaceId,
+      threadId: thread.id,
+      botId,
+      type: "recruiting.changed",
+      payload: { roleId: bound.roleId },
+    });
+  }
 }
 
 type ReadObservation = {
@@ -296,11 +284,11 @@ async function recordSearchRead(
   previous: ReadObservation | undefined,
   next: ReadObservation,
   ended: boolean,
-) {
-  return prisma.$transaction(async (tx) => {
-    if (!(await lockSearchRole(tx, { ...key, id: key.threadId }, bound.roleId))) return;
-    if (!(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length) return;
-    const changed = await tx.$executeRaw`UPDATE external_effects e SET result=jsonb_set(result,
+): Promise<{ saved: true; seq?: number; sessionId?: string } | undefined> {
+  // Each poll records its read with one compare-and-set statement and no lock; only a read that
+  // changes what the role was told takes the role and conversation for its notice.
+  if (!(await uncollectedRecruitingSearches(prisma, 1, bound.creationKey)).length) return;
+  const changed = await prisma.$executeRaw`UPDATE external_effects e SET result=jsonb_set(result,
       '{recruitingSearchRead}', ${JSON.stringify(next)}::jsonb)
       FROM runs r WHERE e."idempotencyKey"=${bound.creationKey} AND e."runId"=r.id
         AND e."spaceId"=${key.spaceId} AND r."threadId"=${key.threadId} AND r."botId"=${key.botId}
@@ -308,8 +296,11 @@ async function recordSearchRead(
         AND e.result#>>'{recruitingSearchBinding,runId}'=${bound.runId}
         AND NOT e.result ? 'recruitingTerminalEffectId' AND NOT e.result ? 'recruitingCollectionEffectId'
         AND (e.result->'recruitingSearchRead') IS NOT DISTINCT FROM ${previous ? JSON.stringify(previous) : null}::jsonb`;
-    if (!changed) return;
-    if (previous?.issue?.reason === next.issue?.reason || ended) return { saved: true };
+  if (!changed) return;
+  if (previous?.issue?.reason === next.issue?.reason || ended) return { saved: true };
+  return prisma.$transaction(async (tx) => {
+    if (!(await lockSearchRole(tx, { ...key, id: key.threadId }, bound.roleId))) return;
+    if (!(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length) return;
     const event = await appendEventInTransaction(tx, {
       ...key,
       type: "recruiting.changed",
@@ -318,18 +309,11 @@ async function recordSearchRead(
     const text = next.issue
       ? `${readIssueDescription[next.issue.reason]} Its last confirmed status was ${next.lastStatus}. The next automatic check of the same search is scheduled for ${next.issue.retryAt}.`
       : `Status checks resumed on the original search. Its confirmed status is ${next.lastStatus}.`;
-    const progress = bound.requestId
-      ? (await roleRequestFacts(tx, key, [bound.roleId])).get(bound.roleId)?.progress
-      : undefined;
-    const count =
-      progress && progress.requestId === bound.requestId && progress.target !== null
-        ? ` At this check, ${verifiedRequestCount(progress)} of ${progress.target} requested people are verified in Results; ${progress.remaining} still needed.`
-        : "";
     const submitted = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
       payload: {
-        text: `${text}${count} Update the recruiter on this existing request using the current role progress.`,
+        text: `${text} The role's current count is in recruiting_candidates request_state. Update the recruiter on this existing request.`,
         internal: true,
         wakeKey: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${bound.runId}:read:${next.checkedAt}:${next.issue?.reason ?? "recovered"}`,
         ...(bound.requestId ? { recruitingRequestId: bound.requestId } : {}),
@@ -349,6 +333,12 @@ export async function waitForRecruitingAgentRun(
     readRun?: (agentRunId: string) => Promise<unknown>;
     readEvents?: typeof readPeopleSearchEvents;
     notify?: ThreadEvents["notify"];
+    /**
+     * Waits out the poll interval inside the job, so the next read starts on time: a job queued
+     * for later starts only at the worker's next idle poll, up to 10 s after it was due (stage
+     * 12-08: a finished search was read 16 s late). Without it the next read is queued for later.
+     */
+    pace?: (ms: number) => Promise<void>;
   },
   payload: BackgroundJobPayloads["recruiting_agent_run.wait"],
   now = Date.now(),
@@ -409,6 +399,11 @@ export async function waitForRecruitingAgentRun(
   const terminal = peopleSearchRunEnded(mcpObject(saved)?.status);
   const bound = binding?.runId === payload.agentRunId ? binding : undefined;
   const discovery = bound?.requestId && !bound.candidateKeys.length ? bound : undefined;
+  const creation =
+    bound &&
+    effects.find(
+      (effect) => effect.recruitingExaSource && effect.idempotencyKey === bound.creationKey,
+    );
   // Every bound run, a discovery search or a re-check of named people, is collected by this job
   // once it ends; a re-check is not a discovery, so it must not wait for its stored status.
   const outstanding = bound
@@ -422,11 +417,6 @@ export async function waitForRecruitingAgentRun(
   }
   const readRun =
     deps.readRun ?? ((agentRunId: string) => callPeopleSearchRun({ runId: agentRunId }));
-  const creation =
-    bound &&
-    effects.find(
-      (effect) => effect.recruitingExaSource && effect.idempotencyKey === bound.creationKey,
-    );
   const previous = (creation?.result as { recruitingSearchRead?: ReadObservation } | null)
     ?.recruitingSearchRead;
   const again = (when = now + RECRUITING_AGENT_RUN_POLL_MS) =>
@@ -506,10 +496,16 @@ export async function waitForRecruitingAgentRun(
         });
       }
     }
+    // The read queued above stays as the fallback if this process stops while pacing.
+    const readOnTime = async () => {
+      if (!deps.pace) return;
+      await deps.pace(Math.max(0, now + RECRUITING_AGENT_RUN_POLL_MS - Date.now()));
+      await again(Date.now());
+    };
     const estimate = await readWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
-    if (!estimate?.estimateMs || estimate.reported) return;
+    if (!estimate?.estimateMs || estimate.reported) return readOnTime();
     const due = countdownReportDue(estimate, now);
-    if (!due) return;
+    if (!due) return readOnTime();
     overdue = {
       id: estimate.id,
       due,
@@ -521,7 +517,7 @@ export async function waitForRecruitingAgentRun(
     ended && bound && outstanding && deps.artifacts
       ? await observeRecruitingTerminal(
           deps.prisma,
-          { kind: "worker", artifacts: deps.artifacts },
+          { kind: "worker", artifacts: deps.artifacts, jobs: deps.jobs },
           key,
           bound.creationKey,
           payload.agentRunId,
@@ -535,8 +531,14 @@ export async function waitForRecruitingAgentRun(
     : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
   let skipReason = "already woken";
   const sessionId = await deps.prisma.$transaction(async (tx) => {
-    if (overdue || discovery || observed) {
-      // Stop can commit while the provider's GET is in flight.
+    // Stop can commit while the provider's GET is in flight. The thread row lock serializes this
+    // notice with it, and with the recruiter's own messages, so it is taken only for the short
+    // tail: the role's request facts are read first (round I 12-09: a recruiter's message waited
+    // 11 s behind a completion that held the lock while it computed them).
+    let locked = false;
+    const lockThread = async () => {
+      if (locked) return true;
+      locked = true;
       await tx.thread.updateMany({
         where: { id: thread.id, spaceId: thread.spaceId },
         data: { nextEventSeq: { increment: 0 } },
@@ -546,8 +548,23 @@ export async function waitForRecruitingAgentRun(
         (discovery || observed) &&
         !(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length
       )
-        return null;
-    }
+        return false;
+      const roleId = discovery?.roleId ?? bound?.roleId;
+      const requestId = discovery?.requestId ?? bound?.requestId;
+      if (
+        (discovery || observed) &&
+        roleId &&
+        requestId &&
+        (await tx.recruitingSearchRequest.count({
+          where: { roleId, sourceMessageId: requestId, stoppedAt: { not: null } },
+        }))
+      ) {
+        skipReason = "request stopped or replaced";
+        return false;
+      }
+      return true;
+    };
+    if (overdue && !(await lockThread())) return null;
     if (overdue) {
       if (
         await tx.sessionInput.findFirst({
@@ -575,6 +592,10 @@ export async function waitForRecruitingAgentRun(
       if (!updated.count) return null;
     }
     let fulfilledInResults = false;
+    // A delivered notice is offered again only while verified people from the role's searches
+    // remain unshown in its chat (big-ask play 12-08: completed notices about pending people were
+    // re-sent every two minutes until the target was met, and the role answered each "nothing new").
+    let verifiedUnshown = false;
     let deliveryText = text;
     let completion: ReturnType<typeof completedSearchFacts> | undefined;
     if (observed && discovery?.requestId && status === "completed") {
@@ -585,6 +606,7 @@ export async function waitForRecruitingAgentRun(
         return null;
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
+      verifiedUnshown = facts.qualifiedAwaiting.size > 0;
       const asked = await recruiterRequestText(tx, thread.id, discovery.requestId);
       if (observed.rows) {
         // Whether each person's full profile is already saved (the search's own page saves them),
@@ -594,11 +616,10 @@ export async function waitForRecruitingAgentRun(
             personKey: { in: observed.rows.map((row) => row.candidateKey) } },
           select: { personKey: true },
         });
-        completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress,
-          new Set(saved.map((row) => row.personKey)), facts.openRequirements);
+        completion = completedSearchFacts(observed.rows, facts.progress,
+          new Set(saved.map((row) => row.personKey)));
       }
-      const progress = facts.progress;
-      deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);
+      deliveryText = recruitingCompletionMessage(completion, fulfilledInResults, asked);
       if (
         !fulfilledInResults &&
         !completion?.added &&
@@ -607,6 +628,7 @@ export async function waitForRecruitingAgentRun(
       ) {
         // The source is collected and has no publishable people. The open request can continue
         // through its ordinary discovery gate, including its calibration and budget checks.
+        if (!(await lockThread())) return null;
         return continueRoleDiscovery(
           tx,
           role,
@@ -627,12 +649,12 @@ export async function waitForRecruitingAgentRun(
             unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
           })),
         )}. ${recruitingCompletionMessage(
-          facts.progress,
           undefined,
           facts.calibrated && facts.progress.remaining === 0,
           await recruiterRequestText(tx, thread.id, bound.requestId),
         )}`;
     }
+    if ((discovery || observed) && !(await lockThread())) return null;
     const wakeKey =
       observed && bound
         ? await nextTerminalDeliveryKey(
@@ -641,7 +663,7 @@ export async function waitForRecruitingAgentRun(
             originalKey,
             new Date(now),
             new Date(bound.createdAt),
-            !fulfilledInResults,
+            !fulfilledInResults && verifiedUnshown,
           )
         : originalKey;
     if (wakeKey === undefined) {
@@ -665,6 +687,16 @@ export async function waitForRecruitingAgentRun(
           });
     if (observed && discovery && (status === "cancelled" || status === "failed"))
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, false);
+    // The role holds this notice already: acknowledged, or its input is already queued.
+    const told = wakeKey === null || !submitted;
+    if (told && !verifiedUnshown && observed && discovery) {
+      // The role was told and nothing verified is waiting for its chat: this search is finished
+      // and leaves the sweep (stage round M 12-09: such searches were collected again on every
+      // pass, 755 jobs in 40 minutes, holding conversation rows). People verified later by a
+      // language check reach the role from that check (profiles.ts).
+      await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingDeliverySettled":true}'::jsonb
+        WHERE "idempotencyKey"=${discovery.creationKey} AND "spaceId"=${key.spaceId}`;
+    }
     if ((submitted || wakeKey === null) && fulfilledInResults && observed && discovery) {
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, true);
       await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingTargetMetInResults":true}'::jsonb

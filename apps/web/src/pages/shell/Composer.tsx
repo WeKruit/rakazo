@@ -121,6 +121,7 @@ export const Composer = memo(function Composer({
   onSlashOpen,
   onSlashAction,
   draftKey,
+  onDraftInput,
   contextKey,
   enterToSend,
   suggestion,
@@ -161,6 +162,8 @@ export const Composer = memo(function Composer({
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   draftKey: string;
+  /** The recruiter typed into the draft (the conversation can start before the message is sent). */
+  onDraftInput?: () => void;
   contextKey?: string;
   enterToSend: boolean;
   /** Likely next message, shown as gray text in an empty composer; Tab accepts it. */
@@ -290,6 +293,7 @@ export const Composer = memo(function Composer({
 
   function updateDraft(value: string) {
     markEdited();
+    if (value.trim()) onDraftInput?.();
     writeComposerDraft(draftKey, value);
     setDraft(value);
     const mentionMatch = /(?:^|\s)@([\w-]*)$/.exec(value);

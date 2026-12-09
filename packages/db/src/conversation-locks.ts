@@ -14,5 +14,5 @@ export async function lockConversationPair(
   await tx.$queryRaw`
     SELECT id FROM threads WHERE id IN (${threadIds[0]}, ${threadIds[1]})
     ORDER BY ("groupId" IS NULL OR "groupId" LIKE 'recruiting-global-%'), id
-    FOR UPDATE`;
+    FOR NO KEY UPDATE`;
 }

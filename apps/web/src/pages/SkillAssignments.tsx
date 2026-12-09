@@ -1,8 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AgentSkillRoleScope, RecruitingAccountViewOutput } from "@rakazo/contracts";
 import { Button, Skeleton } from "@rakazo/ui-web";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { rpc } from "../lib/rpc";
+import { useKeyedRead } from "./recruiting/shared";
 
 export function SkillAssignments({
   scope,
@@ -18,23 +19,17 @@ export function SkillAssignments({
   onEnabled: (enabled: boolean) => void;
 }) {
   const { t } = useLingui();
-  const [roles, setRoles] = useState<RecruitingAccountViewOutput["roles"]>();
-  const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (scope.kind !== "selected") return;
-    const abort = new AbortController();
-    setFailed(false);
-    void rpc.recruiting
-      .accountView({ view: "roles", limit: 1 }, { signal: abort.signal })
-      .then((page) => {
-        if (!abort.signal.aborted) setRoles(page.roles);
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) setFailed(true);
-      });
-    return () => abort.abort();
-  }, [scope.kind, retry]);
+  // The account's roles through the shared keyed read once roles are being chosen.
+  const read = useKeyedRead<RecruitingAccountViewOutput["roles"]>(
+    scope.kind === "selected" ? "skill-assignment-roles" : null,
+    async (signal) =>
+      (await rpc.recruiting.accountView({ view: "roles", limit: 1 }, { signal })).roles,
+    {},
+    retry,
+  );
+  const roles = read.data;
+  const failed = read.failed;
   const groupName = useId();
   const labelClass = "flex items-center gap-2 text-sm";
   return (
