@@ -82,9 +82,9 @@ export async function reserveRecruitingDiscovery(
     const threads = await tx.$queryRaw<
       { id: string }[]
     >`SELECT t.id FROM threads t JOIN runs n ON n."threadId"=t.id
-      WHERE n.id=${runId} AND t."activeRecruitingRoleId"=${scope.roleId} AND t."spaceId"=${scope.spaceId} AND t."userId"=${scope.userId} FOR UPDATE OF t`;
+      WHERE n.id=${runId} AND t."activeRecruitingRoleId"=${scope.roleId} AND t."spaceId"=${scope.spaceId} AND t."userId"=${scope.userId} FOR NO KEY UPDATE OF t`;
     const roles = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM recruiting_roles
-      WHERE id=${scope.roleId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
+      WHERE id=${scope.roleId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR NO KEY UPDATE`;
     if (threads.length !== 1 || roles.length !== 1)
       throw new RecruitingDiscoveryDeferred("This search's role is no longer available.");
     const gate = await roleDiscoveryGate(tx, scope);
@@ -189,7 +189,7 @@ export async function reserveRecruitingRecheck(
 ) {
   return db.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM recruiting_roles
-      WHERE id=${scope.roleId} AND "userId"=${scope.userId} AND "spaceId"=${scope.spaceId} FOR UPDATE`;
+      WHERE id=${scope.roleId} AND "userId"=${scope.userId} AND "spaceId"=${scope.spaceId} FOR NO KEY UPDATE`;
     if (
       !locked.length ||
       (await roleHardRequirementsSnapshot(tx, scope)).revision !== binding.requirementsRevision
@@ -252,8 +252,8 @@ export async function releaseRefusedRecruitingSearch(
     // Source sequence is shared with native recruiter input. Lock thread then role, as admission does.
     if (refusal && binding.requestId) {
       await tx.$queryRaw`SELECT t.id FROM threads t JOIN recruiting_roles r ON r."sourceThreadId"=t.id
-        WHERE r.id=${binding.roleId} AND r."spaceId"=${refusal.spaceId} AND r."userId"=${refusal.userId} FOR UPDATE OF t`;
-      await tx.$queryRaw`SELECT id FROM recruiting_roles WHERE id=${binding.roleId} FOR UPDATE`;
+        WHERE r.id=${binding.roleId} AND r."spaceId"=${refusal.spaceId} AND r."userId"=${refusal.userId} FOR NO KEY UPDATE OF t`;
+      await tx.$queryRaw`SELECT id FROM recruiting_roles WHERE id=${binding.roleId} FOR NO KEY UPDATE`;
     }
     const changed = await tx.$executeRaw`UPDATE external_effects SET result=CASE
       WHEN ${Boolean(refusal?.retryable && binding.requestId)} AND result#>'{pendingRecruitingSearch,binding,candidateKeys}'='[]'::jsonb
@@ -319,7 +319,7 @@ export async function wakeUnsubmittedRecruitingSearches(
         WHERE t.id=${retry.threadId} AND r.id=${retry.roleId} AND r."archivedAt" IS NULL
           AND (t."botId"=${retry.botId} OR EXISTS (SELECT 1 FROM chat_group_members m JOIN bots b ON b.id=m."botId"
             WHERE m."groupId"=t."groupId" AND m."botId"=${retry.botId} AND b."archivedAt" IS NULL))
-        FOR UPDATE OF t`;
+        FOR NO KEY UPDATE OF t`;
       const claimed = await tx.$executeRaw`UPDATE external_effects SET status='failed',
         result=result-'retryableRecruitingDiscovery',"updatedAt"=CURRENT_TIMESTAMP WHERE id=${retry.id}
         AND status IN ('executing','failed') AND result ? 'retryableRecruitingDiscovery' AND "updatedAt" < ${before}`;

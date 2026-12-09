@@ -3060,6 +3060,8 @@ export const RecruitingCalibrationRoundOutput = z.strictObject({
   progress: RecruitingRequestProgressSchema.optional(),
   roleId: RecruitingId.nullable(),
   round: RecruitingCalibrationRoundSchema.nullable(),
+  /** Verified people of the role the chat has not shown yet (request_state's list), by key. */
+  notShownInChat: z.array(z.string()).optional(),
   /** The run that recorded the round; its card is the one that takes the round's votes. */
   runId: Id.nullable().optional(),
 });

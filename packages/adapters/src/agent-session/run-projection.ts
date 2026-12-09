@@ -974,7 +974,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     const committed = await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
         // Thread row first, then the run row: the order clearThread and finalizeRun lock in.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR NO KEY UPDATE`;
         const row = await tx.run.findUnique({
           where: { id: event.runId },
           select: { status: true, startedAt: true, trigger: true },

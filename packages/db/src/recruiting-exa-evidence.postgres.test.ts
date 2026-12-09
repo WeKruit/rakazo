@@ -1135,6 +1135,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
                 effectRequest: raw,
               },
               raw,
+              async () => undefined,
               publish,
             ),
           ).rejects.toThrow("already credited");

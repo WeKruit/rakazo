@@ -1,9 +1,28 @@
 import type { Actor } from "@rakazo/contracts";
 import { verifiedRequestCount } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import type { RoleRequestFacts } from "./recruiting-request-progress.js";
 import { roleRequestFacts } from "./recruiting-request-progress.js";
 
 type StateDb = Pick<PrismaClient, "$queryRaw" | "user" | "recruitingCandidateOccurrence">;
+
+/**
+ * Counted: verified people of this request, shown or not (P5). Not shown: every verified saved
+ * person the chat has not shown yet, including people found beyond N that no request has credited
+ * (user decision 2026-12-09: they are posted and count; round J: a count-only list left such
+ * people unposted). The one definition request_state and the role page's round read share.
+ */
+export function requestPeople(facts: RoleRequestFacts) {
+  const counted = [...facts.candidates.keys()].filter(
+    (key) => facts.candidates.get(key)?.state === "verified"
+      && (facts.shownInList.get(key) != null || facts.qualifiedAwaiting.has(key)),
+  );
+  const notShown = [
+    ...counted.filter((key) => facts.shownInList.get(key) === null),
+    ...facts.unclaimed.filter((key) => !counted.includes(key)),
+  ];
+  return { counted, notShown };
+}
 
 /**
  * The role's current find-N request as one read: the server's count and the people behind it.
@@ -35,19 +54,8 @@ export async function roleRequestState(
     grade: facts.grades.get(key) ?? null,
     shownInList: facts.shownInList.get(key) ?? null,
   });
-  // Counted: verified people of this request, shown or not (P5). Pending: saved, not yet verified.
-  const counted = keys.filter(
-    (key) => facts.candidates.get(key)?.state === "verified"
-      && (facts.shownInList.get(key) != null || facts.qualifiedAwaiting.has(key)),
-  );
+  const { counted, notShown } = requestPeople(facts);
   const pending = keys.filter((key) => facts.candidates.get(key)?.state === "pending");
-  // Every verified saved person the chat has not shown yet, including people found beyond N that
-  // no request has credited (user decision 2026-12-09: they are posted and count; round J: a
-  // count-only list left such people unposted).
-  const notShown = [
-    ...counted.filter((key) => facts.shownInList.get(key) === null),
-    ...facts.unclaimed.filter((key) => !counted.includes(key)),
-  ];
   return {
     // calibration_round names the request it serves (round G 12-09: a top-up list could not be
     // posted because no read gave the new request's id).
