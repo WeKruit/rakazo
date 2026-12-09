@@ -113,13 +113,15 @@ export function useKeyedRead<T>(
   load: (signal?: AbortSignal) => Promise<T>,
   slot: CacheSlot = {},
   refresh?: unknown,
+  /** False holds the read without dropping its rows or the read in flight. */
+  enabled = true,
 ) {
   const cache = useRecruitingQueryCache(slot.cache);
   const queryKey = ["recruiting", slot.key ?? key, key];
   const read = useQuery(
     {
       queryKey,
-      enabled: key !== null,
+      enabled: key !== null && enabled,
       // TanStack Query cancels a query on unmount only when its queryFn reads `signal`
       // (https://tanstack.com/query/v5/docs/framework/react/guides/query-cancellation). Forward it
       // only to loaders that take it, so a remount keeps the in-flight read instead of starting
@@ -131,17 +133,67 @@ export function useKeyedRead<T>(
     },
     cache.client,
   );
+  useRefreshRevalidation(cache, queryKey, key, refresh, read.refetch, enabled);
+  useEffect(() => {
+    if (read.isSuccess && !read.isPlaceholderData)
+      rememberRecruitingRead(slot.cache, slot.key, read.data);
+  }, [read.data, read.isSuccess, read.isPlaceholderData, slot.cache, slot.key]);
+  const data =
+    read.data ?? (slot.key ? (savedRecruitingRead(cache, slot.key) as T | undefined) : undefined);
+  const result = {
+    loading: key !== null && read.isPending && data === undefined,
+    failed: read.isError,
+    data: key === null || read.isError ? undefined : data,
+    // Only the saved display copy is shown; this page has not answered for the key yet.
+    saved: key !== null && read.data === undefined && data !== undefined,
+  } as {
+    loading: boolean;
+    failed: boolean;
+    data: T | undefined;
+    saved: boolean;
+    fetching: boolean;
+    error: unknown;
+    set: (value: T) => void;
+  };
+  // Read on demand: TanStack re-renders only for the result fields a caller reads, and a caller
+  // that reads `isFetching` re-renders on every fetch change.
+  Object.defineProperty(result, "fetching", { get: () => read.isFetching });
+  Object.defineProperty(result, "error", { get: () => read.error });
+  /** An action's reply that already carries the updated data replaces it under the same key. */
+  result.set = (value: T) => cache.client.setQueryData(queryKey, value);
+  return result;
+}
+
+/**
+ * A live-update signal for a query whose key names its data: a new signal for the same key
+ * revalidates it in place (a list, an infinite list or a single read), keeps a fetch in flight
+ * and reads once more after it lands. A new key reads by itself.
+ */
+export function useRefreshRevalidation(
+  cache: RecruitingReadCache,
+  queryKey: readonly unknown[],
+  key: string | null,
+  refresh: unknown,
+  refetch: (options: { cancelRefetch: boolean }) => unknown,
+  enabled = true,
+) {
+  const liveEnabled = useRef(enabled);
+  liveEnabled.current = enabled;
   const refreshKey = JSON.stringify([key, refresh ?? null]);
   const seenRefresh = useRef(refreshKey);
   const trailing = useRef(false);
   useEffect(() => {
     const previous = seenRefresh.current;
     seenRefresh.current = refreshKey;
-    // A new key reads by itself; only a new signal for the same key revalidates.
     if (key === null || previous === refreshKey || JSON.parse(previous)[0] !== key) return;
+    // Refetch through the hook's own observer: a scoped clear may have removed the query this
+    // render built, and the observer builds it again where an invalidation would find nothing.
     const revalidate = () =>
-      void cache.client.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
-    const inFlight = cache.client.getQueryCache().find({ queryKey, exact: true })?.promise;
+      liveEnabled.current
+        ? void refetch({ cancelRefetch: false })
+        : void cache.client.invalidateQueries({ queryKey, exact: true });
+    const query = cache.client.getQueryCache().find({ queryKey, exact: true });
+    const inFlight = query?.state.fetchStatus === "fetching" ? query.promise : undefined;
     if (!inFlight) return revalidate();
     if (trailing.current) return;
     // Read the query's state, not the hook's: a render that reads `isFetching` re-renders on every
@@ -151,21 +203,9 @@ export function useKeyedRead<T>(
       .catch(() => undefined)
       .then(() => {
         trailing.current = false;
-        if (JSON.parse(seenRefresh.current)[0] === key)
-          revalidate();
+        if (JSON.parse(seenRefresh.current)[0] === key) revalidate();
       });
   }, [refreshKey]);
-  useEffect(() => {
-    if (read.isSuccess && !read.isPlaceholderData)
-      rememberRecruitingRead(slot.cache, slot.key, read.data);
-  }, [read.data, read.isSuccess, read.isPlaceholderData, slot.cache, slot.key]);
-  const data =
-    read.data ?? (slot.key ? (savedRecruitingRead(cache, slot.key) as T | undefined) : undefined);
-  return {
-    loading: key !== null && read.isPending && data === undefined,
-    failed: read.isError,
-    data: key === null || read.isError ? undefined : data,
-  };
 }
 
 export type RoleCrm =
@@ -378,9 +418,7 @@ export function useCrmCandidateCounts(
 ) {
   const request = crmRequest(crm, "candidates", input ? { ...input, limit: COUNT_PAGE } : null);
   return useKeyedRead(
-    request
-      ? JSON.stringify(["counts", scope.spaceId, request])
-      : null,
+    request ? JSON.stringify(["counts", scope.spaceId, request]) : null,
     async () => {
       const counts = new Map<string, number>();
       let rows = 0;
@@ -423,7 +461,13 @@ export function LoadMore({
           <Trans>Could not load candidate records. Try refreshing.</Trans>
         </TabNotice>
       ) : null}
-      <Button variant="outline" size="sm" disabled={pages.loadingMore} onClick={pages.loadMore}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={pages.loadingMore}
+        aria-busy={pages.loadingMore || undefined}
+        onClick={pages.loadMore}
+      >
         <Trans>Load more</Trans>
       </Button>
     </div>
@@ -437,7 +481,7 @@ export function useSavedCorrespondence(
 ) {
   const { conversation, spaceId, roleId, refreshSignal } = props;
   return useKeyedRead<RecruitingCorrespondence>(
-    conversation ? JSON.stringify([spaceId, roleId, conversation, view, refreshSignal]) : null,
+    conversation ? JSON.stringify([spaceId, roleId, conversation, view]) : null,
     async () => {
       const value = await rpc.recruiting.correspondence({ ...conversation!, view, limit: 200 });
       // A conversation bound to a different role must not leak into this role's tab.
@@ -471,6 +515,7 @@ export function useSavedCorrespondence(
       return value;
     },
     tabCacheSlot(props, ["correspondence", spaceId, roleId, conversation, view]),
+    refreshSignal,
   );
 }
 

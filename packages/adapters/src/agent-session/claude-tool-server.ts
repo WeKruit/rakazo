@@ -10,7 +10,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
-import { getLogger } from "@rakazo/logging";
+import { getLogger, runWithLogContext } from "@rakazo/logging";
 import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -347,7 +347,9 @@ export function createClaudeToolServer(
       key,
     });
     const executeAt = Date.now();
-    const result = await t.execute(
+    // The tool's database work is named by its tool in db.tx.held.
+    const operation = typeof args.operation === "string" ? `:${args.operation}` : "";
+    const result = await runWithLogContext({ "tool.name": `${name}${operation}` }, () => t.execute(
       toolId,
       t.prepareArguments ? t.prepareArguments(args) : args,
       () => {},
@@ -380,7 +382,7 @@ export function createClaudeToolServer(
         },
       },
       context,
-    );
+    ));
     const isError = toolResultError(result) !== undefined;
     const afterAt = Date.now();
     const patch = await config.afterTool(

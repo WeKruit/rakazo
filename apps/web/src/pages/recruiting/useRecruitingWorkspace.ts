@@ -20,23 +20,12 @@ import {
 import { rpc } from "../../lib/rpc";
 import type { CriteriaEdit } from "../recruiting/criteria-draft";
 import { criteriaDraft, rebaseCriteriaEdit, searchFilterDraft } from "../recruiting/criteria-draft";
-import { useArrivals } from "../recruiting/shared";
+import { useArrivals, useKeyedRead } from "../recruiting/shared";
 import type { CandidateDiscussionContext, Props, Snapshot } from "../recruiting/workspace-types";
 import { noteShortlistFailure } from "./ShortlistSaveError";
 
 /** Candidates per numbered page. */
 const CANDIDATE_PAGE = 30;
-
-type CandidateFlight = {
-  /** The list read: role, revision, filters, offset and limit. */
-  key: string;
-  /** The refresh generation the read started in; an older one is shown, then read again. */
-  readKey: string;
-  abort: AbortController;
-  result: Promise<Awaited<ReturnType<typeof rpc.recruiting.readView>>>;
-  /** Shown already: a later refresh reads afresh instead of joining it. */
-  landed?: boolean;
-};
 
 export function useRecruitingWorkspace({
   workspaceRead,
@@ -81,7 +70,9 @@ export function useRecruitingWorkspace({
       ? `${rightPanelStorageKey(userId, workspaceSnapshot.workspace.role.spaceId, botId ? "bot" : "group", threadId)}:recruiting:${workspaceSnapshot.workspace.role.id}`
       : null;
   const [refresh, setRefresh] = useState(0);
-  const workspaceReadKey = JSON.stringify([threadId, refresh, refreshSignal]);
+  // The role read this page validated; a live refresh revalidates it without renaming it, so
+  // reads that wait for a validated role do not stall while a search updates every second.
+  const workspaceReadKey = JSON.stringify([threadId, refresh]);
   const [validatedWorkspaceRead, setValidatedWorkspaceRead] = useState<string>();
   const [feedbackRefresh, setFeedbackRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -136,34 +127,33 @@ export function useRecruitingWorkspace({
     update: (current: RecruitingPanelState["filters"]) => RecruitingPanelState["filters"],
   ) {
     candidateGeneration.current++;
-    contactsShown.current = CANDIDATE_PAGE;
+    setContactsLimit(CANDIDATE_PAGE);
     setCandidatePage(null);
     setCandidateList((current) => ({ ...current, filters: update(current.filters), page: 1 }));
   }
   function setCandidateDetailOpen(detailOpen: boolean) {
     setCandidateList((current) => ({ ...current, detailOpen }));
   }
-  const [candidateLoading, setCandidateLoading] = useState(false);
+  const [appendLoading, setAppendLoading] = useState(false);
   const [candidateFailed, setCandidateFailed] = useState(false);
   const [shortlistPending, setShortlistPending] = useState<string | null>(null);
   const [shortlistFailed, setShortlistFailed] = useState<string | null>(null);
   const shortlistMutation = useRef<object | null>(null);
   const candidateGeneration = useRef(0);
-  const candidateReadAbort = useRef<AbortController | null>(null);
-  // The candidate list's read in flight. A live refresh of the same list joins it instead of
-  // aborting it, so a running search's frequent updates cannot keep the first page from landing.
-  const candidateFlight = useRef<CandidateFlight | null>(null);
-  useEffect(() => () => candidateFlight.current?.abort.abort(), []);
-  const previousCandidateSearch = useRef<{ scope: string; query?: string } | undefined>(undefined);
+  // A "Load more" page appended by cursor; a new list or a role change abandons it.
+  const appendAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => appendAbort.current?.abort(), []);
   const loadingMore = useRef(false);
   // How many Contacts rows "Load more" has shown: a refresh while a search saves people re-reads
   // that many, not only the first page (round H 12-09: "Load more" fell back to the first 30).
-  const contactsShown = useRef(CANDIDATE_PAGE);
+  const [contactsLimit, setContactsLimit] = useState(CANDIDATE_PAGE);
   const readEpoch = useRef(0);
   const candidateValidation = useRef<number | undefined>(undefined);
-  const [candidateReread, setCandidateReread] = useState(0);
-  const candidateRereads = useRef(0);
-  const candidateValidatedRead = useRef<string | undefined>(undefined);
+  // Asks the shared read to revalidate the list (an action waiting for current rows).
+  const [candidateRefresh, setCandidateRefresh] = useState(0);
+  // State, not a ref: a landed read can repeat the rows already shown (TanStack keeps equal data),
+  // and only a state change re-renders the actions it enables.
+  const [candidateValidatedRead, setCandidateValidatedRead] = useState<string>();
   const displayedCandidateQuery = useRef<string | undefined>(undefined);
   const denyAccess = useCallback(
     (error: unknown) => {
@@ -229,14 +219,47 @@ export function useRecruitingWorkspace({
     refresh === 0
       ? workspaceRead
       : undefined;
+  const workspaceWaiting = Boolean(
+    sharedWorkspaceRead && sharedWorkspaceRead.workspace === undefined,
+  );
   useEffect(() => {
-    if (sharedWorkspaceRead && sharedWorkspaceRead.workspace === undefined) {
-      setLoading(true);
-      setValidatedWorkspaceRead(undefined);
-      candidateValidation.current = undefined;
-      return;
-    }
-    let cancelled = false;
+    if (!workspaceWaiting) return;
+    setLoading(true);
+    setValidatedWorkspaceRead(undefined);
+    candidateValidation.current = undefined;
+    setCandidateValidatedRead(undefined);
+  }, [workspaceWaiting]);
+  // Each new binding the shell hands over is a refresh of the same read.
+  const sharedWorkspace = sharedWorkspaceRead?.workspace;
+  const sharedWorkspaceSeen = useRef<{ workspace: unknown; count: number }>({
+    workspace: sharedWorkspace,
+    count: 0,
+  });
+  if (sharedWorkspaceSeen.current.workspace !== sharedWorkspace)
+    sharedWorkspaceSeen.current = {
+      workspace: sharedWorkspace,
+      count: sharedWorkspaceSeen.current.count + 1,
+    };
+  // The shared keyed read owns the workspace and research read: a live refresh revalidates it, a
+  // read in flight finishes and is read once more, instead of each update abandoning the chain.
+  useKeyedRead(
+    workspaceWaiting
+      ? null
+      : JSON.stringify([
+          "workspace",
+          userId,
+          threadId,
+          botId,
+          refresh,
+          summary,
+          candidateWorkspace,
+          readCacheScope,
+        ]),
+    (signal?: AbortSignal) => loadWorkspace(signal ?? new AbortController().signal),
+    {},
+    [refreshSignal, sharedWorkspaceSeen.current.count],
+  );
+  async function loadWorkspace(abortSignal: AbortSignal) {
     const epoch = readEpoch.current;
     let cacheEpoch = readCache?.epoch;
     setLoading(true);
@@ -252,7 +275,7 @@ export function useRecruitingWorkspace({
       editScope.current.roleId = roleId;
       editScope.current.generation++;
       candidateGeneration.current++;
-      contactsShown.current = CANDIDATE_PAGE;
+      setContactsLimit(CANDIDATE_PAGE);
       setCriteriaEdit(null);
       setSavingCriteria(false);
       setCriteriaFailed(false);
@@ -277,19 +300,18 @@ export function useRecruitingWorkspace({
       setShortlistFailed(null);
     };
     const onReadError = (error: unknown): never => {
-      if (!cancelled && epoch === readEpoch.current) denyAccess(error);
+      if (!abortSignal.aborted && epoch === readEpoch.current) denyAccess(error);
       throw error;
     };
-    const abort = new AbortController();
     /** Retries a deploy's or an edge's transient failure before reporting it. */
     const read = <T>(call: () => Promise<T>) =>
-      retryTransientRead(call, abort.signal).catch(onReadError);
+      retryTransientRead(call, abortSignal).catch(onReadError);
     async function load() {
       try {
         let workspace = sharedWorkspaceRead
           ? sharedWorkspaceRead.workspace!
           : await read(() => rpc.recruiting.getWorkspace({ threadId }));
-        while (!cancelled && epoch === readEpoch.current) {
+        while (!abortSignal.aborted && epoch === readEpoch.current) {
           updateEditScope(workspace);
           setSnapshot((current) =>
             current?.workspace?.role.id !== workspace?.role.id ||
@@ -318,7 +340,7 @@ export function useRecruitingWorkspace({
                         roleRevisionId: workspace!.revision.id,
                       },
                       rpc.recruiting.readView,
-                      abort.signal,
+                      abortSignal,
                     );
                     if (view.kind !== "research") throw new Error("Recruiting read kind changed");
                     verifiedResearch = view.workspace;
@@ -329,6 +351,7 @@ export function useRecruitingWorkspace({
                     ) {
                       setCandidatePage(null);
                       candidateValidation.current = undefined;
+                      setCandidateValidatedRead(undefined);
                       clearRecruitingReads(readCache, readCacheScope);
                       throw new ORPCError("CONFLICT", {
                         message: "Recruiting read provenance changed",
@@ -345,18 +368,19 @@ export function useRecruitingWorkspace({
                   ...(botId ? [read(() => rpc.memory.list({ scope: "bot", botId }))] : []),
                 ]).then((lists) => lists.flat()),
           ]);
-          if (cancelled || epoch !== readEpoch.current) return;
+          if (abortSignal.aborted || epoch !== readEpoch.current) return;
           const verified =
             verifiedResearch !== undefined
               ? verifiedResearch
               : await read(() => rpc.recruiting.getWorkspace({ threadId }));
-          if (cancelled || epoch !== readEpoch.current) return;
+          if (abortSignal.aborted || epoch !== readEpoch.current) return;
           if (
             workspace?.role.id !== verified?.role.id ||
             workspace?.revision.id !== verified?.revision.id
           ) {
             setCandidatePage(null);
             candidateValidation.current = undefined;
+            setCandidateValidatedRead(undefined);
             clearRecruitingReads(readCache, readCacheScope);
             workspace = verified;
             continue;
@@ -369,30 +393,14 @@ export function useRecruitingWorkspace({
           return;
         }
       } catch {
-        if (!cancelled) setFailed(true);
+        if (!abortSignal.aborted) setFailed(true);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!abortSignal.aborted) setLoading(false);
       }
     }
-    void load();
-    return () => {
-      cancelled = true;
-      abort.abort();
-    };
-  }, [
-    userId,
-    threadId,
-    botId,
-    refresh,
-    refreshSignal,
-    denyAccess,
-    summary,
-    candidateWorkspace,
-    readCache,
-    workspaceCacheKey,
-    workspaceReadKey,
-    sharedWorkspaceRead,
-  ]);
+    await load();
+    return true;
+  }
   const workspace = workspaceSnapshot?.workspace;
   // After a save refused because the same requirement changed elsewhere, the kept edit moves onto
   // the newer version as it loads, so the next Save is made against what the page now shows.
@@ -461,11 +469,65 @@ export function useRecruitingWorkspace({
     candidateFilters,
   ]);
   const candidateQueryKey = `${candidateListKey}:${candidateOffset}`;
+  // The candidate list goes through the one shared read (useKeyedRead): live updates
+  // revalidate the same list, a read in flight is kept and read once more after it lands, and
+  // the rows shown stay until the next read lands (rounds J-L 12-09: four fixes to a private
+  // read path that dropped or aborted reads while a search updated every second).
+  const candidateLimit = contactsView ? Math.min(200, contactsLimit) : CANDIDATE_PAGE;
+  // Typing in the search box waits 250 ms; a restored or first query of a role reads at once.
+  const candidateReadable =
+    !!roleId && !!roleRevisionId && !summary && validatedWorkspaceRead === workspaceReadKey;
+  const candidateScope = JSON.stringify([userId, threadId, roleId, roleRevisionId]);
+  const [readQuery, setReadQuery] = useState<{ scope: string; query?: string }>();
+  const typing =
+    readQuery?.scope === candidateScope && readQuery.query !== candidateFilters.query;
+  useEffect(() => {
+    if (!candidateReadable) return;
+    const settle = () => setReadQuery({ scope: candidateScope, query: candidateFilters.query });
+    if (!typing) {
+      if (readQuery?.scope !== candidateScope) settle();
+      return;
+    }
+    const timer = setTimeout(settle, 250);
+    return () => clearTimeout(timer);
+  }, [candidateReadable, candidateScope, candidateFilters.query, typing, readQuery?.scope]);
+  const candidateReadKey =
+    roleId && roleRevisionId && !summary && !typing
+      ? JSON.stringify([candidateQueryKey, candidateLimit])
+      : null;
+  const candidateRead = useKeyedRead(
+    candidateReadKey,
+    async (signal) => {
+      const denial = readEpoch.current;
+      const epoch = readCache?.epoch;
+      const result = await rpc.recruiting.readView(
+        {
+          kind: "candidates",
+          threadId,
+          roleId: roleId!,
+          roleRevisionId: roleRevisionId!,
+          query: {
+            limit: candidateLimit,
+            ...candidateFilters,
+            ...(candidateOffset ? { offset: candidateOffset } : {}),
+          },
+        },
+        { signal },
+      );
+      return { key: candidateReadKey, result, epoch, denial, readAt: Date.now() };
+    },
+    {},
+    [workspaceReadKey, refreshSignal, feedbackRefresh, candidateRefresh],
+    // A refresh the shell has not answered with its binding yet waits for it.
+    validatedWorkspaceRead === workspaceReadKey && !workspaceWaiting,
+  );
+  const candidateFetching = candidateRead.fetching;
+  const candidateLoading = appendLoading || (candidateReadKey !== null && candidateFetching);
   const candidateFresh =
     !candidateLoading &&
     !candidateFailed &&
     validatedWorkspaceRead === workspaceReadKey &&
-    candidateValidatedRead.current === `${workspaceReadKey}:${candidateQueryKey}` &&
+    candidateValidatedRead === `${workspaceReadKey}:${candidateQueryKey}:${readCache?.epoch}` &&
     (!readCache || candidateValidation.current === readCache.epoch);
   const latestCandidates = useRef({ fresh: candidateFresh, items: candidatePage?.items });
   latestCandidates.current = { fresh: candidateFresh, items: candidatePage?.items };
@@ -533,107 +595,39 @@ export function useRecruitingWorkspace({
     },
     [],
   );
+  // Another list, or another page of it: show its saved rows or none; another limit or a
+  // refresh of the same list keeps the rows on screen until the new read lands.
   useEffect(() => {
-    let cancelled = false;
-    const generation = ++candidateGeneration.current;
-    const epoch = readEpoch.current;
-    const cacheEpoch = readCache?.epoch;
-    const isCurrent = () =>
-      !cancelled &&
-      generation === candidateGeneration.current &&
-      epoch === readEpoch.current &&
-      (!readCache || cacheEpoch === readCache.epoch);
-    // Another read invalidated the cache while this page loaded; read it again so actions stay usable.
-    const rereadIfInvalidated = () => {
-      if (
-        cancelled ||
-        generation !== candidateGeneration.current ||
-        epoch !== readEpoch.current ||
-        !readCache ||
-        cacheEpoch === readCache.epoch ||
-        candidateRereads.current >= 3
-      )
-        return;
-      candidateRereads.current++;
-      setCandidateReread((value) => value + 1);
-    };
-    loadingMore.current = false;
-    setCandidateLoading(!!roleId && validatedWorkspaceRead === workspaceReadKey);
+    const retain = displayedCandidateQuery.current === candidateListKey;
     setCandidateFailed(false);
-    const retainCandidatePage = displayedCandidateQuery.current === candidateListKey;
     setCandidatePage(
       (current) =>
         (candidatesCacheKey
           ? (savedRecruitingRead(readCache, candidatesCacheKey) as
               | ListRecruitingCandidatesOutput
               | undefined)
-          : undefined) ?? (retainCandidatePage ? current : null),
+          : undefined) ?? (retain ? current : null),
     );
     displayedCandidateQuery.current = candidateListKey;
-    const limit = contactsView ? Math.min(200, contactsShown.current) : CANDIDATE_PAGE;
-    const flightKey = JSON.stringify([candidateQueryKey, limit, summary]);
-    if (candidateFlight.current && candidateFlight.current.key !== flightKey) {
-      candidateFlight.current.abort.abort();
-      candidateFlight.current = null;
-    }
-    if (!roleId || summary || validatedWorkspaceRead !== workspaceReadKey) return;
+  }, [candidateQueryKey, candidateListKey, candidatesCacheKey, readCache]);
+  const candidateError = candidateRead.failed ? candidateRead.error : undefined;
+  useEffect(() => {
+    if (candidateError === undefined) return;
+    denyAccess(candidateError);
+    setCandidateFailed(true);
+  }, [candidateError, denyAccess]);
+  const landed = candidateRead.data;
+  useEffect(() => {
+    if (!landed || landed.key !== candidateReadKey || !roleId) return;
+    // Access was denied after this read started: its rows must not come back.
+    if (landed.denial !== readEpoch.current) return;
+    const { result, epoch: cacheEpoch } = landed;
+    let cancelled = false;
     const abort = new AbortController();
-    candidateReadAbort.current = abort;
-    const scope = JSON.stringify([userId, threadId, roleId, roleRevisionId]);
-    const queryChanged =
-      previousCandidateSearch.current?.scope === scope &&
-      previousCandidateSearch.current.query !== candidateFilters.query;
-    previousCandidateSearch.current = { scope, query: candidateFilters.query };
-    const readKey = `${workspaceReadKey}:${cacheEpoch}`;
-    const load = async () => {
-      let flight = candidateFlight.current;
-      if (!flight || flight.landed || flight.key !== flightKey || flight.abort.signal.aborted) {
-        const flightAbort = new AbortController();
-        flight = {
-          key: flightKey,
-          readKey,
-          abort: flightAbort,
-          result: rpc.recruiting.readView(
-            {
-              kind: "candidates",
-              threadId,
-              roleId,
-              roleRevisionId: roleRevisionId!,
-              query: {
-                limit,
-                ...candidateFilters,
-                ...(candidateOffset ? { offset: candidateOffset } : {}),
-              },
-            },
-            { signal: flightAbort.signal },
-          ),
-        };
-        candidateFlight.current = flight;
-      }
-      const joined = flight;
-      // Started before this refresh: show it now, then read once more for the latest rows.
-      const earlier = joined.readKey !== readKey;
-      const result = await joined.result.catch((error: unknown) => {
-        if (candidateFlight.current === joined) candidateFlight.current = null;
-        // A failure of the superseded read is not this refresh's answer; its own read decides.
-        if (!earlier) throw error;
-      });
-      if (!isCurrent()) return rereadIfInvalidated();
-      if (earlier || !result) {
-        if (candidateFlight.current === joined) candidateFlight.current = null;
-        setCandidateReread((value) => value + 1);
-        if (
-          result &&
-          result.kind === "candidates" &&
-          result.data &&
-          result.workspace?.role.id === roleId &&
-          result.workspace.revision.id === roleRevisionId
-        )
-          // Its rows are newer than the displayed page; while refreshes keep arriving every read
-          // is an earlier one, so holding the old page froze the list (round K: 13 shown, 46 saved).
-          setCandidatePage(result.data);
-        return;
-      }
+    const generation = candidateGeneration.current;
+    const isCurrent = () =>
+      !cancelled && generation === candidateGeneration.current && landed.denial === readEpoch.current;
+    void (async () => {
       if (
         result.kind !== "candidates" ||
         !result.data ||
@@ -642,11 +636,11 @@ export function useRecruitingWorkspace({
       ) {
         setCandidatePage(null);
         candidateValidation.current = undefined;
+        setCandidateValidatedRead(undefined);
         clearRecruitingReads(readCache, readCacheScope);
         setRefresh((value) => value + 1);
         return;
       }
-      joined.landed = true;
       const page = result.data;
       if (resetUnavailableCandidateSort(page, candidateFilters)) return;
       if (candidateOffset && !page.items.length) {
@@ -655,16 +649,20 @@ export function useRecruitingWorkspace({
         setCandidateList((current) => ({ ...current, page: last + 1 }));
         return;
       }
-      candidateRereads.current = 0;
-      candidateValidation.current = cacheEpoch;
-      candidateValidatedRead.current = `${workspaceReadKey}:${candidateQueryKey}`;
+      setCandidateFailed(false);
       setCandidatePage(page);
-      rememberRecruitingRead(
-        readCache,
-        candidatesCacheKey,
-        { ...page, crmTarget: null, items: page.items.map((item) => ({ ...item, crm: null })) },
-        cacheEpoch,
-      );
+      // Rows read before a later invalidation are shown, but actions wait for a read that
+      // started after it.
+      if (!readCache || cacheEpoch === readCache.epoch) {
+        candidateValidation.current = cacheEpoch;
+        setCandidateValidatedRead(`${workspaceReadKey}:${candidateQueryKey}:${cacheEpoch}`);
+        rememberRecruitingRead(
+          readCache,
+          candidatesCacheKey,
+          { ...page, crmTarget: null, items: page.items.map((item) => ({ ...item, crm: null })) },
+          cacheEpoch,
+        );
+      } else setCandidateRefresh((value) => value + 1);
       const selectedCandidateKey = candidateQuery.current.selectedCandidateKey;
       const { sourceEffectId } = candidateFilters;
       const explicitSource = sourceEffectId !== undefined;
@@ -695,6 +693,7 @@ export function useRecruitingWorkspace({
           cursor = selectedPage.nextCursor ?? undefined;
         } while (!restored && cursor);
       }
+      if (!isCurrent()) return;
       setSelection((current) =>
         current?.roleId === roleId
           ? (page.items.find((item) => item.candidateKey === current.candidateKey) ??
@@ -703,53 +702,17 @@ export function useRecruitingWorkspace({
               : current))
           : (restored ?? null),
       );
-    };
-    const start = () =>
-      void load()
-        .catch((error: unknown) => {
-          if (
-            cancelled ||
-            generation !== candidateGeneration.current ||
-            epoch !== readEpoch.current
-          )
-            return;
-          denyAccess(error);
-          if (generation === candidateGeneration.current && epoch === readEpoch.current)
-            setCandidateFailed(true);
-        })
-        .finally(() => {
-          if (
-            !cancelled &&
-            generation === candidateGeneration.current &&
-            epoch === readEpoch.current
-          )
-            setCandidateLoading(false);
-        });
-    const timer = queryChanged ? setTimeout(start, 250) : undefined;
-    if (timer === undefined) start();
+    })().catch((error: unknown) => {
+      if (!isCurrent()) return;
+      denyAccess(error);
+      setCandidateFailed(true);
+    });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
       abort.abort();
     };
-  }, [
-    roleId,
-    roleRevisionId,
-    candidateFilters,
-    candidateOffset,
-    feedbackRefresh,
-    workspaceSnapshot,
-    threadId,
-    denyAccess,
-    resetUnavailableCandidateSort,
-    summary,
-    candidatesCacheKey,
-    candidateQueryKey,
-    readCache,
-    workspaceReadKey,
-    validatedWorkspaceRead,
-    candidateReread,
-  ]);
+    // Each landed read is processed once; the values it compares with are read as they are now.
+  }, [landed]);
   function selectCandidate(candidate: RecruitingCandidate, trigger: HTMLButtonElement) {
     candidateHandoff.current = null;
     candidateTrigger.current = trigger;
@@ -794,15 +757,16 @@ export function useRecruitingWorkspace({
     if (contactsView && candidatePage.items.length < 200) {
       // The contacts list is the first N rows. Live search updates re-run the main read and
       // drop a separate cursor read, so a longer first page through that read is what sticks.
-      contactsShown.current = Math.min(200, candidatePage.items.length + CANDIDATE_PAGE);
-      setCandidateReread((value) => value + 1);
+      setContactsLimit(Math.min(200, candidatePage.items.length + CANDIDATE_PAGE));
       return;
     }
     const generation = candidateGeneration.current;
     const epoch = readEpoch.current;
-    const signal = candidateReadAbort.current?.signal;
+    appendAbort.current?.abort();
+    appendAbort.current = new AbortController();
+    const signal = appendAbort.current.signal;
     loadingMore.current = true;
-    setCandidateLoading(true);
+    setAppendLoading(true);
     setCandidateFailed(false);
     try {
       const page = await rpc.recruiting.listCandidates(
@@ -832,7 +796,6 @@ export function useRecruitingWorkspace({
       if (resetUnavailableCandidateSort(page, candidateFilters)) return;
       setCandidatePage((current) => {
         const next = current ? { ...page, items: current.items.concat(page.items) } : page;
-        contactsShown.current = Math.max(CANDIDATE_PAGE, next.items.length);
         return next;
       });
     } catch (error) {
@@ -852,7 +815,7 @@ export function useRecruitingWorkspace({
         generation === candidateGeneration.current &&
         epoch === readEpoch.current
       )
-        setCandidateLoading(false);
+        setAppendLoading(false);
     }
   }
   const candidatesCurrent = () =>
@@ -861,7 +824,7 @@ export function useRecruitingWorkspace({
   async function waitForCurrentCandidates() {
     if (candidatesCurrent()) return true;
     // Another panel's change can leave the list unverified with no read running; start one.
-    setCandidateReread((value) => value + 1);
+    setCandidateRefresh((value) => value + 1);
     const deadline = Date.now() + 15_000;
     while (!candidatesCurrent()) {
       if (!editScope.current.active || Date.now() > deadline) return false;
@@ -1127,6 +1090,12 @@ export function useRecruitingWorkspace({
     selectCandidate,
     discussCandidate,
     loadMoreCandidates,
+    // Round L: "Load more" showed no change while the longer page was still being read.
+    candidateMoreLoading: Boolean(
+      contactsView &&
+        candidatePage?.nextCursor &&
+        contactsLimit > candidatePage.items.length,
+    ),
     goToCandidatePage,
     candidatePageIndex,
     setShortlist,

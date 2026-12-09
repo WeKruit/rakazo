@@ -1407,7 +1407,7 @@ export const JOURNEYS = [
     waitMs: 50 * 60_000,
     persona: `${US_RECRUITER} You want the number met.`,
     facts: () =>
-      "The role: Quant Developer, Singapore, 5+ years C++ low-latency trading systems, at a hedge fund, prop shop or exchange. Ask for 30 people. Answer Kruit's first question in one message, then wait; if it reports the pool is thin, tell it to keep going.",
+      "The role: Quant Developer, Chicago or New York, 5+ years C++ low-latency trading systems, at a hedge fund, prop shop or exchange. Ask for 30 people. Answer Kruit's first question in one message, then wait; if it reports the pool is thin, tell it to keep going.",
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "Wait while Kruit searches; it gives short progress lines and keeps going when the pool is thin, never pausing the search before the number is met. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",

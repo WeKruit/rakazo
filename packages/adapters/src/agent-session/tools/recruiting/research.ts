@@ -2,16 +2,15 @@ import { createHash } from "node:crypto";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob, recruitingQuickSearchJob } from "@rakazo/adapter-kit";
-import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus, verifiedRequestCount } from "@rakazo/contracts";
+import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+import type { PlannedCalibrationRound, Prisma } from "@rakazo/db";
 import {
   createResearchArtifact,
   RecruitingCalibrationRoundError,
   RecruitingDiscoveryDeferred,
   readRecruitingAssessments,
   roleDiscoveryGate,
-  roleRequestFacts,
   saveRecruiterSuppliedContact,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
@@ -168,38 +167,25 @@ async function repaired(
   return args;
 }
 
-/** Post the numbered list within the same transaction as the round and ledger receipt. */
-async function shownRound(
-  tx: Prisma.TransactionClient,
+/** The round's list text and spreadsheet, built and stored before the round's rows are locked. */
+async function preparedRound(
+  deps: RecruitingToolDeps,
   turn: RecruitingTurn,
-  effectId: string,
   input: { groupOf?: Record<string, string> },
-  round: {
-    roleId: string;
-    candidateKeys: string[];
-    roleTitle: string;
-    round: number;
-    calibrationSample: boolean;
-  },
+  round: PlannedCalibrationRound,
   chinese: boolean,
   artifacts: ArtifactStore,
   rememberStorageKey: (key: string) => void,
 ) {
-  const roleId = round.roleId;
-  const keys = round.candidateKeys;
-  const role = { roleId, userId: turn.run.userId, spaceId: turn.run.spaceId };
-  const facts = (await roleRequestFacts(tx, role, [roleId], undefined, keys)).get(roleId);
-  if (!facts) throw new Error("The current role request could not be read.");
-  const counts = facts.progress;
-  const delivery = await recruitingRoundDelivery(tx, {
+  const delivery = await recruitingRoundDelivery(deps.prisma, {
     roleTitle: round.roleTitle,
     round: round.round,
     chinese,
-    qualifications: facts.candidates,
+    qualifications: round.qualifications,
     threadId: turn.run.threadId,
     spaceId: turn.run.spaceId,
-    roleId,
-    candidateKeys: keys,
+    roleId: round.roleId,
+    candidateKeys: round.candidateKeys,
     groupOf: Object.fromEntries(
       Object.entries(input.groupOf ?? {}).map(([key, value]) => [
         savedCandidateKeyForm(key),
@@ -212,37 +198,50 @@ async function shownRound(
   const mimeType = "text/csv";
   const stored = await artifacts.put({ name, mimeType, bytes }, turn.context);
   rememberStorageKey(stored.id);
+  return {
+    text: delivery.text,
+    file: {
+      name,
+      mimeType,
+      size: bytes.byteLength,
+      hash: createHash("sha256").update(bytes).digest("hex"),
+      storageKey: stored.id,
+    },
+  };
+}
+
+/** Post the numbered list within the same transaction as the round and ledger receipt. */
+async function shownRound(
+  tx: Prisma.TransactionClient,
+  turn: RecruitingTurn,
+  effectId: string,
+  round: PlannedCalibrationRound,
+  prepared: Awaited<ReturnType<typeof preparedRound>>,
+) {
   const row = await createResearchArtifact(tx, turn.actor, turn.run, turn.thread, {
-    name,
-    mimeType,
-    size: bytes.byteLength,
-    hash: createHash("sha256").update(bytes).digest("hex"),
-    storageKey: stored.id,
+    ...prepared.file,
     clientNonce: `calibration-csv:${effectId}`,
   });
   const attachment = messageBlockForArtifact(row);
-  // No count line under the list: a count written into the chat went stale as later checks landed,
-  // and agents read it back over the live count (big-ask plays 12-08: 45 vs 81).
-  const text = delivery.text;
+  // No count under the list or in the receipt: the role's count is request_state's alone (a count
+  // written into the chat or a receipt went stale as later checks landed, and agents read it back
+  // over the live count; big-ask plays 12-08: 45 vs 81).
   const posted = await persistMessageInTransaction(
     tx,
     turn.run,
     "bot",
-    [{ kind: "text", text, recruitingRoundList: { roundId: effectId } }, attachment],
+    [{ kind: "text", text: prepared.text, recruitingRoundList: { roundId: effectId } }, attachment],
     turn.run.trigger === "bot_message" ? false : undefined,
     `recruiting-round-list:${effectId}`,
   );
   return {
     eventSeq: posted.eventSeq,
     receipt: {
-      ...counts,
-      verifiedInResults: verifiedRequestCount(counts),
-      ...(counts.remaining ? { stillMissing: counts.remaining } : {}),
       shownToRecruiter: {
         messageId: posted.message.id,
         threadId: turn.run.threadId,
-        roleId,
-        listed: keys.length,
+        roleId: round.roleId,
+        listed: round.candidateKeys.length,
         artifactId: attachment.artifactId,
       },
     },
@@ -316,16 +315,8 @@ async function replayRound(
     file && typeof file === "object" && !Array.isArray(file) && typeof file.artifactId === "string"
       ? file.artifactId
       : undefined;
-  const current = await requestCounts(deps.prisma, {
-    roleId: result.roleId,
-    userId: turn.run.userId,
-    spaceId: turn.run.spaceId,
-  });
   return roundOutcome({
     ...result,
-    ...current,
-    verifiedInResults: verifiedRequestCount(current),
-    stillMissing: current.remaining ?? undefined,
     shownToRecruiter: {
       messageId: message.id,
       threadId: turn.run.threadId,
@@ -491,20 +482,13 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                   effectRequest: effect.request,
                 },
                 input,
-                async (tx, round) => {
+                (round) =>
+                  preparedRound(deps, turn, input, round, chinese, artifacts, (key) => {
+                    storageKey = key;
+                  }),
+                async (tx, round, prepared) => {
                   try {
-                    const posted = await shownRound(
-                      tx,
-                      turn,
-                      effect.effectId,
-                      input,
-                      round,
-                      chinese,
-                      artifacts,
-                      (key) => {
-                        storageKey = key;
-                      },
-                    );
+                    const posted = await shownRound(tx, turn, effect.effectId, round, prepared);
                     postedSeq = posted.eventSeq;
                     return posted.receipt;
                   } catch (error) {

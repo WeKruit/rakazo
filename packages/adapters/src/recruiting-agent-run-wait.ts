@@ -9,6 +9,7 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  appendEvent,
   appendEventInTransaction,
   continueRoleDiscovery,
   nativeRecruiterDeliveryKey,
@@ -188,32 +189,36 @@ async function observeSearchProgress(
   const previous = saved && Array.isArray(saved.eventIds) ? saved : null;
   const next = await readEvents(bound.runId, previous);
   if (!next) return;
-  return prisma.$transaction(async (tx) => {
-    if (!(await lockSearchRole(tx, thread, bound.roleId))) return;
-    const changed =
-      await tx.$executeRaw`UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingSearchPreview}',${JSON.stringify(next)}::jsonb)
-      FROM recruiting_search_requests q
-      WHERE e.id=${original.id} AND e."spaceId"=${thread.spaceId} AND e.status='completed'
-        AND q."roleId"=${bound.roleId} AND q."sourceMessageId"=${bound.requestId}
-        AND q."activeSearchKey"=e."idempotencyKey" AND q."stoppedAt" IS NULL
-        AND NOT EXISTS (SELECT 1 FROM recruiting_search_requests newer
-          WHERE newer."roleId"=q."roleId" AND newer."sourceSeq">q."sourceSeq")
-        AND e.result #>> '{recruitingSearchBinding,runId}'=${bound.runId}
-        AND NOT (e.result ? 'recruitingTerminalEffectId')
-        AND (e.result -> 'recruitingSearchPreview') IS NOT DISTINCT FROM ${saved ? JSON.stringify(saved) : null}::jsonb`;
-    if (
-      changed &&
-      (next.sources !== (previous?.sources ?? 0) || (next.started && !previous?.started))
-    ) {
-      return appendEventInTransaction(tx, {
-        spaceId: thread.spaceId,
-        threadId: thread.id,
-        botId,
-        type: "recruiting.changed",
-        payload: { roleId: bound.roleId },
-      });
-    }
-  });
+  // One compare-and-set statement, no role or conversation lock: the preview is progress only,
+  // the update names the active request and the previous preview, and the change event is one
+  // statement of its own (stage round K 12-09: this 5 s observer held the role row while waiting
+  // for the conversation row, and every recruiting tool's role guard queued behind it, up to 12 s).
+  const changed =
+    await prisma.$executeRaw`UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingSearchPreview}',${JSON.stringify(next)}::jsonb)
+    FROM recruiting_search_requests q, recruiting_roles r, threads t
+    WHERE e.id=${original.id} AND e."spaceId"=${thread.spaceId} AND e.status='completed'
+      AND r.id=${bound.roleId} AND r."archivedAt" IS NULL AND t.id=${thread.id}
+      AND t."activeRecruitingRoleId"=r.id AND r."sourceThreadId"=t.id
+      AND t."userId"=${thread.userId} AND t."spaceId"=${thread.spaceId}
+      AND q."roleId"=r.id AND q."sourceMessageId"=${bound.requestId}
+      AND q."activeSearchKey"=e."idempotencyKey" AND q."stoppedAt" IS NULL
+      AND NOT EXISTS (SELECT 1 FROM recruiting_search_requests newer
+        WHERE newer."roleId"=q."roleId" AND newer."sourceSeq">q."sourceSeq")
+      AND e.result #>> '{recruitingSearchBinding,runId}'=${bound.runId}
+      AND NOT (e.result ? 'recruitingTerminalEffectId')
+      AND (e.result -> 'recruitingSearchPreview') IS NOT DISTINCT FROM ${saved ? JSON.stringify(saved) : null}::jsonb`;
+  if (
+    changed &&
+    (next.sources !== (previous?.sources ?? 0) || (next.started && !previous?.started))
+  ) {
+    return appendEvent(prisma, {
+      spaceId: thread.spaceId,
+      threadId: thread.id,
+      botId,
+      type: "recruiting.changed",
+      payload: { roleId: bound.roleId },
+    });
+  }
 }
 
 type ReadObservation = {
@@ -279,11 +284,11 @@ async function recordSearchRead(
   previous: ReadObservation | undefined,
   next: ReadObservation,
   ended: boolean,
-) {
-  return prisma.$transaction(async (tx) => {
-    if (!(await lockSearchRole(tx, { ...key, id: key.threadId }, bound.roleId))) return;
-    if (!(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length) return;
-    const changed = await tx.$executeRaw`UPDATE external_effects e SET result=jsonb_set(result,
+): Promise<{ saved: true; seq?: number; sessionId?: string } | undefined> {
+  // Each poll records its read with one compare-and-set statement and no lock; only a read that
+  // changes what the role was told takes the role and conversation for its notice.
+  if (!(await uncollectedRecruitingSearches(prisma, 1, bound.creationKey)).length) return;
+  const changed = await prisma.$executeRaw`UPDATE external_effects e SET result=jsonb_set(result,
       '{recruitingSearchRead}', ${JSON.stringify(next)}::jsonb)
       FROM runs r WHERE e."idempotencyKey"=${bound.creationKey} AND e."runId"=r.id
         AND e."spaceId"=${key.spaceId} AND r."threadId"=${key.threadId} AND r."botId"=${key.botId}
@@ -291,8 +296,11 @@ async function recordSearchRead(
         AND e.result#>>'{recruitingSearchBinding,runId}'=${bound.runId}
         AND NOT e.result ? 'recruitingTerminalEffectId' AND NOT e.result ? 'recruitingCollectionEffectId'
         AND (e.result->'recruitingSearchRead') IS NOT DISTINCT FROM ${previous ? JSON.stringify(previous) : null}::jsonb`;
-    if (!changed) return;
-    if (previous?.issue?.reason === next.issue?.reason || ended) return { saved: true };
+  if (!changed) return;
+  if (previous?.issue?.reason === next.issue?.reason || ended) return { saved: true };
+  return prisma.$transaction(async (tx) => {
+    if (!(await lockSearchRole(tx, { ...key, id: key.threadId }, bound.roleId))) return;
+    if (!(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length) return;
     const event = await appendEventInTransaction(tx, {
       ...key,
       type: "recruiting.changed",

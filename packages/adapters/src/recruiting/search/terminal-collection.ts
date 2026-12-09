@@ -42,7 +42,7 @@ export async function settleRecruitingSearchReceipt(
   sourceId: string,
   completed: boolean,
 ) {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR NO KEY UPDATE`;
   await markRecruitingSearchCollected(tx, binding, sourceId, completed && !!binding.roundDirections?.length);
   await releaseRecruitingDiscovery(tx, binding);
   if (!completed || !binding.requestId || binding.candidateKeys.length) return;

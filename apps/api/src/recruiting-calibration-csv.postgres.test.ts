@@ -332,12 +332,11 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       const tool = researchTool(deps);
       const result = (await tool.run(input, call)) as {
         shownToRecruiter: { artifactId: string; messageId: string };
-        counted: number;
-        verifiedAwaitingPresentation?: number;
-        verifiedInResults: number;
       };
       expect(result).toMatchObject({ chatDelivery: expect.stringContaining("already see this round") });
-      expect(result.verifiedInResults).toBe(result.counted + (result.verifiedAwaitingPresentation ?? 0));
+      // The round's receipt carries no count: the role's count is request_state's alone.
+      expect(result).not.toHaveProperty("verifiedInResults");
+      expect(result).not.toHaveProperty("counted");
       const receipt = result.shownToRecruiter;
       const message = await prisma.message.findUniqueOrThrow({
         where: { id: receipt.messageId },

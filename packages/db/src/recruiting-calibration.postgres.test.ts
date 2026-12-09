@@ -117,6 +117,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       actor,
       { runId, effectId: effect.id, effectRequest: request },
       request,
+      async () => undefined,
       async (tx, recorded) => {
         if (refusePublication) throw new Error("public message insert failed");
         const message = await createThreadMessageInTransaction(tx, {
@@ -134,7 +135,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
           ],
         });
         return {
-          counted: candidateKeys.length,
           shownToRecruiter: {
             messageId: message.id,
             threadId,

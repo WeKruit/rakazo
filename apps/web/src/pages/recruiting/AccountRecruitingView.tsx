@@ -6,9 +6,7 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
-import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
 import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
-import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
 import { AccountInbox } from "./AccountInbox";
@@ -99,18 +97,6 @@ export function AccountRecruitingView({
   const [loadingMore, setLoadingMore] = useState<string>();
   const [taskError, setTaskError] = useState(false);
   const [reload, setReload] = useState(0);
-  // Every recruiting row written for this account announces itself on the account stream, so an
-  // open page re-reads whoever wrote it (mail sent at night, a search a role ran).
-  useEffect(() => {
-    const queue = createCoalescedRefresh(() => setReload((value) => value + 1), {
-      windowMs: 1_000,
-    });
-    const stop = subscribeRecruitingChanges(() => queue.request());
-    return () => {
-      stop();
-      queue.dispose();
-    };
-  }, []);
   const pageKey = JSON.stringify([
     accountKey,
     view,

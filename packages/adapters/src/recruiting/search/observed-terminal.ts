@@ -30,7 +30,7 @@ export async function observeRecruitingTerminal(
   returned: unknown,
 ) {
   const receipt = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR NO KEY UPDATE`;
     // An explicit Stop can settle a confirmed cancellation even while the request is paused.
     // Any people in an already completed search still belong to the ordinary collection path.
     if (observer.kind === "stop" && mcpObject(returned)?.status !== "cancelled") return;
