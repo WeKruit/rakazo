@@ -73,6 +73,25 @@ describe("recruiting_feedback arguments", () => {
     ).toBe("role-2");
   });
 
+  it("stamps each read source with the server's read time (big-ask round F 12-09)", async () => {
+    // Every feedback save was refused for a missing sourceRefs[].readAt, so nothing was recorded.
+    const message = {
+      id: "msg",
+      kind: "recruiter_verified",
+      anchor: { kind: "message", messageId: "m-1", locator: "message" },
+      readState: "read",
+    };
+    const { args } = await filledRecruitingFeedbackArgs(prisma(), "role-1", {
+      target: "round",
+      operation: "scope",
+      intent,
+      sourceRefs: [message, { ...message, id: "gap", readState: "unread", readAt: null }],
+    });
+    const [read, unread] = args.sourceRefs as { readAt: string | null }[];
+    expect(Number.isNaN(Date.parse(read?.readAt ?? ""))).toBe(false);
+    expect(unread?.readAt).toBeNull();
+  });
+
   it("fills the role, revision and sources while preserving the agent's chosen round operation", async () => {
     const { args, error } = await filledRecruitingFeedbackArgs(prisma(), "role-1", {
       target: "round",

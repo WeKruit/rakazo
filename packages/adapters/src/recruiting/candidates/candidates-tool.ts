@@ -5,7 +5,7 @@ import type {
   ConnectorProvider,
   WebFetchResult,
 } from "@rakazo/adapter-kit";
-import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
+import type { Actor, RecruitingCandidate, RecruitingRoleCandidate } from "@rakazo/contracts";
 import {
   RecruitingCandidatesToolInputSchema,
   RecruitingMaterialReadPayloadSchema,
@@ -200,6 +200,36 @@ function fitAccountPage(result: { items: { roleId: string }[]; nextCursor: strin
   if (kept < 0) return;
   result.items = result.items.slice(0, kept);
   result.nextCursor = result.items.at(-1)!.roleId;
+}
+
+/**
+ * A directory row in its concise form: who the person is and where they stand, without the saved
+ * profile, requirement evidence or CRM profile. Round F 12-09: a 50-person directory page was
+ * 55,671 characters and was cut off, so Kruit could not tell whether 60 people were distinct.
+ * Anthropic, "Writing effective tools for agents": a concise default with a detailed option.
+ */
+function conciseDirectoryRow(person: RecruitingRoleCandidate) {
+  const { sourced, crm } = person;
+  return {
+    key: person.key,
+    name: person.name,
+    title: person.title,
+    location: person.location,
+    linkedinUrl: person.linkedinUrl,
+    email: person.email,
+    shortlisted: person.shortlisted,
+    sourced: sourced && {
+      candidateKey: sourced.candidateKey,
+      tier: sourced.tier,
+      ...(sourced.qualification ? { qualification: sourced.qualification.state } : {}),
+    },
+    crm: crm && {
+      stage: crm.stage,
+      contactStatus: crm.contactStatus,
+      outreachStatus: crm.outreachStatus,
+      ...(crm.lastReplyAt ? { lastReplyAt: crm.lastReplyAt } : {}),
+    },
+  };
 }
 
 /** Use the role profile's original mail and verified CRM identity for one selected person. */
@@ -499,7 +529,8 @@ export async function executeRecruitingCandidatesTool(
       itemCount = directory.items.length;
       // From outside the role's conversation (Kruit) the read also carries its saved requirements.
       const roleCriteria = roleId ? undefined : await readRecruitingRoleCriteria(deps.prisma, trusted.actor, selected);
-      return { operation: "directory", roleId: selected, ...(roleCriteria ? { roleCriteria } : {}), ...directory,
+      const rows = input.detail === "detailed" ? directory.items : directory.items.map(conciseDirectoryRow);
+      return { operation: "directory", roleId: selected, ...(roleCriteria ? { roleCriteria } : {}), ...directory, items: rows,
         evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
           ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
     }

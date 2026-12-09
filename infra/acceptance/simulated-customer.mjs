@@ -431,7 +431,9 @@ async function resultsPage(rpc, group) {
   if (!page) return null;
   const roleId = (await rpc("recruiting/getWorkspace", { threadId }).catch(() => null))?.role?.id;
   if (!roleId) return { saved: page.total };
-  const calibration = await rpc("recruiting/calibrationRound", { threadId }).catch(() => null);
+  // The contract takes the role chat (groupId); a bare threadId failed validation and left the
+  // judge with no request progress (big-ask round E, 12-09).
+  const calibration = await rpc("recruiting/calibrationRound", { groupId: group.id }).catch(() => null);
   const marked = {
     passed: [], onHold: [], candidates: [],
     requestProgress: calibration?.progress ?? null,
