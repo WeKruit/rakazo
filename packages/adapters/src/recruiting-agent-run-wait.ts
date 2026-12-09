@@ -709,9 +709,10 @@ export async function waitForRecruitingAgentRun(
         WHERE "idempotencyKey"=${bound.creationKey} AND "spaceId"=${key.spaceId}`;
     if (observed && discovery && (status === "cancelled" || status === "failed"))
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, false);
-    if (wakeKey === null && !verifiedUnshown && awaitingEvidence && observed && discovery)
-      evidenceOut = true;
-    if (wakeKey === null && !verifiedUnshown && !awaitingEvidence && observed && discovery) {
+    // The role holds this notice already: acknowledged, or its input is already queued.
+    const told = wakeKey === null || !submitted;
+    if (told && !verifiedUnshown && awaitingEvidence && observed && discovery) evidenceOut = true;
+    if (told && !verifiedUnshown && !awaitingEvidence && observed && discovery) {
       // The role was told, nothing verified is waiting for its chat and no evidence is still out:
       // this search is finished and leaves the sweep (stage round M 12-09: such searches were
       // collected again on every pass, 755 jobs in 40 minutes, holding conversation rows).
