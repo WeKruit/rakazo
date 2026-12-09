@@ -776,9 +776,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             ).toMatchObject({
               payload: {
                 internal: true,
-                text: expect.stringContaining(
-                  `0 of ${target} requested people are verified in Results`,
-                ),
+                text: expect.stringContaining("request_state"),
               },
             });
             const retry = Date.parse(progress.searchReadIssue!.retryAt);
@@ -998,7 +996,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         const id = await acceptWake(f, f.run.id);
         expect((await wakes())[0]!.payload).toMatchObject({
           recruitingSearchCompletion: {
-            added: 2, alreadySaved: 0, addedQualification: { verified: 1, pending: 1 }, roleShortlisted: 0,
+            added: 2, alreadySaved: 0, roleShortlisted: 0,
           },
         });
         if (failure === "fulfilled in Results") {
@@ -1012,9 +1010,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(progress.remaining).toBe(0);
           expect(progress.searchDelivery).toBeUndefined();
           const terminal = (await wakes())[0]!.payload as { text: string };
-          expect(terminal.text).toContain("1 of 1");
-          expect(terminal.text).toContain("Published chat rounds account for 0 of those verified people.");
-          expect(terminal.text).toContain("Results contains 1 verified outside those rounds.");
+          // The count is read live through request_state, not carried in the notice (12-09).
+          expect(terminal.text).toContain("request_state");
           expect(terminal.text).toContain("No more spending today.");
           const sourceRead = await recruiting.listRecruitingCandidateSources(prisma, actor, {
             roleId: scope.roleId,
@@ -1138,6 +1135,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
                 effectRequest: raw,
               },
               raw,
+              async () => undefined,
               publish,
             ),
           ).rejects.toThrow("already credited");
@@ -1319,7 +1317,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           const csv = parseCsv(deliveredCsv.get(storedFile.storageKey)!);
           const chat = blocks.find(b=>b.kind==="text")!.text!;
           expect(chat).toContain("本轮");
-          expect(chat).toContain("本次请求已核实达标");
+          expect(chat).not.toContain("本次请求已核实达标");
           const members = await prisma.recruitingCandidateOccurrence.findMany({where:{roleId:scope.roleId}});
           for (const person of output.structured.people) {
             expect(members.find(row=>row.linkedinUrl === person.linkedin_url)?.name).toBe(person.name);
@@ -1454,7 +1452,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         await Promise.all([check(start + 900_000), check(start + 900_000)]);
         expect(await wakes()).toHaveLength(expected + 1);
         expect((await wakes()).at(-1)?.payload).toMatchObject({
-          text: expect.stringContaining("1 of 3 verified people"),
+          text: expect.stringContaining("request_state"),
           recruitingTerminalKey: expect.stringContaining(providerId),
           recruitingRequestId: f.message.id,
         });

@@ -24,13 +24,7 @@ import { Button } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { retryTransientRead } from "../../lib/read-retry";
-import {
-  clearRecruitingReads,
-  fetchRecruitingRead,
-  rememberRecruitingRead,
-  savedRecruitingRead,
-} from "../../lib/recruiting-read-cache";
+import { clearRecruitingReads, fetchRecruitingRead } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
 import type { RecruitingDetailPerson } from "../recruiting/detail";
 import { useRecruitingDetail } from "../recruiting/detail";
@@ -56,10 +50,22 @@ function useBoundRole(
   refreshSignal: number,
   cache: Pick<Props, "readCache" | "readCacheScope">,
   workspaceRead?: RecruitingWorkspaceRead,
-): { done: boolean; role?: BoundRole; title?: string; nativeRoleId?: string } {
+): {
+  done: boolean;
+  /** The binding has answered for the latest refresh, so an earlier answer cannot be acted on. */
+  current: boolean;
+  role?: BoundRole;
+  title?: string;
+  nativeRoleId?: string;
+} {
   const read = useKeyedRead(
-    enabled && !workspaceRead ? JSON.stringify([threadId, refreshSignal]) : null,
-    async (): Promise<{ role?: BoundRole; title?: string; nativeRoleId?: string }> => {
+    enabled && !workspaceRead ? threadId : null,
+    async (): Promise<{
+      role?: BoundRole;
+      title?: string;
+      nativeRoleId?: string;
+      answers: number;
+    }> => {
       const workspace = await fetchRecruitingRead(
         cache.readCache,
         cache.readCacheScope,
@@ -79,15 +85,18 @@ function useBoundRole(
               title: workspace.role.title,
               crmTarget: workspace.crmTarget.target,
             },
+            answers: refreshSignal,
           }
-        : { title, nativeRoleId: workspace?.role.id };
+        : { title, nativeRoleId: workspace?.role.id, answers: refreshSignal };
     },
     tabCacheSlot(cache, ["boundRole", threadId]),
+    refreshSignal,
   );
   if (workspaceRead) {
     const workspace = workspaceRead.workspace;
     return {
       done: !enabled || workspace !== undefined,
+      current: true,
       title: workspace?.role.title,
       nativeRoleId: workspace?.role.id,
       role: workspace?.crmTarget
@@ -102,9 +111,49 @@ function useBoundRole(
   }
   return {
     done: !enabled || Boolean(read.data) || read.failed,
+    current: !enabled || read.failed || read.data?.answers === refreshSignal,
     role: read.data?.role,
     title: read.data?.title,
     nativeRoleId: read.data?.nativeRoleId,
+  };
+}
+
+const denied = (error: unknown) =>
+  error instanceof ORPCError && ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code);
+
+/**
+ * One stored CRM view read on the shared keyed read: the input names the data, the refresh
+ * revalidates it, and an answer outside the pinned scope is a failure, never shown.
+ */
+function useStoredCrmRead<T extends RecruitingCrmDataOutput>(
+  input: RecruitingCrmDataInput | undefined,
+  enabled: boolean,
+  { readCache, readCacheScope }: Pick<Props, "readCache" | "readCacheScope">,
+  refresh: number,
+  accepts: (value: RecruitingCrmDataOutput) => value is T,
+) {
+  const identity = input ? JSON.stringify(input) : null;
+  const read = useKeyedRead(
+    identity && JSON.stringify([readCacheScope ?? null, identity]),
+    () => rpc.recruiting.crmData(input!),
+    readCacheScope && identity
+      ? { cache: readCache, key: `${readCacheScope}:crm:${identity}` }
+      : {},
+    refresh,
+    enabled,
+  );
+  const error = read.failed ? read.error : undefined;
+  useEffect(() => {
+    if (denied(error)) clearRecruitingReads(readCache, readCacheScope);
+  }, [error, readCache, readCacheScope]);
+  if (!identity) return undefined;
+  const data = read.data && accepts(read.data) ? read.data : undefined;
+  return {
+    data,
+    loading: read.loading || read.saved,
+    failed: read.failed || (read.data !== undefined && !data),
+    /** Answered by the server on this page, not only the saved copy. */
+    validated: data !== undefined && !read.saved,
   };
 }
 
@@ -145,8 +194,9 @@ export function useCrmWorkbenchModel({
     readCache,
     readCacheScope,
   };
-  // The role tabs read their own CRM data; stored CRM views read only when they are shown.
-  const storedCrmReads = !agent || (bound.done && !bound.role);
+  // The role tabs read their own CRM data; stored CRM views read only when they are shown, and
+  // only once the binding has answered for the latest refresh.
+  const storedCrmReads = !agent || (bound.done && bound.current && !bound.role);
   const [mailPageSelection, setMailPageSelection] = useState<{
     candidateId: string;
     cursor: Extract<RecruitingCrmDataInput, { operation: "mail" }>["cursor"];
@@ -171,58 +221,23 @@ export function useCrmWorkbenchModel({
     limit: 30,
     offset,
   };
-  const key = JSON.stringify([readCacheScope, input, refreshSignal, refresh]);
-  const cacheKey = readCacheScope ? `${readCacheScope}:crm:${JSON.stringify(input)}` : undefined;
-  const [read, setRead] = useState<{
-    key: string;
-    data?: CandidatePage;
-    failed?: boolean;
-    loading?: boolean;
-  }>();
-  useEffect(() => {
-    if (!storedCrmReads) return;
-    let cancelled = false;
-    const abort = new AbortController();
-    const epoch = readCache?.epoch;
-    setRead({
-      key,
-      loading: true,
-      data: cacheKey
-        ? (savedRecruitingRead(readCache, cacheKey) as CandidatePage | undefined)
-        : undefined,
-    });
-    void retryTransientRead(() => rpc.recruiting.crmData(input), abort.signal)
-      .then((value) => {
-        if (cancelled) return;
-        // Invalidated in flight: not trusted, but the view must not stay loading.
-        if (readCache && epoch !== readCache.epoch) return setRead({ key, failed: true });
-        if (
-          value.operation !== "candidates" ||
-          value.source.serverId !== browse.selection.serverId ||
-          value.source.serverRevision !== browse.selection.serverRevision ||
-          value.source.organizationId !== browse.selection.organizationId ||
-          (browse.selection.crmRoleId &&
-            value.selectedRole?.crmRoleId !== browse.selection.crmRoleId)
-        )
-          throw new Error("CRM scope changed");
-        rememberRecruitingRead(readCache, cacheKey, value, epoch);
-        setRead({ key, data: value });
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        if (
-          error instanceof ORPCError &&
-          ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code)
-        )
-          clearRecruitingReads(readCache, readCacheScope);
-        setRead({ key, failed: true });
-      });
-    return () => {
-      cancelled = true;
-      abort.abort();
-    };
-  }, [key, cacheKey, readCache, readCacheScope, storedCrmReads]);
-  const page = read?.key === key ? read.data : undefined;
+  const key = JSON.stringify([readCacheScope, input]);
+  const liveRefresh = refreshSignal + refresh;
+  const cacheProps = { readCache, readCacheScope };
+  const candidates = useStoredCrmRead(
+    input,
+    storedCrmReads,
+    cacheProps,
+    liveRefresh,
+    (value): value is CandidatePage =>
+      value.operation === "candidates" &&
+      value.source.serverId === browse.selection.serverId &&
+      value.source.serverRevision === browse.selection.serverRevision &&
+      value.source.organizationId === browse.selection.organizationId &&
+      (!browse.selection.crmRoleId || value.selectedRole?.crmRoleId === browse.selection.crmRoleId),
+  );
+  const read = candidates && { key, ...candidates };
+  const page = read?.data;
   const mailInput = {
     ...target,
     operation: "mail" as const,
@@ -234,69 +249,26 @@ export function useCrmWorkbenchModel({
     limit: 30,
     ...(mailCursor ? { cursor: mailCursor } : {}),
   };
-  const mailKey = JSON.stringify([readCacheScope, mailInput, refreshSignal, refresh]);
-  const [mail, setMail] = useState<{
-    key: string;
-    data?: MailPage;
-    failed?: boolean;
-    validated?: boolean;
-  }>();
   useEffect(() => {
     setSelectedMail(undefined);
   }, [browse.candidateId]);
-  useEffect(() => {
-    if (browse.view !== "inbox" || !browse.candidateId || !storedCrmReads) {
-      setMail(undefined);
-      return;
-    }
-    let cancelled = false;
-    const abort = new AbortController();
-    const epoch = readCache?.epoch;
-    const savedKey = readCacheScope
-      ? `${readCacheScope}:crm:${JSON.stringify(mailInput)}`
-      : undefined;
-    setMail({
-      key: mailKey,
-      data: savedKey
-        ? (savedRecruitingRead(readCache, savedKey) as MailPage | undefined)
-        : undefined,
-    });
-    void retryTransientRead(() => rpc.recruiting.crmData(mailInput), abort.signal)
-      .then((value) => {
-        if (cancelled) return;
-        // Invalidated in flight: not trusted, but the view must not stay loading.
-        if (readCache && epoch !== readCache.epoch) return setMail({ key: mailKey, failed: true });
-        if (
-          value.operation !== "mail" ||
-          value.source.serverId !== browse.selection.serverId ||
-          value.source.serverRevision !== browse.selection.serverRevision ||
-          value.source.organizationId !== browse.selection.organizationId ||
-          value.candidateId !== browse.candidateId ||
-          value.nativeCorrespondence.some(
-            (entry) =>
-              entry.candidateId !== browse.candidateId ||
-              entry.crmRoleId !== browse.selection.crmRoleId,
-          )
-        )
-          throw new Error("CRM scope changed");
-        rememberRecruitingRead(readCache, savedKey, value, epoch);
-        setMail({ key: mailKey, data: value, validated: true });
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        if (
-          error instanceof ORPCError &&
-          ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code)
-        )
-          clearRecruitingReads(readCache, readCacheScope);
-        setMail({ key: mailKey, failed: true });
-      });
-    return () => {
-      cancelled = true;
-      abort.abort();
-    };
-  }, [mailKey, browse.view, readCache, readCacheScope, storedCrmReads]);
-  const currentMail = mail?.key === mailKey ? mail : undefined;
+  const currentMail = useStoredCrmRead(
+    browse.view === "inbox" && browse.candidateId && storedCrmReads ? mailInput : undefined,
+    true,
+    cacheProps,
+    liveRefresh,
+    (value): value is MailPage =>
+      value.operation === "mail" &&
+      value.source.serverId === browse.selection.serverId &&
+      value.source.serverRevision === browse.selection.serverRevision &&
+      value.source.organizationId === browse.selection.organizationId &&
+      value.candidateId === browse.candidateId &&
+      value.nativeCorrespondence.every(
+        (entry) =>
+          entry.candidateId === browse.candidateId &&
+          entry.crmRoleId === browse.selection.crmRoleId,
+      ),
+  );
   const mailPage = currentMail?.data;
   const nativeMail = mailPage?.nativeCorrespondence ?? [];
   const nativeByEmail = new Map<string, (typeof nativeMail)[number]>();
@@ -384,62 +356,20 @@ export function useCrmWorkbenchModel({
           offset: sectionOffset,
         }
       : undefined;
-  const sectionKey = JSON.stringify([readCacheScope, sectionInput, refreshSignal, refresh]);
   type SectionPage = Extract<RecruitingCrmDataOutput, { operation: "important" | "roleCampaigns" }>;
-  const [sectionRead, setSectionRead] = useState<{
-    key: string;
-    data?: SectionPage;
-    loading?: boolean;
-    failed?: boolean;
-  }>();
-  useEffect(() => {
-    if (!sectionInput || !storedCrmReads) return;
-    let cancelled = false;
-    const abort = new AbortController();
-    const epoch = readCache?.epoch;
-    const savedKey = readCacheScope
-      ? `${readCacheScope}:crm:${JSON.stringify(sectionInput)}`
-      : undefined;
-    setSectionRead({
-      key: sectionKey,
-      loading: true,
-      data: savedKey
-        ? (savedRecruitingRead(readCache, savedKey) as SectionPage | undefined)
-        : undefined,
-    });
-    void retryTransientRead(() => rpc.recruiting.crmData(sectionInput), abort.signal)
-      .then((value) => {
-        if (cancelled) return;
-        // Invalidated in flight: not trusted, but the view must not stay loading.
-        if (readCache && epoch !== readCache.epoch)
-          return setSectionRead({ key: sectionKey, failed: true });
-        if (
-          (value.operation !== "important" && value.operation !== "roleCampaigns") ||
-          value.operation !== sectionInput.operation ||
-          value.source.serverId !== pinned.serverId ||
-          value.source.serverRevision !== pinned.serverRevision ||
-          value.source.organizationId !== pinned.organizationId ||
-          (value.operation === "roleCampaigns" && value.crmRoleId !== browse.selection.crmRoleId)
-        )
-          throw new Error("CRM scope changed");
-        rememberRecruitingRead(readCache, savedKey, value, epoch);
-        setSectionRead({ key: sectionKey, data: value });
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        if (
-          error instanceof ORPCError &&
-          ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code)
-        )
-          clearRecruitingReads(readCache, readCacheScope);
-        setSectionRead({ key: sectionKey, failed: true });
-      });
-    return () => {
-      cancelled = true;
-      abort.abort();
-    };
-  }, [sectionKey, readCache, readCacheScope, storedCrmReads]);
-  const section = sectionRead?.key === sectionKey ? sectionRead : undefined;
+  const section = useStoredCrmRead(
+    sectionInput,
+    storedCrmReads,
+    cacheProps,
+    liveRefresh,
+    (value): value is SectionPage =>
+      (value.operation === "important" || value.operation === "roleCampaigns") &&
+      value.operation === sectionInput?.operation &&
+      value.source.serverId === pinned.serverId &&
+      value.source.serverRevision === pinned.serverRevision &&
+      value.source.organizationId === pinned.organizationId &&
+      (value.operation !== "roleCampaigns" || value.crmRoleId === browse.selection.crmRoleId),
+  );
   const important = section?.data?.operation === "important" ? section.data : undefined;
   const campaigns = section?.data?.operation === "roleCampaigns" ? section.data : undefined;
   const [detailsPage, setDetailsPage] = useState<{ candidateId: string; offset: number }>();
@@ -456,61 +386,19 @@ export function useCrmWorkbenchModel({
           offset: detailsOffset,
         }
       : undefined;
-  const detailsKey = JSON.stringify([readCacheScope, detailsInput, refreshSignal, refresh]);
   type DetailsPage = Extract<RecruitingCrmDataOutput, { operation: "candidateDetails" }>;
-  const [detailsRead, setDetailsRead] = useState<{
-    key: string;
-    data?: DetailsPage;
-    loading?: boolean;
-    failed?: boolean;
-  }>();
-  useEffect(() => {
-    if (!detailsInput || !storedCrmReads) return;
-    let cancelled = false;
-    const abort = new AbortController();
-    const epoch = readCache?.epoch;
-    const savedKey = readCacheScope
-      ? `${readCacheScope}:crm:${JSON.stringify(detailsInput)}`
-      : undefined;
-    setDetailsRead({
-      key: detailsKey,
-      loading: true,
-      data: savedKey
-        ? (savedRecruitingRead(readCache, savedKey) as DetailsPage | undefined)
-        : undefined,
-    });
-    void retryTransientRead(() => rpc.recruiting.crmData(detailsInput), abort.signal)
-      .then((value) => {
-        if (cancelled) return;
-        // Invalidated in flight: not trusted, but the view must not stay loading.
-        if (readCache && epoch !== readCache.epoch)
-          return setDetailsRead({ key: detailsKey, failed: true });
-        if (
-          value.operation !== "candidateDetails" ||
-          value.source.serverId !== pinned.serverId ||
-          value.source.serverRevision !== pinned.serverRevision ||
-          value.source.organizationId !== pinned.organizationId ||
-          value.candidateId !== browse.candidateId
-        )
-          throw new Error("CRM scope changed");
-        rememberRecruitingRead(readCache, savedKey, value, epoch);
-        setDetailsRead({ key: detailsKey, data: value });
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        if (
-          error instanceof ORPCError &&
-          ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code)
-        )
-          clearRecruitingReads(readCache, readCacheScope);
-        setDetailsRead({ key: detailsKey, failed: true });
-      });
-    return () => {
-      cancelled = true;
-      abort.abort();
-    };
-  }, [detailsKey, readCache, readCacheScope, storedCrmReads]);
-  const currentDetails = detailsRead?.key === detailsKey ? detailsRead : undefined;
+  const currentDetails = useStoredCrmRead(
+    detailsInput,
+    storedCrmReads,
+    cacheProps,
+    liveRefresh,
+    (value): value is DetailsPage =>
+      value.operation === "candidateDetails" &&
+      value.source.serverId === pinned.serverId &&
+      value.source.serverRevision === pinned.serverRevision &&
+      value.source.organizationId === pinned.organizationId &&
+      value.candidateId === browse.candidateId,
+  );
   const details = currentDetails?.data;
   const contactRegion = useRef<HTMLElement>(null);
   const contactHeadingId = useId();

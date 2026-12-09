@@ -4,7 +4,11 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { clearRecruitingReads, createRecruitingReadCache } from "../../lib/recruiting-read-cache";
+import {
+  clearRecruitingReads,
+  createRecruitingReadCache,
+  revalidateRecruitingReads,
+} from "../../lib/recruiting-read-cache";
 
 const listCandidates = vi.hoisted(() => vi.fn());
 const crmData = vi.hoisted(() => vi.fn());
@@ -26,6 +30,7 @@ vi.mock("@lingui/react/macro", () => ({
 import { ContactsTab } from "./ContactsTab";
 import { InterviewTab } from "./InterviewTab";
 import { InboxTab, SequenceTab } from "./index";
+import { useKeyedRead } from "./shared";
 
 const LATENCY = 300;
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -294,4 +299,72 @@ it("loads every CRM page while keeping the rendered window bounded", async () =>
   expect(crmData.mock.calls.map(([input]) => (input as Input).offset ?? 0)).toEqual([
     0, 25, 50, 75, 100,
   ]);
+});
+
+it("keeps a read in flight through live refreshes, shows it, then reads once more", async () => {
+  // Rounds J/K 12-09: with the refresh signal in the read key, a search's once-a-second updates
+  // aborted or piled up reads, so Results stayed loading or showed 13 of 46 saved people.
+  const pending: Array<(rows: string) => void> = [];
+  const load = vi.fn(
+    () =>
+      new Promise<string>((resolve) => {
+        pending.push(resolve);
+      }),
+  );
+  function Rows({ refresh }: { refresh: number }) {
+    const read = useKeyedRead("rows", load, {}, refresh);
+    return <p>{read.data ?? "loading"}</p>;
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<Rows refresh={0} />));
+  for (const refresh of [1, 2, 3]) await act(async () => root.render(<Rows refresh={refresh} />));
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => pending[0]!("13 people"));
+  expect(container.textContent).toBe("13 people");
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => pending[1]!("46 people"));
+  expect(container.textContent).toBe("46 people");
+  expect(load).toHaveBeenCalledTimes(2);
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
+});
+
+it("keeps a shared-cache read in flight through the shell's live revalidation", async () => {
+  // Audit 12-09: each once-a-second live tick cancelled every in-flight read in the scope, so a read
+  // slower than a second never landed while a search ran.
+  const readCache = createRecruitingReadCache();
+  const slot = { cache: readCache, key: "user:space:thread:tab:rows" };
+  const pending: Array<(rows: string) => void> = [];
+  const load = vi.fn(
+    () =>
+      new Promise<string>((resolve) => {
+        pending.push(resolve);
+      }),
+  );
+  function Rows({ refresh }: { refresh: number }) {
+    const read = useKeyedRead("rows", load, slot, refresh);
+    return <p>{read.data ?? "loading"}</p>;
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<Rows refresh={0} />));
+  for (const refresh of [1, 2, 3]) {
+    revalidateRecruitingReads(readCache, "user:space:thread");
+    await act(async () => root.render(<Rows refresh={refresh} />));
+  }
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => pending[0]!("13 people"));
+  expect(container.textContent).toBe("13 people");
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => pending[1]!("46 people"));
+  expect(container.textContent).toBe("46 people");
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
 });

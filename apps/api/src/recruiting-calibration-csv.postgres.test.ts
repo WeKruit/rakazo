@@ -248,7 +248,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
             company: i === 2 ? "=formula" : "Company",
             reason: p.reason,
             profileSourceEffectId: provider.id,
-            matchFields: { match_tier: "Strong", match_score: 90 },
+            // Person 9's finding has no linked source; a Partial grade keeps them pending (P5).
+            matchFields: { match_tier: i === 9 ? "Partial" : "Strong", match_score: 90 },
             evidenceUrls: [p.source],
             issues: [],
           },
@@ -331,12 +332,11 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       const tool = researchTool(deps);
       const result = (await tool.run(input, call)) as {
         shownToRecruiter: { artifactId: string; messageId: string };
-        counted: number;
-        verifiedAwaitingPresentation?: number;
-        verifiedInResults: number;
       };
       expect(result).toMatchObject({ chatDelivery: expect.stringContaining("already see this round") });
-      expect(result.verifiedInResults).toBe(result.counted + (result.verifiedAwaitingPresentation ?? 0));
+      // The round's receipt carries no count: the role's count is request_state's alone.
+      expect(result).not.toHaveProperty("verifiedInResults");
+      expect(result).not.toHaveProperty("counted");
       const receipt = result.shownToRecruiter;
       const message = await prisma.message.findUniqueOrThrow({
         where: { id: receipt.messageId },
@@ -390,7 +390,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           "Hiring role": title,
           Round: "1",
           Name: p.name,
-          Grade: "Strong",
+          Grade: p.key.endsWith("-9") ? "Partial" : "Strong",
           "Match score": "90",
           "Current title": p.title,
           LinkedIn: p.profile,

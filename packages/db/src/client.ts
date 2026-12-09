@@ -351,8 +351,10 @@ function statementShape(statement: unknown): string {
  */
 function timeQueries(client: PoolClient, queried: (ms: number) => void): void {
   const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+  const held = transactionHoldReporter();
   client.query = ((...args: unknown[]) => {
     const startedAt = performance.now();
+    held.statement(args[0], startedAt);
     // Inside a counted job or request, name the statement's source line for its tally.
     const site = statementTallyId() ? (callerFrame() ?? statementShape(args[0])) : undefined;
     const lost = setTimeout(() => {
@@ -364,6 +366,7 @@ function timeQueries(client: PoolClient, queried: (ms: number) => void): void {
       clearTimeout(lost);
       const ms = performance.now() - startedAt;
       queried(ms);
+      held.replied(args[0], ms);
       if (site) recordJobStatement(site, ms);
     };
     const last = args.length - 1;
@@ -380,6 +383,79 @@ function timeQueries(client: PoolClient, queried: (ms: number) => void): void {
     else clearTimeout(lost);
     return result;
   }) as PoolClient["query"];
+}
+
+/** A transaction that holds its session this long is logged with the row locks it took. */
+export const TRANSACTION_HELD_MS = 1_000;
+const HELD_LOCKS_LOGGED = 4;
+
+function statementText(statement: unknown): string {
+  return typeof statement === "string"
+    ? statement
+    : typeof (statement as { text?: unknown } | undefined)?.text === "string"
+      ? (statement as { text: string }).text
+      : "";
+}
+
+/**
+ * Names the transactions that hold a session, and so their row locks, for a second or more
+ * (`db.tx.held`): the statements that took row locks, the slowest statement and the job or RPC
+ * it served. Lock waits in Postgres's own log name only the waiter; this names the holder.
+ */
+function transactionHoldReporter() {
+  let open:
+    | {
+        startedAt: number;
+        statements: number;
+        locks: string[];
+        slowestMs: number;
+        slowest: string;
+        work: string;
+      }
+    | undefined;
+  return {
+    statement(statement: unknown, at: number) {
+      const text = statementText(statement).trim();
+      if (/^BEGIN\b/i.test(text)) {
+        const context = getLogContext();
+        open = {
+          startedAt: at,
+          statements: 0,
+          locks: [],
+          slowestMs: 0,
+          slowest: "",
+          work: String(context["job.type"] ?? context["rpc.procedure"] ?? context["tool.name"] ?? "-"),
+        };
+        return;
+      }
+      if (!open) return;
+      if (/^(COMMIT|ROLLBACK)\b/i.test(text)) {
+        const ms = Math.round(at - open.startedAt);
+        if (ms >= TRANSACTION_HELD_MS)
+          getLogger().warn("db.tx.held", {
+            ms,
+            work: open.work,
+            statements: open.statements,
+            locks: open.locks.join(" | "),
+            slowestMs: Math.round(open.slowestMs),
+            slowest: open.slowest,
+          });
+        open = undefined;
+        return;
+      }
+      open.statements += 1;
+      if (
+        open.locks.length < HELD_LOCKS_LOGGED &&
+        /\bFOR (NO KEY UPDATE|UPDATE|SHARE|KEY SHARE)\b|^UPDATE\b/i.test(text)
+      )
+        open.locks.push(text.replace(/\s+/g, " ").slice(0, 120));
+    },
+    replied(statement: unknown, ms: number) {
+      if (!open || ms <= open.slowestMs) return;
+      open.slowestMs = ms;
+      open.slowest = statementShape(statement);
+    },
+  };
 }
 
 export function parsePositiveInteger(value: string | undefined, fallback: number): number {

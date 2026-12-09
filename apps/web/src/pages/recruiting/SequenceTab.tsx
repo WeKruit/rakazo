@@ -109,9 +109,10 @@ export function useRoleCampaign(
       : { botId: conversation.botId }
     : null;
   return useKeyedRead<RecruitingRoleCampaign>(
-    target ? JSON.stringify([target, selectionScope, selection, refreshSignal]) : null,
+    target ? JSON.stringify([target, selectionScope, selection]) : null,
     async () => rpc.recruiting.roleCampaign({ ...target!, ...selection }),
     target ? tabCacheSlot(cache, ["roleCampaign", target, selectionScope, selection]) : {},
+    refreshSignal,
   );
 }
 
