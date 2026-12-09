@@ -181,6 +181,10 @@ export type RoleRequestFacts = {
   awaitingLanguageChecks: number;
   unclaimed: string[];
   qualifiedAwaiting: Set<string>;
+  /** Per person of this request: the chat list that first showed them, null while not shown. */
+  shownInList: Map<string, number | null>;
+  /** Per person of this request: the search's first grade. */
+  grades: Map<string, string | null>;
   usedByAnotherRequest: Set<string>;
   availableForCalibration: number;
   limitedAt: Date | null;
@@ -195,15 +199,6 @@ export type RoleRequestFacts = {
   searching: boolean;
 };
 
-/**
- * The unconfirmed hard requirements of pending people, while the first sample is still being shown.
- * The recruiter is asked about them once, beside the first ten (user 12-07); later rounds carry
- * none (big-ask plays 12-08: a mid-run question about the same requirement stopped "find N").
- */
-export function firstSampleOpenRequirements(facts: RoleRequestFacts): Map<string, string[]> {
-  return facts.sampleShown < RECRUITING_CALIBRATION_ROUND_SIZE ? facts.openRequirements : new Map();
-}
-
 function emptyFacts(): RoleRequestFacts {
   return {
     progress: { requestId: null, target: null, counted: 0, remaining: null, stopped: false },
@@ -215,6 +210,8 @@ function emptyFacts(): RoleRequestFacts {
     awaitingLanguageChecks: 0,
     unclaimed: [],
     qualifiedAwaiting: new Set(),
+    shownInList: new Map(),
+    grades: new Map(),
     usedByAnotherRequest: new Set(),
     availableForCalibration: 0,
     limitedAt: null,
@@ -313,6 +310,7 @@ export async function roleRequestFacts(
     priorOwner: boolean;
     candidateKey: string | null;
     firstShownAt: Date | null;
+    firstRound: number | null;
     inRequest: boolean;
     verdict: unknown;
     consideration: unknown;
@@ -456,7 +454,7 @@ export async function roleRequestFacts(
       EXISTS(SELECT 1 FROM observed a WHERE a."roleId"=r.id AND a.saved) AS "resultsSaved",
       (own."requestId"=q."sourceMessageId" AND s.first_shown IS NULL) AS "awaitingPresentation",
       (own."requestId"<>q."sourceMessageId") AS "priorOwner",
-      s.key AS "candidateKey", s.first_shown AS "firstShownAt", s.first_round>q."afterRound" AS "inRequest",
+      s.key AS "candidateKey", s.first_shown AS "firstShownAt", s.first_round AS "firstRound", s.first_round>q."afterRound" AS "inRequest",
       r.revision AS "requirementsRevision", c.verdict,c.consideration,a."exaEvidence",
       language.criteria AS "pendingLanguageCriteria"
     FROM roles r LEFT JOIN requests q ON q."roleId"=r.id
@@ -546,6 +544,8 @@ export async function roleRequestFacts(
       grades.get(`${row.roleId}\u0000${row.candidateKey}`),
     );
     role.candidates.set(row.candidateKey, qualification);
+    role.shownInList.set(row.candidateKey, row.firstRound);
+    role.grades.set(row.candidateKey, grades.get(`${row.roleId}\u0000${row.candidateKey}`) ?? null);
     if (qualification.state === "pending")
       role.openRequirements.set(row.candidateKey, unconfirmedRequirements(evidence, hardCriteria));
     if (

@@ -22,7 +22,6 @@ import { ExaRunBinding } from "../../../recruiting/search/exa-evidence.js";
 import { mcpObject, searchThatFoundNobody } from "../../../recruiting/search/research.js";
 import {
   requestCounts,
-  roundCountLine,
   searchRowForAgent,
   withoutShownBefore,
 } from "../../../recruiting/search/round-check.js";
@@ -212,7 +211,6 @@ async function shownRound(
       ]),
     ),
   });
-  const countLine = roundCountLine(counts, chinese);
   const bytes = Buffer.from(delivery.csv, "utf8");
   const name = `${round.calibrationSample ? "calibration" : "candidates"}-round-${round.round}.csv`;
   const mimeType = "text/csv";
@@ -227,7 +225,9 @@ async function shownRound(
     clientNonce: `calibration-csv:${effectId}`,
   });
   const attachment = messageBlockForArtifact(row);
-  const text = [delivery.text, countLine].filter(Boolean).join("\n\n");
+  // No count line under the list: a count written into the chat went stale as later checks landed,
+  // and agents read it back over the live count (big-ask plays 12-08: 45 vs 81).
+  const text = delivery.text;
   const posted = await persistMessageInTransaction(
     tx,
     turn.run,

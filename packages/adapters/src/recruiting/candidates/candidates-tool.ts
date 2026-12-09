@@ -24,6 +24,7 @@ import {
   readRecruitingResultsMarks,
   readRecruitingRoleCriteria,readRoleReport, 
   recordRecruitingWebMaterial,
+  roleRequestState,
   scoped
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -238,40 +239,6 @@ async function resultsPageOf(
   return groupId ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href } : {};
 }
 
-/** The distinct people the role's chat lists have shown, so a read can be compared with what the
- * recruiter saw (big-ask play 12-08: asked whether Results matched the chat, the role said it had
- * not compared them, and summed batch sizes by hand). */
-async function chatShownOf(
-  prisma: Pick<PrismaClient, "recruitingCalibrationRound">,
-  roleId: string,
-  listed: readonly { candidateKey: string; name?: string | null; qualification?: { state: string } | null }[],
-  complete: boolean,
-) {
-  const rounds = await Promise.resolve()
-    .then(() =>
-      prisma.recruitingCalibrationRound.findMany({ where: { roleId }, select: { candidateKeys: true } }),
-    )
-    .catch(() => null);
-  if (!rounds) return {};
-  const shown = new Set(rounds.flatMap((round) => round.candidateKeys));
-  const notShown = listed.filter((item) => !shown.has(item.candidateKey));
-  return {
-    shownInChat: {
-      lists: rounds.length,
-      distinctPeople: shown.size,
-      ...(complete
-        ? {
-            listedButNotShownInChat: notShown.map((item) => item.name ?? item.candidateKey),
-            // Current state, including people shown while pending and verified since (big-ask
-            // play 12-08: the role reported 45 verified-and-shown from earlier list footers while
-            // the request counted 81 verified).
-            shownAndVerifiedNow: listed.filter((item) => shown.has(item.candidateKey) && item.qualification?.state === "verified").length,
-          }
-        : {}),
-    },
-  };
-}
-
 export async function executeRecruitingCandidatesTool(
   deps: {
     prisma: PrismaClient;
@@ -323,6 +290,14 @@ export async function executeRecruitingCandidatesTool(
       succeeded = true;
       // Big-ask plays 12-08: asked from Kruit to open a role's Results, it had only a manual path to give.
       return { operation: "latest_report" as const, original, ...(await resultsPageOf(deps, selected)) };
+    }
+    if (input.operation === "request_state") {
+      const selected = roleId ?? input.roleId;
+      if (!selected) return noCurrentRole();
+      const state = await roleRequestState(deps.prisma, trusted.actor, selected, input.detail);
+      if (!state) throw new IsolationError();
+      succeeded = true;
+      return { operation: "request_state" as const, ...state, ...(await resultsPageOf(deps, selected)) };
     }
     if (input.operation === "mail_history") {
       if (!roleId)
@@ -722,12 +697,6 @@ export async function executeRecruitingCandidatesTool(
       // Big-ask plays 12-08: asked to open Results, the role said it had no way to and read the rows out instead.
       const roleViews = {
         ...(await resultsPageOf(deps, listRoleId)),
-        ...(await chatShownOf(
-          deps.prisma,
-          listRoleId,
-          result.items,
-          !query.cursor && (page ?? 1) === 1 && !result.nextCursor && result.items.length === result.total,
-        )),
       };
       // A whole role in one read: 179 people at ten full rows a page took a helper 172 reads
       // and eight minutes before it could mark anyone (big-ask play, 11-25).

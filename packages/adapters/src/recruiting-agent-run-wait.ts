@@ -2,18 +2,15 @@ import type { ArtifactStore, BackgroundJobPayloads, JobPublisher } from "@rakazo
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import {
   type MessageBlock,
-  type RecruitingCandidateQualification,
   type RecruitingRequestProgress,
   type RecruitingSearchReadIssue,
   type RunTrigger,
   recruitingSearchBudgetStatus,
-  verifiedRequestCount,
 } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   continueRoleDiscovery,
-  firstSampleOpenRequirements,
   nativeRecruiterDeliveryKey,
   nextTerminalDeliveryKey,
   Prisma,
@@ -77,53 +74,33 @@ export function runningAgentRunId(result: unknown): string | undefined {
     : undefined;
 }
 
-/** Summarize the committed result page at completion, independently of the role-wide target. */
+/**
+ * What this search did, at completion. The role's count and the people behind it are not repeated
+ * here: they come from one live read, recruiting_candidates request_state (big-ask plays 12-08:
+ * per-notice snapshots of the count disagreed with later reads and with each other).
+ */
 export function completedSearchFacts(
   rows: readonly { candidateKey: string; alreadyInPool: boolean }[],
-  candidates: ReadonlyMap<string, RecruitingCandidateQualification>,
   progress: RecruitingRequestProgress,
   savedProfiles: ReadonlySet<string> = new Set(),
-  openRequirements: ReadonlyMap<string, readonly string[]> = new Map(),
-  verifiedNotShownInChat: ReadonlySet<string> = new Set(),
 ) {
   const people = new Map(rows.map(row => [row.candidateKey, row]));
   const added = [...people.values()].filter(row => !row.alreadyInPool);
-  const states = { verified: 0, pending: 0, ineligible: 0, unknown: 0 };
-  for (const person of added) states[candidates.get(person.candidateKey)?.state ?? "unknown"]++;
-  // How many of the added people each hard requirement leaves unconfirmed.
-  const open = new Map<string, number>();
-  for (const person of added)
-    if (candidates.get(person.candidateKey)?.state === "pending")
-      for (const requirement of openRequirements.get(person.candidateKey) ?? [])
-        open.set(requirement, (open.get(requirement) ?? 0) + 1);
-  const unconfirmedByRequirement = [...open].sort((a, b) => b[1] - a[1])
-    .map(([requirement, people]) => ({ requirement, people }));
-  return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
-    ...(unconfirmedByRequirement.length ? { unconfirmedByRequirement } : {}),
-    // Every verified person in Results no chat list has shown yet, from any search of the role
-    // (big-ask play 12-08: a deep search returning people the quick search had saved read as
-    // "nothing new", and 47 verified people never reached the chat).
-    ...(verifiedNotShownInChat.size ? { verifiedNotShownInChat: [...verifiedNotShownInChat] } : {}),
+  return { added: added.length, alreadySaved: people.size - added.length,
     roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
     addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
-      qualification: candidates.get(person.candidateKey)?.state ?? "unknown",
       fullProfileSaved: savedProfiles.has(person.candidateKey) })) };
 }
 
 export function recruitingCompletionMessage(
-  progress: RecruitingRequestProgress,
   completion: ReturnType<typeof completedSearchFacts> | undefined,
   fulfilledInResults: boolean,
   asked: string,
 ) {
-  // Facts only: how to present a returned batch lives in the role's skills (big-ask plays 12-08:
-  // "finish quietly" left 40 of 50 found people out of the chat).
+  // Facts only: how to present a returned batch lives in the role's skills.
   const next = fulfilledInResults ? "The requested number is met in Results." : "";
-  const breakdown = progress.verifiedAwaitingPresentation === undefined
-    ? ""
-    : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
-  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results. All of these profiles are available to open now, including ${completion.addedQualification.pending} pending verification. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
-  return `${saved}${verifiedRequestCount(progress)} of ${progress.target} verified people count toward the requested target.${breakdown} Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
+  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results, all available to open now. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
+  return `${saved}The role's current count and the people it covers are in recruiting_candidates request_state. Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
 
 ${asked}`;
 }
@@ -324,18 +301,11 @@ async function recordSearchRead(
     const text = next.issue
       ? `${readIssueDescription[next.issue.reason]} Its last confirmed status was ${next.lastStatus}. The next automatic check of the same search is scheduled for ${next.issue.retryAt}.`
       : `Status checks resumed on the original search. Its confirmed status is ${next.lastStatus}.`;
-    const progress = bound.requestId
-      ? (await roleRequestFacts(tx, key, [bound.roleId])).get(bound.roleId)?.progress
-      : undefined;
-    const count =
-      progress && progress.requestId === bound.requestId && progress.target !== null
-        ? ` At this check, ${verifiedRequestCount(progress)} of ${progress.target} requested people are verified in Results; ${progress.remaining} still needed.`
-        : "";
     const submitted = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
       payload: {
-        text: `${text}${count} Update the recruiter on this existing request using the current role progress.`,
+        text: `${text} The role's current count is in recruiting_candidates request_state. Update the recruiter on this existing request.`,
         internal: true,
         wakeKey: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${bound.runId}:read:${next.checkedAt}:${next.issue?.reason ?? "recovered"}`,
         ...(bound.requestId ? { recruitingRequestId: bound.requestId } : {}),
@@ -617,11 +587,10 @@ export async function waitForRecruitingAgentRun(
             personKey: { in: observed.rows.map((row) => row.candidateKey) } },
           select: { personKey: true },
         });
-        completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress,
-          new Set(saved.map((row) => row.personKey)), firstSampleOpenRequirements(facts), facts.qualifiedAwaiting);
+        completion = completedSearchFacts(observed.rows, facts.progress,
+          new Set(saved.map((row) => row.personKey)));
       }
-      const progress = facts.progress;
-      deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);
+      deliveryText = recruitingCompletionMessage(completion, fulfilledInResults, asked);
       if (
         !fulfilledInResults &&
         !completion?.added &&
@@ -650,7 +619,6 @@ export async function waitForRecruitingAgentRun(
             unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
           })),
         )}. ${recruitingCompletionMessage(
-          facts.progress,
           undefined,
           facts.calibrated && facts.progress.remaining === 0,
           await recruiterRequestText(tx, thread.id, bound.requestId),
