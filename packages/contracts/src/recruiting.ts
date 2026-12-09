@@ -390,6 +390,8 @@ const RecruitingCandidateEvidenceReference = {
 };
 /** The calibration sample is the first ten people shown; they are shown as each search returns them. */
 export const RECRUITING_CALIBRATION_ROUND_SIZE = 10;
+/** The most people one posted round can list. */
+export const RECRUITING_ROUND_MAX_PEOPLE = 50;
 export const RECRUITING_SEARCH_TARGET_MAX = 10_000;
 
 export const RecruitingActionDeliveryStateSchema = z.enum([
@@ -960,10 +962,12 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
     operation: z.literal("calibration_round"),
     replyLanguage: z.enum(["zh", "en"]).optional().describe("Language of the recruiter conversation for this delivered round; use zh when replying in Chinese, including when the browser menus are English."),
     expectedRoleRevision: Revision,
+    // A whole returned batch posts in one round (big-ask round F 12-09: a cap of ten per round left
+    // 32 counted people unposted while the role asked whether to post them ten at a time).
     candidateKeys: z
       .array(RecruitingId)
       .min(1)
-      .max(RECRUITING_CALIBRATION_ROUND_SIZE)
+      .max(RECRUITING_ROUND_MAX_PEOPLE)
       .superRefine((keys, ctx) => {
         const repeated = keys.filter((key, index) => keys.indexOf(key) !== index);
         if (repeated.length)
@@ -1554,6 +1558,8 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("directory"),
     roleId: RecruitingId.optional(),
     itemCursor: Text.optional(),
+    detail: z.enum(["concise", "detailed"]).optional()
+      .describe("detailed adds saved profiles and evidence"),
   }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("shortlist") }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("sequences") }),

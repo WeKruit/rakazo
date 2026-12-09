@@ -1271,6 +1271,27 @@ describe("native cross-role recruiting reads", () => {
       evidenceScope: { roleIdsChecked: ["role"], otherRolesChecked: false } });
   });
 
+  it("reads the role directory concise unless the detailed form is asked for (round F 12-09)", async () => {
+    // A 50-person directory page was 55,671 characters and was cut off before Kruit could use it.
+    const f = fixture();
+    const person = {
+      key: "sourced:jane", name: "Jane", title: "SRE", location: "Austin", email: null,
+      linkedinUrl: "https://www.linkedin.com/in/jane", shortlisted: false, shortlistedAt: null, crm: null,
+      sourced: { candidateKey: "jane", score: 90, rank: 1, tier: "Strong", matchSummary: "x".repeat(2_000),
+        criteria: [{ label: "Austin", status: "match", evidence: "y".repeat(2_000) }],
+        qualification: { state: "verified", reason: "sourced" } },
+    };
+    const directory = { items: [person], total: 1, nextCursor: null, counts: {}, crmStatus: "ok" };
+    overview.read.mockResolvedValue({ items: [{ roleId: "role", candidates: directory }] });
+    const read = (detail?: "detailed") =>
+      executeRecruitingCandidatesTool({ ...f.deps, connector: { execute: vi.fn() } }, trusted,
+        { operation: "directory", roleId: "role", ...(detail ? { detail } : {}) }, context) as Promise<{ items: unknown[] }>;
+    expect((await read()).items).toEqual([{ key: "sourced:jane", name: "Jane", title: "SRE", location: "Austin",
+      linkedinUrl: "https://www.linkedin.com/in/jane", email: null, shortlisted: false, crm: null,
+      sourced: { candidateKey: "jane", tier: "Strong", qualification: "verified" } }]);
+    expect((await read("detailed")).items).toEqual([person]);
+  });
+
   it("pages a read too large for the model's context at the roles that fit", async () => {
     // Staging 11-20 (what-happened-since-yesterday): a sequences read of 20 roles, each with its
     // stored mail, did not fit the model's context and the turn failed with nothing said.
