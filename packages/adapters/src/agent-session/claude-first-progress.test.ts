@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstProgressLine } from "./claude-first-progress.js";
+import { firstProgressLine, handsOff } from "./claude-first-progress.js";
 
 describe("firstProgressLine", () => {
   it("names the kind of work from the SDK tool name, in the screen language", () => {
@@ -14,5 +14,12 @@ describe("firstProgressLine", () => {
   it("posts nothing for a step that shows the recruiter something itself", () => {
     expect(firstProgressLine("mcp__recruiting__ask_user", "en")).toBeNull();
     expect(firstProgressLine("mcp__recruiting__message_user", "zh")).toBeNull();
+  });
+
+  it("shows the line at once for a hand-off to a role, not for a quick read (round G 12-09)", () => {
+    expect(handsOff("mcp__recruiting__new_role")).toBe(true);
+    expect(handsOff("mcp__recruiting__open_recruiting_chat")).toBe(true);
+    expect(handsOff("mcp__recruiting__recruiting_candidates")).toBe(false);
+    expect(handsOff("SendMessage")).toBe(false);
   });
 });

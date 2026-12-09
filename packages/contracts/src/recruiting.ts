@@ -983,7 +983,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
         "Optional. candidateKey → the heading of the group you put this person in, in the recruiter's language and your own words, from how their profile was judged against what the recruiter asked (for example 'Meet everything asked', 'Years on streaming not stated'). People are listed in candidateKeys order and a heading is printed where it changes, so give each group's people together.",
       ),
     requestId: RecruitingId.optional().describe(
-      "The current requestId from the search receipt or the role progress. A round serving a saved request must name it.",
+      "The current requestId from the search receipt or request_state. A round serving a saved request must name it.",
     ),
   }),
   // People returned by a people-search connector call in this same run, saved as one unassessed page.

@@ -43,6 +43,9 @@ export async function roleRequestState(
   const pending = keys.filter((key) => facts.candidates.get(key)?.state === "pending");
   const notShown = counted.filter((key) => facts.shownInList.get(key) === null);
   return {
+    // calibration_round names the request it serves (round G 12-09: a top-up list could not be
+    // posted because no read gave the new request's id).
+    requestId: progress.requestId,
     target: progress.target,
     verified: verifiedRequestCount(progress),
     remaining: progress.remaining,
