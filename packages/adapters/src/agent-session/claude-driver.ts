@@ -18,6 +18,7 @@ import {
   RecruitingCandidateSubsetResultSchema,
 } from "@rakazo/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   RUN_COST_LIMIT_USD,
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
@@ -330,7 +331,16 @@ async function runClaudeQuery(
     fatal ??= error instanceof Error ? error : new Error(String(error));
     close();
   }
+  // An input re-admitted after its run ended (a worker failed mid-turn and its input stayed
+  // pending) starts a new run, as Pi's lane.abort hands pulled messages to lane.nextRun. Reusing
+  // the ended row left the role on a failed run: every later message steered into it and each
+  // write was refused (stage round O 12-09, pause play: no search ever started).
+  const openableRunId = async (id: string) => {
+    const row = await db.run.findUnique({ where: { id }, select: { status: true } });
+    return !row || (ACTIVE_RUN_STATUSES as readonly string[]).includes(row.status) ? id : randomUUID();
+  };
   const start = async (r: Run, configureEffort = true) => {
+    r.id = await openableRunId(r.id);
     run = r;
     scheduleFirstLine?.(r);
     observedMailInputs.clear();
@@ -863,7 +873,7 @@ async function runClaudeQuery(
               toolCallId: deferred.id,
             })
           : undefined;
-      await start({
+      const resumed = await start({
         mailInputId,
         id: first.id,
         input: first,
@@ -871,11 +881,11 @@ async function runClaudeQuery(
         answer,
       });
       if (owed && owed.runId === deferred.runId && !currentReturnReceipt(owed)) {
-        await saveReturn({ ...owed, runId: first.id });
+        await saveReturn({ ...owed, runId: resumed.id });
       }
       if (!withdrawn && answer.typed && deferred.effectId && first.messageId) {
         await offerCardConfirmation(db, key, {
-          runId: first.id,
+          runId: resumed.id,
           messageId: first.messageId,
           effectIds: [deferred.effectId],
         });
@@ -1080,7 +1090,7 @@ async function runClaudeQuery(
           interruptedInbox.delete(i.id);
           return;
         }
-        const id = previous?.status === "running" ? receipt.operationId! : i.id;
+        const id = previous?.status === "running" ? receipt.operationId! : await openableRunId(i.id);
         await start({ id, input: i });
         await db.sessionInput.update({ where: { id: i.id }, data: { operationId: id } });
         submitted.set(i.id, i);
@@ -1824,7 +1834,8 @@ async function runClaudeQuery(
             if (!sender)
               throw new Error("The incoming agent message did not originate from this account.");
             const source = await endpoint.receivedRecruiterSource(sender, origin.body);
-            const id = run?.id ?? (parked && deferred?.runId ? deferred.runId : deliveryId);
+            const id =
+              run?.id ?? (parked && deferred?.runId ? deferred.runId : await openableRunId(deliveryId));
             if (sender === "kruit" && roleAgent && !source?.roleOwnsConversation) {
               const request = {
                 sourceMessageId: source?.messageId,

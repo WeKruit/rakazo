@@ -22,8 +22,11 @@ import { formatDate, TabLoading, useKeyedRead } from "./shared";
 const ROLES_PER_PAGE = 5;
 const MAIL_PER_PAGE = 30;
 // The all-roles pages read each role on its own and show it when it arrives, so one role with a
-// large CRM never holds back the others. The roles on one page read together.
+// large CRM never holds back the others. They read one fewer at a time than the shared recruiting
+// read limit (RECRUITING_READ_LIMIT, 4): with every slot taken, the sidebar's role list waited 4 s
+// for one (stage 12-09, interviews first view 9.6 s).
 const PER_ROLE_VIEWS = new Set(["inbox", "interview"]);
+const PER_ROLE_READS = 3;
 
 type AccountPage = Awaited<ReturnType<typeof rpc.recruiting.accountView>>;
 
@@ -251,7 +254,7 @@ export function AccountRecruitingView({
         show();
         let next = 0;
         await Promise.all(
-          Array.from({ length: order.length }, async () => {
+          Array.from({ length: Math.min(PER_ROLE_READS, order.length) }, async () => {
             while (next < order.length && !signal?.aborted) {
               const roleId = order[next++]!;
               const result = await rpc.recruiting.accountView(
