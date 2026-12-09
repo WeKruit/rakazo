@@ -7765,9 +7765,21 @@ it("lands the first candidate read while a running search keeps refreshing, then
   for (const signal of [1, 2, 3]) await view.render("thread-1", signal);
   expect(first.aborted).toBe(false);
   expect(api.listCandidates).toHaveBeenCalledTimes(1);
+  let finishNext!: (value: ReturnType<typeof candidatePage>) => void;
+  api.listCandidates.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishNext = resolve;
+    }),
+  );
   await act(async () => finish(candidatePage([candidateFixture("candidate-early")])));
   expect(api.listCandidates).toHaveBeenCalledTimes(2);
+  // Round K: refreshes kept arriving, so every read was an earlier one and the list stayed frozen.
+  await view.render("thread-1", 4);
+  api.listCandidates.mockReturnValueOnce(new Promise(() => {}));
+  await act(async () =>
+    finishNext(candidatePage([candidateFixture("candidate-early"), candidateFixture("candidate-late")])),
+  );
   await view.click("Evidence");
-  expect(view.container.querySelector('[aria-label="Shortlist candidate-1"]')).not.toBeNull();
+  expect(view.container.querySelector('[aria-label="Shortlist candidate-late"]')).not.toBeNull();
   expect(view.container.textContent).not.toContain("Could not load candidates");
 });
