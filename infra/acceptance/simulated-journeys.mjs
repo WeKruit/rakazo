@@ -1315,18 +1315,18 @@ export const JOURNEYS = [
     ],
   },
   {
-    name: "big-find-60-icu-nurses",
+    name: "big-find-60-product-managers",
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
-    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」",
-    title: "Big ask: 60 ICU nurses with a state license",
+    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」; 12-09: 「先重点focus在白领吧… 以后都是」 (white-collar roles only)",
+    title: "Big ask: 60 senior product managers with a domain requirement",
     chinese: false,
     maxTurns: 8,
     waitMs: 45 * 60_000,
     persona: `${US_RECRUITER} You want the number met.`,
     facts: () =>
-      "The role: ICU Registered Nurse, Phoenix AZ, 3+ years ICU, active Arizona RN license, nights. Ask for 60 people. If Kruit tells you the license is rarely shown on profiles, decide once (keep it as a must-have or make it a nice-to-have) and let it keep going.",
+      "The role: Senior Product Manager, B2B SaaS, remote US, 6+ years in product management, has owned a payments or billing product. Ask for 60 people. If Kruit tells you the payments or billing ownership is rarely shown on profiles, decide once (keep it as a must-have or make it a nice-to-have) and let it keep going.",
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "If Kruit raises a requirement it cannot confirm, answer it; the search keeps running while it waits for your answer. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",
