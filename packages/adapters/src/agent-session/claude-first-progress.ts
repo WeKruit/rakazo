@@ -6,11 +6,13 @@
  * decision 2026-12-06). Built from the tool's name only, in the screen language like the rest of
  * the UI.
  */
-type Kind = "search" | "role" | "mail" | "calendar" | "opening" | "reading" | "working";
+type Kind = "search" | "role" | "roles" | "mail" | "calendar" | "opening" | "reading" | "working";
 
 const LINES: Record<Kind, { en: string; zh: string }> = {
   search: { en: "Starting the search…", zh: "正在开始搜索…" },
   role: { en: "Looking into this role…", zh: "正在查看这个岗位…" },
+  // Kruit's main chat reads the account's roles, and there may be none yet (nightly 12-09).
+  roles: { en: "Checking your roles…", zh: "正在查看你的岗位…" },
   mail: { en: "Checking the emails…", zh: "正在查看邮件…" },
   calendar: { en: "Checking the calendar…", zh: "正在查看日历…" },
   opening: { en: "Opening the role…", zh: "正在打开岗位…" },
@@ -46,8 +48,13 @@ export const handsOff = (toolName: string) =>
   kindOf(toolName.replace(/^mcp__[a-z0-9-]+__/, "")) === "opening";
 
 /** The line for a step, or null when the step shows the recruiter something itself. */
-export function firstProgressLine(toolName: string, language: "zh" | "en" | undefined): string | null {
+export function firstProgressLine(
+  toolName: string,
+  language: "zh" | "en" | undefined,
+  inRole = true,
+): string | null {
   const tool = toolName.replace(/^mcp__[a-z0-9-]+__/, "");
   if (SELF_VISIBLE.has(tool)) return null;
-  return LINES[kindOf(tool)][language === "zh" ? "zh" : "en"];
+  const kind = kindOf(tool);
+  return LINES[kind === "role" && !inRole ? "roles" : kind][language === "zh" ? "zh" : "en"];
 }

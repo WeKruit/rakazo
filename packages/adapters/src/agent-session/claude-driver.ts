@@ -122,8 +122,12 @@ type Input = SessionInputRow & {
  * one from storage cost 6.6–8.6 s of a reply (round G/H 12-09).
  */
 const RECRUITING_IDLE_MS = 10 * 60_000;
-/** A first tool step still running this long shows its progress line. */
-const FIRST_STEP_LINE_MS = 3_000;
+/**
+ * A recruiter's message with no visible reply this long after it was sent shows its progress line,
+ * as chat products show activity once a reply is not instant (round I 12-09: our own reads before
+ * the model's first step took 3–14 s, and the role's first step came later still).
+ */
+const FIRST_LINE_MS = 5_000;
 
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
@@ -292,6 +296,9 @@ async function runClaudeQuery(
   let run: Run | undefined;
   /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
   const progressSteps = new Map<string, number>();
+  /** The tool step a recruiter's turn is on, for its delayed progress line. */
+  const runningTool = new Map<string, string>();
+  let scheduleFirstLine: ((r: Run) => void) | undefined;
   let openingRun: Promise<void> | undefined;
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome | "reload_tools" = "released";
@@ -320,6 +327,7 @@ async function runClaudeQuery(
   }
   const start = async (r: Run, configureEffort = true) => {
     run = r;
+    scheduleFirstLine?.(r);
     observedMailInputs.clear();
     lastActivity = Date.now();
     clearTimeout(turnTimeout);
@@ -1116,6 +1124,18 @@ async function runClaudeQuery(
       // A native peer can start a run while the pump is loading grants for a mail wake.
       // Mail starts its own turn, so its original can never attach to unrelated native work.
       if (roleAgent && roleMailInputId(i) && run && run.id !== i.id) return;
+      // The run's opening and the input's context reads do not depend on each other: run them
+      // together so the model starts after the slower of the two, not after both in turn.
+      const human = inputMessage(i);
+      const reads = Promise.all([
+        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
+          messageId: i.messageId,
+          seen: typeof seen === "number" ? seen : null,
+          skip,
+        })),
+        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
+      ]);
+      reads.catch(() => undefined);
       if (!run)
         await start({
           id: i.id,
@@ -1133,15 +1153,7 @@ async function runClaudeQuery(
         const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
         if (admitted) sources.set(admitted.messageId, admitted);
       }
-      const human = inputMessage(i);
-      const [caught, facts] = await Promise.all([
-        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
-          messageId: i.messageId,
-          seen: typeof seen === "number" ? seen : null,
-          skip,
-        })),
-        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
-      ]);
+      const [caught, facts] = await reads;
       const prior = [...caught.messages, ...facts].flatMap((m) =>
         m.role === "user"
           ? typeof m.content === "string"
@@ -1261,6 +1273,39 @@ async function runClaudeQuery(
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
     let progressLanguage: Promise<"zh" | "en" | undefined> | undefined;
+    // A recruiter's own message shows a progress line when no reply is visible soon after it.
+    scheduleFirstLine = (r) => {
+      const input = r.input;
+      if (
+        !(
+          endpoint.recruiting &&
+          input?.kind === "message" &&
+          input.trigger === "user" &&
+          input.messageId &&
+          !input.payload.internal &&
+          !input.payload.nativePeer
+        )
+      )
+        return;
+      setTimeout(
+        () => {
+          if (run !== r || settling || (progressSteps.get(r.id) ?? 0) < 0) return;
+          progressSteps.set(r.id, -1);
+          void (async () => {
+            progressLanguage ??= screen
+              ? Promise.resolve(screen)
+              : recruiterScreenLanguage(db, key).catch(() => undefined);
+            const line = firstProgressLine(
+              runningTool.get(r.id) ?? "",
+              await progressLanguage,
+              endpoint.title !== "kruit",
+            );
+            if (line) await projection.postProgress(r.id, line);
+          })().catch((error) => getLogger().error("first progress line", error));
+        },
+        Math.max(0, (input.createdAt?.getTime() ?? Date.now()) + FIRST_LINE_MS - Date.now()),
+      ).unref?.();
+    };
     const sessionStore = claudeTranscript(
       db,
       lease,
@@ -1453,24 +1498,7 @@ async function runClaudeQuery(
                     const visible =
                       showsItself(event.tool_name) || handsOff(event.tool_name) || steps + 1 >= 2;
                     progressSteps.set(run.id, visible ? -1 : steps + 1);
-                    // A first step still working after a few seconds shows its line then, as chat
-                    // products show activity once a reply is not instant (round H 12-09: a role's
-                    // second step came 16 s after the recruiter's message).
-                    if (!visible && steps === 0) {
-                      const turn = run;
-                      const tool = event.tool_name;
-                      setTimeout(() => {
-                        if (run !== turn || settling || (progressSteps.get(turn.id) ?? 0) < 0) return;
-                        progressSteps.set(turn.id, -1);
-                        void (async () => {
-                          progressLanguage ??= screen
-                            ? Promise.resolve(screen)
-                            : recruiterScreenLanguage(db, key).catch(() => undefined);
-                          const line = firstProgressLine(tool, await progressLanguage);
-                          if (line) await projection.postProgress(turn.id, line);
-                        })().catch((error) => getLogger().error("first progress line", error));
-                      }, FIRST_STEP_LINE_MS).unref?.();
-                    }
+                    runningTool.set(run.id, event.tool_name);
                     // Ordinary turns do not read the screen language up front (only resumes do).
                     progressLanguage ??= screen
                       ? Promise.resolve(screen)
@@ -1478,7 +1506,7 @@ async function runClaudeQuery(
                     const line =
                       visible &&
                       !showsItself(event.tool_name) &&
-                      firstProgressLine(event.tool_name, await progressLanguage);
+                      firstProgressLine(event.tool_name, await progressLanguage, endpoint.title !== "kruit");
                     if (line)
                       await projection.postProgress(run.id, line).catch((error) =>
                         getLogger().error("first progress line", error),

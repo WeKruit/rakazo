@@ -144,40 +144,20 @@ export async function lockRequestOwners(
   }
 }
 
-/** Keep the original people behind a completed Results count available to its list. */
+/**
+ * The people a list may show for the role's current request. Every saved person the search
+ * returned can be posted, also after the requested number is reached: a verified person left
+ * out of the chat is the worst failure, and a total above the ask is fine (user decision
+ * 2026-12-09, P22). The first ten shown are the calibration sample.
+ */
 export function requestPresentationPeople(
   facts: RoleRequestFacts,
   candidateKeys: readonly string[],
 ) {
-  const { progress } = facts;
-  const presentationSlots =
-    progress.target === null ? null : Math.max(0, progress.target - progress.counted);
-  if (progress.stopped || (presentationSlots === 0 && facts.calibrated))
-    throw new RecruitingCalibrationRoundError(
-      `The request ${progress.stopped ? "was stopped" : "is complete"} (${verifiedRequestCount(progress)} / ${progress.target} verified). Its saved results are available.`,
-    );
-  // The first ten shown are the calibration sample; people are shown as each search returns
-  // them, so the sample can fill across rounds. Lists after it end when the requested number of
-  // verified people is reached; any surplus stays available in Results.
   const calibrating = !facts.calibrated || facts.replacementCalibration;
-  const keys: string[] = [];
-  let slots = presentationSlots;
-  let unfilled = progress.remaining;
-  for (const key of candidateKeys) {
-    if (!calibrating && slots === 0) break;
-    if (facts.candidates.get(key)?.state === "verified") {
-      if (!calibrating && !facts.qualifiedAwaiting.has(key) && unfilled === 0)
-        throw new RecruitingCalibrationRoundError(
-          "Use the verified people already credited to this request for its remaining presentation.",
-        );
-      if (!facts.qualifiedAwaiting.has(key) && unfilled !== null) unfilled--;
-      if (slots !== null) slots--;
-    }
-    keys.push(key);
-  }
-  if (keys.some((key) => facts.usedByAnotherRequest.has(key)))
+  if (candidateKeys.some((key) => facts.usedByAnotherRequest.has(key)))
     throw new RecruitingCalibrationRoundError(
       "A candidate already credited to an earlier request cannot fill this request.",
     );
-  return { keys, calibrating };
+  return { keys: [...candidateKeys], calibrating };
 }

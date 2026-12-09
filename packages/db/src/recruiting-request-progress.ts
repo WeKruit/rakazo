@@ -768,8 +768,7 @@ export async function continueRoleDiscovery(
     facts.progress.limit
   )
     return null;
-  const { requestId, remaining, target } = facts.progress;
-  const counted = verifiedRequestCount(facts.progress);
+  const { requestId, remaining } = facts.progress;
   if (
     !requestId ||
     (!remaining && !facts.needsNewCalibrationSample) ||
@@ -791,8 +790,8 @@ export async function continueRoleDiscovery(
         text: (facts.replacementCalibration
           ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement. Use the recorded round feedback and publish a new sample of ten different people. Show the replacement to the recruiter and check the current request before continuing.`
           : facts.needsNewCalibrationSample
-            ? `On request ${requestId}, ${facts.sampleShown} of the first ${RECRUITING_CALIBRATION_ROUND_SIZE} people have been shown to the recruiter. At this update ${counted} / ${target} were verified in Results.`
-            : `The recruiter authorized sourcing on request ${requestId}. At this update ${counted} / ${target} were verified in Results, with ${remaining} still needed. Optional feedback is open. Check the current request, saved people and running work before continuing.`) + (directions.length ? "\nPending recruiter guidance for the next discovery, oldest first: " + JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary }))) : ""),
+            ? `On request ${requestId}, ${facts.sampleShown} of the first ${RECRUITING_CALIBRATION_ROUND_SIZE} people have been shown to the recruiter.`
+            : `The recruiter authorized sourcing on request ${requestId} and it is not complete. Optional feedback is open. Check the current request, saved people and running work before continuing.`) + (directions.length ? "\nPending recruiter guidance for the next discovery, oldest first: " + JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary }))) : ""),
       },
     },
   );

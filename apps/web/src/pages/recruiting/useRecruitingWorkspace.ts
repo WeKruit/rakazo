@@ -735,6 +735,13 @@ export function useRecruitingWorkspace({
   }
   async function loadMoreCandidates() {
     if (!candidatePage?.nextCursor || !roleId || loadingMore.current) return;
+    if (contactsView && candidatePage.items.length < 200) {
+      // The contacts list is the first N rows. Live search updates re-run the main read and
+      // drop a separate cursor read, so a longer first page through that read is what sticks.
+      contactsShown.current = Math.min(200, candidatePage.items.length + CANDIDATE_PAGE);
+      setCandidateReread((value) => value + 1);
+      return;
+    }
     const generation = candidateGeneration.current;
     const epoch = readEpoch.current;
     const signal = candidateReadAbort.current?.signal;
