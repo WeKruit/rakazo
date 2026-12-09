@@ -16,6 +16,7 @@ import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import {
   continueRoleDiscovery,
+  RecruitingDiscoveryDeferred,
   RecruitingSearchProviderRefusal,
   roleDiscoveryGate,
   hardRevision,
@@ -85,11 +86,11 @@ export async function reserveRecruitingDiscovery(
     const roles = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM recruiting_roles
       WHERE id=${scope.roleId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
     if (threads.length !== 1 || roles.length !== 1)
-      throw new Error("This search's role is no longer available.");
+      throw new RecruitingDiscoveryDeferred("This search's role is no longer available.");
     const gate = await roleDiscoveryGate(tx, scope);
     const { requestId } = gate;
     if (requestedPeople !== undefined && (!Number.isSafeInteger(requestedPeople) || requestedPeople < 1))
-      throw new Error("Discovery requires a positive whole number of people.");
+      throw new RecruitingDiscoveryDeferred("Discovery requires a positive whole number of people.");
     const maxPeople = Math.min(requestedPeople ?? gate.maxPeople, gate.maxPeople);
     const stale = await tx.sessionInput.findFirst({
       where: {
@@ -102,11 +103,11 @@ export async function reserveRecruitingDiscovery(
       stale &&
       (stale.payload as { recruitingRequestId?: string }).recruitingRequestId !== requestId
     )
-      throw new Error("This continuation belongs to an earlier search request.");
+      throw new RecruitingDiscoveryDeferred("This continuation belongs to an earlier search request.");
     const changed =
       await tx.$executeRaw`UPDATE recruiting_search_requests SET "activeSearchKey"=${creationKey}
       WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId} AND "activeSearchKey" IS NULL AND "stoppedAt" IS NULL`;
-    if (changed !== 1) throw new Error("The search changed or is already in flight.");
+    if (changed !== 1) throw new RecruitingDiscoveryDeferred("The search changed or is already in flight.");
     const snapshot = await roleSearchRequirementsSnapshot(tx, scope);
     const roundDirections = await pendingRoundDirections(tx, scope);
     const reservedUsd = dispatch
@@ -397,6 +398,17 @@ export async function uncollectedRecruitingSearches(
   `);
 }
 
+/** The configured language check meets a spoken-language requirement with a confirmed passage,
+ * or with a strong verdict from indirect evidence (recruiter's decision 2026-12-08). It decides
+ * the requirement even where the search left it unconfirmed. */
+export function languageCheckMeets(finding?: { languageCheck?: unknown }) {
+  const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
+  return Boolean(
+    (language?.verdict === "confirmed" && language.evidence?.trim()) ||
+      language?.verdict === "strong",
+  );
+}
+
 /** The role or its bound Exa finding identifies the required evidence. An untyped
  * historic assertion cannot establish that an ordinary profile check was sufficient. */
 export function pendingVerificationReason(
@@ -414,8 +426,7 @@ export function pendingVerificationReason(
     finding?.verificationMethod !== "spoken_language"
   )
     return undefined;
-  const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
-  if (language?.verdict === "confirmed" && language.evidence?.trim()) {
+  if (languageCheckMeets(finding)) {
     if (finding?.status !== "contradicted") return undefined;
     return `The profile and the search disagree about “${criterion.statement}”.`;
   }
