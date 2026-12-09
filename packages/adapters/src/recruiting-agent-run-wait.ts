@@ -55,7 +55,7 @@ import {
 export { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX };
 /** How often a running search is read at the provider (its guide polls every 4 seconds). */
 export const RECRUITING_AGENT_RUN_POLL_MS = 5_000;
-/** A collected search's next delivery check: 2 minutes, doubling, at most 30 minutes. */
+/** The next look at a collected search waiting on language checks: 2 minutes, doubling, at most 30. */
 const DELIVERY_CHECK_FIRST_MS = 120_000;
 const DELIVERY_CHECK_MAX_MS = 1_800_000;
 type DeliveryCheck = { at: string; attempts: number };
@@ -408,9 +408,9 @@ export async function waitForRecruitingAgentRun(
     effects.find(
       (effect) => effect.recruitingExaSource && effect.idempotencyKey === bound.creationKey,
     );
-  // A collected search whose notice had nothing new to deliver is checked again at its own time,
-  // like a read issue's retryAt, instead of on every sweep (stage round M 12-09: finished searches
-  // were re-collected every pass, 755 jobs in 40 minutes, p50 7 s each, mostly holding the thread).
+  // A collected search whose people still await a language check is looked at again at its own
+  // time, like a read issue's retryAt, instead of on every sweep (stage round M 12-09: 755
+  // re-collections in 40 minutes, p50 7 s each).
   const deliveryCheck = (creation?.result as { recruitingDeliveryCheck?: DeliveryCheck } | null)
     ?.recruitingDeliveryCheck;
   if (terminal && deliveryCheck && Date.parse(deliveryCheck.at) > now) {
@@ -543,6 +543,8 @@ export async function waitForRecruitingAgentRun(
     ? `The original estimate for your people search ${payload.agentRunId} expired at ${overdue.deadline}. At ${new Date(now).toISOString()} the provider still reported ${status}. No new ETA was supplied. This is a progress observation about your work; a later completion supersedes it.`
     : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
   let skipReason = "already woken";
+  /** Told, nothing verified waiting, but some people still await a language check. */
+  let evidenceOut = false;
   const sessionId = await deps.prisma.$transaction(async (tx) => {
     // Stop can commit while the provider's GET is in flight. The thread row lock serializes this
     // notice with it, and with the recruiter's own messages, so it is taken only for the short
@@ -609,6 +611,9 @@ export async function waitForRecruitingAgentRun(
     // remain unshown in its chat (big-ask play 12-08: completed notices about pending people were
     // re-sent every two minutes until the target was met, and the role answered each "nothing new").
     let verifiedUnshown = false;
+    // People whose language check is still out can become verified later; nothing announces that,
+    // so only a search without them is finished for good once its notice has nothing new.
+    let awaitingEvidence = true;
     let deliveryText = text;
     let completion: ReturnType<typeof completedSearchFacts> | undefined;
     if (observed && discovery?.requestId && status === "completed") {
@@ -620,6 +625,7 @@ export async function waitForRecruitingAgentRun(
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
       verifiedUnshown = facts.qualifiedAwaiting.size > 0;
+      awaitingEvidence = facts.awaitingLanguageChecks > 0;
       const asked = await recruiterRequestText(tx, thread.id, discovery.requestId);
       if (observed.rows) {
         // Whether each person's full profile is already saved (the search's own page saves them),
@@ -703,6 +709,15 @@ export async function waitForRecruitingAgentRun(
         WHERE "idempotencyKey"=${bound.creationKey} AND "spaceId"=${key.spaceId}`;
     if (observed && discovery && (status === "cancelled" || status === "failed"))
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, false);
+    if (wakeKey === null && !verifiedUnshown && awaitingEvidence && observed && discovery)
+      evidenceOut = true;
+    if (wakeKey === null && !verifiedUnshown && !awaitingEvidence && observed && discovery) {
+      // The role was told, nothing verified is waiting for its chat and no evidence is still out:
+      // this search is finished and leaves the sweep (stage round M 12-09: such searches were
+      // collected again on every pass, 755 jobs in 40 minutes, holding conversation rows).
+      await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingDeliverySettled":true}'::jsonb
+        WHERE "idempotencyKey"=${discovery.creationKey} AND "spaceId"=${key.spaceId}`;
+    }
     if ((submitted || wakeKey === null) && fulfilledInResults && observed && discovery) {
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, true);
       await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingTargetMetInResults":true}'::jsonb
@@ -711,7 +726,8 @@ export async function waitForRecruitingAgentRun(
     return submitted?.sessionId ?? null;
   });
   if (!sessionId) {
-    if (observed && bound) {
+    // A language check result announces nothing, so a search waiting on one is looked at again.
+    if (evidenceOut && bound) {
       const attempts = (deliveryCheck?.attempts ?? 0) + 1;
       const next: DeliveryCheck = {
         at: new Date(

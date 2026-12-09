@@ -341,9 +341,9 @@ describe("people-search agent runs that outlive their turn", () => {
     );
   });
 
-  it("checks a collected search with nothing to deliver at its own time, not on every sweep", async () => {
+  it("looks at a collected search waiting on language checks only at its recorded time", async () => {
     // Stage round M 12-09: finished searches were collected again on every sweep (755 jobs in
-    // 40 minutes, p50 7 s each) because the delivery found nothing new to say each time.
+    // 40 minutes, p50 7 s each).
     const collected = (check?: { at: string; attempts: number }) => ({
       id: "terminal",
       recruitingExaSource: true,
@@ -363,22 +363,9 @@ describe("people-search agent runs that outlive their turn", () => {
         },
       }),
     });
-    vi.mocked(observeRecruitingTerminal).mockResolvedValueOnce({ effectId: "observed" });
-    const first = fixture({ answers: [collected()], outstanding: true });
-    await waitForRecruitingAgentRun({ ...first, artifacts: {} as never }, payload, now);
-    expect(first.submitted).toHaveLength(0);
-    const stamp = vi.mocked(first.prisma.$executeRaw).mock.calls.at(-1)!;
-    expect(JSON.parse(String(stamp[1]))).toEqual({
-      at: new Date(now + 120_000).toISOString(),
-      attempts: 1,
-    });
-    expect(first.jobs.enqueue).toHaveBeenLastCalledWith(
-      expect.objectContaining({ availableAt: new Date(now + 120_000) }),
-    );
-
-    vi.mocked(observeRecruitingTerminal).mockClear();
     const due = new Date(now + 120_000).toISOString();
     const second = fixture({ answers: [collected({ at: due, attempts: 1 })], outstanding: true });
+    vi.mocked(observeRecruitingTerminal).mockClear();
     await waitForRecruitingAgentRun({ ...second, artifacts: {} as never }, payload, now + 5_000);
     expect(observeRecruitingTerminal).not.toHaveBeenCalled();
     expect(second.prisma.$queryRaw).not.toHaveBeenCalled();
