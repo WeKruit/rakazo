@@ -94,6 +94,7 @@ import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
 import { firstProgressLine, handsOff, showsItself } from "./claude-first-progress.js";
+import { ROLE_CONTEXT_KEY } from "./role-context.js";
 import { ownSearchRunning } from "../work-estimate.js";
 
 const STATE = "claude-agent-sdk";
@@ -128,6 +129,8 @@ const RECRUITING_IDLE_MS = 10 * 60_000;
  * the model's first step took 3–14 s, and the role's first step came later still).
  */
 const FIRST_LINE_MS = 5_000;
+/** Session value naming the role revision whose context the native session already holds. */
+const ROLE_CONTEXT_VALUE = "roleContext";
 
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
@@ -1133,7 +1136,14 @@ async function runClaudeQuery(
           seen: typeof seen === "number" ? seen : null,
           skip,
         })),
-        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
+        // The role's context goes into the session once per role revision, and again after a
+        // compaction, as Claude Code's SessionStart hook does (sources startup and compact).
+        config.runFacts(
+          [human],
+          allSignals,
+          async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
+          { ...i, messageId: i.messageId ?? null },
+        ),
       ]);
       reads.catch(() => undefined);
       if (!run)
@@ -1154,6 +1164,10 @@ async function runClaudeQuery(
         if (admitted) sources.set(admitted.messageId, admitted);
       }
       const [caught, facts] = await reads;
+      const roleContextKey = facts.flatMap((message) => {
+        const value = (message as unknown as Record<string, unknown>)[ROLE_CONTEXT_KEY];
+        return typeof value === "string" ? [value] : [];
+      })[0];
       const prior = [...caught.messages, ...facts].flatMap((m) =>
         m.role === "user"
           ? typeof m.content === "string"
@@ -1199,6 +1213,7 @@ async function runClaudeQuery(
           : [];
       submitted.set(i.id, i);
       queue.push(claudeUserInput(i, endpoint.nativeSessionId, context));
+      if (roleContextKey) await setValue(ROLE_CONTEXT_VALUE, roleContextKey);
       seenWhenConsumed.set(i.id, caught.seenThrough);
       wake?.();
     };
@@ -1740,6 +1755,9 @@ async function runClaudeQuery(
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
+        // A compaction summarizes the role context away; the next turn adds it again.
+        if (m.type === "system" && m.subtype === "compact_boundary")
+          await setValue(ROLE_CONTEXT_VALUE, null);
         if (m.type === "system" && m.subtype === "init") {
           getLogger().info("recruiting.sdk.ready", {
             sessionId: key.sessionId,
