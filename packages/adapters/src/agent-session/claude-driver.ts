@@ -117,8 +117,13 @@ type Input = SessionInputRow & {
   } & ClaudeCardAnswer;
 };
 /** Correspondence and room facts enter the native conversation as text blocks. */
-/** How long Kruit's session stays open after its last activity. */
-const KRUIT_IDLE_MS = 10 * 60_000;
+/**
+ * How long a recruiting session (Kruit or a role) stays open after its last activity: reopening
+ * one from storage cost 6.6–8.6 s of a reply (round G/H 12-09).
+ */
+const RECRUITING_IDLE_MS = 10 * 60_000;
+/** A first tool step still running this long shows its progress line. */
+const FIRST_STEP_LINE_MS = 3_000;
 
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
@@ -1239,9 +1244,7 @@ async function runClaudeQuery(
           pumping = undefined;
         });
     };
-    // Kruit is the recruiter's front door: reopening it from storage cost 6.6 s of a mid-run reply
-    // (round G 12-09), so it stays open longer than a role does between messages.
-    const idleMs = endpoint.title === "kruit" ? KRUIT_IDLE_MS : SESSION_HOST_TIMING.idleEvictMs;
+    const idleMs = endpoint.recruiting ? RECRUITING_IDLE_MS : SESSION_HOST_TIMING.idleEvictMs;
     const idle = () => !run && !submitted.size && Date.now() - lastActivity >= idleMs;
     afterRenew = async () => {
       pump();
@@ -1450,6 +1453,24 @@ async function runClaudeQuery(
                     const visible =
                       showsItself(event.tool_name) || handsOff(event.tool_name) || steps + 1 >= 2;
                     progressSteps.set(run.id, visible ? -1 : steps + 1);
+                    // A first step still working after a few seconds shows its line then, as chat
+                    // products show activity once a reply is not instant (round H 12-09: a role's
+                    // second step came 16 s after the recruiter's message).
+                    if (!visible && steps === 0) {
+                      const turn = run;
+                      const tool = event.tool_name;
+                      setTimeout(() => {
+                        if (run !== turn || settling || (progressSteps.get(turn.id) ?? 0) < 0) return;
+                        progressSteps.set(turn.id, -1);
+                        void (async () => {
+                          progressLanguage ??= screen
+                            ? Promise.resolve(screen)
+                            : recruiterScreenLanguage(db, key).catch(() => undefined);
+                          const line = firstProgressLine(tool, await progressLanguage);
+                          if (line) await projection.postProgress(turn.id, line);
+                        })().catch((error) => getLogger().error("first progress line", error));
+                      }, FIRST_STEP_LINE_MS).unref?.();
+                    }
                     // Ordinary turns do not read the screen language up front (only resumes do).
                     progressLanguage ??= screen
                       ? Promise.resolve(screen)
