@@ -153,8 +153,7 @@ export function useKeyedRead<T>(
       .catch(() => undefined)
       .then(() => {
         trailing.current = false;
-        if (JSON.parse(seenRefresh.current)[0] === key)
-          revalidate();
+        if (JSON.parse(seenRefresh.current)[0] === key) revalidate();
       });
   }, [refreshKey]);
   useEffect(() => {
@@ -394,9 +393,7 @@ export function useCrmCandidateCounts(
 ) {
   const request = crmRequest(crm, "candidates", input ? { ...input, limit: COUNT_PAGE } : null);
   return useKeyedRead(
-    request
-      ? JSON.stringify(["counts", scope.spaceId, request])
-      : null,
+    request ? JSON.stringify(["counts", scope.spaceId, request]) : null,
     async () => {
       const counts = new Map<string, number>();
       let rows = 0;

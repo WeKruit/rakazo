@@ -24,10 +24,7 @@ import { Button } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import {
-  clearRecruitingReads,
-  fetchRecruitingRead,
-} from "../../lib/recruiting-read-cache";
+import { clearRecruitingReads, fetchRecruitingRead } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
 import type { RecruitingDetailPerson } from "../recruiting/detail";
 import { useRecruitingDetail } from "../recruiting/detail";
@@ -139,7 +136,9 @@ function useStoredCrmRead<T extends RecruitingCrmDataOutput>(
   const read = useKeyedRead(
     identity && JSON.stringify([readCacheScope ?? null, identity]),
     () => rpc.recruiting.crmData(input!),
-    readCacheScope && identity ? { cache: readCache, key: `${readCacheScope}:crm:${identity}` } : {},
+    readCacheScope && identity
+      ? { cache: readCache, key: `${readCacheScope}:crm:${identity}` }
+      : {},
     refresh,
     enabled,
   );
