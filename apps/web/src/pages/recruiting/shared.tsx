@@ -98,11 +98,27 @@ export function tabCacheSlot(
  * was cleared (sign-out, lost access) is discarded. Transient failures retry with backoff while
  * the cached or loading state stays on screen.
  */
-export function useKeyedRead<T>(key: string | null, load: (signal?: AbortSignal) => Promise<T>, slot: CacheSlot = {}) {
+/**
+ * One keyed read for every recruiting surface. `key` names the data (role, filters, page);
+ * `refresh` is the live-update signal for that same data. A refresh revalidates the data under
+ * its key instead of starting a read under a new key: the rows already shown stay, a read in
+ * flight is kept, and a refresh that arrives during it reads once more after it lands
+ * (TanStack Query invalidation with `cancelRefetch: false`,
+ * https://tanstack.com/query/v5/docs/framework/react/guides/query-invalidation). Round J/K
+ * 12-09: with the signal in the key, a search's once-a-second updates aborted or piled up reads,
+ * so Results stayed loading for 22-30 s or showed 13 of 46 saved people.
+ */
+export function useKeyedRead<T>(
+  key: string | null,
+  load: (signal?: AbortSignal) => Promise<T>,
+  slot: CacheSlot = {},
+  refresh?: unknown,
+) {
   const cache = useRecruitingQueryCache(slot.cache);
+  const queryKey = ["recruiting", slot.key ?? key, key];
   const read = useQuery(
     {
-      queryKey: ["recruiting", slot.key ?? key, key],
+      queryKey,
       enabled: key !== null,
       // TanStack Query cancels a query on unmount only when its queryFn reads `signal`
       // (https://tanstack.com/query/v5/docs/framework/react/guides/query-cancellation). Forward it
@@ -115,6 +131,30 @@ export function useKeyedRead<T>(key: string | null, load: (signal?: AbortSignal)
     },
     cache.client,
   );
+  const refreshKey = JSON.stringify([key, refresh ?? null]);
+  const seenRefresh = useRef(refreshKey);
+  const trailing = useRef(false);
+  useEffect(() => {
+    const previous = seenRefresh.current;
+    seenRefresh.current = refreshKey;
+    // A new key reads by itself; only a new signal for the same key revalidates.
+    if (key === null || previous === refreshKey || JSON.parse(previous)[0] !== key) return;
+    const revalidate = () =>
+      void cache.client.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+    const inFlight = cache.client.getQueryCache().find({ queryKey, exact: true })?.promise;
+    if (!inFlight) return revalidate();
+    if (trailing.current) return;
+    // Read the query's state, not the hook's: a render that reads `isFetching` re-renders on every
+    // fetch change, which would re-create a query a cleared read cache has just removed.
+    trailing.current = true;
+    void inFlight
+      .catch(() => undefined)
+      .then(() => {
+        trailing.current = false;
+        if (JSON.parse(seenRefresh.current)[0] === key)
+          revalidate();
+      });
+  }, [refreshKey]);
   useEffect(() => {
     if (read.isSuccess && !read.isPlaceholderData)
       rememberRecruitingRead(slot.cache, slot.key, read.data);
@@ -144,11 +184,12 @@ export function useRoleCrm(props: RecruitingTabProps): RoleCrm {
   const { roleId, spaceId, conversation, refreshSignal = 0, crmTarget } = props;
   const known = crmTarget !== undefined;
   const shared = useContext(RecruitingReadCacheContext);
-  const key = known ? null : JSON.stringify([spaceId, roleId, refreshSignal]);
+  const key = known ? null : JSON.stringify([spaceId, roleId]);
   const read = useKeyedRead(
     key,
     () => rpc.recruiting.listCandidates({ roleId, limit: 1 }),
     shared && key ? { cache: shared, key: `role-crm:${key}` } : {},
+    refreshSignal,
   );
   if (!known && read.loading) return { status: "loading" };
   if (!known && read.failed) return { status: "failed" };
@@ -211,12 +252,13 @@ export function useCrmData<O extends CrmOperation>(
   const shared = useContext(RecruitingReadCacheContext);
   const slot = request ? tabCacheSlot(scope, ["crm", scope.spaceId, request]) : {};
   return useKeyedRead(
-    request ? JSON.stringify([scope.spaceId, request, scope.refreshSignal, scope.reload]) : null,
+    request ? JSON.stringify([scope.spaceId, request]) : null,
     () => readCrm(request!),
     // A panel without its own scope (a person's detail) still shows the last answer at once.
     !slot.cache && request && shared
       ? { cache: shared, key: `crm:${JSON.stringify([scope.spaceId, request])}` }
       : slot,
+    [scope.refreshSignal, scope.reload],
   );
 }
 
@@ -337,7 +379,7 @@ export function useCrmCandidateCounts(
   const request = crmRequest(crm, "candidates", input ? { ...input, limit: COUNT_PAGE } : null);
   return useKeyedRead(
     request
-      ? JSON.stringify(["counts", scope.spaceId, request, scope.refreshSignal, scope.reload])
+      ? JSON.stringify(["counts", scope.spaceId, request])
       : null,
     async () => {
       const counts = new Map<string, number>();
@@ -358,6 +400,7 @@ export function useCrmCandidateCounts(
       return { counts, complete: next === null };
     },
     request ? tabCacheSlot(scope, ["crm-counts", scope.spaceId, request]) : {},
+    [scope.refreshSignal, scope.reload],
   );
 }
 

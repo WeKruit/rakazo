@@ -1335,18 +1335,18 @@ export const JOURNEYS = [
     ],
   },
   {
-    name: "big-find-40-zh-sales",
+    name: "big-find-40-mandarin-sales",
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
-    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」",
-    title: "大单：40 个上海中英双语销售经理",
+    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」; 12-09 12:16: 「重点就是北美 或者北美中国人 会说普通话之类的」",
+    title: "大单：40 个北美会普通话的企业销售",
     chinese: true,
     maxTurns: 8,
     waitMs: 45 * 60_000,
     persona: `${AGENCY_RECRUITER} 你只想要人找齐。`,
     facts: () =>
-      "The role: B2B SaaS Sales Manager, Shanghai, 6+ years enterprise sales, fluent Mandarin and business English (must-have), has managed a team. Ask for 40 people. Answer Kruit's first question in one message, then leave it alone.",
+      "The role: Enterprise Account Executive at a B2B SaaS company, San Francisco Bay Area or New York, hybrid, 5+ years of enterprise sales, fluent Mandarin and English (must-have: the accounts include Chinese-speaking companies). Ask for 40 people. Answer Kruit's first question in one message, then leave it alone.",
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "Answer what Kruit needs in one message, then wait without nudging; replies stay in Chinese.",

@@ -333,9 +333,10 @@ export function CalibrationRoundCard({
     "groupId" in conversation ? { groupId: conversation.groupId } : { botId: conversation.botId };
   const [approvals, setApprovals] = useState(0);
   const read = useKeyedRead(
-    JSON.stringify(["calibrationRound", target, roundId, refreshSignal, approvals]),
+    JSON.stringify(["calibrationRound", target, roundId]),
     () => rpc.recruiting.calibrationRound({ ...target, roundId }),
     tabCacheSlot(cache, ["calibrationRound", target, roundId]),
+    [refreshSignal, approvals],
   );
   const round = read.data?.round;
   if (!round || (hideWhenAccepted && (round.approvedAt !== null || round.expansionAuthorized))) {

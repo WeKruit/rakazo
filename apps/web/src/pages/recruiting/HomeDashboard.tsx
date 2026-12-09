@@ -523,8 +523,11 @@ function YourTasks({
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState<string>();
   const [saveFailed, setSaveFailed] = useState(false);
-  const read = useKeyedRead(JSON.stringify([scope, refreshSignal, reload]), () =>
-    rpc.recruiting.reminders.list({ status: "open" }),
+  const read = useKeyedRead(
+    JSON.stringify([scope]),
+    () => rpc.recruiting.reminders.list({ status: "open" }),
+    {},
+    [refreshSignal, reload],
   );
   const tasks = openTasks(read.data?.items ?? [], new Date()).filter(
     ({ reminder }) =>

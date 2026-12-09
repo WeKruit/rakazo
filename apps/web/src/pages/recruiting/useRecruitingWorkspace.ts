@@ -34,6 +34,8 @@ type CandidateFlight = {
   readKey: string;
   abort: AbortController;
   result: Promise<Awaited<ReturnType<typeof rpc.recruiting.readView>>>;
+  /** Shown already: a later refresh reads afresh instead of joining it. */
+  landed?: boolean;
 };
 
 export function useRecruitingWorkspace({
@@ -585,7 +587,7 @@ export function useRecruitingWorkspace({
     const readKey = `${workspaceReadKey}:${cacheEpoch}`;
     const load = async () => {
       let flight = candidateFlight.current;
-      if (!flight || flight.key !== flightKey || flight.abort.signal.aborted) {
+      if (!flight || flight.landed || flight.key !== flightKey || flight.abort.signal.aborted) {
         const flightAbort = new AbortController();
         flight = {
           key: flightKey,
@@ -627,7 +629,9 @@ export function useRecruitingWorkspace({
           result.workspace?.role.id === roleId &&
           result.workspace.revision.id === roleRevisionId
         )
-          setCandidatePage((current) => current ?? result.data);
+          // Its rows are newer than the displayed page; while refreshes keep arriving every read
+          // is an earlier one, so holding the old page froze the list (round K: 13 shown, 46 saved).
+          setCandidatePage(result.data);
         return;
       }
       if (
@@ -642,6 +646,7 @@ export function useRecruitingWorkspace({
         setRefresh((value) => value + 1);
         return;
       }
+      joined.landed = true;
       const page = result.data;
       if (resetUnavailableCandidateSort(page, candidateFilters)) return;
       if (candidateOffset && !page.items.length) {
