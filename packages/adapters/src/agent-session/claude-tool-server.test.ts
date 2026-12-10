@@ -153,7 +153,7 @@ async function fixture(
     {} as never,
     1,
     async () => run,
-    { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true } as never,
+    { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true, deliverOpening: async () => "delivery-1" } as never,
     selected,
     withdrawn,
   );
@@ -336,7 +336,7 @@ describe("product tools on the Claude SDK", () => {
       f.selected.mockReturnValue({ messageId: "other" });
       const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "confirmed" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({
-        title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: false,
+        title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: true,
       }) }]);
       expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human", originalRequestId: "original-brief" }, f.run.showRole);
     } finally {

@@ -51,7 +51,7 @@ export async function reconcileRecruitingQuestions(deps: {
       // busy with other work is skipped until the next pass rather than held in this transaction.
       const locked = await tx.$queryRaw<
         { id: string }[]
-      >`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE SKIP LOCKED`;
+      >`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE SKIP LOCKED`;
       if (!locked.length) return [];
       const waiting = await tx.run.findFirst({
         where: { id: run.id, status: "waiting_input", updatedAt: run.updatedAt },

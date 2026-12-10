@@ -1,13 +1,13 @@
 import {
   type Actor,
   ExaRunBinding,
-  RECRUITING_CALIBRATION_ROUND_SIZE,
   verifiedRequestCount,
 } from "@rakazo/contracts";
 import { exaAssessments } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { Prisma, type PrismaClient } from "./client.js";
 import { RecruitingCalibrationRoundError } from "./recruiting-errors.js";
+import { originalExaGradesSql } from "./recruiting-exa-grades.js";
 import {
   currentCandidateQualification,
   type RoleRequestFacts,
@@ -83,6 +83,12 @@ export async function historicalRequestOwners(
         : raw.people.map(({ key }) => JSON.stringify([raw.roleId, raw.requestId, key])),
     ),
   );
+  const gradeRows = bound.length
+    ? await db.$queryRaw<{ roleId: string; candidateKey: string; grade: string | null }[]>(
+        originalExaGradesSql(roleIds),
+      )
+    : [];
+  const grades = new Map(gradeRows.map((g) => [`${g.roleId}\u0000${g.candidateKey}`, g.grade]));
   const owners = new Map<string, RequestOwner>();
   for (const { raw, binding } of bound) {
     const evidence = exaAssessments(mcpObject(raw.body), binding, raw.receiptId);
@@ -103,6 +109,7 @@ export async function historicalRequestOwners(
             : person.verdict?.fit,
           evidence.get(candidateKey),
           binding.hardCriteria,
+          grades.get(`${raw.roleId}\u0000${candidateKey}`),
         ).state === "verified"
       )
         owners.set(identity, { roleId: raw.roleId, requestId: raw.requestId, candidateKey });
@@ -137,43 +144,20 @@ export async function lockRequestOwners(
   }
 }
 
-/** Keep the original people behind a completed Results count available to its list. */
+/**
+ * The people a list may show for the role's current request. Every saved person the search
+ * returned can be posted, also after the requested number is reached: a verified person left
+ * out of the chat is the worst failure, and a total above the ask is fine (user decision
+ * 2026-12-09, P22). The first ten shown are the calibration sample.
+ */
 export function requestPresentationPeople(
   facts: RoleRequestFacts,
   candidateKeys: readonly string[],
 ) {
-  const { progress } = facts;
-  const presentationSlots =
-    progress.target === null ? null : Math.max(0, progress.target - progress.counted);
-  if (progress.stopped || (presentationSlots === 0 && facts.calibrated))
-    throw new RecruitingCalibrationRoundError(
-      `The request ${progress.stopped ? "was stopped" : "is complete"} (${verifiedRequestCount(progress)} / ${progress.target} verified). Its saved results are available.`,
-    );
-  // The first round is the calibration sample. Subsequent lists end when the requested
-  // number of verified people is reached; any surplus stays available in Results.
   const calibrating = !facts.calibrated || facts.replacementCalibration;
-  if (calibrating && candidateKeys.length !== RECRUITING_CALIBRATION_ROUND_SIZE)
-    throw new RecruitingCalibrationRoundError(
-      `Calibration requires exactly ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct saved people. Keep the current people in Results, report verified progress separately, and complete the sample before presenting it to the recruiter.`,
-    );
-  const keys: string[] = [];
-  let slots = presentationSlots;
-  let unfilled = progress.remaining;
-  for (const key of candidateKeys) {
-    if (!calibrating && slots === 0) break;
-    if (facts.candidates.get(key)?.state === "verified") {
-      if (!calibrating && !facts.qualifiedAwaiting.has(key) && unfilled === 0)
-        throw new RecruitingCalibrationRoundError(
-          "Use the verified people already credited to this request for its remaining presentation.",
-        );
-      if (!facts.qualifiedAwaiting.has(key) && unfilled !== null) unfilled--;
-      if (slots !== null) slots--;
-    }
-    keys.push(key);
-  }
-  if (keys.some((key) => facts.usedByAnotherRequest.has(key)))
+  if (candidateKeys.some((key) => facts.usedByAnotherRequest.has(key)))
     throw new RecruitingCalibrationRoundError(
       "A candidate already credited to an earlier request cannot fill this request.",
     );
-  return { keys, calibrating };
+  return { keys: [...candidateKeys], calibrating };
 }
