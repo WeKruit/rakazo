@@ -47,6 +47,13 @@ const payloadSchemas = {
     botId: z.string().min(1),
     creationEffectId: z.string().min(1),
   }),
+  "recruiting_quick_search.opening": z.object({
+    threadId: z.string().min(1),
+    botId: z.string().min(1),
+    roleId: z.string().min(1),
+    messageId: z.string().min(1),
+    query: z.string().min(1).max(4_000),
+  }),
   "recruiting_agent_run.wait": z.object({
     threadId: z.string().min(1),
     botId: z.string().min(1),
@@ -266,6 +273,18 @@ export function recruitingQuickSearchJob(
     name: "recruiting_quick_search.run",
     payload,
     replaceKey: `recruiting_quick_search.run:${payload.creationEffectId}`,
+    keepExisting: true,
+  };
+}
+
+/** The quick people search on a new role's opening request, once per role. */
+export function recruitingOpeningSearchJob(
+  payload: BackgroundJobPayloads["recruiting_quick_search.opening"],
+): BackgroundJob {
+  return {
+    name: "recruiting_quick_search.opening",
+    payload,
+    replaceKey: `recruiting_quick_search.opening:${payload.roleId}`,
     keepExisting: true,
   };
 }

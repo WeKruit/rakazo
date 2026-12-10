@@ -34,6 +34,7 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "cloud_agent.poll": vi.fn(async () => undefined),
     "recruiting_checkin.start": vi.fn(async () => undefined),
     "recruiting_quick_search.run": vi.fn(async () => undefined),
+    "recruiting_quick_search.opening": vi.fn(async () => undefined),
     "recruiting_agent_run.wait": vi.fn(async () => undefined),
     "sending_mailbox.wait": vi.fn(async () => undefined),
     "mailbox.order": vi.fn(async () => undefined),

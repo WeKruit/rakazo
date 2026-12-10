@@ -35,7 +35,7 @@ import { closePollAndWake } from "./poll-close.js";
 import { projectRecruitingCandidateProfiles } from "./recruiting/candidates/profiles.js";
 import type { TextJudge } from "./recruiting/judge/judge.js";
 import type { LanguageService } from "./recruiting/judge/language-evidence.js";
-import { runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
+import { runOpeningPeopleSearch, runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
 import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
@@ -179,6 +179,19 @@ export function createBackgroundJobHandlers(deps: {
     "recruiting_profile.project": async (payload) => {
       await projectRecruitingCandidateProfiles(
         { prisma: deps.prisma, events: deps.events, artifacts: deps.artifacts, judge: deps.judge },
+        payload,
+      );
+    },
+    "recruiting_quick_search.opening": async (payload) => {
+      if (!deps.artifacts) return;
+      await runOpeningPeopleSearch(
+        {
+          prisma: deps.prisma,
+          artifacts: deps.artifacts,
+          jobs: deps.jobs,
+          events: deps.events,
+          judge: deps.judge,
+        },
         payload,
       );
     },
