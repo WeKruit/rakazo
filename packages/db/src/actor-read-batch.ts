@@ -5,8 +5,12 @@ type Query = Parameters<Adapter["queryRaw"]>[0];
 type Transaction = Awaited<ReturnType<Adapter["startTransaction"]>>;
 type Rows = Awaited<ReturnType<Adapter["queryRaw"]>>;
 
-/** Reads from one request share a transaction while they arrive this close together. */
-export const READ_BATCH_IDLE_MS = 2;
+/**
+ * Reads from one request share a transaction while they arrive this close together: long enough
+ * for a request's next read after it awaited the one before, short enough that no transaction
+ * waits behind a provider call.
+ */
+export const READ_BATCH_IDLE_MS = 15;
 /** A batch takes no new reads past this many, so one request's fan-out still uses a few sessions. */
 export const READ_BATCH_MAX_READS = 32;
 /** A batch takes no new reads after this long, so no transaction stays open behind a stream. */
@@ -23,9 +27,13 @@ interface Batch {
   idle?: ReturnType<typeof setTimeout>;
 }
 
-/** Plain SELECTs only: writes, locks and everything else keep their own transaction. */
+/**
+ * Plain SELECTs and WITH queries without a data-modifying statement; writes, locks and everything
+ * else keep their own transaction. A read-only transaction refuses any write this lets through.
+ */
 export function batchableRead(statement: string) {
-  return /^\s*select\b/i.test(statement);
+  if (/^\s*select\b/i.test(statement)) return true;
+  return /^\s*with\b/i.test(statement) && !/\b(insert|update|delete|merge)\b/i.test(statement);
 }
 
 /**
