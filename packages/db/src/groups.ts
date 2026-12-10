@@ -389,7 +389,7 @@ export function createGroupRepos(prisma: PrismaClient) {
   return {
     async listGroups(
       actor: Actor,
-      options: { archived?: boolean; offset?: number; limit?: number; ids?: string[]; deferRoleProgress?: boolean } = {},
+      options: { archived?: boolean; offset?: number; limit?: number; ids?: string[]; roleIds?: string[]; deferRoleProgress?: boolean } = {},
     ): Promise<Group[]> {
       const groups = await prisma.chatGroup.findMany({
         where: {
@@ -397,6 +397,9 @@ export function createGroupRepos(prisma: PrismaClient) {
           userId: actor.userId,
           archivedAt: options.archived ? { not: null } : null,
           ...(options.ids ? { id: { in: options.ids } } : {}),
+          ...(options.roleIds
+            ? { thread: { is: { activeRecruitingRoleId: { in: options.roleIds } } } }
+            : {}),
         },
         include: groupInclude,
         orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }, { id: "asc" }],

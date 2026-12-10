@@ -331,7 +331,13 @@ export const SidebarBotStateSchema = z.object({
   progress: RecruitingRequestProgressSchema.optional(),
   searching: z.boolean().optional(),
   /** Recruiting rows changed; `roleId` names the role, null for account-wide rows (mail, CRM). */
-  recruiting: z.object({ roleId: Id.nullable() }).optional(),
+  recruiting: z
+    .object({
+      roleId: Id.nullable(),
+      /** The table the change came from, so a screen re-reads only what depends on it. */
+      table: z.string().nullable().optional(),
+    })
+    .optional(),
   updatedAt: IsoDate,
 });
 export type SidebarBotState = z.infer<typeof SidebarBotStateSchema>;

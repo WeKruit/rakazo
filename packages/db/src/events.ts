@@ -2041,6 +2041,8 @@ export interface SidebarSignal {
   type: ProductEvent["type"];
   /** A recruiting data change: the role whose rows changed (null for account-wide rows). */
   roleId?: string | null;
+  /** The table the recruiting change came from (absent when an application published it). */
+  table?: string | null;
 }
 
 export function sidebarTopic(spaceId: string, userId: string): string {
@@ -2097,6 +2099,9 @@ async function notifySidebar(
  * Yield once at open, once per sidebar signal for this user+space, and once per catch-up tick
  * when nothing arrived. Callers re-read durable bot state on every wake; the signal is only a hint.
  */
+const sameChange = (a: SidebarSignal | undefined, b: SidebarSignal) =>
+  a?.type === b.type && !a.botId && a.roleId === b.roleId && a.table === b.table;
+
 export async function* followSidebar(
   actor: { spaceId: string; userId: string },
   realtime?: RealtimeFanout,
@@ -2119,6 +2124,7 @@ export async function* followSidebar(
               hint = {
                 type: parsed.type,
                 roleId: typeof parsed.roleId === "string" ? parsed.roleId : null,
+                table: typeof parsed.table === "string" ? parsed.table : null,
               };
             }
           } catch {
@@ -2140,7 +2146,14 @@ export async function* followSidebar(
           continue;
         }
       }
-      while (hints.length > 0 && !signal?.aborted) yield hints.shift();
+      while (hints.length > 0 && !signal?.aborted) {
+        const hint = hints.shift();
+        // A search writes the same role and table many times a second; the last copy queued
+        // carries the same news, so the earlier ones are not read again.
+        if (hint?.type === "recruiting.changed" && hints.some((later) => sameChange(later, hint)))
+          continue;
+        yield hint;
+      }
     }
   } finally {
     await unsubscribe();
