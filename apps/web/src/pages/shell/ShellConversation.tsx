@@ -912,7 +912,7 @@ export function ShellConversation({
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
                     {inGroup && activeGroup && activeGroup.id === activeSnapshot.groupId && !activeGroup.progress?.requestId ? (
-                      <div className="px-4">
+                      <div className="px-4" data-live-search-slot>
                         <LiveSearchTable
                           threadId={activeSnapshot.threadId}
                           groupId={activeGroup.id}
@@ -930,6 +930,7 @@ export function ShellConversation({
                         role="status"
                         aria-label={t`Search in progress`}
                         className="px-4 py-2 text-sm text-muted-foreground"
+                        data-live-search-slot
                       >
                         {activeGroup.progress.searchBudget ? (
                           <SearchRequestProgress progress={activeGroup.progress} showBudget />
