@@ -38,6 +38,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
+import { roleUnpostedPeople, unpostedPeopleReason } from "./claude-role-unposted.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
@@ -664,6 +665,10 @@ async function runClaudeQuery(
           reasons.push(
             "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. Use the native receipt privately. In recruiter-visible chat give only the answer or decision still owed.",
           );
+      }
+      if (roleAgent && !event.stop_hook_active) {
+        const unposted = await roleUnpostedPeople(db, key).catch(() => []);
+        if (unposted.length) reasons.push(unpostedPeopleReason(unposted));
       }
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};
