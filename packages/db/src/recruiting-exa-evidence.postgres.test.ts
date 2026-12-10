@@ -1035,9 +1035,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
               ?.fields,
           ).toContainEqual(field);
           expect(terminal.text).not.toContain(providerId);
+          // The earlier round, plus the system's post of the people found once the target was met.
           expect(
             await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } }),
-          ).toBe(1);
+          ).toBe(2);
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
@@ -1055,10 +1056,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         expect(await wakes()).toHaveLength(1);
         await Promise.all([check(start + 180_000), check(start + 180_000)]);
         if (failure === "credit ownership") {
+          // The target was met, so the system already posted the person (user decision 12-10 17:09).
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             requestId: f.message.id,
-            verifiedAwaitingPresentation: 1,
-            counted: 0,
+            verifiedAwaitingPresentation: 0,
+            counted: 1,
             remaining: 0,
           });
           const next = await recruiting.createThreadMessage(prisma, {
@@ -1072,7 +1074,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             requestId: f.message.id,
             remaining: 0,
-            verifiedAwaitingPresentation: 1,
+            verifiedAwaitingPresentation: 0,
           });
           await Promise.all(
             [0, 1].map(() =>
@@ -1139,9 +1141,26 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
-        const expected = failure === "blocked" ? 1 : 2;
+        // Once the target is met the system posts the verified people the chat has not shown
+        // (user decision 12-10 17:09), so no wake asks the role to post them.
+        const systemPosts = target === 1;
+        const expected = failure === "blocked" || systemPosts ? 1 : 2;
         expect(await wakes()).toHaveLength(expected);
+        if (systemPosts && failure !== "blocked") {
+          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+            counted: 1,
+            remaining: 0,
+            verifiedAwaitingPresentation: 0,
+          });
+          const posted = await prisma.message.findFirstOrThrow({
+            where: { threadId: f.thread.id, clientNonce: { startsWith: "recruiting-round-list:" } },
+          });
+          expect(JSON.stringify(posted.blocks)).toContain("recruitingRoundList");
+          expect(methods.filter((m) => m === "POST")).toHaveLength(1);
+          return;
+        }
         if (
+          !systemPosts &&
           [
             "recovered",
             "after collection",
@@ -2980,6 +2999,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const list = (f: typeof selected) => recruiting.conversationWork(prisma, f.thread.id);
       expect(await list(selected)).toMatchObject({
         roleSearchActive: true,
+        recruitingRoleId: selected.role.role.id,
         turns: [],
         background: [],
       });

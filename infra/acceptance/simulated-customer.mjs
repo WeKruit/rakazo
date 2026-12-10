@@ -10,7 +10,7 @@ import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 //
 // Usage (the deployment owner's sign-in creates the throwaway accounts):
 //   RAKAZO_URL=<direct backend> RAKAZO_ORIGIN=<public origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
-//     node infra/acceptance/simulated-customer.mjs [--journeys a,b | --mechanism reference,language | --gate | --story "<test in plain words>" | --calibrate <gold dir>] [--paid] [--samples 1]
+//     node infra/acceptance/simulated-customer.mjs [--journeys a,b | --mechanism reference,language | --gate | --story "<test in plain words>" | --calibrate <gold dir>] [--paid] [--keep-data] [--samples 1]
 //       [--concurrency 6] [--out <dir>] [--bench <dir>] [--history <dir>] [--model sonnet] [--candidate-model haiku] [--judge-model sonnet]
 // Without --journeys it plays every journey that needs no paid search (with --paid, all of them),
 // side by side, each on its own brand-new account, and writes one scoreboard, <out>/summary.md,
@@ -222,6 +222,9 @@ for (const name of named ?? [])
     throw new Error(`no journey ${name}; journeys: ${JOURNEYS.map((j) => j.name).join(", ")}`);
 const PAID = args.includes("--paid");
 const UI = args.includes("--ui");
+// --keep-data: a judged play's roles and account stay on the deployment for debugging (its session
+// entries, tool calls); whoever ran it deletes them afterwards.
+const KEEP_DATA = args.includes("--keep-data");
 const privateMailObservation = args.includes("--observe-mail");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
 const historyRunId = crypto.randomUUID();
@@ -2201,7 +2204,8 @@ async function runOne(journey, sample, owner, mailbox) {
     path.join(out, "journey.json"),
     JSON.stringify({ journey: journey.name, sha: SHA, result, verdict, checks }, null, 1),
   );
-  await cleanupAfterJudge.get(label)?.();
+  if (KEEP_DATA) log(`${label}: --keep-data, its roles and account stay on the deployment`);
+  else await cleanupAfterJudge.get(label)?.();
   cleanupAfterJudge.delete(label);
   const report = [
     `# ${journey.title} — ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN (environment)" : "FAIL (product error)"}`,

@@ -240,6 +240,8 @@ async function renderFeedbackShell(
     groupNeedsInput?: boolean;
     progress?: RecruitingRequestProgress;
     roleSearchActive?: boolean;
+    recruitingRoleId?: string;
+    groupRoleId?: string | null;
     approvalVerificationActive?: boolean;
     groupAttention?: "approval" | "question";
     crmRoleReference?: {
@@ -305,7 +307,7 @@ async function renderFeedbackShell(
     id: "group-1",
     spaceId: "space-1",
     name: options.groupName ?? "Recruiting crew",
-    roleId: "internal-role",
+    roleId: options.groupRoleId === undefined ? "internal-role" : options.groupRoleId,
     progress: options.progress,
     ...(options.groupNeedsInput ? { needsInput: true } : {}),
     ...(options.groupAttention ? { attention: options.groupAttention } : {}),
@@ -343,6 +345,7 @@ async function renderFeedbackShell(
     cursor: 1,
     messages: [pending, ...(options.messages ?? [])],
     roleSearchActive: options.roleSearchActive,
+    ...(options.recruitingRoleId ? { recruitingRoleId: options.recruitingRoleId } : {}),
     approvalVerificationActive: options.approvalVerificationActive,
     olderCursor: null,
     run: {
@@ -4592,6 +4595,11 @@ it("keeps one live people table when the role's request is saved", async () => {
   expect(document.querySelector('[aria-label="Search in progress"]')).not.toBeNull();
   // Swapping the table for another dropped the people streamed into it (round AH 12-10).
   expect(document.querySelector("[data-live-search-slot]")).toBe(before);
+});
+
+it("names the role chat's role from the conversation read before the roster has it", async () => {
+  await renderFeedbackShell("group", [], { openFeedback: false, groupRoleId: null, recruitingRoleId: "role-from-thread" });
+  expect(document.querySelector("[data-live-search-slot][data-role-known]")).not.toBeNull();
 });
 
 it("stops the search that starts while the role chat stays open", async () => {
