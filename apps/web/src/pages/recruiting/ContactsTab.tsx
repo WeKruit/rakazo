@@ -188,8 +188,10 @@ export function ContactsTab(
     else if (row.sourced) sourced?.openEvidence(row.sourced, trigger);
   };
   const resumeHolders = useKeyedRead(
-    JSON.stringify(["resume-holders", props.roleId, props.refreshSignal]),
+    JSON.stringify(["resume-holders", props.roleId]),
     () => rpc.recruiting.notes.resumeHolders({ roleId: props.roleId }),
+    {},
+    props.refreshSignal,
   );
   const holders = new Set(resumeHolders.data?.candidateKeys);
   const resume = detail && holders.size

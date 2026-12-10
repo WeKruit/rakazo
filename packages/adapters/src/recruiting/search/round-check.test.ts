@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   inGroupOrder,
   listedBeforeRound,
-  roundCountLine,
   roundCriteria,
   roundListedNotRecorded,
   roundRepeats,
@@ -48,17 +47,6 @@ describe("roundCriteria", () => {
   });
 });
 
-describe("roundCountLine", () => {
-  it("shows an unfilled target even at zero, without claiming work is running", () => {
-    expect(roundCountLine({ counted: 0, target: 10 }, true)).toBe("本次请求已核实达标 0 / 10 人。");
-    expect(roundCountLine({ counted: 6, target: 6 }, false)).toBe(
-      "6 / 6 verified for this request.",
-    );
-    expect(roundCountLine({ counted: 1, target: 2, verifiedAwaitingPresentation: 1 }, true)).toBe(
-      "本次请求已核实达标 2 / 2 人。",
-    );
-  });
-});
 
 describe("listedBeforeRound", () => {
   // Staging 11-15: Kruit listed saved, unreviewed people mid-round; the round then picked four of

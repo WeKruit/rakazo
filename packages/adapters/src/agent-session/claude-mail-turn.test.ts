@@ -142,7 +142,12 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
       findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
     },
     sessionInput: { findFirst: async () => null },
-    run: { count: async () => 0, findFirst: async () => null },
+    run: {
+      count: async () => 0,
+      findFirst: async () => null,
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        (state.get("runRows") as Record<string, { status: string }> | undefined)?.[where.id] ?? null,
+    },
     message: { findMany: async () => [{ blocks: [{ kind: "ask", toolCallId: "ask" }] }] },
     conversationSession: {
       updateMany: async () => ({ count: 1 }),
@@ -215,6 +220,24 @@ it("only projects the final answer of a recruiting SDK turn", async () => {
     yield { ...success(id), result: answer };
   });
   expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
+});
+
+it("starts a new run for an input whose earlier run already ended", async () => {
+  // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
+  // reopened the failed run under the input's id; every later write was refused.
+  const state = new Map<string, unknown>([["runRows", { [human.id]: { status: "failed" } }]]);
+  await worker(
+    [human],
+    async function* (_stop, next) {
+      const id = await next();
+      yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "On it." }] } };
+      yield { ...success(id), result: "On it." };
+    },
+    state,
+  );
+  const [runId] = native.post.mock.calls[0]!;
+  expect(runId).not.toBe(human.id);
+  expect(native.finish.mock.calls[0]?.[0]).toBe(runId);
 });
 
 it("keeps a plain send cancellation on the answered card and replies to the next user request", async () => {

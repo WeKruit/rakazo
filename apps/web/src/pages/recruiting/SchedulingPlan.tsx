@@ -147,8 +147,10 @@ export function SchedulingPlanHistory({
 }) {
   const { t } = useLingui();
   const read = useKeyedRead(
-    snapshot ? null : JSON.stringify(["scheduling-plans", threadId, roleId, refreshSignal]),
+    snapshot ? null : JSON.stringify(["scheduling-plans", threadId, roleId]),
     () => rpc.recruiting.schedulingPlans({ threadId }),
+    {},
+    refreshSignal,
   );
   const data = snapshot ?? read.data;
   const plans =

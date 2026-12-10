@@ -66,6 +66,7 @@ export function RecruitingEvidenceTab({
     selectCandidate,
     discussCandidate,
     loadMoreCandidates,
+    candidateMoreLoading,
     setShortlist,
   } = model;
   const candidateKeys = useMemo(
@@ -275,6 +276,7 @@ export function RecruitingEvidenceTab({
                 total: candidatePage?.total ?? null,
                 hasMore: Boolean(candidatePage?.nextCursor),
                 loadMore: () => void loadMoreCandidates(),
+                loadingMore: candidateMoreLoading,
                 unscoredThreadId:
                   candidateFilters.rankingGroup === "unscored" ? model.threadId : undefined,
                 includeCrm:
