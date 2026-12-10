@@ -402,12 +402,14 @@ export function useShellRoster({
         attempted = true;
         const stream = await rpc.spaces.subscribe({}, { signal: abort.signal });
         // The roster is replayed on reconnect. Recruiting row-change hints missed offline are not.
-        if (reconnecting && !abort.signal.aborted) publishRecruitingChange(null);
+        if (reconnecting && !abort.signal.aborted) publishRecruitingChange({ roleId: null });
         return stream;
       },
       onFrame: (frame) => {
         if (frame.recruiting) {
-          publishRecruitingChange(frame.recruiting.roleId);
+          // The saved person a candidate row change belongs to, when the stream names one.
+          const named = frame.recruiting as { roleId: string | null; candidateKey?: string | null };
+          publishRecruitingChange({ roleId: named.roleId, candidateKey: named.candidateKey ?? null });
           return;
         }
         const next = applyAccountFrame(listsRef.current, frame);

@@ -3949,6 +3949,7 @@ type RoleCandidatesInput = {
   query?: string | undefined;
   shortlistedOnly?: boolean | undefined;
   shortlistedSince?: string | undefined;
+  candidateKeys?: string[] | undefined;
 };
 type RoleCandidatesSourcedPage = Pick<
   ListRecruitingCandidatesOutput,
@@ -4031,8 +4032,11 @@ export async function mergeRoleCandidates(
   const crmOffset = position.o ?? 0;
   const needle = input.query?.trim().replace(/\s+/g, " ").toLowerCase();
   // ponytail: the CRM phase still reads one search row for totals, counts and the CRM binding.
-  const sourced = await sources.sourced(position.a, sourcedPhase ? limit : 1);
-  const crm = sourced.crmTarget
+  const keyed = input.candidateKeys;
+  const sourced = keyed
+    ? await sources.sourced(undefined, keyed.length, keyed)
+    : await sources.sourced(position.a, sourcedPhase ? limit : 1);
+  const crm = sourced.crmTarget && !keyed
     ? await sources.crm(sourced.crmTarget.target, crmOffset)
     : ({ status: "not_bound" } as const);
   const crmComplete =
@@ -4153,7 +4157,7 @@ export async function mergeRoleCandidates(
     });
   };
   if (sourcedPhase) sourced.items.forEach(addSourced);
-  if (sourcedPhase && sourced.nextCursor)
+  if (sourcedPhase && sourced.nextCursor && !keyed)
     nextCursor = roleCandidatesCursor.write(scope, { a: sourced.nextCursor });
   else {
     const shown = position.k ?? 0;

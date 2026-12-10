@@ -1310,6 +1310,12 @@ export const RecruitingRoleCandidatesInputFields = {
   rankingGroup: RecruitingCandidateRankingGroupSchema.optional(),
   query: z.string().max(240).optional(),
   shortlistedOnly: z.boolean().optional(),
+  /**
+   * Only these saved people, as the account's live change stream names them, so an open screen
+   * reads just the person a save changed instead of the whole list (user 12-10: each saved person
+   * streams to the page). Sourced rows only; the CRM side is not read.
+   */
+  candidateKeys: z.array(RecruitingId).min(1).max(50).optional(),
 };
 export const RecruitingCrmProfileSchema = z.object({
   history: z.json(),

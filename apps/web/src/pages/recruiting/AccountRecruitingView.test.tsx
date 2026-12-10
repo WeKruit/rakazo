@@ -409,7 +409,7 @@ it("reads the open Inbox again when the account stream says recruiting rows chan
     const reads = globalRead.mock.calls.length;
     // Mail saved at night: the mail rows announce the write, whoever made it.
     await act(async () => {
-      publishRecruitingChange(null);
+      publishRecruitingChange({ roleId: null });
       await vi.advanceTimersByTimeAsync(1_000);
     });
     expect(globalRead.mock.calls.length).toBeGreaterThan(reads);
