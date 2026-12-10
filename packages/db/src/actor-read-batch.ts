@@ -6,12 +6,12 @@ type Transaction = Awaited<ReturnType<Adapter["startTransaction"]>>;
 type Rows = Awaited<ReturnType<Adapter["queryRaw"]>>;
 
 /**
- * Reads from one request share a transaction while they arrive this close together: long enough
- * for a request's next read after it awaited the one before, short enough that no transaction
- * waits behind a provider call.
+ * A request's next read joins its open transaction while it arrives this soon after the one
+ * before finished: long enough for a read issued after awaiting the previous one, short enough
+ * that no transaction waits behind a provider call.
  */
 export const READ_BATCH_IDLE_MS = 15;
-/** A batch takes no new reads past this many, so one request's fan-out still uses a few sessions. */
+/** A transaction takes no new reads past this many. */
 export const READ_BATCH_MAX_READS = 32;
 /** A batch takes no new reads after this long, so no transaction stays open behind a stream. */
 export const READ_BATCH_MAX_AGE_MS = 1_000;
@@ -37,11 +37,13 @@ export function batchableRead(statement: string) {
 }
 
 /**
- * Pipelines the reads one request issues together into one read-only transaction on one session:
- * one BEGIN and one identity bind, then every read on the wire without waiting for the one before,
- * the way PostgREST runs a request in one transaction with its claims set locally. A read the
- * transaction refuses (a function that writes, a statement after a failed one) runs again on its
- * own, so the batch never changes a result, only how many round trips it took.
+ * Runs the reads one request issues one after another in one read-only transaction on one
+ * session: one BEGIN and one identity bind, pipelined with the first read, the way PostgREST runs a
+ * request in one transaction with its claims set locally. Reads issued together take separate
+ * sessions, because a session runs its statements one at a time: pipelining a fan-out into one
+ * session would queue each read behind the others. A read the transaction refuses (a function that
+ * writes, a statement after a failed one) runs again on its own, so a transaction never changes a
+ * result, only how many round trips it took.
  */
 export function createReadBatcher<Scope extends object>(options: {
   open: (scope: Scope) => Promise<Transaction>;
@@ -78,6 +80,7 @@ export function createReadBatcher<Scope extends object>(options: {
     if (!list) batches.set(scope, (list = []));
     const open = list.find(
       (batch) =>
+        batch.pending === 0 &&
         !batch.closing &&
         !batch.failed &&
         batch.reads < READ_BATCH_MAX_READS &&
