@@ -914,27 +914,27 @@ export function ShellConversation({
                     {/* One table from the role's first person through its search: a table swapped for
                         another when the request saved lost the people streamed into it (round AH 12-10:
                         first person saved at 13-17 s, on screen again only at 39-66 s). */}
+                    {/* The chat's own read opens the table; the roster lists a new role 10-17 s later under
+                        load (round AK 12-10), so the table does not wait for it. */}
                     {inGroup &&
-                    activeGroup &&
-                    activeGroup.id === activeSnapshot.groupId &&
-                    (!activeGroup.progress?.requestId || searchingInChat(activeGroup.progress)) ? (
+                    activeSnapshot.groupId &&
+                    (!activeGroup || activeGroup.id === activeSnapshot.groupId) &&
+                    (!activeGroup?.progress?.requestId || searchingInChat(activeGroup.progress)) ? (
                       <div
-                        {...(activeGroup.progress?.requestId
+                        {...(activeGroup?.progress?.requestId
                           ? { role: "status", "aria-label": t`Search in progress`, className: "px-4 py-2 text-sm text-muted-foreground" }
                           : { className: "px-4" })}
                         data-live-search-slot
-                        data-role-known={activeGroup.roleId || activeSnapshot.recruitingRoleId ? "" : undefined}
+                        data-role-known={activeGroup?.roleId || activeSnapshot.recruitingRoleId ? "" : undefined}
                       >
-                        {activeGroup.progress?.requestId && activeGroup.progress.searchBudget ? (
+                        {activeGroup?.progress?.requestId && activeGroup.progress.searchBudget ? (
                           <SearchRequestProgress progress={activeGroup.progress} showBudget />
                         ) : null}
                         <LiveSearchTable
                           threadId={activeSnapshot.threadId}
-                          groupId={activeGroup.id}
-                          // The conversation's own read names its role at once; the roster learns a
-                          // new role 10-17 s later under load (round AJ 12-10).
-                          roleId={activeGroup.roleId ?? activeSnapshot.recruitingRoleId}
-                          progress={activeGroup.progress?.requestId ? activeGroup.progress : undefined}
+                          groupId={activeSnapshot.groupId}
+                          roleId={activeGroup?.roleId ?? activeSnapshot.recruitingRoleId}
+                          progress={activeGroup?.progress?.requestId ? activeGroup.progress : undefined}
                           refreshSignal={recruitingRefresh}
                         />
                       </div>
