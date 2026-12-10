@@ -222,4 +222,29 @@ describe("recruiting read budget", () => {
     expect(started).toHaveBeenCalledTimes(RECRUITING_READ_LIMIT + 1);
     expect(peak).toBe(RECRUITING_READ_LIMIT);
   });
+
+  it("starts the open page's waiting reads before waiting background reads", async () => {
+    const releases: Array<() => void> = [];
+    const order: string[] = [];
+    const call = (name: string) => () =>
+      new Promise<void>((resolve) => {
+        order.push(name);
+        releases.push(resolve);
+      });
+    const background = Array.from({ length: RECRUITING_READ_LIMIT + 1 }, (_, index) =>
+      withRecruitingReadSlot(undefined, call(`background-${index}`)),
+    );
+    const page = withRecruitingReadSlot(undefined, call("page"), true);
+    await Promise.resolve();
+    expect(order).toHaveLength(RECRUITING_READ_LIMIT);
+    releases.shift()?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order.at(-1)).toBe("page");
+    while (releases.length) {
+      releases.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await Promise.all([...background, page]);
+    expect(order.at(-1)).toBe(`background-${RECRUITING_READ_LIMIT}`);
+  });
 });

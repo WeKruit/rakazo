@@ -136,7 +136,7 @@ export async function promptFocus(
   // cannot duplicate cards, and a concurrent user send cannot publish first.
   const committed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     // Serialize concurrent promptFocus callers on this thread before the gate check.
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR NO KEY UPDATE`;
     const recent = await tx.message.findMany({
       where: { threadId: thread.id },
       select: { role: true, blocks: true },
@@ -170,7 +170,7 @@ export async function dismissFocus(
   const { bot, thread } = await requireBotThread(deps, actor, botId);
   const target = { spaceId: actor.spaceId, botId: bot.id, threadId: thread.id };
   const claimed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR NO KEY UPDATE`;
     const recent = await tx.message.findMany({
       where: { threadId: thread.id },
       orderBy: { createdAt: "asc" },
@@ -210,7 +210,7 @@ export async function chooseFocus(
   const target = { spaceId: actor.spaceId, botId: bot.id, threadId: thread.id };
 
   const claimed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR NO KEY UPDATE`;
     const recent = await tx.message.findMany({
       where: { threadId: thread.id },
       orderBy: { createdAt: "asc" },

@@ -1,14 +1,16 @@
+import "../../lib/query.test-support";
 // @vitest-environment jsdom
 
 import { ORPCError } from "@orpc/client";
 import type {
   GlobalRecruitingInboxOutput,
   Group,
+  Me,
   RecruitingAccountViewOutput,
   RecruitingCorrespondence,
 } from "@rakazo/contracts";
 import type { ComponentProps, ReactNode } from "react";
-import { act } from "react";
+import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -43,6 +45,8 @@ vi.mock("../../lib/rpc", () => ({
 vi.mock("./RecruitingRoutines", () => ({ RecruitingRoutines: () => null }));
 
 import { publishRecruitingChange } from "../../lib/recruiting-changes";
+import { createRecruitingReadCache } from "../../lib/recruiting-read-cache";
+import { useShellRecruitingRefresh } from "../shell/useShellRecruitingRefresh";
 import { AccountRecruitingView } from "./AccountRecruitingView";
 
 const roles = ["one", "two"].map((id) => ({
@@ -370,21 +374,39 @@ it("pages saved mail by number and reads only the chosen page", async () => {
 
 it("reads the open Inbox again when the account stream says recruiting rows changed", async () => {
   vi.useFakeTimers();
+  // The shell's account refresh, with no conversation open: the page re-reads on its signal.
+  function WithShellRefresh() {
+    const [, setRecruitingRefresh] = useState(0);
+    const recruitingReadCache = useRef(createRecruitingReadCache());
+    const { accountRecruitingRefresh } = useShellRecruitingRefresh({
+      userId: "user",
+      bootstrapMe: { userId: "user", spaceId: "space" } as Me,
+      botsRefreshUser: { current: { id: "user" } },
+      snapshotRef: { current: null },
+      activeGroupId: { current: undefined },
+      activeBotId: { current: undefined },
+      recruitingReadCache,
+      setRecruitingRefresh,
+    });
+    return (
+      <AccountRecruitingView
+        spaceId="space"
+        accountKey="user-space"
+        groups={[{ id: "recruiting-global-user" } as Group]}
+        bots={[]}
+        refreshSignal={accountRecruitingRefresh}
+        onOpenNavigation={() => {}}
+        onOpenConnections={() => {}}
+      />
+    );
+  }
   const container = document.createElement("div");
   const pageRoot = createRoot(container);
   try {
     await act(async () =>
       pageRoot.render(
         <MemoryRouter initialEntries={["/app?view=inbox&role=all"]}>
-          <AccountRecruitingView
-            spaceId="space"
-            accountKey="user-space"
-            groups={[{ id: "recruiting-global-user" } as Group]}
-            bots={[]}
-            refreshSignal={0}
-            onOpenNavigation={() => {}}
-            onOpenConnections={() => {}}
-          />
+          <WithShellRefresh />
         </MemoryRouter>,
       ),
     );
@@ -1140,6 +1162,37 @@ it("shows the interview calendar for arrived roles and marks only the rest as lo
   }
 });
 
+it("keeps the page on screen through a live refresh while the fresh read runs", async () => {
+  // The read key carried the live refresh, so each update blanked the page and remounted it.
+  read.mockResolvedValueOnce(data).mockImplementation(() => new Promise(() => {}));
+  const container = document.createElement("div");
+  const pageRoot = createRoot(container);
+  const page = (refreshSignal: number) => (
+    <MemoryRouter initialEntries={["/app?view=shortlist&role=two"]}>
+      <AccountRecruitingView
+        spaceId="space"
+        accountKey="account"
+        groups={[]}
+        bots={[]}
+        refreshSignal={refreshSignal}
+        onOpenNavigation={() => {}}
+        onOpenConnections={() => {}}
+      />
+    </MemoryRouter>
+  );
+  try {
+    await act(async () => pageRoot.render(page(0)));
+    const roleOptions = () =>
+      [...container.querySelectorAll("option")].map((option) => option.textContent);
+    expect(roleOptions()).toContain("Role two");
+    await act(async () => pageRoot.render(page(1)));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(roleOptions()).toContain("Role two");
+  } finally {
+    await act(async () => pageRoot.unmount());
+  }
+});
+
 it("groups Contacts and Shortlist under Candidates and keeps selected-role context links", async () => {
   read.mockResolvedValue(data);
   const container = document.createElement("div");
@@ -1175,6 +1228,7 @@ it("groups Contacts and Shortlist under Candidates and keeps selected-role conte
     expect(container.querySelector("h1")?.textContent).toBe("Job Brief");
     expect(read).toHaveBeenLastCalledWith(
       expect.objectContaining({ view: "brief", roleId: "two" }),
+      { context: { readPriority: "page" } },
     );
   } finally {
     await act(async () => pageRoot.unmount());
