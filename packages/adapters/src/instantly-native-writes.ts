@@ -35,7 +35,7 @@ import { z } from "zod";
 import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-own-emails.js";
 import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
-import { receivedInstantlyAnchor } from "./instantly-reply.js";
+import { instantlyThreadCorrespondent, receivedInstantlyAnchor } from "./instantly-reply.js";
 import type { SendingToday } from "./instantly-senders.js";
 import {
   adoptAssignedSenders,
@@ -265,7 +265,7 @@ const EmailIdInput = z.strictObject({
 });
 const ReplyToEmailInput = z.strictObject({
   reply_to_uuid: Uuid.describe(
-    "Provider id of the email received from the candidate. Read get_thread_history for the incoming message to answer. The provider sends to its original sender.",
+    "Provider id of the latest email in this person's thread: the one they sent, or, when they have not answered, the last one this mailbox sent them. Read search_contact_emails or get_thread_history for it. The reply goes to that person in the same thread.",
   ),
   eaccount: Email.optional().describe(
     "Your connected mailbox that sends the reply; omit to use the mailbox that holds the original email.",
@@ -384,7 +384,7 @@ export const nativeInstantlyWrites = [
     "reply_to_email",
     ReplyToEmailInput,
     false,
-    "This mailbox reply cannot carry file attachments. If a PDF is required, leave the reply unsent and report this constraint. Sends a reply in the existing thread of one received email from your connected mailbox. This is the only way to answer a candidate's email; it shows the native confirmation card and nothing is sent until the human confirms. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
+    "This mailbox reply cannot carry file attachments. If a PDF is required, leave the reply unsent and report this constraint. Sends a message in one person's existing email thread from your connected mailbox: an answer to their email, or a follow-up to someone already emailed who has not answered. This is the only way to write again to someone already emailed; it shows the native confirmation card and nothing is sent until the human confirms. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
   ),
   tool(
     "ensure_role_campaign",
@@ -514,6 +514,12 @@ export function instantlyRest(
         // The shared stage shares production's workspace and its card: it only asks for quotes.
         if ((body as { simulation?: unknown } | undefined)?.simulation !== true)
           throw new Error("Shared staging can only simulate mailbox orders.");
+      } else if (path === "/emails/forward") {
+        const payload = body as { to_address_email_list?: unknown };
+        checkDeliveryCopies(payload as Record<string, unknown>);
+        if (typeof payload.to_address_email_list !== "string")
+          throw new Error("Cannot verify forward recipients.");
+        requireInternalRecipients(payload.to_address_email_list.split(",").map((value) => value.trim()));
       } else if (path === "/emails/reply") {
         const payload = body as { reply_to_uuid: string; cc_address_email_list?: string };
         const original = await readEmail(dispatch, payload.reply_to_uuid);
@@ -1350,7 +1356,7 @@ export function ownedInstantlyRest(rest: InstantlyRest, owned: OwnedInstantly): 
       if (fields.skip_if_in_workspace)
         return rest(method, path, { ...fields, skip_if_in_workspace: false });
     } else if (route === "/leads/update-interest-status") await own(fields.campaign_id);
-    else if (route === "/emails/reply") {
+    else if (route === "/emails/reply" || route === "/emails/forward") {
       if (!sender(fields.eaccount)) refuse("mailbox");
     } else if (!route!.startsWith("/emails") && !/^\/leads\/[0-9a-f-]{36}$/i.test(route!)) refuse();
     return rest(method, path, body);
@@ -1923,7 +1929,7 @@ export async function describeReplyToEmail(
       )
     : [];
   return {
-    to: original && receivedInstantlyAnchor(original) ? text(original.from_address_email) : null,
+    to: original ? instantlyThreadCorrespondent(original) : null,
     ...(cc.length ? { cc } : {}),
     from: text(wanted.eaccount) ?? text(original?.eaccount),
     subject:
@@ -2046,9 +2052,10 @@ async function replyToEmail(
   ready?: (email: string, original: Record<string, unknown>) => Promise<unknown>,
 ) {
   const original = await readEmail(rest, input.reply_to_uuid);
-  if (!receivedInstantlyAnchor(original))
+  const correspondent = instantlyThreadCorrespondent(original);
+  if (!correspondent)
     throw new Error(
-      "Select the provider ID of an email received from the candidate. No reply was sent.",
+      "Select the provider ID of the latest email in this person's thread: one they sent, or one this mailbox sent only to them. No reply was sent.",
     );
   const eaccount =
     input.eaccount ?? (typeof original.eaccount === "string" ? original.eaccount : "");
@@ -2064,15 +2071,30 @@ async function replyToEmail(
       : "Re:");
   const text = input.body.text.replace(/\r\n?/g, "\n");
   const html = `<p>${text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\n", "<br />")}</p>`;
-  const sent = await rest("POST", "/emails/reply", {
+  // A reply goes to the sender of the email replied to (provider docs, POST /emails/reply), which
+  // for the mailbox's own email is the mailbox itself. A follow-up on it is sent with
+  // POST /emails/forward instead: an explicit recipient, only the given body, the thread's subject.
+  const followUp = !receivedInstantlyAnchor(original);
+  const sent = await rest("POST", followUp ? "/emails/forward" : "/emails/reply", {
     reply_to_uuid: input.reply_to_uuid,
     eaccount,
     subject,
     body: { text, html },
+    ...(followUp ? { to_address_email_list: correspondent, include_original_body: false } : {}),
     ...(input.cc_address_email_list !== undefined
       ? { cc_address_email_list: input.cc_address_email_list }
       : {}),
   });
+  // The provider's own record shows whether the person was actually reached.
+  const recorded = sent.to_address_email_list;
+  if (
+    followUp &&
+    typeof recorded === "string" &&
+    !recorded.split(",").some((address) => address.trim().toLowerCase() === correspondent)
+  )
+    throw new Error(
+      `The mail service addressed this follow-up to ${recorded}, not ${correspondent}; ${correspondent} did not get it.`,
+    );
   return sent;
 }
 
