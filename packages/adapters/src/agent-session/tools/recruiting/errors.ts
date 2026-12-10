@@ -6,7 +6,8 @@ import { sanitizeConnectorError } from "../../../connector-safety.js";
 // The executor's `roleError` (applyToolNow), moved: the same facts, now a thrown Error as Pi's
 // `AgentTool` contract asks ("throw on failure"); the log keeps which check refused the call.
 
-const NOT_AN_OUTAGE = "This is not an outage.";
+const NOT_AN_OUTAGE =
+  "This is not an outage; the JD, its file and the people already found are still saved.";
 
 /** A refused write whose message also carries the role's current revision. */
 export class RecruitingToolConflict extends Error {
