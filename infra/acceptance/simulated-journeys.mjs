@@ -1386,11 +1386,11 @@ export const JOURNEYS = [
     waitMs: 50 * 60_000,
     persona: `${AGENCY_RECRUITER} 你只想要人找齐。`,
     facts: () =>
-      "The role: Senior Product Designer, remote US, 6+ years, B2B SaaS, design systems, Figma. Ask for 50 people. After the first people show, say two of them are not a fit (pick two by name, one short reason), then a little later say 先停一下, and a few minutes later say 继续找.",
+      "The role: Senior Product Designer, remote US, 6+ years, B2B SaaS, design systems, Figma. Ask for 50 people. As soon as the first people show, say 先停一下 (the search is still running then). Next say two of them are not a fit (pick two by name, one short reason), then say 继续找.",
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "After the first people show, reject two people by name with one reason: met when they are marked and the next people follow the reason.",
-      "Say 先停一下, then later 继续找: met when the search pauses on the first and, on the second, keeps going toward the original 50, counting the people already found and repeating nobody.",
+      "Say 先停一下 while the search runs, then later 继续找: met when the records show the request stopped after the first and, on the second, the same request searching again toward the original 50, counting the people already found and repeating nobody. If the request had already met its number before the pause (records: remaining 0, no search running), Kruit saying so truthfully meets the pause part; a stopped flag of false then is not a false claim.",
       "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
       "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
