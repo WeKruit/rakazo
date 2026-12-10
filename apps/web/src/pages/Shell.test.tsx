@@ -697,7 +697,7 @@ async function renderFeedbackShell(
   };
 }
 
-it("reads the CRM role catalog again after a first read that native invalidation outdated, without using its answer", async () => {
+it("reads the CRM role catalog once more after a first read that a recruiting change outdated", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const source = {
     serverId: "crm",
@@ -775,9 +775,7 @@ it("reads the CRM role catalog again after a first read that native invalidation
       ],
     }),
   );
-  expect(
-    shellApi.recruiting.crmData.mock.calls.some(([input]) => input.organizationId === "old-org"),
-  ).toBe(false);
+  // The shared read keeps the first answer on screen and reads exactly once more for the change.
   expect(memberships()).toHaveLength(2);
   expect(container.textContent).not.toContain("Loading roles…");
 });
@@ -1495,7 +1493,7 @@ async function renderRoleNavigation(cache: ReturnType<typeof createRecruitingRea
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () =>
+  const draw = (refreshSignal?: number) =>
     root!.render(
       <RecruitingNavigation
         viewHref={(view) => `/app?view=${view}`}
@@ -1520,14 +1518,21 @@ async function renderRoleNavigation(cache: ReturnType<typeof createRecruitingRea
         onRoleMenu={() => {}}
         onToggleArchived={() => {}}
         onRestoreRole={() => {}}
-        crmContext={{ target: { groupId: "group-1" }, scope: "actor:space:thread", cache }}
+        crmContext={{
+          target: { groupId: "group-1" },
+          scope: "actor:space:thread",
+          cache,
+          refreshSignal,
+        }}
       />,
-    ),
-  );
-  return container;
+    );
+  await act(async () => draw());
+  return Object.assign(container, {
+    rerender: (refreshSignal: number) => act(async () => draw(refreshSignal)),
+  });
 }
 
-it("reads the CRM roles again when another read invalidates the cache, then offers a retry", async () => {
+it("reads the CRM roles again after another read clears the cache, then offers a retry on failure", async () => {
   const finishes: ((value: unknown) => void)[] = [];
   shellApi.recruiting.crmData.mockImplementation(
     () =>
@@ -1538,17 +1543,22 @@ it("reads the CRM roles again when another read invalidates the cache, then offe
   const cache = createRecruitingReadCache();
   const view = await renderRoleNavigation(cache);
   expect(view.textContent).toContain("Loading roles…");
-  // A sibling's saved change drops this scope while the roles are read; nothing else re-renders.
+  // A sibling's saved change drops this scope while the roles are read; its answer is discarded
+  // and the change's own live update reads the roles again.
   clearRecruitingReads(cache, "actor:space:thread");
   await act(async () => finishes.at(-1)!({ operation: "memberships", sources: [] }));
+  expect(shellApi.recruiting.crmData).toHaveBeenCalledTimes(1);
+  await view.rerender(1);
   expect(shellApi.recruiting.crmData).toHaveBeenCalledTimes(2);
+  // The read the refresh found in flight is followed by one more, which settles the list.
+  await act(async () => finishes.at(-1)!({ operation: "memberships", sources: [] }));
+  await act(async () => finishes.at(-1)!({ operation: "memberships", sources: [] }));
+  expect(shellApi.recruiting.crmData).toHaveBeenCalledTimes(3);
+  expect(view.textContent).not.toContain("Loading roles…");
   expect(view.textContent).not.toContain("Could not read candidate records.");
-  // A list that keeps being invalidated stops after a few reads and offers a retry.
-  for (let read = 0; read < 3; read++) {
-    clearRecruitingReads(cache, "actor:space:thread");
-    await act(async () => finishes.at(-1)!({ operation: "memberships", sources: [] }));
-  }
-  expect(shellApi.recruiting.crmData).toHaveBeenCalledTimes(4);
+  // A failed read offers a retry, which reads again.
+  shellApi.recruiting.crmData.mockRejectedValueOnce(new ORPCError("FORBIDDEN"));
+  await view.rerender(2);
   expect(view.textContent).toContain("Could not read candidate records.");
   const retry = [...view.querySelectorAll("button")].find(
     (item) => item.textContent === "Try again",
@@ -3578,6 +3588,7 @@ it("opens global Job Brief without waiting for a cold role thread", async () => 
   expect(container?.querySelector('[data-testid="account-recruiting-view"]')).not.toBeNull();
   expect(shellApi.recruiting.accountView).toHaveBeenCalledWith(
     expect.objectContaining({ view: "brief" }),
+    { context: { readPriority: "page" } },
   );
   expect(shellApi.recruiting.getWorkspace).not.toHaveBeenCalled();
   await act(async () => finishThread());

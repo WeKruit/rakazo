@@ -7,6 +7,7 @@ const db = vi.hoisted(() => ({ list: vi.fn(), crm: vi.fn(), lookup: vi.fn() }));
 vi.mock("@rakazo/db", async (load) => ({
   ...(await load<object>()),
   listRecruitingCandidates: db.list,
+  readRolePeople: async () => new Map(),
   readRoleCrmDecisionPeople: db.crm,
 }));
 vi.mock("../search/research.js", async (load) => ({

@@ -14,7 +14,11 @@ import { desktopBridge } from "./desktop";
 
 const SPACE_STORAGE_KEY = "rakazo:space-id";
 
-type RpcClientContext = { spaceId?: string | null };
+type RpcClientContext = {
+  spaceId?: string | null;
+  /** "page": a read the open page shows first; it goes ahead of other recruiting reads. */
+  readPriority?: "page";
+};
 
 export function selectedSpaceId(): string | null {
   if (typeof window === "undefined") return null;
@@ -71,7 +75,22 @@ export const RECRUITING_READ_LIMIT = 4;
 const WRITE_PREFIX =
   /^(set|save|approve|confirm|edit|create|update|delete|remove|archive|restore|sync|bind|send|record)/i;
 let recruitingReadsInFlight = 0;
-const recruitingReadQueue: Array<() => void> = [];
+/**
+ * Reads waiting for a slot. The open page's own reads (context readPriority "page") start before
+ * waiting sidebar and background reads. Stage 12-09: the Results table's read waited 2-4 s in line
+ * behind sidebar, inbox-count and chat-card reads (the browser's fetchpriority, applied to our
+ * own queue).
+ */
+const recruitingReadQueue: Array<{ page: boolean; start: () => void }> = [];
+
+function startWaitingReads() {
+  while (recruitingReadsInFlight < RECRUITING_READ_LIMIT && recruitingReadQueue.length) {
+    const index = recruitingReadQueue.findIndex((waiter) => waiter.page);
+    const [next] = recruitingReadQueue.splice(Math.max(index, 0), 1);
+    recruitingReadsInFlight += 1;
+    next!.start();
+  }
+}
 
 /** Whether a request path is a recruiting read that shares the page's concurrency budget. */
 export function isRecruitingRead(pathname: string): boolean {
@@ -84,29 +103,33 @@ export function isRecruitingRead(pathname: string): boolean {
 export async function withRecruitingReadSlot<T>(
   signal: AbortSignal | undefined,
   call: () => Promise<T>,
+  page = false,
 ): Promise<T> {
-  if (recruitingReadsInFlight >= RECRUITING_READ_LIMIT) {
+  if (recruitingReadsInFlight < RECRUITING_READ_LIMIT && !recruitingReadQueue.length)
+    recruitingReadsInFlight += 1;
+  else
     await new Promise<void>((resolve, reject) => {
-      const start = () => {
-        signal?.removeEventListener("abort", cancel);
-        resolve();
+      const waiter = {
+        page,
+        start: () => {
+          signal?.removeEventListener("abort", cancel);
+          resolve();
+        },
       };
       const cancel = () => {
-        const index = recruitingReadQueue.indexOf(start);
+        const index = recruitingReadQueue.indexOf(waiter);
         if (index >= 0) recruitingReadQueue.splice(index, 1);
         reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
       };
       if (signal?.aborted) return cancel();
       signal?.addEventListener("abort", cancel, { once: true });
-      recruitingReadQueue.push(start);
+      recruitingReadQueue.push(waiter);
     });
-  }
-  recruitingReadsInFlight += 1;
   try {
     return await call();
   } finally {
     recruitingReadsInFlight -= 1;
-    recruitingReadQueue.shift()?.();
+    startWaitingReads();
   }
 }
 
@@ -136,7 +159,7 @@ const link = new RPCLink<RpcClientContext>({
     };
     let started = performance.now();
     const response = isRecruitingRead(new URL(request.url).pathname)
-      ? await withRecruitingReadSlot(request.signal, send)
+      ? await withRecruitingReadSlot(request.signal, send, options.context.readPriority === "page")
       : await send();
     if (!response.ok) {
       const requestId = response.headers.get("x-request-id");

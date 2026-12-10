@@ -1,6 +1,12 @@
 import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
 import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
-import { listRecruitingCandidates, readRoleCrmDecisionPeople } from "@rakazo/db";
+import {
+  countRolePeople,
+  listRecruitingCandidates,
+  readRoleCrmDecisionPeople,
+  readRolePeople,
+  selectRolePeople,
+} from "@rakazo/db";
 import { bestLookedUpEmail, lookedUpContacts } from "../search/research.js";
 import { linkedinPersonKey } from "./profiles.js";
 
@@ -44,11 +50,25 @@ export async function readRecruitingCandidatePage(
   input: Parameters<typeof listRecruitingCandidates>[2],
   options: RecruitingCandidatePageOptions = {},
 ) {
-  const page = options.contacts === "brief"
-    ? await listRecruitingCandidates(prisma, actor, input, options.exactKeys, true)
-    : options.exactKeys
-      ? await listRecruitingCandidates(prisma, actor, input, options.exactKeys)
-      : await listRecruitingCandidates(prisma, actor, input);
+  // Every saved person's one state: the filters narrow by it and every read carries its counts
+  // over the whole role, so no reader counts names itself (plan 2026-12-10-one-people-query).
+  const list = (keys: readonly string[] | undefined) =>
+    options.contacts === "brief"
+      ? listRecruitingCandidates(prisma, actor, input, keys, true)
+      : keys
+        ? listRecruitingCandidates(prisma, actor, input, keys)
+        : listRecruitingCandidates(prisma, actor, input);
+  const filters = selectRolePeople(new Map(), input) !== null;
+  // Without a filter the page does not wait for the people state: both reads run at once.
+  const [rolePeople, unfiltered] = await Promise.all([
+    readRolePeople(prisma, actor, input.roleId),
+    filters ? undefined : list(options.exactKeys),
+  ]);
+  const filtered = selectRolePeople(rolePeople, input);
+  const listed = unfiltered ?? await list(
+    filtered && options.exactKeys ? filtered.filter((key) => options.exactKeys!.includes(key)) : filtered ?? options.exactKeys,
+  );
+  const page = { ...listed, people: countRolePeople(rolePeople) };
   const storedTarget = options.contacts === undefined ? page.crmTarget?.target : undefined;
   const keys = page.items.map((person) => person.candidateKey);
   const crmKeys = storedTarget ? keys : keys.filter((key) => key.startsWith("crm-contact:"));

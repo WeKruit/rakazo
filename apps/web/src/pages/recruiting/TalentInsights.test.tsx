@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../lib/query.test-support";
 import type { RecruitingCandidate } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";

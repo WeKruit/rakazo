@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import "../../lib/query.test-support";
 import { createRecruitingReadCache } from "../../lib/recruiting-read-cache";
 
 vi.mock("@lingui/react/macro", () => ({
