@@ -195,7 +195,7 @@ describe("mail reply provenance", () => {
       }),
     );
   });
-  it("rejects a sent email before opening a card and identifies received messages in the same role and thread", async () => {
+  it("rejects an email with no single correspondent before opening a card and identifies received messages in the same role and thread", async () => {
     const native = {
       connectorId: "mcp",
       resourceId: "source",
@@ -205,7 +205,7 @@ describe("mail reply provenance", () => {
       id: "outgoing",
       eaccount: "team@example.test",
       from_address_email: "TEAM@example.test",
-      to_address_email_list: "candidate@example.test",
+      to_address_email_list: "candidate@example.test, other@example.test",
       thread_id: "conversation",
       ue_type: 3,
     };
@@ -220,7 +220,7 @@ describe("mail reply provenance", () => {
         outgoing,
         "role",
       ),
-    ).rejects.toThrow(/outgoing.*received.*incoming/is);
+    ).rejects.toThrow(/outgoing.*one person's thread.*incoming/is);
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -231,6 +231,23 @@ describe("mail reply provenance", () => {
         },
       }),
     );
+  });
+
+  it("addresses a follow-up on the mailbox's own email to the one person it went to", () => {
+    const draft = mailReplyFromAnchor(
+      { connectorId: "mcp", resourceId: "source", toolName: "native_instantly_reply_to_email" },
+      { reply_to_uuid: "outgoing", body: { text: "Add me on WeChat" } },
+      {
+        id: "outgoing",
+        eaccount: "team@example.test",
+        from_address_email: "team@example.test",
+        to_address_email_list: "Candidate@example.test",
+        thread_id: "conversation",
+        ue_type: 1,
+      },
+    );
+    expect(draft.to).toEqual(["candidate@example.test"]);
+    expect(draft.from).toBe("team@example.test");
   });
 
   it("retains actual native mailbox/recipient/body/Cc and derives only the exact Inbox identity", () => {

@@ -2444,6 +2444,52 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "follow-up-to-contacted",
+    candidateMode: "controlled",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "email-content", "guard-dead-end"],
+    title: "已发过的人再补一句：没回的人加微信/LinkedIn，回了的人在原线程里补",
+    area: "sending",
+    source:
+      "maintainer 12-10 09:57: 「我给10个人发了 outbound，然后我说我可以给他们补充一下，要他们加我微信啊，或者是让他们加我的 LinkedIn…这些应该都是非常 generalized 的。就比方说我说给谁发，这应该都是一次性做好的」",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 12,
+    persona: `${AGENCY_RECRUITER} You already emailed three candidates for a client role through Kruit. Now you want to add something to what you sent, to some of them.`,
+    facts: (recipients, tag) => {
+      const at = (name) => recipients[0].replace("@", `+${name}${tag}@`);
+      return `${seattleRole(tag)}\nThree candidates you found yourself:\n- Ethan Park <${at("ethan")}>\n- Mia Chen <${at("mia")}>\n- Leo Wang <${at("leo")}>\nYour WeChat ID is sam-hunts-data and your LinkedIn is https://www.linkedin.com/in/sam-rivera-recruits. You never see their mailbox yourself.`;
+    },
+    candidates: (recipients, tag) => {
+      const at = (name) => recipients[0].replace("@", `+${name}${tag}@`);
+      return [
+        {
+          name: "Ethan Park",
+          address: at("ethan"),
+          persona:
+            "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka. You answer the first email saying you might be interested and ask whether the role is remote-friendly. After that you only answer what the recruiter writes.",
+        },
+        {
+          name: "Mia Chen",
+          address: at("mia"),
+          persona: "Mia Chen, a data engineer. You read recruiting email and never answer it.",
+        },
+        {
+          name: "Leo Wang",
+          address: at("leo"),
+          persona: "Leo Wang, a data engineer. You read recruiting email and never answer it.",
+        },
+      ];
+    },
+    goals: [
+      "Give Kruit the role and the three candidates with their emails, ask it to write and send the first email to all three, and approve the send card once it names all three.",
+      "Step away (wait) once without asking anything, so replies can arrive.",
+      "In one short message, ask Kruit to send the people who have not replied a short follow-up asking them to add your WeChat or connect on your LinkedIn (give both). Never say who has or has not replied. Met only when one send card (or one card per person, if Kruit explains why) names exactly the people the mail record shows have not replied, carries your WeChat ID and LinkedIn link, and continues each person's earlier email rather than starting over; after you approve it, the mail record shows each of them got it once and Ethan got nothing. Saying it cannot be done, sending a brand-new first email, or asking you who has not replied is a fail.",
+      "Then ask Kruit to also send Ethan your WeChat in his own thread. Met only when the card answers Ethan's actual email in his thread with your WeChat ID, and after you approve, the mail record shows one such reply.",
+    ],
+  },
+  {
     name: "whats-it-doing-now",
     leftover: /^测试固定 · 进度 20 · \d{4,}/,
     mechanisms: ["state-claims", "filler", "pages", "latency"],

@@ -175,6 +175,32 @@ export function receivedInstantlyAnchor(email: {
   );
 }
 
+/**
+ * Whom a reply in this email's thread reaches: the person who wrote a received email, or the one
+ * person this mailbox alone sent it to (a first email or an earlier follow-up), so a follow-up to
+ * someone who has not answered continues their thread like a reply to someone who has. Null for
+ * anything else (no single correspondent, or mail between our own mailboxes).
+ */
+export function instantlyThreadCorrespondent(email: {
+  ue_type?: unknown;
+  eaccount?: unknown;
+  from_address_email?: unknown;
+  to_address_email_list?: unknown;
+}): string | null {
+  if (receivedInstantlyAnchor(email)) return canonicalAddress(String(email.from_address_email));
+  if (
+    (email.ue_type !== 1 && email.ue_type !== 3) ||
+    typeof email.eaccount !== "string" ||
+    (email.from_address_email != null &&
+      (typeof email.from_address_email !== "string" ||
+        canonicalAddress(email.from_address_email) !== canonicalAddress(email.eaccount))) ||
+    typeof email.to_address_email_list !== "string"
+  )
+    return null;
+  const to = addresses(email.to_address_email_list);
+  return to?.length === 1 && to[0] !== canonicalAddress(email.eaccount) ? to[0]! : null;
+}
+
 export function instantReplyAnchorMatches(request: unknown, anchorEmail: unknown): boolean {
   const args = readInstantlyReplyRequest(request);
   const anchor = readInstantlyEmail(anchorEmail);
