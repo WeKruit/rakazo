@@ -530,6 +530,7 @@ async function readThreadSnapshot(
       ...(core.backgroundWork.length ? { backgroundWork: core.backgroundWork } : {}),
       backgroundTasks: core.work.background,
       roleSearchActive: core.work.roleSearchActive,
+      ...(core.work.recruitingRoleId ? { recruitingRoleId: core.work.recruitingRoleId } : {}),
       approvalVerificationActive: core.work.approvalVerificationActive,
       run: core.run ? mapRun(core.run) : null,
       // Every live turn of the conversation, a teammate's included: busy state and Stop read it.
@@ -595,6 +596,7 @@ async function readThreadSnapshot(
         backgroundWork,
         backgroundTasks: work.background,
         roleSearchActive: work.roleSearchActive,
+        recruitingRoleId: work.recruitingRoleId,
         approvalVerificationActive: work.approvalVerificationActive,
       };
     },
@@ -618,6 +620,7 @@ async function readThreadSnapshot(
     ...(core.backgroundWork.length ? { backgroundWork: core.backgroundWork } : {}),
     backgroundTasks: core.backgroundTasks,
     roleSearchActive: core.roleSearchActive,
+    ...(core.recruitingRoleId ? { recruitingRoleId: core.recruitingRoleId } : {}),
     approvalVerificationActive: core.approvalVerificationActive,
     // Match the live reducer: a failed latest terminal stays in run even while siblings are
     // still active or start late. A newer completed/cancelled terminal clears it.
