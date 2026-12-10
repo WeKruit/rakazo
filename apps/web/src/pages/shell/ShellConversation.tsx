@@ -923,6 +923,7 @@ export function ShellConversation({
                           ? { role: "status", "aria-label": t`Search in progress`, className: "px-4 py-2 text-sm text-muted-foreground" }
                           : { className: "px-4" })}
                         data-live-search-slot
+                        data-role-known={activeGroup.roleId ? "" : undefined}
                       >
                         {activeGroup.progress?.requestId && activeGroup.progress.searchBudget ? (
                           <SearchRequestProgress progress={activeGroup.progress} showBudget />

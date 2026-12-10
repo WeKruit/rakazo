@@ -145,6 +145,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       // The role chat's live table is mounted (empty until a person arrives): splits the time to
       // the first person into "waiting for the screen" and "waiting for the person".
       chatTableMounted: "[data-live-search-slot]",
+      // The role's own chat table, once the page knows which role it is (round AI 12-10: people
+      // were saved 10 s before the first row showed; this splits navigation, role and person).
+      roleChatTable: "[data-live-search-slot][data-role-known]",
       chatTableStreamed: "table[data-live-search] tr[data-streamed]",
       chatTable: "[data-message-id] tr[data-candidate-key], table[data-live-search] tr[data-candidate-key]",
       resultsRow: "section.candidate-viewport tbody tr, ul[data-candidate-grid] > li",
@@ -152,6 +155,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     const check = () => {
       const seen = JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}");
       let changed = false;
+      if (!seen.roleChatOpened && location.pathname.includes("/g/role-")) {
+        seen.roleChatOpened = new Date().toISOString();
+        changed = true;
+      }
       for (const [mark, selector] of Object.entries(marks))
         if (!seen[mark] && document.querySelector(selector)) {
           seen[mark] = new Date().toISOString();
