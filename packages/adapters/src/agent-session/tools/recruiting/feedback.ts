@@ -2,10 +2,12 @@ import { type Actor, RecruitingFeedbackInputSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   IsolationError,
+  nativeRecruiterDeliveryKey,
   readRoleDecisionPeople,
   RecruitingCalibrationRoundError,
   RecruitingConflictError,
   RecruitingSourceCheckError,
+  roleSourceNonce,
 } from "@rakazo/db";
 import type { ZodError } from "zod";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
@@ -178,7 +180,8 @@ export async function recruitingFeedbackRole(
 
 /**
  * Fills the recruiting_feedback fields the server knows for the conversation's role (role,
- * revision, an empty source list and a summary from the quote). Checks the exact keys or
+ * revision, an empty source list or the server's read time on each source, and a summary from the
+ * quote). Checks the exact keys or
  * profile URLs selected by the agent. When a named person is not saved
  * on the role, the error lists the latest round's people with their keys.
  */
@@ -204,7 +207,44 @@ export async function filledRecruitingFeedbackArgs(
     });
     if (role) filled.expectedRoleRevision = role.revision;
   }
-  if (!Array.isArray(filled.sourceRefs)) filled.sourceRefs = [];
+  // A read time is the server's, as for a role's file citations (db5d188): round F 12-09 left
+  // every source's readAt out, so each feedback save was refused and nothing was recorded.
+  const readAt = new Date().toISOString();
+  // A role cites the recruiter's words by the id Kruit forwarded; the role's own copy of that
+  // message is the record in this conversation (round H 12-09: "keep these two out" was refused
+  // because the cited message was Kruit's, and the exclusion was never saved).
+  const cited = (Array.isArray(filled.sourceRefs) ? filled.sourceRefs : []).flatMap((source) => {
+    const anchor = (source as { anchor?: { kind?: unknown; messageId?: unknown } } | null)?.anchor;
+    return anchor?.kind === "message" && typeof anchor.messageId === "string" ? [anchor.messageId] : [];
+  });
+  const copies = cited.length
+    ? new Map(
+        (
+          await prisma.message.findMany({
+            where: {
+              thread: { sourcedRecruitingRoles: { some: { id: roleId } } },
+              clientNonce: { in: cited.map((id) => roleSourceNonce(nativeRecruiterDeliveryKey(id))) },
+              role: "user",
+              botId: null,
+            },
+            select: { id: true, clientNonce: true },
+          })
+        ).map((copy) => [copy.clientNonce, copy.id]),
+      )
+    : new Map<string | null, string>();
+  const ownCopy = (source: unknown) => {
+    const anchor = (source as { anchor?: { kind?: unknown; messageId?: unknown } } | null)?.anchor;
+    if (anchor?.kind !== "message" || typeof anchor.messageId !== "string") return source;
+    const copy = copies.get(roleSourceNonce(nativeRecruiterDeliveryKey(anchor.messageId)));
+    return copy ? { ...(source as object), anchor: { ...anchor, messageId: copy } } : source;
+  };
+  filled.sourceRefs = (Array.isArray(filled.sourceRefs) ? filled.sourceRefs : []).map(ownCopy).map((source) =>
+    source &&
+    typeof source === "object" &&
+    (source as { readState?: unknown }).readState !== "unread"
+      ? { ...source, readAt }
+      : source,
+  );
   const intent = filled.intent as { quote?: unknown } | undefined;
   if (
     (typeof filled.summary !== "string" || !filled.summary.trim()) &&
