@@ -1516,9 +1516,9 @@ async function play(journey, label, owner, mailbox, out) {
       const seen = await ui.view();
       last.screen = { ...seen, text: seen.text.slice(-2500) };
     }
-    // Mail that arrived while the last send was being observed starts its own role turn: let it
-    // finish, so the transcript shows what the recruiter is told about it.
-    if (last?.candidateMail?.length) await settle(rpc, { quietMs: 30_000, limitMs: 4 * 60_000 });
+    // A candidate's mail starts its own role turn, also one that lands after the last move: let
+    // it finish, so the transcript shows what the recruiter is told about it.
+    if (turns.some((turn) => turn.candidateMail?.length)) await settle(rpc, { quietMs: 30_000, limitMs: 4 * 60_000 });
     // Keep the recruiter's departure and any later worker effect as separate observations.
     const leftAt = new Date().toISOString();
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);
