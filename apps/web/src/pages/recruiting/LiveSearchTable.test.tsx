@@ -120,6 +120,25 @@ it("reads and shows each person the stream names as saved, without re-reading th
   }
 });
 
+it("shows a streamed person of the conversation's role while its first read is still waiting", async () => {
+  // Round AF 12-10: at six plays the first read waited ~15 s for a browser slot, and the role was
+  // known only from that read, so streamed people waited with it.
+  roleCandidates.mockReturnValue(new Promise(() => {}));
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<LiveSearchTable threadId="t5" groupId="g5" roleId="r5" />);
+  });
+  await act(async () => {
+    publishRecruitingChange({ roleId: "r5", candidateKey: "c", person: { name: "Cy Early", title: "SRE", location: "Austin" } });
+  });
+  expect([...container.querySelectorAll("tbody tr")].map((tr) => tr.textContent)).toEqual([
+    "Cy EarlySREAustinGrading",
+  ]);
+  roleCandidates.mockReset();
+  act(() => root.unmount());
+});
+
 it("shows a saved person from the stream's own fields before any read returns", async () => {
   // Round AD 12-10: a one-person read took 3.5-5.8 s under load; the frame carries the row.
   roleCandidates.mockResolvedValueOnce({ roleId: "r4", items: [row("a", "Strong")] });

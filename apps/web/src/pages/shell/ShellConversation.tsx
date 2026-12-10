@@ -916,6 +916,7 @@ export function ShellConversation({
                         <LiveSearchTable
                           threadId={activeSnapshot.threadId}
                           groupId={activeGroup.id}
+                          roleId={activeGroup.roleId ?? undefined}
                           refreshSignal={recruitingRefresh}
                         />
                       </div>
@@ -936,6 +937,7 @@ export function ShellConversation({
                         <LiveSearchTable
                           threadId={activeSnapshot.threadId}
                           groupId={activeGroup.id}
+                          roleId={activeGroup.roleId ?? undefined}
                           progress={activeGroup.progress}
                           refreshSignal={recruitingRefresh}
                         />

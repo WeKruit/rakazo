@@ -27,10 +27,13 @@ export function LiveSearchTable({
   threadId,
   groupId,
   progress,
+  roleId,
   refreshSignal,
 }: {
   threadId: string;
   groupId: string;
+  /** The conversation's role as the roster names it, so streamed people show before any read. */
+  roleId?: string;
   progress?: RecruitingRequestProgress;
   refreshSignal?: number;
 }) {
@@ -48,8 +51,11 @@ export function LiveSearchTable({
     {},
     [refreshSignal, verified, progress?.sourceProgress?.sources],
   );
-  const roleIdRef = useRef<string | undefined>(undefined);
-  if (read.data?.roleId) roleIdRef.current = read.data.roleId;
+  // Round AF 12-10: at six plays the table's first read waited ~15 s for a browser read slot, and
+  // until it returned the role was unknown, so every streamed person waited with it.
+  const roleIdRef = useRef<string | undefined>(roleId);
+  if (roleId) roleIdRef.current = roleId;
+  else if (read.data?.roleId) roleIdRef.current = read.data.roleId;
   const streamed = useStreamedPeople(threadId, groupId, roleIdRef);
   const rows = useMemo(() => {
     const listed = read.data?.items ?? [];
