@@ -83,7 +83,7 @@ async function playScenario(dir, file, sample, work) {
       ]);
     await run("transcript.mjs", ["--group", groupId, "--out", path.join(folder, "transcript.md")]);
   } finally {
-    await run("../archive-test-copies.mjs", ["--idle-hours", "0"]).catch(() => undefined);
+    await run("../remove-test-copies.mjs", ["--idle-hours", "0"]).catch(() => undefined);
   }
   fs.writeFileSync(
     path.join(folder, "scenario.md"),

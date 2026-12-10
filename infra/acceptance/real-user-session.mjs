@@ -167,7 +167,20 @@ export function client() {
     });
     return response.ok ? ((await response.json().catch(() => null))?.user?.name ?? null) : null;
   };
-  return { auth, rpc, name, cookie: () => cookie };
+  /**
+   * A throwaway test account is done after its play: delete it through the product's own account
+   * deletion, which removes its roles, bots, files, routines and memory with it.
+   */
+  const deleteAccount = async (email, password) => {
+    const response = await fetch(`${BASE}/api/auth/delete-user`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, cookie },
+      body: JSON.stringify({ password }),
+    });
+    if (!response.ok) throw new Error(`delete-user ${response.status}`);
+    fs.rmSync(sessionFile(email), { force: true });
+  };
+  return { auth, rpc, name, deleteAccount, cookie: () => cookie };
 }
 
 // Waiting without polling: each watched chat keeps one live event stream open, like the web app,
@@ -403,6 +416,8 @@ export function recruiterCardDetail(block) {
   const anchor = [reply.inReplyTo?.subject, reply.inReplyTo?.sender].filter(Boolean).join(" · ");
   return [
     anchor && `In reply to: ${anchor}`,
+    // The card quotes the email being answered, so the reader sees what arrived, not only the draft.
+    reply.inReplyTo?.receivedContent?.text && `Their email: ${reply.inReplyTo.receivedContent.text}`,
     reply.from && `From: ${reply.from}`,
     `To: ${(reply.to ?? []).join(", ")}`,
     reply.cc?.length && `Cc: ${reply.cc.join(", ")}`,
@@ -558,24 +573,6 @@ export async function stopAll(rpc) {
       }
     await rpc("threads/stop", { groupId: group.id, scope: "all" }).catch(() => {});
   }
-}
-
-/**
- * A throwaway test account is done after its play: turn its routines off (restorable), so test
- * accounts do not pile up scheduled runs that slow the shared environment. Returns how many.
- */
-export async function retireRoutines(rpc) {
-  let stopped = 0;
-  for (const bot of await rpc("bots/list"))
-    for (let offset = 0; ; offset += 200) {
-      const page = await rpc("routines/list", { botId: bot.id, offset });
-      for (const routine of page.filter((item) => item.active)) {
-        await rpc("routines/update", { routineId: routine.id, active: false });
-        stopped += 1;
-      }
-      if (page.length < 200) break;
-    }
-  return stopped;
 }
 
 // Role chats: every chat but Kruit that has messages (the crew's empty "Recruiting" chat is not a role).

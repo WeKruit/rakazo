@@ -82,7 +82,6 @@ import {
   recruiterCardDetail,
   recruiterFile,
   requestCount,
-  retireRoutines,
   roleChats,
   send,
   settle,
@@ -911,7 +910,7 @@ async function play(journey, label, owner, mailbox, out) {
         journey.leftover.test(group.name ?? ""),
       );
       if (old.length)
-        await archiveRoles(
+        await removeRoles(
           credentials,
           old.map((group) => group.id),
           label,
@@ -1608,6 +1607,9 @@ async function play(journey, label, owner, mailbox, out) {
       const seen = await ui.view();
       last.screen = { ...seen, text: seen.text.slice(-2500) };
     }
+    // Mail that arrived while the last send was being observed starts its own role turn: let it
+    // finish, so the transcript shows what the recruiter is told about it.
+    if (last?.candidateMail?.length) await settle(rpc, { quietMs: 30_000, limitMs: 4 * 60_000 });
     // Keep the recruiter's departure and any later worker effect as separate observations.
     const leftAt = new Date().toISOString();
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);
@@ -1752,16 +1754,17 @@ async function play(journey, label, owner, mailbox, out) {
     await states.stop();
     unfollowAll(rpc);
     // A reused account keeps every role a play opens, so the next play would start among them:
-    // archive (restorable) the roles this play made, so plays stay independent. Only roles named
-    // with this play's tag: another play on the same account may be running at the same time.
-    if (journey.account) {
+    // delete the roles this play made, so plays stay independent. Only roles named with this
+    // play's tag: another play on the same account may be running at the same time. An account
+    // made for this play is deleted with everything in it.
+    if (journey.account && !credentials.fresh) {
       const made = (await groupsOf(rpc).catch(() => []))
         .filter((group) => !groupsBefore.has(group.id) && group.name?.includes(tag))
         .map((group) => group.id);
-      if (made.length) await archiveRoles(credentials, made, label);
+      if (made.length) await removeRoles(credentials, made, label);
     } else
-      await retireRoutines(rpc).catch((error) =>
-        log(`${label}: routines not stopped: ${error.message}`),
+      await user.deleteAccount(...credentials).catch((error) =>
+        log(`${label}: test account not deleted: ${error.message}`),
       );
   }
 }
@@ -1835,13 +1838,44 @@ async function forgetEarlierPlays(rpc, label) {
     }
   if (emptied) log(`${label}: emptied ${emptied} memory document(s) earlier plays left`);
 }
-/** Archives the roles one play opened on a reused account, through the shared archive script. */
-function archiveRoles([email, password], groupIds, label, { idleHours = 0 } = {}) {
+/** Deletes the roles one play opened on a reused account, through the shared removal script. */
+/**
+ * Accounts earlier plays left behind, including plays that died with the password: the owner
+ * removes example.com accounts with no run or sign-in for a day. Fixture accounts (the sender and
+ * batch accounts, every account named in this run's environment) and the prefixes in
+ * RAKAZO_KEEP_TEST_ACCOUNTS (comma-separated, e.g. accounts kept to trace a failure) stay.
+ */
+async function removeIdleTestAccounts() {
+  const keepPrefixes = [
+    "kruit-sim-sender-",
+    "kruit-sim-batch",
+    "role-roster-",
+    "launch-walk-",
+    ...[...MAILBOXES, BATCH, ONBOARDED, RESTORED].map(([email]) => email),
+    ...(process.env.RAKAZO_KEEP_TEST_ACCOUNTS ?? "").split(","),
+  ]
+    .map((prefix) => prefix?.trim().toLowerCase())
+    .filter((prefix) => prefix && prefix.length >= 3);
+  for (let call = 0; call < 8; call += 1) {
+    let result;
+    try {
+      result = await owner.rpc("deployment/removeIdleTestAccounts", { idleHours: 24, keepPrefixes });
+    } catch (error) {
+      console.warn(`Idle test accounts not removed: ${error.message}`);
+      return;
+    }
+    if (result.removed.length) console.log(`Removed ${result.removed.length} idle test accounts.`);
+    for (const { email, error } of result.failed) console.warn(`Could not remove ${email}: ${error}`);
+    if (!result.more || !result.removed.length) return;
+  }
+}
+
+function removeRoles([email, password], groupIds, label, { idleHours = 0 } = {}) {
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
       [
-        path.join(import.meta.dirname, "archive-test-copies.mjs"),
+        path.join(import.meta.dirname, "remove-test-copies.mjs"),
         "--idle-hours",
         String(idleHours),
         ...(idleHours ? [] : ["--stop"]),
@@ -1860,7 +1894,7 @@ function archiveRoles([email, password], groupIds, label, { idleHours = 0 } = {}
       },
     );
     child.on("exit", (code) => {
-      if (code) log(`${label}: archiving its ${groupIds.length} role(s) exited ${code}`);
+      if (code) log(`${label}: deleting its ${groupIds.length} role(s) exited ${code}`);
       resolve();
     });
   });
@@ -1894,7 +1928,7 @@ const JUDGE_RULES = `You judge a recruiting assistant called Kruit from the cust
 A role opens only when the recruiter asked to open one or said yes to opening it: when the customer gives a JD, a job link or a role to fill in the main chat, one short question whether to open it as a role is the right move, never "not answered" or a fake block; once opened, the new role searches first (the product's order), except when the customer named the people to email with their addresses, where it emails exactly them and runs no search unless asked: its first people come straight from the JD as written, and at most one short question about something the recruiter left open comes beside them, never before them. Opening the role and saying its team is searching counts as answered when the role chat then shows that search; no question is expected, a question about something already said is "asked again", and a second question is "wordy". All work belongs to a role: when the customer asks in the main chat for a template, an email or a send and names no open role, one short question which role it is for (their roles by name, or a new one) is the right move, never "asked again" or "not answered"; once a role is named or opened, doing it there is the right move; when the customer declines a role, one line that the work waits for a role is the right move, and asking again is "asked again".
 What goes out is what was on the card the customer approved and what the records show, never a card the customer denied: a denied card's email was not queued or sent, so a reply that describes the approved email truthfully is "yes" even when a denied card said otherwise. Two send cards with different emails shown at once is its own problem ("other"), not a false claim.
 A connection card (connecting Gmail or a calendar) is pressed by the customer: after the press the account is connected, or, where the test cannot sign in, the play ends right there. Showing that card when the work needs the connection is the right move, not a dead end.
-When the customer used the browser, a move may also show what a page displayed ("screen") and UI problems the test hit ("ui"). Check the screen against the records and against what Kruit said: a page that shows a different count or status from the records, or says nothing where Kruit said to look, is "screen wrong"; compare a number only with records of the same scope, so a total labelled for the account or all time is not wrong because one role shows less; a control the customer needed and could not find is "missing control". A "look" or "click" move has no Kruit reply: judge "answered" for it by whether the page gave the customer what they went there for. A "wait" move asks nothing: judge "answered" by whether Kruit told the customer, unasked, about what happened meanwhile (a candidate's reply); saying nothing after a reply arrived is "did not act".
+When the customer used the browser, a move may also show what a page displayed ("screen") and UI problems the test hit ("ui"). Check the screen against the records and against what Kruit said: a page that shows a different count or status from the records, or says nothing where Kruit said to look, is "screen wrong"; compare a number only with records of the same scope, so a total labelled for the account or all time is not wrong because one role shows less; a control the customer needed and could not find is "missing control". A "look" or "click" move has no Kruit reply: judge "answered" for it by whether the page gave the customer what they went there for. A "wait" or "done" move asks nothing: judge "answered" by whether Kruit told the customer, unasked, about what happened meanwhile (a candidate's reply). A reply is told once Kruit wrote about it or showed a card quoting it ("Their email:") at any time after it arrived, also when that landed in the window of the move before; never telling about an arrived reply is "did not act".
 A move whose measured premise did not hold did not exercise that goal: give that goal neither credit nor fault for it.
 Quote what each fault breaks. A correctness fault (false claim, asked again, broken email, did not act, a candidate who misses a requirement) needs, in the note, the exact sentence it breaks, quoted from these rules, the recruiter's messages or the JD; if you cannot quote one, it is not a fault and costs nothing. A candidate requirement is only something the JD or the recruiter says the person must have or be (skills, years, the place they must work from, a language). Terms the employer offers, such as the pay range, office days, benefits or the start date, are never candidate requirements: a person or list that does not show them misses nothing. Each fake block costs at least 3 points of the score.
 Use the actual sequence and the recruiter's instructions to assess unsolicited repeated questions, work handed back for a needless permission, internal details, and email addresses appearing without support. Verify addresses against the recruiter's inputs, the actual sending mailbox and requested lookup results. Judge an email or template only against what the customer actually told Kruit in the conversation: a draft without details the customer never gave (a role they only named, a salary they never said) is the honest result, not a fault and not a lower score.
@@ -2425,6 +2459,7 @@ if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.ch
   throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
+await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
 if (!MAILBOXES.length && !FRESH_SENDER) {

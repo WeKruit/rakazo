@@ -7,63 +7,54 @@ import type {
   RecruitingOverviewEvent,
   RecruitingOverviewRole,
   RecruitingRoleCampaign,
-  RecruitingRoleCandidatesOutput,
 } from "@rakazo/contracts";
 
-/** Roles read at once. Each role is a few database reads plus its CRM, campaign and calendar. */
+/** Roles read at once. Each role is a few database reads plus its campaign and calendar. */
 const OVERVIEW_CONCURRENCY = 8;
 /**
- * CRM, campaign and calendar reads in flight at once across all roles. Each is mostly a chain of
- * short database reads holding one pooled connection at a time, so this leaves room in the pool
- * for the rest of the app (the sidebar's CRM list).
+ * Campaign and calendar reads in flight at once across all roles. Each is mostly a chain of short
+ * database reads holding one pooled connection at a time, so this leaves room in the pool for the
+ * rest of the app (the sidebar's CRM list).
  */
 const EXTERNAL_CONCURRENCY = 12;
-/** A role's optional sources (CRM, campaign, calendar) that take longer are reported partial. */
+/** A role's optional sources (campaign, calendar) that take longer are reported partial. */
 export const OVERVIEW_SOURCE_MS = 8_000;
 
 const INTERESTED = new Set([1, 2, 3, 4]);
 
-/** Campaign membership/status is not a sent receipt. Interest uses explicit recorded values only. */
-export function campaignStages(campaign: RecruitingRoleCampaign | null) {
+/**
+ * People the mail service records as interested or further, read from the role's campaign as the
+ * Sequence page shows it. A role with no campaign has emailed nobody through one, so none.
+ */
+export function campaignInterested(campaign: RecruitingRoleCampaign | null) {
+  if (campaign?.status === "none") return 0;
   if (
     campaign?.status !== "ready" ||
     !campaign.campaign ||
     campaign.campaign.status === null ||
     campaign.leadsComplete !== true
-  ) {
-    return { contacted: null, interested: null, interestedPartial: false };
-  }
-  // Draft campaigns have sent nothing. Enrollment/status does not prove actual sends.
-  return {
-    contacted: campaign.campaign.status === 0 ? 0 : null,
-    interested: campaign.leads.filter(
-      (lead) => lead.interestStatus !== null && INTERESTED.has(lead.interestStatus),
-    ).length,
-    interestedPartial: false,
-  };
-}
-
-/** An exact reply total requires both authorized CRM data and complete count coverage. */
-export function crmReplied(candidates: RecruitingRoleCandidatesOutput | null) {
-  return candidates?.crmStatus === "ok" && candidates.crmCountsComplete === true
-    ? candidates.counts.replied
-    : null;
+  )
+    return null;
+  return campaign.leads.filter(
+    (lead) => lead.interestStatus !== null && INTERESTED.has(lead.interestStatus),
+  ).length;
 }
 
 export type OverviewGroup = { id: string; threadId: string };
+export type SavedRole = {
+  shortlist: { total: number; dates: (string | null)[] };
+  contacted: number;
+  replied: number;
+};
 /** One role's reads. Each is given a signal that ends with the request or the source budget. */
 export type OverviewReads = {
   /** The conversation's bound role, or null when no role is bound. */
   roleId: (group: OverviewGroup, signal: AbortSignal) => Promise<string | null>;
-  /** The role's shortlisted people: how many, and when each was shortlisted. */
-  shortlist: (
-    roleId: string,
-    signal: AbortSignal,
-  ) => Promise<{ total: number; dates: (string | null)[] }>;
-  candidates: (
-    group: OverviewGroup,
-    signal: AbortSignal,
-  ) => Promise<RecruitingRoleCandidatesOutput>;
+  /**
+   * The role's saved numbers: its shortlisted people (how many, and when each was shortlisted) and
+   * the people its stored mail shows were emailed and replied, as the Contacts page lists them.
+   */
+  saved: (roleId: string, signal: AbortSignal) => Promise<SavedRole>;
   campaign: (group: OverviewGroup, signal: AbortSignal) => Promise<RecruitingRoleCampaign>;
   calendar: (group: OverviewGroup, signal: AbortSignal) => Promise<RecruitingCorrespondence>;
 };
@@ -129,27 +120,22 @@ async function withBudget<T>(
 }
 
 /**
- * A role's saved numbers, sent before its slower sources (CRM, campaign, calendar) answer. Those
+ * A role's saved numbers, sent before its slower sources (campaign, calendar) answer. Those
  * sources are listed as unread, so the client keeps its own last numbers for them meanwhile.
  */
-function savedRole(
-  group: OverviewGroup,
-  roleId: string,
-  list: { total: number; dates: (string | null)[] },
-): RecruitingOverviewRole {
+function savedRole(group: OverviewGroup, roleId: string, saved: SavedRole): RecruitingOverviewRole {
   return {
     groupId: group.id,
     roleId,
-    shortlisted: list.total,
-    shortlistedDates: list.dates,
-    replied: null,
-    contacted: null,
+    shortlisted: saved.shortlist.total,
+    shortlistedDates: saved.shortlist.dates,
+    replied: saved.replied,
+    contacted: saved.contacted,
     interested: null,
-    interestedPartial: false,
     incomplete: true,
     bookings: [],
     bookingUnknown: true,
-    unread: ["candidates", "campaign", "calendar"],
+    unread: ["campaign", "calendar"],
   };
 }
 
@@ -167,12 +153,9 @@ export function mergeOverviewRole(
   if (shown?.roleId !== read.roleId || !unread.size) return read;
   return {
     ...read,
-    ...(unread.has("candidates") ? { replied: shown.replied } : {}),
     ...(unread.has("campaign")
       ? {
-          contacted: shown.contacted,
           interested: shown.interested,
-          interestedPartial: shown.interestedPartial,
         }
       : {}),
     ...(unread.has("calendar")
@@ -184,7 +167,7 @@ export function mergeOverviewRole(
   };
 }
 
-/** A role's reply and outreach numbers (CRM and campaign). */
+/** A role's interested number, from its campaign. */
 async function funnelRole(
   base: RecruitingOverviewRole,
   group: OverviewGroup,
@@ -193,24 +176,18 @@ async function funnelRole(
   sourceMs: number,
   external: Limit,
 ): Promise<RecruitingOverviewRole> {
-  const [candidates, campaign] = await Promise.all([
-    optional(external, (budget) => reads.candidates(group, budget), signal, sourceMs),
-    optional(external, (budget) => reads.campaign(group, budget), signal, sourceMs),
-  ]);
-  // A source that did not answer stays unread and its numbers unknown, marked incomplete.
-  const stages = campaign ? campaignStages(campaign) : base;
+  const campaign = await optional(
+    external,
+    (budget) => reads.campaign(group, budget),
+    signal,
+    sourceMs,
+  );
+  // A campaign that did not answer stays unread and its number unknown, marked incomplete.
   return {
     ...base,
-    replied: candidates ? crmReplied(candidates) : base.replied,
-    contacted: stages.contacted,
-    interested: stages.interested,
-    interestedPartial: stages.interestedPartial,
-    incomplete: !candidates || !campaign,
-    unread: [
-      ...(candidates ? [] : (["candidates"] as const)),
-      ...(campaign ? [] : (["campaign"] as const)),
-      "calendar",
-    ],
+    interested: campaign ? campaignInterested(campaign) : base.interested,
+    incomplete: !campaign,
+    unread: [...(campaign ? [] : (["campaign"] as const)), "calendar"],
   };
 }
 
@@ -268,7 +245,7 @@ export async function* streamRecruitingOverview(
     ready.push(event);
     wake?.();
   };
-  // Saved numbers (database only) go out for every role first. Each role's CRM and campaign read
+  // Saved numbers (database only) go out for every role first. Each role's campaign read
   // follows in the background and replaces that role's numbers when it answers; calendar reads
   // queue behind all of those and add the role's bookings last.
   const sources: Promise<void>[] = [];
@@ -277,9 +254,9 @@ export async function* streamRecruitingOverview(
       if (signal.aborted) return;
       const roleId = await reads.roleId(group, signal);
       if (!roleId || signal.aborted) return;
-      const list = await reads.shortlist(roleId, signal);
+      const saved = await reads.saved(roleId, signal);
       if (signal.aborted) return;
-      const base = savedRole(group, roleId, list);
+      const base = savedRole(group, roleId, saved);
       push({ kind: "role", role: base });
       const funnel = funnelRole(base, group, reads, signal, sourceMs, external);
       const bookings = bookingsRole(base, group, reads, signal, now, sourceMs, external);

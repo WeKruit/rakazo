@@ -22,13 +22,13 @@ const textOf = (message) =>
     .map((block) => block.text ?? "")
     .join("\n");
 
-async function groupsOf(rpc, archived = false) {
+async function groupsOf(rpc) {
   const groups = [];
   const seen = new Set();
   for (let offset = 0; offset !== null; ) {
     assert(!seen.has(offset), "Group pagination must advance");
     seen.add(offset);
-    const page = await rpc("groups/page", { offset, archived });
+    const page = await rpc("groups/page", { offset, archived: false });
     groups.push(...page.items);
     offset = page.nextOffset ?? null;
   }
@@ -254,10 +254,10 @@ export async function verifyGlobalRecruitingChat(rpc, fixture, { say, readEvents
       copy.threadId !== original.threadId &&
       copy.spaceId === original.spaceId
     ) {
-      await rpc("groups/archive", { groupId: copy.id });
+      await rpc("groups/remove", { groupId: copy.id });
       assert(
-        (await groupsOf(rpc, true)).some((group) => group.id === copy.id),
-        "Created Main test copy was not archived",
+        !(await groupsOf(rpc)).some((group) => group.id === copy.id),
+        "Created Main test copy was not deleted",
       );
     }
   }

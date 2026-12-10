@@ -835,10 +835,13 @@ export function peopleFromResults(body: string): Record_[] {
         company_name: typeof job?.company?.name === "string" ? job.company.name : null,
         location: typeof person.location === "string" ? person.location : null,
         snippet: snippetOf(highlights),
-        why_recommended:
-          typeof item.summary === "string" && item.summary.trim()
-            ? item.summary.replace(/\s+/g, " ").trim().slice(0, WHY_RECOMMENDED_LENGTH)
-            : undefined,
+        // The grade's reason: the judge's, carried as the deep search carries its own
+        // (fit_reasons), else the index's summary.
+        why_recommended: [item.fit_reasons, item.summary]
+          .find((value): value is string => typeof value === "string" && !!value.trim())
+          ?.replace(/\s+/g, " ")
+          .trim()
+          .slice(0, WHY_RECOMMENDED_LENGTH),
         experience: experienceText(
           jobs.flatMap((entry): SearchJob[] =>
             typeof entry?.title === "string" || typeof entry?.company?.name === "string"

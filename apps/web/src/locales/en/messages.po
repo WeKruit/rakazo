@@ -5937,10 +5937,6 @@ msgstr "Send on day"
 msgid "Send to"
 msgstr "Send to"
 
-#: src/pages/recruiting/HomeDashboard.tsx
-msgid "Send totals are not available from these records."
-msgstr "Send totals are not available from these records."
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send unconfirmed"
 msgstr "Send unconfirmed"

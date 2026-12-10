@@ -1,5 +1,6 @@
 import { I18nProvider } from "@lingui/react";
 import type { Group } from "@rakazo/contracts";
+import { streamRecruitingOverview } from "@rakazo/core";
 import { createRoot } from "react-dom/client";
 import { bootstrapI18n, i18n } from "../../src/lib/i18n";
 import { applyUiAppearance } from "../../src/lib/ui-appearance";
@@ -38,6 +39,41 @@ window.fetch = async (input, init) => {
   const path = new URL(request.url).pathname.replace(/^\/rpc\//, "");
   const { json: value = {} } = (await request.clone().json()) as { json?: Record<string, unknown> };
   requests.push(path);
+  // Home's one overview read, composed on the server from the per-role reads answered below.
+  if (path === "recruiting/overview") {
+    const local = async (route: string, json: Record<string, unknown>) =>
+      (await (
+        await window.fetch(`/rpc/${route}`, { method: "POST", body: JSON.stringify({ json }) })
+      ).json()) as { json: never };
+    const events = [];
+    for await (const event of streamRecruitingOverview(
+      groups,
+      {
+        roleId: async (group) => `role-${group.threadId}`,
+        saved: async (roleId) => {
+          const page = (await local("recruiting/listCandidates", { roleId })).json as {
+            total: number;
+            items: { shortlistedAt: string | null }[];
+          };
+          return {
+            shortlist: { total: page.total, dates: page.items.map((item) => item.shortlistedAt) },
+            contacted: roleId === "role-thread-g1" ? 3 : 1,
+            replied: roleId === "role-thread-g1" ? 2 : 1,
+          };
+        },
+        campaign: async (group) =>
+          (await local("recruiting/roleCampaign", { groupId: group.id })).json,
+        calendar: async () => ({ status: "not_checked", connections: [] }) as never,
+      },
+      new AbortController().signal,
+    ))
+      events.push(event);
+    return new Response(
+      [...events.map((event) => `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`),
+        "event: done\ndata: {}\n\n"].join(""),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  }
   let result: unknown;
   if (path === "recruiting/getWorkspace") result = { role: { id: `role-${value.threadId}` } };
   else if (path === "recruiting/listCandidates") {
@@ -50,19 +86,12 @@ window.fetch = async (input, init) => {
       total: days.length,
       nextCursor: null,
     };
-  } else if (path === "recruiting/roleCandidates")
-    result = {
-      items: [],
-      total: 0,
-      counts: { replied: value.threadId === "thread-g1" ? 2 : 1 },
-      crmStatus: "ok",
-      nextCursor: null,
-    };
-  else if (path === "recruiting/roleCampaign")
+  } else if (path === "recruiting/roleCampaign")
     result =
       value.groupId === "g1"
         ? {
             status: "ready",
+            leadsComplete: true,
             campaign: { id: "fixture-campaign", status: 1 },
             leads: [
               { candidateKey: null, email: "first@example.test", status: 1, interestStatus: null },
