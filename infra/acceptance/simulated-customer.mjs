@@ -188,6 +188,10 @@ const story = STORY && {
   maxTurns: Number(option("--turns", "8")),
   persona: /\p{Script=Han}/u.test(STORY) ? PERSONAS.AGENCY_RECRUITER : PERSONAS.US_RECRUITER,
   goals: [STORY],
+  // A story can play on a shared fixture account (--account batch), e.g. one holding a mailbox;
+  // with RAKAZO_SIM_RECIPIENTS set, its sends are held to those internal inboxes.
+  ...(option("--account") ? { account: option("--account") } : {}),
+  ...(RECIPIENTS.length ? { sends: true } : {}),
 };
 const JOURNEYS = [
   ...WRITTEN,

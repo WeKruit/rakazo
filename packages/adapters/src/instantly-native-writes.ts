@@ -514,6 +514,12 @@ export function instantlyRest(
         // The shared stage shares production's workspace and its card: it only asks for quotes.
         if ((body as { simulation?: unknown } | undefined)?.simulation !== true)
           throw new Error("Shared staging can only simulate mailbox orders.");
+      } else if (path === "/emails/forward") {
+        const payload = body as { to_address_email_list?: unknown };
+        checkDeliveryCopies(payload as Record<string, unknown>);
+        if (typeof payload.to_address_email_list !== "string")
+          throw new Error("Cannot verify forward recipients.");
+        requireInternalRecipients(payload.to_address_email_list.split(",").map((value) => value.trim()));
       } else if (path === "/emails/reply") {
         const payload = body as { reply_to_uuid: string; cc_address_email_list?: string };
         const original = await readEmail(dispatch, payload.reply_to_uuid);
@@ -1350,7 +1356,7 @@ export function ownedInstantlyRest(rest: InstantlyRest, owned: OwnedInstantly): 
       if (fields.skip_if_in_workspace)
         return rest(method, path, { ...fields, skip_if_in_workspace: false });
     } else if (route === "/leads/update-interest-status") await own(fields.campaign_id);
-    else if (route === "/emails/reply") {
+    else if (route === "/emails/reply" || route === "/emails/forward") {
       if (!sender(fields.eaccount)) refuse("mailbox");
     } else if (!route!.startsWith("/emails") && !/^\/leads\/[0-9a-f-]{36}$/i.test(route!)) refuse();
     return rest(method, path, body);
@@ -2065,20 +2071,24 @@ async function replyToEmail(
       : "Re:");
   const text = input.body.text.replace(/\r\n?/g, "\n");
   const html = `<p>${text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\n", "<br />")}</p>`;
-  const sent = await rest("POST", "/emails/reply", {
+  // A reply goes to the sender of the email replied to (provider docs, POST /emails/reply), which
+  // for the mailbox's own email is the mailbox itself. A follow-up on it is sent with
+  // POST /emails/forward instead: an explicit recipient, only the given body, the thread's subject.
+  const followUp = !receivedInstantlyAnchor(original);
+  const sent = await rest("POST", followUp ? "/emails/forward" : "/emails/reply", {
     reply_to_uuid: input.reply_to_uuid,
     eaccount,
     subject,
     body: { text, html },
+    ...(followUp ? { to_address_email_list: correspondent, include_original_body: false } : {}),
     ...(input.cc_address_email_list !== undefined
       ? { cc_address_email_list: input.cc_address_email_list }
       : {}),
   });
-  // A follow-up on the mailbox's own email: the provider documents its default recipient as the
-  // sender of the email replied to, so its record shows whether the person was actually reached.
+  // The provider's own record shows whether the person was actually reached.
   const recorded = sent.to_address_email_list;
   if (
-    !receivedInstantlyAnchor(original) &&
+    followUp &&
     typeof recorded === "string" &&
     !recorded.split(",").some((address) => address.trim().toLowerCase() === correspondent)
   )
