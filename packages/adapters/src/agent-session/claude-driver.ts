@@ -97,6 +97,7 @@ import { RoleHandoffs } from "./claude-role-handoff.js";
 import { firstProgressLine, handsOff, showsItself } from "./claude-first-progress.js";
 import { ROLE_CONTEXT_KEY } from "./role-context.js";
 import { ownSearchRunning } from "../work-estimate.js";
+import { admitResidentSession, makeRoomForSessions } from "./resident-sessions.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
@@ -297,6 +298,7 @@ async function runClaudeQuery(
   let toolEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
+  let releaseResident: (() => void) | undefined;
   let run: Run | undefined;
   /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
   const progressSteps = new Map<string, number>();
@@ -1310,6 +1312,8 @@ async function runClaudeQuery(
           });
       }
       pump();
+      // Sessions admitted while every open one was busy close the longest idle once a turn ends.
+      makeRoomForSessions();
       if (!idle()) return;
       // A people search this agent started (or, for Kruit, one it handed to a role) wakes it or
       // brings the recruiter back; reopening from storage costs several seconds, so the session
@@ -1376,6 +1380,11 @@ async function runClaudeQuery(
       (threadId, seq) => deps.projection.events.notify(threadId, seq),
     );
     let pid: number | undefined;
+    releaseResident = admitResidentSession(key.sessionId, {
+      idle: () => !run && !submitted.size,
+      lastActivity: () => lastActivity,
+      close,
+    });
     client = query({
       prompt: inputs(),
       options: {
@@ -2322,6 +2331,7 @@ async function runClaudeQuery(
     }
     return outcome;
   } finally {
+    releaseResident?.();
     clearTimeout(turnTimeout);
     clearInterval(scheduleTimer);
     clearInterval(heartbeat);
