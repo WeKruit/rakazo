@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { instantlyRest } from "./instantly-native-writes.js";
+import { writeOutcomeUnknown } from "./send-outcome.js";
 import {
   checkStageCalendarGuests,
   requireStageConnectorRead,
@@ -77,7 +78,7 @@ it("checks the actual sender of the original and all reply CCs", async () => {
   ).rejects.toThrow();
   expect(calls).toEqual(["/api/v2/emails/m"]);
 });
-it("checks every forward recipient and copy before the provider is called", async () => {
+it("checks every forward recipient and copy before the provider is called, and a refusal is not sent", async () => {
   const calls: string[] = [];
   const rest = instantlyRest(
     async (url) => {
@@ -92,7 +93,10 @@ it("checks every forward recipient and copy before the provider is called", asyn
     { reply_to_uuid: "m", to_address_email_list: "qa@wekruit.com", cc_address_email_list: "b@external.test" },
     { reply_to_uuid: "m" },
   ])
-    await expect(rest("POST", "/emails/forward", payload)).rejects.toThrow();
+    // A refused send is a definite "not sent", so it never blocks the corrected retry as unknown.
+    await expect(rest("POST", "/emails/forward", payload)).rejects.toSatisfy(
+      (error) => !writeOutcomeUnknown(error),
+    );
   expect(calls).toEqual([]);
   await rest("POST", "/emails/forward", { reply_to_uuid: "m", to_address_email_list: "qa@wekruit.com" });
   expect(calls).toEqual(["/api/v2/emails/forward"]);

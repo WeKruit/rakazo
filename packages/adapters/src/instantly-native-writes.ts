@@ -59,6 +59,7 @@ import type { FoundEmail } from "./recruiting/candidates/contact-lookup.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
+import { RefusedBeforeSending } from "./send-outcome.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
@@ -488,46 +489,50 @@ export function instantlyRest(
   key: string,
   signal: AbortSignal,
 ): InstantlyRest {
-  const dispatch: InstantlyRest = async (method, path, body) => {
-    if (stageDeliveryRestricted() && method === "POST") {
-      const campaign = /^\/campaigns\/([^/]+)\/activate$/.exec(path);
-      if (campaign) {
-        const settings = await dispatch("GET", `/campaigns/${campaign[1]}`);
-        if (settings.id !== campaign[1]) throw new Error("Cannot verify campaign settings.");
-        checkDeliveryCopies(settings);
-        await readCampaignPeople(async paging => {
-          const page = await dispatch("POST", "/leads/list", { campaign: campaign[1], ...paging });
-          if (!Array.isArray(page.items)) throw new Error("Cannot verify campaign recipients.");
-          requireInternalRecipients(page.items.map(row => row?.email));
-          return page;
-        });
-      } else if (path === "/leads/add") {
-        const payload = body as { campaign_id?: string; leads?: { email?: unknown }[] };
-        const leads = payload?.leads;
-        if (!Array.isArray(leads)) throw new Error("Cannot verify campaign recipients.");
-        requireInternalRecipients(leads.map(row => row?.email));
-        if (!payload.campaign_id) throw new Error("Cannot verify campaign settings.");
-        const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
-        if (settings.id !== payload.campaign_id) throw new Error("Cannot verify campaign settings.");
-        checkDeliveryCopies(settings);
-      } else if (path === "/dfy-email-account-orders") {
-        // The shared stage shares production's workspace and its card: it only asks for quotes.
-        if ((body as { simulation?: unknown } | undefined)?.simulation !== true)
-          throw new Error("Shared staging can only simulate mailbox orders.");
-      } else if (path === "/emails/forward") {
-        const payload = body as { to_address_email_list?: unknown };
-        checkDeliveryCopies(payload as Record<string, unknown>);
-        if (typeof payload.to_address_email_list !== "string")
-          throw new Error("Cannot verify forward recipients.");
-        requireInternalRecipients(payload.to_address_email_list.split(",").map((value) => value.trim()));
-      } else if (path === "/emails/reply") {
-        const payload = body as { reply_to_uuid: string; cc_address_email_list?: string };
-        const original = await readEmail(dispatch, payload.reply_to_uuid);
-        checkDeliveryCopies(payload);
-        requireInternalRecipients([original.from_address_email]);
-        if (original.reply_to) requireInternalRecipients([original.reply_to]);
-      }
+  const stageChecks = async (path: string, body: unknown) => {
+    const campaign = /^\/campaigns\/([^/]+)\/activate$/.exec(path);
+    if (campaign) {
+      const settings = await dispatch("GET", `/campaigns/${campaign[1]}`);
+      if (settings.id !== campaign[1]) throw new Error("Cannot verify campaign settings.");
+      checkDeliveryCopies(settings);
+      await readCampaignPeople(async paging => {
+        const page = await dispatch("POST", "/leads/list", { campaign: campaign[1], ...paging });
+        if (!Array.isArray(page.items)) throw new Error("Cannot verify campaign recipients.");
+        requireInternalRecipients(page.items.map(row => row?.email));
+        return page;
+      });
+    } else if (path === "/leads/add") {
+      const payload = body as { campaign_id?: string; leads?: { email?: unknown }[] };
+      const leads = payload?.leads;
+      if (!Array.isArray(leads)) throw new Error("Cannot verify campaign recipients.");
+      requireInternalRecipients(leads.map(row => row?.email));
+      if (!payload.campaign_id) throw new Error("Cannot verify campaign settings.");
+      const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
+      if (settings.id !== payload.campaign_id) throw new Error("Cannot verify campaign settings.");
+      checkDeliveryCopies(settings);
+    } else if (path === "/dfy-email-account-orders") {
+      // The shared stage shares production's workspace and its card: it only asks for quotes.
+      if ((body as { simulation?: unknown } | undefined)?.simulation !== true)
+        throw new Error("Shared staging can only simulate mailbox orders.");
+    } else if (path === "/emails/forward") {
+      const payload = body as { to_address_email_list?: unknown };
+      checkDeliveryCopies(payload as Record<string, unknown>);
+      if (typeof payload.to_address_email_list !== "string")
+        throw new Error("Cannot verify forward recipients.");
+      requireInternalRecipients(payload.to_address_email_list.split(",").map((value) => value.trim()));
+    } else if (path === "/emails/reply") {
+      const payload = body as { reply_to_uuid: string; cc_address_email_list?: string };
+      const original = await readEmail(dispatch, payload.reply_to_uuid);
+      checkDeliveryCopies(payload);
+      requireInternalRecipients([original.from_address_email]);
+      if (original.reply_to) requireInternalRecipients([original.reply_to]);
     }
+  };
+  const dispatch: InstantlyRest = async (method, path, body) => {
+    // The shared-stage checks run before the request leaves: a failure there sent nothing.
+    if (stageDeliveryRestricted() && method === "POST") await stageChecks(path, body).catch((error: unknown) => {
+      throw error instanceof RefusedBeforeSending ? error : new RefusedBeforeSending(error);
+    });
     const deadline = Date.now() + RATE_LIMIT_BUDGET_MS;
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
