@@ -242,7 +242,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     return null;
   };
   const conversationBeside = async () => {
-    const beside = page.locator("[data-stacked-conversation-panel]:visible, [data-docked-conversation]:visible").last();
+    // Every way a role chat shows beside a page: stacked, docked, and the role workspace's chat
+    // pane beside Results (round X: the pane opened and the click was measured as doing nothing).
+    const beside = page.locator("[data-stacked-conversation-panel]:visible, [data-docked-conversation]:visible, section.hire-role-chat:visible").last();
     if (!(await beside.isVisible().catch(() => false))) return {};
     const title = await beside.getAttribute("aria-label").catch(() => null);
     return { conversationPanel: (title || "a role chat").slice(0, 120) };

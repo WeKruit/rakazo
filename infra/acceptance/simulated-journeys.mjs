@@ -1384,10 +1384,12 @@ export const JOURNEYS = [
   {
     name: "big-find-50-pause-feedback",
     findN: 50,
-    // A move only exercises pause or resume when the search is in the state it acts on (round S:
+    // A move only exercises pause or resume when the request is in the state it acts on (round S:
     // the pause came after the number was met, and the judge failed the product for it).
     premises: {
-      3: { says: "a search of the role was running", holds: (roles) => roles.some((role) => role.searching) },
+      // The request is open (not stopped, people still missing): a pause acts on it even in the
+      // seconds between one search run and the next (round X: no run receipt at that instant).
+      3: { says: "the role's request was still open", holds: (roles) => roles.some((role) => !role.stopped && role.remaining > 0) },
       4: { says: "the role's request was stopped short of its number", holds: (roles) => roles.some((role) => role.stopped && role.remaining > 0) },
     },
     mechanisms: ["long-task", "state-claims"],

@@ -1608,6 +1608,9 @@ async function play(journey, label, owner, mailbox, out) {
       const seen = await ui.view();
       last.screen = { ...seen, text: seen.text.slice(-2500) };
     }
+    // Work the last move set off (a search's completion notice posting its people) finishes before
+    // the final records are read (round X: 14 people posted 14 s after the records said unposted).
+    await settle(rpc, { quietMs: 15_000, limitMs: 5 * 60_000 });
     // Keep the recruiter's departure and any later worker effect as separate observations.
     const leftAt = new Date().toISOString();
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);
