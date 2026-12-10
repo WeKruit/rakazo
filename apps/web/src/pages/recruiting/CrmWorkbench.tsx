@@ -126,7 +126,7 @@ const denied = (error: unknown) =>
  * revalidates it, and an answer outside the pinned scope is a failure, never shown.
  */
 function useStoredCrmRead<T extends RecruitingCrmDataOutput>(
-  input: RecruitingCrmDataInput | undefined,
+  input: Parameters<typeof rpc.recruiting.crmData>[0] | undefined,
   enabled: boolean,
   { readCache, readCacheScope }: Pick<Props, "readCache" | "readCacheScope">,
   refresh: number,
