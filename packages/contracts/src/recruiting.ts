@@ -1782,6 +1782,8 @@ export const RecruitingRoleCampaignSchema = z.strictObject({
       replied: z.number().int().nonnegative().nullable(),
       interested: z.number().int().nonnegative().nullable(),
       bounced: z.number().int().nonnegative().nullable(),
+      /** When the mail service's interest marks behind `interested` were read. */
+      interestObservedAt: IsoDate.optional(),
     })
     .optional(),
   nextLeadCursor: z.string().nullable().optional(),

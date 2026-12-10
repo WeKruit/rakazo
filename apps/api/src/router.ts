@@ -246,6 +246,7 @@ import {
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
   readRecruitingRoleOutreach,
+  readSavedRoleInterest,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -4271,10 +4272,19 @@ export function createRouter(deps: RouterDeps) {
           groups.map((group) => group.roleId),
         );
         const byGroup = new Map(groups.map((group) => [group.id, group.roleId]));
+        const interest = await readSavedRoleInterest(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.roleId),
+        );
         const byRole = new Map(
           groups.map((group) => [
             group.roleId,
-            { shortlist: group.shortlist, ...outreach.get(group.roleId)! },
+            {
+              shortlist: group.shortlist,
+              ...outreach.get(group.roleId)!,
+              interest: interest.get(group.roleId) ?? null,
+            },
           ]),
         );
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
@@ -4307,7 +4317,13 @@ export function createRouter(deps: RouterDeps) {
             saved: async (roleId) => byRole.get(roleId)!,
             campaign: async (group, signal) => {
               const { target, artifacts: _, ...read } = await readDeps(group, signal);
-              return getRecruitingRoleCampaign(read, actor, target, {});
+              // Saves what it reads, so the next Home answers from the saved number.
+              return getRecruitingRoleCampaign(
+                { ...read, deferSequenceObservation: deps.deferSequenceObservation },
+                actor,
+                target,
+                {},
+              );
             },
             calendar: async (group, signal) => {
               const { target, prisma, artifacts: _, ...read } = await readDeps(group, signal);
