@@ -16,6 +16,7 @@ import {
   createGroupRepos,
   createRepos,
   getRecruitingWorkspace,
+  getRecruitingWorkspaces,
   IsolationError,
   listRecruitingContacts,
   listRecruitingFeedback,
@@ -272,6 +273,21 @@ export async function readRecruitingAccountView(
       input.view === "roles" && !input.roleDirectoryOnly
         ? await readRoleStatuses(deps.prisma, actor, page)
         : new Map<string, RoleStatusFacts>();
+    // Every role's conversation check and workspace in one read up front: per role they were
+    // about a dozen statements each, the bulk of an account page's database round trips.
+    const [workspaces, groupTargets] = await Promise.all([
+      input.roleDirectoryOnly
+        ? new Map<string, never>()
+        : getRecruitingWorkspaces(
+            deps.prisma,
+            actor,
+            page.map((row) => row.sourceThreadId),
+          ),
+      createGroupRepos(deps.prisma).getGroupTargets(
+        actor,
+        page.flatMap((row) => (row.sourceThread.groupId ? [row.sourceThread.groupId] : [])),
+      ),
+    ]);
     const crmMemberships: CrmMembershipReads = new Map();
     const readItem = async (
       row: (typeof page)[number],
@@ -296,32 +312,38 @@ export async function readRecruitingAccountView(
       const thread = row.sourceThread;
       if (thread.userId !== actor.userId || thread.spaceId !== actor.spaceId)
         throw new ORPCError("NOT_FOUND");
+      const groupTarget = (
+        group: Awaited<ReturnType<ReturnType<typeof createGroupRepos>["getGroupTarget"]>>,
+      ): RecruitingThreadTarget => {
+        if (group.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
+        return {
+          kind: "group",
+          groupId: group.id,
+          threadId: thread.id,
+          memberBotIds: group.members.map((member) => member.bot.id),
+        };
+      };
       const authorize = async (): Promise<RecruitingThreadTarget> => {
-        if (thread.groupId) {
-          const group = await createGroupRepos(deps.prisma).getGroupTarget(actor, thread.groupId);
-          if (group.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
-          return {
-            kind: "group",
-            groupId: group.id,
-            threadId: thread.id,
-            memberBotIds: group.members.map((member) => member.bot.id),
-          };
-        }
+        if (thread.groupId)
+          return groupTarget(
+            await createGroupRepos(deps.prisma).getGroupTarget(actor, thread.groupId),
+          );
         if (!thread.botId) throw new ORPCError("NOT_FOUND");
         const bot = await createRepos(deps.prisma).getBot(actor, thread.botId);
         if (bot.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
         return { kind: "bot", botId: bot.id, threadId: thread.id };
       };
-      if (input.roleDirectoryOnly) {
-        await authorize();
-        return { roleId: row.id };
-      }
-      // Each database round trip is slow, so the workspace read starts with the check; the check's
-      // answer still comes first, so a role whose conversation moved is skipped as before.
-      const reading = getRecruitingWorkspace(deps.prisma, actor, { threadId: thread.id });
-      reading.catch(() => undefined);
-      const target = await authorize();
-      const workspace = await reading;
+      // The up-front read answers the first check; a group it left out is checked again here so
+      // the error is the one the single check gives. Later re-checks (reauthorize) read afresh.
+      const known = thread.groupId ? groupTargets.get(thread.groupId) : undefined;
+      const target = known ? groupTarget(known) : await authorize();
+      if (input.roleDirectoryOnly) return { roleId: row.id };
+      const saved = workspaces.get(thread.id);
+      if (saved instanceof Error) throw saved;
+      const workspace =
+        saved === undefined
+          ? await getRecruitingWorkspace(deps.prisma, actor, { threadId: thread.id })
+          : saved;
       timer.mark("workspaceMs");
       if (workspace?.role.id !== row.id) throw new ORPCError("NOT_FOUND");
       const bound = workspace.crmTarget?.target;
