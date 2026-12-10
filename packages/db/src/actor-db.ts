@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { Actor } from "@rakazo/contracts";
+import { batchableRead, createReadBatcher } from "./actor-read-batch.js";
 import type { DbClientOptions } from "./client.js";
 import { createPool, PrismaClient } from "./client.js";
 
@@ -153,9 +154,11 @@ function actorIdentity() {
 }
 
 const sql = (statement: string): Query => ({ sql: statement, args: [], argTypes: [] });
-async function bindIdentity(tx: Transaction, actor: Identity) {
+async function bindIdentity(tx: Transaction, actor: Identity, readOnly = false) {
   await tx.executeRaw({
-    sql: "SELECT set_config('app.user_id', $1, true), set_config('app.space_id', $2, true)",
+    sql: `SELECT set_config('app.user_id', $1, true), set_config('app.space_id', $2, true)${
+      readOnly ? ", set_config('transaction_read_only', 'on', true)" : ""
+    }`,
     args: [actor.userId, actor.spaceId],
     argTypes: [
       { scalarType: "string", arity: "scalar" },
@@ -255,10 +258,23 @@ export function createActorDb(connectionString: string, options: DbClientOptions
           throw error;
         }
       }
+      const read = createReadBatcher<Readonly<Identity>>({
+        async open(actor) {
+          const tx = await inner.startTransaction();
+          // Enqueued before any read on this session; a failed bind aborts the transaction, so
+          // every read behind it is refused and runs again on its own.
+          bindIdentity(tx, actor, true).catch(() => undefined);
+          return tx;
+        },
+        alone: (query) => standalone((tx) => tx.queryRaw(query)),
+      });
       return {
         provider: "postgres" as const,
         adapterName: inner.adapterName,
-        queryRaw: (query: Query) => standalone((tx) => tx.queryRaw(query)),
+        queryRaw: (query: Query) =>
+          batchableRead(query.sql)
+            ? read(actorIdentity(), query)
+            : standalone((tx) => tx.queryRaw(query)),
         executeRaw: (query: Query) => standalone((tx) => tx.executeRaw(query)),
         startTransaction,
         executeScript: async () => {

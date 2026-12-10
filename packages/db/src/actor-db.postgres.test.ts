@@ -13,6 +13,7 @@ import {
   createActorDb,
   withDatabaseActor,
 } from "./actor-db.js";
+import { READ_BATCH_IDLE_MS } from "./actor-read-batch.js";
 import { createDb } from "./client.js";
 import { createSpaceForMember } from "./spaces.js";
 import { ownAccountDisplayName, IsolationError } from "./scope.js";
@@ -33,6 +34,7 @@ suite("first-batch RLS with a real restricted role", () => {
   let admin: ReturnType<typeof createDb>;
   let restricted: ReturnType<typeof createActorDb>;
   let sql: Pool;
+  const idle = () => new Promise((resolve) => setTimeout(resolve, READ_BATCH_IDLE_MS + 20));
   const run = async <T>(index: number, action: () => Promise<T>) =>
     (await withDatabaseActor(actors[index]!, async () => ({ output: await action() }))).output;
   beforeAll(async () => {
@@ -1409,13 +1411,16 @@ suite("first-batch RLS with a real restricted role", () => {
         if (config && typeof config === "object" && "text" in config) return config;
         throw new Error("Expected a public pg query config");
       });
-      expect(commands).toHaveLength(4);
+      expect(commands).toHaveLength(3);
       expect(commands[0]!.text).toBe("BEGIN");
       expect(commands[1]!.text).toContain("SELECT set_config('app.user_id', $1, true)");
+      expect(commands[1]!.text).toContain("set_config('transaction_read_only', 'on', true)");
       expect(commands[1]!.values).toEqual([actors[0]!.userId, actors[0]!.spaceId]);
       expect(commands[2]!.text).toContain("SELECT $1::text AS probe");
       expect(commands[2]!.values).toEqual(["pipelined-probe"]);
-      expect(commands[3]!.text).toBe("COMMIT");
+      // The read batch ends once no read of this request is left in flight.
+      await idle();
+      expect(query.mock.calls.at(-1)![0]).toMatchObject({ text: "COMMIT" });
     } finally {
       query.mockRestore();
     }
@@ -1581,9 +1586,52 @@ suite("first-batch RLS with a real restricted role", () => {
       expect(result[0]!.value).toEqual([{ id: actors[0]!.userId }]);
       expect(result[1]!.value).toEqual([{ id: actors[1]!.userId }]);
     }
+    await idle();
     expect(restricted.pool.totalCount).toBe(1);
     expect(restricted.pool.idleCount).toBe(1);
     await Promise.all(streams.map(({ output }) => output.return(undefined)));
+  });
+  it("runs one request's parallel reads in one read-only transaction per actor", async () => {
+    const probe = () =>
+      restricted.prisma.$queryRaw<Array<{ started: Date; actor: string; readOnly: string }>>`
+        SELECT now() AS started, current_setting('app.user_id') AS actor,
+               current_setting('transaction_read_only') AS "readOnly"
+      `;
+    const results = await Promise.all(
+      actors.map((_actor, index) => run(index, () => Promise.all([probe(), probe(), probe()]))),
+    );
+    for (const [index, rows] of results.entries()) {
+      expect(new Set(rows.map(([row]) => row!.started.getTime())).size).toBe(1);
+      for (const [row] of rows)
+        expect(row).toMatchObject({ actor: actors[index]!.userId, readOnly: "on" });
+    }
+    expect(results[0]![0]![0]!.started).not.toEqual(results[1]![0]![0]!.started);
+    await idle();
+  });
+  it("runs a read the batch refuses on its own without failing the reads beside it", async () => {
+    const own = await admin.prisma.artifact.findUniqueOrThrow({ where: { id: actors[0]!.userId } });
+    const rename = `rls_test_rename_${suffix}`;
+    await sql.query(`CREATE FUNCTION ${rename}(target text, value text) RETURNS int
+      LANGUAGE sql AS $$ UPDATE artifacts SET name=value WHERE id=target RETURNING 1 $$`);
+    try {
+      const [renamed, broken, plain] = await run(0, () =>
+        Promise.allSettled([
+          restricted.prisma.$queryRawUnsafe(`SELECT ${rename}($1, $2) AS done`, own.id, "alone"),
+          restricted.prisma.$queryRaw`SELECT 1 / 0 AS broken`,
+          restricted.prisma.artifact.findMany({ select: { id: true } }),
+        ]),
+      );
+      expect(renamed).toMatchObject({ status: "fulfilled", value: [{ done: 1 }] });
+      expect(broken).toMatchObject({ status: "rejected" });
+      expect(plain).toEqual({ status: "fulfilled", value: [{ id: own.id }] });
+      expect((await admin.prisma.artifact.findUniqueOrThrow({ where: { id: own.id } })).name).toBe(
+        "alone",
+      );
+    } finally {
+      await admin.prisma.artifact.update({ where: { id: own.id }, data: { name: own.name } });
+      await sql.query(`DROP FUNCTION ${rename}(text, text)`);
+      await idle();
+    }
   });
   it.each(actorPreferenceRlsTables)(
     "isolates nonempty %s preferences and preserves system access",
