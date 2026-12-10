@@ -1,5 +1,6 @@
 import type { WorkEstimate } from "@rakazo/core";
-import { createContext, useEffect, useState } from "react";
+import { createContext } from "react";
+import { useKeyedRead } from "../pages/recruiting/shared";
 import { rpc } from "./rpc";
 
 type Target = { botId: string } | { groupId: string };
@@ -20,28 +21,20 @@ export function useWorkEstimate(options: {
 }) {
   const { target, refreshSignal } = options;
   const read = options.read ?? defaultReader;
-  const [result, setResult] = useState<{ key: string; estimate: WorkEstimate | null } | null>(null);
-  const key = target ? ("botId" in target ? `b:${target.botId}` : `g:${target.groupId}`) : "";
-
-  useEffect(() => {
-    if (!target) return;
-    const abort = new AbortController();
-    Promise.resolve()
-      .then(() => read(target, abort.signal))
-      .then((next) => {
-        if (!abort.signal.aborted) setResult({ key, estimate: next });
-      })
-      .catch(() => undefined);
-    return () => abort.abort();
-    // The target object is rebuilt each render; its key names it.
-  }, [key, refreshSignal]);
-
-  const estimate = target && result?.key === key ? result.estimate : null;
+  const key = target ? ("botId" in target ? `b:${target.botId}` : `g:${target.groupId}`) : null;
+  // The shared keyed read: the conversation names the estimate, its live updates revalidate it.
+  const estimateRead = useKeyedRead(
+    key && `work-estimate:${key}`,
+    (signal?: AbortSignal) => read(target!, signal ?? new AbortController().signal),
+    {},
+    refreshSignal,
+  );
+  const estimate = (target && estimateRead.data) || null;
   /** The recruiter's choice for a search still running; the server returns the updated work. */
   const chooseLongSearch = async (choice: "email" | "wait", remember: boolean) => {
     if (!target) return;
     const next = await rpc.recruiting.chooseLongSearch({ ...target, choice, remember });
-    setResult({ key, estimate: next });
+    estimateRead.set(next);
   };
   return { estimate, chooseLongSearch };
 }

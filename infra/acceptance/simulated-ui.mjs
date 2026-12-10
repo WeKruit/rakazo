@@ -138,6 +138,25 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       globalThis.localStorage.setItem("rakazo.uiLocale", value);
     } catch {}
   }, locale);
+  // When the first person showed on the recruiter's own screen: a row in the chat's live table or
+  // in the Results table, stamped by the page itself (the user's measure of "first person").
+  await context.addInitScript(() => {
+    const marks = {
+      chatTable: "[data-message-id] tr[data-candidate-key], table[data-live-search] tr[data-candidate-key]",
+      resultsRow: "section.candidate-viewport tbody tr, ul[data-candidate-grid] > li",
+    };
+    const check = () => {
+      const seen = JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}");
+      let changed = false;
+      for (const [mark, selector] of Object.entries(marks))
+        if (!seen[mark] && document.querySelector(selector)) {
+          seen[mark] = new Date().toISOString();
+          changed = true;
+        }
+      if (changed) sessionStorage.setItem("rakazo.firstSeen", JSON.stringify(seen));
+    };
+    new MutationObserver(check).observe(document, { subtree: true, childList: true });
+  });
   let page = await context.newPage();
   // Retain only the exact public receipt for a recruiting action made in this browser.
   const actionReceipts = [];
@@ -174,6 +193,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   const settle = async () => {
     let last = "";
     let stableSince = Date.now();
+    let shownAt = null;
     for (const until = Date.now() + 30_000; Date.now() < until; await sleep(300)) {
       const text = await page
         .locator("main")
@@ -186,11 +206,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .catch(() => 0);
       // "正在加载邮件序列…", "Loading sequences…": any loading line, not only the bare word.
       const loading = /加载中|正在加载|\bLoading\b[^\n]*(…|\.\.\.)/.test(text);
+      // Shown: content and nothing loading. A live search keeps changing the text after that,
+      // which is not a slow page (round K: 19-32 s "slow" while rows arrived every second).
+      if (shownAt === null && !busy && !loading && text.trim().length >= 20) shownAt = Date.now();
       if (text !== last || busy || loading || text.trim().length < 20) {
         last = text;
         stableSince = Date.now();
-      } else if (Date.now() - stableSince >= 1_000) return;
+      } else if (Date.now() - stableSince >= 1_000) return shownAt;
     }
+    return shownAt;
   };
   const open = async (url) => {
     openedLink = null;
@@ -215,10 +239,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     };
     page.on("requestfinished", record);
     await page.goto(`${origin}${url}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await settle();
+    const shownAt = await settle();
     page.off("requestfinished", record);
-    // Time until the page stopped changing, without the second it had to stay still.
-    loadMs = Math.max(0, Date.now() - at - 1_000);
+    // Time until the page showed its content with nothing loading.
+    loadMs = shownAt === null ? Date.now() - at : Math.max(0, shownAt - at);
     calls = (await Promise.all(seen))
       .filter(Boolean)
       .sort((a, b) => b.doneMs - a.doneMs)
@@ -235,6 +259,14 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       if (await panel.isVisible()) return panel;
     }
     return null;
+  };
+  const conversationBeside = async () => {
+    // Every way a role chat shows beside a page: stacked, docked, and the role workspace's chat
+    // pane beside Results (round X: the pane opened and the click was measured as doing nothing).
+    const beside = page.locator("[data-stacked-conversation-panel]:visible, [data-docked-conversation]:visible, section.hire-role-chat:visible").last();
+    if (!(await beside.isVisible().catch(() => false))) return {};
+    const title = await beside.getAttribute("aria-label").catch(() => null);
+    return { conversationPanel: (title || "a role chat").slice(0, 120) };
   };
   const buttons = async (panel) => {
     const controls = (panel ?? page).locator(panel
@@ -609,6 +641,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         ...(panel && await panel.evaluate(node => node.matches('[role="dialog"], [role="alertdialog"], dialog[open]'))
           ? { dialogOpen: true } : {}),
         chatComposerVisible: await (panel ?? page).getByTestId("composer-bar").last().isVisible(),
+        // The role chat opens beside Results (docked or stacked panel); the address does not change.
+        ...(await conversationBeside()),
         ...(openedLink ? { openedLink } : {}),
         ...(openedEvent ? { openedEvent } : {}),
         ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),
@@ -624,6 +658,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       await page.screenshot({ path: path.join(out, file) }).catch(() => {});
       return file;
     },
+    /** The page's own first-seen stamps (ISO), per mark. */
+    firstSeen: () => page.evaluate(() => JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}")).catch(() => ({})),
     close: () => context.close().catch(() => {}),
   };
 }
