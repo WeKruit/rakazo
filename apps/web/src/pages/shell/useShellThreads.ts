@@ -20,7 +20,7 @@ import {
   userVisibleMessages,
 } from "@rakazo/core";
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { publishComputerCommand } from "../../lib/computer-workspace";
 import { markOnce } from "../../lib/performance";
@@ -121,6 +121,7 @@ export function useShellThreads({
   refreshBots,
   markBotReadIfVisible,
   activeGroup,
+  rosterLoaded,
   manuallyUnread,
   readVisibleGroups,
   setGroups,
@@ -212,6 +213,7 @@ export function useShellThreads({
   refreshBots: (includeArchived?: boolean, replaceBotOrder?: boolean) => Promise<void>;
   markBotReadIfVisible: (id: string) => void;
   activeGroup: Group | undefined;
+  rosterLoaded: boolean;
   manuallyUnread: RefObject<Set<string>>;
   readVisibleGroups: RefObject<Set<string>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
@@ -611,9 +613,15 @@ export function useShellThreads({
     refreshRecruitingReads,
   ]);
 
+  // The conversation opens from its own read (threads.get by group): a role Kruit just opened is
+  // listed on the roster 10-17 s later under load, and waiting for that held the role chat back
+  // (round AL 12-10: URL at 9-11 s, conversation at 21-28 s).
+  const activeGroupName = useRef(activeGroup?.name);
+  activeGroupName.current = activeGroup?.name;
+  const groupOpenable = Boolean(activeGroup) || rosterLoaded;
   useEffect(() => {
-    if (!groupId || !activeGroup) return;
-    manuallyUnread.current.delete(activeGroup.id);
+    if (!groupId || !groupOpenable) return;
+    manuallyUnread.current.delete(groupId);
     readVisibleGroups.current.delete(groupId);
     const markVisibleGroupRead = () => {
       if (
@@ -725,7 +733,7 @@ export function useShellThreads({
           initial.threadId,
           initial.cursor,
           true,
-          activeGroup.name,
+          activeGroupName.current ?? "",
           true,
           true,
         );
@@ -744,7 +752,7 @@ export function useShellThreads({
       abort.abort();
     };
   }, [
-    activeGroup?.id,
+    groupOpenable,
     groupId,
     notifyBrowserForEvent,
     invalidateRecruiting,
