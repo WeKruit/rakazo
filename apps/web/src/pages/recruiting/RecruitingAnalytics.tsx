@@ -9,6 +9,7 @@ import { Button, Card, CardContent, Input, NativeSelect, NativeSelectOption } fr
 import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AnalyticsPeopleDialog } from "./AnalyticsPeopleDialog";
+import { useKeyedRead } from "./shared";
 
 function TrendChart({
   title,
@@ -149,11 +150,6 @@ export function RecruitingAnalytics({
     roleId?: string;
   }>();
   const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<{
-    key: string;
-    data?: RecruitingAnalyticsOutput;
-    failed?: boolean;
-  }>();
   const key = JSON.stringify([accountKey, since, until, roleId, retry]);
   const valid =
     [since, until].every((date) => {
@@ -164,37 +160,23 @@ export function RecruitingAnalytics({
         parsed.toISOString().slice(0, 10) === date
       );
     }) && since <= until;
-  const data = result?.key === key ? result.data : undefined;
-  const failed = result?.key === key && result.failed;
   // Retain role choices only within this account; old metrics never render for new filters.
   const [choices, setChoices] = useState<{
     accountKey: string;
     roles: RecruitingAnalyticsOutput["roles"];
   }>();
-  // Callers pass a fresh RPC function on each render; only the filters should refetch.
-  const loadRef = useRef(load);
-  loadRef.current = load;
+  const metrics = useKeyedRead(valid ? `analytics:${key}` : null, () =>
+    load({
+      since: `${since}T00:00:00Z`,
+      until: new Date(Date.parse(`${until}T00:00:00Z`) + 86400000).toISOString(),
+      ...(roleId ? { roleId } : {}),
+    }),
+  );
+  const data = metrics.data;
+  const failed = metrics.failed;
   useEffect(() => {
-    if (!valid) return;
-    let cancelled = false;
-    void loadRef
-      .current({
-        since: `${since}T00:00:00Z`,
-        until: new Date(Date.parse(`${until}T00:00:00Z`) + 86400000).toISOString(),
-        ...(roleId ? { roleId } : {}),
-      })
-      .then((next) => {
-        if (cancelled) return;
-        setResult({ key, data: next });
-        setChoices({ accountKey, roles: next.roles });
-      })
-      .catch(() => {
-        if (!cancelled) setResult({ key, failed: true });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [key, accountKey, since, until, roleId, valid]);
+    if (data) setChoices({ accountKey, roles: data.roles });
+  }, [data, accountKey]);
   const roles = choices?.accountKey === accountKey ? choices.roles : [];
   const value = (count: number | null) => (count === null ? t`Unknown` : count.toLocaleString());
   const trend = [
