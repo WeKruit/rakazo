@@ -1727,7 +1727,7 @@ it.each(["results", "shortlist", "contacts"] as const)(
         roleId: role.id,
         ...(viewName === "shortlist" ? { shortlisted: true } : {}),
       }),
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     await act(async () =>
       view.container
@@ -2783,7 +2783,7 @@ it("defaults to a table with authoritative match ordering and leaves unknown sco
   });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { roleId: role.id, limit: 30, sort: "ranking" },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector('button[aria-pressed="true"]')?.textContent).toBe("Table");
   expect(
@@ -3222,7 +3222,7 @@ it("omits stale current CRM details for an excluded selection while refreshing i
   expect(current.textContent).not.toContain("Pending approval");
   expect(api.listCandidates).not.toHaveBeenCalledWith(
     expect.objectContaining({ query: pending.candidateKey }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3405,7 +3405,7 @@ it("restores the recruiting list and selected candidate from fresh pages after c
       shortlisted: true,
       offset: 30,
     },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(api.listCandidates).not.toHaveBeenCalledWith(
     expect.objectContaining({ cursor: "page-2" }),
@@ -3452,7 +3452,7 @@ it("restores an excluded selected candidate through the existing saved-candidate
       query: selected.candidateKey,
       limit: 30,
     },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3482,7 +3482,7 @@ it.each(["source"])(
         query: selected.candidateKey,
         ...scope,
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(view.container.querySelector('[role="dialog"]')?.textContent).toContain(historical.name);
     expect(view.container.querySelector('[role="dialog"]')?.textContent).not.toContain(
@@ -3556,7 +3556,7 @@ it("ignores a late page after filters change and keeps the new filters on reopen
       limit: 30,
       sort: "recent",
     },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3617,7 +3617,7 @@ it("keeps the chosen page after its restored read fails and is retried", async (
   expect(again.container.textContent).not.toContain(people[2]!.name);
   expect(api.listCandidates).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ offset: 30 }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3699,7 +3699,7 @@ it.each([false, true])(
           query: "Synthetic",
           sort,
         },
-        { signal: expect.any(AbortSignal) },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
     }
   },
@@ -3737,7 +3737,7 @@ it.each(["rank", "tier", "score"])(
         limit: 30,
         sort: "name",
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(view.container.textContent).toContain("Score / tier not returned");
     expect(view.container.textContent).toContain(person.name);
@@ -3757,7 +3757,7 @@ it("falls back from an unavailable score sort to the provider rank, not Name", a
   ).toBe("rank");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ roleId: role.id, sort: "rank" }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3792,7 +3792,7 @@ it.each(["tier", "score"])(
         query: "Current",
         sort,
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   },
 );
@@ -3809,19 +3809,19 @@ it("requests server pages and filters while keeping selected evidence outside th
   await view.click("Page 2");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ roleId: role.id, offset: 30 }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await changeInput(view.container, "Search candidates", "Synthetic");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ query: "Synthetic" }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   // A new search starts again from the first page.
   expect(api.listCandidates.mock.lastCall?.[0].offset).toBeUndefined();
   await changeSelect(view.container, "Candidate sort", "recent");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ query: "Synthetic", sort: "recent" }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector('[role="dialog"]')).toBe(dialog);
 });
@@ -3868,23 +3868,23 @@ it("filters saved result pages and preserves the other candidate filters", async
   await changeSelect(view.container, "Research round", savedOptions[1]!.value);
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { ...filters, sourceEffectId: "native-read-2" },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await changeSelect(view.container, "Research round", savedOptions[0]!.value);
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { ...filters, sourceEffectId: savedObservation.effectId },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await view.click("Page 2");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { ...filters, sourceEffectId: savedObservation.effectId, offset: 30 },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await changeSelect(view.container, "Research round", savedOptions[1]!.value);
   await changeSelect(view.container, "Research round", "all");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { ...filters, sourceEffectId: undefined },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(select.value).toBe("all");
   expect(api.setCandidateShortlist).not.toHaveBeenCalled();
@@ -3915,7 +3915,7 @@ it("ignores late saved-result pages while retaining the original candidate discu
       sort: "ranking",
       sourceEffectId: second.effectId,
     },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await act(async () =>
     finish(candidatePage([{ ...candidateFixture("late-person"), name: "Late candidate" }])),
@@ -5624,7 +5624,7 @@ it("keeps a pending shortlist and its receipt across candidate filter changes", 
   expect(checkbox().getAttribute("aria-disabled")).not.toBe("true");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ query: "candidate" }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -5721,7 +5721,7 @@ it.each(["source:native-read-1"])(
     await changeSelect(view.container, "Research round", filter);
     expect(api.listCandidates).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceEffectId: savedObservation.effectId }),
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     const next = {
       role: { ...role, id: "role-next", currentRevisionId: "revision-next" },
@@ -7375,7 +7375,7 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
   });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ roleId: role.id, shortlisted: true }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(api.setCandidateShortlist).not.toHaveBeenCalled();
   api.listCandidates.mockClear();
@@ -7385,7 +7385,7 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
   });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.not.objectContaining({ shortlisted: true }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector("tbody")?.textContent).toContain("Nav Person");
   expect([...view.container.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
@@ -7434,7 +7434,7 @@ it("does not display the Contacts pool as a pending Shortlist query and retains 
   await view.render("thread-1", 0, false, undefined, { ...navigation, view: "shortlist" });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ roleId: role.id, shortlisted: true }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector(".hire-card-grid")?.textContent ?? "").not.toContain(
     candidate.name,
@@ -7718,7 +7718,7 @@ it("uses the actual native shortlist even before its CRM target is bound", async
   });
   expect(api.listCandidates).toHaveBeenCalledWith(
     expect.objectContaining({ roleId: role.id, shortlisted: true }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.textContent).toContain("Actual native selection");
   expect(view.container.textContent).not.toContain("Link a recruiting role");

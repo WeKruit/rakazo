@@ -237,7 +237,7 @@ export function AccountRecruitingView({
             ...(pageIndex ? { offset: pageIndex * ROLES_PER_PAGE } : {}),
             limit: ROLES_PER_PAGE,
           },
-          { signal },
+          { signal, context: { readPriority: "page" } },
         );
         const order = list.items.map((item) => item.roleId);
         const items: AccountPage["items"] = [];
@@ -259,7 +259,7 @@ export function AccountRecruitingView({
               const roleId = order[next++]!;
               const result = await rpc.recruiting.accountView(
                 { view, roleId, limit: 1 },
-                { signal },
+                { signal, context: { readPriority: "page" } },
               );
               const item = result.items[0];
               if (item) items.push(item);
@@ -283,6 +283,7 @@ export function AccountRecruitingView({
             ...(numbered ? (pageIndex ? { offset: pageIndex * ROLES_PER_PAGE } : {}) : { cursor }),
             limit: ROLES_PER_PAGE,
           },
+          { context: { readPriority: "page" } },
         ),
       };
     },

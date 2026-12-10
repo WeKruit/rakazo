@@ -1228,6 +1228,7 @@ it("groups Contacts and Shortlist under Candidates and keeps selected-role conte
     expect(container.querySelector("h1")?.textContent).toBe("Job Brief");
     expect(read).toHaveBeenLastCalledWith(
       expect.objectContaining({ view: "brief", roleId: "two" }),
+      { context: { readPriority: "page" } },
     );
   } finally {
     await act(async () => pageRoot.unmount());

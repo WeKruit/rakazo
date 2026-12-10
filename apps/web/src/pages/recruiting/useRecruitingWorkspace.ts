@@ -310,7 +310,9 @@ export function useRecruitingWorkspace({
       try {
         let workspace = sharedWorkspaceRead
           ? sharedWorkspaceRead.workspace!
-          : await read(() => rpc.recruiting.getWorkspace({ threadId }));
+          : await read(() =>
+              rpc.recruiting.getWorkspace({ threadId }, { context: { readPriority: "page" } }),
+            );
         while (!abortSignal.aborted && epoch === readEpoch.current) {
           updateEditScope(workspace);
           setSnapshot((current) =>
@@ -512,7 +514,7 @@ export function useRecruitingWorkspace({
             ...(candidateOffset ? { offset: candidateOffset } : {}),
           },
         },
-        { signal },
+        { signal, context: { readPriority: "page" } },
       );
       return { key: candidateReadKey, result, epoch, denial, readAt: Date.now() };
     },
