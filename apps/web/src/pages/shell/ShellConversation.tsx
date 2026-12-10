@@ -2,7 +2,7 @@ import { isRoleConversation } from "../../lib/role-conversation";
 import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { LinkFaviconsContext } from "@rakazo/chat-ui/web-lazy";
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { RecruitingRequestProgress, ThreadMessage } from "@rakazo/contracts";
 import {
   attachmentsForThread,
   continueMessageText,
@@ -911,35 +911,27 @@ export function ShellConversation({
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
-                    {inGroup && activeGroup && activeGroup.id === activeSnapshot.groupId && !activeGroup.progress?.requestId ? (
-                      <div className="px-4" data-live-search-slot>
-                        <LiveSearchTable
-                          threadId={activeSnapshot.threadId}
-                          groupId={activeGroup.id}
-                          roleId={activeGroup.roleId ?? undefined}
-                          refreshSignal={recruitingRefresh}
-                        />
-                      </div>
-                    ) : null}
+                    {/* One table from the role's first person through its search: a table swapped for
+                        another when the request saved lost the people streamed into it (round AH 12-10:
+                        first person saved at 13-17 s, on screen again only at 39-66 s). */}
                     {inGroup &&
-                    activeGroup?.id === activeSnapshot.groupId &&
-                    activeGroup?.progress?.requestId &&
-                    (activeGroup.progress.activeSearchRunId ||
-                      (!activeGroup.progress.stopped && (activeGroup.progress.remaining ?? 0) > 0)) ? (
+                    activeGroup &&
+                    activeGroup.id === activeSnapshot.groupId &&
+                    (!activeGroup.progress?.requestId || searchingInChat(activeGroup.progress)) ? (
                       <div
-                        role="status"
-                        aria-label={t`Search in progress`}
-                        className="px-4 py-2 text-sm text-muted-foreground"
+                        {...(activeGroup.progress?.requestId
+                          ? { role: "status", "aria-label": t`Search in progress`, className: "px-4 py-2 text-sm text-muted-foreground" }
+                          : { className: "px-4" })}
                         data-live-search-slot
                       >
-                        {activeGroup.progress.searchBudget ? (
+                        {activeGroup.progress?.requestId && activeGroup.progress.searchBudget ? (
                           <SearchRequestProgress progress={activeGroup.progress} showBudget />
                         ) : null}
                         <LiveSearchTable
                           threadId={activeSnapshot.threadId}
                           groupId={activeGroup.id}
                           roleId={activeGroup.roleId ?? undefined}
-                          progress={activeGroup.progress}
+                          progress={activeGroup.progress?.requestId ? activeGroup.progress : undefined}
                           refreshSignal={recruitingRefresh}
                         />
                       </div>
@@ -1238,4 +1230,9 @@ export function ShellConversation({
       </div>
     </main>
   );
+}
+
+/** A saved request whose search still runs or still has people to find. */
+function searchingInChat(progress: RecruitingRequestProgress) {
+  return Boolean(progress.activeSearchRunId || (!progress.stopped && (progress.remaining ?? 0) > 0));
 }
