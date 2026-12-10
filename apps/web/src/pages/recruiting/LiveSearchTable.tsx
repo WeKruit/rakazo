@@ -40,7 +40,7 @@ export function LiveSearchTable({
   if (!rows.length) return null;
   return (
     <div className="mt-2 max-h-72 overflow-auto rounded-lg border border-border">
-      <table className="w-full text-left text-sm" aria-label={t`People found so far`}>
+      <table className="w-full text-left text-sm" aria-label={t`People found so far`} data-live-search>
         <thead className="sticky top-0 bg-card text-muted-foreground">
           <tr>
             <th className="px-3 py-1.5 font-medium">{t`Name`}</th>
