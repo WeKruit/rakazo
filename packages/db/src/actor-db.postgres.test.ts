@@ -1608,6 +1608,19 @@ suite("first-batch RLS with a real restricted role", () => {
     expect(results[0]![0]![0]!.started).not.toEqual(results[1]![0]![0]!.started);
     await idle();
   });
+  it("keeps one request's awaited reads one after another in the same transaction", async () => {
+    const started = () =>
+      restricted.prisma.$queryRaw<Array<{ started: Date }>>`
+        WITH probe AS (SELECT now() AS started) SELECT started FROM probe
+      `;
+    const times = await run(0, async () => {
+      const first = await started();
+      const second = await started();
+      return [first[0]!.started.getTime(), second[0]!.started.getTime()];
+    });
+    expect(times[0]).toBe(times[1]);
+    await idle();
+  });
   it("runs a read the batch refuses on its own without failing the reads beside it", async () => {
     const own = await admin.prisma.artifact.findUniqueOrThrow({ where: { id: actors[0]!.userId } });
     const rename = `rls_test_rename_${suffix}`;
