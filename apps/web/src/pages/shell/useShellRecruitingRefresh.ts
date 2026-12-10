@@ -3,12 +3,14 @@ import { isRunTerminalEvent } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
-import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
+import { STREAMED_SEARCH_TABLES, subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { revalidateRecruitingReads } from "../../lib/recruiting-read-cache";
 import { selectedSpaceId } from "../../lib/rpc";
 
 const RECONNECT_RECRUITING_RETRY_MS = 30_000;
+/** How often a streaming search's writes re-read the open conversation's counts and rounds. */
+const STREAMED_REFRESH_MS = 3_000;
 
 /**
  * Thread events that change what the open role's panel shows without writing a recruiting row:
@@ -54,29 +56,32 @@ export function useShellRecruitingRefresh({
     before.cursor !== fresh.cursor ||
     Date.now() - lastRecruitingRefreshAt.current >= RECONNECT_RECRUITING_RETRY_MS;
   const recruitingRefreshScope = useRef<string | undefined>(undefined);
+  const streamedRefreshQueue = useRef<ReturnType<typeof createCoalescedRefresh>>(undefined);
   useEffect(() => {
-    const queue = createCoalescedRefresh(
-      () => {
-        lastRecruitingRefreshAt.current = Date.now();
-        const afterOutage = recruitingOutage.current;
-        recruitingOutage.current = false;
-        revalidateRecruitingReads(
-          recruitingReadCache.current,
-          recruitingRefreshScope.current,
-          afterOutage,
-        );
-        setRecruitingRefresh((value) => value + 1);
-      },
-      { windowMs: 1_000 },
-    );
+    const refresh = () => {
+      lastRecruitingRefreshAt.current = Date.now();
+      const afterOutage = recruitingOutage.current;
+      recruitingOutage.current = false;
+      revalidateRecruitingReads(
+        recruitingReadCache.current,
+        recruitingRefreshScope.current,
+        afterOutage,
+      );
+      setRecruitingRefresh((value) => value + 1);
+    };
+    const queue = createCoalescedRefresh(refresh, { windowMs: 1_000 });
+    const streamed = createCoalescedRefresh(refresh, { windowMs: STREAMED_REFRESH_MS });
     recruitingRefreshQueue.current = queue;
+    streamedRefreshQueue.current = streamed;
     return () => {
       queue.dispose();
+      streamed.dispose();
       recruitingRefreshQueue.current = undefined;
+      streamedRefreshQueue.current = undefined;
     };
   }, []);
   const refreshRecruitingReads = useCallback(
-    (threadId: string, spaceId: string | undefined) => {
+    (threadId: string, spaceId: string | undefined, streamed = false) => {
       const current = snapshotRef.current;
       if (
         !userId ||
@@ -91,7 +96,7 @@ export function useShellRecruitingRefresh({
       )
         return;
       recruitingRefreshScope.current = JSON.stringify([userId, bootstrapMe.spaceId, threadId]);
-      recruitingRefreshQueue.current?.request();
+      (streamed ? streamedRefreshQueue : recruitingRefreshQueue).current?.request();
     },
     [bootstrapMe?.spaceId, userId],
   );
@@ -128,10 +133,12 @@ export function useShellRecruitingRefresh({
   // Any recruiting row written for this account, by the agent, a page or a worker.
   useEffect(
     () =>
-      subscribeRecruitingChanges(() => {
-        accountRefreshQueue.current?.request();
+      subscribeRecruitingChanges(({ table }) => {
+        const streamed = Boolean(table && STREAMED_SEARCH_TABLES.has(table));
+        if (!streamed || table === "memory_documents")
+          accountRefreshQueue.current?.request();
         const threadId = snapshotRef.current?.threadId;
-        if (threadId) refreshRecruitingReads(threadId, bootstrapMe?.spaceId);
+        if (threadId) refreshRecruitingReads(threadId, bootstrapMe?.spaceId, streamed);
       }),
     [refreshRecruitingReads, bootstrapMe?.spaceId],
   );
