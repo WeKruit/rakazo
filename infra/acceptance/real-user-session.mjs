@@ -403,6 +403,8 @@ export function recruiterCardDetail(block) {
   const anchor = [reply.inReplyTo?.subject, reply.inReplyTo?.sender].filter(Boolean).join(" · ");
   return [
     anchor && `In reply to: ${anchor}`,
+    // The card quotes the email being answered, so the reader sees what arrived, not only the draft.
+    reply.inReplyTo?.receivedContent?.text && `Their email: ${reply.inReplyTo.receivedContent.text}`,
     reply.from && `From: ${reply.from}`,
     `To: ${(reply.to ?? []).join(", ")}`,
     reply.cc?.length && `Cc: ${reply.cc.join(", ")}`,
