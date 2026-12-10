@@ -46,6 +46,12 @@ export const RolePeopleCountsSchema = z.strictObject({
   shownInChat: z.number().int().nonnegative(),
   verifiedNotShownInChat: z.number().int().nonnegative(),
   countedForRequest: z.number().int().nonnegative(),
+  /**
+   * Counted people with a current hard requirement the evidence leaves unconfirmed: they count
+   * because the search graded them Strong or Promising and nothing contradicts it (user decision
+   * 12-10 16:01: the count stays, the role says how many of it are unconfirmed).
+   */
+  countedUnconfirmed: z.number().int().nonnegative(),
   /** Distinct LinkedIn profiles among the saved rows. */
   distinctLinkedIn: z.number().int().nonnegative(),
 });
