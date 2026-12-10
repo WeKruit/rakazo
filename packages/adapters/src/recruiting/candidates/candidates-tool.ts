@@ -328,7 +328,7 @@ export async function executeRecruitingCandidatesTool(
       if (!state) throw new IsolationError();
       // The role's people counts come from the one people query the Results page and list read.
       const { people } = await readRecruitingCandidatePage(
-        deps.prisma, trusted.actor, { roleId: selected, limit: 1 }, { contacts: "brief" },
+        deps.prisma, trusted.actor, { roleId: selected, limit: 1 }, { contacts: "brief", people: true },
       );
       succeeded = true;
       return { operation: "request_state" as const, ...state, people, ...(await resultsPageOf(deps, selected)) };
@@ -725,7 +725,7 @@ export async function executeRecruitingCandidatesTool(
         deps.prisma,
         trusted.actor,
         { roleId: listRoleId, ...query },
-        brief ? { contacts: "brief" } : {},
+        brief ? { contacts: "brief", people: true } : { people: true },
       );
       queryMs = Math.round(performance.now() - queryStarted);
       itemCount = result.items.length;

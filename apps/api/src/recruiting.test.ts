@@ -3305,9 +3305,7 @@ describe("authenticated recruiting API", () => {
       vi.mocked(domain).mockResolvedValueOnce(output as never);
       const input = { roleId: "role", threadId: "thread" } as never;
       const deps = domain === db.listRecruitingCandidates ? { prisma, artifacts: {} } : prisma;
-      expect(await wrapper(deps as never, actor, input)).toEqual(
-        domain === db.listRecruitingCandidates ? { ...output, people: expect.any(Object) } : output,
-      );
+      expect(await wrapper(deps as never, actor, input)).toEqual(output);
       expect(domain).toHaveBeenLastCalledWith(prisma, actor, input);
     }
   });
