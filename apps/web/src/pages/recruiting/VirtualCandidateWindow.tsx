@@ -4,7 +4,7 @@ import type { KeyboardEvent } from "react";
 import { cloneElement, Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import type { CandidateWindowProps } from "./CandidateWindow";
-import { keepsReadingPlace } from "./CandidateWindow";
+import { CandidateWindowEnd, keepsReadingPlace } from "./CandidateWindow";
 
 /** Virtualizes measured rows, retaining the focused row so scrolling never discards focus. */
 export function VirtualCandidateWindow({
@@ -17,6 +17,8 @@ export function VirtualCandidateWindow({
   cardGridClassName = "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3",
   className = "",
   tableClassName = "w-full min-w-[960px] table-fixed border-collapse text-left text-sm",
+  footer,
+  onEndReached,
 }: CandidateWindowProps) {
   const scrollRef = useRef<HTMLElement>(null);
   const [cardGrid, setCardGrid] = useState({ columns: 1, gap: 12 });
@@ -210,6 +212,7 @@ export function VirtualCandidateWindow({
           {header}
           <tbody>{content}</tbody>
         </table>
+        <CandidateWindowEnd footer={footer} onEndReached={onEndReached} />
       </section>
     );
   return (
@@ -224,6 +227,7 @@ export function VirtualCandidateWindow({
       <ul aria-label={label} className="min-w-0">
         {content}
       </ul>
+      <CandidateWindowEnd footer={footer} onEndReached={onEndReached} />
     </section>
   );
 }

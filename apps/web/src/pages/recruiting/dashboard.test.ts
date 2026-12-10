@@ -18,7 +18,6 @@ const role = (patch: Partial<RoleSummary> = {}): RoleSummary => ({
   contacted: null,
   replied: null,
   interested: null,
-  interestedPartial: false,
   ...patch,
 });
 
@@ -67,13 +66,14 @@ describe("outreachFunnel", () => {
     ]);
   });
 
-  it("keeps an aggregate unknown when any role has no reported count", () => {
+  it("sums the known roles as a partial total when some role has no reported count", () => {
     const stages = outreachFunnel([
       role({ shortlisted: 5, replied: 1 }),
       role({ shortlisted: 5, replied: null }),
     ]);
-    expect(stages.map((stage) => stage.count)).toEqual([10, null, null, null]);
-    expect(stages.map((stage) => stage.partial)).toEqual([false, false, false, false]);
+    // One role's unknown number no longer hides every other role's number.
+    expect(stages.map((stage) => stage.count)).toEqual([10, null, 1, null]);
+    expect(stages.map((stage) => stage.partial)).toEqual([false, false, true, false]);
   });
 
   it("keeps unknown separate from known zero and does not infer stage relationships", () => {
@@ -85,16 +85,10 @@ describe("outreachFunnel", () => {
     expect(outreachFunnel([]).every((stage) => stage.count === null)).toBe(true);
   });
 
-  it("marks a bounded interest read as partial even when every role returned a count", () => {
-    const stages = outreachFunnel([
-      role({ shortlisted: 2, interested: 5, interestedPartial: true }),
-    ]);
-    expect(stages.find((stage) => stage.key === "interested")).toEqual({
-      key: "interested",
-      count: 5,
-      partial: true,
-    });
-    expect(stages.some((stage) => "percent" in stage)).toBe(false);
+  it("reports counts only, never stage percentages", () => {
+    expect(outreachFunnel([role({ interested: 5 })]).some((stage) => "percent" in stage)).toBe(
+      false,
+    );
   });
 });
 

@@ -13,7 +13,7 @@ import { Columns3, FileText, LayoutGrid, MapPin, Table2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { preloadCandidateDetail } from "../shell/preload-detail";
-import { CandidateWindow } from "./CandidateWindow";
+import { CandidateWindow, CandidateWindowEnd } from "./CandidateWindow";
 import { RequirementEvidence } from "./RequirementEvidence";
 import { CompanyLogo } from "./CompanyLogo";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
@@ -49,6 +49,9 @@ export type CandidateDirectoryProps = {
     open: (row: RoleCandidate, index: number, trigger: HTMLElement) => void;
   };
   renderActions?: (row: RoleCandidate, index: number) => ReactNode;
+  /** Paging after the last row, inside the table's scroll box (see CandidateWindow). */
+  footer?: ReactNode;
+  onEndReached?: () => void;
 };
 
 const hasRoleAssessment = (row: RoleCandidate) =>
@@ -344,6 +347,8 @@ export function CandidateDirectory({
   onOpen,
   resume,
   renderActions,
+  footer,
+  onEndReached,
 }: CandidateDirectoryProps) {
   const { t } = useLingui();
   const [view, setView] = useState<"table" | "cards" | "board">("table");
@@ -557,6 +562,8 @@ export function CandidateDirectory({
         <CandidateWindow
           key="table"
           mode="table"
+          footer={footer}
+          onEndReached={onEndReached}
           tableClassName="w-full table-fixed border-collapse text-left text-sm"
           itemKeys={itemKeys}
           offsets={offsets}
@@ -739,6 +746,8 @@ export function CandidateDirectory({
         <CandidateWindow
           key="cards"
           mode="cards"
+          footer={footer}
+          onEndReached={onEndReached}
           itemKeys={itemKeys}
           offsets={offsets}
           label={t`Candidate cards`}
@@ -819,6 +828,7 @@ export function CandidateDirectory({
           }}
         />
       )}
+      {view === "board" ? <CandidateWindowEnd footer={footer} onEndReached={onEndReached} /> : null}
     </div>
   );
 }

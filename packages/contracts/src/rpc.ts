@@ -437,6 +437,25 @@ export const appContract = {
         }),
       )
       .output(z.object({ userId: Id })),
+    /**
+     * The owner removes example.com test accounts with no run or sign-in for `idleHours`, except
+     * those starting with a kept prefix; up to 25 per call, `more` when others still qualify.
+     */
+    removeIdleTestAccounts: oc
+      .input(
+        z.object({
+          idleHours: z.number().int().min(24).max(24 * 365).default(24),
+          keepPrefixes: z.array(z.string().trim().min(3).max(100)).max(50).default([]),
+          dryRun: z.boolean().default(false),
+        }),
+      )
+      .output(
+        z.object({
+          removed: z.array(z.string()),
+          failed: z.array(z.object({ email: z.string(), error: z.string() })),
+          more: z.boolean(),
+        }),
+      ),
     /** The owner sets aside one existing product sending mailbox for an account it onboards. */
     assignSendingMailbox: oc
       .input(

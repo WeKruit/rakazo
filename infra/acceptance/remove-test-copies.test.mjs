@@ -1,4 +1,4 @@
-// Offline check of the test-copy sweep: node --test infra/acceptance/archive-test-copies.test.mjs
+// Offline check of the test-copy sweep: node --test infra/acceptance/remove-test-copies.test.mjs
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -6,10 +6,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "archive-test-copies.mjs");
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "remove-test-copies.mjs");
 const old = new Date(Date.now() - 3 * 3_600_000).toISOString();
 
-/** A fake product: copies to sweep, and archives that fail for the ids in `refuse`. */
+/** A fake product: copies to sweep, and deletions that fail for the ids in `refuse`. */
 async function serve(
   groups,
   refuse = new Set(),
@@ -46,7 +46,7 @@ async function serve(
         stopped.push(json.groupId);
         return reply(200, { ok: true });
       }
-      if (request.url === "/rpc/groups/archive") {
+      if (request.url === "/rpc/groups/remove") {
         if (refuse.has(json.groupId)) return reply(500, {});
         live.delete(json.groupId);
         return reply(200, {});
@@ -80,7 +80,7 @@ const copies = [
   { id: "real_role", name: "Real role", updatedAt: old },
 ];
 
-test("archives idle copies only and passes when none are left", async () => {
+test("deletes idle copies only and passes when none are left", async () => {
   const fake = await serve(copies);
   try {
     assert.equal(await sweep(fake.url), 0);
@@ -90,7 +90,7 @@ test("archives idle copies only and passes when none are left", async () => {
   }
 });
 
-test("fails when an idle copy is still unarchived after the sweep", async () => {
+test("fails when an idle copy is still present after the sweep", async () => {
   const fake = await serve(copies, new Set(["copy_old"]));
   try {
     assert.equal(await sweep(fake.url), 1);
@@ -99,7 +99,7 @@ test("fails when an idle copy is still unarchived after the sweep", async () => 
   }
 });
 
-test("closes every open card without approving anything before archiving", async () => {
+test("closes every open card without approving anything before deleting", async () => {
   const ask = (id, block) => ({
     id,
     runId: "run_1",
@@ -136,7 +136,7 @@ test("closes every open card without approving anything before archiving", async
   }
 });
 
-test("--stop stops a working copy and archives it; without it the copy is skipped", async () => {
+test("--stop stops a working copy and deletes it; without it the copy is skipped", async () => {
   const activeRuns = [{ id: "run_1", status: "running" }];
   const own = [{ id: "copy_old", name: "测试副本 · 旧", updatedAt: old }];
   const fake = await serve(own, new Set(), { activeRuns });
@@ -151,7 +151,7 @@ test("--stop stops a working copy and archives it; without it the copy is skippe
   }
 });
 
-test("--stop stops again when stopping queued a follow-up, and archives once quiet", async () => {
+test("--stop stops again when stopping queued a follow-up, and deletes once quiet", async () => {
   const activeRuns = [{ id: "report_run", status: "queued" }];
   const own = [{ id: "copy_old", name: "测试副本 · 旧", updatedAt: old }];
   const fake = await serve(own, new Set(), { activeRuns, stopsUntilQuiet: 2 });

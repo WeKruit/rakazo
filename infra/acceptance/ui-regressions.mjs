@@ -28,7 +28,7 @@
 //   RAKAZO_ORIGIN=<test origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
 //     node infra/acceptance/ui-regressions.mjs [--only ids,multi] [--out <dir>]
 //
-// Writes to Kruit and creates two role chats with messages marked 「测试固定 · 」, which it archives
+// Writes to Kruit and creates two role chats with messages marked 「测试固定 · 」, which it deletes
 // again; never runs against production (the regression harness passes --staging). Exit 0 only when
 // every check passes. Prints no credentials.
 import fs from "node:fs";
@@ -191,6 +191,15 @@ if (!fixtureRole) {
  * A new account signed in in its own browser context, with its Kruit chat: the way the memory
  * check starts (#2047), so nothing an earlier check or run left in a shared chat answers for it.
  */
+/** Deletes the signed-in account with everything it made: it exists only for one check. */
+async function deleteAccount(context, password) {
+  const response = await context.request.post(`${ORIGIN}/api/auth/delete-user`, {
+    headers: { origin: ORIGIN },
+    data: { password },
+    failOnStatusCode: false,
+  });
+  if (!response.ok()) console.log(`test account not deleted: delete-user ${response.status()}`);
+}
 async function freshAccount() {
   const email = `kruit-sim-ui-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
   const password = `Sim-${crypto.randomUUID()}`;
@@ -205,8 +214,9 @@ async function freshAccount() {
   for (const end = Date.now() + 60_000; Date.now() < end; await sleep(3_000)) {
     const page = await rpc("groups/page", { offset: 0, archived: false }, own);
     const chat = page.items.find((group) => group.id.startsWith("recruiting-global-"));
-    if (chat) return { context: own, kruit: chat };
+    if (chat) return { context: own, kruit: chat, password };
   }
+  await deleteAccount(own, password);
   await own.close();
   throw new Error("the new account has no Kruit chat within 60 s");
 }
@@ -238,6 +248,7 @@ try {
     try {
       await multiCase(own, failures);
     } finally {
+      await deleteAccount(own.context, own.password);
       await own.context.close();
     }
   });
@@ -590,7 +601,7 @@ try {
     if (!named) failures.push(`the sidebar does not show "${created.name.trim()}" within 30 s`);
     // The test role leaves the sidebar again.
     await rpc("threads/stop", { groupId: created.id, scope: "all" }).catch(() => {});
-    await rpc("groups/archive", { groupId: created.id }).catch(() => {});
+    await rpc("groups/remove", { groupId: created.id }).catch(() => {});
   });
 
   // A role page opens with its chat closed (also in calibration review), so open it first.
@@ -641,7 +652,7 @@ try {
       if (shown) failures.push("a role or found people appeared after a greeting");
     } finally {
       await rpc("threads/stop", { groupId: id, scope: "all" }).catch(() => {});
-      await rpc("groups/archive", { groupId: id }).catch(() => {});
+      await rpc("groups/remove", { groupId: id }).catch(() => {});
     }
   });
 
