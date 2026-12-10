@@ -18,12 +18,25 @@ import { recruitingRoundDelivery } from "../../turn-end-guard.js";
  * conversation. Called after every save (search completion, quick search, language check) and as
  * the role's turn ends, so a batch saved while the role's run was queued is posted at its end.
  */
-export async function postPeopleBeyondTarget(deps: PostDeps, scope: PostScope) {
-  // A failed post never fails the save that called it: the next save or turn end posts them.
-  await postOnce(deps, scope).catch((error) =>
-    getLogger().warn("recruiting.beyond_target.skipped", { threadId: scope.threadId, error: String(error) }),
-  );
+export async function postPeopleBeyondTarget(deps: PostDeps, scope: PostScope, wait = POST_RETRY_MS) {
+  // A failed post never fails the save that called it. It is tried again at once: the role's run it
+  // used can end between being read and the save (round AK 12-10: "Resource not found" on the last
+  // save of a search, with no later save or turn end, left two verified people unposted).
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await postOnce(deps, scope);
+    } catch (error) {
+      if (attempt >= POST_ATTEMPTS) {
+        getLogger().warn("recruiting.beyond_target.skipped", { threadId: scope.threadId, attempt, error: String(error) });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 }
+
+const POST_ATTEMPTS = 3;
+const POST_RETRY_MS = 1_000;
 
 type PostDeps = { prisma: PrismaClient; notify?: ThreadEvents["notify"] };
 type PostScope = Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string };

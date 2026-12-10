@@ -155,10 +155,13 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     const check = () => {
       const seen = JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}");
       let changed = false;
-      if (!seen.roleChatOpened && location.pathname.includes("/g/role-")) {
-        seen.roleChatOpened = new Date().toISOString();
-        changed = true;
-      }
+      const inRole = location.pathname.includes("/g/role-");
+      // In the role chat: its URL, its own conversation shown, and the live table's slot there.
+      for (const [mark, selector] of [["roleChatOpened", null], ["roleTranscript", '[data-testid="transcript"]'], ["roleSlot", "[data-live-search-slot]"]])
+        if (inRole && !seen[mark] && (!selector || document.querySelector(selector))) {
+          seen[mark] = new Date().toISOString();
+          changed = true;
+        }
       for (const [mark, selector] of Object.entries(marks))
         if (!seen[mark] && document.querySelector(selector)) {
           seen[mark] = new Date().toISOString();
