@@ -460,11 +460,9 @@ export async function runQuickPeopleSearch(
       facts.progress,
       new Set(profiles.map((row) => row.personKey)),
     );
-    const fulfilled = facts.calibrated && facts.progress.remaining === 0;
     // Facts only, like the deep search's completion notice: the deep search is still running.
     const text = `A quick people search beside your running people search ${binding.runId} returned. ${recruitingCompletionMessage(
       completion,
-      fulfilled,
       await recruiterRequestText(tx, run.threadId, requestId),
     )}`;
     const submitted = await submitConversationWakeOnce(tx, key, {
