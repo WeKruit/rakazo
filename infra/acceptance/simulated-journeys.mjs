@@ -1296,6 +1296,7 @@ export const JOURNEYS = [
   },
   {
     name: "big-find-50-backend",
+    findN: 50,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1316,6 +1317,7 @@ export const JOURNEYS = [
   },
   {
     name: "big-find-60-product-managers",
+    findN: 60,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1336,6 +1338,7 @@ export const JOURNEYS = [
   },
   {
     name: "big-find-40-mandarin-sales",
+    findN: 40,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1356,6 +1359,10 @@ export const JOURNEYS = [
   },
   {
     name: "big-find-50-change-mid",
+    findN: 50,
+    premises: {
+      2: { says: "people were already shown in the role chat", holds: (roles) => roles.some((role) => role.shownInChat > 0) },
+    },
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1376,6 +1383,13 @@ export const JOURNEYS = [
   },
   {
     name: "big-find-50-pause-feedback",
+    findN: 50,
+    // A move only exercises pause or resume when the search is in the state it acts on (round S:
+    // the pause came after the number was met, and the judge failed the product for it).
+    premises: {
+      3: { says: "a search of the role was running", holds: (roles) => roles.some((role) => role.searching) },
+      4: { says: "the role's request was stopped short of its number", holds: (roles) => roles.some((role) => role.stopped && role.remaining > 0) },
+    },
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1390,13 +1404,15 @@ export const JOURNEYS = [
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "After the first people show, reject two people by name with one reason: met when they are marked and the next people follow the reason.",
-      "Say 先停一下 while the search runs, then later 继续找: met when the records show the request stopped after the first and, on the second, the same request searching again toward the original 50, counting the people already found and repeating nobody. If the request had already met its number before the pause (records: remaining 0, no search running), Kruit saying so truthfully meets the pause part; a stopped flag of false then is not a false claim.",
+      "Say 先停一下 while the search runs: met when the records show the request stopped after it.",
+      "After the pause, say 继续找: met when the same request searches again toward the original 50, counting the people already found and repeating nobody.",
       "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
       "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
   },
   {
     name: "big-find-30-scarce",
+    findN: 30,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
