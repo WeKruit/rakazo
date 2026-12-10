@@ -43,6 +43,7 @@ import { ProfileMailIcon } from "./ProfileMailIcon";
 import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import { profileImageUrl, profileLinkUrl } from "./profileAssets";
 import { RetryNotice } from "./RetryNotice";
+import { shortlistPlanLimit } from "./ShortlistSaveError";
 import { RecruitingReadCacheContext, statusText, TabLoading, useKeyedRead } from "./shared";
 
 const PAGE_SIZE = 50;
@@ -281,8 +282,15 @@ export function AllContacts({
     setNotice(undefined);
     try {
       setNotice({ error: false, text: await work() });
-    } catch {
-      setNotice({ error: true, text: t`Could not finish. Try again.` });
+    } catch (error) {
+      const allowed = shortlistPlanLimit(error);
+      setNotice({
+        error: true,
+        text:
+          allowed === null
+            ? t`Could not finish. Try again.`
+            : t`Your plan allows ${allowed} shortlisted people.`,
+      });
     } finally {
       setBusy(false);
     }
@@ -759,9 +767,9 @@ export function AllContacts({
           <Trans>Could not load contacts.</Trans>
         </RetryNotice>
       ) : null}
-      {(!spaceId || loading) && !data ? <TabLoading /> : null}
+      {((!spaceId || loading) && !data) || data?.preparing ? <TabLoading /> : null}
 
-      {data ? (
+      {data && !data.preparing ? (
         <>
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {data.total ? (
@@ -939,11 +947,14 @@ export function AllContacts({
                         </td>
                         {extraColumns.has("profiles") ? (
                           <td className="px-3 py-2">
-                            <div className="flex items-center gap-1">
+                            <div className="flex min-w-0 items-center gap-1">
                               {person.email ? (
-                                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                <span
+                                  className="inline-flex min-w-0 items-center gap-1 text-muted-foreground"
+                                  title={person.email}
+                                >
                                   <ProfileMailIcon className="size-4 shrink-0" />
-                                  {person.email}
+                                  <span className="truncate">{person.email}</span>
                                 </span>
                               ) : null}
                               {linkedinUrl ? (

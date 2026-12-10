@@ -40,6 +40,7 @@ import { getUiAppearancePreference, setUiAppearance } from "../lib/ui-appearance
 import type { UiLocale } from "../lib/ui-locale";
 import { UI_LOCALE_LABELS, UI_LOCALES } from "../lib/ui-locale";
 import { authErrorText } from "../lib/user-error";
+import { PlanUsage } from "./PlanUsage";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -303,9 +304,11 @@ export function GeneralSettingsPanels({
 export function UsageSettingsPanel({
   usage,
   panelRef,
+  onChanged,
 }: {
   usage?: UsageCosts | null;
   panelRef?: RefObject<HTMLDivElement | null>;
+  onChanged?: () => void;
 }) {
   const { t } = useLingui();
   return (
@@ -315,6 +318,7 @@ export function UsageSettingsPanel({
       data-testid="usage-settings"
       className="space-y-5 outline-none"
     >
+      {usage?.plan ? <PlanUsage plan={usage.plan} onChanged={onChanged} /> : null}
       {usage ? (
         <>
           <UsageTable

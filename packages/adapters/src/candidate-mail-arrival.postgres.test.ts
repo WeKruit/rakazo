@@ -8,6 +8,7 @@ import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import {
   acquireSessionLease,
   answerRunInput,
+  buildRecruitingContactPeople,
   candidateMailChoices,
   createDb,
   createRoleCampaign,
@@ -68,6 +69,16 @@ import { startRecruitingCheckin } from "./recruiting-checkin.js";
 import * as correspondence from "./recruiting-reads.js";
 import { candidateMailCardRefusal, requireStandaloneCorrespondence } from "./send-cards.js";
 import { mcpFetch, TEST_NETWORK } from "./testing/mcp-connector-fixture.js";
+
+/** Contacts reads the account's read model; in production the job queue rebuilds it. */
+async function listBuilt(
+  prisma: Parameters<typeof buildRecruitingContactPeople>[0],
+  actor: Parameters<typeof buildRecruitingContactPeople>[1],
+  input: Parameters<typeof listRecruitingAccountContacts>[2],
+) {
+  await buildRecruitingContactPeople(prisma, actor);
+  return listRecruitingAccountContacts(prisma, actor, input);
+}
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
 (url ? describe.sequential : describe.skip)("candidate mail arrives with no open chat", () => {
@@ -677,7 +688,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       },
     });
     const find = (query: string, roleId = platform) =>
-      listRecruitingAccountContacts(prisma, actor, {
+      listBuilt(prisma, actor, {
         filters: { roleIds: [roleId], query },
         limit: 1,
       });
@@ -688,7 +699,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect((await find(address, analytics)).total).toBe(0);
     expect(
       (
-        await listRecruitingAccountContacts(prisma, actor, {
+        await listBuilt(prisma, actor, {
           filters: { roleIds: [platform] },
           limit: 50,
         })
@@ -874,7 +885,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     expect(await record()).toMatchObject({ candidateKey: sourceKey, verdict: "good_example" });
     expect(await page()).toMatchObject({ total: 1, items: [{ key: `sourced:${sourceKey}`, shortlisted: true }] });
-    expect((await listRecruitingAccountContacts(prisma, actor, {
+    expect((await listBuilt(prisma, actor, {
       filters: { query: address, roleIds: [platform] }, limit: 10,
     })).items.map((item) => item.personKey)).toEqual([sourceKey]);
     await addSourcedProfile(platform, `source-row:${id}:1`, address);
@@ -1040,7 +1051,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     expect(await record(roleId)).toMatchObject({ candidateKey, mail: { sent: 1, received: 0 } });
     expect((await record(analytics))?.candidateKey).toBeNull();
-    const contacts = await listRecruitingAccountContacts(prisma, actor, {
+    const contacts = await listBuilt(prisma, actor, {
       filters: { query: address, roleIds: [roleId] },
       limit: 10,
     });
@@ -1118,7 +1129,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect((await list()).items.map((row) => row.key)).toEqual([`sourced:${canonical}`]);
     expect(
       (
-        await listRecruitingAccountContacts(prisma, actor, {
+        await listBuilt(prisma, actor, {
           filters: { query: address, roleIds: [roleId] },
           limit: 10,
         })
@@ -1173,7 +1184,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(await change("allow_again")).toMatchObject({ stoppedAddresses: [], stopped: false });
     expect(rest.mock.calls).toHaveLength(providerCalls);
     expect(await retained()).toMatchObject({ candidateKey: key });
-    const directory = await listRecruitingAccountContacts(prisma, actor, { filters: { query:address, contacted:true, roleIds:[platform] } });
+    const directory = await listBuilt(prisma, actor, { filters: { query:address, contacted:true, roleIds:[platform] } });
     expect(directory.items).toMatchObject([{personKey:key, email:address, lastContactedAt:sentAt}]);
     expect(await prisma.recruitingCandidate.count({where:{roleId:platform,candidateKey:key}})).toBe(0);
     await expect(change("stop", "email:unproven@example.test")).rejects.toThrow();
@@ -1237,7 +1248,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     // Removing this lead cannot undo the actual send or the original activation's addressed recipient.
     await prisma.recruitingRoleCampaign.update({ where: { id: binding.id }, data: { state: { leads: {} } } });
     expect((await record())?.candidateKey).toBe(key);
-    const contacts = await listRecruitingAccountContacts(prisma, actor, {
+    const contacts = await listBuilt(prisma, actor, {
       filters: { query: address, contacted: true, roleIds: [platform] },
     });
     expect(contacts.items).toMatchObject([
@@ -1477,7 +1488,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         crm: { candidateId: first.crmCandidateId },
       });
       const directory = () =>
-        listRecruitingAccountContacts(prisma, actor, {
+        listBuilt(prisma, actor, {
           filters: { query: address, roleIds: [analytics] },
           limit: 10,
         });

@@ -351,6 +351,7 @@ msgid "Actions for space"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Active"
@@ -461,6 +462,8 @@ msgid "All accounts"
 msgstr ""
 
 #. placeholder {0}: data.windowDays
+#. placeholder {0}: report.windowDays
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "All accounts, last {0} days"
 msgstr ""
@@ -698,6 +701,10 @@ msgstr ""
 msgid "Back to results"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Back to roles"
+msgstr ""
+
 #: src/pages/Shell.tsx
 msgid "Back to sequences"
 msgstr ""
@@ -717,6 +724,14 @@ msgstr ""
 #: src/components/BackgroundTasks.tsx
 #: src/pages/shell/Composer.tsx
 msgid "Background tasks"
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad replies"
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad reply"
 msgstr ""
 
 #: src/pages/shell/effort-picker.tsx
@@ -900,6 +915,10 @@ msgstr ""
 msgid "Candidates"
 msgstr ""
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Candidates don't fit"
+msgstr ""
+
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Cards"
@@ -1070,6 +1089,19 @@ msgstr "पैनल बंद करें"
 msgid "Close preview"
 msgstr "प्रीव्यू बंद करें"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Close role"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed"
+msgstr ""
+
+#. placeholder {0}: formatRelativeTime(group.archivedAt)
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed {0}"
+msgstr ""
+
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1190,10 +1222,6 @@ msgid "Connect account"
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
-msgid "Connect an app"
-msgstr ""
-
-#: src/components/integrations/IntegrationSetup.tsx
 msgid "Connected"
 msgstr "कनेक्टेड"
 
@@ -1214,6 +1242,7 @@ msgid "Contact us"
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Contacted"
 msgstr ""
@@ -1256,6 +1285,7 @@ msgstr "Google के साथ जारी रखें"
 msgid "Continuing this search would use more credits. You can raise the budget in chat."
 msgstr "खोज जारी रखने पर और क्रेडिट खर्च होंगे। आप चैट में बजट बढ़ा सकते हैं।"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
 msgstr ""
@@ -1290,6 +1320,10 @@ msgstr "संग्रहीत क्रेडेंशियल जाँच�
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not close this role."
 msgstr ""
 
 #: src/components/DesktopUpdates.tsx
@@ -1398,6 +1432,10 @@ msgstr ""
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Could not load earlier messages. Try again."
 msgstr "पुराने संदेश लोड नहीं हो सके। फिर से कोशिश करें।"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Could not load feedback"
+msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Could not load integrations"
@@ -1522,6 +1560,10 @@ msgstr ""
 msgid "Could not read this cohort."
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not reopen this role."
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
 msgstr "पासवर्ड रीसेट नहीं किया जा सका"
@@ -1538,8 +1580,7 @@ msgstr ""
 msgid "Could not save routine"
 msgstr "रूटीन सहेजा नहीं जा सका"
 
-#: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/ShortlistDirectory.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
 msgid "Could not save shortlist"
 msgstr ""
 
@@ -1593,6 +1634,10 @@ msgstr "कंप्यूटर अपडेट नहीं हो सका"
 
 #: src/pages/shell/useShellMessages.ts
 msgid "Could not update reaction"
+msgstr ""
+
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Could not update shortlist. Try again."
 msgstr ""
 
 #: src/components/BackgroundTasks.tsx
@@ -1822,6 +1867,10 @@ msgstr ""
 msgid "Desktop update"
 msgstr ""
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Didn't do what I asked"
+msgstr ""
+
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Dimension"
 msgstr ""
@@ -2044,6 +2093,10 @@ msgstr ""
 #: src/lib/user-error.ts
 msgid "Email verification required"
 msgstr "ईमेल सत्यापन आवश्यक है"
+
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr ""
 
 #. placeholder {0}: draft.candidateEmail
 #: src/pages/shell/useShellRecruiting.ts
@@ -2303,6 +2356,10 @@ msgstr "पासवर्ड भूल गए?"
 msgid "Forwarded from Kruit"
 msgstr "Kruit से फ़ॉरवर्ड किया गया"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Found"
+msgstr ""
+
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -2355,6 +2412,14 @@ msgstr ""
 
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Good example: {name}"
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good replies"
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good reply"
 msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
@@ -2520,6 +2585,10 @@ msgstr ""
 msgid "Interview"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Interviews"
+msgstr ""
+
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Introduced"
 msgstr ""
@@ -2598,6 +2667,10 @@ msgstr ""
 msgid "Last {count} days"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Last activity"
+msgstr ""
+
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Last contacted"
@@ -2670,6 +2743,10 @@ msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Loading costs…"
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Loading feedback…"
 msgstr ""
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
@@ -3042,6 +3119,10 @@ msgstr ""
 msgid "Next page"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Next step"
+msgstr ""
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "No"
 msgstr ""
@@ -3074,6 +3155,10 @@ msgstr ""
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "No candidates yet"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "No closed roles."
 msgstr ""
 
 #: src/pages/recruiting/ContactsTab.tsx
@@ -3121,6 +3206,10 @@ msgstr ""
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "No evidence provided."
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "No feedback yet"
 msgstr ""
 
 #: src/pages/recruiting/InboxTab.tsx
@@ -3383,6 +3472,8 @@ msgid "Open"
 msgstr "खोलें"
 
 #. placeholder {0}: group.title
+#. placeholder {0}: role.title
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/DeveloperSidebar.tsx
 msgid "Open {0}"
 msgstr ""
@@ -3430,6 +3521,7 @@ msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Open role"
 msgstr ""
@@ -3521,6 +3613,10 @@ msgstr ""
 #. placeholder {0}: draft.email.sender
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Original sender: {0}"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Other"
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -4040,8 +4136,18 @@ msgstr "अनुभाग का नाम बदलें"
 msgid "Rename space"
 msgstr "स्पेस का नाम बदलें"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen"
+msgstr ""
+
+#. placeholder {0}: group.name
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen {0}"
+msgstr ""
+
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Replied"
@@ -4235,6 +4341,7 @@ msgstr ""
 #: src/components/BackgroundTasks.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
@@ -4306,6 +4413,7 @@ msgstr ""
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4334,7 +4442,15 @@ msgid "Role match grade"
 msgstr "पद से मेल का ग्रेड"
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role memory"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role state"
 msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
@@ -4716,9 +4832,14 @@ msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 #: src/pages/shell/StackedConversation.tsx
 msgid "Send"
 msgstr "भेजें"
+
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr ""
 
 #: src/components/AccountAccess.tsx
 msgid "Send deletion code"
@@ -4914,6 +5035,7 @@ msgstr ""
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ContactsTab.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Shortlisted"
 msgstr ""
 
@@ -4953,6 +5075,7 @@ msgstr ""
 msgid "Show less"
 msgstr ""
 
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Show more"
@@ -5023,6 +5146,7 @@ msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/Shell.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 msgid "Skip"
 msgstr "छोड़ें"
 
@@ -5205,6 +5329,10 @@ msgstr ""
 msgid "Stopped"
 msgstr ""
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Stopped before finishing"
+msgstr ""
+
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Stopped by a person"
 msgstr ""
@@ -5310,6 +5438,14 @@ msgstr ""
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Teamwork"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more (optional)"
 msgstr ""
 
 #: src/pages/recruiting/shared.tsx
@@ -5459,8 +5595,8 @@ msgid "This reply was not sent."
 msgstr ""
 
 #: src/pages/Auth.tsx
-msgid "This reset link is invalid or expired"
-msgstr "यह रीसेट लिंक अमान्य है या इसकी समय-सीमा समाप्त हो गई है"
+msgid "This reset link was already used or has expired."
+msgstr ""
 
 #: src/pages/shell/useShellRecruiting.ts
 msgid "This role changed. Select the candidate again."
@@ -5533,6 +5669,10 @@ msgstr "आज"
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Tokens"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Too long or unclear"
 msgstr ""
 
 #: src/pages/recruiting/TalentInsights.tsx
@@ -5853,6 +5993,10 @@ msgstr ""
 msgid "Waiting in line…"
 msgstr "कतार में प्रतीक्षा…"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Waiting on you"
+msgstr ""
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Waiting to send"
 msgstr ""
@@ -5902,6 +6046,10 @@ msgstr ""
 msgid "What to return"
 msgstr "क्या लौटाना है"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "What went wrong?"
+msgstr ""
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "When to use"
 msgstr "कब उपयोग करें"
@@ -5935,6 +6083,10 @@ msgstr "काम चल रहा है…"
 
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Worth checking"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Wrong facts"
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -5980,6 +6132,11 @@ msgstr "आपका ईमेल पता"
 #: src/pages/Auth.tsx
 msgid "Your name"
 msgstr "आपका नाम"
+
+#: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Your plan allows {allowed} shortlisted people."
+msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."

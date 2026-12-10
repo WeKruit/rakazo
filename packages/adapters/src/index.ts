@@ -79,9 +79,16 @@ export {
   roleCampaignIds,
 } from "./instantly-native-writes.js";
 export { classifyInstantlyReplyReceipt, readInstantlyEmail } from "./instantly-reply.js";
+export { accountSendingAddress, claimFirstPoolMailbox } from "./instantly-senders.js";
 export * from "./integration-provider-settings.js";
 export * from "./job-reconciler.js";
 export * from "./mail-push.js";
+export {
+  fulfilMailboxOrders,
+  mailboxOrderDue,
+  paidMailboxesHeld,
+  paidPacks,
+} from "./mailbox-orders.js";
 export * from "./mcp-connector.js";
 export * from "./mcp-emulator.js";
 export * from "./mcp-oauth.js";
@@ -125,6 +132,7 @@ export {
 } from "./recruiting/candidates/profiles.js";
 export * from "./recruiting/judge/judge.js";
 export * from "./recruiting/roles/account.js";
+export * from "./recruiting/roles/page-edit-wake.js";
 export { chooseLongSearch, reconcileLongSearchEmails, workEstimateForRecruiter } from "./recruiting/search/long-search-notice.js";
 export * from "./recruiting/search/people-search-cancel.js";
 export {

@@ -92,6 +92,14 @@ describe("billing checkout return", () => {
     expect(syncForActor).toHaveBeenCalledWith(actor);
   });
 
+  it("returns a mailbox purchase to Usage", async () => {
+    const { app } = mount(() => null);
+    const res = await app.request(`${BILLING_RETURN_PATH}?next=usage`);
+    expect(res.headers.get("location")).toBe(
+      "https://app.example.com/app?settings=usage&purchase=mailboxes",
+    );
+  });
+
   it("sends a signed-out visitor to the web origin", async () => {
     const { app, syncForActor } = mount(() => null, { actor: null });
     const res = await app.request(BILLING_RETURN_PATH);

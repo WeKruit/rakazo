@@ -110,7 +110,9 @@ describe("reaction messages", () => {
           messages.set(data.clientNonce, message);
           return message;
         }),
+        update: vi.fn(),
       },
+      messageFeedback: { upsert: vi.fn() },
       thread: {
         update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
           data.nextMessageSeq ? { nextMessageSeq: ++messageSeq } : { nextEventSeq: ++eventSeq },
@@ -145,6 +147,24 @@ describe("reaction messages", () => {
     }
     expect(tx.message.create).toHaveBeenCalledTimes(3);
     expect(tx.event.create).toHaveBeenCalledTimes(3);
+    // Only the 👍 rates the reply; resending its nonce with reasons adds them to that rating.
+    expect(tx.messageFeedback.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.messageFeedback.upsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { reactionMessageId: "reaction-1" },
+        create: expect.objectContaining({ rating: "up", messageId: "parent", userId: "user-1" }),
+      }),
+    );
+    await reactToThreadMessage({ prisma }, actor, target, {
+      messageId: "parent",
+      reaction: "👍",
+      clientNonce: "second",
+      feedback: { reasons: ["unclear"], note: "Too long" },
+    });
+    expect(tx.messageFeedback.upsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ update: { reasons: ["unclear"], note: "Too long" } }),
+    );
+    expect(tx.message.create).toHaveBeenCalledTimes(3);
     expect(tx.message.create).toHaveBeenLastCalledWith({
       data: expect.objectContaining({
         role: "user",

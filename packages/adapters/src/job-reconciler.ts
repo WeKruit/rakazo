@@ -17,9 +17,10 @@ import { reconcileApprovalVerifications } from "./approval-verification.js";
 import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
+import { checkOperatorAlerts, OPERATOR_ALERT_INTERVAL_MS } from "./operations/operator-alerts.js";
 import { reconcileLongSearchEmails } from "./recruiting/search/long-search-notice.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
-import { RECRUITING_CHECKIN_INTERVAL_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
+import { REPLY_SAFETY_NET_MINUTES, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";
 import { reconcileStuckWork } from "./stuck-work.js";
 
@@ -32,6 +33,8 @@ const ROUTINE_LOOKAHEAD_MS = 60_000;
 const CONTROL_LOOKAHEAD_MS = 60_000;
 /** Searches still running at the provider get their follow-up re-armed this often. */
 const SEARCH_WAIT_REARM_MS = 2 * 60_000;
+/** How often the reply safety net's interval is looked up. */
+const REPLY_SAFETY_NET_CHECK_MS = 5 * 60_000;
 /** A child job's end is first left to its run's own hook; the sweep picks up one it missed. */
 const CHILD_JOB_HOOK_GRACE_MS = 2 * 60_000;
 // Two keys give Rakazo's lock a namespace without relying on a hash that might collide
@@ -151,6 +154,8 @@ export function createJobReconciler(
     leadership?: ReconciliationLeadership;
     reconcileComputerUpdates?: () => Promise<void>;
     reconcileCloudAgents?: () => Promise<void>;
+    /** Operator alerts (operations/operator-alerts.ts): the job queue's pool and the public origin. */
+    alerts?: { jobs?: Pick<Pool, "query">; apiUrl?: string };
   },
   options: { intervalMs?: number; batchSize?: number } = {},
 ) {
@@ -167,11 +172,18 @@ export function createJobReconciler(
   let controlScanDeadline: Date | undefined;
   let searchWaitsArmedAt = 0;
   let checkinsOfferedAt = 0;
+  let safetyNetCheckedAt = 0;
+  // Alerts run on their own timer, beside the pass: a hung probe must not delay recovery work,
+  // and a pass that never ends must still be reported.
+  let alertTimer: ReturnType<typeof setInterval> | undefined;
+  let alerting: Promise<void> | undefined;
+  let passStartedAt: Date | undefined;
   // Set on stop: an in-flight pass ends at its next step instead of querying a closing pool.
   let stopped = false;
 
   const reconcileOnce = async () => {
     if (reconciling) return reconciling;
+    passStartedAt = new Date();
     reconciling = (async () => {
       if (deps.leadership && !(await deps.leadership.tryAcquire())) return;
 
@@ -237,7 +249,6 @@ export function createJobReconciler(
         getLogger().error("long search email reconciliation", error);
       }
       if (stopped) return;
-      if (stopped) return;
       if (now.getTime() - searchWaitsArmedAt >= SEARCH_WAIT_REARM_MS) {
         searchWaitsArmedAt = now.getTime();
         try {
@@ -247,11 +258,24 @@ export function createJobReconciler(
         }
       }
       if (stopped) return;
-      // Candidates' replies are read without anyone opening a page, and wake the role's agent.
-      if (now.getTime() - checkinsOfferedAt >= RECRUITING_CHECKIN_INTERVAL_MS) {
-        checkinsOfferedAt = now.getTime();
+      // Candidates' replies arrive as mail-service notices (mail-push.ts) that start the reply
+      // check-ins. Reading every mailbox is only the safety net for a notice that never came, at
+      // the deployment's interval: the mail service's read allowance is shared by its workspace.
+      if (now.getTime() - safetyNetCheckedAt >= REPLY_SAFETY_NET_CHECK_MS) {
+        safetyNetCheckedAt = now.getTime();
         try {
-          await Promise.all([sweepRecruitingCheckins({ prisma: deps.prisma, jobs: deps.jobs, now, batchSize }), offerAccountMailboxCheckins(deps.prisma,deps.jobs)]);
+          const settings = await deps.prisma.deploymentSettings.findUnique({
+            where: { id: "default" },
+            select: { replySafetyNetMinutes: true },
+          });
+          const minutes = settings ? settings.replySafetyNetMinutes : REPLY_SAFETY_NET_MINUTES;
+          if (minutes && now.getTime() - checkinsOfferedAt >= minutes * 60_000) {
+            checkinsOfferedAt = now.getTime();
+            await Promise.all([
+              sweepRecruitingCheckins({ prisma: deps.prisma, jobs: deps.jobs, now, batchSize }),
+              offerAccountMailboxCheckins(deps.prisma, deps.jobs),
+            ]);
+          }
         } catch (error) {
           getLogger().error("reply check-in sweep", error);
         }
@@ -432,8 +456,27 @@ export function createJobReconciler(
       if (!controlCursor) controlScanDeadline = undefined;
     })().finally(() => {
       reconciling = undefined;
+      passStartedAt = undefined;
     });
     return reconciling;
+  };
+  const alertOnce = () => {
+    const alerts = deps.alerts;
+    if (!alerts || alerting || stopped) return;
+    alerting = (async () => {
+      if (deps.leadership && !(await deps.leadership.tryAcquire())) return;
+      await checkOperatorAlerts({
+        ...alerts,
+        prisma: deps.prisma,
+        email: deps.email,
+        now: new Date(),
+        passStartedAt,
+      });
+    })()
+      .catch((error) => getLogger().error("operator alerts", error))
+      .finally(() => {
+        alerting = undefined;
+      });
   };
   const reconcileSafely = () => {
     void reconcileOnce().catch((error) =>
@@ -449,12 +492,19 @@ export function createJobReconciler(
       reconcileSafely();
       timer = setInterval(reconcileSafely, intervalMs);
       timer.unref?.();
+      if (deps.alerts) {
+        alertTimer = setInterval(alertOnce, OPERATOR_ALERT_INTERVAL_MS);
+        alertTimer.unref?.();
+      }
     },
     async stop() {
       stopped = true;
       if (timer) clearInterval(timer);
       timer = undefined;
+      if (alertTimer) clearInterval(alertTimer);
+      alertTimer = undefined;
       await reconciling?.catch(() => undefined);
+      await alerting;
       await deps.leadership?.release();
     },
   };

@@ -38,7 +38,8 @@ vi.mock("@rakazo/ui-web", () => ({
 vi.mock("../lib/auth-capabilities", () => ({ fetchAuthCapabilities: vi.fn() }));
 vi.mock("../lib/auth", () => ({
   authClient: {
-    signIn: { social: vi.fn(async () => ({})) },
+    signIn: { social: vi.fn(async () => ({})), email: vi.fn(async () => ({})) },
+    signUp: { email: vi.fn(async () => ({})) },
     sendVerificationEmail: vi.fn(async () => ({})),
   },
 }));
@@ -132,6 +133,67 @@ it("keeps company SSO off sign-up and links the terms there", async () => {
   expect(host.textContent).not.toContain("Continue with Example");
   expect(host.querySelector('a[href="/terms"]')).not.toBeNull();
   expect(host.querySelector('a[href="/privacy"]')).not.toBeNull();
+});
+
+it("offers a domain-limited SSO only once an email at its domain is typed", async () => {
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({
+    ...capabilities,
+    passwordAuth: true,
+    sso: { name: "Example", availability: "available", domains: ["example.com"] },
+  });
+  await render("in");
+  expect(host.textContent).not.toContain("Continue with Example");
+  const email = host.querySelector<HTMLInputElement>('input[name="email"]')!;
+  const type = async (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(email, value);
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await type("someone@outside.test");
+  expect(host.textContent).not.toContain("Continue with Example");
+  await type("Someone@Example.com ");
+  expect(host.textContent).toContain("Continue with Example");
+});
+
+it("confirms a verified email on the sign-in page", async () => {
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({ ...capabilities, passwordAuth: true });
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/sign-in?verified=1"]}>
+        <AuthPage mode="in" />
+      </MemoryRouter>,
+    ),
+  );
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(
+    "Email verified. Sign in to continue.",
+  );
+});
+
+it.each([
+  ["signs a registered email in", {}, 0],
+  [
+    "creates an account for a new email",
+    { error: { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" } },
+    1,
+  ],
+] as const)("submits sign-up as one form: %s", async (_name, existing, signUps) => {
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({ ...capabilities, passwordAuth: true });
+  vi.mocked(authClient.signIn.email).mockResolvedValueOnce(existing as never);
+  await render("up");
+  const set = async (name: string, value: string) =>
+    act(async () => {
+      const input = host.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await set("email", "someone@example.test");
+  await set("password", "offline-password12");
+  await act(async () => host.querySelector("form")!.requestSubmit());
+  expect(authClient.signIn.email).toHaveBeenCalledWith({
+    email: "someone@example.test",
+    password: "offline-password12",
+  });
+  expect(authClient.signUp.email).toHaveBeenCalledTimes(signUps);
 });
 
 it("hides SSO in password recovery", async () => {

@@ -3,7 +3,6 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   AskAnswer,
   BackgroundWorkTiming,
-  MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
 import type { ThreadTailPhase, WorkEstimate, WorkTracker } from "@rakazo/core";
@@ -14,6 +13,7 @@ import {
   isPeerReceiptBlocks,
   isToolActivityBlock,
   projectMessageReactions,
+  reactionTargetId,
   screenIsChinese,
   timeSeparatorIds,
   trackWork,
@@ -71,6 +71,7 @@ const StageTranscript = lazyPanel(() =>
 );
 
 import type { ArtifactTarget } from "../../lib/artifact-open";
+import type { ReactToMessage } from "../ShellMessage";
 import { quoteDraftForSelection } from "../../lib/quote-selection";
 import { isRunPhase, rosterWorkStatusLabel, threadTailLabel } from "../../lib/roster-status";
 import { messageHasVisibleBlocks } from "../../lib/tool-activity-view";
@@ -156,7 +157,7 @@ export const Transcript = memo(function Transcript({
   onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
   onQuote: (message: ThreadMessage, quote: string) => void;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onReact: ReactToMessage;
   onJumpToMessage: (messageId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   memberName?: (botId: string | undefined) => string | undefined;
@@ -199,6 +200,7 @@ export const Transcript = memo(function Transcript({
       ...messages.filter(atHand),
     ]);
   }, [messages, answerableAskMessageIds]);
+  const reactionTarget = reactionTargetId(reactionView.visibleMessages);
   const traceAnchors = new Map<string, string>();
   if (showToolActivity)
     for (const message of reactionView.visibleMessages) {
@@ -661,6 +663,7 @@ export const Transcript = memo(function Transcript({
                             message={message}
                             below={narrow}
                             side={message.role === "user" ? "start" : "end"}
+                            canReact={message.id === reactionTarget}
                             onReply={onReply}
                             onReact={onReact}
                           />

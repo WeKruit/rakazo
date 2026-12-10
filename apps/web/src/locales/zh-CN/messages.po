@@ -81,6 +81,17 @@ msgstr "已加载 {0} 人"
 msgid "{0} minutes"
 msgstr "{0} 分钟"
 
+#. placeholder {0}: status.quantity
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid"
+msgstr "已付 {0} 个"
+
+#. placeholder {0}: status.quantity
+#. placeholder {1}: i18n.date(status.currentPeriodEndsAt, { dateStyle: "medium" })
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · ends {1}"
+msgstr "已购 {0} 个 · {1} 到期"
+
 #. placeholder {0}: item.candidates.total
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "{0} people"
@@ -101,9 +112,30 @@ msgstr "{0} 行已保存的来源"
 msgid "{0} statuses"
 msgstr "{0} 种状态"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses"
+msgstr "{addresses} 个邮箱"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses · {total}"
+msgstr "{addresses} 个邮箱 · {total}"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses · {total} · {setupTotal} once"
+msgstr "{addresses} 个邮箱 · {total} · 一次性 {setupTotal}"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "{count, plural, one {# file} other {# files}}"
+msgstr "{count, plural, other {# 个文件}}"
+
 #: src/pages/ActivityList.tsx
 msgid "{days}d ago"
 msgstr "{days} 天前"
+
+#. placeholder {0}: steps.length
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "{done} of {0} done"
+msgstr "已完成 {done}/{0}"
 
 #: src/pages/ActivityList.tsx
 msgid "{hours}h ago"
@@ -116,6 +148,18 @@ msgstr "{minutes, plural, other {这次要久一些，大约 # 分钟。你可�
 #: src/pages/ActivityList.tsx
 msgid "{minutes}m ago"
 msgstr "{minutes} 分钟前"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{perPack} addresses on a new domain: {price}, plus {setup} once for the domain."
+msgstr "每组是一个新域名上的 {perPack} 个邮箱：{price}，另收一次性域名费 {setup}。"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{perPack} addresses on a new domain: {price}."
+msgstr "每组是一个新域名上的 {perPack} 个邮箱：{price}。"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{perPack} addresses on a new domain."
+msgstr "每组是一个新域名上的 {perPack} 个邮箱。"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
@@ -140,6 +184,18 @@ msgstr "{toolCount, plural, other {# 个工具}}"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "{undated} without a recorded date"
 msgstr "{undated} 条未记录日期"
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} · no limit"
+msgstr "{used} · 不限"
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · {left} left"
+msgstr "{used} / {limit} · 剩 {left}"
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · none left"
+msgstr "{used} / {limit} · 已用完"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "{value} minutes"
@@ -232,6 +288,7 @@ msgstr "部分来源无法提供活动记录。"
 msgid "Actor not recorded"
 msgstr "未记录操作人"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineList.tsx
 #: src/pages/ScratchpadSection.tsx
@@ -242,6 +299,10 @@ msgstr "添加"
 #: src/pages/RoutineList.tsx
 msgid "Add {0}"
 msgstr "添加{0}"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Add {addedAddresses} sending addresses?"
+msgstr "增加 {addedAddresses} 个发信邮箱？"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Add {name} to shortlist"
@@ -439,6 +500,10 @@ msgstr "已允许一次"
 msgid "Allowed site"
 msgstr "允许的网站"
 
+#: src/components/LiveWork.tsx
+msgid "Always"
+msgstr "以后都这样"
+
 #: src/components/AskCard.tsx
 msgid "Always allow this tool"
 msgstr "始终允许此工具"
@@ -521,6 +586,10 @@ msgstr "内部审核已通过"
 msgid "Archive"
 msgstr "归档"
 
+#: src/pages/ArtifactFolders.tsx
+msgid "Archived roles"
+msgstr "已归档的职位"
+
 #: src/pages/Artifacts.tsx
 msgid "Artifacts"
 msgstr "文件"
@@ -564,9 +633,21 @@ msgstr "发送外部邮件前询问"
 msgid "Ask first"
 msgstr "先询问"
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Ask to cancel"
+msgstr "请求取消"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Ask to move"
+msgstr "请求改期"
+
 #: src/components/LiveWork.tsx
 msgid "Asking a specialist"
 msgstr "正在请专员协助"
+
+#: src/components/LiveWork.tsx
+msgid "Assessed candidates"
+msgstr "评估了候选人"
 
 #: src/components/LiveWork.tsx
 msgid "Assessing candidates"
@@ -657,6 +738,7 @@ msgstr "等待反馈"
 msgid "Awaiting your approval"
 msgstr "待你审批"
 
+#: src/pages/Artifacts.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -676,9 +758,17 @@ msgstr "返回收件箱"
 msgid "Back to overview"
 msgstr "返回概览"
 
+#: src/pages/Welcome.tsx
+msgid "Backend engineer · Berlin"
+msgstr "后端工程师 · 柏林"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Bearer token"
 msgstr "Bearer token"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Being prepared. It is ready before your first email."
+msgstr "正在准备，第一封邮件前就会好。"
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
@@ -788,6 +878,7 @@ msgstr "邮件活动未同步"
 #: src/components/ComputerUpdateProgress.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/ModelSettingsControls.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -796,6 +887,10 @@ msgstr "邮件活动未同步"
 #: src/pages/shell/dialogs.tsx
 msgid "Cancel"
 msgstr "取消"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Cancel interview"
+msgstr "取消面试"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Cancel new bot"
@@ -812,6 +907,10 @@ msgstr "取消新岗位"
 #: src/components/LiveWork.tsx
 msgid "Cancel task"
 msgstr "取消任务"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Cancel the interview \"{title}\" with {guests} on {on} ({zone}). Delete the existing calendar event so its guests are told."
+msgstr "取消与 {guests} 在 {on}（{zone}）的面试“{title}”。删除现有的日历事件，让参会人收到通知。"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Canceled"
@@ -896,6 +995,10 @@ msgstr "卡片视图"
 msgid "Certifications"
 msgstr "证书"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Change in role"
+msgstr "在岗位中修改"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "修改密码"
@@ -907,6 +1010,10 @@ msgstr "更换地址"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
 msgstr "调整日期范围或状态，查看已保存的记录。日历空白不代表该时段可预约。"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Change time"
+msgstr "改时间"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Changes could not be saved."
@@ -1156,6 +1263,7 @@ msgstr "收起资料"
 msgid "Comfortable"
 msgstr "宽松"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Coming soon"
 msgstr "即将推出"
@@ -1228,6 +1336,10 @@ msgstr "已配置"
 msgid "Configured by deployment"
 msgstr "由部署配置"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Confirm"
+msgstr "确认"
+
 #: src/components/AskCard.tsx
 msgid "Confirm adding candidates to the campaign"
 msgstr "确认将候选人加入邮件活动"
@@ -1239,10 +1351,6 @@ msgstr "确认发送"
 #: src/components/AskCard.tsx
 msgid "Confirm calendar change"
 msgstr "确认日历修改"
-
-#: src/components/AskCard.tsx
-msgid "Send invitation"
-msgstr "发送邀请"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -1301,6 +1409,7 @@ msgstr "信息存在冲突"
 
 #: src/components/AskCard.tsx
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/recruiting/SetupChecklist.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connect"
 msgstr "连接"
@@ -1329,10 +1438,6 @@ msgstr "连接日历"
 msgid "Connect Executor"
 msgstr "连接 Executor"
 
-#: src/pages/recruiting/AccountRecruitingView.tsx
-msgid "Connect Gmail"
-msgstr "连接 Gmail"
-
 #: src/pages/shell/message-cards.tsx
 msgid "Connect MCP server “{name}”"
 msgstr "连接 MCP 服务器“{name}”"
@@ -1344,6 +1449,10 @@ msgstr "连接此提供方，作为你的个人模型。"
 #: src/pages/PluginsOverlay.tsx
 msgid "Connect Treg"
 msgstr "连接 Treg"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Connect your calendar"
+msgstr "连接日历"
 
 #: src/components/AskCard.tsx
 #: src/pages/McpOAuthCallback.tsx
@@ -1457,6 +1566,10 @@ msgstr "在后台继续"
 msgid "Continue the conversation each run"
 msgstr "每次运行时继续同一对话"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Continue to payment"
+msgstr "去付款"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Conversation"
 msgstr "对话"
@@ -1498,6 +1611,10 @@ msgstr "无法添加"
 #: src/pages/shell/dialogs.tsx
 msgid "Could not add client"
 msgstr "无法添加客户"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not add sending addresses. Check payment details before trying again."
+msgstr "没能增加发信邮箱。请先查看付款信息再重试。"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
@@ -1763,6 +1880,10 @@ msgstr "无法打开账单"
 msgid "Could not open local settings. Start the local server and create its owner account, then try again."
 msgstr "无法打开本地设置。请启动本地服务器并创建管理员账号后重试。"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not open payment details"
+msgstr "无法打开付款信息"
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Could not play a test clip"
 msgstr "无法播放测试片段"
@@ -1857,11 +1978,6 @@ msgstr "无法保存例行任务"
 msgid "Could not save rule"
 msgstr "无法保存规则"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "Could not save shortlist"
-msgstr "无法保存候选名单"
-
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not save skill"
 msgstr "无法保存技能"
@@ -1905,10 +2021,6 @@ msgstr "无法提交此回答"
 #: src/pages/ScratchpadSection.tsx
 msgid "Could not update"
 msgstr "无法更新"
-
-#: src/pages/recruiting/DetailPanel.tsx
-msgid "Could not update shortlist. Try again."
-msgstr "无法更新候选名单。请重试。"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Could not update this task. Try again."
@@ -2304,6 +2416,10 @@ msgstr "草稿"
 msgid "Draft a proposed-times email for review in the selected original conversation. Read the original conversation first and preserve its exact reply recipients, mailbox, candidate and role. Save the draft through the existing correspondence draft workflow. Do not send, book or create calendar events. These are alternatives for one interview, not confirmed bookings."
 msgstr "在选定的原始对话中起草一封提议面试时间的邮件供审核。先阅读原始对话，保留确切的回复收件人、邮箱、候选人和岗位。通过现有邮件草稿流程保存草稿。不要发送邮件、预约或创建日历事件。这些是同一场面试的备选时间，不是已确认的预约。"
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft a reply to this email."
+msgstr "帮我起草这封邮件的回复。"
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Draft an email sequence from this role's saved brief. Show all steps for review; do not add recipients or send."
 msgstr "根据此岗位已保存的需求起草邮件序列。展示所有步骤供审核，不添加收件人或发送邮件。"
@@ -2325,6 +2441,10 @@ msgid "Draft saved"
 msgstr "草稿已保存"
 
 #: src/components/LiveWork.tsx
+msgid "Drafted an email"
+msgstr "起草了邮件"
+
+#: src/components/LiveWork.tsx
 msgid "Drafting email"
 msgstr "正在起草邮件"
 
@@ -2344,10 +2464,16 @@ msgstr "例如 Hivenet Agent、Presales、工时表机器人"
 msgid "Earlier history"
 msgstr "更早的记录"
 
+#: src/pages/KnowledgeSection.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Edit"
 msgstr "编辑"
+
+#. placeholder {0}: doc.path
+#: src/pages/KnowledgeSection.tsx
+msgid "Edit {0}"
+msgstr "编辑{0}"
 
 #: src/pages/BotContextMenu.tsx
 msgid "Edit Profile"
@@ -2405,6 +2531,10 @@ msgstr "仅起草邮件，不预约时间。"
 msgid "Email failed to send"
 msgstr "邮件发送失败"
 
+#: src/components/LiveWork.tsx
+msgid "Email me"
+msgstr "发邮件提醒我"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Email missing"
 msgstr "缺少邮箱"
@@ -2441,6 +2571,11 @@ msgstr "邮件已发送"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Emails"
 msgstr "邮件"
+
+#. placeholder {0}: setup.sendingAddress
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Emails to candidates go out from {0}"
+msgstr "发给候选人的邮件从 {0} 发出"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
@@ -2585,12 +2720,17 @@ msgstr "导出"
 msgid "Extra high"
 msgstr "极高"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Extra sending addresses"
+msgstr "额外发信邮箱"
+
 #: src/pages/ActivityList.tsx
 msgid "Failed"
 msgstr "失败"
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
+#: src/pages/SettingsOverlay.tsx
 msgid "Feedback"
 msgstr "反馈"
 
@@ -2602,9 +2742,17 @@ msgstr "反馈记录"
 msgid "Feedback sent"
 msgstr "反馈已发送"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Fewer"
+msgstr "减少"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "File preview"
 msgstr "文件预览"
+
+#: src/pages/Artifacts.tsx
+msgid "Files"
+msgstr "文件"
 
 #: src/pages/Artifacts.tsx
 msgid "Filter by date"
@@ -2646,28 +2794,12 @@ msgid "Finding about {0} people"
 msgstr "正在找约 {0} 人"
 
 #: src/components/LiveWork.tsx
-msgid "Still searching. Email you when it's done?"
-msgstr "还在找。找完后发邮件提醒你吗？"
-
-#: src/components/LiveWork.tsx
-msgid "Email me"
-msgstr "发邮件提醒我"
-
-#: src/components/LiveWork.tsx
-msgid "Keep waiting"
-msgstr "继续等"
-
-#: src/components/LiveWork.tsx
-msgid "Always"
-msgstr "以后都这样"
-
-#: src/components/LiveWork.tsx
-msgid "We'll email you when it's done."
-msgstr "找完后会发邮件提醒你。"
-
-#: src/components/LiveWork.tsx
 msgid "Finding candidates"
 msgstr "寻找候选人"
+
+#: src/components/LiveWork.tsx
+msgid "Finding email addresses"
+msgstr "查找邮箱"
 
 #: src/components/LiveWork.tsx
 msgid "Finding people"
@@ -2704,6 +2836,10 @@ msgstr "跟进邮件"
 msgid "Found on your calendar"
 msgstr "来自你的日历"
 
+#: src/components/LiveWork.tsx
+msgid "Found the candidate"
+msgstr "找到了候选人"
+
 #: src/pages/ModelSettingsControls.tsx
 msgid "Free"
 msgstr "免费"
@@ -2716,6 +2852,10 @@ msgstr "来自"
 #: src/pages/ActivityList.tsx
 msgid "From {0}"
 msgstr "来自 {0}"
+
+#: src/pages/Welcome.tsx
+msgid "From a job description to booked interviews"
+msgstr "从职位描述到约好面试"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
@@ -2741,6 +2881,14 @@ msgstr "根据此岗位生成"
 #: src/pages/shell/bot-panel.tsx
 msgid "Get notified when this Bot finishes or needs input"
 msgstr "在此机器人完成或需要输入时收到通知"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Get set up"
+msgstr "开始设置"
+
+#: src/pages/Welcome.tsx
+msgid "Get started"
+msgstr "开始使用"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Getting ready"
@@ -2851,6 +2999,10 @@ msgstr "你好，{name}"
 msgid "Help me revise the saved outreach drafts for this role. Keep the changes unsent."
 msgstr "帮我修改这个岗位已保存的邮件草稿。修改后先不要发送。"
 
+#: src/pages/Welcome.tsx
+msgid "Here are the first ten. These three match every must-have."
+msgstr "这是前十位。这三位符合所有必备要求。"
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
 msgstr "你好，这是我朗读回复时的声音。"
@@ -2893,6 +3045,10 @@ msgstr "与这个客户和岗位匹配的历史记录。这些不是新的搜索
 msgid "History"
 msgstr "历史"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Honors & awards"
+msgstr "荣誉与奖项"
+
 #: src/pages/RoutineSchedule.tsx
 msgid "hour"
 msgstr "小时"
@@ -2916,6 +3072,10 @@ msgstr "这条提示怎么用"
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Human-entered"
 msgstr "人工填写"
+
+#: src/pages/Welcome.tsx
+msgid "I have an account"
+msgstr "我已有账号"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Identified profiles"
@@ -3040,11 +3200,16 @@ msgstr "间隔单位"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewChange.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Interview"
 msgstr "面试"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Interview brief and notes"
+msgstr "面试简报和笔记"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interview plan"
@@ -3073,6 +3238,10 @@ msgstr "隔离预览，无法访问你的账号"
 #: src/pages/shell/dialogs.tsx
 msgid "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list."
 msgstr "它的对话、文件和例行任务将被永久删除。它创建的 Bot 仍留在列表中。"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "its guests"
+msgstr "参会人"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "JD"
@@ -3106,9 +3275,17 @@ msgstr "招聘信息"
 msgid "just now"
 msgstr "刚刚"
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Keep"
+msgstr "保留"
+
 #: src/pages/shell/dialogs.tsx
 msgid "Keep memories"
 msgstr "保留记忆"
+
+#: src/components/LiveWork.tsx
+msgid "Keep waiting"
+msgstr "继续等"
 
 #: src/pages/RoutineEditor.tsx
 msgid "key"
@@ -3117,6 +3294,14 @@ msgstr "密钥"
 #: src/pages/KnowledgeSection.tsx
 msgid "Knowledge"
 msgstr "知识"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Kruit can book interviews"
+msgstr "Kruit 可以帮你约面试"
+
+#: src/pages/Welcome.tsx
+msgid "Kruit finds contact details and drafts each email. Nothing is sent until you confirm who gets it, what it says and when."
+msgstr "Kruit 查找联系方式并起草每封邮件。在你确认收件人、内容和发送时间之前，不会发出任何邮件。"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/recruiting/fieldLabels.ts
@@ -3251,6 +3436,7 @@ msgstr "正在加载工具…"
 msgid "Loading voice providers…"
 msgstr "正在加载语音提供方…"
 
+#: src/pages/ArtifactFolders.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/IntegrationSetup.tsx
 #: src/pages/Onboarding.tsx
@@ -3367,6 +3553,7 @@ msgid "Marked high signal"
 msgstr "已标记为高意向"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/Welcome.tsx
 msgid "Match"
 msgstr "符合"
 
@@ -3507,6 +3694,7 @@ msgstr "来自服务器的模型"
 msgid "Monthly"
 msgstr "每月"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "More"
 msgstr "更多"
@@ -3518,6 +3706,14 @@ msgstr "更多选项"
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "More sources"
 msgstr "更多来源"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Move the interview \"{title}\" with {guests} from {from} to {to} ({zone}), keeping its {minutes} minutes. Update the existing calendar event and keep its guests."
+msgstr "把与 {guests} 的面试“{title}”从 {from} 改到 {to}（{zone}），时长保持 {minutes} 分钟。更新现有的日历事件，参会人不变。"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Move the interview \"{title}\" with {guests} from {from} to {to} ({zone}). Update the existing calendar event and keep its guests."
+msgstr "把与 {guests} 的面试“{title}”从 {from} 改到 {to}（{zone}）。更新现有的日历事件，参会人不变。"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Move them to your shared memory."
@@ -3633,6 +3829,10 @@ msgstr "新建技能"
 msgid "New space"
 msgstr "新建工作区"
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "New time ({zone})"
+msgstr "新时间（{zone}）"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -3740,6 +3940,10 @@ msgstr "此日期范围内没有符合这些状态的事件。"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
 msgstr "尚无反馈。"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "No files yet."
+msgstr "还没有文件。"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "No Important records matched this filter."
@@ -4169,6 +4373,7 @@ msgstr "打开 <0>{0}</0> 完成登录。"
 msgid "Open calendar event"
 msgstr "打开日历事件"
 
+#: src/pages/recruiting/InterviewCalendar.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Open candidate"
 msgstr "打开候选人"
@@ -4202,6 +4407,10 @@ msgstr "打开职位对话以查看已保存的日历记录。"
 #: src/pages/ScratchpadSection.tsx
 msgid "Open work"
 msgstr "待办"
+
+#: src/pages/Welcome.tsx
+msgid "Open your first role in a minute."
+msgstr "一分钟开启你的第一个职位。"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -4242,6 +4451,10 @@ msgstr "自然"
 msgid "Organization-wide candidate-role records."
 msgstr "全组织的候选人岗位记录。"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Organizations"
+msgstr "组织"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Original job description"
 msgstr "原始职位描述"
@@ -4254,6 +4467,11 @@ msgstr "原始消息"
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Original source"
 msgstr "原始来源"
+
+#: src/pages/ArtifactFolders.tsx
+#: src/pages/Artifacts.tsx
+msgid "Other files"
+msgstr "其他文件"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Other material"
@@ -4298,6 +4516,10 @@ msgstr "外联漏斗"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Outreach status"
 msgstr "联系进展"
+
+#: src/pages/Welcome.tsx
+msgid "Outreach you approve"
+msgstr "由你批准的触达"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Overdue"
@@ -4345,6 +4567,10 @@ msgstr "已逾期"
 msgid "Past interviews"
 msgstr "已结束的面试"
 
+#: src/pages/Welcome.tsx
+msgid "Paste a job description or describe the role. The first ten candidates arrive in minutes, each with the evidence behind the match."
+msgstr "粘贴职位描述或直接描述职位。几分钟内就能看到前十位候选人，每位都附有匹配依据。"
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste a replacement key"
@@ -4357,6 +4583,10 @@ msgstr "粘贴服务器的 OpenAI 兼容地址。需要时 WeKruit Headhunter �
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
 msgstr "粘贴你的 API 密钥"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Patents"
+msgstr "专利"
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Pause"
@@ -4371,6 +4601,14 @@ msgstr "暂停考虑"
 msgid "Paused"
 msgstr "已暂停"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment details"
+msgstr "付款信息"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment received. Your new sending addresses are being set up."
+msgstr "已收到付款，新的发信邮箱正在开通。"
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Pending approval"
 msgstr "待批准"
@@ -4382,6 +4620,10 @@ msgstr "待结算用量"
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr "已找到的人档位不变。想按新要求重新核对，跟 Kruit 说一声。"
+
+#: src/pages/PlanUsage.tsx
+msgid "People contacted"
+msgstr "已联系人数"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Permission to share materials"
@@ -4405,6 +4647,10 @@ msgstr "置顶"
 msgid "Pipeline"
 msgstr "进展"
 
+#: src/pages/PlanUsage.tsx
+msgid "Plan"
+msgstr "套餐"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Plan interview"
 msgstr "安排面试"
@@ -4417,6 +4663,10 @@ msgstr "安排一次预约"
 msgid "Plan saved. Booking and sending still require approval."
 msgstr "安排已保存。预约和发送仍需批准。"
 
+#: src/components/LiveWork.tsx
+msgid "Planned the interview"
+msgstr "安排了面试"
+
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Planned, not sent"
 msgstr "已计划，未发送"
@@ -4424,6 +4674,10 @@ msgstr "已计划，未发送"
 #: src/components/LiveWork.tsx
 msgid "Planning the interview"
 msgstr "安排面试"
+
+#: src/pages/Welcome.tsx
+msgid "Platform engineer · Berlin"
+msgstr "平台工程师 · 柏林"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Playing…"
@@ -4473,16 +4727,21 @@ msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show 
 msgstr "准备将联系人添加到此岗位已保存的邮件序列“{0}”。发送前展示确切的收件人及已保存的邮箱。如果无法唯一确定此邮件序列，请让我选择，不要替换为其他序列。"
 
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Draft a reply to this email."
-msgstr "帮我起草这封邮件的回复。"
-
-#: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare drafts"
 msgstr "准备草稿"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare interview brief"
+msgstr "准备面试简报"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
 msgstr "根据已保存的证据，为这个岗位中选中的候选人准备个性化的第一封邮件和跟进邮件。缺少的联系方式保持未知。草稿保存在这里。不要发送任何邮件，也不要把任何人加入邮件活动。"
+
+#. placeholder {0}: person.name
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
+msgstr "为 {0} 准备面试简报：为什么匹配这个岗位、需要核实什么，以及建议的面试问题。保存到他们的笔记里。"
 
 #: src/components/LiveWork.tsx
 msgid "Preparing a question"
@@ -4526,6 +4785,7 @@ msgid "Primary pipeline campaign"
 msgstr "主要邮件活动"
 
 #: src/pages/recruiting/SequenceTab.tsx
+#: src/pages/Welcome.tsx
 msgid "Privacy"
 msgstr "隐私"
 
@@ -4593,6 +4853,10 @@ msgstr "搜索任务"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Providers"
 msgstr "提供方"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Publications"
+msgstr "出版物"
 
 #: src/pages/ActivityList.tsx
 msgid "Queued"
@@ -4688,10 +4952,6 @@ msgstr "重新连接"
 msgid "Reconnect {expiredCalendars}"
 msgstr "重新连接 {expiredCalendars}"
 
-#: src/pages/recruiting/AccountRecruitingView.tsx
-msgid "Reconnect Gmail"
-msgstr "重新连接 Gmail"
-
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Reconnecting"
 msgstr "正在重新连接"
@@ -4699,6 +4959,10 @@ msgstr "正在重新连接"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Recorded availability"
 msgstr "已记录的可用时间"
+
+#: src/components/LiveWork.tsx
+msgid "Recorded feedback"
+msgstr "记录了反馈"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Recorded times"
@@ -4866,6 +5130,14 @@ msgstr "替换密钥"
 msgid "Replied"
 msgstr "已回复"
 
+#: src/pages/Welcome.tsx
+msgid "Replies and interviews in one place"
+msgstr "回复和面试集中一处"
+
+#: src/pages/Welcome.tsx
+msgid "Replies land in the role. Kruit answers what it knows, asks you about the rest, and schedules interviews on your calendar."
+msgstr "回复会归到对应职位。Kruit 回答它知道的问题，其余的问你，并在你的日历上安排面试。"
+
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Reply failed"
 msgstr "回复失败"
@@ -4932,6 +5204,7 @@ msgstr "必填"
 msgid "Requirement {0}"
 msgstr "要求 {0}"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Requirements"
 msgstr "任职要求"
@@ -5280,10 +5553,6 @@ msgstr "运行中"
 msgid "Running · Stop"
 msgstr "运行中 · 停止"
 
-#: src/components/LiveWork.tsx
-msgid "Working on it"
-msgstr "处理中"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Running…"
 msgstr "正在运行…"
@@ -5344,6 +5613,7 @@ msgstr "已保存的候选人来源"
 msgid "Saved candidate totals"
 msgstr "已保存的候选人总数"
 
+#: src/components/LiveWork.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Saved candidates"
 msgstr "已保存的候选人"
@@ -5409,6 +5679,10 @@ msgstr "已保存的来源报告"
 msgid "Saved source rows"
 msgstr "已保存的来源行"
 
+#: src/components/LiveWork.tsx
+msgid "Saved the role"
+msgstr "保存了岗位"
+
 #: src/pages/ScratchpadSection.tsx
 msgid "Saved, but list refresh failed"
 msgstr "已保存，但列表刷新失败"
@@ -5454,6 +5728,10 @@ msgstr "正在保存你的工作区"
 #: src/pages/shell/dialogs.tsx
 msgid "Saving…"
 msgstr "正在保存…"
+
+#: src/pages/Welcome.tsx
+msgid "Say who you need. Kruit brings you the people."
+msgstr "说出你要找谁，Kruit 帮你把人找来。"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Scaling"
@@ -5545,6 +5823,10 @@ msgstr "搜索提示"
 msgid "Search hint {0}"
 msgstr "搜索提示 {0}"
 
+#: src/pages/Welcome.tsx
+msgid "Search in plain words"
+msgstr "用日常语言搜索"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Search loaded candidates"
 msgstr "搜索已加载的候选人"
@@ -5577,6 +5859,10 @@ msgstr "搜索邮件序列…"
 #: src/pages/ActivityList.tsx
 msgid "Search: {0}"
 msgstr "搜索：{0}"
+
+#: src/components/LiveWork.tsx
+msgid "Searched candidates"
+msgstr "搜索了候选人"
 
 #: src/components/LiveWork.tsx
 msgid "Searching candidates"
@@ -5639,6 +5925,10 @@ msgstr "发送失败"
 msgid "Send feedback"
 msgstr "发送反馈"
 
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr "发送邀请"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send on day"
 msgstr "发送日"
@@ -5659,10 +5949,30 @@ msgstr "按 Enter 发送"
 msgid "Sender unavailable"
 msgstr "发件人不可用"
 
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Sending address"
+msgstr "发信邮箱"
+
+#: src/pages/PlanUsage.tsx
+msgid "Sending addresses"
+msgstr "发信邮箱"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Sending addresses updated"
+msgstr "发信邮箱已更新"
+
 #: src/components/AskCard.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Sending…"
 msgstr "正在发送…"
+
+#: src/pages/Welcome.tsx
+msgid "Senior backend engineer in Berlin, Go and Kubernetes, five years or more."
+msgstr "柏林的高级后端工程师，Go 和 Kubernetes，五年以上经验。"
+
+#: src/pages/Welcome.tsx
+msgid "Senior Go developer · Remote, Germany"
+msgstr "高级 Go 开发者 · 远程，德国"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Seniority"
@@ -5797,6 +6107,7 @@ msgstr "从搜索结果中把人选加入候选名单，就会保留在这里。
 msgid "Shortlist period"
 msgstr "入围时间范围"
 
+#: src/pages/PlanUsage.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -5876,6 +6187,10 @@ msgstr "Slack 消息"
 #: src/pages/RoutineEditor.tsx
 msgid "Slack not enabled"
 msgstr "未启用 Slack"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "So Kruit can book interviews"
+msgstr "连上后 Kruit 可以帮你约面试"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Some calendars are unavailable."
@@ -6040,6 +6355,10 @@ msgstr "步骤"
 msgid "Steps not reported"
 msgstr "未提供步骤"
 
+#: src/components/LiveWork.tsx
+msgid "Still searching. Email you when it's done?"
+msgstr "还在找。找完后发邮件提醒你吗？"
+
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Stop considering"
 msgstr "停止考虑"
@@ -6132,6 +6451,10 @@ msgstr "Teams 消息"
 #: src/pages/RoutineEditor.tsx
 msgid "Teams not enabled"
 msgstr "未启用 Teams"
+
+#: src/pages/Welcome.tsx
+msgid "Terms"
+msgstr "条款"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Test run"
@@ -6549,6 +6872,10 @@ msgstr "查看邮件序列"
 msgid "Voice"
 msgstr "语音"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Volunteering"
+msgstr "志愿经历"
+
 #: src/pages/shell/message-cards.tsx
 msgid "Vote"
 msgstr "投票"
@@ -6572,6 +6899,10 @@ msgstr "等待中…"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "We couldn’t match this profile to one candidate in this role."
 msgstr "无法确认这份档案对应本岗位的哪位候选人。"
+
+#: src/components/LiveWork.tsx
+msgid "We'll email you when it's done."
+msgstr "找完后会发邮件提醒你。"
 
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
@@ -6642,6 +6973,10 @@ msgstr "去哪里找"
 msgid "Who are you looking for?"
 msgstr "你在找什么样的人？"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Why they match"
+msgstr "匹配原因"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Work"
 msgstr "工作"
@@ -6663,6 +6998,10 @@ msgid "Workflow status"
 msgstr "流程状态"
 
 #: src/components/LiveWork.tsx
+msgid "Working on it"
+msgstr "处理中"
+
+#: src/components/LiveWork.tsx
 msgid "Working…"
 msgstr "处理中…"
 
@@ -6682,9 +7021,17 @@ msgstr "如果没有自动跳转，可以关闭此标签页。"
 msgid "You can close this window."
 msgstr "可以关闭此窗口。"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "You pay {setupTotal} for the new domains and the rest of this month now. Your monthly total becomes {total}."
+msgstr "现在支付新域名费 {setupTotal} 和本月剩余天数的费用。之后每月共 {total}。"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "You pay for the rest of this month now. Your monthly total becomes {total}."
+msgstr "现在支付本月剩余天数的费用。之后每月共 {total}。"
+
 #: src/pages/Welcome.tsx
-msgid "Your recruiting workspace."
-msgstr "你的招聘工作区。"
+msgid "Your recruiting assistant finds candidates, shows why each one fits, drafts outreach you approve, and books interviews on your calendar."
+msgstr "你的招聘助手寻找候选人，说明每个人为什么合适，起草由你批准的触达邮件，并在你的日历上约好面试。"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Your tasks"
@@ -6693,56 +7040,3 @@ msgstr "你的任务"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "未保存的更改将丢失。"
-
-#: src/components/LiveWork.tsx
-msgid "Finding email addresses"
-msgstr "查找邮箱"
-
-#: src/components/LiveWork.tsx
-msgid "Searched candidates"
-msgstr "搜索了候选人"
-
-#: src/components/LiveWork.tsx
-msgid "Found the candidate"
-msgstr "找到了候选人"
-
-#: src/components/LiveWork.tsx
-msgid "Assessed candidates"
-msgstr "评估了候选人"
-
-#: src/components/LiveWork.tsx
-msgid "Drafted an email"
-msgstr "起草了邮件"
-
-#: src/components/LiveWork.tsx
-msgid "Planned the interview"
-msgstr "安排了面试"
-
-#: src/components/LiveWork.tsx
-msgid "Saved the role"
-msgstr "保存了岗位"
-
-#: src/components/LiveWork.tsx
-msgid "Recorded feedback"
-msgstr "记录了反馈"
-
-#: src/pages/Artifacts.tsx
-msgid "Files"
-msgstr "文件"
-
-#: src/pages/ArtifactFolders.tsx
-msgid "{count, plural, one {# file} other {# files}}"
-msgstr "{count, plural, other {# 个文件}}"
-
-#: src/pages/ArtifactFolders.tsx
-msgid "No files yet."
-msgstr "还没有文件。"
-
-#: src/pages/ArtifactFolders.tsx
-#: src/pages/Artifacts.tsx
-msgid "Other files"
-msgstr "其他文件"
-
-#: src/pages/ArtifactFolders.tsx
-msgid "Archived roles"
-msgstr "已归档的职位"

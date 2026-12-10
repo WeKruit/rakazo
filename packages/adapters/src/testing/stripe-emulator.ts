@@ -11,6 +11,11 @@ export class StripeEmulator {
   readonly customers = new Map<string, Record<string, unknown>>();
   readonly sessions: StripeCheckoutSession[] = [];
   readonly subscriptions: StripeSubscriptionRecord[] = [];
+  readonly portalConfigurations: {
+    id: string;
+    metadata: Record<string, string>;
+    form: Record<string, string>;
+  }[] = [];
   /** Largest page the list endpoint returns; lower it to exercise pagination. */
   pageSize = 100;
   /** Next response fails with this Stripe error. */
@@ -99,6 +104,15 @@ export class StripeEmulator {
         currency: "usd",
         recurring: { interval: "month", interval_count: 1 },
       });
+    const oneTime = /^\/v1\/prices\/([^/]+)$/.exec(path);
+    if (method === "GET" && oneTime)
+      return Response.json({
+        id: decodeURIComponent(oneTime[1]!),
+        object: "price",
+        unit_amount: 5000,
+        currency: "usd",
+        recurring: null,
+      });
     if (method === "POST" && path === "/v1/customers") {
       const id = `cus_fake_${this.customers.size + 1}`;
       const customer = { id, object: "customer", email: form.email, metadata: {} };
@@ -147,6 +161,17 @@ export class StripeEmulator {
       found.status = "expired";
       return Response.json({ id: found.id, object: "checkout.session", status: "expired" });
     }
+    if (method === "GET" && path === "/v1/billing_portal/configurations")
+      return Response.json({ object: "list", has_more: false, data: this.portalConfigurations });
+    if (method === "POST" && path === "/v1/billing_portal/configurations") {
+      const created = {
+        id: `bpc_fake_${this.portalConfigurations.length + 1}`,
+        metadata: { rakazo: form["metadata[rakazo]"] ?? "" },
+        form,
+      };
+      this.portalConfigurations.push(created);
+      return Response.json(created);
+    }
     if (method === "POST" && path === "/v1/billing_portal/sessions")
       return Response.json({
         id: "bps_fake",
@@ -174,6 +199,15 @@ export class StripeEmulator {
       return Response.json(found);
     }
     const subscription = /^\/v1\/subscriptions\/([^/]+)$/.exec(path);
+    if (method === "POST" && subscription) {
+      // A subscription update: item quantities; invoice items are recorded in the request log.
+      const found = this.subscriptions.find((s) => s.id === decodeURIComponent(subscription[1]!));
+      if (!found) return stripeError(404, "No such subscription");
+      const changed = found.items.data.find((i) => i.id === form["items[0][id]"]);
+      if (!changed) return stripeError(400, "No such subscription item");
+      changed.quantity = Number(form["items[0][quantity]"]);
+      return Response.json(found);
+    }
     if (method === "DELETE" && subscription) {
       const found = this.subscriptions.find((s) => s.id === decodeURIComponent(subscription[1]!));
       if (!found) return stripeError(404, "No such subscription");

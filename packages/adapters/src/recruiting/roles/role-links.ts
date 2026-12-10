@@ -21,3 +21,48 @@ export async function roleLinkBlocks(
     return role && groupId ? [{ kind: "role_link" as const, groupId, title: role.title }] : [];
   });
 }
+
+const PERSON_VIEWS = {
+  profile: "contact",
+  emails: "thread",
+  interview: "interview",
+  notes: "notes",
+  resume: "resume",
+} as const;
+
+/**
+ * Cards that open the named people in their role at one tab (profile, emails, interview, notes or
+ * résumé), for this user's own roles only. The web drawer restores `<view>.<key>` for a role's
+ * person by their saved search key or CRM record, as a shared link does.
+ */
+export async function personLinkBlocks(
+  prisma: Pick<PrismaClient, "recruitingRole">,
+  owner: { spaceId: string; userId: string },
+  items: readonly {
+    roleId: string;
+    candidateKey: string;
+    name: string;
+    tab: keyof typeof PERSON_VIEWS;
+  }[],
+) {
+  const byRole = new Map(
+    await Promise.all(
+      [...new Set(items.map((item) => item.roleId))].map(
+        async (id) => [id, (await roleLinkBlocks(prisma, owner, [id]))[0]] as const,
+      ),
+    ),
+  );
+  return items.flatMap((item) => {
+    const role = byRole.get(item.roleId);
+    if (!role) return [];
+    const key = /^(sourced|crm):/.test(item.candidateKey)
+      ? item.candidateKey
+      : `sourced:${item.candidateKey}`;
+    return [
+      {
+        ...role,
+        person: { name: item.name, detail: `${PERSON_VIEWS[item.tab]}.${key}` },
+      },
+    ];
+  });
+}

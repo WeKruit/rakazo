@@ -70,7 +70,7 @@ import {
   SmtpEmailProvider,
   StripeBillingProvider,
   sandboxProviderOptionsFromEnv,
-  stripeBillingConfigFromEnv,
+  stripeBillingConfigsFromEnv,
   toTeamChatInbound,
   withSecretPersistence,
 } from "@rakazo/adapters";
@@ -123,6 +123,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createBillingService } from "./billing.js";
 import { mountBillingRoutes } from "./billing-webhook.js";
+import { createMailboxBillingService } from "./mailbox-billing.js";
 import type { AppEnv } from "./env.js";
 import { loadEnv } from "./env.js";
 import { healthRoutes } from "./health.js";
@@ -189,6 +190,8 @@ export async function createApp(
     messaging?: MessagingSurface;
     email?: TransactionalEmailProvider;
     billing?: BillingProvider;
+    /** Mailbox sales through a test provider, with the price it sells. */
+    mailboxBilling?: { provider: BillingProvider; priceId: string };
     remoteConnectors?: RemoteConnectorDependencies;
     web?: WebProvider;
     logger?: Logger;
@@ -205,6 +208,7 @@ export async function createApp(
     messaging: messagingOverride,
     email: emailOverride,
     billing: billingOverride,
+    mailboxBilling: mailboxBillingOverride,
     remoteConnectors,
     web: webOverride,
     logger: loggerOverride,
@@ -414,12 +418,30 @@ export async function createApp(
     (env.smtpUrl
       ? new SmtpEmailProvider({ url: env.smtpUrl, from: env.emailFrom ?? "" })
       : localEmailEmulator);
-  const stripeBilling = stripeBillingConfigFromEnv(env);
+  const stripeBilling = stripeBillingConfigsFromEnv(env);
   const billingProvider: BillingProvider | undefined =
-    billingOverride ?? (stripeBilling ? new StripeBillingProvider(stripeBilling) : undefined);
+    billingOverride ??
+    (stripeBilling.seats ? new StripeBillingProvider(stripeBilling.seats) : undefined);
   const billing = billingProvider
     ? createBillingService({ prisma, provider: billingProvider, webOrigin: env.webOrigin })
     : undefined;
+  const mailboxBillingProvider: BillingProvider | undefined =
+    mailboxBillingOverride?.provider ??
+    (stripeBilling.mailboxes ? new StripeBillingProvider(stripeBilling.mailboxes) : undefined);
+  const mailboxPriceId = mailboxBillingOverride?.priceId ?? stripeBilling.mailboxes?.priceId;
+  const mailboxBilling =
+    mailboxBillingProvider && mailboxPriceId
+      ? createMailboxBillingService({
+          prisma,
+          provider: mailboxBillingProvider,
+          priceId: mailboxPriceId,
+          ...(stripeBilling.mailboxes?.setupPriceId
+            ? { setupPriceId: stripeBilling.mailboxes.setupPriceId }
+            : {}),
+          jobs: { enqueue: (job) => jobs.enqueue(job) },
+          webOrigin: env.webOrigin,
+        })
+      : undefined;
   const installed = new InstalledConnectorProvider(
     prisma,
     secrets,
@@ -687,6 +709,7 @@ export async function createApp(
     artifacts,
     dataDir: env.dataDir,
     billing,
+    mailboxBilling,
     messaging: {
       enabled: Boolean(messaging),
       providers: messaging?.platforms().map((platform) => platform.provider) ?? [],
@@ -771,7 +794,11 @@ export async function createApp(
   app.get("/api/auth/capabilities", async (c) => {
     return c.json({
       sso: env.oidc
-        ? { name: env.oidc.name, availability: auth.ssoAvailability() ?? "checking" }
+        ? {
+            name: env.oidc.name,
+            availability: auth.ssoAvailability() ?? "checking",
+            ...(env.oidc.domains ? { domains: env.oidc.domains } : {}),
+          }
         : null,
       passwordAuth: env.passwordAuth !== false,
       google: Boolean(env.google),
@@ -879,10 +906,12 @@ export async function createApp(
     remote: remoteConnectors,
     signal: shutdown.signal,
   });
-  if (billing && billingProvider) {
+  const webhookProvider = billingProvider ?? mailboxBillingProvider;
+  if (webhookProvider) {
     mountBillingRoutes(app, {
       billing,
-      provider: billingProvider,
+      mailboxes: mailboxBilling,
+      provider: webhookProvider,
       webOrigin: env.webOrigin,
       authenticate: sessionActor,
     });

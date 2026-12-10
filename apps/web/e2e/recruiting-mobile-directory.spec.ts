@@ -72,7 +72,7 @@ test("the phone drawer opens the complete role directory", async ({ page }, info
   await directory.click();
   await expect(page).toHaveURL(/view=roles/);
   await expect(page.getByRole("heading", { name: "All roles", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Directory role 6", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Directory role 6", exact: true })).toBeVisible();
   await expect(page.getByText("1–6 of 6", { exact: true })).toBeVisible();
   await captureScreenshot(page, info, "phone-role-directory-390");
 });

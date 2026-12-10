@@ -126,7 +126,7 @@ export function mountMailPush(app: Hono, deps: Deps): void {
         apiUrl: deps.apiUrl,
         signal: AbortSignal.any([deps.signal, AbortSignal.timeout(60_000)]),
       });
-      if (!("added" in outcome) || outcome.added || outcome.removed)
+      if (!("added" in outcome) || outcome.added || outcome.removed || outcome.resumed)
         getLogger().info("mail_push.instantly.webhooks", outcome);
     } catch (error) {
       getLogger().warn("mail_push.instantly.webhook_failed", { reason: String(error) });

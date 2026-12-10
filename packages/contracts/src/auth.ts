@@ -5,6 +5,8 @@ export const authCapabilitiesSchema = z.object({
     .object({
       name: z.string().min(1),
       availability: z.enum(["available", "unavailable", "checking"]),
+      /** When set, sign-in offers this provider only for emails at these domains. */
+      domains: z.array(z.string().min(1)).optional(),
     })
     .nullable(),
   passwordAuth: z.boolean(),

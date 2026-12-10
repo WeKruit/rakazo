@@ -7,7 +7,7 @@ import {
   STRIPE_API_VERSION,
   StripeBillingProvider,
   signStripeWebhook,
-  stripeBillingConfigFromEnv,
+  stripeBillingConfigsFromEnv,
 } from "./stripe-billing.js";
 
 function setup() {
@@ -61,6 +61,68 @@ describe("Stripe billing HTTP boundary", () => {
 
     await provider.createCheckout({ customerId, seats: 4, trialDays: 14, ...urls });
     expect(wire.requests.at(-1)!.form["subscription_data[trial_period_days]"]).toBe("14");
+  });
+
+  it("charges a one-time item per unit at checkout and with an added quantity at once", async () => {
+    const { wire, provider } = setup();
+    const { customerId } = await provider.createCustomer({ email: "a@example.com", userId: "u_1" });
+    const oneTime = { priceId: "price_domain", quantity: 1 };
+    await provider.createCheckout({ customerId, seats: 1, oneTime, ...urls });
+    expect(wire.requests.at(-1)!.form).toMatchObject({
+      "line_items[1][price]": "price_domain",
+      "line_items[1][quantity]": "1",
+    });
+    expect(await provider.getOneTimePrice("price_domain")).toEqual({
+      amount: 5000,
+      currency: "usd",
+    });
+
+    const subscriptionId = wire.completeCheckout(customerId);
+    const snapshot = (await provider.getCustomerSubscription(customerId))!;
+    await provider.updateSeats(snapshot.subscriptionItemId, 3, {
+      subscriptionId,
+      oneTime: { priceId: "price_domain", quantity: 2 },
+    });
+    expect(wire.requests.at(-1)!.form).toMatchObject({
+      "items[0][id]": snapshot.subscriptionItemId,
+      "items[0][quantity]": "3",
+      "add_invoice_items[0][price]": "price_domain",
+      "add_invoice_items[0][quantity]": "2",
+      proration_behavior: "always_invoice",
+      payment_behavior: "error_if_incomplete",
+    });
+    expect((await provider.getCustomerSubscription(customerId))?.seats).toBe(3);
+  });
+
+  it("opens a cancel-only portal for units sold through the product, creating it once", async () => {
+    const wire = new StripeEmulator();
+    const provider = new StripeBillingProvider({
+      secretKey: wire.secretKey,
+      webhookSecret: "whsec_fake",
+      priceId: wire.priceId,
+      portalCancelOnly: true,
+      fetch: wire.fetch,
+    });
+    const { customerId } = await provider.createCustomer({ email: "a@example.com", userId: "u_1" });
+    await provider.createPortal({ customerId, returnUrl: urls.successUrl });
+    await provider.createPortal({ customerId, returnUrl: urls.successUrl });
+    expect(wire.portalConfigurations).toHaveLength(1);
+    expect(wire.portalConfigurations[0]!.form).toMatchObject({
+      "features[subscription_update][enabled]": "false",
+      "features[subscription_cancel][mode]": "at_period_end",
+      "features[subscription_cancel][proration_behavior]": "none",
+    });
+    expect(wire.requests.at(-1)!.form.configuration).toBe(wire.portalConfigurations[0]!.id);
+    // A fresh process finds the configuration it made before instead of making another.
+    const again = new StripeBillingProvider({
+      secretKey: wire.secretKey,
+      webhookSecret: "whsec_fake",
+      priceId: wire.priceId,
+      portalCancelOnly: true,
+      fetch: wire.fetch,
+    });
+    await again.createPortal({ customerId, returnUrl: urls.successUrl });
+    expect(wire.portalConfigurations).toHaveLength(1);
   });
 
   it("expires unfinished checkouts, including past the first page, and leaves a paid one", async () => {
@@ -172,21 +234,35 @@ describe("Stripe billing HTTP boundary", () => {
   });
 });
 
-describe("stripeBillingConfigFromEnv", () => {
-  it("is disabled when unset and complete when all are set", () => {
-    expect(stripeBillingConfigFromEnv({})).toBeUndefined();
+describe("stripeBillingConfigsFromEnv", () => {
+  it("turns on each price that is set, sharing the account key", () => {
+    const account = { stripeSecretKey: "sk_test_fake", stripeWebhookSecret: "whsec_fake" };
+    expect(stripeBillingConfigsFromEnv({})).toEqual({});
+    // The key alone sells nothing, so it is not an error.
+    expect(stripeBillingConfigsFromEnv(account)).toEqual({});
+    expect(stripeBillingConfigsFromEnv({ ...account, stripePriceId: "price_fake" })).toEqual({
+      seats: { secretKey: "sk_test_fake", webhookSecret: "whsec_fake", priceId: "price_fake" },
+    });
     expect(
-      stripeBillingConfigFromEnv({
-        stripeSecretKey: "sk_test_fake",
-        stripeWebhookSecret: "whsec_fake",
-        stripePriceId: "price_fake",
+      stripeBillingConfigsFromEnv({
+        ...account,
+        stripeMailboxPriceId: "price_mailbox",
+        stripeMailboxSetupPriceId: "price_domain",
       }),
-    ).toEqual({ secretKey: "sk_test_fake", webhookSecret: "whsec_fake", priceId: "price_fake" });
+    ).toEqual({
+      mailboxes: {
+        secretKey: "sk_test_fake",
+        webhookSecret: "whsec_fake",
+        priceId: "price_mailbox",
+        setupPriceId: "price_domain",
+        portalCancelOnly: true,
+      },
+    });
   });
 
-  it("names the missing variables when partially configured", () => {
-    expect(() => stripeBillingConfigFromEnv({ stripeSecretKey: "sk_test_fake" })).toThrow(
-      "STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID",
+  it("names the missing variables when a price is set without the account", () => {
+    expect(() => stripeBillingConfigsFromEnv({ stripeMailboxPriceId: "price_mailbox" })).toThrow(
+      "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET",
     );
   });
 });

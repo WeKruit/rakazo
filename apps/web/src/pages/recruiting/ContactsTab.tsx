@@ -16,6 +16,7 @@ import type { ProfileCriterionRevision } from "./profile";
 import { candidateSections } from "./profile";
 import { RetryNotice } from "./RetryNotice";
 import { linkedinIdentity } from "./roleCandidates";
+import { ShortlistSaveError } from "./ShortlistSaveError";
 import type { RecruitingTabProps } from "./shared";
 import {
   CrmGate,
@@ -203,8 +204,8 @@ export function ContactsTab(
   const openId = detail?.current?.person.candidateId;
   // A shared or reloaded link reopens its person once the list shows them.
   const pendingDetail = detail?.pending;
-  const prefix = "contact.sourced:";
-  const key = pendingDetail?.startsWith(prefix) ? pendingDetail.slice(prefix.length) : undefined;
+  // Any tab of a sourced person: "<view>.sourced:<key>" (profile, interview, notes …).
+  const key = pendingDetail?.match(/^[a-z]+\.sourced:(.+)$/)?.[1];
   const offPage = key && !rows.some(row=>row.sourced?.candidateKey===key);
   const profile = useKeyedRead(
     offPage ? JSON.stringify(["publishedCandidate",props.spaceId,props.roleId,key]) : null,
@@ -230,14 +231,14 @@ export function ContactsTab(
     if (key && person?.candidateKey === key && person.roleId === props.roleId) {
       const found = target(-1, {key:"sourced:"+key, name:person.name, title:person.title, location:person.location,
         email:person.email ?? null, linkedinUrl:person.linkedinUrl, sourced:person, crm:null});
-      if (found) detail.restore(found);
+      if (found) detail.restore(pendingDetailTarget(found, pendingDetail) ?? found);
     }
   }, [pendingDetail, rows, profile.data, props.roleId]);
 
   const toolbar = (
-    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-1 text-xs text-muted-foreground">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-auto text-xs text-muted-foreground">
       {total !== null ? (
-        <p>
+        <p className="whitespace-nowrap">
           <Plural value={total} _1="# candidate" other="# candidates" />
         </p>
       ) : null}
@@ -402,7 +403,7 @@ export function ContactsTab(
                 </span>
                 {candidate && sourced?.shortlistFailedKey === candidate.candidateKey ? (
                   <p role="alert" className="mt-1 text-xs text-destructive">
-                    <Trans>Could not save shortlist</Trans>
+                    <ShortlistSaveError />
                   </p>
                 ) : null}
               </>

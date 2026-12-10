@@ -1,7 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/web-lazy";
-import type { AskAnswer, MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
+import type {
+  AskAnswer,
+  MessageFeedbackDetail,
+  MessageReaction,
+  ThreadMessage,
+} from "@rakazo/contracts";
+import { MESSAGE_REACTIONS } from "@rakazo/contracts";
 import {
   isPendingUserMessage,
   isToolActivityBlock,
@@ -14,6 +19,7 @@ import { memo, useContext, useMemo, useState } from "react";
 import { AskPanelContext, AskSuggestionContext, RoleFeedbackContext } from "../components/ask-panel";
 import { DeferredMenu, DeferredPopover } from "../components/DeferredPopover";
 import { lazyPanel } from "../components/ErrorBoundary";
+import { newClientId } from "../lib/client-id";
 import { withFeatureMessages } from "../lib/i18n";
 
 const ArtifactFileCard = lazyPanel(() =>
@@ -27,6 +33,7 @@ const AskCard = lazyPanel(() =>
 );
 
 import { CandidateSubsetReport } from "./recruiting/CandidateSubsetReport";
+import { ReplyFeedbackForm } from "./shell/ReplyFeedbackForm";
 import { CollaborationMarker } from "../components/ai/CollaborationMarker";
 
 const CloudAgentCard = lazyPanel(() =>
@@ -94,22 +101,37 @@ const ViewBlockView = lazyPanel(() =>
 );
 
 const FALLBACK_BOT_COLOR = "#85858A";
+/** A reaction; sent again with the same nonce, it adds what went wrong to a rating. */
+export type ReactToMessage = (
+  message: ThreadMessage,
+  reaction: MessageReaction,
+  options?: { clientNonce?: string; feedback?: MessageFeedbackDetail },
+) => Promise<void>;
 export const MessageHoverActions = memo(function MessageHoverActions({
   message,
   side,
   below = false,
+  canReact,
   onReply,
   onReact,
 }: {
   message: ThreadMessage;
   side: "start" | "end";
   below?: boolean;
+  /** Only the latest assistant reply offers reactions (reactionTargetId). */
+  canReact: boolean;
   onReply: (message: ThreadMessage) => void;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onReact: ReactToMessage;
 }) {
   const { t } = useLingui();
   const [moreOpen, setMoreOpen] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
+  // The 👎 already sent, whose reasons the open form adds to.
+  const [ratingNonce, setRatingNonce] = useState<string | null>(null);
+  const closeReactions = (open: boolean) => {
+    setReactionsOpen(open);
+    if (!open) setRatingNonce(null);
+  };
 
   // Streaming progress bubbles keep hover free for selection / stop clicks; a local echo
   // has no server id to reply to or react to until its send is confirmed.
@@ -127,10 +149,10 @@ export const MessageHoverActions = memo(function MessageHoverActions({
   return (
     <MessageHoverMetadata pinned={moreOpen || reactionsOpen} side={side} below={below}>
       <div data-testid="message-hover-actions" className="flex items-center gap-0.5">
-        {canReactToThreadMessage(message) ? (
+        {canReact ? (
           <DeferredPopover
             open={reactionsOpen}
-            onOpenChange={setReactionsOpen}
+            onOpenChange={closeReactions}
             trigger={<Smile size={15} strokeWidth={1.7} />}
             triggerProps={{
               "aria-label": t`React`,
@@ -143,20 +165,36 @@ export const MessageHoverActions = memo(function MessageHoverActions({
             className="w-auto flex-row gap-0 rounded-2xl p-1.5"
             label={t`Reactions`}
           >
-            {MESSAGE_REACTIONS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                aria-label={emoji}
-                className="grid h-11 w-11 place-items-center rounded-xl text-2xl hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                onClick={() => {
-                  setReactionsOpen(false);
-                  void onReact(message, emoji);
+            {ratingNonce ? (
+              <ReplyFeedbackForm
+                onSkip={() => closeReactions(false)}
+                onSubmit={(feedback) => {
+                  void onReact(message, "👎", { clientNonce: ratingNonce, feedback });
+                  closeReactions(false);
                 }}
-              >
-                {emoji}
-              </button>
-            ))}
+              />
+            ) : (
+              MESSAGE_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  aria-label={emoji}
+                  className="grid h-11 w-11 place-items-center rounded-xl text-2xl hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                  onClick={() => {
+                    if (emoji !== "👎") {
+                      closeReactions(false);
+                      void onReact(message, emoji);
+                      return;
+                    }
+                    const clientNonce = newClientId();
+                    setRatingNonce(clientNonce);
+                    void onReact(message, emoji, { clientNonce });
+                  }}
+                >
+                  {emoji}
+                </button>
+              ))
+            )}
           </DeferredPopover>
         ) : null}
         <button
@@ -746,6 +784,7 @@ export const MessageView = memo(function MessageView({
               key={i}
               groupId={block.groupId}
               title={block.title}
+              person={block.person}
               // A role team's card copied here opens the role's conversation at that card.
               messageId={
                 block.messageId ?? message.blocks.flatMap((other) =>
@@ -850,10 +889,13 @@ export const MessageView = memo(function MessageView({
 function RoleLinkCard({
   groupId,
   title,
+  person,
   messageId,
 }: {
   groupId: string;
   title: string;
+  /** Opens this person in the role at one tab (their profile, emails, interview …). */
+  person?: { name: string; detail: string };
   messageId?: string;
 }) {
   // The role's cards are shown only in its own conversation; here the link says one waits.
@@ -862,7 +904,19 @@ function RoleLinkCard({
     <div className="flex justify-start">
       <div className="flex w-[min(360px,90%)] items-center justify-between gap-3 rounded-[18px] border border-border bg-muted px-[18px] py-3.5">
         <span className="flex min-w-0 flex-col">
-          <span className="break-words text-[15px] font-medium text-foreground" dir="auto">
+          {person ? (
+            <span className="break-words text-[15px] font-medium text-foreground" dir="auto">
+              {person.name}
+            </span>
+          ) : null}
+          <span
+            className={
+              person
+                ? "break-words text-[12.5px] text-muted-foreground"
+                : "break-words text-[15px] font-medium text-foreground"
+            }
+            dir="auto"
+          >
             {title}
           </span>
           {attention ? (
@@ -876,10 +930,14 @@ function RoleLinkCard({
           ) : null}
         </span>
         <a
-          href={`/app/g/${encodeURIComponent(groupId)}?view=conversation${messageId ? `&m=${encodeURIComponent(messageId)}` : ""}`}
+          href={
+            person
+              ? `/app/g/${encodeURIComponent(groupId)}?view=contacts&detail=${encodeURIComponent(person.detail)}`
+              : `/app/g/${encodeURIComponent(groupId)}?view=conversation${messageId ? `&m=${encodeURIComponent(messageId)}` : ""}`
+          }
           className={buttonVariants({ size: "sm" })}
         >
-          <Trans>Open role</Trans>
+          {person ? <Trans>Open</Trans> : <Trans>Open role</Trans>}
         </a>
       </div>
     </div>

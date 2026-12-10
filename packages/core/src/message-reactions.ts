@@ -1,4 +1,9 @@
-import { type MessageBlock, type MessageReaction, MessageReactionSchema } from "@rakazo/contracts";
+import {
+  canReactToThreadMessage,
+  type MessageBlock,
+  type MessageReaction,
+  MessageReactionSchema,
+} from "@rakazo/contracts";
 
 type ReactionMessage = {
   id: string;
@@ -35,4 +40,15 @@ export function projectMessageReactions<Message extends ReactionMessage>(
     return false;
   });
   return { visibleMessages, reactions };
+}
+
+/**
+ * The one reply that offers reactions: the latest assistant reply, as in ChatGPT and Claude, so
+ * earlier messages stay uncluttered. Reactions already given stay visible on their messages.
+ */
+export function reactionTargetId(
+  messages: readonly Pick<ReactionMessage, "id" | "role" | "blocks">[],
+): string | undefined {
+  return messages.findLast((message) => message.role === "bot" && canReactToThreadMessage(message))
+    ?.id;
 }

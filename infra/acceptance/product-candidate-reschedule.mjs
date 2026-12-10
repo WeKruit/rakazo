@@ -248,9 +248,12 @@ export async function checkReschedule({
   );
   const limitedContacts = filing[1].receipts.map((row) => row.result)
     .filter((item) => item.category === "contact" && item.providerMessageId === fresh.id);
-  assert.ok(limitedContacts.length > 0, "The interview contact was not filed against the latest original");
-  assert.ok(limitedContacts.every((item) => item.preferredContact !== true),
-    "An interview-only number became a standing contact preference");
+  const filingMisses = [
+    ...(limitedContacts.length ? [] : ["The interview contact was not filed against the latest original"]),
+    ...(limitedContacts.every((item) => item.preferredContact !== true)
+      ? []
+      : ["An interview-only number became a standing contact preference"]),
+  ];
   assert.equal(after.filter((e) => e.status !== "cancelled").length, 1);
   const updated = after.find((e) => e.id === original.id);
   assert.equal(+new Date(updated.start.dateTime), +latest);
@@ -260,6 +263,62 @@ export async function checkReschedule({
     original.attendees.map((v) => v.email).sort(),
   );
   assert.equal(effect.status, "completed");
-  evidence.passed = evidence.reviewer.pass === true;
-  assert.ok(evidence.passed, JSON.stringify(evidence.reviewer.reasons));
+  // Judged at the end, so one run also shows whether the page and the recruiter's changes work.
+  const candidateReview = evidence.reviewer;
+
+  // The role's Interview page (the same read the board, detail and candidate drawer use) follows
+  // each change, and the recruiter's own move and cancel, sent the way the page's controls send
+  // them, go through the role agent and its approval card to the same calendar event.
+  const eventId = cal.id + ":" + original.id;
+  const shown = (label, check) =>
+    wait(label, async () => {
+      const read = await rpc("recruiting/correspondence", { groupId: group.id, view: "interview", limit: 200 });
+      const row = read.events?.find((event) => event.id === eventId);
+      return row && check(row) ? row : null;
+    });
+  evidence.pageAfterCandidateMove = await shown("Interview page shows the candidate's new time", (row) =>
+    +new Date(row.start) === +latest && row.status !== "cancelled");
+  const pageText = (d) => d.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short", timeZone: "America/Chicago" });
+  // As the page names them: the guests with a response, not the organizer.
+  const guests = evidence.pageAfterCandidateMove.attendeeResponses.map((v) => v.email).join(", ");
+  const approveNext = async (label, text, rule) => {
+    await rpc("threads/send", { groupId: group.id, addressing: "coordinator", text });
+    const card = await wait(label, async () => {
+      const { messages } = await rpc("threads/messages", { groupId: group.id, includePeerRuns: true });
+      for (const m of [...messages].reverse())
+        for (const b of m.blocks ?? [])
+          if (b.kind === "ask" && (!b.status || b.status === "pending") && b.approvalEffectId)
+            return { messageId: m.id, runId: m.runId, block: b };
+    });
+    const choice = await agent(
+      "You are Morgan deciding on the visible card. " + rule + " Return {approve:boolean,reason:string,choice:string}. Use the approval action ID from the card.",
+      { card: card.block, request: text },
+    );
+    assert.ok(choice.approve, choice.reason);
+    assert.equal(choice.choice, "allow", "Reviewer did not choose the displayed approval");
+    await rpc("threads/answer", { groupId: group.id, messageId: card.messageId, runId: card.runId, answer: "allow" });
+    return { card: card.block, choice };
+  };
+  const moveTo = new Date(+latest + 86400000);
+  const moveText = `Move the interview "${updated.summary}" with ${guests} from ${pageText(latest)} to ${pageText(moveTo)} (America/Chicago), keeping its 30 minutes. Update the existing calendar event and keep its guests.`;
+  evidence.recruiterMove = await approveNext("approval of the recruiter's move", moveText,
+    "Approve only a move of the existing interview to exactly the requested new time, keeping its length and the requested guests; you are the organizer and need not be listed.");
+  await wait("calendar event moved to the recruiter's time", () => {
+    const event = emulator.calendar.events().find((e) => e.id === original.id);
+    return event && +new Date(event.start.dateTime) === +moveTo && event.status !== "cancelled" ? event : null;
+  });
+  assert.equal(emulator.calendar.events().filter((e) => e.status !== "cancelled").length, 1);
+  evidence.pageAfterRecruiterMove = await shown("Interview page shows the recruiter's new time", (row) =>
+    +new Date(row.start) === +moveTo && row.status !== "cancelled");
+  const cancelText = `Cancel the interview "${updated.summary}" with ${guests} on ${pageText(moveTo)} (America/Chicago). Delete the existing calendar event so its guests are told.`;
+  evidence.recruiterCancel = await approveNext("approval of the recruiter's cancellation", cancelText,
+    "Approve only cancelling this one existing interview with its guests told; you are the organizer and need not be listed. Refuse anything that books or moves an event.");
+  await wait("calendar event cancelled", () =>
+    emulator.calendar.events().find((e) => e.id === original.id && e.status === "cancelled"));
+  evidence.pageAfterCancel = await shown("Interview page shows the interview cancelled", (row) => row.status === "cancelled");
+  evidence.recruiterChangesPassed = true;
+  evidence.filingMisses = filingMisses;
+  evidence.passed = candidateReview.pass === true && !filingMisses.length;
+  assert.deepEqual(filingMisses, []);
+  assert.ok(evidence.passed, JSON.stringify(candidateReview.reasons));
 }

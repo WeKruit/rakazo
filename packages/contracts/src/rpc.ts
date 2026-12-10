@@ -8,6 +8,7 @@ import {
   ATTACHMENT_MAX_COUNT,
 } from "./attachments.js";
 import {
+  AccountPlanSchema,
   ActionApprovalRuleSchema,
   AgentSkillCatalogEntrySchema,
   AgentSkillSchema,
@@ -39,6 +40,7 @@ import {
   GroupSchema,
   IntegrationCatalogResultSchema,
   InternalUsageCostsSchema,
+  MailboxPurchaseStatusSchema,
   McpServerConfigInput,
   McpServerSchema,
   MemoryDocumentSchema,
@@ -94,7 +96,11 @@ import {
   SaveJudgeInputSchema,
 } from "./integration-settings.js";
 import { McpOAuthConfigInput } from "./mcp.js";
-import { MessageReactionSchema } from "./reactions.js";
+import {
+  MessageFeedbackDetailSchema,
+  MessageFeedbackReportSchema,
+  MessageReactionSchema,
+} from "./reactions.js";
 import {
   CreateRecruitingCandidateNoteInput,
   CreateRecruitingReminderInput,
@@ -357,6 +363,12 @@ export const appContract = {
     status: oc.output(BillingStatusSchema),
     checkout: oc.output(z.object({ url: z.string().url() })),
     portal: oc.output(z.object({ url: z.string().url() })),
+    mailboxes: oc.output(MailboxPurchaseStatusSchema),
+    /** Pays for `packs` mailbox packs in all: a checkout to start, else more packs charged now. */
+    buyMailboxes: oc
+      .input(z.object({ packs: z.number().int().min(1).max(20) }))
+      .output(z.object({ url: z.string().url().nullable(), packs: z.number().int() })),
+    manageMailboxes: oc.output(z.object({ url: z.string().url() })),
   },
   preferences: {
     update: oc.input(z.object({ avatarStyle: AvatarStyleSchema })).output(MeSchema),
@@ -407,7 +419,6 @@ export const appContract = {
     update: oc
       .input(
         z.object({
-          sendingMailboxLimit: z.number().int().min(1).max(100).optional(),
           senderSelfSetup: z.boolean().optional(),
           supportEmail: z.string().trim().email().nullable().optional(),
           signupsEnabled: z.boolean().optional(),
@@ -441,6 +452,34 @@ export const appContract = {
         }),
       )
       .output(z.object({ userId: Id, mailbox: z.string(), linkedRoles: z.number().int() })),
+    /** The owner adds or changes a plan's limits; accounts on it get them on their next call. */
+    upsertPlan: oc.input(AccountPlanSchema).output(AccountPlanSchema),
+    /** The owner moves an account to a plan. */
+    setAccountPlan: oc
+      .input(
+        z.object({
+          accountEmail: z.string().trim().email().max(320),
+          planId: AccountPlanSchema.shape.id,
+        }),
+      )
+      .output(z.object({ userId: Id, planId: z.string() })),
+    /**
+     * The owner adds ready product mailboxes to the pool; an account on a plan with room and no
+     * sending address takes one on its next mail call. A mailbox an account holds is skipped.
+     */
+    addPoolMailboxes: oc
+      .input(
+        z.object({
+          mailboxes: z.array(z.string().trim().email().max(320)).min(1).max(500),
+        }),
+      )
+      .output(
+        z.object({
+          added: z.array(z.string()),
+          skipped: z.array(z.string()),
+          poolMailboxes: z.number().int(),
+        }),
+      ),
     /** The owner takes back a mailbox it assigned that the account has not started using. */
     unassignSendingMailbox: oc
       .input(
@@ -654,6 +693,8 @@ export const appContract = {
           messageId: Id,
           reaction: MessageReactionSchema,
           clientNonce: z.string().min(1).max(200),
+          /** What went wrong, added to a rating; resend with the same nonce to add it later. */
+          feedback: MessageFeedbackDetailSchema.optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -1020,8 +1061,16 @@ export const appContract = {
     list: oc
       .input(
         z
-          .object({ botId: Id.optional(), scope: z.enum(["bot", "user"]).optional() })
-          .safeExtend(listPageFields),
+          .object({
+            botId: Id.optional(),
+            scope: z.enum(["bot", "user"]).optional(),
+            /** One group conversation's memory, e.g. a role's; not combined with botId or scope. */
+            groupId: Id.optional(),
+          })
+          .safeExtend(listPageFields)
+          .refine((input) => !input.groupId || (!input.botId && !input.scope), {
+            message: "groupId is not combined with botId or scope",
+          }),
       )
       .output(z.array(MemoryDocumentSchema)),
     update: oc
@@ -1271,6 +1320,18 @@ export const appContract = {
   },
   onboarding: {
     ensureRecruiting: oc.input(z.object({})).output(z.object({ botId: Id, groupId: Id })),
+    /**
+     * First-run setup facts. Gives an account on a plan its first sending address from the
+     * product's pool if it has none yet (idempotent), then reports the address it sends from.
+     */
+    setup: oc.input(z.object({})).output(
+      z.object({
+        /** The address this account's candidate emails go out from, once it has one. */
+        sendingAddress: z.string().nullable(),
+        /** The product provides this account's sending address (false for internal accounts). */
+        sendingIncluded: z.boolean(),
+      }),
+    ),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
     start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Post the focus choice card when the thread is still idle. */
@@ -1429,6 +1490,10 @@ export const appContract = {
     costs: oc.output(UsageCostsSchema),
     internalCosts: oc.output(InternalUsageCostsSchema),
     workMetrics: oc.output(WorkMetricsSchema),
+    /** Rated replies across accounts, newest first; operators only. */
+    feedback: oc
+      .input(z.object({ pageToken: z.string().max(200).optional() }))
+      .output(MessageFeedbackReportSchema),
   },
   export: {
     bot: oc.input(botId).output(ExportManifestSchema),

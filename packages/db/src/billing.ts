@@ -1,5 +1,6 @@
 import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
 import type { BillingAccount, PrismaClient } from "./client.js";
+import { MAILBOXES_PER_PACK } from "./account-plans.js";
 import { Prisma } from "./client.js";
 
 /** Subscription states that let an organization use the product. */
@@ -117,4 +118,56 @@ function isOwnerRole(role: string): boolean {
     .split(",")
     .map((value) => value.trim())
     .includes("owner");
+}
+
+/** The account's own billing customer for extra sending mailboxes, if it has one. */
+export function mailboxPurchaseForUser(prisma: PrismaClient, userId: string) {
+  return prisma.accountMailboxPurchase.findUnique({ where: { userId } });
+}
+
+/** Idempotent per account: a concurrent create keeps the first stored customer. */
+export function createMailboxPurchase(
+  prisma: PrismaClient,
+  input: { userId: string; customerId: string },
+) {
+  return prisma.accountMailboxPurchase.upsert({
+    where: { userId: input.userId },
+    create: input,
+    update: {},
+  });
+}
+
+/**
+ * The mailbox subscription's current state, written like `syncBillingSnapshot` (a later sync
+ * always wins). Only a subscription to the mailbox price counts. Returns false for an unknown
+ * customer.
+ */
+export async function syncMailboxPurchase(
+  prisma: PrismaClient,
+  customerId: string,
+  priceId: string,
+  load: () => Promise<BillingSubscriptionSnapshot | null>,
+): Promise<boolean> {
+  // A seat customer's event is not ours: answer before asking the payment provider anything.
+  if (!(await prisma.accountMailboxPurchase.count({ where: { customerId } }))) return false;
+  const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
+    Prisma.sql`SELECT clock_timestamp() AS "startedAt"`,
+  );
+  const loaded = await load();
+  const snapshot = loaded?.priceId === priceId ? loaded : null;
+  await prisma.accountMailboxPurchase.updateMany({
+    where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
+    data: {
+      subscriptionId: snapshot?.subscriptionId ?? null,
+      subscriptionItemId: snapshot?.subscriptionItemId ?? null,
+      priceId: snapshot?.priceId ?? null,
+      status: snapshot?.status ?? null,
+      // The provider counts packs; the plan counts mailboxes.
+      quantity: (snapshot?.seats ?? 0) * MAILBOXES_PER_PACK,
+      currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
+      cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
+      syncedAt: startedAt,
+    },
+  });
+  return true;
 }

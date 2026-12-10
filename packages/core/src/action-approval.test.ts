@@ -499,7 +499,10 @@ describe("unattendedMemoryWrite", () => {
     expect(await refusal(trigger, "write_file", true, { path: "skills/reply/SKILL.md" })).toEqual(
       held,
     );
-    expect(await refusal(trigger, "memory", false)).toBeUndefined();
+    // A reply check-in's prompt is itself the outside text, before any tool reads more.
+    expect(await refusal(trigger, "memory", false)).toEqual(
+      trigger === "recruiting_checkin" ? held : undefined,
+    );
   });
 
   it.each(["webhook", "messaging"])("refuses a %s prompt's memory write", async (trigger) => {

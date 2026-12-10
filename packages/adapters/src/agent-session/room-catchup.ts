@@ -42,6 +42,7 @@ export interface CatchupMessage {
   createdAt: Date;
   replyToMessageId?: string | null;
   replyQuote?: string | null;
+  feedback?: { reasons: string[]; note: string | null } | null;
   replyTo?: {
     id: string;
     threadId: string;

@@ -3,6 +3,7 @@ import {
   PROVIDER_LIMIT_FIRST_PAUSE_MS as FIRST,
   PROVIDER_LIMIT_LONGEST_PAUSE_MS as LONGEST,
   ProviderLimitPause,
+  ProviderSpacing,
 } from "./provider-limit.js";
 
 const t0 = Date.parse("2026-12-06T14:00:00Z");
@@ -41,5 +42,15 @@ describe("ProviderLimitPause", () => {
     );
     expect(pause.record("c", "999999", t0)).toBe(t0 + 24 * 60 * 60_000);
     expect(pause.record("d", "soon", t0)).toBe(t0 + FIRST);
+  });
+});
+
+describe("ProviderSpacing", () => {
+  it("gives each call on a key the next free slot, so a burst is spread over the limit's minute", () => {
+    const spacing = new ProviderSpacing(4_000);
+    expect([0, 0, 0, 0].map(() => spacing.slot("workspace", t0))).toEqual([0, 4_000, 8_000, 12_000]);
+    expect(spacing.slot("other", t0)).toBe(0);
+    // A quiet key starts at once again.
+    expect(spacing.slot("workspace", t0 + 60_000)).toBe(0);
   });
 });

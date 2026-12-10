@@ -351,6 +351,7 @@ msgid "Actions for space"
 msgstr "Actions for space"
 
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Active"
@@ -461,6 +462,8 @@ msgid "All accounts"
 msgstr "All accounts"
 
 #. placeholder {0}: data.windowDays
+#. placeholder {0}: report.windowDays
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "All accounts, last {0} days"
 msgstr "All accounts, last {0} days"
@@ -698,6 +701,10 @@ msgstr "Back to inbox"
 msgid "Back to results"
 msgstr "Back to results"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Back to roles"
+msgstr "Back to roles"
+
 #: src/pages/Shell.tsx
 msgid "Back to sequences"
 msgstr "Back to sequences"
@@ -718,6 +725,14 @@ msgstr "Background task"
 #: src/pages/shell/Composer.tsx
 msgid "Background tasks"
 msgstr "Background tasks"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad replies"
+msgstr "Bad replies"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad reply"
+msgstr "Bad reply"
 
 #: src/pages/shell/effort-picker.tsx
 msgid "Balanced"
@@ -900,6 +915,10 @@ msgstr "Candidate-level source"
 msgid "Candidates"
 msgstr "Candidates"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Candidates don't fit"
+msgstr "Candidates don't fit"
+
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Cards"
@@ -1070,6 +1089,19 @@ msgstr "Close panel"
 msgid "Close preview"
 msgstr "Close preview"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Close role"
+msgstr "Close role"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed"
+msgstr "Closed"
+
+#. placeholder {0}: formatRelativeTime(group.archivedAt)
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed {0}"
+msgstr "Closed {0}"
+
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1190,10 +1222,6 @@ msgid "Connect account"
 msgstr "Connect account"
 
 #: src/components/integrations/IntegrationSetup.tsx
-msgid "Connect an app"
-msgstr "Connect an app"
-
-#: src/components/integrations/IntegrationSetup.tsx
 msgid "Connected"
 msgstr "Connected"
 
@@ -1214,6 +1242,7 @@ msgid "Contact us"
 msgstr "Contact us"
 
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Contacted"
 msgstr "Contacted"
@@ -1256,6 +1285,7 @@ msgstr "Continue with Google"
 msgid "Continuing this search would use more credits. You can raise the budget in chat."
 msgstr "Continuing this search would use more credits. You can raise the budget in chat."
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
 msgstr "Conversation"
@@ -1291,6 +1321,10 @@ msgstr "Could not check stored credentials."
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
 msgstr "Could not check teaching status. Refresh the view to continue."
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not close this role."
+msgstr "Could not close this role."
 
 #: src/components/DesktopUpdates.tsx
 msgid "Could not complete the update. Try again."
@@ -1398,6 +1432,10 @@ msgstr "Could not load contacts."
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Could not load earlier messages. Try again."
 msgstr "Could not load earlier messages. Try again."
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Could not load feedback"
+msgstr "Could not load feedback"
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Could not load integrations"
@@ -1522,6 +1560,10 @@ msgstr "Could not read candidate records."
 msgid "Could not read this cohort."
 msgstr "Could not read this cohort."
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not reopen this role."
+msgstr "Could not reopen this role."
+
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
 msgstr "Could not reset password"
@@ -1538,8 +1580,7 @@ msgstr "Could not run routine"
 msgid "Could not save routine"
 msgstr "Could not save routine"
 
-#: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/ShortlistDirectory.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
 msgid "Could not save shortlist"
 msgstr "Could not save shortlist"
 
@@ -1594,6 +1635,10 @@ msgstr "Could not update computer"
 #: src/pages/shell/useShellMessages.ts
 msgid "Could not update reaction"
 msgstr "Could not update reaction"
+
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Could not update shortlist. Try again."
+msgstr "Could not update shortlist. Try again."
 
 #: src/components/BackgroundTasks.tsx
 msgid "Could not update tasks."
@@ -1822,6 +1867,10 @@ msgstr "Desktop app"
 msgid "Desktop update"
 msgstr "Desktop update"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Didn't do what I asked"
+msgstr "Didn't do what I asked"
+
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Dimension"
 msgstr "Dimension"
@@ -2044,6 +2093,10 @@ msgstr "Email threads"
 #: src/lib/user-error.ts
 msgid "Email verification required"
 msgstr "Email verification required"
+
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr "Email verified. Sign in to continue."
 
 #. placeholder {0}: draft.candidateEmail
 #: src/pages/shell/useShellRecruiting.ts
@@ -2303,6 +2356,10 @@ msgstr "Forgot password?"
 msgid "Forwarded from Kruit"
 msgstr "Forwarded from Kruit"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Found"
+msgstr "Found"
+
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -2356,6 +2413,14 @@ msgstr "Good example"
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Good example: {name}"
 msgstr "Good example: {name}"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good replies"
+msgstr "Good replies"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good reply"
+msgstr "Good reply"
 
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
@@ -2520,6 +2585,10 @@ msgstr "Interrupted, resuming…"
 msgid "Interview"
 msgstr "Interview"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Interviews"
+msgstr "Interviews"
+
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Introduced"
 msgstr "Introduced"
@@ -2598,6 +2667,10 @@ msgstr "last {0} days"
 msgid "Last {count} days"
 msgstr "Last {count} days"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Last activity"
+msgstr "Last activity"
+
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Last contacted"
@@ -2671,6 +2744,10 @@ msgstr "Loading analytics…"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Loading costs…"
 msgstr "Loading costs…"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Loading feedback…"
+msgstr "Loading feedback…"
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Loading metrics…"
@@ -3042,6 +3119,10 @@ msgstr "Next"
 msgid "Next page"
 msgstr "Next page"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Next step"
+msgstr "Next step"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "No"
 msgstr "No"
@@ -3075,6 +3156,10 @@ msgstr "No breakdown"
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "No candidates yet"
 msgstr "No candidates yet"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "No closed roles."
+msgstr "No closed roles."
 
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/InboxTab.tsx
@@ -3122,6 +3207,10 @@ msgstr "No emails sent yet."
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "No evidence provided."
 msgstr "No evidence provided."
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "No feedback yet"
+msgstr "No feedback yet"
 
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
@@ -3383,6 +3472,8 @@ msgid "Open"
 msgstr "Open"
 
 #. placeholder {0}: group.title
+#. placeholder {0}: role.title
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/DeveloperSidebar.tsx
 msgid "Open {0}"
 msgstr "Open {0}"
@@ -3430,6 +3521,7 @@ msgstr "Open rate"
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Open role"
 msgstr "Open role"
@@ -3522,6 +3614,10 @@ msgstr "Original recipients: {0}"
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Original sender: {0}"
 msgstr "Original sender: {0}"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Other"
+msgstr "Other"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Out of office"
@@ -4040,8 +4136,18 @@ msgstr "Rename section"
 msgid "Rename space"
 msgstr "Rename space"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen"
+msgstr "Reopen"
+
+#. placeholder {0}: group.name
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen {0}"
+msgstr "Reopen {0}"
+
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Replied"
@@ -4235,6 +4341,7 @@ msgstr "Resumed after restart"
 #: src/components/BackgroundTasks.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
@@ -4306,6 +4413,7 @@ msgstr "Rich formatting, reply threading, signatures, attachments, snippets, uns
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4334,8 +4442,16 @@ msgid "Role match grade"
 msgstr "Role match grade"
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role memory"
+msgstr "Role memory"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
 msgstr "Role pages"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role state"
+msgstr "Role state"
 
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Role unavailable"
@@ -4716,9 +4832,14 @@ msgstr "Selected role · deduplicated people"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 #: src/pages/shell/StackedConversation.tsx
 msgid "Send"
 msgstr "Send"
+
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr "Send a new link"
 
 #: src/components/AccountAccess.tsx
 msgid "Send deletion code"
@@ -4914,6 +5035,7 @@ msgstr "Shortlist in role"
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ContactsTab.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Shortlisted"
 msgstr "Shortlisted"
 
@@ -4953,6 +5075,7 @@ msgstr "Show fewer criteria"
 msgid "Show less"
 msgstr "Show less"
 
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Show more"
@@ -5023,6 +5146,7 @@ msgstr "Skills"
 
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/Shell.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 msgid "Skip"
 msgstr "Skip"
 
@@ -5205,6 +5329,10 @@ msgstr "Stop-on-reply behavior is not reported."
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Stopped before finishing"
+msgstr "Stopped before finishing"
+
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Stopped by a person"
 msgstr "Stopped by a person"
@@ -5311,6 +5439,14 @@ msgstr "Teammate replies"
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Teamwork"
 msgstr "Teamwork"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more"
+msgstr "Tell us more"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more (optional)"
+msgstr "Tell us more (optional)"
 
 #: src/pages/recruiting/shared.tsx
 msgid "Temporarily unavailable"
@@ -5459,8 +5595,8 @@ msgid "This reply was not sent."
 msgstr "This reply was not sent."
 
 #: src/pages/Auth.tsx
-msgid "This reset link is invalid or expired"
-msgstr "This reset link is invalid or expired"
+msgid "This reset link was already used or has expired."
+msgstr "This reset link was already used or has expired."
 
 #: src/pages/shell/useShellRecruiting.ts
 msgid "This role changed. Select the candidate again."
@@ -5534,6 +5670,10 @@ msgstr "Today"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Tokens"
 msgstr "Tokens"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Too long or unclear"
+msgstr "Too long or unclear"
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Top locations"
@@ -5853,6 +5993,10 @@ msgstr "Waiting for the API to come back…"
 msgid "Waiting in line…"
 msgstr "Waiting in line…"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Waiting on you"
+msgstr "Waiting on you"
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Waiting to send"
 msgstr "Waiting to send"
@@ -5902,6 +6046,10 @@ msgstr "What salary range may be stated in outreach?"
 msgid "What to return"
 msgstr "What to return"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "What went wrong?"
+msgstr "What went wrong?"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "When to use"
 msgstr "When to use"
@@ -5936,6 +6084,10 @@ msgstr "Working…"
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Worth checking"
 msgstr "Worth checking"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Wrong facts"
+msgstr "Wrong facts"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Wrong person"
@@ -5980,6 +6132,11 @@ msgstr "Your email address"
 #: src/pages/Auth.tsx
 msgid "Your name"
 msgstr "Your name"
+
+#: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Your plan allows {allowed} shortlisted people."
+msgstr "Your plan allows {allowed} shortlisted people."
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."

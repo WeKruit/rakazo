@@ -32,18 +32,24 @@ type Row = Extract<RecruitingCrmDataOutput, { operation: "candidates" }>["items"
 /** Interview negotiation and booking state for the role as stored in the CRM and calendar reads. */
 export function InterviewTab({
   candidateId,
+  candidateKey,
   eventId,
   candidateEmail,
   threadId,
   onReviewSchedulingPlan,
+  onRequest,
   ...props
 }: RecruitingTabProps & {
   /** Shows only this candidate's interview state and calendar events (the detail panel). */
   candidateId?: string;
+  /** The person's saved search key; matches the interviews the calendar read attributed to them. */
+  candidateKey?: string;
   eventId?: string;
   candidateEmail?: string | null;
   threadId?: string;
   onReviewSchedulingPlan?: (handoff: SchedulingPlanHandoff) => void;
+  /** Sends the recruiter's move or cancel request for an interview to this role's conversation. */
+  onRequest?: (text: string) => void;
 }) {
   const { t } = useLingui();
   const detail = useRecruitingDetail();
@@ -84,13 +90,14 @@ export function InterviewTab({
         forRole(read.data?.items ?? []).map((item) => ({ status, item })),
       )
     : (staged.data?.items ?? []).map((item) => ({ status: statusText(item.stage), item }));
-  const rows = candidateId
-    ? allRows.filter(({ item }) => item.candidateId === candidateId)
-    : allRows;
+  // One person's interviews (the detail panel), named by any of their ids.
+  const person = Boolean(candidateId || candidateKey || candidateEmail);
+  const rows = person ? allRows.filter(({ item }) => item.candidateId === candidateId) : allRows;
   const email = candidateEmail?.trim().toLowerCase();
   const events = (calendar.data?.status === "ready" ? calendar.data.events : []).filter(
     (event) =>
-      !candidateId ||
+      !person ||
+      (candidateKey !== undefined && event.candidateKey === candidateKey) ||
       Boolean(
         email &&
           event.attendees.some((attendee) => {
@@ -102,7 +109,7 @@ export function InterviewTab({
   );
   return (
     <section aria-label={t`Interview`} className="pb-24 lg:pb-0">
-      {candidateId ? null : <TabHeader title={<Trans>Interview</Trans>} />}
+      {person ? null : <TabHeader title={<Trans>Interview</Trans>} />}
       {calendar.loading ? <TabLoading /> : null}
       {!props.conversation ? (
         <TabNotice>
@@ -147,22 +154,33 @@ export function InterviewTab({
       {!calendar.failed &&
       (calendar.data?.status === "ready" || calendar.data?.status === "empty") ? (
         <div className="space-y-3">
-          {candidateId && !events.length ? (
+          {person && !events.length ? (
             <p className="text-sm text-muted-foreground">
               <Trans>No saved calendar records matched this candidate.</Trans>
             </p>
           ) : null}
-          {candidateId || !routed ? (
-            <InterviewSchedule events={events} />
+          {person || !routed ? (
+            <InterviewSchedule events={events} onRequest={onRequest} />
           ) : (
-            <RoleInterviewSchedule events={events} />
+            <RoleInterviewSchedule events={events} onRequest={onRequest} />
           )}
-          <InterviewCalendar
-            key={eventId}
-            initialEventId={eventId}
-            events={events}
-            contextLabel={ready ? `${ready.roleLabel} · ${ready.clientLabel}` : undefined}
-          />
+          {/* One person's briefing lists their interviews; the week grid is the role page's. */}
+          {person ? null : routed ? (
+            <RoleInterviewCalendar
+              eventId={eventId}
+              events={events}
+              onRequest={onRequest}
+              contextLabel={ready ? `${ready.roleLabel} · ${ready.clientLabel}` : undefined}
+            />
+          ) : (
+            <InterviewCalendar
+              key={eventId}
+              initialEventId={eventId}
+              events={events}
+              onRequest={onRequest}
+              contextLabel={ready ? `${ready.roleLabel} · ${ready.clientLabel}` : undefined}
+            />
+          )}
           {calendar.data.checkedAt ? (
             <p className="text-xs text-muted-foreground">
               <Trans>Calendar last checked</Trans> · {formatDate(calendar.data.checkedAt)}
@@ -170,7 +188,7 @@ export function InterviewTab({
           ) : null}
         </div>
       ) : null}
-      {!candidateId && threadId ? (
+      {!person && threadId ? (
         <SchedulingPlanHistory
           threadId={threadId}
           roleId={props.roleId}
@@ -178,7 +196,7 @@ export function InterviewTab({
           onReview={onReviewSchedulingPlan}
         />
       ) : null}
-      {!candidateId && !calendar.failed && calendar.data?.operations?.length ? (
+      {!person && !calendar.failed && calendar.data?.operations?.length ? (
         <section aria-label={t`Reply outcomes`} className="mt-6 space-y-2">
           <h3 className="text-sm font-medium">
             <Trans>Reply outcomes</Trans>
@@ -238,7 +256,7 @@ export function InterviewTab({
                 {rows.map(({ status, item }) => (
                   <tr key={item.candidateId}>
                     <th scope="row">
-                      {detail && !candidateId ? (
+                      {detail && !person ? (
                         <Button
                           variant="link"
                           className="h-auto p-0"
@@ -281,25 +299,42 @@ export function InterviewTab({
   );
 }
 
-/** The role page's list, whose candidate links open the person in the role's Contacts view. */
-function RoleInterviewSchedule({
-  events,
-}: {
-  events: Parameters<typeof InterviewSchedule>[0]["events"];
-}) {
+/**
+ * Opens an interview's candidate in the role's Contacts view at their interview briefing (profile,
+ * why they match, interview brief and notes). Contacts restores a saved candidate a link names,
+ * even one off its first page.
+ */
+function useOpenInterviewCandidate() {
   const [, setSearchParams] = useSearchParams();
+  return (event: { candidateKey?: string }) =>
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set("view", "contacts");
+      next.set("detail", `interview.sourced:${event.candidateKey}`);
+      return next;
+    });
+}
+
+/** The role page's list, whose candidate links open the person's interview briefing. */
+function RoleInterviewSchedule(
+  props: Omit<Parameters<typeof InterviewSchedule>[0], "onOpenCandidate">,
+) {
+  return <InterviewSchedule {...props} onOpenCandidate={useOpenInterviewCandidate()} />;
+}
+
+/** The role page's calendar, whose selected interview links to its candidate's briefing. */
+function RoleInterviewCalendar({
+  eventId,
+  ...props
+}: Omit<Parameters<typeof InterviewCalendar>[0], "initialEventId" | "onOpenCandidate"> & {
+  eventId?: string;
+}) {
   return (
-    <InterviewSchedule
-      events={events}
-      onOpenCandidate={(event) =>
-        // Contacts restores a saved candidate a link names, even one off its first page.
-        setSearchParams((previous) => {
-          const next = new URLSearchParams(previous);
-          next.set("view", "contacts");
-          next.set("detail", `contact.sourced:${event.candidateKey}`);
-          return next;
-        })
-      }
+    <InterviewCalendar
+      key={eventId}
+      initialEventId={eventId}
+      onOpenCandidate={useOpenInterviewCandidate()}
+      {...props}
     />
   );
 }

@@ -7,15 +7,12 @@ import type {
   Connection,
   ConnectionCatalogItem,
   MessageBlock,
+  MessageFeedbackDetail,
   MessageReaction,
   Routine,
   ThreadBackgroundTask,
 } from "@rakazo/contracts";
-import {
-  canReactToThreadMessage,
-  MESSAGE_REACTIONS,
-  parseAskFormResponse,
-} from "@rakazo/contracts";
+import { MESSAGE_REACTIONS, parseAskFormResponse } from "@rakazo/contracts";
 import type { SlashActionId, ThreadItem, WorkTracker } from "@rakazo/core";
 import {
   appendNewerThreadPage,
@@ -40,6 +37,7 @@ import {
   openThreadWindow,
   plainTextFromMarkdown,
   projectMessageReactions,
+  reactionTargetId,
   reconcileThreadScrollState,
   replyAttachment,
   resolveComposerSendPlan,
@@ -127,6 +125,7 @@ import { NativeActionButton } from "../components/native-action-button";
 import { NativeSwitch } from "../components/native-switch";
 import { NativeSymbol } from "../components/native-symbol";
 import { ReplyDismissButton } from "../components/reply-dismiss-button";
+import { ReplyFeedbackSheet } from "../components/reply-feedback-sheet";
 import { ReplyLine } from "../components/reply-line";
 import { StageTranscript } from "../components/StageTranscript";
 import { SelectTextSheet } from "../components/select-text-sheet";
@@ -631,6 +630,13 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   const { error, setError } = feedback;
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [selectableText, setSelectableText] = useState<string | null>(null);
+  // The 👎 just saved, whose reasons the open sheet adds to.
+  const [feedbackTarget, setFeedbackTarget] = useState<{
+    message: MobileMessage;
+    clientNonce: string;
+    targetBotId?: string | null;
+    targetGroupId?: string | null;
+  } | null>(null);
   const [loadingNewer, setLoadingNewer] = useState(false);
   const loadingNewerContent = useRef(false);
   // A failed newer page waits for the next drag instead of retrying on every scroll event.
@@ -665,6 +671,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     [dismissedChoiceQuestions, snap?.messages],
   );
   const visibleMessages = reactionView.visibleMessages;
+  const reactionTarget = reactionTargetId(visibleMessages);
   const latestMessageId = visibleMessages.at(-1)?.id ?? null;
   const activePendingAttachments = attachmentsForThread(pendingAttachments, threadKey);
   const composerRef = useRef<ThreadComposerHandle>(null);
@@ -2118,18 +2125,39 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     );
   }
 
+  function sendReplyFeedback(feedback: MessageFeedbackDetail) {
+    const target = feedbackTarget;
+    setFeedbackTarget(null);
+    if (!target) return;
+    void rpc("threads/react", {
+      ...(target.targetGroupId
+        ? { groupId: target.targetGroupId }
+        : { botId: target.targetBotId! }),
+      messageId: target.message.id,
+      reaction: "👎",
+      clientNonce: target.clientNonce,
+      feedback,
+    }).catch((err) => {
+      Alert.alert(t("Could not update reaction"), errorText(err, t("Try again.")));
+    });
+  }
+
   async function reactToMessage(message: MobileMessage, reaction: MessageReaction) {
     if (readOnly) return;
     const targetBotId = botId;
     const targetGroupId = groupId;
     if (!targetBotId && !targetGroupId) return;
     try {
+      const clientNonce = newClientNonce();
       await rpc("threads/react", {
         ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
         messageId: message.id,
         reaction,
-        clientNonce: newClientNonce(),
+        clientNonce,
       });
+      // As in ChatGPT and Claude, a saved 👎 then asks what went wrong.
+      if (reaction === "👎")
+        setFeedbackTarget({ message, clientNonce, targetBotId, targetGroupId });
     } catch (err) {
       if (!isCurrentTarget(targetBotId, targetGroupId)) return;
       Alert.alert(t("Could not update reaction"), errorText(err, t("Try again.")));
@@ -2260,6 +2288,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
           windowWidth={windowWidth}
           enableJump={options?.enableJump ?? false}
           index={options?.index ?? 0}
+          reactionTarget={message.id === reactionTarget}
         />
       );
     },
@@ -2271,6 +2300,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
       mentionBots,
       displayName,
       reactionView.reactions,
+      reactionTarget,
       inGroup,
       botId,
       groupId,
@@ -2865,6 +2895,11 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         </View>
       </Modal>
       <SelectTextSheet text={selectableText} onClose={() => setSelectableText(null)} />
+      <ReplyFeedbackSheet
+        visible={feedbackTarget !== null}
+        onSubmit={sendReplyFeedback}
+        onClose={() => setFeedbackTarget(null)}
+      />
       {threadKey !== undefined && markdownPreview?.threadKey === threadKey && artifactTarget ? (
         <MarkdownArtifactPreview
           threadTarget={artifactTarget}
@@ -3052,6 +3087,8 @@ type MessageRowActions = {
 
 type MessageRowProps = {
   message: MobileMessage;
+  /** Only the latest assistant reply offers reactions (reactionTargetId). */
+  reactionTarget: boolean;
   actions: MessageRowActions;
   botId?: string;
   bubbleBotId: string;
@@ -3100,6 +3137,7 @@ const MessageRow = memo(function MessageRow({
   windowWidth,
   enableJump,
   index,
+  reactionTarget,
 }: MessageRowProps) {
   const tokens = useMobileTokens();
   const colorScheme = useResolvedAppearance();
@@ -3130,7 +3168,7 @@ const MessageRow = memo(function MessageRow({
       !readOnly &&
       !message.id.startsWith("progress:") &&
       quotableMessageSegments(message.role, message.blocks).length > 0;
-    const includeReact = !readOnly && canReactToThreadMessage(message);
+    const includeReact = !readOnly && reactionTarget;
     // The call already reads replies aloud; a second voice would talk over it.
     const includeSpeak = message.role === "bot" && !onCall && Boolean(blockText(message));
     const includeSelect = messageText.trim().length > 0;
@@ -3224,7 +3262,7 @@ const MessageRow = memo(function MessageRow({
         },
       },
     };
-  }, [message, actions, readOnly, onCall, colorScheme, t, locale]);
+  }, [message, actions, readOnly, reactionTarget, onCall, colorScheme, t, locale]);
   return (
     <View
       key={message.id}
@@ -3604,7 +3642,8 @@ const MessageBubble = memo(function MessageBubble({
         }}
       >
         <Text style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600", flexShrink: 1 }}>
-          {special.title}
+          {/* The app opens the role; the person's tab opens on the web. */}
+          {special.person ? `${special.person.name} · ${special.title}` : special.title}
         </Text>
         <Text style={{ color: tokens.primary, fontSize: 15 }}>{t("Open role")}</Text>
       </Pressable>

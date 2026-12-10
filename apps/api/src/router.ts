@@ -37,6 +37,7 @@ import type {
   TicketChangeNotifier,
 } from "@rakazo/adapters";
 import {
+  accountSendingAddress,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
   applyTeachingDesktopInput,
@@ -52,6 +53,7 @@ import {
   cancelComputerRunWork,
   checkpointAndStopComputerWorkspace,
   claimComputerWorkspaceMaintenance,
+  claimFirstPoolMailbox,
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
@@ -115,6 +117,7 @@ import {
   readRecruitingAccountView,
   releaseComputerExecutionLease,
   replaceComputer,
+  requirementsEdit,
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
@@ -140,6 +143,7 @@ import {
   validateModelAuthAvailability,
   validateStoredModelAuth,
   verifyMcpInstall,
+  wakeRoleOnPageEdit,
   WorkspacePathError,
 } from "@rakazo/adapters";
 import type { CrmMembershipReads, CrmRoleListReads } from "@rakazo/adapters/recruiting-reads";
@@ -192,6 +196,8 @@ import {
 } from "@rakazo/core";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  accountPlan,
+  accountPlansOverview,
   appendEventInTransaction,
   authorizeRecruitingCrmRoleReference,
   authorizeRecruitingFeedbackMessage,
@@ -229,6 +235,7 @@ import {
   listRoutinesDto,
   lockOwnedGroup,
   mapRoutine,
+  MAILBOXES_PER_PACK,
   markRecruitingInbox,
   newestModelCredentialOrder,
   newestVoiceCredentialOrder,
@@ -261,6 +268,7 @@ import {
   submitConversationWakeOnce,
   summarizeInternalUsageCosts,
   summarizeUsageCosts,
+  summarizeMessageFeedback,
   summarizeWorkMetrics,
   touchGroupUpdatedAt,
   updateRecruitingContactTags,
@@ -287,6 +295,7 @@ import {
   resolveSendAttachments,
 } from "./artifacts.js";
 import type { BillingService } from "./billing.js";
+import type { MailboxBillingService } from "./mailbox-billing.js";
 import { botProfileLabelsChanged, commitBotUpdate } from "./bot-update.js";
 import {
   executionBlocksUserTakeover,
@@ -307,10 +316,14 @@ import {
 } from "./mcp-approval.js";
 import { buildMcpUpdateMaterial } from "./mcp-material.js";
 import {
+  groupMemoryDocumentWhere,
+  memoryDocumentScope,
   memoryDocumentWhere,
   memoryHistory,
   requireMemoryBot,
+  requireMemoryGroup,
   updateMemoryDocument,
+  wakeRoleOnMemoryEdit,
 } from "./memory-revisions.js";
 import {
   chooseFocus,
@@ -738,6 +751,8 @@ export interface RouterDeps {
   messaging?: { enabled: boolean; providers: string[]; openSignup: boolean };
   /** Present only when the deployment bills; self-hosted installs leave it unset. */
   billing?: BillingService;
+  /** Present only when the deployment sells extra sending mailboxes. */
+  mailboxBilling?: MailboxBillingService;
   env: {
     ticketBoardEnabled?: boolean;
     agentRuntime: string;
@@ -1132,6 +1147,28 @@ export function createRouter(deps: RouterDeps) {
       portal: authed.billing.portal.handler(async ({ context }) =>
         requireBilling(deps).portal(context.actor),
       ),
+      mailboxes: authed.billing.mailboxes.handler(async ({ context }) =>
+        deps.mailboxBilling
+          ? deps.mailboxBilling.status(context.actor)
+          : {
+              enabled: false,
+              price: null,
+              setupPrice: null,
+              mailboxesPerPack: MAILBOXES_PER_PACK,
+              packs: 0,
+              quantity: 0,
+              state: "none" as const,
+              currentPeriodEndsAt: null,
+              cancelAtPeriodEnd: false,
+              hasCustomer: false,
+            },
+      ),
+      buyMailboxes: authed.billing.buyMailboxes.handler(async ({ context, input }) =>
+        requireMailboxBilling(deps).buy(context.actor, input.packs),
+      ),
+      manageMailboxes: authed.billing.manageMailboxes.handler(async ({ context }) =>
+        requireMailboxBilling(deps).manage(context.actor),
+      ),
     },
     preferences: {
       update: authed.preferences.update.handler(async ({ context, input }): Promise<Me> => {
@@ -1501,7 +1538,6 @@ export function createRouter(deps: RouterDeps) {
           create: {
             id: "default",
             ownerUserId: context.actor.userId,
-            sendingMailboxLimit: input.sendingMailboxLimit ?? 2,
             senderSelfSetup: input.senderSelfSetup ?? false,
             supportEmail: input.supportEmail ?? null,
             signupsEnabled: input.signupsEnabled ?? true,
@@ -1510,9 +1546,6 @@ export function createRouter(deps: RouterDeps) {
             computerHost: input.computerHost ?? undefined,
           },
           update: {
-            ...(input.sendingMailboxLimit === undefined
-              ? {}
-              : { sendingMailboxLimit: input.sendingMailboxLimit }),
             ...(input.senderSelfSetup === undefined
               ? {}
               : { senderSelfSetup: input.senderSelfSetup }),
@@ -1561,7 +1594,11 @@ export function createRouter(deps: RouterDeps) {
             where: { email: mailbox },
             select: { userId: true },
           });
-          if ((claim && claim.run.userId !== user.id) || (assigned && assigned.userId !== user.id))
+          // A pool mailbox (no account yet) can be assigned to this account directly.
+          if (
+            (claim && claim.run.userId !== user.id) ||
+            (assigned?.userId && assigned.userId !== user.id)
+          )
             throw new ORPCError("CONFLICT", {
               message: "That mailbox belongs to another account.",
             });
@@ -1573,13 +1610,81 @@ export function createRouter(deps: RouterDeps) {
               displayName: input.displayName,
               assignedByUserId: context.actor.userId,
             },
-            update: { displayName: input.displayName },
+            update: { userId: user.id, displayName: input.displayName },
           });
           // Roles whose imported history used only this account's mailboxes get that campaign.
           const linkedRoles = await bindImportedCampaigns(db, user.id);
           return { userId: user.id, mailbox, linkedRoles };
         },
       ),
+      upsertPlan: authed.deployment.upsertPlan.handler(async ({ context, input }) => {
+        if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+        const { id, ...limits } = input;
+        return (deps.deploymentOwnerPrisma ?? deps.prisma).accountPlan.upsert({
+          where: { id },
+          create: input,
+          update: limits,
+          select: {
+            id: true,
+            name: true,
+            mailboxLimit: true,
+            contactedPeopleLimit: true,
+            shortlistLimit: true,
+          },
+        });
+      }),
+      setAccountPlan: authed.deployment.setAccountPlan.handler(async ({ context, input }) => {
+        if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+        const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+        const [user, plan] = await Promise.all([
+          db.user.findFirst({
+            where: { email: { equals: input.accountEmail, mode: "insensitive" } },
+            select: { id: true },
+          }),
+          db.accountPlan.findUnique({ where: { id: input.planId }, select: { id: true } }),
+        ]);
+        if (!user) throw new ORPCError("NOT_FOUND", { message: "No account uses that email." });
+        if (!plan) throw new ORPCError("NOT_FOUND", { message: "No plan has that id." });
+        await db.accountPlanAssignment.upsert({
+          where: { userId: user.id },
+          create: { userId: user.id, planId: plan.id, assignedByUserId: context.actor.userId },
+          update: { planId: plan.id, assignedByUserId: context.actor.userId },
+        });
+        return { userId: user.id, planId: plan.id };
+      }),
+      addPoolMailboxes: authed.deployment.addPoolMailboxes.handler(async ({ context, input }) => {
+        if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+        const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+        const wanted = [...new Set(input.mailboxes.map((mailbox) => mailbox.toLowerCase()))];
+        // A mailbox already assigned, or recorded as an account's sender, stays where it is.
+        const [assigned, held] = await Promise.all([
+          db.sendingMailboxAssignment.findMany({
+            where: { email: { in: wanted } },
+            select: { email: true },
+          }),
+          db.externalEffect.findMany({
+            where: { idempotencyKey: { in: wanted.map((m) => `instantly-sender-mailbox:${m}`) } },
+            select: { idempotencyKey: true },
+          }),
+        ]);
+        const taken = new Set([
+          ...assigned.map((row) => row.email),
+          ...held.map((row) => row.idempotencyKey.slice("instantly-sender-mailbox:".length)),
+        ]);
+        const added = wanted.filter((mailbox) => !taken.has(mailbox));
+        const now = new Date();
+        await db.sendingMailboxAssignment.createMany({
+          data: added.map((email) => ({
+            email,
+            userId: null,
+            assignedByUserId: context.actor.userId,
+            pooledAt: now,
+          })),
+          skipDuplicates: true,
+        });
+        const poolMailboxes = await db.sendingMailboxAssignment.count({ where: { userId: null } });
+        return { added, skipped: wanted.filter((m) => taken.has(m)), poolMailboxes };
+      }),
       unassignSendingMailbox: authed.deployment.unassignSendingMailbox.handler(
         async ({ context, input }) => {
           if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
@@ -4261,14 +4366,22 @@ export function createRouter(deps: RouterDeps) {
         },
       ),
       editCriteria: authed.recruiting.editCriteria.handler(async ({ context, input }) => {
+        const target = { threadId: input.threadId };
+        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
+        const edit = requirementsEdit(before, saved);
+        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
         return saved;
       }),
       restorePreviousCriteria: authed.recruiting.restorePreviousCriteria.handler(
         async ({ context, input }) => {
+          const target = { threadId: input.threadId };
+          const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
           const saved = await restorePreviousRecruitingCriteria(deps.prisma, context.actor, input);
           await notifyRecruitingChange(deps, context.actor, input.threadId);
+          const edit = requirementsEdit(before, saved);
+          await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
           return saved;
         },
       ),
@@ -4367,19 +4480,23 @@ export function createRouter(deps: RouterDeps) {
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {
         await requireMemoryBot(deps.prisma, context.actor, input.botId);
+        await requireMemoryGroup(deps.prisma, context.actor, input.groupId);
         const docs = await deps.prisma.memoryDocument.findMany({
           orderBy: { id: "asc" },
           take: 200,
           skip: input?.offset ?? 0,
-          where: {
-            ...memoryDocumentWhere(context.actor),
-            ...(input.botId ? { botId: input.botId } : {}),
-            ...(input.scope ? { scope: input.scope } : {}),
-          },
+          where: input.groupId
+            ? // A deleted file keeps its history as an empty revision, so it lists as gone.
+              { ...groupMemoryDocumentWhere(context.actor, input.groupId), content: { not: "" } }
+            : {
+                ...memoryDocumentWhere(context.actor),
+                ...(input.botId ? { botId: input.botId } : {}),
+                ...(input.scope ? { scope: input.scope } : {}),
+              },
         });
         return docs.map((doc) => ({
           id: doc.id,
-          scope: doc.scope as "bot" | "user",
+          scope: memoryDocumentScope(doc.scope).scope,
           botId: doc.botId,
           path: doc.path,
           content: doc.content,
@@ -4388,7 +4505,9 @@ export function createRouter(deps: RouterDeps) {
         }));
       }),
       update: authed.memory.update.handler(({ context, input }) =>
-        updateMemoryDocument(deps, context.actor, input),
+        updateMemoryDocument(deps, context.actor, input, (edit) =>
+          wakeRoleOnMemoryEdit(deps, context.actor, edit),
+        ),
       ),
       history: authed.memory.history.handler(({ context, input }) =>
         memoryHistory(deps.prisma, context.actor, input.documentId, input.offset ?? 0),
@@ -5426,6 +5545,15 @@ export function createRouter(deps: RouterDeps) {
           getLogger().warn("discovery.warm enqueue failed", { error: String(error) });
         });
         return workspace;
+      }),
+      setup: authed.onboarding.setup.handler(async ({ context }) => {
+        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
+        const plan = await accountPlan(deps.prisma, scope.userId);
+        if (plan) await claimFirstPoolMailbox(deps.prisma, scope);
+        return {
+          sendingAddress: await accountSendingAddress(deps.prisma, scope),
+          sendingIncluded: plan !== null,
+        };
       }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);
@@ -6539,11 +6667,29 @@ export function createRouter(deps: RouterDeps) {
           runs,
         };
       }),
-      costs: authed.usage.costs.handler(({ context }) =>
-        summarizeUsageCosts(deps.prisma, context.actor, {
-          priceTokens: estimateCatalogTokenCostUsd,
-        }),
-      ),
+      costs: authed.usage.costs.handler(async ({ context }) => {
+        const [costs, plan] = await Promise.all([
+          summarizeUsageCosts(deps.prisma, context.actor, {
+            priceTokens: estimateCatalogTokenCostUsd,
+          }),
+          accountPlan(deps.prisma, context.actor.userId),
+        ]);
+        const use = (limit: "mailboxes" | "contactedPeople" | "shortlist") => ({
+          used: plan!.used[limit],
+          limit: plan!.limits[limit],
+        });
+        return {
+          ...costs,
+          plan: plan
+            ? {
+                name: plan.planName,
+                mailboxes: use("mailboxes"),
+                contactedPeople: use("contactedPeople"),
+                shortlist: use("shortlist"),
+              }
+            : null,
+        };
+      }),
       internalCosts: authed.usage.internalCosts.handler(async ({ context }) => {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");
@@ -6555,6 +6701,11 @@ export function createRouter(deps: RouterDeps) {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");
         return summarizeWorkMetrics(deps.prisma);
+      }),
+      feedback: authed.usage.feedback.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        return summarizeMessageFeedback(deps.deploymentOwnerPrisma ?? deps.prisma, input);
       }),
     },
     export: {
@@ -7033,6 +7184,12 @@ function requireBilling(deps: RouterDeps): BillingService {
   return deps.billing;
 }
 
+function requireMailboxBilling(deps: RouterDeps): MailboxBillingService {
+  if (!deps.mailboxBilling)
+    throw new ORPCError("NOT_FOUND", { message: "Mailbox purchases are not enabled" });
+  return deps.mailboxBilling;
+}
+
 /** The send gate only needs to know whether a model exists; skip the lookups when the deployment provides one. */
 async function sendNeedsModel(deps: RouterDeps, actor: Actor): Promise<boolean> {
   if (deps.env.agentRuntime === "scripted" || deps.env.deploymentModelConfigured) return false;
@@ -7369,7 +7526,6 @@ async function deploymentDto(prisma: PrismaClient, sandboxProvider: string) {
     prisma.deploymentSettings.findUnique({
       where: { id: "default" },
       select: {
-        sendingMailboxLimit: true,
         senderSelfSetup: true,
         supportEmail: true,
         ownerUserId: true,
@@ -7384,8 +7540,10 @@ async function deploymentDto(prisma: PrismaClient, sandboxProvider: string) {
       where: { id: "default", deploymentModelCredentialCipher: { not: "" } },
     }),
   ]);
+  const { plans, poolMailboxes } = await accountPlansOverview(prisma);
   return {
-    sendingMailboxLimit: settings?.sendingMailboxLimit ?? 2,
+    plans,
+    poolMailboxes,
     senderSelfSetup: settings?.senderSelfSetup ?? false,
     supportEmail: settings?.supportEmail ?? null,
     ownerUserId: settings?.ownerUserId ?? null,

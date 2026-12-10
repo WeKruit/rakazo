@@ -12,6 +12,7 @@ import {
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { InterviewAttendees } from "./InterviewAttendees";
+import { InterviewChange, interviewChangeable } from "./InterviewChange";
 import { useInterviewStatusLabel } from "./InterviewSchedule";
 import type { CalendarTimeIssue, InterviewCalendarEvent } from "./interviewCalendarModel";
 import {
@@ -37,6 +38,8 @@ export function InterviewCalendar({
   showActivity = true,
   highlightedEventIds = [],
   onSelectEvent,
+  onOpenCandidate,
+  onRequest,
 }: {
   events: readonly InterviewCalendarEvent[];
   /** Display timezone; defaults to the browser's named timezone, with UTC as a safe fallback. */
@@ -48,6 +51,10 @@ export function InterviewCalendar({
   showActivity?: boolean;
   highlightedEventIds?: readonly string[];
   onSelectEvent?: (event: InterviewCalendarEvent) => void;
+  /** Opens the saved candidate a selected interview is with; events without one offer no link. */
+  onOpenCandidate?: (event: InterviewCalendarEvent) => void;
+  /** Sends the recruiter's move or cancel request for the selected interview to its role. */
+  onRequest?: (text: string) => void;
 }) {
   const { t, i18n } = useLingui();
   const statusLabel = useInterviewStatusLabel();
@@ -645,6 +652,21 @@ export function InterviewCalendar({
                 </div>
               </dl>
             </details>
+            {selected.candidateKey && onOpenCandidate ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="me-3"
+                onClick={() => onOpenCandidate(selected)}
+              >
+                <Trans>Open candidate</Trans>
+              </Button>
+            ) : null}
+            {onRequest && interviewChangeable(selected, currentTime.getTime()) ? (
+              <div className="mb-3">
+                <InterviewChange key={selected.id} event={selected} onRequest={onRequest} />
+              </div>
+            ) : null}
             {selected.url && /^https?:\/\//i.test(selected.url) ? (
               <a
                 href={selected.url}

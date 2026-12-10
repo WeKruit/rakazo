@@ -164,6 +164,21 @@ DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_contact_tags;
 CREATE POLICY rakazo_actor_isolation ON recruiting_contact_tags FOR ALL
 USING ("ownerUserId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK ("ownerUserId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
+ALTER TABLE recruiting_contact_people ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_contact_people;
+CREATE POLICY rakazo_actor_isolation ON recruiting_contact_people FOR ALL
+USING (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
+ALTER TABLE recruiting_contact_person_roles ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_contact_person_roles;
+CREATE POLICY rakazo_actor_isolation ON recruiting_contact_person_roles FOR ALL
+USING (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
+ALTER TABLE recruiting_contact_people_builds ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_contact_people_builds;
+CREATE POLICY rakazo_actor_isolation ON recruiting_contact_people_builds FOR ALL
+USING (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
 ALTER TABLE recruiting_inbox_initializations ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_inbox_initializations;
 CREATE POLICY rakazo_actor_isolation ON recruiting_inbox_initializations FOR ALL
@@ -452,6 +467,11 @@ DROP POLICY IF EXISTS rakazo_actor_isolation ON child_jobs;
 CREATE POLICY rakazo_actor_isolation ON child_jobs FOR ALL
 USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM threads p WHERE p.id=child_jobs."parentThreadId") AND EXISTS (SELECT 1 FROM threads p WHERE p.id=child_jobs."childThreadId"));
+ALTER TABLE message_feedback ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON message_feedback;
+CREATE POLICY rakazo_actor_isolation ON message_feedback FOR ALL
+USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM messages p WHERE p.id=message_feedback."reactionMessageId") AND EXISTS (SELECT 1 FROM messages p WHERE p.id=message_feedback."messageId"));
 ALTER TABLE cloud_agents ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON cloud_agents;
 CREATE POLICY rakazo_actor_isolation ON cloud_agents FOR ALL

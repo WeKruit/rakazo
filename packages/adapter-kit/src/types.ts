@@ -717,8 +717,12 @@ export interface BackgroundJobPayloads {
   };
   /** Project facts from one newly saved candidate page; authorization is re-read by the worker. */
   "recruiting_profile.project": { pageEffectId: string };
+  /** Rebuild one account's Contacts read model; queued by the database's change triggers. */
+  "recruiting_contacts.build": { userId: string; spaceId: string };
   /** Normalize a canonical native mailbox receipt without blocking its caller. */
   "recruiting_inbox.project": { effectId: string } | { observation: RecruitingInboxObservation };
+  /** Place the mailbox orders an account paid for and assign it the delivered mailboxes. */
+  "mailbox.order": { userId: string };
   /** After a conversation goes quiet, make sure the person's newest message got a reply. */
   "thread.reply_check": { threadId: string };
   /** Deliver a run notification whose first push failed; the queue retries with backoff. */
@@ -1107,6 +1111,19 @@ export interface BillingCheckoutRequest {
   seats: number;
   /** Omitted when the customer has already used its trial. */
   trialDays?: number;
+  /** One-time charges billed with the first invoice, such as a setup fee per unit. */
+  oneTime?: BillingOneTimeItem;
   successUrl: string;
   cancelUrl: string;
+}
+
+export interface BillingOneTimePrice {
+  /** Minor currency units, e.g. cents. */
+  amount: number;
+  currency: string;
+}
+
+export interface BillingOneTimeItem {
+  priceId: string;
+  quantity: number;
 }

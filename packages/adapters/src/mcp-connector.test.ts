@@ -504,6 +504,32 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  // 12-08 prod: the email list's per-workspace limit answered 429, and every other account on the
+  // same workspace key kept reading because the pause was kept per connection.
+  it("pauses every connection on the same workspace key after the email list answers 429", async () => {
+    const f = fixture();
+    const contactRoute = { ...route, toolName: "native_instantly_search_contact_emails" };
+    f.state.mailboxes = ["team@example.test"];
+    f.state.page = { items: [] };
+    try {
+      await f.connector.discoverTools(f.context as never);
+      f.state.status = 429;
+      await f.collect({ email: "ada@example.test" }, contactRoute);
+      const listed = () =>
+        f.rest.mock.calls.filter((call) => new URL(logicalHref(...call)).pathname === "/api/v2/emails")
+          .length;
+      expect(listed()).toBe(1);
+      // Another connection holding the same workspace key.
+      f.server.secretId = "key-2";
+      f.state.status = 200;
+      expect(await f.collect({ email: "ada@example.test" }, contactRoute)).toMatchObject([
+        { type: "error", message: expect.stringContaining("no requests left for now") },
+      ]);
+      expect(listed()).toBe(1);
+    } finally {
+      await f.connector.close();
+    }
+  });
   // 11-11 staging: a fresh account's first email read came back "failed during authorization",
   // and the agent told the recruiter it could not send.
   it("answers a contact lookup on an account that never sent with no history, not a failure", async () => {
@@ -4052,6 +4078,18 @@ describe("first-party product OIDC MCP connection", () => {
   });
 });
 
+const UNLIMITED_PLAN = {
+  planId: "team",
+  planName: "Team",
+  mailboxLimit: 100,
+  contactedPeopleLimit: null,
+  shortlistLimit: null,
+  mailboxes: 0,
+  contactedPeople: 0,
+  shortlistedPeople: 0,
+  purchasedMailboxes: 0,
+};
+
 describe("local native Instantly campaign and lead tools", () => {
   const CAMPAIGN = "123e4567-e89b-42d3-a456-4266141740c1";
   const route = (name: string) => ({
@@ -4172,8 +4210,12 @@ describe("local native Instantly campaign and lead tools", () => {
       },
       // Imported lists' addresses, on their saved rows.
       recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
-      // Saved contact lookup receipts.
-      $queryRaw: vi.fn(async () => state.lookups),
+      // Saved contact lookups; the account's plan has no limits.
+      $queryRaw: vi.fn(async (query?: unknown) =>
+        String(JSON.stringify(query)).includes("rakazo_account_plan")
+          ? [UNLIMITED_PLAN]
+          : state.lookups,
+      ),
       $executeRaw: vi.fn(async () => 1),
       $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(prisma)),
       externalEffect: {
@@ -5245,32 +5287,12 @@ describe("local native Instantly campaign and lead tools", () => {
     await f.run("ensure_role_campaign", { role_id: "role-1" });
     f.state.lookups = [
       {
-        request: [
-          "__rakazoCatalogTool",
-          "direct",
-          {
-            route: {
-              connectorId: "mcp",
-              resourceId: "enrich",
-              resourceRevision: 1,
-              toolName: "native_find_emails",
-            },
-            args: { people: [] },
-          },
+        linkedinUrl: "https://www.linkedin.com/in/ada-l",
+        emails: [
+          { address: "ada@home.test", type: "personal", status: null, provider: "a" },
+          { address: "ada@work.test", type: "work", status: "DELIVERABLE", provider: "b" },
         ],
-        result: {
-          structuredContent: {
-            people: [
-              {
-                linkedin_url: "https://www.linkedin.com/in/ada-l",
-                emails: [
-                  { address: "ada@home.test", type: "personal", status: null, provider: "a" },
-                  { address: "ada@work.test", type: "work", status: "DELIVERABLE", provider: "b" },
-                ],
-              },
-            ],
-          },
-        },
+        lookups: [],
       },
     ];
     f.state.requests.length = 0;
@@ -5339,6 +5361,50 @@ describe("local native Instantly campaign and lead tools", () => {
     });
     const again = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(again.leads).toMatchObject({ a: { leadId: "lead-a@x.test" } });
+  });
+
+  it("add_shortlist_leads adds people only up to the account plan's limit on people contacted", async () => {
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    const lookups = await f.prisma.$queryRaw();
+    f.prisma.$queryRaw.mockImplementation(async (query?: unknown) =>
+      JSON.stringify(query).includes("rakazo_account_plan")
+        ? [
+            {
+              exempt: false,
+              planId: "free",
+              planName: "Free trial",
+              mailboxLimit: 1,
+              contactedPeopleLimit: 20,
+              shortlistLimit: 50,
+              mailboxes: 1,
+              contactedPeople: 19,
+              shortlistedPeople: 0,
+              purchasedMailboxes: 0,
+            },
+          ]
+        : lookups,
+    );
+    f.state.requests.length = 0;
+    const out = f.result(
+      await f.run("add_shortlist_leads", {
+        role_id: "role-1",
+        candidates: [
+          { candidate_key: "a", email: "a@x.test" },
+          { candidate_key: "b", email: "b@x.test" },
+        ],
+      }),
+    );
+    expect(out).toMatchObject({
+      added: ["a"],
+      notAddedPlanLimit: ["b"],
+      peopleContactedLimit: { plan: "Free trial", allowed: 20, used: 19 },
+      notCreatedByProvider: [],
+    });
+    const added = f.state.requests.find((r) => r.path === "/api/v2/leads/add")?.body as {
+      leads: { email: string }[];
+    };
+    expect(added.leads.map((lead) => lead.email)).toEqual(["a@x.test"]);
   });
 
   describe("a send to the people the recruiter named", () => {
@@ -6358,35 +6424,19 @@ describe("local native Instantly campaign and lead tools", () => {
         candidateKey: key,
         occurrences: [{ name, company: "Acme", linkedinUrl: key }],
       });
-      const lookupOf = (people: { linkedin_url: string; address: string }[]) => ({
-        request: [
-          "__rakazoCatalogTool",
-          "direct",
-          {
-            route: {
-              connectorId: "mcp",
-              resourceId: "enrich",
-              resourceRevision: 1,
-              toolName: "native_find_emails",
-            },
-            args: { people: [] },
-          },
-        ],
-        result: {
-          structuredContent: {
-            people: people.map(({ linkedin_url, address }) => ({
-              linkedin_url,
-              emails: [{ address, type: "work", status: "DELIVERABLE", provider: "a" }],
-            })),
-          },
-        },
-      });
+      // Saved contact lookups, one row per person as the lookup projection holds them.
+      const lookupOf = (people: { linkedin_url: string; address: string }[]) =>
+        people.map(({ linkedin_url, address }) => ({
+          linkedinUrl: linkedin_url,
+          emails: [{ address, type: "work", status: "DELIVERABLE", provider: "a" }],
+          lookups: [],
+        }));
 
       it("adds a saved candidate of the role who is not in the campaign yet, then saves", async () => {
         const { f, binding } = await roleWithSixteen();
         f.state.addToCampaign = true;
         f.state.candidates = [savedCandidate(ZOE_PROFILE, "Zoe Quinn")];
-        f.state.lookups = [lookupOf([{ linkedin_url: ZOE_PROFILE, address: "zoe@x.test" }])];
+        f.state.lookups = lookupOf([{ linkedin_url: ZOE_PROFILE, address: "zoe@x.test" }]);
         const zoe = { subject: "Zoe, a founding role", body: "Hi Zoe,\n\nA note just for you." };
         const out = f.result(
           await f.run("ensure_role_campaign", { steps: [zoe], recipients: ["Zoe Quinn"] }),
@@ -6548,12 +6598,10 @@ describe("local native Instantly campaign and lead tools", () => {
           savedCandidate("https://www.linkedin.com/in/sam-b", "Sam Lee"),
           savedCandidate("https://www.linkedin.com/in/kim", "Kim Park"),
         ];
-        f.state.lookups = [
-          lookupOf([
-            { linkedin_url: "https://www.linkedin.com/in/sam-a", address: "sam.a@x.test" },
-            { linkedin_url: "https://www.linkedin.com/in/sam-b", address: "sam.b@x.test" },
-          ]),
-        ];
+        f.state.lookups = lookupOf([
+          { linkedin_url: "https://www.linkedin.com/in/sam-a", address: "sam.a@x.test" },
+          { linkedin_url: "https://www.linkedin.com/in/sam-b", address: "sam.b@x.test" },
+        ]);
         const message = async (recipients: string[]) => {
           const events = await f.run("ensure_role_campaign", { steps: [OWN], recipients });
           expect(events).toEqual([{ type: "error", message: expect.any(String) }]);

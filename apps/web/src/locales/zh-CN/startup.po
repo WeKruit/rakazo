@@ -351,6 +351,7 @@ msgid "Actions for space"
 msgstr "空间操作"
 
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Active"
@@ -461,6 +462,8 @@ msgid "All accounts"
 msgstr "全部账户"
 
 #. placeholder {0}: data.windowDays
+#. placeholder {0}: report.windowDays
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "All accounts, last {0} days"
 msgstr "所有账号，最近 {0} 天"
@@ -698,6 +701,10 @@ msgstr "返回收件箱"
 msgid "Back to results"
 msgstr "返回结果"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Back to roles"
+msgstr "返回岗位"
+
 #: src/pages/Shell.tsx
 msgid "Back to sequences"
 msgstr "返回邮件序列"
@@ -718,6 +725,14 @@ msgstr "后台任务"
 #: src/pages/shell/Composer.tsx
 msgid "Background tasks"
 msgstr "后台任务"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad replies"
+msgstr "差评回复"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad reply"
+msgstr "差评"
 
 #: src/pages/shell/effort-picker.tsx
 msgid "Balanced"
@@ -900,6 +915,10 @@ msgstr "人选整条记录来源"
 msgid "Candidates"
 msgstr "候选人"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Candidates don't fit"
+msgstr "候选人不合适"
+
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Cards"
@@ -1070,6 +1089,19 @@ msgstr "关闭面板"
 msgid "Close preview"
 msgstr "关闭预览"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Close role"
+msgstr "关闭岗位"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed"
+msgstr "已关闭"
+
+#. placeholder {0}: formatRelativeTime(group.archivedAt)
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed {0}"
+msgstr "{0}关闭"
+
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1190,10 +1222,6 @@ msgid "Connect account"
 msgstr "连接账号"
 
 #: src/components/integrations/IntegrationSetup.tsx
-msgid "Connect an app"
-msgstr "连接应用"
-
-#: src/components/integrations/IntegrationSetup.tsx
 msgid "Connected"
 msgstr "已连接"
 
@@ -1214,6 +1242,7 @@ msgid "Contact us"
 msgstr "联系我们"
 
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Contacted"
 msgstr "已联系"
@@ -1256,6 +1285,7 @@ msgstr "使用 Google 继续"
 msgid "Continuing this search would use more credits. You can raise the budget in chat."
 msgstr "继续搜索会消耗更多额度。你可以在聊天里提高这次搜索的预算。"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
 msgstr "对话"
@@ -1291,6 +1321,10 @@ msgstr "无法检查已存储的凭据。"
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
 msgstr "无法检查学习状态。请刷新页面继续。"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not close this role."
+msgstr "无法关闭这个岗位。"
 
 #: src/components/DesktopUpdates.tsx
 msgid "Could not complete the update. Try again."
@@ -1398,6 +1432,10 @@ msgstr "无法加载联系人。"
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Could not load earlier messages. Try again."
 msgstr "无法加载更早的邮件。请重试。"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Could not load feedback"
+msgstr "无法加载反馈"
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Could not load integrations"
@@ -1522,6 +1560,10 @@ msgstr "无法读取候选人记录。"
 msgid "Could not read this cohort."
 msgstr "无法读取此统计群体。"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not reopen this role."
+msgstr "无法重新打开这个岗位。"
+
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
 msgstr "无法重置密码"
@@ -1538,8 +1580,7 @@ msgstr "无法运行例行任务"
 msgid "Could not save routine"
 msgstr "无法保存例行任务"
 
-#: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/ShortlistDirectory.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
 msgid "Could not save shortlist"
 msgstr "无法保存候选名单"
 
@@ -1594,6 +1635,10 @@ msgstr "无法更新电脑"
 #: src/pages/shell/useShellMessages.ts
 msgid "Could not update reaction"
 msgstr "无法更新反应"
+
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Could not update shortlist. Try again."
+msgstr "无法更新候选名单。请重试。"
 
 #: src/components/BackgroundTasks.tsx
 msgid "Could not update tasks."
@@ -1822,6 +1867,10 @@ msgstr "桌面应用"
 msgid "Desktop update"
 msgstr "桌面应用更新"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Didn't do what I asked"
+msgstr "没按我说的做"
+
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Dimension"
 msgstr "维度"
@@ -2044,6 +2093,10 @@ msgstr "邮件会话"
 #: src/lib/user-error.ts
 msgid "Email verification required"
 msgstr "需要验证邮箱"
+
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr "邮箱已验证，请登录。"
 
 #. placeholder {0}: draft.candidateEmail
 #: src/pages/shell/useShellRecruiting.ts
@@ -2303,6 +2356,10 @@ msgstr "忘记密码？"
 msgid "Forwarded from Kruit"
 msgstr "转发自 Kruit"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Found"
+msgstr "已找到"
+
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -2356,6 +2413,14 @@ msgstr "好的例子"
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Good example: {name}"
 msgstr "合适：{name}"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good replies"
+msgstr "好评回复"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good reply"
+msgstr "好评"
 
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
@@ -2520,6 +2585,10 @@ msgstr "已中断，正在恢复…"
 msgid "Interview"
 msgstr "面试"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Interviews"
+msgstr "面试"
+
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Introduced"
 msgstr "已引荐"
@@ -2598,6 +2667,10 @@ msgstr "最近 {0} 天"
 msgid "Last {count} days"
 msgstr "最近 {count} 天"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Last activity"
+msgstr "最近活动"
+
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Last contacted"
@@ -2671,6 +2744,10 @@ msgstr "正在加载统计…"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Loading costs…"
 msgstr "正在加载费用…"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Loading feedback…"
+msgstr "正在加载反馈…"
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Loading metrics…"
@@ -3042,6 +3119,10 @@ msgstr "下一步"
 msgid "Next page"
 msgstr "下一页"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Next step"
+msgstr "下一步"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "No"
 msgstr "否"
@@ -3075,6 +3156,10 @@ msgstr "不分组"
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "No candidates yet"
 msgstr "还没有候选人"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "No closed roles."
+msgstr "没有已关闭的岗位。"
 
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/InboxTab.tsx
@@ -3122,6 +3207,10 @@ msgstr "还没有发出邮件。"
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "No evidence provided."
 msgstr "未提供证据。"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "No feedback yet"
+msgstr "还没有反馈"
 
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
@@ -3383,6 +3472,8 @@ msgid "Open"
 msgstr "打开"
 
 #. placeholder {0}: group.title
+#. placeholder {0}: role.title
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/DeveloperSidebar.tsx
 msgid "Open {0}"
 msgstr "打开 {0}"
@@ -3430,6 +3521,7 @@ msgstr "打开率"
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Open role"
 msgstr "打开岗位"
@@ -3522,6 +3614,10 @@ msgstr "原收件人：{0}"
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Original sender: {0}"
 msgstr "原发件人：{0}"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Other"
+msgstr "其他"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Out of office"
@@ -4040,8 +4136,18 @@ msgstr "重命名分组"
 msgid "Rename space"
 msgstr "重命名工作区"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen"
+msgstr "重新打开"
+
+#. placeholder {0}: group.name
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen {0}"
+msgstr "重新打开{0}"
+
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Replied"
@@ -4235,6 +4341,7 @@ msgstr "重启后已恢复"
 #: src/components/BackgroundTasks.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
@@ -4306,6 +4413,7 @@ msgstr "此草稿编辑器不支持修改富文本格式、回复线程、签名
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4334,8 +4442,16 @@ msgid "Role match grade"
 msgstr "岗位匹配评级"
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role memory"
+msgstr "岗位记忆"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
 msgstr "职位列表分页"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role state"
+msgstr "岗位状态"
 
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Role unavailable"
@@ -4716,9 +4832,14 @@ msgstr "选定岗位 · 按人去重"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 #: src/pages/shell/StackedConversation.tsx
 msgid "Send"
 msgstr "发送"
+
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr "重新发送链接"
 
 #: src/components/AccountAccess.tsx
 msgid "Send deletion code"
@@ -4914,6 +5035,7 @@ msgstr "加入岗位 Shortlist"
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ContactsTab.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Shortlisted"
 msgstr "已入围"
 
@@ -4953,6 +5075,7 @@ msgstr "收起标准"
 msgid "Show less"
 msgstr "收起"
 
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Show more"
@@ -5023,6 +5146,7 @@ msgstr "技能"
 
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/Shell.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 msgid "Skip"
 msgstr "跳过"
 
@@ -5205,6 +5329,10 @@ msgstr "未提供收到回复后的停止设置。"
 msgid "Stopped"
 msgstr "已停止"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Stopped before finishing"
+msgstr "没做完就停了"
+
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Stopped by a person"
 msgstr "被人工停止"
@@ -5311,6 +5439,14 @@ msgstr "同事回复"
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Teamwork"
 msgstr "协作"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more"
+msgstr "补充说明"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more (optional)"
+msgstr "补充说明（可选）"
 
 #: src/pages/recruiting/shared.tsx
 msgid "Temporarily unavailable"
@@ -5459,8 +5595,8 @@ msgid "This reply was not sent."
 msgstr "此回复未发送。"
 
 #: src/pages/Auth.tsx
-msgid "This reset link is invalid or expired"
-msgstr "此重置链接无效或已过期"
+msgid "This reset link was already used or has expired."
+msgstr "此重置链接已使用或已过期。"
 
 #: src/pages/shell/useShellRecruiting.ts
 msgid "This role changed. Select the candidate again."
@@ -5534,6 +5670,10 @@ msgstr "今天"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Tokens"
 msgstr "Token"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Too long or unclear"
+msgstr "太长或不清楚"
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Top locations"
@@ -5853,6 +5993,10 @@ msgstr "正在等待 API 恢复…"
 msgid "Waiting in line…"
 msgstr "排队等候…"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Waiting on you"
+msgstr "等你处理"
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Waiting to send"
 msgstr "等待发送"
@@ -5902,6 +6046,10 @@ msgstr "联系候选人时可以说明什么薪资范围？"
 msgid "What to return"
 msgstr "返回什么"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "What went wrong?"
+msgstr "哪里不对？"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "When to use"
 msgstr "何时使用"
@@ -5936,6 +6084,10 @@ msgstr "处理中…"
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Worth checking"
 msgstr "需要留意"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Wrong facts"
+msgstr "事实有误"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Wrong person"
@@ -5980,6 +6132,11 @@ msgstr "你的邮箱"
 #: src/pages/Auth.tsx
 msgid "Your name"
 msgstr "你的名字"
+
+#: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Your plan allows {allowed} shortlisted people."
+msgstr "你的套餐最多可加入 {allowed} 位候选名单。"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."

@@ -125,6 +125,7 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { getLogger } from "@rakazo/logging";
+import { accountPlan, requirePlanRoom } from "./account-plans.js";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
@@ -1288,10 +1289,10 @@ async function carryOntoCurrent(
 
 /**
  * What a requirement change does to the people a role already has (P3: a change does not stale a
- * grade; a re-check reads the profile again only when the recruiter asks). Facts only.
+ * grade; a new or reworded requirement waits for a recheck of those people). Facts only.
  */
 export const REQUIREMENT_CHANGE_PEOPLE_FACT =
-  "People already found for this role keep their grades and their findings for requirements that did not change; a new or reworded requirement is checked for them only when the recruiter asks.";
+  "People already found for this role keep their grades and their findings for requirements that did not change; a new or reworded requirement has no finding for them until a recheck of those people saves one.";
 
 /** Human-only edit of existing criteria; native authorship and the role CAS commit together. */
 export async function editRecruitingCriteria(
@@ -7186,6 +7187,11 @@ async function setCandidateShortlistInTransaction(
       shortlisted: candidate.shortlisted,
       revision: candidate.revision,
     };
+  if (input.shortlisted) {
+    // One shortlist at a time per account, so parallel adds cannot pass the plan's limit together.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`account-plan-shortlist:${actor.userId}`}, 0))`;
+    requirePlanRoom(await accountPlan(tx, actor.userId), "shortlist");
+  }
   await persistRoleDecisionPeople(tx, role.id, [candidate]);
   const profile = (await candidateProfiles(tx, actor, role.id, [candidate]))[0]!;
   const identity = [profile.name ?? "Unnamed candidate", profile.linkedinUrl ?? profile.resumeUrl]
@@ -7438,8 +7444,10 @@ export async function listRecruitingCandidateSources(
         syncs.get(`${link.pageId}:${link.rowIndex}`)!.push(projected.get(link.effectId)!);
       const assessments = await readRecruitingAssessments(tx, role.id, [candidate.candidateKey]);
       const roleAssessment = recruitingAssessmentFields(assessments.get(candidate.candidateKey));
+      const savedProfile = (await listRecruitingSavedProfiles(tx, actor, [candidate.candidateKey])).get(candidate.candidateKey);
       return ListRecruitingCandidateSourcesOutput.parse({
         ...(roleAssessment.length ? { roleAssessment } : {}),
+        ...(savedProfile ? { savedProfile } : {}),
         roleId: role.id,
         roleRevisionId: role.currentRevisionId,
         candidateKey: candidate.candidateKey,

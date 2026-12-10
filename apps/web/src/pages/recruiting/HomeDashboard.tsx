@@ -34,6 +34,7 @@ import type { ShortlistWeekFilter } from "./dashboard-drilldown";
 import { KruitWorkMenu } from "./KruitWorkMenu";
 import { RecruitingAnalyticsPanel as RecruitingAnalytics } from "./RecruitingAnalyticsPanel";
 import { RetryNotice } from "./RetryNotice";
+import { SetupChecklist } from "./SetupChecklist";
 import { useKeyedRead } from "./shared";
 
 /** Roles listed at once in a Home breakdown. */
@@ -129,7 +130,7 @@ function overviewFrom(
  * Shell's display cache. A refresh keeps the numbers on screen until each role's new read
  * replaces them.
  */
-function useOverview(
+export function useOverview(
   groups: readonly Group[],
   cache: RecruitingReadCache | undefined,
   scope: string | undefined,
@@ -751,6 +752,7 @@ export function HomeDashboard({
             </NativeSelect>
           </div>
         </div>
+        <SetupChecklist />
         <div className="grid items-start gap-6 md:grid-cols-2">
           <Card size="sm">
             <CardHeader>

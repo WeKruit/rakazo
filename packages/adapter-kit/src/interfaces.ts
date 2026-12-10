@@ -8,6 +8,8 @@ import type {
   BackgroundJob,
   BackgroundJobHandlers,
   BillingCheckoutRequest,
+  BillingOneTimeItem,
+  BillingOneTimePrice,
   BillingPrice,
   BillingSubscriptionSnapshot,
   BrowserActRequest,
@@ -336,18 +338,31 @@ export interface TransactionalEmailProvider {
 }
 
 /**
- * Seat-based subscription billing. Product code owns access rules; adapters own the
+ * Quantity-based subscription billing for one price: organization seats, or an account's extra
+ * sending mailboxes (`seats` is the quantity). Product code owns access rules; adapters own the
  * vendor API. Sync is pull-based: webhooks only say which customer changed.
  */
 export interface BillingProvider {
   describe(): AdapterDescriptor<{ trials: boolean; portal: boolean }>;
   getPrice(): Promise<BillingPrice>;
-  createCustomer(input: { email: string; organizationId: string }): Promise<{ customerId: string }>;
+  getOneTimePrice(priceId: string): Promise<BillingOneTimePrice>;
+  /** A customer is an organization's (seats) or one account's (its own add-ons). */
+  createCustomer(
+    input: { email: string } & ({ organizationId: string } | { userId: string }),
+  ): Promise<{ customerId: string }>;
   createCheckout(input: BillingCheckoutRequest): Promise<{ url: string }>;
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Current subscription for the customer, preferring one that grants access. */
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
-  updateSeats(subscriptionItemId: string, seats: number): Promise<void>;
+  /**
+   * Sets the item's quantity, prorated. With `charge`, the change and its one-time items are
+   * invoiced and collected now instead of on the next invoice.
+   */
+  updateSeats(
+    subscriptionItemId: string,
+    seats: number,
+    charge?: { subscriptionId: string; oneTime?: BillingOneTimeItem },
+  ): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;
   /** Verifies the signature. `null` means the request is not authentic. */
   parseWebhook(rawBody: string, headers: Headers): { customerId: string } | "ignored" | null;

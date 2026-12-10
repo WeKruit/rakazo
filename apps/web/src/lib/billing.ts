@@ -3,17 +3,25 @@ import type { BillingStatus } from "@rakazo/contracts";
 
 type Price = NonNullable<BillingStatus["price"]>;
 
-/** "$12 / month" from a provider price in minor units. */
-export function formatBillingPrice(price: Price, locale: string): string {
+/** "$12" from an amount in minor units. */
+/** Buying extra sending addresses is not open yet (2026-12-08): the offer shows disabled. */
+export const MAILBOX_PURCHASE_OPEN = false;
+
+export function formatMoney(price: { amount: number; currency: string }, locale: string): string {
   const currency = price.currency.toUpperCase();
   const digits = new Intl.NumberFormat(locale, { style: "currency", currency }).resolvedOptions()
     .maximumFractionDigits;
   const value = price.amount / 10 ** (digits ?? 2);
-  const amount = new Intl.NumberFormat(locale, {
+  return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     minimumFractionDigits: Number.isInteger(value) ? 0 : digits,
   }).format(value);
+}
+
+/** "$12 / month" from a provider price in minor units. */
+export function formatBillingPrice(price: Price, locale: string): string {
+  const amount = formatMoney(price, locale);
   const period = billingPeriod(price.interval, price.intervalCount);
   return t`${amount} / ${period}`;
 }

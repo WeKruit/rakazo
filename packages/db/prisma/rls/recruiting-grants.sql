@@ -3,6 +3,12 @@ BEGIN;
 GRANT USAGE ON SCHEMA public TO rakazo_actor;
 GRANT EXECUTE ON FUNCTION public.rakazo_account_display_name(text) TO rakazo_actor;
 GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_account_plan(text) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_account_mailbox_count(text) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_account_contacted(text, text[]) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_claim_pool_mailbox(text, integer) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_release_pool_mailbox(text, text) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_mailbox_pool_left() TO rakazo_actor;
 DO $grants$
 DECLARE
   protected_table regclass;
@@ -21,6 +27,6 @@ GRANT SELECT (id) ON public.organization TO rakazo_actor;
 GRANT SELECT (id, "ownerUserId", "computerHost", "defaultModelProvider", "defaultModelId",
               "accountMonthlySpendCapUsd", "usageCreditsPerUsd", "usageGrossMargin", "senderSelfSetup", "sendingMailboxLimit")
   ON public.deployment_settings TO rakazo_actor;
-GRANT SELECT ON public.recruiting_found_email_facts TO rakazo_actor;
+GRANT SELECT ON public.recruiting_contact_lookup_facts TO rakazo_actor;
 GRANT SELECT ON public.recruiting_sequence_receipts TO rakazo_actor;
 COMMIT;

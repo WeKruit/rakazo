@@ -1475,7 +1475,7 @@ try {
 
   define("ui", async (failures) => {
     // Bugs that were fixed and came back, checked in the browser: multi-select cards, Kruit's
-    // people list, new role titles, the corner reminder, raw ID chips and internal names.
+    // people list, new role titles, overlapping layout, raw ID chips and internal names.
     const code = await run("ui", "ui-regressions.mjs", ["--out", path.join(OUT, "ui")]);
     if (code !== 0) failures.push(`browser checks did not pass (exit ${code}); see ui.log`);
   });

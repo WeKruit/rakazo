@@ -25,6 +25,43 @@ vi.mock("@rakazo/core", () =>
   import("./testing/gmail-user-connection.js").then((m) => m.coreWithGmail()),
 );
 
+// The account's plan and the mailbox pool, as the fixture sets them (account-plans.ts reads both
+// through definer functions this fake database does not run).
+const plan: {
+  limit: number | null;
+  exempt: boolean;
+  pool: string[];
+  held: () => Promise<number>;
+  purchased: number;
+} = { limit: 2, exempt: false, pool: [], held: async () => 0, purchased: 0 };
+let claimed: (email: string) => void = () => undefined;
+let released: (email: string) => void = () => undefined;
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/db")>()),
+  accountPlan: vi.fn(async () =>
+    plan.exempt
+      ? null
+      : {
+          planId: "free",
+          planName: "Free trial",
+          limits: { mailboxes: plan.limit, contactedPeople: null, shortlist: null },
+          used: { mailboxes: await plan.held(), contactedPeople: 0, shortlist: 0 },
+          purchasedMailboxes: plan.purchased,
+        },
+  ),
+  claimPoolMailbox: vi.fn(async (_prisma: unknown, _userId: string, limit: number | null) => {
+    if (limit !== null && (await plan.held()) >= limit) return null;
+    const email = plan.pool.shift();
+    if (!email) return null;
+    claimed(email);
+    return { email, poolLeft: plan.pool.length };
+  }),
+  releasePoolMailbox: vi.fn(async (_prisma: unknown, _userId: string, email: string) => {
+    released(email);
+    return true;
+  }),
+}));
+
 let approvedArgs: Record<string, unknown> = {};
 let approvedAnswer = "allow";
 const approvalRequest = () =>
@@ -61,7 +98,26 @@ type Row = {
 };
 function fixture(limit = 2, senderSelfSetup = true) {
   const rows: Row[] = [];
-  const assignments: { email: string; userId: string; displayName: string; createdAt: Date }[] = [];
+  const assignments: {
+    email: string;
+    userId: string;
+    displayName: string;
+    createdAt: Date;
+    pooledAt?: Date;
+  }[] = [];
+  Object.assign(plan, { limit, exempt: false, pool: [], purchased: 0 });
+  claimed = (email) =>
+    assignments.push({
+      email,
+      userId: context.userId,
+      displayName: "Pat Owner",
+      createdAt: new Date(),
+      pooledAt: new Date(),
+    });
+  released = (email) => {
+    const index = assignments.findIndex((row) => row.email === email);
+    if (index >= 0) assignments.splice(index, 1);
+  };
   const observed = [
     {
       email: "existing@product.test",
@@ -140,13 +196,21 @@ function fixture(limit = 2, senderSelfSetup = true) {
     externalEffect: effect,
     recruitingRoleCampaign: roles.delegate,
     recruitingSendingMailbox: senders.delegate,
+    accountMailboxOrder: { findMany: vi.fn(async () => []) },
     sendingMailboxAssignment: {
       findMany: vi.fn(async ({ where }: any) =>
         assignments.filter((row) => row.userId === where.userId),
       ),
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        const found = assignments.filter(
+          (row) => row.email === where.email && row.userId === where.userId,
+        );
+        for (const row of found) Object.assign(row, data);
+        return { count: found.length };
+      }),
     },
     deploymentSettings: {
-      findUnique: vi.fn(async () => ({ sendingMailboxLimit: limit, senderSelfSetup })),
+      findUnique: vi.fn(async () => ({ senderSelfSetup })),
     },
     run: {
       findFirst: vi.fn(async ({ where }: any) => ({
@@ -250,6 +314,13 @@ function fixture(limit = 2, senderSelfSetup = true) {
     }
     throw new Error(`Unexpected ${method} ${path}`);
   });
+  plan.held = async () =>
+    new Set([
+      ...(await senders.delegate.findMany({ where: { userId: context.userId } } as never)).map(
+        (row: { email: string }) => row.email,
+      ),
+      ...assignments.filter((row) => row.userId === context.userId).map((row) => row.email),
+    ]).size;
   return {
     prisma: fake as unknown as PrismaClient,
     effect,
@@ -849,4 +920,106 @@ it("never adopts an assigned mailbox another account already holds", async () =>
   });
   expect(read).toMatchObject({ senders: [], defaultMailbox: null });
   expect(f.accounts.get(email)?.first_name).toBe("Other");
+});
+
+it("gives a new account on a plan a pool mailbox on its first read, under the account's name", async () => {
+  const f = fixture(1, false);
+  const email = "pool1@product.test";
+  f.accounts.set(email, { email, first_name: "Pool", status: 1, setup_pending: false });
+  plan.pool.push(email, "pool2@product.test");
+  const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+    operation: "read",
+  });
+  expect(read).toMatchObject({
+    senders: [{ email, displayName: "Pat Owner", state: "active" }],
+    sendsFrom: "outreach_mailbox",
+    mailboxLimit: 1,
+  });
+  expect(f.accounts.get(email)?.first_name).toBe("Pat Owner");
+  // It holds one now: later reads take no more from the pool.
+  await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
+  expect(plan.pool).toEqual(["pool2@product.test"]);
+  expect(f.orders()).toBe(0);
+});
+
+it("adds the next pool mailbox on request while the plan allows, then reports the limit", async () => {
+  const f = fixture(2, false);
+  for (const email of ["a@product.test", "b@product.test", "c@product.test"])
+    f.accounts.set(email, { email, first_name: "Pool", status: 1, setup_pending: false });
+  plan.pool.push("a@product.test", "b@product.test", "c@product.test");
+  await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
+  expect(
+    await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+      operation: "propose",
+      display_name: "Acme Hiring",
+    }),
+  ).toMatchObject({ state: "added", email: "b@product.test", displayName: "Acme Hiring" });
+  expect(
+    await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+      operation: "propose",
+      display_name: "Acme Hiring",
+    }),
+  ).toMatchObject({ state: "limit_reached", mailboxLimit: 2 });
+  expect(plan.pool).toEqual(["c@product.test"]);
+  expect(f.orders()).toBe(0);
+});
+
+it("returns a pool mailbox the mail service does not have and takes the next one", async () => {
+  const f = fixture(1, false);
+  const email = "pool2@product.test";
+  f.accounts.set(email, { email, first_name: "Pool", status: 1, setup_pending: false });
+  plan.pool.push("gone@product.test", email);
+  await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
+  expect(f.assignments.map((row) => row.email)).toEqual([]);
+  const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+    operation: "read",
+  });
+  expect(read).toMatchObject({ senders: [{ email, state: "active" }] });
+});
+
+it("keeps an account that already sends from its own campaigns' mailbox out of the pool", async () => {
+  const f = fixture(1, false);
+  f.roles.seed(
+    "role:source:role",
+    { campaignId: "c1", eaccount: "old@product.test" },
+    { userId: context.userId, spaceId: context.spaceId },
+  );
+  plan.pool.push("pool@product.test");
+  await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
+  expect(plan.pool).toEqual(["pool@product.test"]);
+});
+
+it("takes only the plan's first address from the pool; paid ones come from their own order", async () => {
+  // The limit already includes the paid five (rakazo_account_plan adds them).
+  const f = fixture(6, false);
+  for (const email of ["a@product.test", "b@product.test", "c@product.test"])
+    f.accounts.set(email, { email, first_name: "Pool", status: 1, setup_pending: false });
+  plan.pool.push("a@product.test", "b@product.test", "c@product.test");
+  // Free plan (1) plus one paid pack of five.
+  plan.purchased = 5;
+  const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+    operation: "read",
+  });
+  expect((read as { senders: unknown[] }).senders).toHaveLength(1);
+  expect(plan.pool).toEqual(["b@product.test", "c@product.test"]);
+  // Asking for another address while the paid ones are on their way takes none from the pool.
+  await expect(
+    ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+      operation: "propose",
+      display_name: "Acme Hiring",
+    }),
+  ).rejects.toThrow("No sending email yet");
+  expect(plan.pool).toEqual(["b@product.test", "c@product.test"]);
+});
+
+it("leaves the pool alone for an account plan limits do not apply to", async () => {
+  const f = fixture(2, false);
+  plan.exempt = true;
+  plan.pool.push("pool@product.test");
+  const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+    operation: "read",
+  });
+  expect(read).toMatchObject({ senders: [] });
+  expect(read).not.toHaveProperty("mailboxLimit");
+  expect(plan.pool).toEqual(["pool@product.test"]);
 });

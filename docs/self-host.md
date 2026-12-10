@@ -216,14 +216,18 @@ OIDC_NAME=SSO
 OIDC_SCOPES=openid email profile
 AUTH_PASSWORD_ENABLED=true
 OIDC_ALLOW_SIGNUP_BYPASS=false
+# Optional: offer SSO only to emails at these domains (comma-separated)
+OIDC_DOMAINS=example.com
 ```
 
 The issuer must be HTTPS and exactly match the discovery document's issuer. Rakazo loads
 `<issuer>/.well-known/openid-configuration`, verifies ID tokens against discovery JWKS with
 issuer, audience and nonce checks, and uses authorization codes with PKCE. Additional scopes
 may be space- or comma-separated; `openid email profile` are always requested. `OIDC_NAME`
-is the button label, defaulting to “SSO”. Secrets remain on the API; Compose clears the worker's
-OIDC credentials. The capabilities endpoint exposes only the label, discovery availability,
+is the button label, defaulting to “SSO”. With `OIDC_DOMAINS` set, the sign-in page shows that
+button only after someone types an email at one of those domains (home realm discovery), so
+outside users see only email and Google. Secrets remain on the API; Compose clears the worker's
+OIDC credentials. The capabilities endpoint exposes only the label, discovery availability, the SSO domains,
 and enabled authentication methods.
 
 Register this redirect URI at the provider (using your public `BETTER_AUTH_URL` origin):
@@ -305,9 +309,11 @@ metadata, never reset tokens. The inbox route is not registered in test, staging
 
 ### Billing
 
-Billing stays off, with no paywall, unless `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and
-`STRIPE_PRICE_ID` are all set (see `.env.example`). Setting only some of them stops the API at
-startup.
+Billing stays off, with no paywall, unless `STRIPE_PRICE_ID` is set with `STRIPE_SECRET_KEY` and
+`STRIPE_WEBHOOK_SECRET` (see `.env.example`). `STRIPE_MAILBOX_PRICE_ID` with the same key and
+secret lets accounts buy extra sending mailboxes in packs without a paywall;
+`STRIPE_MAILBOX_SETUP_PRICE_ID` adds a one-time charge per pack. A price set without the key or
+secret stops the API at startup.
 
 ### Logging
 

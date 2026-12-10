@@ -17,6 +17,7 @@ import type { Snapshot } from "../recruiting/workspace-types";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { ProfileMailIcon } from "./ProfileMailIcon";
+import { ShortlistSaveError } from "./ShortlistSaveError";
 import { useRoleMatchGrade } from "./useRoleMatchGrade";
 import { VerdictLabel } from "./VerdictLabel";
 
@@ -501,7 +502,7 @@ export function SourcingCandidateCard({
       <CandidateProfile candidate={candidate} />
       {shortlistFailed ? (
         <p role="alert" className="text-destructive">
-          <Trans>Could not save shortlist</Trans>
+          <ShortlistSaveError />
         </p>
       ) : null}
       <div className="hire-card-actions">

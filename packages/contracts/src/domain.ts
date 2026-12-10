@@ -1015,8 +1015,24 @@ export const UsageRecordSchema = z.object({
 const UsageAmountsSchema = z.object({ credits: z.number().nonnegative(), pending: z.boolean() });
 export type UsageAmounts = z.infer<typeof UsageAmountsSchema>;
 
+const PlanUseSchema = z.object({
+  used: z.number().int().nonnegative(),
+  /** Null: the plan sets no limit. */
+  limit: z.number().int().nonnegative().nullable(),
+});
+
 export const UsageCostsSchema = z.object({
   canViewInternalCosts: z.boolean(),
+  /** The account's plan and its use; absent for accounts plan limits do not apply to. */
+  plan: z
+    .object({
+      name: z.string(),
+      mailboxes: PlanUseSchema,
+      contactedPeople: PlanUseSchema,
+      shortlist: PlanUseSchema,
+    })
+    .nullable()
+    .optional(),
   total: UsageAmountsSchema,
   month: UsageAmountsSchema,
   days: z.array(UsageAmountsSchema.extend({ day: z.string() })),
@@ -1537,8 +1553,26 @@ export const VoiceStatusSchema = z.object({
 });
 export type VoiceStatus = z.infer<typeof VoiceStatusSchema>;
 
+/** A plan's limits (docs/superpowers/plans/2026-12-07-account-plans.md); null = no limit. */
+export const AccountPlanSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/),
+  name: z.string().trim().min(1).max(60),
+  mailboxLimit: z.number().int().min(0).max(1000),
+  contactedPeopleLimit: z.number().int().min(0).nullable(),
+  shortlistLimit: z.number().int().min(0).nullable(),
+});
+export type AccountPlanDto = z.infer<typeof AccountPlanSchema>;
+
 export const DeploymentSettingsSchema = z.object({
-  sendingMailboxLimit: z.number().int().min(1).max(100).default(2),
+  /** Every plan an account can be on; an account without one is on "free". */
+  plans: z.array(AccountPlanSchema),
+  /** Ready mailboxes no account has claimed yet. */
+  poolMailboxes: z.number().int(),
   senderSelfSetup: z.boolean().default(false),
   supportEmail: z.string().email().nullable().default(null),
   ownerUserId: Id.nullable(),
@@ -1696,6 +1730,26 @@ export const BillingStatusSchema = z.object({
   cancelAtPeriodEnd: z.boolean(),
   hasCustomer: z.boolean(),
 });
+
+/** Extra sending mailboxes the account pays for on top of its plan. */
+export const MailboxPurchaseStatusSchema = z.object({
+  /** False while this deployment sells no mailboxes. */
+  enabled: z.boolean(),
+  /** Per pack and period. */
+  price: BillingStatusSchema.shape.price,
+  /** Charged once per pack bought; null when none or unknown. */
+  setupPrice: z.object({ amount: z.number().int(), currency: z.string() }).nullable(),
+  mailboxesPerPack: z.number().int().positive(),
+  /** Packs paid for now (0 without an active subscription). */
+  packs: z.number().int().nonnegative(),
+  /** Mailboxes those packs hold. */
+  quantity: z.number().int().nonnegative(),
+  state: BillingStatusSchema.shape.state,
+  currentPeriodEndsAt: z.string().nullable(),
+  cancelAtPeriodEnd: z.boolean(),
+  hasCustomer: z.boolean(),
+});
+export type MailboxPurchaseStatus = z.infer<typeof MailboxPurchaseStatusSchema>;
 export type BillingStatus = z.infer<typeof BillingStatusSchema>;
 
 export const AppBootstrapSchema = z.object({

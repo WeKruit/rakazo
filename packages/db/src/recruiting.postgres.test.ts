@@ -24,6 +24,16 @@ import * as recruiting from "./index.js";
 import { recordLegacyResearchPage } from "./recruiting-legacy-research.test-support.js";
 import { IsolationError } from "./scope.js";
 
+/** Contacts reads the account's read model; in production the job queue rebuilds it. */
+async function listBuilt(
+  prisma: Parameters<typeof recruiting.buildRecruitingContactPeople>[0],
+  actor: Parameters<typeof recruiting.buildRecruitingContactPeople>[1],
+  input: Parameters<typeof recruiting.listRecruitingContacts>[2],
+) {
+  await recruiting.buildRecruitingContactPeople(prisma, actor);
+  return recruiting.listRecruitingContacts(prisma, actor, input);
+}
+
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
   process.env.VERIFY_DATABASE && databaseUrl ? describe.sequential : describe.skip;
@@ -1182,6 +1192,23 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(updated?.headline).toBe("Updated");
     expect(updated?.education).toEqual(retained.education);
     expect(updated?.experience).toEqual(retained.experience);
+    // A later save without a section read keeps the sections already read.
+    for (const [offset, statedSections] of [[2000, ["publications"]], [3000, undefined]] as const)
+      await recruiting.saveRecruitingSavedProfile(prisma, actor, run.id, {
+        personKey: full.personKey, provider: "people_search", sourceEffectId: effect.id,
+        fetchedAt: new Date(full.fetchedAt.getTime() + offset),
+        profile: { headline: "Updated", profileImageUrl: null, experience: [], education: [],
+          ...(statedSections ? { statedSections: [...statedSections] } : {}) },
+      });
+    const sources = await recruiting.listRecruitingCandidateSources(prisma, actor, {
+      roleId: role.role.id,
+      candidateKey: full.personKey,
+    });
+    expect(sources.savedProfile).toMatchObject({
+      statedSections: expect.arrayContaining(["publications"]),
+      education: retained.education,
+      profileEvidence: expect.arrayContaining([expect.objectContaining({ value: "first project" })]),
+    });
 
 
     expect(full.profile).toMatchObject({
@@ -1205,7 +1232,9 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         },
       ],
     });
+    // Read for every section, with nothing stated: marked read so it is not read again.
     expect(records.find((item) => item.personKey.endsWith("-unknown"))!.profile).toEqual({
+      statedSections: expect.arrayContaining(["publications"]),
       headline: null,
       profileImageUrl: null,
       experience: [],
@@ -1215,7 +1244,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       websiteUrl: null,
       stackOverflowUrl: null,
     });
-    const contacts = await recruiting.listRecruitingContacts(prisma, actor, {
+    const contacts = await listBuilt(prisma, actor, {
       filters: { roleIds: [role.role.id] },
     });
     const person = contacts.items.find((item) => item.personKey === full.personKey)!;
@@ -3544,7 +3573,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       data: { roleId: crmRole.id, contactId: crmPerson.id, syncedAt: new Date() },
     });
     const accountRows = () =>
-      recruiting.listRecruitingContacts(prisma, actor, {
+      listBuilt(prisma, actor, {
         filters: { roleIds: [f.input.roleId] },
       });
     expect(
@@ -3572,7 +3601,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         syncedAt: new Date(),
       },
     });
-    const separate = await recruiting.listRecruitingContacts(prisma, actor, {
+    const separate = await listBuilt(prisma, actor, {
       filters: { query: "separate-contact@example.test" },
     });
     expect(separate.items.map((person) => person.personKey)).toEqual([`crm:${decoy.id}`]);

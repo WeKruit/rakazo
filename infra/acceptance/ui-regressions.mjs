@@ -17,7 +17,9 @@
 //   onemail    One request to Kruit for an email reply shows one Send card, not two, in the
 //              role's chat or Kruit's. The card
 //              and any left by an earlier run are discarded, pass or fail; nothing is sent.
-//   reminder   The corner reminder never covers the composer in a role chat.
+//   overlap    Nothing on the main pages is drawn over a control or text, on desktop and phone,
+//              with a candidate profile open beside the list, and scrolled to the end the corner
+//              dock covers no last line, button or the composer. Read-only.
 //   twochats   Kruit with no role open shows one chat; a role's chat shows Kruit beside it, and
 //              each pane says which conversation it is. Read-only.
 //   dock       The corner logo follows a mouse drag at once, can be dragged again straight
@@ -32,7 +34,7 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { rawIds, SUPPLIER, TOOL_NAME } from "./ui-regressions-checks.mjs";
+import { coveredElements, rawIds, SUPPLIER, TOOL_NAME } from "./ui-regressions-checks.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const args = process.argv.slice(2);
@@ -654,39 +656,50 @@ try {
     }
   });
 
-  await check("reminder", async (page, failures) => {
+  await check("overlap", async (page, failures) => {
     if (!fixtureRole) return failures.push(`no ${FIXTURE_MARK}role on this account`);
-    const missing = [];
-    // Desktop and phone: the composer reaches the right edge on a phone, where the dock is most
-    // likely to land on it.
+    const role = `${ORIGIN}/app/g/${fixtureRole.id}`;
+    const pages = [
+      ["home", `${ORIGIN}/app`],
+      ["contacts", `${ORIGIN}/app?view=contacts&role=all`],
+      ["sequence", `${ORIGIN}/app?view=sequence&role=all`],
+      ["inbox", `${ORIGIN}/app?view=inbox&role=all`],
+      ["interview", `${ORIGIN}/app?view=interview&role=all`],
+      ["role chat", role],
+      ["results", `${role}?view=results`],
+      ["role contacts", `${role}?view=contacts`],
+      ["profile", `${role}?view=contacts`, true],
+    ];
+    // Desktop and phone; a candidate profile open narrows the list beside it on desktop.
     for (const [label, viewport] of [
       ["desktop", { width: 1440, height: 900 }],
       ["phone", { width: 390, height: 844 }],
     ]) {
       await page.setViewportSize(viewport);
-      await page.goto(`${ORIGIN}/app/g/${fixtureRole.id}`);
-      const composer = await openComposer(page);
-      await sleep(3_000);
-      const box = await composer.boundingBox();
-      // The dock: the reminder pill or the Kruit button, whichever shows.
-      const dock = page
-        .locator('[role="status"]', { hasText: /need(s)? your attention/i })
-        .or(page.getByRole("button", { name: /^Kruit/ }));
-      let measured = false;
-      for (const item of await dock.all()) {
-        const corner = await item.boundingBox();
-        if (!box || !corner) continue;
-        measured = true;
-        const overlap =
-          corner.x < box.x + box.width &&
-          corner.x + corner.width > box.x &&
-          corner.y < box.y + box.height &&
-          corner.y + corner.height > box.y;
-        if (overlap) failures.push(`the corner reminder covers the composer (${label})`);
+      for (const [name, url, openProfile] of pages) {
+        await page.goto(url);
+        await sleep(8_000);
+        if (openProfile) {
+          await page.locator("[data-candidate-name]").first().click();
+          await sleep(3_000);
+        }
+        const where = `${name}, ${label}`;
+        const before = failures.length;
+        // At the top only what is laid out on top of something counts; scrolled to the end, the
+        // corner dock must not cover the last line either.
+        for (const item of await page.evaluate(coveredElements, { inFlowOnly: true }))
+          failures.push(`${where}: ${item}`);
+        await page.evaluate(() => {
+          for (const el of document.querySelectorAll("*"))
+            if (el.scrollHeight > el.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(el).overflowY))
+              el.scrollTop = el.scrollHeight;
+        });
+        await sleep(1_000);
+        for (const item of await page.evaluate(coveredElements, {}))
+          failures.push(`${where}, scrolled to the end: ${item}`);
+        if (failures.length > before) await page.screenshot({ path: path.join(OUT, `overlap-${name}-${label}.png`) });
       }
-      if (!measured) missing.push(label);
     }
-    if (missing.length) return `No visible reminder or dock beside the composer on ${missing.join(", ")}.`;
   });
 
   await check("dock", async (page, failures) => {

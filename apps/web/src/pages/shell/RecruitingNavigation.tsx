@@ -168,24 +168,37 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     selection: CrmBrowseSelection;
     organizationName: string;
   };
-  const crmKey = JSON.stringify([
-    crmContext?.scope,
-    crmContext?.target,
-    crmContext?.refreshSignal,
-    crmRetry,
-  ]);
+  const crmKey = JSON.stringify([crmContext?.scope, crmContext?.target, crmRetry]);
   const [crm, setCrm] = useState<{
     key: string;
     roles: CrmRole[];
     loading?: boolean;
+    /** This account's roles were read at least once; a later refresh keeps them on screen. */
+    settled?: boolean;
     /** Another conversation's list for the same account, shown until this one returns. */
     stale?: boolean;
     failed?: boolean;
     unavailable?: boolean;
   }>();
-  // A saved change elsewhere invalidates the shared reads; read the roles again before failing.
+  // A recruiting change asks for fresh roles and restarts the read (TanStack Query's
+  // cancelRefetch). Until this account's roles were read once, a change instead waits for the
+  // read in flight and reads again after it: a busy search changes data faster than this read
+  // returns, and restarting it every time left the list loading forever.
   const [crmReread, setCrmReread] = useState(0);
   const crmRereads = useRef(0);
+  const crmInFlight = useRef(false);
+  const crmRefreshPending = useRef(false);
+  const crmSettledKey = useRef<string | undefined>(undefined);
+  const refreshSignal = crmContext?.refreshSignal;
+  const seenRefresh = useRef({ refreshSignal, crmKey });
+  useEffect(() => {
+    const seen = seenRefresh.current;
+    seenRefresh.current = { refreshSignal, crmKey };
+    // A new scope already starts its own read.
+    if (refreshSignal === seen.refreshSignal || crmKey !== seen.crmKey) return;
+    if (crmInFlight.current && crmSettledKey.current !== crmKey) crmRefreshPending.current = true;
+    else setCrmReread((value) => value + 1);
+  }, [refreshSignal, crmKey]);
   useEffect(() => {
     if (!crmContext) return;
     let cancelled = false;
@@ -196,6 +209,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     // leaves a retryable failure rather than a spinner.
     const invalidated = () => {
       if (cache.epoch === epoch) return false;
+      crmInFlight.current = false;
       if (crmRereads.current < 3) {
         crmRereads.current++;
         setCrmReread((value) => value + 1);
@@ -204,6 +218,14 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     };
     const cacheKey = `${scope}:crm:roles`;
     const cached = savedRecruitingRead(cache, cacheKey) as CrmRole[] | undefined;
+    crmInFlight.current = true;
+    crmRefreshPending.current = false;
+    const finished = () => {
+      crmInFlight.current = false;
+      if (!crmRefreshPending.current) return;
+      crmRefreshPending.current = false;
+      setCrmReread((value) => value + 1);
+    };
     setCrm((previous) => {
       const keepPrevious =
         !cached && previous && !previous.failed && sameAccount(previous.key, crmKey);
@@ -211,6 +233,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
         key: crmKey,
         roles: cached ?? (keepPrevious ? previous.roles : []),
         stale: !cached && Boolean(keepPrevious),
+        settled: Boolean(cached) || Boolean(keepPrevious && previous.settled),
         loading: true,
       };
     });
@@ -253,18 +276,24 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
         if (cancelled || invalidated()) return;
         const roles = lists.flat();
         crmRereads.current = 0;
+        crmSettledKey.current = crmKey;
         rememberRecruitingRead(cache, cacheKey, roles, epoch);
         setCrm({
           key: crmKey,
           roles,
+          settled: true,
           unavailable: result.sources.some((source) => source.status === "unavailable"),
         });
+        finished();
       })
       .catch(() => {
-        if (!cancelled && !invalidated()) setCrm({ key: crmKey, roles: [], failed: true });
+        if (cancelled || invalidated()) return;
+        setCrm({ key: crmKey, roles: [], failed: true });
+        finished();
       });
     return () => {
       cancelled = true;
+      crmInFlight.current = false;
       abort.abort();
     };
   }, [crmKey, crmReread]);
@@ -557,7 +586,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
               </div>
             ))}
           </div>
-        ) : currentCrm?.loading && currentCrm.roles.length === 0 ? (
+        ) : currentCrm?.loading && !currentCrm.settled && currentCrm.roles.length === 0 ? (
           <p role="status" className="px-3 text-xs text-muted-foreground">
             <Trans>Loading roles…</Trans>
           </p>

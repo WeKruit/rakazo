@@ -1,15 +1,27 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
-import { nativeDirectoryContactLookups, nativeContactLookupReceipts } from "./recruiting-native-contact-receipts.js";
+import { readContactLookups } from "./recruiting-native-contact-receipts.js";
 import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { listRecruitingCandidates, openRecruitingRoleInTransaction } from "./recruiting.js";
 import { readRecruitingActivity, readRecruitingRoleOutreach } from "./recruiting-analytics.js";
+import type { Actor } from "@rakazo/contracts";
 import {
+  buildRecruitingContactPeople,
   listRecruitingContacts,
   recruitingContactFacets,
   updateRecruitingContactTags,
 } from "./recruiting-contacts.js";
+
+/** Contacts reads the account's read model; in production the job queue rebuilds it. */
+async function listBuilt(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof listRecruitingContacts>[2],
+) {
+  await buildRecruitingContactPeople(prisma, actor);
+  return listRecruitingContacts(prisma, actor, input);
+}
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -281,6 +293,25 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     }
   });
 
+  it("says a never-built list is being prepared instead of showing it empty", async () => {
+    await prisma.$executeRaw`DELETE FROM recruiting_contact_people_builds
+      WHERE user_id = ${userId} AND space_id = ${spaceId}`;
+    expect(await listRecruitingContacts(prisma, actor, {})).toEqual({
+      items: [],
+      total: 0,
+      nextCursor: null,
+      preparing: true,
+    });
+    const built = await listBuilt(prisma, actor, {});
+    expect(built.preparing).toBeUndefined();
+    expect(built.total).toBeGreaterThan(0);
+  });
+
+  it("builds nothing for an account deleted after its build was queued", async () => {
+    const gone = { ...actor, userId: `contacts-gone-${suffix}` };
+    expect(await buildRecruitingContactPeople(prisma, gone)).toEqual({ people: 0 });
+  });
+
   it("keeps two CRM records with a shared email separate in the account Contacts index", async () => {
     const base = await prisma.recruitingCrmContact.findFirstOrThrow({
       where: { spaceId, userId, email: "dee@example.test" },
@@ -303,13 +334,13 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       },
     });
     try {
-      const page = await listRecruitingContacts(prisma, actor, {
+      const page = await listBuilt(prisma, actor, {
         filters: { query: "dee@example.test" },
       });
       expect(page.items.map((row) => row.personKey).sort()).toEqual(
         [`crm:${base.id}`, `crm:${extra.id}`].sort(),
       );
-      const account = await listRecruitingContacts(prisma, actor, { filters: {} });
+      const account = await listBuilt(prisma, actor, { filters: {} });
       expect(
         account.items
           .filter((row) => row.email === base.email)
@@ -320,7 +351,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         where: { id: extra.id },
         data: { archivedAt: new Date() },
       });
-      const afterArchive = await listRecruitingContacts(prisma, actor, { filters: {} });
+      const afterArchive = await listBuilt(prisma, actor, { filters: {} });
       expect(
         afterArchive.items.filter((row) => row.email === base.email).map((row) => row.personKey),
       ).toEqual([base.identityKey]);
@@ -330,7 +361,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
   });
 
   it("lists each person once across roles and the CRM, owner-scoped", async () => {
-    const page = await listRecruitingContacts(prisma, actor, {});
+    const page = await listBuilt(prisma, actor, {});
     expect(page.total).toBe(4);
     expect(page.items.map((item) => item.name)).toEqual([
       "Ada Lovelace",
@@ -350,7 +381,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     expect(ada.lastRepliedAt).toBe("2026-10-20T00:00:00.000Z");
     expect(ada.addedAt).toBe("2026-10-01T00:00:00.000Z");
     expect(JSON.stringify(page)).not.toContain("foreign");
-    const theirs = await listRecruitingContacts(prisma, other, {});
+    const theirs = await listBuilt(prisma, other, {});
     expect(theirs.items.map((item) => item.name)).toEqual(["Ada Lovelace (foreign)"]);
   });
 
@@ -392,7 +423,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       },
     });
     try {
-      const page = await listRecruitingContacts(prisma, actor, {
+      const page = await listBuilt(prisma, actor, {
         filters: { query: "No-Identity" },
       });
       expect(page.items).toHaveLength(1);
@@ -408,7 +439,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
 
   it("narrows text matches before aggregation without changing canonical identity or literal matching", async () => {
     const search = (query: string, owner = actor) =>
-      listRecruitingContacts(prisma, owner, { filters: { query }, limit: 8 });
+      listBuilt(prisma, owner, { filters: { query }, limit: 8 });
     expect((await search("Ada")).items.map((person) => person.name)).toEqual(["Ada Lovelace"]);
     // A secondary CRM spelling must not replace the canonical product name to manufacture a match.
     expect((await search("Ada L.")).items).toEqual([]);
@@ -417,17 +448,17 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
   });
 
   it("filters, sorts and pages in the database", async () => {
-    const first = await listRecruitingContacts(prisma, actor, { limit: 2 });
+    const first = await listBuilt(prisma, actor, { limit: 2 });
     expect(first.items).toHaveLength(2);
     expect(first.nextCursor).toBe("2");
-    const second = await listRecruitingContacts(prisma, actor, {
+    const second = await listBuilt(prisma, actor, {
       limit: 2,
       cursor: first.nextCursor!,
     });
     expect(second.items.map((item) => item.name)).toEqual(["Cy 100%_off", "2026-10-12 11:15"]);
     expect(second.nextCursor).toBeNull();
     const names = async (filters: Parameters<typeof listRecruitingContacts>[2]["filters"]) =>
-      (await listRecruitingContacts(prisma, actor, { filters })).items.map((item) => item.name);
+      (await listBuilt(prisma, actor, { filters })).items.map((item) => item.name);
     expect(await names({ roleIds: [`${suffix}-sales`] })).toEqual(["Ada Lovelace", "Cy 100%_off"]);
     expect(await names({ company: "glob" })).toEqual(["✨ Bob Stone"]);
     expect(await names({ location: "los angeles" })).toEqual(["Ada Lovelace"]);
@@ -446,7 +477,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     expect(
       await names({ addedAfter: "2026-10-02T00:00:00Z", addedBefore: "2026-10-30T00:00:00Z" }),
     ).toEqual(["Cy 100%_off"]);
-    const recent = await listRecruitingContacts(prisma, actor, { sort: "replied" });
+    const recent = await listBuilt(prisma, actor, { sort: "replied" });
     expect(recent.items[0]!.name).toBe("Ada Lovelace");
   });
 
@@ -510,7 +541,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       ],
     });
     try {
-      const page = await listRecruitingContacts(prisma, actor, {
+      const page = await listBuilt(prisma, actor, {
         filters: { query: "source-bob@example.test" },
       });
       expect(page.items).toHaveLength(1);
@@ -528,7 +559,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       });
       expect(
         (
-          await listRecruitingContacts(prisma, actor, {
+          await listBuilt(prisma, actor, {
             filters: { query: "foreign-bob@example.test" },
           })
         ).items,
@@ -556,7 +587,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       add: ["Theirs"],
       remove: [],
     });
-    const tagged = await listRecruitingContacts(prisma, actor, { filters: { tags: ["Hot"] } });
+    const tagged = await listBuilt(prisma, actor, { filters: { tags: ["Hot"] } });
     expect(tagged.items.map((item) => [item.name, item.tags])).toEqual([
       ["✨ Bob Stone", ["Hot"]],
       ["Cy 100%_off", ["Hot"]],
@@ -587,7 +618,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     try {
       const facets = await recruitingContactFacets(prisma, actor);
       expect(facets.roles.map((role) => role.title)).not.toContain("Sales Lead");
-      const page = await listRecruitingContacts(prisma, actor, {});
+      const page = await listBuilt(prisma, actor, {});
       const titles = page.items.flatMap((item) => item.roles.map((role) => role.title));
       expect(titles).not.toContain("Sales Lead");
       expect(titles).toContain("Backend Engineer");
@@ -698,7 +729,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       })),
     });
     const contacts = (roleId: string, contacted: boolean, cursor?: string) =>
-      listRecruitingContacts(prisma, actor, {
+      listBuilt(prisma, actor, {
         filters: { roleIds: [roleId], contacted },
         sort: "contacted",
         limit: 1,
@@ -731,15 +762,15 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       mail: "stored",
     });
     for (const sort of ["contacted", "replied"] as const) {
-      const full = await listRecruitingContacts(prisma, actor, { sort, limit: 100 });
+      const full = await listBuilt(prisma, actor, { sort, limit: 100 });
       const expected = full.items.filter((row) => sort === "contacted" ? row.lastContactedAt : row.lastRepliedAt);
       const filters = { [sort]: true };
-      const firstPage = await listRecruitingContacts(prisma, actor, { filters, sort, limit: 1 });
+      const firstPage = await listBuilt(prisma, actor, { filters, sort, limit: 1 });
       expect(firstPage.total).toBe(expected.length);
       expect(firstPage.items).toEqual(expected.slice(0, 1));
       if (expected.length > 1) {
         expect(firstPage.nextCursor).toBe("1");
-        const rest = await listRecruitingContacts(prisma, actor, {
+        const rest = await listBuilt(prisma, actor, {
           filters, sort, limit: 100, cursor: firstPage.nextCursor!,
         });
         expect(rest.items).toEqual(expected.slice(1));
@@ -754,7 +785,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     expect((await contacts(second, true)).total).toBe(0);
     expect(
       (
-        await listRecruitingContacts(prisma, other, {
+        await listBuilt(prisma, other, {
           filters: { roleIds: [first], contacted: true },
         })
       ).total,
@@ -776,7 +807,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     };
     await prisma.recruitingInboxMessage.create({ data: incoming });
     const replies = () =>
-      listRecruitingContacts(prisma, actor, { filters: { roleIds: [first], replied: true } });
+      listBuilt(prisma, actor, { filters: { roleIds: [first], replied: true } });
     expect((await replies()).items.map((p) => [p.name, p.lastRepliedAt])).toEqual([
       ["Candidate B", later],
     ]);
@@ -793,7 +824,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     });
     expect(
       (
-        await listRecruitingContacts(prisma, actor, {
+        await listBuilt(prisma, actor, {
           filters: { roleIds: [second], replied: true },
         })
       ).total,
@@ -849,7 +880,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         ).toBe(0);
       }
       for (const name of names) {
-        const contacts = await listRecruitingContacts(prisma, actor, {
+        const contacts = await listBuilt(prisma, actor, {
           filters: { query: `${name}@wekruit.com` },
         });
         expect(contacts.items.map((c) => c.name)).toEqual([name]);
@@ -857,7 +888,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       }
       expect(await ensureStageCandidateProfiles(prisma, [actor, other, other])).toBe(3);
       expect(await ensureStageCandidateProfiles(prisma, [actor, other])).toBe(0);
-      const [adam] = (await listRecruitingContacts(prisma, actor, {filters:{skills:"PyTorch"}})).items;
+      const [adam] = (await listBuilt(prisma, actor, {filters:{skills:"PyTorch"}})).items;
       expect(adam).toMatchObject({name:"Adam.ylol", school:"QA Fixture School of Engineering", location:"Seattle, WA"});
       vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "false");
       const productionProfileRole = await open("production");
@@ -929,13 +960,30 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     const create = (label: string) => prisma.externalEffect.create({data:{...input, idempotencyKey:`${suffix}-proof-${label}`}});
     const first = await create("first");
     const newer = await create("newer");
-    const read = () => nativeDirectoryContactLookups(prisma, actor);
-    async function compare() {
-      expect((await read()).emails).toEqual((await nativeContactLookupReceipts(prisma, actor)).emails);
-    }
+    const read = () => readContactLookups(prisma, actor);
     const key = "linkedin:/in/lookup-owner";
     expect((await read()).emails.get(key)).toEqual([email]);
-    expect((await nativeDirectoryContactLookups(prisma, other)).emails.size).toBe(0);
+    expect((await readContactLookups(prisma, other)).emails.size).toBe(0);
+    // Scoped reads: by person and by address.
+    expect((await readContactLookups(prisma, actor, { personKeys: [key] })).emails.get(key)).toEqual([email]);
+    expect((await readContactLookups(prisma, actor, { personKeys: ["linkedin:/in/someone-else"] })).emails.size).toBe(0);
+    expect((await readContactLookups(prisma, actor, { addresses: ["OWNER@example.test"] })).emails.get(key)).toEqual([email]);
+    expect((await readContactLookups(prisma, actor, { addresses: ["no@example.test"] })).emails.size).toBe(0);
+    // A percent-encoded profile is found by its decoded key; a newer answer without an address
+    // wins over an older one that had it.
+    const encoded = "https://www.linkedin.com/in/jos%C3%A9-x%28y%29";
+    const josé = "linkedin:/in/josé-x(y)";
+    const oldJose = { address: "jose@old.test", type: "work", status: "DELIVERABLE" };
+    const newJose = { address: "jose@new.test", type: "work", status: "DELIVERABLE" };
+    for (const [label, found, at] of [["jose-old", oldJose, 1], ["jose-new", newJose, 2]] as const) {
+      await prisma.externalEffect.create({ data: { ...input, idempotencyKey: `${suffix}-${label}`,
+        createdAt: new Date(Date.UTC(2030, 0, at)),
+        result: { structuredContent: { people: [{ linkedin_url: encoded, emails: [found] }] } } } });
+    }
+    expect((await readContactLookups(prisma, actor, { personKeys: [josé] })).emails.get(josé)).toEqual([newJose]);
+    expect((await readContactLookups(prisma, actor, { addresses: ["jose@old.test"] })).emails.size).toBe(0);
+    expect((await readContactLookups(prisma, actor, { addresses: ["jose@new.test"] })).emails.get(josé)).toEqual([newJose]);
+    await prisma.externalEffect.deleteMany({ where: { idempotencyKey: { in: [`${suffix}-jose-old`, `${suffix}-jose-new`] } } });
     const alternate = { ...email, status: "UNDELIVERABLE" };
     const updated = { people: [{ linkedin_url: url, emails: [alternate] }] };
     await prisma.externalEffect.update({where:{id:newer.id},data:{
@@ -943,17 +991,14 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       result:{content:[{type:"text",text:JSON.stringify(updated)}]},
     }});
     expect((await read()).emails.get(key)).toEqual([alternate]);
-    await compare();
     await prisma.externalEffect.update({where:{id:newer.id},data:{
       result:{structuredContent:body,content:[{type:"text",text:JSON.stringify(updated)}]},
     }});
     expect((await read()).emails.get(key)).toEqual([email]);
-    await compare();
     await prisma.externalEffect.delete({where:{id:first.id}});
     expect((await read()).emails.size).toBe(0);
     await prisma.externalEffect.update({where:{id:newer.id},data:{result:input.result}});
     await prisma.mcpServer.update({where:{id:server.id},data:{revision:2}});
-    await compare();
     expect((await read()).emails.size).toBe(0);
   });
 

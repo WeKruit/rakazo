@@ -200,6 +200,7 @@ export function ShellConversation({
     selectedCorrespondence,
     sendFromComposer,
     openRoleChat,
+    sendRoleRequest,
     candidateFeedbackRecipients,
     discussionScope,
     draftCrmReply,
@@ -504,6 +505,7 @@ export function ShellConversation({
                 <InterviewTab
                   eventId={searchParams.get("event") ?? undefined}
                   onReviewSchedulingPlan={reviewSchedulingPlan}
+                  onRequest={(text) => void sendRoleRequest(text)}
                   threadId={knownThreadId}
                   roleId={currentBindingRead.workspace.role.id}
                   spaceId={currentBindingRead.workspace.role.spaceId}
@@ -651,7 +653,7 @@ export function ShellConversation({
                 <div
                   data-testid="mobile-sidebar-swipe-edge"
                   aria-hidden="true"
-                  className="absolute bottom-20 start-0 top-16 z-20 w-8 touch-none md:hidden"
+                  className="absolute bottom-20 start-0 top-16 z-20 w-5 touch-none md:hidden"
                 />
               ) : null}
               <div
