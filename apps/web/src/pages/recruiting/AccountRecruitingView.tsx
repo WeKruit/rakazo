@@ -21,11 +21,13 @@ import { formatDate, TabLoading, useKeyedRead } from "./shared";
 // Each role reads its own CRM, mail and calendar records, so a page shows a few roles at a time.
 const ROLES_PER_PAGE = 5;
 const MAIL_PER_PAGE = 30;
-// The all-roles pages read each role on its own and show it when it arrives, so one role with a
-// large CRM never holds back the others. They read one fewer at a time than the shared recruiting
+// The all-roles Inbox reads each role on its own and shows it when it arrives, so one role with a
+// large CRM never holds back the others. It reads one fewer at a time than the shared recruiting
 // read limit (RECRUITING_READ_LIMIT, 4): with every slot taken, the sidebar's role list waited 4 s
-// for one (stage 12-09, interviews first view 9.6 s).
-const PER_ROLE_VIEWS = new Set(["inbox", "interview"]);
+// for one (stage 12-09). Interview reads a page of roles in one request: the roles share the
+// account calendar and the server reads them side by side (stage 12-10: five roles 3.9 s in one
+// request, 7.3-12.2 s as one request per role behind the read slots).
+const PER_ROLE_VIEWS = new Set(["inbox"]);
 const PER_ROLE_READS = 3;
 
 type AccountPage = Awaited<ReturnType<typeof rpc.recruiting.accountView>>;
@@ -649,7 +651,7 @@ export function AccountRecruitingView({
                 <Button className="mb-4" variant="outline" onClick={onOpenConnections}>
                   <Trans>Reconnect {expiredCalendars}</Trans>
                 </Button>
-              ) : !calendarConnected && !calendarFailed && !pending.length ? (
+              ) : !calendarConnected && !calendarFailed ? (
                 <Button className="mb-4" variant="outline" onClick={onOpenConnections}>
                   <Trans>Connect calendar</Trans>
                 </Button>
@@ -1014,12 +1016,6 @@ export function AccountRecruitingView({
                 </section>
               );
             })}
-            {view === "interview" && !renderCorrespondence && pending.length ? (
-              // The calendar already shows the roles read so far; only the rest are loading.
-              <div aria-busy="true">
-                <TabLoading />
-              </div>
-            ) : null}
             {(view !== "interview" && view !== "inbox") || renderCorrespondence
               ? pending.map((roleId) => {
                   const title = page?.roles.find((entry) => entry.id === roleId)?.title;
