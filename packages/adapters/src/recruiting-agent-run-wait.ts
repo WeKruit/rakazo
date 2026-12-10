@@ -690,13 +690,14 @@ export async function waitForRecruitingAgentRun(
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, false);
     // The role holds this notice already: acknowledged, or its input is already queued.
     const told = wakeKey === null || !submitted;
-    if (told && !verifiedUnshown && observed && discovery) {
-      // The role was told and nothing verified is waiting for its chat: this search is finished
-      // and leaves the sweep (stage round M 12-09: such searches were collected again on every
-      // pass, 755 jobs in 40 minutes, holding conversation rows). People verified later by a
-      // language check reach the role from that check (profiles.ts).
+    if (told && !verifiedUnshown && observed && bound) {
+      // The role was told and nothing verified is waiting for its chat: this search, a discovery
+      // or a re-check, is finished and leaves the sweep (stage round M 12-09: such searches were
+      // collected again on every pass, 755 jobs in 40 minutes, holding conversation rows; release
+      // 12-10: told re-checks came back on every boot and slowed the first page reads). People
+      // verified later by a language check reach the role from that check (profiles.ts).
       await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingDeliverySettled":true}'::jsonb
-        WHERE "idempotencyKey"=${discovery.creationKey} AND "spaceId"=${key.spaceId}`;
+        WHERE "idempotencyKey"=${bound.creationKey} AND "spaceId"=${key.spaceId}`;
     }
     if ((submitted || wakeKey === null) && fulfilledInResults && observed && discovery) {
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, true);
