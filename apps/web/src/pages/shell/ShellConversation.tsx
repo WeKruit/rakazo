@@ -923,7 +923,7 @@ export function ShellConversation({
                           ? { role: "status", "aria-label": t`Search in progress`, className: "px-4 py-2 text-sm text-muted-foreground" }
                           : { className: "px-4" })}
                         data-live-search-slot
-                        data-role-known={activeGroup.roleId ? "" : undefined}
+                        data-role-known={activeGroup.roleId || activeSnapshot.recruitingRoleId ? "" : undefined}
                       >
                         {activeGroup.progress?.requestId && activeGroup.progress.searchBudget ? (
                           <SearchRequestProgress progress={activeGroup.progress} showBudget />
@@ -931,7 +931,9 @@ export function ShellConversation({
                         <LiveSearchTable
                           threadId={activeSnapshot.threadId}
                           groupId={activeGroup.id}
-                          roleId={activeGroup.roleId ?? undefined}
+                          // The conversation's own read names its role at once; the roster learns a
+                          // new role 10-17 s later under load (round AJ 12-10).
+                          roleId={activeGroup.roleId ?? activeSnapshot.recruitingRoleId}
                           progress={activeGroup.progress?.requestId ? activeGroup.progress : undefined}
                           refreshSignal={recruitingRefresh}
                         />
