@@ -124,6 +124,39 @@ describe("streamRecruitingOverview", () => {
     expect(overview.roles.find((role) => role.groupId === "g1")!.bookings).toHaveLength(1);
   });
 
+  it("answers interested from a recent saved number without asking the mail service", async () => {
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    const campaign = vi.fn(async () => {
+      throw new Error("not asked");
+    });
+    const saved = (observedAt: string) => async () => ({
+      shortlist: { total: 0, dates: [] },
+      contacted: 0,
+      replied: 0,
+      interest: { interested: 4, observedAt },
+    });
+    const fresh = await getRecruitingOverview(
+      groups.slice(0, 1),
+      reads({ saved: saved("2026-12-10T11:50:00Z"), campaign }),
+      new AbortController().signal,
+      { now },
+    );
+    expect(campaign).not.toHaveBeenCalled();
+    expect(fresh.roles[0]).toMatchObject({ interested: 4, incomplete: false });
+    // An older saved number is shown at once and replaced by the campaign read.
+    const events = [];
+    for await (const event of streamRecruitingOverview(
+      groups.slice(0, 1),
+      reads({ saved: saved("2026-12-10T11:00:00Z") }),
+      new AbortController().signal,
+      { now },
+    ))
+      events.push(event);
+    const roles = events.flatMap((event) => (event.kind === "role" ? [event.role] : []));
+    expect(roles[0]).toMatchObject({ interested: 4, unread: ["calendar"] });
+    expect(roles.at(-1)).toMatchObject({ interested: 0, incomplete: false });
+  });
+
   it("reports a slow source as partial instead of waiting for it", async () => {
     let aborted = false;
     const overview = await getRecruitingOverview(
