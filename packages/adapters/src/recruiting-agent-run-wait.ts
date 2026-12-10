@@ -96,13 +96,12 @@ export function completedSearchFacts(
 
 export function recruitingCompletionMessage(
   completion: ReturnType<typeof completedSearchFacts> | undefined,
-  fulfilledInResults: boolean,
   asked: string,
 ) {
-  // Facts only: how to present a returned batch lives in the role's skills.
-  const next = fulfilledInResults ? "The requested number is met in Results." : "";
+  // Facts only: how to present a returned batch lives in the role's skills, and whether the
+  // request is met is in run_facts' role state (one source; big-AA pause play 12-10).
   const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results, all available to open now. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
-  return `${saved}The role's state as this run starts is in run_facts, from the reads recruiting_candidates request_state returns. Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
+  return `${saved}The role's state as this run starts is in run_facts, from the reads recruiting_candidates request_state returns. Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable.
 
 ${asked}`;
 }
@@ -620,7 +619,7 @@ export async function waitForRecruitingAgentRun(
         completion = completedSearchFacts(observed.rows, facts.progress,
           new Set(saved.map((row) => row.personKey)));
       }
-      deliveryText = recruitingCompletionMessage(completion, fulfilledInResults, asked);
+      deliveryText = recruitingCompletionMessage(completion, asked);
       if (
         !fulfilledInResults &&
         !completion?.added &&
@@ -651,7 +650,6 @@ export async function waitForRecruitingAgentRun(
           })),
         )}. ${recruitingCompletionMessage(
           undefined,
-          facts.calibrated && facts.progress.remaining === 0,
           await recruiterRequestText(tx, thread.id, bound.requestId),
         )}`;
     }

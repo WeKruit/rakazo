@@ -29,7 +29,7 @@ it("reports what the search added and points to the one live count", () => {
   expect(facts).toEqual({ added: 1, alreadySaved: 1, roleShortlisted: 1, budgetStatus: "below_ceiling",
     addedPeople: [{ candidateKey: "new", fullProfileSaved: false }] });
   // No count snapshot in the notice (big-ask plays 12-08: a stale 45 read over the live 81).
-  const notification = recruitingCompletionMessage(facts, false, "请补充一名人选");
+  const notification = recruitingCompletionMessage(facts, "请补充一名人选");
   expect(notification).toContain("request_state");
   expect(notification).not.toMatch(/\d+ of \d+ verified/);
 });
