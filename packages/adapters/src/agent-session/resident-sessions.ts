@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { totalmem } from "node:os";
+import { getLogger } from "@rakazo/logging";
 
 /**
  * The agent sessions this worker holds open. Each one is a Claude Code subprocess (about 580 MB
@@ -51,6 +52,12 @@ export function makeRoomForSessions(limit = residentSessionLimit(), keep?: strin
   for (const [id, resident] of idle) {
     if (over <= 0) break;
     residents.delete(id);
+    getLogger().info("agent.session.evicted", {
+      sessionId: id,
+      idleMs: Date.now() - resident.lastActivity(),
+      open: residents.size,
+      limit,
+    });
     resident.close();
     over--;
   }

@@ -3588,6 +3588,7 @@ it("opens global Job Brief without waiting for a cold role thread", async () => 
   expect(container?.querySelector('[data-testid="account-recruiting-view"]')).not.toBeNull();
   expect(shellApi.recruiting.accountView).toHaveBeenCalledWith(
     expect.objectContaining({ view: "brief" }),
+    { context: { readPriority: "page" } },
   );
   expect(shellApi.recruiting.getWorkspace).not.toHaveBeenCalled();
   await act(async () => finishThread());
