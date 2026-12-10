@@ -1592,7 +1592,7 @@ suite("first-batch RLS with a real restricted role", () => {
     expect(restricted.pool.idleCount).toBe(1);
     await Promise.all(streams.map(({ output }) => output.return(undefined)));
   });
-  it("runs one request's parallel reads in one read-only transaction per actor", async () => {
+  it("runs one request's parallel reads in separate read-only transactions", async () => {
     const probe = () =>
       restricted.prisma.$queryRaw<Array<{ started: Date; actor: string; readOnly: string }>>`
         SELECT now() AS started, current_setting('app.user_id') AS actor,
@@ -1602,7 +1602,8 @@ suite("first-batch RLS with a real restricted role", () => {
       actors.map((_actor, index) => run(index, () => Promise.all([probe(), probe(), probe()]))),
     );
     for (const [index, rows] of results.entries()) {
-      expect(new Set(rows.map(([row]) => row!.started.getTime())).size).toBe(1);
+      // A session runs its statements one at a time, so a fan-out pipelined into one would queue.
+      expect(new Set(rows.map(([row]) => row!.started.getTime())).size).toBe(rows.length);
       for (const [row] of rows)
         expect(row).toMatchObject({ actor: actors[index]!.userId, readOnly: "on" });
     }

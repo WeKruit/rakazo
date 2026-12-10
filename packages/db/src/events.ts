@@ -2043,6 +2043,23 @@ export interface SidebarSignal {
   roleId?: string | null;
   /** The table the recruiting change came from (absent when an application published it). */
   table?: string | null;
+  /** The saved person a candidate row change belongs to. */
+  candidateKey?: string | null;
+  /** The fields a screen shows for that person, as the changed row holds them. */
+  person?: SignalPerson | null;
+}
+
+const PERSON_FIELDS = ["name", "title", "company", "location", "linkedinUrl", "grade"] as const;
+export type SignalPerson = Partial<Record<(typeof PERSON_FIELDS)[number], string | null>>;
+
+function signalPerson(value: unknown): SignalPerson | null {
+  if (!value || typeof value !== "object") return null;
+  const person: SignalPerson = {};
+  for (const field of PERSON_FIELDS) {
+    const item = (value as Record<string, unknown>)[field];
+    if (typeof item === "string" || item === null) person[field] = item;
+  }
+  return Object.keys(person).length ? person : null;
 }
 
 export function sidebarTopic(spaceId: string, userId: string): string {
@@ -2100,7 +2117,11 @@ async function notifySidebar(
  * when nothing arrived. Callers re-read durable bot state on every wake; the signal is only a hint.
  */
 const sameChange = (a: SidebarSignal | undefined, b: SidebarSignal) =>
-  a?.type === b.type && !a.botId && a.roleId === b.roleId && a.table === b.table;
+  a?.type === b.type &&
+  !a.botId &&
+  a.roleId === b.roleId &&
+  a.table === b.table &&
+  a.candidateKey === b.candidateKey;
 
 export async function* followSidebar(
   actor: { spaceId: string; userId: string },
@@ -2125,6 +2146,8 @@ export async function* followSidebar(
                 type: parsed.type,
                 roleId: typeof parsed.roleId === "string" ? parsed.roleId : null,
                 table: typeof parsed.table === "string" ? parsed.table : null,
+                candidateKey: typeof parsed.candidateKey === "string" ? parsed.candidateKey : null,
+                person: signalPerson(parsed.person),
               };
             }
           } catch {

@@ -119,3 +119,32 @@ it("reads and shows each person the stream names as saved, without re-reading th
     vi.useRealTimers();
   }
 });
+
+it("shows a saved person from the stream's own fields before any read returns", async () => {
+  // Round AD 12-10: a one-person read took 3.5-5.8 s under load; the frame carries the row.
+  roleCandidates.mockResolvedValueOnce({ roleId: "r4", items: [row("a", "Strong")] });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<LiveSearchTable threadId="t4" groupId="g4" progress={progress(1)} />);
+  });
+  roleCandidates.mockReturnValue(new Promise(() => {}));
+  await act(async () => {
+    publishRecruitingChange({ roleId: "other", candidateKey: "x", person: { name: "Elsewhere" } });
+    publishRecruitingChange({
+      roleId: "r4",
+      candidateKey: "b",
+      person: { name: "Bea Stream", title: "Staff Engineer", location: "Oakland" },
+    });
+  });
+  expect([...container.querySelectorAll("tbody tr")].map((tr) => tr.textContent)).toEqual([
+    "Bea StreamStaff EngineerOaklandGrading",
+    "Person aBackend EngineerShanghaiStrong",
+  ]);
+  await act(async () => {
+    publishRecruitingChange({ roleId: "r4", candidateKey: "b", person: { grade: "Promising" } });
+  });
+  expect(container.querySelector("tbody tr")?.textContent).toBe("Bea StreamStaff EngineerOaklandPromising");
+  roleCandidates.mockReset();
+  act(() => root.unmount());
+});

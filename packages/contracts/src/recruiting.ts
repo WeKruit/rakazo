@@ -1383,6 +1383,8 @@ export const RecruitingRoleCandidateSchema = z.strictObject({
 });
 export type RecruitingRoleCandidate = z.infer<typeof RecruitingRoleCandidateSchema>;
 export const RecruitingRoleCandidatesOutputSchema = z.strictObject({
+  /** The role these rows belong to, so a screen can tell its own role's live changes. */
+  roleId: RecruitingId.optional(),
   reportReferences: RoleReportReferences.optional(),
   items: z.array(RecruitingRoleCandidateSchema),
   nextCursor: Text.nullable(),
