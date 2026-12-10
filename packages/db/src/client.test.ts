@@ -15,6 +15,7 @@ import {
   createPool,
   isTooManyDatabaseConnections,
   LOST_REPLY_MS,
+  NAMED_STATEMENT_MIN_CHARS,
   Prisma,
   parsePositiveInteger,
   retryOnTooManyConnections,
@@ -364,5 +365,28 @@ describe("createPool", () => {
     expect(pool.listenerCount("error")).toBeGreaterThan(0);
     expect(pool.listenerCount("connect")).toBeGreaterThan(0);
     expect(() => pool.emit("error", new Error("idle client lost"))).not.toThrow();
+  });
+
+  it("names long statements once per text only when the URL asks for named statements", () => {
+    const sent = (target: string, statement: { text: string; name?: string }) => {
+      const pool = createPool(target);
+      pools.push(pool);
+      const query = vi.fn((_statement: unknown) => Promise.resolve({ rows: [] }));
+      const client = Object.assign(new EventEmitter(), { query }) as unknown as PoolClient;
+      pool.emit("connect", client);
+      void client.query(statement);
+      expect(pool.options.connectionString).not.toContain("named_statements");
+      return query.mock.calls[0]?.[0] as { text: string; name?: string };
+    };
+    const long = { text: `SELECT 1 -- ${"x".repeat(NAMED_STATEMENT_MIN_CHARS)}` };
+    const named = "postgres://rakazo:rakazo@127.0.0.1:9/rakazo?named_statements=1";
+
+    const first = sent(named, long);
+    expect(first.name).toMatch(/^rk_[0-9a-f]{24}$/);
+    expect(sent(named, { ...long }).name).toBe(first.name);
+    expect(sent(named, { text: `${long.text}y` }).name).not.toBe(first.name);
+    expect(sent(named, { text: "SELECT 1" }).name).toBeUndefined();
+    expect(sent(named, { ...long, name: "own" }).name).toBe("own");
+    expect(sent("postgres://rakazo:rakazo@127.0.0.1:9/rakazo", long).name).toBeUndefined();
   });
 });
