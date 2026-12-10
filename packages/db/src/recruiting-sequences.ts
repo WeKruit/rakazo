@@ -112,9 +112,12 @@ export async function readSavedRecruitingSequences(
         CASE WHEN jsonb_typeof(a.body->'open_count_unique')='number' THEN CASE WHEN (a.body->>'open_count_unique')::numeric BETWEEN 0 AND 9007199254740991 AND trunc((a.body->>'open_count_unique')::numeric)=(a.body->>'open_count_unique')::numeric THEN (a.body->>'open_count_unique')::bigint END END opened,
         CASE WHEN jsonb_typeof(a.body->'reply_count_unique')='number' THEN CASE WHEN (a.body->>'reply_count_unique')::numeric BETWEEN 0 AND 9007199254740991 AND trunc((a.body->>'reply_count_unique')::numeric)=(a.body->>'reply_count_unique')::numeric THEN (a.body->>'reply_count_unique')::bigint END END replied,
         CASE WHEN jsonb_typeof(b.result->'leads')='object' THEN
-          (SELECT count(*)::int FROM jsonb_each(b.result->'leads') lead WHERE jsonb_typeof(lead.value->'email')='string' AND jsonb_typeof(lead.value->'leadId')='string') END total,NULL::int contacted,NULL::int active,NULL::int interested,NULL::int bounced,
-        b.result membership,NULL::text organization_id,a."updatedAt" observed_at,b.revision source_revision,COALESCE(c."updatedAt",b."updatedAt") campaign_observed_at
+          (SELECT count(*)::int FROM jsonb_each(b.result->'leads') lead WHERE jsonb_typeof(lead.value->'email')='string' AND jsonb_typeof(lead.value->'leadId')='string') END total,NULL::int contacted,NULL::int active,i.interested,NULL::int bounced,
+        b.result membership,NULL::text organization_id,a."updatedAt" observed_at,b.revision source_revision,COALESCE(c."updatedAt",b."updatedAt") campaign_observed_at,i."observedAt" interest_observed_at
       FROM bindings b
+      LEFT JOIN recruiting_campaign_interest i ON i."roleId"=b.role_id AND i."mcpServerId"=b.server_id
+        AND i."campaignId"=b.result->>'campaignId' AND i."sourceRevision"=b.revision
+        AND i."userId"=${actor.userId} AND i."spaceId"=${actor.spaceId}
       LEFT JOIN LATERAL (SELECT * FROM saved_reads s WHERE s.role_id=b.role_id AND s.server_id=b.server_id AND s.campaign_id=b.result->>'campaignId'
         AND s.tool IN ('native_instantly_get_campaign','get_campaign','native_instantly_get_role_draft','native_instantly_create_role_draft','native_instantly_clone_role_draft','native_instantly_update_role_draft') AND s.body->>'id'=b.result->>'campaignId' ORDER BY s."updatedAt" DESC,s.id DESC LIMIT 1) c ON true
       LEFT JOIN LATERAL (SELECT * FROM saved_reads s WHERE s.role_id=b.role_id AND s.server_id=b.server_id AND s.campaign_id=b.result->>'campaignId'
@@ -132,7 +135,7 @@ export async function readSavedRecruitingSequences(
         AND e.result->>'roleId'=r.id AND e.result->>'bindingEffectId'=e.id AND e.result->>'status'='connected'
     ), mirrored AS (
       SELECT b.role_id,b.server_id,c."crmCampaignId" campaign_id,'crm' source_kind,c.name,c.status,NULL::text mailbox,c."campaignCreatedAt" created,
-        NULL::int sent,l.opened,l.replied,l.total,l.contacted,l.active,l.interested,l.bounced,NULL::jsonb membership,b.organization_id,COALESCE(l.observed_at,c."syncedAt") observed_at,b.revision source_revision,c."syncedAt" campaign_observed_at
+        NULL::int sent,l.opened,l.replied,l.total,l.contacted,l.active,l.interested,l.bounced,NULL::jsonb membership,b.organization_id,COALESCE(l.observed_at,c."syncedAt") observed_at,b.revision source_revision,c."syncedAt" campaign_observed_at,l.observed_at interest_observed_at
       FROM crm_bindings b JOIN mcp_servers s ON s.id=b.server_id AND s.revision=b.revision AND s.enabled AND s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId}
       JOIN recruiting_crm_campaigns c ON c."mcpServerId"=b.server_id AND c."organizationId"=b.organization_id AND c."crmRoleId"=b.crm_role_id
         AND c."userId"=${actor.userId} AND c."spaceId"=${actor.spaceId} AND c."archivedAt" IS NULL
@@ -176,7 +179,8 @@ export async function readSavedRecruitingSequences(
         'campaign',jsonb_build_object('id',campaign_id,'name',name,'eaccount',mailbox,'status',status,'stopOnReply',NULL,'createdAt',created),
         'leads','[]'::jsonb,'leadsComplete',false,
         'stats',jsonb_build_object('sent',sent,'opened',opened,'replied',replied)
-      ) || CASE WHEN total IS NOT NULL THEN jsonb_build_object('observations',jsonb_build_object('total',total,'contacted',contacted,'active',active,'opened',opened,'replied',replied,'interested',interested,'bounced',bounced)) ELSE '{}'::jsonb END)) ORDER BY ${order}) FROM page),'[]'::jsonb),
+      ) || CASE WHEN total IS NOT NULL THEN jsonb_build_object('observations',jsonb_build_object('total',total,'contacted',contacted,'active',active,'opened',opened,'replied',replied,'interested',interested,'bounced',bounced)
+        || CASE WHEN interested IS NOT NULL AND interest_observed_at IS NOT NULL THEN jsonb_build_object('interestObservedAt',interest_observed_at AT TIME ZONE 'UTC') ELSE '{}'::jsonb END) ELSE '{}'::jsonb END)) ORDER BY ${order}) FROM page),'[]'::jsonb),
       'sequencePendingObservations',COALESCE((SELECT jsonb_agg(expected) FROM
         jsonb_to_recordset(${JSON.stringify(input.sequenceObservations ?? [])}::jsonb)
           AS expected("roleId" text,"serverId" text,"campaignId" text,"sourceRevision" int,"observedAt" text)

@@ -361,6 +361,7 @@ suite("first-batch RLS with a real restricted role", () => {
             state: {},
           },
         });
+        await db.$executeRaw`INSERT INTO recruiting_campaign_interest ("roleId","mcpServerId","campaignId","userId","spaceId","sourceRevision",interested,leads,"observedAt") VALUES (${id},${id},${id},${id},${spaceId},1,1,2,CURRENT_TIMESTAMP)`;
         await db.recruitingSendingMailbox.create({
           data: {
             id,
