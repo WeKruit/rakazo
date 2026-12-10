@@ -55,6 +55,15 @@ function withNamedStatements(connectionString: string) {
   return { connectionString: url ? url.href : connectionString, named };
 }
 
+/**
+ * Actor sessions hold a pooled connection each, so production reaches Postgres through the
+ * transaction pooler (6543), or through a session that reuses plans (`named_statements=1`).
+ */
+export function pooledActorUrl(connectionString: string): boolean {
+  const url = new URL(connectionString);
+  return url.port === "6543" || url.searchParams.get("named_statements") === "1";
+}
+
 function nameLongStatements(client: PoolClient): void {
   const query = client.query.bind(client) as (...args: unknown[]) => unknown;
   client.query = ((...args: unknown[]) => {
