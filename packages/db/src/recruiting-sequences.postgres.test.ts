@@ -3,6 +3,10 @@ import type { Actor } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createDb } from "./client.js";
 import {
+  readSavedRoleInterest,
+  rememberRecruitingCampaignInterest,
+} from "./recruiting-campaign-interest.js";
+import {
   readSavedRecruitingSequences,
   rememberRecruitingSequenceObservation,
 } from "./recruiting-sequences.js";
@@ -73,6 +77,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             'CREATE TEMP TABLE recruiting_crm_contacts("userId" text,"spaceId" text,"mcpServerId" text,"organizationId" text,"crmCandidateId" text,name text,email text,"archivedAt" timestamp)',
             'CREATE TEMP TABLE recruiting_candidates("roleId" text,"candidateKey" text)',
             'CREATE TEMP TABLE recruiting_candidate_occurrences("roleId" text,"candidateKey" text,name text)',
+            'CREATE TEMP TABLE recruiting_campaign_interest("roleId" text,"mcpServerId" text,"campaignId" text,"userId" text,"spaceId" text,"sourceRevision" int,interested int,leads int,"observedAt" timestamp(3),PRIMARY KEY("roleId","mcpServerId","campaignId"))',
           ])
             await tx.$executeRawUnsafe(sql);
           await tx.$executeRaw`INSERT INTO space_members VALUES ('owner','space','organization')`;
@@ -135,6 +140,56 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             stats: { sent: 4, opened: 3, replied: 1 },
             observations: { total: 1, active: null },
           });
+          // Interest saved by a complete campaign read reaches the row; an older read, another
+          // owner or another server revision does not.
+          const interest = {
+            roleId: "role-1",
+            serverId: "native",
+            campaignId: "campaign-1",
+            sourceRevision: 2,
+            observedAt: "2026-12-10T12:00:00.000Z",
+            interested: 3,
+            leads: 40,
+          };
+          expect(await rememberRecruitingCampaignInterest(tx, actor, interest)).toBe(1);
+          expect(
+            await rememberRecruitingCampaignInterest(tx, actor, {
+              ...interest,
+              observedAt: "2026-12-10T11:00:00.000Z",
+              interested: 9,
+            }),
+          ).toBe(0);
+          expect(
+            await rememberRecruitingCampaignInterest(tx, { ...actor, userId: "other" }, interest),
+          ).toBe(0);
+          expect(
+            await rememberRecruitingCampaignInterest(tx, actor, { ...interest, sourceRevision: 1 }),
+          ).toBe(0);
+          expect(
+            await rememberRecruitingCampaignInterest(tx, actor, {
+              ...interest,
+              roleId: "role-2",
+              campaignId: "campaign-2",
+              interested: 1,
+              observedAt: "2026-12-10T10:00:00.000Z",
+            }),
+          ).toBe(1);
+          const withInterest = await readSavedRecruitingSequences(tx, actor, {
+            ...input,
+            roleId: "role-1",
+            sequenceStatus: 1,
+          });
+          expect(withInterest.items[0]?.campaigns?.[0]?.observations).toMatchObject({
+            interested: 3,
+            interestObservedAt: "2026-12-10T12:00:00+00:00",
+          });
+          // role-1 also has a CRM campaign with its own lead record; role-3 has no saved number.
+          const perRole = await readSavedRoleInterest(tx, actor, ["role-1", "role-2", "role-3"]);
+          expect(perRole.get("role-2")).toEqual({
+            interested: 1,
+            observedAt: "2026-12-10T10:00:00+00:00",
+          });
+          expect(perRole.has("role-3")).toBe(false);
           const second = await readSavedRecruitingSequences(tx, actor, {
             ...input,
             cursor: first.nextCursor!,
