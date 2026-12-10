@@ -31,9 +31,18 @@ export interface SendConfirmationDeps {
   secrets?: readonly string[];
 }
 
+const QUEUED = "queued_for_individual_approval";
+
 /** The placeholder a paused send call returns; session-host.ts replaces it with the answer. */
 function queuedDecision(effectId: string): ConfirmationDecision {
-  return { kind: "settled", result: { status: "queued_for_individual_approval", effectId, sent: false } };
+  return { kind: "settled", result: { status: QUEUED, effectId, sent: false } };
+}
+
+/** The effect a send call left queued behind another card of its run, from the call's details. */
+export function queuedApprovalEffectId(details: unknown): string | undefined {
+  if (!details || typeof details !== "object") return;
+  const { status, effectId } = details as { status?: unknown; effectId?: unknown };
+  return status === QUEUED && typeof effectId === "string" ? effectId : undefined;
 }
 
 function cardResult(effectId: string) {
