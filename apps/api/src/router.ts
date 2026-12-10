@@ -1193,12 +1193,15 @@ export function createRouter(deps: RouterDeps) {
         // is tens of rows, and bot.updatedAt does not move on run or unread changes.
         const follow = deps.events.followSidebar(context.actor, context.signal);
         const known = new Map<string, string>();
-        const changed = async (rolesOnly = false): Promise<SidebarBotState[]> => {
+        // A recruiting change names its role, so only that role's row is read again: a search
+        // writes about once a second, and re-reading every role per write is most of a busy
+        // account's database time.
+        const changed = async (roleId?: string): Promise<SidebarBotState[]> => {
           const frames: SidebarBotState[] = [];
           const updatedAt = new Date().toISOString();
           const [bots, groups] = await Promise.all([
-            rolesOnly ? [] : repos.listBots(context.actor),
-            groupRepos.listGroups(context.actor, { limit: 200 }),
+            roleId ? [] : repos.listBots(context.actor),
+            groupRepos.listGroups(context.actor, roleId ? { roleIds: [roleId] } : { limit: 200 }),
           ]);
           for (const frame of [
             ...bots.map((bot) => sidebarBotState(bot, updatedAt)),
@@ -1241,10 +1244,15 @@ export function createRouter(deps: RouterDeps) {
             const hint = next.value;
             if (hint && !hint.botId && hint.type === "recruiting.changed") {
               yield {
-                recruiting: { roleId: hint.roleId ?? null },
+                recruiting: {
+                  roleId: hint.roleId ?? null,
+                  table: hint.table ?? null,
+                  candidateKey: hint.candidateKey ?? null,
+                  person: hint.person ?? null,
+                },
                 updatedAt: new Date().toISOString(),
               };
-              if (hint.roleId) for (const frame of await changed(true)) yield frame;
+              if (hint.roleId) for (const frame of await changed(hint.roleId)) yield frame;
               continue;
             }
             for (const frame of await changed()) yield frame;

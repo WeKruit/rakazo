@@ -331,7 +331,27 @@ export const SidebarBotStateSchema = z.object({
   progress: RecruitingRequestProgressSchema.optional(),
   searching: z.boolean().optional(),
   /** Recruiting rows changed; `roleId` names the role, null for account-wide rows (mail, CRM). */
-  recruiting: z.object({ roleId: Id.nullable() }).optional(),
+  recruiting: z
+    .object({
+      roleId: Id.nullable(),
+      /** The table the change came from, so a screen re-reads only what depends on it. */
+      table: z.string().nullable().optional(),
+      /** The saved person a candidate row change belongs to, so a screen reads just that person. */
+      candidateKey: z.string().nullable().optional(),
+      /** That person's shown fields from the changed row, so a screen can show them before reading. */
+      person: z
+        .object({
+          name: z.string().nullable().optional(),
+          title: z.string().nullable().optional(),
+          company: z.string().nullable().optional(),
+          location: z.string().nullable().optional(),
+          linkedinUrl: z.string().nullable().optional(),
+          grade: z.string().nullable().optional(),
+        })
+        .nullable()
+        .optional(),
+    })
+    .optional(),
   updatedAt: IsoDate,
 });
 export type SidebarBotState = z.infer<typeof SidebarBotStateSchema>;
