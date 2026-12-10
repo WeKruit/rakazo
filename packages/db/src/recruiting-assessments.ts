@@ -360,6 +360,7 @@ export async function uncollectedRecruitingSearches(
      WHERE e.status='completed' AND e.result ? 'recruitingSearchBinding'
        AND e.result #>> '{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
        AND (NOT e.result ? 'recruitingCollectionEffectId' OR e.result ? 'recruitingTerminalEffectId')
+       AND NOT e.result ? 'recruitingDeliverySettled'
        AND (NOT e.result ? 'recruitingCollectionEffectId' OR (
          EXISTS (SELECT 1 FROM (${terminalDeliveryAttemptSql(
            Prisma.sql`r."threadId"`,

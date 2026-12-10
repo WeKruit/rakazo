@@ -974,6 +974,35 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 10 });
   });
 
+  it("leaves a told re-check out of the follow-up sweep once it is settled", async () => {
+    const role = await openRole("Settled re-check");
+    const request = await target(role, 1, 10);
+    const runId = `agent_run_recheck_${suffix}`;
+    const binding = {
+      roleId: role.roleId,
+      requestId: request.requestId!,
+      creationKey: `recheck:${runId}`,
+      runId,
+      candidateKeys: ["linkedin:/in/shown"],
+    };
+    const effect = await prisma.externalEffect.create({
+      data: {
+        kind: "recruiting_research",
+        status: "completed",
+        request: {},
+        result: { recruitingSearchBinding: binding, recruitingTerminalEffectId: "terminal-read" },
+        spaceId,
+        runId: role.runId,
+        idempotencyKey: binding.creationKey,
+      },
+    });
+    const swept = () => uncollectedRecruitingSearches(prisma, 1, binding.creationKey);
+    expect(await swept()).toEqual([{ threadId: role.threadId, botId, agentRunId: runId }]);
+    await prisma.$executeRaw`UPDATE external_effects
+      SET result=result || '{"recruitingDeliverySettled":true}'::jsonb WHERE id=${effect.id}`;
+    expect(await swept()).toEqual([]);
+  });
+
   it("queues a recoverable continuation on a partial authorized round and suppresses stale or stopped work", async () => {
     const role = await openRole("Silent recruiter");
     const scope = { ...actor, roleId: role.roleId };
