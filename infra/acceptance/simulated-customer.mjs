@@ -483,6 +483,18 @@ async function resultsPage(rpc, group) {
     const named = new Map(marked.candidates.map((person) => [person.candidateKey, person.name]));
     marked.notPostedInChat = calibration.notShownInChat.map((key) => named.get(key) ?? key);
   }
+  // The LinkedIn profiles the role chat linked and the ones more than one of its messages linked:
+  // the judge reads repeats (P7) from these counts, not from names in the chat (round Q, 12-10:
+  // it called 74 distinct posted people "repeated").
+  const linked = new Map();
+  for (const message of await messagesOf(rpc, group.id).catch(() => []))
+    if (message.role !== "user")
+      for (const handle of profilesIn(JSON.stringify(message.blocks ?? [])))
+        linked.set(handle, (linked.get(handle) ?? 0) + 1);
+  marked.linkedInChat = {
+    people: linked.size,
+    inMoreThanOneMessage: [...linked].filter(([, times]) => times > 1).map(([handle]) => handle),
+  };
   return { saved: page.total, ...marked };
 }
 /**
@@ -505,7 +517,7 @@ async function runsLeft(rpc, since) {
   return left;
 }
 const CAMPAIGN_CODES =
-  "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; requestProgress: the role page's current request ID, target, verified count, remaining count and stop status; notPostedInChat: verified people of the role the chat never showed, from the server's records (empty or missing = none). Each candidate has the saved Exa grade and a separate qualification for the current hard requirements; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet";
+  "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; requestProgress: the role page's current request ID, target, verified count, remaining count and stop status; notPostedInChat: verified people of the role the chat never showed, from the server's records (empty or missing = none). linkedInChat: distinct LinkedIn profiles the role chat's replies linked (people) and the profiles linked in more than one reply (a repeat only when two lists show the same person; a later answer naming someone already listed is not one). Each candidate has the saved Exa grade and a separate qualification for the current hard requirements; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet";
 
 function render(chats, review = false) {
   return chats.filter(({ messages }) => messages.some((m) => m.text || m.roleCard || m.card))
