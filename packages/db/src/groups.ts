@@ -500,6 +500,26 @@ export function createGroupRepos(prisma: PrismaClient) {
       return group;
     },
 
+    /** getGroupTarget for many groups in one read; a group it would refuse is left out. */
+    async getGroupTargets(actor: Actor, groupIds: readonly string[]) {
+      const groups = groupIds.length
+        ? await prisma.chatGroup.findMany({
+            where: {
+              id: { in: [...new Set(groupIds)] },
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              archivedAt: null,
+            },
+            include: groupTargetInclude,
+          })
+        : [];
+      return new Map(
+        groups
+          .filter((group) => hasMinimumActiveMembers(group.members))
+          .map((group) => [group.id, group]),
+      );
+    },
+
     async createGroup(
       actor: Actor,
       input: {

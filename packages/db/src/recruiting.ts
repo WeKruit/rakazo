@@ -513,6 +513,14 @@ async function roleSnapshot(tx: Tx, role: RecruitingRole): Promise<RoleSnapshot>
   const row = await tx.recruitingRoleRevision.findFirst({
     where: { id: role.currentRevisionId, roleId: role.id, revision: role.revision },
   });
+  return roleSnapshotOf(role, row);
+}
+
+/** A role's snapshot from its current revision row, read by the caller. */
+export function roleSnapshotOf(
+  role: RecruitingRole,
+  row: Awaited<ReturnType<Tx["recruitingRoleRevision"]["findFirst"]>>,
+): RoleSnapshot {
   if (!row) throw new IsolationError();
   const revision = RecruitingRoleRevisionSchema.parse({
     ...row,
@@ -1164,25 +1172,30 @@ export async function getRecruitingWorkspace(
   actor: Actor,
   input: { threadId: string },
 ): Promise<(RoleSnapshot & Pick<CandidatesOutput, "crmTarget">) | null> {
-  return prisma.$transaction(
-    async (tx) => {
-      const thread = await requireThread(tx, actor, input.threadId);
-      if (!thread.activeRecruitingRoleId) return null;
-      const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, false, thread);
-      const snapshot = await roleSnapshot(tx, role);
-      const attached = await attachedCrmTarget(tx, actor, role.id, thread.id);
-      const bound = attached
-        ? { bindingEffectId: null, target: attached }
-        : role.crmBindingEffectId
-          ? await crmBindingReceipt(tx, actor, role.id, role.crmBindingEffectId)
-          : null;
-      return {
-        ...snapshot,
-        crmTarget: bound ? { bindingEffectId: bound.bindingEffectId, target: bound.target } : null,
-      };
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-  );
+  return prisma.$transaction((tx) => recruitingWorkspaceInTransaction(tx, actor, input.threadId), {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  });
+}
+
+export async function recruitingWorkspaceInTransaction(
+  tx: Tx,
+  actor: Actor,
+  threadId: string,
+): Promise<(RoleSnapshot & Pick<CandidatesOutput, "crmTarget">) | null> {
+  const thread = await requireThread(tx, actor, threadId);
+  if (!thread.activeRecruitingRoleId) return null;
+  const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, false, thread);
+  const snapshot = await roleSnapshot(tx, role);
+  const attached = await attachedCrmTarget(tx, actor, role.id, thread.id);
+  const bound = attached
+    ? { bindingEffectId: null, target: attached }
+    : role.crmBindingEffectId
+      ? await crmBindingReceipt(tx, actor, role.id, role.crmBindingEffectId)
+      : null;
+  return {
+    ...snapshot,
+    crmTarget: bound ? { bindingEffectId: bound.bindingEffectId, target: bound.target } : null,
+  };
 }
 
 export async function reviseRecruitingRole(
