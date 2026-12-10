@@ -60,7 +60,10 @@ export function LiveSearchTable({
   const rows = useMemo(() => {
     const listed = read.data?.items ?? [];
     const known = new Set(listed.map((row) => row.key));
-    const fresh = [...streamed.values()].filter((row) => !known.has(row.key)).reverse();
+    const fresh = [...streamed.values()]
+      .filter((row) => !known.has(row.key))
+      .reverse()
+      .map((row) => ({ ...row, fromStream: true }));
     return [...fresh, ...listed.map((row) => newerRow(row, streamed.get(row.key)))];
   }, [read.data, streamed]).filter(
     // People a search returned; a contact saved without a search (the stage test contacts) is not
@@ -81,7 +84,13 @@ export function LiveSearchTable({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.key} className="border-t border-border" data-candidate-key={row.key}>
+            <tr
+              key={row.key}
+              className="border-t border-border"
+              data-candidate-key={row.key}
+              // Shown from the stream before the table's own read had the person.
+              data-streamed={"fromStream" in row ? "" : undefined}
+            >
               <td className="px-3 py-1.5" dir="auto">
                 <a className="underline" href={roleCandidateProfilePath(groupId, row.key)}>
                   {row.name ?? t`Unnamed candidate`}
