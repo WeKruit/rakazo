@@ -54,6 +54,7 @@ import {
 } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
+  campaignInterested,
   catalogApprovalDetails,
   INSTANTLY_MCP_ENDPOINT,
   matchRoleCandidateIdentities,
@@ -73,6 +74,7 @@ import {
   IsolationError,
   projectRecruitingInboxMessages,
   RecruitingConflictError,
+  rememberRecruitingCampaignInterest,
   rememberRecruitingSequenceObservation,
   roleCampaignKey,
   roleRepliesCampaignMailbox,
@@ -917,6 +919,8 @@ export async function getRecruitingRoleCampaign(
         : {}),
     };
     if (result.campaign) {
+      // Saved only from a read that listed every lead, so Home can count from it without asking.
+      const interested = campaignInterested(result);
       const snapshot = {
         botId: assignment.botId,
         roleId: workspace.role.id,
@@ -930,6 +934,16 @@ export async function getRecruitingRoleCampaign(
       deps.deferSequenceObservation?.(async () => {
         if (deps.stillAuthorized && !(await deps.stillAuthorized())) throw new IsolationError();
         await rememberRecruitingSequenceObservation(deps.prisma, actor, snapshot);
+        if (interested !== null)
+          await rememberRecruitingCampaignInterest(deps.prisma, actor, {
+            roleId: snapshot.roleId,
+            serverId: snapshot.serverId,
+            campaignId: result.campaign!.id,
+            sourceRevision: snapshot.sourceRevision,
+            observedAt,
+            interested,
+            leads: result.leads.length,
+          });
       });
     }
     return result;
