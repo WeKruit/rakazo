@@ -16,7 +16,9 @@ import {
   callIdFromClientNonce,
   completeToolStep,
   createStreamingRedactor,
+  hideModelNames,
   isBackgroundRunTrigger,
+  isRecruitingSpawnKey,
   redactSecrets,
   truncatedPlainText,
   workActivityForTool,
@@ -447,6 +449,7 @@ export async function persistMessageInTransaction(
   piEntryId?: string,
   replyToMessageId?: string,
 ) {
+  if (role === "bot") blocks = await hideRecruiterModelNames(tx, run.botId, blocks);
   const message = await createThreadMessageInTransaction(tx, {
     threadId: run.threadId,
     role,
@@ -472,6 +475,24 @@ export async function persistMessageInTransaction(
     },
   });
   return { message, eventSeq: event.seq };
+}
+
+/**
+ * A recruiting agent's text never names the assistant model or its provider to the recruiter
+ * (the maintainer's decision of 2026-12-08). Cards keep their exact text.
+ */
+async function hideRecruiterModelNames(
+  tx: Prisma.TransactionClient,
+  botId: string,
+  blocks: MessageBlock[],
+): Promise<MessageBlock[]> {
+  if (!blocks.some((block) => block.kind === "text" && hideModelNames(block.text) !== block.text))
+    return blocks;
+  const bot = await tx.bot.findUnique({ where: { id: botId }, select: { spawnKey: true } });
+  if (!isRecruitingSpawnKey(bot?.spawnKey)) return blocks;
+  return blocks.map((block) =>
+    block.kind === "text" ? { ...block, text: hideModelNames(block.text) } : block,
+  );
 }
 
 /** The Pi session entry a projected write comes from. */

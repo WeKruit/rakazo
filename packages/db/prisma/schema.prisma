@@ -364,6 +364,10 @@ model DeploymentSettings {
   /// Where operator alerts (site down, database restart, stuck jobs, failing runs) are emailed.
   /// Null keeps them in the logs only, so a staging copy does not mail anyone.
   operatorAlertEmail              String?
+  /// Candidates' replies arrive as mail-service notices; every this many minutes the reply
+  /// check-ins also read every recently active mailbox, for a notice that never came. Null reads
+  /// only on notices and requests, as a staging copy sharing production's mail workspace does.
+  replySafetyNetMinutes           Int?     @default(360)
   /// Recruiting defaults the startup walk last applied to every account, and the account it
   /// reached; a null cursor under the current key means the walk finished.
   recruitingBackfillKey           String?
@@ -993,6 +997,8 @@ model Run {
   @@index([routineId])
   @@index([spaceId, userId, createdAt])
   @@map("runs")
+  @@index([botId])
+  @@index([initialRecruitingRoleRevisionId])
 }
 
 // Deliberately independent of chat/user cascades: the worker must still be able
@@ -1123,6 +1129,7 @@ model Routine {
   @@index([sharedFromId])
   @@index([recordTrigger])
   @@map("routines")
+  @@index([threadId])
 }
 
 model ScratchpadItem {
@@ -1266,6 +1273,7 @@ model MemoryDocument {
   @@unique([spaceId, scope, botId, path])
   @@index([spaceId, userId])
   @@map("memory_documents")
+  @@index([botId])
 }
 
 model MemoryRevision {
@@ -1403,6 +1411,7 @@ model Artifact {
   @@index([rootArtifactId])
   // artifacts_family_version_key is raw SQL: Prisma cannot express COALESCE indexes.
   @@map("artifacts")
+  @@index([botId])
 }
 
 model UsageRecord {
@@ -1529,6 +1538,7 @@ model McpServer {
   @@unique([spaceId, userId, slug])
   @@index([spaceId, userId])
   @@map("mcp_servers")
+  @@index([userId])
 }
 
 model McpOAuthSession {
@@ -1564,6 +1574,7 @@ model BotMcpServer {
   @@unique([botId, serverId])
   @@index([spaceId, userId, botId])
   @@map("bot_mcp_servers")
+  @@index([serverId])
 }
 
 model MessagingIdentity {
@@ -1973,6 +1984,7 @@ model RecruitingCandidate {
   @@id([roleId, candidateKey])
   @@index([roleId, creditedRequestId])
   @@map("recruiting_candidates")
+  @@index([shortlistMessageId])
 }
 
 /// One native get_rows effect, including genuine zero-row pages; never a synthetic sentinel row.
@@ -2018,6 +2030,7 @@ model RecruitingCandidatePage {
 
   @@index([roleId, observedAt, effectId])
   @@map("recruiting_candidate_pages")
+  @@index([artifactId])
 }
 
 /// Projection only. Exact provider row bytes remain in the referenced native ArtifactStore receipt.
@@ -2187,6 +2200,7 @@ model RecruitingCrmContact {
   @@unique([userId, spaceId, mcpServerId, organizationId, crmCandidateId])
   @@index([userId, spaceId, identityKey])
   @@map("recruiting_crm_contacts")
+  @@index([mcpServerId])
 }
 
 /// A contact listed under a CRM role. A contact can be linked to several roles.
@@ -2229,6 +2243,7 @@ model RecruitingCrmMessage {
   @@index([userId, spaceId, crmCandidateId])
   @@index([userId, spaceId, mcpServerId, organizationId, crmRoleId, sentAt])
   @@map("recruiting_crm_messages")
+  @@index([mcpServerId])
 }
 
 /// Single-use server-owned progress; no source data or credentials.
@@ -2299,6 +2314,7 @@ model RecruitingSavedProfile {
 
   @@unique([spaceId, ownerUserId, personKey])
   @@map("recruiting_saved_profiles")
+  @@index([ownerUserId])
 }
 
 /// A recruiter's own label on one person across all roles, owner-scoped like notes.
@@ -2551,6 +2567,7 @@ model RecruitingCrmLead {
   @@index([userId, spaceId, crmCandidateId])
   @@index([userId, spaceId, crmCampaignId])
   @@map("recruiting_crm_leads")
+  @@index([mcpServerId])
 }
 
 model ModelOAuthSession {

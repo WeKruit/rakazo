@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const getWorkspace = vi.hoisted(() => vi.fn());
 const listCandidates = vi.hoisted(() => vi.fn());
-const roleCandidates = vi.hoisted(() => vi.fn());
+const roleOutreach = vi.hoisted(() => vi.fn());
 const roleCampaign = vi.hoisted(() => vi.fn());
 const correspondence = vi.hoisted(() => vi.fn());
 const overview = vi.hoisted(() => vi.fn());
@@ -19,7 +19,6 @@ vi.mock("../../lib/rpc", () => ({
     recruiting: {
       getWorkspace,
       listCandidates,
-      roleCandidates,
       roleCampaign,
       correspondence,
       overview,
@@ -77,14 +76,7 @@ beforeEach(() => {
     ],
     total: 3,
   });
-  roleCandidates.mockResolvedValue({
-    items: [],
-    nextCursor: null,
-    total: 0,
-    counts: { shortlisted: 3, replied: 1 },
-    crmStatus: "ok",
-    crmCountsComplete: true,
-  });
+  roleOutreach.mockResolvedValue({ contacted: 2, replied: 1 });
   roleCampaign.mockResolvedValue({ status: "none", serverId: null, campaign: null, leads: [] });
   listReminders.mockResolvedValue({ items: [], overdueCount: 0 });
   overview.mockImplementation(async (_input: unknown, options: unknown) =>
@@ -97,18 +89,21 @@ beforeEach(() => {
               role: { id: string };
             } | null
           )?.role.id ?? null,
-        shortlist: async (roleId) => {
+        saved: async (roleId) => {
           const page = (await listCandidates(
             { roleId, shortlisted: true, sort: "recent", limit: 200 },
             options,
           )) as { total: number; items: { shortlisted: boolean; shortlistedAt: string | null }[] };
           return {
-            total: page.total,
-            dates: page.items.filter((item) => item.shortlisted).map((item) => item.shortlistedAt),
+            shortlist: {
+              total: page.total,
+              dates: page.items
+                .filter((item) => item.shortlisted)
+                .map((item) => item.shortlistedAt),
+            },
+            ...((await roleOutreach(roleId)) as { contacted: number; replied: number }),
           };
         },
-        candidates: (group) =>
-          roleCandidates({ groupId: group.id, threadId: group.threadId, limit: 1 }, options),
         campaign: (group) => roleCampaign({ groupId: group.id }, options),
         calendar: (group) => correspondence({ groupId: group.id, view: "interview" }, options),
       },
@@ -178,30 +173,30 @@ it("aggregates every role into the weekly chart and the funnel", async () => {
   );
   const funnel = container.querySelector('[aria-label="Outreach funnel"]')!;
   const stages = [...funnel.querySelectorAll("li")].map((item) => item.textContent);
-  expect(stages).toEqual(["Shortlisted6 ", "Contacted—Unknown", "Replied2 ", "Interested—Unknown"]);
+  expect(stages).toEqual(["Shortlisted6 ", "Contacted4 ", "Replied2 ", "Interested0 "]);
   const weeks = [...container.querySelectorAll('[aria-label="Shortlisted profiles"] li')];
   expect(weeks).toHaveLength(4);
   expect(weeks.at(-1)!.getAttribute("aria-label")).toMatch(/: 2$/);
   expect(text()).not.toContain("could not be read");
 });
 
-it.each([false, undefined])(
-  "keeps reply aggregates unknown without complete coverage: %s",
-  async (crmCountsComplete) => {
-    roleCandidates.mockResolvedValue({
-      items: [],
-      nextCursor: null,
-      total: 0,
-      counts: { shortlisted: 3, replied: 1 },
-      crmStatus: "ok",
-      crmCountsComplete,
-    });
-    await render();
-    expect(container.querySelector('[aria-label="Outreach funnel"]')?.textContent).toContain(
-      "Replied—Unknown",
-    );
-  },
-);
+it("shows the known roles' total as partial when one role's campaign cannot be read", async () => {
+  roleCampaign.mockImplementation(async ({ groupId }: { groupId: string }) =>
+    groupId === "g1"
+      ? {
+          status: "ready",
+          serverId: "fixture",
+          leadsComplete: true,
+          campaign: { id: "campaign", status: 1 },
+          leads: [{ status: 3, interestStatus: 1 }],
+        }
+      : { status: "unavailable", serverId: "fixture", campaign: null, leads: [] },
+  );
+  await render();
+  const funnel = container.querySelector('[aria-label="Outreach funnel"]')!;
+  expect(funnel.textContent).toContain("Interested≥1Partial data");
+  expect(funnel.textContent).toContain("Contacted4 ");
+});
 
 it("reads every role in one request and keeps the numbers on screen through a refresh", async () => {
   await render();
@@ -225,7 +220,6 @@ it("shows each role as it streams in, with partial totals until the read ends", 
     contacted: null,
     replied: null,
     interested: null,
-    interestedPartial: false,
     incomplete: false,
     bookings: [],
     bookingUnknown: false,
@@ -252,7 +246,6 @@ it("does not report a failure while saved numbers wait for their sources", async
         contacted: null,
         replied: null,
         interested: null,
-        interestedPartial: false,
         incomplete: true,
         bookings: [],
         bookingUnknown: true,
@@ -432,7 +425,7 @@ it("filters recorded shortlist dates without relabeling all-time funnel data", a
   expect(listCandidates).toHaveBeenCalledTimes(1);
 });
 
-it("keeps unproven interest totals unknown and does not fabricate contacted counts", async () => {
+it("keeps an unproven interest total unknown while counting stored mail", async () => {
   roleCampaign.mockResolvedValue({
     status: "ready",
     serverId: "fixture",
@@ -444,10 +437,9 @@ it("keeps unproven interest totals unknown and does not fabricate contacted coun
   });
   await render({ groups: [groups[0]!] });
   const funnel = container.querySelector('[aria-label="Outreach funnel"]')!;
-  expect(funnel.textContent).toContain("Contacted—Unknown");
+  expect(funnel.textContent).toContain("Contacted2 ");
   expect(funnel.textContent).toContain("Interested—Unknown");
   expect(funnel.textContent).not.toContain("%");
-  expect(funnel.textContent).toContain("Send totals are not available from these records.");
   // These populations are not a shared cohort: render counts without relative bar heights.
   expect(funnel.querySelector('[style*="height"]')).toBeNull();
   expect(funnel.querySelectorAll('button[aria-label^="Inspect "]')).toHaveLength(4);
@@ -513,8 +505,8 @@ it("opens the source project from selected metric and weekly-chart breakdowns", 
   );
   projects = [...funnel.querySelectorAll<HTMLButtonElement>('ul[aria-label="Projects"] button')];
   expect(projects.map((item) => item.textContent)).toEqual([
-    "Staff EngineerView role records—",
-    "Product DesignerView role records—",
+    "Staff EngineerView role records2",
+    "Product DesignerView role records2",
   ]);
   const chart = container.querySelector<HTMLElement>('[aria-label="Shortlisted profiles"]')!;
   const weeks = [...chart.querySelectorAll<HTMLButtonElement>("ol button")];
@@ -699,7 +691,6 @@ it("keeps each arrived role for the next visit even when the read never finishes
           contacted: null,
           replied: null,
           interested: null,
-          interestedPartial: false,
           incomplete: true,
           bookings: [],
           bookingUnknown: true,

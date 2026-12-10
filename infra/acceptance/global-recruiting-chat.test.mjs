@@ -30,35 +30,36 @@ function harness(option = {}) {
   };
   const rpc = async (route, input) => {
     calls.push({ route, input });
-    if (route === "groups/page" && input.archived) {
-      if (option.missingArchive) return { items: [], nextOffset: null };
-      if (option.pagedArchive && input.offset === 0)
-        return { items: [{ id: "another-archived-copy" }], nextOffset: 1 };
-      return { items: copy.archivedAt ? [copy] : [], nextOffset: null };
-    }
-    if (route === "groups/page")
+    if (route === "groups/page") {
+      if (option.paged && input.offset === 0) return { items: [original], nextOffset: 1 };
       return {
         items: [
-          original,
+          ...(option.paged ? [] : [original]),
           ...roles.map((role) => ({
             id: role.groupId,
             name: option.customer ? "Customer role" : "测试副本 · Role",
           })),
+          ...(copy.created && !copy.removed ? [copy] : []),
         ],
         nextOffset: null,
       };
+    }
     if (route === "groups/get") {
-      if (input.groupId === copy.id && copy.archivedAt) throw new Error("groups/get 404");
+      if (input.groupId === copy.id && copy.removed) throw new Error("groups/get 404");
       return input.groupId === original.id ? original : copy;
     }
-    if (route === "groups/duplicate") return option.originalDuplicate ? original : copy;
+    if (route === "groups/duplicate") {
+      if (option.originalDuplicate) return original;
+      copy.created = true;
+      return copy;
+    }
     if (route === "groups/update") {
       copy.name = input.name;
       return copy;
     }
-    if (route === "groups/archive") {
-      copy.archivedAt = "2026-10-31T00:00:00Z";
-      return copy;
+    if (route === "groups/remove") {
+      if (!option.keptCopy) copy.removed = true;
+      return { ok: true };
     }
     if (route === "recruiting/getWorkspace") {
       const role = roles.find((row) => row.threadId === input.threadId);
@@ -155,7 +156,7 @@ function harness(option = {}) {
   return { rpc, say, readEvents: async () => events, calls, copy, original };
 }
 
-test("uses native Main duplication and actual persisted tool/reply proof for three questions, then archives only its copy", async () => {
+test("uses native Main duplication and actual persisted tool/reply proof for three questions, then deletes only its copy", async () => {
   const h = harness();
   const result = await verifyGlobalRecruitingChat(h.rpc, fixture, h);
   assert.deepEqual(
@@ -165,7 +166,7 @@ test("uses native Main duplication and actual persisted tool/reply proof for thr
   assert.equal(result.tested, true);
   assert.equal(h.original.name, "Main");
   assert.deepEqual(
-    h.calls.filter((call) => call.route === "groups/archive").map((call) => call.input.groupId),
+    h.calls.filter((call) => call.route === "groups/remove").map((call) => call.input.groupId),
     ["copy"],
   );
   assert.match(h.copy.name, /^测试副本 · /);
@@ -184,11 +185,11 @@ for (const [option, reason] of Object.entries({
   unchecked: /verified complete/,
   throwAfterSend: /native wait failed/,
 })) {
-  test(`missing or unsafe ${option} proof fails and archives its created copy`, async () => {
+  test(`missing or unsafe ${option} proof fails and deletes its created copy`, async () => {
     const h = harness({ [option]: true });
     await assert.rejects(verifyGlobalRecruitingChat(h.rpc, fixture, h), reason);
     assert.deepEqual(
-      h.calls.filter((call) => call.route === "groups/archive").map((call) => call.input.groupId),
+      h.calls.filter((call) => call.route === "groups/remove").map((call) => call.input.groupId),
       ["copy"],
     );
   });
@@ -202,25 +203,22 @@ test("refuses nonisolated accounts without calls", async () => {
   assert.equal(h.calls.length, 0);
 });
 for (const option of ["bound", "customer", "originalDuplicate"])
-  test(`refuses ${option} without archiving the original`, async () => {
+  test(`refuses ${option} without deleting the original`, async () => {
     const h = harness({ [option]: true });
     await assert.rejects(verifyGlobalRecruitingChat(h.rpc, fixture, h));
-    assert.equal(h.calls.filter((call) => call.route === "groups/archive").length, 0);
+    assert.equal(h.calls.filter((call) => call.route === "groups/remove").length, 0);
   });
 
-test("checks all archived pages without reading the archived group detail", async () => {
-  const h = harness({ pagedArchive: true });
+test("checks every group page for the deleted copy", async () => {
+  const h = harness({ paged: true });
   await verifyGlobalRecruitingChat(h.rpc, fixture, h);
   assert.deepEqual(
-    h.calls
-      .filter((call) => call.route === "groups/page" && call.input.archived)
-      .map((call) => call.input.offset),
-    [0, 1],
+    h.calls.filter((call) => call.route === "groups/page").map((call) => call.input.offset),
+    [0, 1, 0, 1],
   );
   await assert.rejects(h.rpc("groups/get", { groupId: h.copy.id }), /404/);
 });
-
-test("fails cleanup proof when the exact created copy is absent from archived pages", async () => {
-  const h = harness({ missingArchive: true });
-  await assert.rejects(verifyGlobalRecruitingChat(h.rpc, fixture, h), /not archived/);
+test("fails cleanup proof when the exact created copy is still listed", async () => {
+  const h = harness({ keptCopy: true });
+  await assert.rejects(verifyGlobalRecruitingChat(h.rpc, fixture, h), /not deleted/);
 });

@@ -52,8 +52,8 @@ describe("Instantly reply push", () => {
     });
     const sync = (campaignIds: string[]) =>
       syncInstantlyReplyWebhooks({ fetch, apiKey: "key-1", apiUrl: API_URL, campaignIds });
-    expect(await sync([ours])).toEqual({ added: 1, removed: 0 });
-    expect(await sync([ours])).toEqual({ added: 0, removed: 0 });
+    expect(await sync([ours])).toEqual({ added: 1, removed: 0, resumed: 0 });
+    expect(await sync([ours])).toEqual({ added: 0, removed: 0, resumed: 0 });
 
     const delivered: { url: string; init: RequestInit }[] = [];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -75,7 +75,7 @@ describe("Instantly reply push", () => {
     expect(theirs).not.toBe(ours);
 
     // A campaign no longer read loses its webhook; the other deployment's is untouched.
-    expect(await sync([])).toEqual({ added: 0, removed: 1 });
+    expect(await sync([])).toEqual({ added: 0, removed: 1, resumed: 0 });
     const left = await json("/webhooks", undefined, "GET");
     expect(left.items).toMatchObject([{ target_hook_url: "https://other.test/hook" }]);
   });
@@ -91,11 +91,22 @@ describe("Instantly reply push", () => {
         campaignIds,
         retainUnlisted,
       });
-    expect(await sync(["previous"])).toEqual({ added: 1, removed: 0 });
-    expect(await sync(["new"], true)).toEqual({ added: 1, removed: 0 });
-    expect(await sync(["new"], true)).toEqual({ added: 0, removed: 0 });
-    expect(await sync(["previous", "new"])).toEqual({ added: 0, removed: 0 });
-    expect(await sync(["new"])).toEqual({ added: 0, removed: 1 });
+    expect(await sync(["previous"])).toEqual({ added: 1, removed: 0, resumed: 0 });
+    expect(await sync(["new"], true)).toEqual({ added: 1, removed: 0, resumed: 0 });
+    expect(await sync(["new"], true)).toEqual({ added: 0, removed: 0, resumed: 0 });
+    expect(await sync(["previous", "new"])).toEqual({ added: 0, removed: 0, resumed: 0 });
+    expect(await sync(["new"])).toEqual({ added: 0, removed: 1, resumed: 0 });
+  });
+
+  it("resumes its webhook the service disabled after failed deliveries, so replies keep arriving", async () => {
+    const mail = new InstantlyEmulator([]);
+    const fetch = (url: URL, init: RequestInit) => mail.fetch(url, init);
+    const sync = () =>
+      syncInstantlyReplyWebhooks({ fetch, apiKey: "key", apiUrl: API_URL, campaignIds: ["c1"] });
+    expect(await sync()).toEqual({ added: 1, removed: 0, resumed: 0 });
+    mail.disableWebhooks();
+    expect(await sync()).toEqual({ added: 0, removed: 0, resumed: 1 });
+    expect(await sync()).toEqual({ added: 0, removed: 0, resumed: 0 });
   });
 
   it("says when the service refuses webhooks instead of reporting them set up", async () => {

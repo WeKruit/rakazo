@@ -246,6 +246,7 @@ import {
   RECRUITING_PRESET_SOURCE,
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
+  readRecruitingRoleOutreach,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -297,6 +298,7 @@ import {
 import type { BillingService } from "./billing.js";
 import type { MailboxBillingService } from "./mailbox-billing.js";
 import { botProfileLabelsChanged, commitBotUpdate } from "./bot-update.js";
+import { removeIdleTestAccounts } from "./deployment-test-accounts.js";
 import {
   executionBlocksUserTakeover,
   resolveBusyBotName,
@@ -1575,6 +1577,13 @@ export function createRouter(deps: RouterDeps) {
           });
         }
       }),
+      removeIdleTestAccounts: authed.deployment.removeIdleTestAccounts.handler(
+        async ({ context, input }) => {
+          if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+          const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+          return removeIdleTestAccounts(db, deps.auth, context.actor.userId, input);
+        },
+      ),
       assignSendingMailbox: authed.deployment.assignSendingMailbox.handler(
         async ({ context, input }) => {
           if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
@@ -4257,8 +4266,18 @@ export function createRouter(deps: RouterDeps) {
       overview: authed.recruiting.overview.handler(async function* ({ context }) {
         const actor = context.actor;
         const groups = await recruitingOverviewRoster(deps.prisma, actor);
+        const outreach = await readRecruitingRoleOutreach(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.roleId),
+        );
         const byGroup = new Map(groups.map((group) => [group.id, group.roleId]));
-        const byRole = new Map(groups.map((group) => [group.roleId, group.shortlist]));
+        const byRole = new Map(
+          groups.map((group) => [
+            group.roleId,
+            { shortlist: group.shortlist, ...outreach.get(group.roleId)! },
+          ]),
+        );
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
         const targetOf = (group: { id: string }) => {
           let target = targets.get(group.id);
@@ -4286,17 +4305,7 @@ export function createRouter(deps: RouterDeps) {
           groups,
           {
             roleId: async (group) => byGroup.get(group.id) ?? null,
-            shortlist: async (roleId) => byRole.get(roleId)!,
-            candidates: async (group, signal) => {
-              const { target, ...read } = await readDeps(group, signal);
-              return getRecruitingRoleCandidates(
-                read,
-                actor,
-                target,
-                { threadId: group.threadId, limit: 1 },
-                { summary: true },
-              );
-            },
+            saved: async (roleId) => byRole.get(roleId)!,
             campaign: async (group, signal) => {
               const { target, artifacts: _, ...read } = await readDeps(group, signal);
               return getRecruitingRoleCampaign(read, actor, target, {});

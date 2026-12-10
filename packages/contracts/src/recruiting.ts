@@ -2043,20 +2043,19 @@ export const RecruitingOverviewRoleSchema = z.strictObject({
   shortlisted: z.number().int().min(0),
   /** Recorded shortlist dates; unknown historic dates remain null. */
   shortlistedDates: z.array(IsoDate.nullable()),
-  /** Confirmed sent-contact count; campaign enrollment alone cannot establish it. */
+  /** People the role's stored mail shows were emailed (the Contacts page's last contacted). */
   contacted: z.number().int().min(0).nullable(),
-  /** CRM contacts whose outreach status is replied; null without complete CRM coverage. */
+  /** People the role's stored mail shows replied (the Contacts page's last replied). */
   replied: z.number().int().min(0).nullable(),
   /** Campaign leads marked interested or further; null without a complete campaign read. */
   interested: z.number().int().min(0).nullable(),
-  interestedPartial: z.boolean(),
-  /** Some optional source (CRM, campaign) could not be read in time. */
+  /** Some optional source (campaign) could not be read in time. */
   incomplete: z.boolean(),
   /** Future confirmed calendar events from the role's saved checks. */
   bookings: RecruitingCorrespondenceSchema.shape.events,
   bookingUnknown: z.boolean(),
   /** Sources this read has not answered yet; the client keeps its own last numbers for them. */
-  unread: z.array(z.enum(["candidates", "campaign", "calendar"])).optional(),
+  unread: z.array(z.enum(["campaign", "calendar"])).optional(),
 });
 export type RecruitingOverviewRole = z.infer<typeof RecruitingOverviewRoleSchema>;
 /** The overview streams one event per role as it is read, then `done`. */

@@ -59,6 +59,11 @@ export class InstantlyEmulator {
     });
   }
 
+  /** The service stops delivering to webhooks whose deliveries kept failing (status -1). */
+  disableWebhooks(): void {
+    for (const hook of this.webhooks) hook.status = -1;
+  }
+
   readonly handles = (hostname: string) =>
     hostname === "api.instantly.ai" || hostname === "mcp.instantly.ai";
 
@@ -94,6 +99,7 @@ export class InstantlyEmulator {
       const at = this.webhooks.findIndex((hook) => hook.id === id);
       if (at < 0) throw new Refused(404, "Webhook not found");
       if (method === "DELETE") return this.webhooks.splice(at, 1)[0];
+      if (method === "POST" && action === "resume") return Object.assign(this.webhooks[at]!, { status: 1 });
     }
     if (resource === "dfy-email-account-orders") {
       if (method === "GET") return { items: [], next_starting_after: null };
@@ -320,12 +326,19 @@ export class InstantlyEmulator {
         ? { items, next_starting_after: items.at(-1)?.id }
         : { items };
     }
-    if (id === "reply" && method === "POST") {
+    if ((id === "reply" || id === "forward") && method === "POST") {
       const original = this.emails.find((email) => email.id === body.reply_to_uuid);
       if (!original) throw new Refused(404, "Email not found");
+      // As the service documents: a reply goes to the sender of the email replied to; a forward
+      // goes to its to_address_email_list.
+      const to =
+        id === "reply"
+          ? String(original.from_address_email)
+          : String(body.to_address_email_list ?? "").trim().toLowerCase();
+      if (!to) throw new Refused(400, "to_address_email_list is required");
       const reply = this.sent(
         typeof original.campaign_id === "string" ? original.campaign_id : null,
-        String(original.lead),
+        to,
         String(body.eaccount ?? original.eaccount),
         String(body.subject ?? ""),
         // REST sends a body envelope, the remote MCP tool flat body_text/body_html fields.
@@ -413,6 +426,7 @@ export class InstantlyEmulator {
       }
     for (const hook of this.webhooks)
       if (
+        hook.status === 1 &&
         ["reply_received", "all_events"].includes(String(hook.event_type)) &&
         (!hook.campaign || hook.campaign === reply.campaign_id)
       )

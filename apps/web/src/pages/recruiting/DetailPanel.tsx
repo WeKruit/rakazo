@@ -955,6 +955,7 @@ export function RecruitingDetailPanel({
                   candidateId={crm ? person.candidateId : undefined}
                   candidateKey={candidate?.candidateKey ?? person.searchCandidateKey}
                   candidateEmail={email}
+                  onRequest={onAskChat}
                 />
               ) : null}
               {fit ? (

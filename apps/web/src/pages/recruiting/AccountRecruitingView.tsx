@@ -374,6 +374,14 @@ export function AccountRecruitingView({
         `/app/g/${encodeURIComponent(groupId)}?${new URLSearchParams({ view: "contacts", detail: `contact.sourced:${event.candidateKey}` })}`,
       );
   };
+  // Moving or cancelling happens in the role that owns the interview, at that event.
+  const openInterviewInRole = (event: { roleId?: string; id: string }) => {
+    const groupId = page?.roles.find((entry) => entry.id === event.roleId)?.groupId;
+    if (groupId)
+      navigate(
+        `/app/g/${encodeURIComponent(groupId)}?${new URLSearchParams({ view: "interview", event: event.id })}`,
+      );
+  };
   const interviewContactsIncomplete = page?.items.some((item) =>
     item.correspondence?.incompleteInterviewSources?.includes("role_contacts"),
   );
@@ -680,6 +688,7 @@ export function AccountRecruitingView({
                       title: calendarRows.get(event.id)?.event.title ?? title,
                     }))}
                     onOpenCandidate={openInterviewCandidate}
+                    onManage={openInterviewInRole}
                   />
                   <InterviewCalendar events={events} />
                 </>
