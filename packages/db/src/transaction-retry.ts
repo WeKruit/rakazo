@@ -20,12 +20,17 @@ export function isRetryableTransactionConflict(error: unknown): boolean {
   return typeof databaseCode === "string" && RETRYABLE_DATABASE_CODES.has(databaseCode);
 }
 
-export async function withTransactionRetry<T>(operation: () => Promise<T>): Promise<T> {
+export async function withTransactionRetry<T>(
+  operation: () => Promise<T>,
+  /** Another error that also means a concurrent transaction won, for this operation only. */
+  alsoRetry?: (error: unknown) => boolean,
+): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await operation();
     } catch (error) {
-      if (!isRetryableTransactionConflict(error) || attempt >= MAX_TRANSACTION_ATTEMPTS) {
+      const retryable = isRetryableTransactionConflict(error) || alsoRetry?.(error) === true;
+      if (!retryable || attempt >= MAX_TRANSACTION_ATTEMPTS) {
         throw error;
       }
       // Jittered backoff so the transactions that collided do not collide again at once.

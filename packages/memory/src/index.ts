@@ -84,57 +84,62 @@ export class MarkdownMemoryStore implements MemoryStore {
     const scope = storedScope(request);
     if (!scope) throw new Error("Group memory needs a group conversation");
     // A save replaces the current content and appends its history atomically.
-    // Conflicts retry the whole transaction so revision numbers use fresh state.
-    return withTransactionRetry(() =>
-      this.prisma.$transaction(
-        async (tx) => {
-          const existing = await tx.memoryDocument.findFirst({
-            where: {
-              spaceId: context.spaceId,
-              userId: context.userId,
-              scope,
-              botId: request.botId ?? null,
-              path: request.path,
-            },
-          });
-          const live = existing?.revision ?? 0;
-          if (live !== request.expectedRevision) throw new MemoryRevisionConflictError();
-          await authorizeRunMemoryCommit(tx, request, context);
-          const doc = existing
-            ? await tx.memoryDocument.update({
-                where: { id: existing.id },
-                data: {
-                  content: request.content,
-                  data: (request.data ?? Prisma.DbNull) as Prisma.InputJsonValue,
-                  revision: existing.revision + 1,
-                },
-              })
-            : await tx.memoryDocument.create({
-                data: {
-                  spaceId: context.spaceId,
-                  userId: context.userId,
-                  botId: request.botId,
-                  scope,
-                  path: request.path,
-                  content: request.content,
-                  ...(request.data === undefined
-                    ? {}
-                    : { data: request.data as Prisma.InputJsonValue }),
-                },
-              });
-          await tx.memoryRevision.create({
-            data: {
-              documentId: doc.id,
-              revision: doc.revision,
-              content: request.content,
-              sourceRunId: request.sourceRunId,
-              sourceThreadId: request.sourceThreadId,
-            },
-          });
-          return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
+    // Conflicts retry the whole transaction so revision numbers use fresh state. Under
+    // serializable isolation Postgres may report a concurrent first save of the same file as a
+    // unique violation rather than a serialization failure (PostgreSQL docs, "Serializable
+    // Isolation Level": retry those too), depending on which index the read used.
+    return withTransactionRetry(
+      () =>
+        this.prisma.$transaction(
+          async (tx) => {
+            const existing = await tx.memoryDocument.findFirst({
+              where: {
+                spaceId: context.spaceId,
+                userId: context.userId,
+                scope,
+                botId: request.botId ?? null,
+                path: request.path,
+              },
+            });
+            const live = existing?.revision ?? 0;
+            if (live !== request.expectedRevision) throw new MemoryRevisionConflictError();
+            await authorizeRunMemoryCommit(tx, request, context);
+            const doc = existing
+              ? await tx.memoryDocument.update({
+                  where: { id: existing.id },
+                  data: {
+                    content: request.content,
+                    data: (request.data ?? Prisma.DbNull) as Prisma.InputJsonValue,
+                    revision: existing.revision + 1,
+                  },
+                })
+              : await tx.memoryDocument.create({
+                  data: {
+                    spaceId: context.spaceId,
+                    userId: context.userId,
+                    botId: request.botId,
+                    scope,
+                    path: request.path,
+                    content: request.content,
+                    ...(request.data === undefined
+                      ? {}
+                      : { data: request.data as Prisma.InputJsonValue }),
+                  },
+                });
+            await tx.memoryRevision.create({
+              data: {
+                documentId: doc.id,
+                revision: doc.revision,
+                content: request.content,
+                sourceRunId: request.sourceRunId,
+                sourceThreadId: request.sourceThreadId,
+              },
+            });
+            return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        ),
+      (error) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002",
     );
   }
 
