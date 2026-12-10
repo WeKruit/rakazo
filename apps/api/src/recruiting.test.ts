@@ -31,6 +31,7 @@ vi.mock("@rakazo/db", async (importOriginal) => {
   const actual = await importOriginal<typeof DbExports>();
   return {
     ...actual,
+    readRolePeople: vi.fn(async () => new Map()),
     editRecruitingCriteria: vi.fn(),
     createRecruitingRole: vi.fn(),
     bindRecruitingRole: vi.fn(),
@@ -3304,7 +3305,9 @@ describe("authenticated recruiting API", () => {
       vi.mocked(domain).mockResolvedValueOnce(output as never);
       const input = { roleId: "role", threadId: "thread" } as never;
       const deps = domain === db.listRecruitingCandidates ? { prisma, artifacts: {} } : prisma;
-      expect(await wrapper(deps as never, actor, input)).toEqual(output);
+      expect(await wrapper(deps as never, actor, input)).toEqual(
+        domain === db.listRecruitingCandidates ? { ...output, people: expect.any(Object) } : output,
+      );
       expect(domain).toHaveBeenLastCalledWith(prisma, actor, input);
     }
   });
@@ -3431,7 +3434,7 @@ describe("native recruiting RPC", () => {
         limit: 20,
         sourceEffectId: "native-read",
       }),
-    ).toEqual(candidatePage);
+    ).toEqual({ ...candidatePage, people: expect.any(Object) });
     expect(db.listRecruitingCandidates).toHaveBeenLastCalledWith(prisma, actor, {
       roleId: "role",
       query: "Engineer",

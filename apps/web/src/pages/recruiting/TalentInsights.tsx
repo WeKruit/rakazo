@@ -1,13 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ListRecruitingCandidatesInput, RecruitingCandidate } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { candidateSections, withSavedProfile } from "./profile";
 import { profileContentFields } from "./profileAssets";
 import { parseTimeline, structuredProfileTimeline, timelineStats } from "./profileTimelineModel";
 import { RetryNotice } from "./RetryNotice";
-import { TabLoading } from "./shared";
+import { TabLoading, useKeyedRead } from "./shared";
 
 /** Counts only supplied facts; one person contributes at most once to each named category. */
 export function talentFacts(people: readonly RecruitingCandidate[], now = new Date()) {
@@ -83,12 +83,10 @@ export function TalentInsights({
   const { t } = useLingui();
   const scope = JSON.stringify([roleId, filters]);
   const [retry, setRetry] = useState(0);
-  const [read, setRead] = useState<{ scope: string; people: RecruitingCandidate[] }>();
-  const [failure, setFailure] = useState<string>();
-  useEffect(() => {
-    const abort = new AbortController();
-    setFailure(undefined);
-    void (async () => {
+  // The whole shortlist through the shared keyed read; Retry reads it again.
+  const read = useKeyedRead<RecruitingCandidate[]>(
+    scope,
+    async (signal) => {
       const people = new Map<string, RecruitingCandidate>();
       const cursors = new Set<string>();
       let cursor: string | undefined;
@@ -97,9 +95,8 @@ export function TalentInsights({
       do {
         const page = await rpc.recruiting.listCandidates(
           { ...filters, roleId, shortlisted: true, cursor, limit: 200 },
-          { signal: abort.signal },
+          { signal },
         );
-        if (abort.signal.aborted) return;
         if (
           page.roleId !== roleId ||
           (revision !== undefined && revision !== page.roleRevisionId) ||
@@ -114,13 +111,12 @@ export function TalentInsights({
         if (cursor) cursors.add(cursor);
       } while (cursor);
       if (people.size !== total) throw new Error("Incomplete shortlist read");
-      if (!abort.signal.aborted) setRead({ scope, people: [...people.values()] });
-    })().catch(() => {
-      if (!abort.signal.aborted) setFailure(scope);
-    });
-    return () => abort.abort();
-  }, [scope, retry]);
-  const people = read?.scope === scope ? read.people : undefined;
+      return [...people.values()];
+    },
+    {},
+    retry,
+  );
+  const people = read.data;
   const facts = useMemo(() => (people ? talentFacts(people) : null), [people]);
   const labels = {
     locations: t`Top locations`,
@@ -186,13 +182,8 @@ export function TalentInsights({
           <Trans>Export</Trans>
         </Button>
       </header>
-      {failure === scope ? (
-        <RetryNotice
-          onRetry={() => {
-            setRead(undefined);
-            setRetry((value) => value + 1);
-          }}
-        >
+      {read.failed && !read.fetching ? (
+        <RetryNotice onRetry={() => setRetry((value) => value + 1)}>
           <Trans>Could not load the complete shortlist</Trans>
         </RetryNotice>
       ) : !people ? (

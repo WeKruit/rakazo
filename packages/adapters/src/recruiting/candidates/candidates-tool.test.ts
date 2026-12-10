@@ -46,6 +46,7 @@ vi.mock("@rakazo/db", async (original) => ({
   getRecruitingWorkspaceRoleId: db.roleId,
   recordRecruitingWebMaterial: db.material,
   listRecruitingCandidates: db.candidates,
+  readRolePeople: async () => new Map(),
   listRecruitingCandidateSources: db.sources,
   readRecruitingCalibrationRound: db.round,
   readRecruitingSubsetPopulation: db.subsetPopulation,
@@ -776,6 +777,7 @@ describe("native saved candidate reads", () => {
       expect(result).toEqual({
         ...page,
         items: page.items.map((item) => ({ ...item, contactLookup: "not_looked_up" })),
+        people: expect.any(Object),
       });
       expect(db.workspace).toHaveBeenCalledWith(f.deps.prisma, actor, { threadId: "thread" });
       expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, {
@@ -1269,6 +1271,27 @@ describe("native cross-role recruiting reads", () => {
     expect(result).toEqual({ operation: "directory", roleId: "role", ...directory,
       roleCriteria: { revision: 1, criteria: [], preferences: [] },
       evidenceScope: { roleIdsChecked: ["role"], otherRolesChecked: false } });
+  });
+
+  it("reads the role directory concise unless the detailed form is asked for (round F 12-09)", async () => {
+    // A 50-person directory page was 55,671 characters and was cut off before Kruit could use it.
+    const f = fixture();
+    const person = {
+      key: "sourced:jane", name: "Jane", title: "SRE", location: "Austin", email: null,
+      linkedinUrl: "https://www.linkedin.com/in/jane", shortlisted: false, shortlistedAt: null, crm: null,
+      sourced: { candidateKey: "jane", score: 90, rank: 1, tier: "Strong", matchSummary: "x".repeat(2_000),
+        criteria: [{ label: "Austin", status: "match", evidence: "y".repeat(2_000) }],
+        qualification: { state: "verified", reason: "sourced" } },
+    };
+    const directory = { items: [person], total: 1, nextCursor: null, counts: {}, crmStatus: "ok" };
+    overview.read.mockResolvedValue({ items: [{ roleId: "role", candidates: directory }] });
+    const read = (detail?: "detailed") =>
+      executeRecruitingCandidatesTool({ ...f.deps, connector: { execute: vi.fn() } }, trusted,
+        { operation: "directory", roleId: "role", ...(detail ? { detail } : {}) }, context) as Promise<{ items: unknown[] }>;
+    expect((await read()).items).toEqual([{ key: "sourced:jane", name: "Jane", title: "SRE", location: "Austin",
+      linkedinUrl: "https://www.linkedin.com/in/jane", email: null, shortlisted: false, crm: null,
+      sourced: { candidateKey: "jane", tier: "Strong", qualification: "verified" } }]);
+    expect((await read("detailed")).items).toEqual([person]);
   });
 
   it("pages a read too large for the model's context at the roles that fit", async () => {
