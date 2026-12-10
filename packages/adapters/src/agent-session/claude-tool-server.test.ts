@@ -25,6 +25,7 @@ async function fixture(
   answer?: ClaudeCardAnswer,
   withdrawn?: { id: string; name: string; reason: string },
   peerTitle = "role-test",
+  db: object = {},
 ) {
   const id = "toolu_original";
   const execute = vi.fn(async () => ({
@@ -150,7 +151,7 @@ async function fixture(
   const selected = vi.fn(() => ({ messageId: "human" }));
   const endpoint = createClaudeToolServer(
     config,
-    {} as never,
+    db as never,
     1,
     async () => run,
     { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true } as never,
@@ -523,6 +524,31 @@ describe("product tools on the Claude SDK", () => {
       expect(f.execute).toHaveBeenCalledTimes(1);
       expect(f.pauseApproval).toHaveBeenCalledExactlyOnceWith("stored-effect");
       expect(f.runApproved).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("refuses a second card call in the same step and closes its queued card unsent", async () => {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const f = await fixture(undefined, undefined, "role-test", { externalEffect: { updateMany } });
+    try {
+      expect(await f.before(f.id)).toMatchObject({ permissionDecision: "defer" });
+      f.execute.mockResolvedValueOnce({
+        content: [{ type: "text", text: "queued" }],
+        details: { status: "queued_for_individual_approval", effectId: "second-effect", sent: false },
+        terminate: false,
+      } as never);
+      expect(await f.before("toolu_second")).toMatchObject({
+        permissionDecision: "deny",
+        permissionDecisionReason: expect.stringContaining("single tool call"),
+      });
+      expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: "second-effect", runId: "run", status: { in: ["intended", "approved"] } },
+        data: { status: "cancelled", result: { error: expect.stringContaining("Not sent"), dispatched: false } },
+      });
+      expect(f.pauseApproval).toHaveBeenCalledExactlyOnceWith("stored-effect");
+      await expect(f.send("toolu_second")).rejects.toThrow("no matching permitted call");
     } finally {
       await f.client.close();
     }

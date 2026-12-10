@@ -102,22 +102,43 @@ describe("native reply_to_email", () => {
     expect(isNativeInstantlyWrite("native_instantly_get_email")).toBe(true);
   });
 
-  it("rejects a previously sent message as the anchor before the provider sends anything", async () => {
-    const rest = vi.fn(async () => ({
-      ...ORIGINAL,
-      ue_type: 3,
-      from_address_email: ORIGINAL.eaccount,
+  // Maintainer 12-10: a follow-up to someone already emailed who has not answered continues
+  // their thread, like a reply to someone who has.
+  const OWN = { ...ORIGINAL, ue_type: 1, from_address_email: ORIGINAL.eaccount, to_address_email_list: "Ada@example.test" };
+  const followUp = (recordedTo: string) =>
+    vi.fn(async (method: string, path: string) => {
+      if (method === "GET" && path === `/emails/${ORIGINAL.id}`) return OWN;
+      if (method === "GET" && path === "/accounts/team%40example.test") return { email: "team@example.test" };
+      if (method === "POST" && path === "/emails/forward") return { id: "sent-2", to_address_email_list: recordedTo };
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+  const sendFollowUp = (rest: ReturnType<typeof followUp>) =>
+    runInstantlyWrite({} as never, rest as never, context, "server", "native_instantly_reply_to_email", {
+      reply_to_uuid: ORIGINAL.id,
+      body: { text: "Add me on WeChat" },
+    });
+
+  it("follows up on the mailbox's own email to its one recipient, named explicitly", async () => {
+    // A reply would go to the replied email's sender (the mailbox itself, per the provider docs).
+    const rest = followUp("ada@example.test");
+    await expect(sendFollowUp(rest)).resolves.toMatchObject({ id: "sent-2" });
+    expect(rest).toHaveBeenLastCalledWith("POST", "/emails/forward", expect.objectContaining({
+      reply_to_uuid: ORIGINAL.id,
+      to_address_email_list: "ada@example.test",
+      include_original_body: false,
+      subject: expect.stringMatching(/^Re: /),
     }));
-    await expect(
-      runInstantlyWrite(
-        {} as never,
-        rest as never,
-        context,
-        "server",
-        "native_instantly_reply_to_email",
-        { reply_to_uuid: ORIGINAL.id, body: { text: "Follow up" } },
-      ),
-    ).rejects.toThrow(/received/i);
+  });
+
+  it("reports a follow-up the provider addressed to someone else as not received", async () => {
+    await expect(sendFollowUp(followUp("team@example.test"))).rejects.toThrow(
+      /addressed this follow-up to team@example.test, not ada@example.test/,
+    );
+  });
+
+  it("refuses an email with no single correspondent before the provider sends anything", async () => {
+    const rest = vi.fn(async () => ({ ...OWN, to_address_email_list: "a@example.test, b@example.test" }));
+    await expect(sendFollowUp(rest as never)).rejects.toThrow(/latest email in this person's thread/);
     expect(rest).toHaveBeenCalledExactlyOnceWith("GET", `/emails/${ORIGINAL.id}`);
   });
 
