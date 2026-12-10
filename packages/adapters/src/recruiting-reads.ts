@@ -4103,6 +4103,7 @@ export async function mergeRoleCandidates(
       sourced: {
         candidateKey: candidate.candidateKey,
         ...(candidate.origin ? { origin: candidate.origin } : {}),
+        ...(typeof candidate.discoveryCount === "number" ? { discovered: candidate.discoveryCount > 0 } : {}),
         qualification: candidate.qualification,
         ranking: candidate.ranking,
         savedProfile: candidate.savedProfile ?? null,

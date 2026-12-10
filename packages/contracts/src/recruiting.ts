@@ -1343,6 +1343,8 @@ export const RecruitingRoleCandidateSchema = z.strictObject({
     .strictObject({
       candidateKey: RecruitingId,
       origin: z.literal("recruiter_outreach").optional(),
+      /** A search returned this person; false for a contact saved without one (stage test contacts). */
+      discovered: z.boolean().optional(),
       qualification: RecruitingCandidateQualificationSchema.optional(),
       ranking: RecruitingCandidateRankingSchema.optional(),
       savedProfile: RecruitingSavedProfileSchema.nullable().optional(),

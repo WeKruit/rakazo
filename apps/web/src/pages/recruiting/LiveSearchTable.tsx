@@ -52,7 +52,11 @@ export function LiveSearchTable({
     const known = new Set(listed.map((row) => row.key));
     const fresh = [...streamed.values()].filter((row) => !known.has(row.key)).reverse();
     return [...fresh, ...listed.map((row) => streamed.get(row.key) ?? row)];
-  }, [read.data, streamed]).filter((row) => row.sourced && (progress || !row.sourced.tier));
+  }, [read.data, streamed]).filter(
+    // People a search returned; a contact saved without a search (the stage test contacts) is not
+    // one of them (round AC: the three test contacts showed as "Grading" before the request).
+    (row) => row.sourced && row.sourced.discovered !== false && (progress || !row.sourced.tier),
+  );
   if (!rows.length) return null;
   return (
     <div className="mt-2 max-h-72 overflow-auto rounded-lg border border-border">
