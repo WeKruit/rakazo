@@ -445,20 +445,23 @@ function watchRoleStates(rpc, since, { firstPerson = false } = {}) {
     if (state?.roles.length) timeline.push({ ...state, ...label });
     return state;
   };
+  const shown = () => timeline.some((entry) => entry.roles.some((role) => role.shownInChat > 0));
   const watching = (async () => {
     while (running) {
-      await changeOrTimeout(rpc, 30_000);
+      // Until the first person is in the chat, look every few seconds and list the chats afresh,
+      // so the new role is read from its first moment (round Y: the first read came at 39 s,
+      // after the opening people were saved at 12–16 s).
+      const early = firstPerson && !shown() && Date.now() - since < 5 * 60_000;
+      await changeOrTimeout(rpc, early ? 3_000 : 30_000);
       if (!running) break;
       const written = [];
-      for (const group of await activeGroupsOf(rpc).catch(() => []))
+      for (const group of await activeGroupsOf(rpc, early ? { refresh: true } : undefined).catch(() => []))
         for (const message of await messagesOf(rpc, group.id).catch(() => []))
           if (message.role === "bot" && !message.internal && Date.parse(message.createdAt) >= since && !seen.has(message.id)) {
             seen.add(message.id);
             written.push(message.id);
           }
-      // Until a person is in the chat, every change is measured: when the first person streamed in.
-      const shown = timeline.some((entry) => entry.roles.some((role) => role.shownInChat > 0));
-      if (written.length || (firstPerson && !shown)) await measure(written.length ? { after: written } : {});
+      if (written.length || early) await measure(written.length ? { after: written } : {});
     }
   })();
   return {
@@ -1538,10 +1541,22 @@ async function play(journey, label, owner, mailbox, out) {
       }
       if (waitForKruit && action.length && !turn.disconnectedAt) {
         // An interrupting customer writes again as soon as Kruit starts on the first ask.
+        const firstAsk = move.action === "say" && !turns.some((item) => item.move.action === "say");
+        // A customer who acts on the first people (pause, a new must-have) gets the turn back as
+        // soon as they are in the chat, not after the whole search settles (round Y: the pause came
+        // after the request had filled, so the play could not measure a pause).
+        const onFirstPeople = journey.writeOnFirstPeople && firstAsk;
         const quick =
-          (journey.interrupt && move.action === "say" && !turns.some((item) => item.move.action === "say")) ||
+          (journey.interrupt && firstAsk) || onFirstPeople ||
           (journey.interruptSearch && !turns.some((item) => item.stop?.acknowledged));
         const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick, verifyModel);
+        if (onFirstPeople) {
+          const until = Date.now() + 10 * 60_000;
+          while (Date.now() < until && !states.timeline.some((entry) => entry.roles.some((role) => role.shownInChat > 0)))
+            await changeOrTimeout(rpc, 30_000);
+          // The list's own summary line follows it within seconds.
+          await changeOrTimeout(rpc, 10_000);
+        }
         turn.firstReplySeconds = firstSeconds;
         if (action.length === 1 && Number.isFinite(action[0].requestedAt) && Number.isFinite(firstSeconds)) {
           turn.requestToUsableReplySeconds = Math.max(0, (at + firstSeconds * 1000 - action[0].requestedAt) / 1000);
@@ -1619,6 +1634,7 @@ async function play(journey, label, owner, mailbox, out) {
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);
     const finalRecords = await records(rpc, startedAt, before);
     const stateTimeline = await states.stop();
+    const screenFirstSeen = ui ? await ui.firstSeen() : undefined;
     const finalVisibleCards = (await cardsOpen(rpc)).map(cardForReview);
     const leftRunning = await runsLeft(rpc, startedAt);
     let recoveryObservation;
@@ -1716,7 +1732,8 @@ async function play(journey, label, owner, mailbox, out) {
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
       stateTimeline,
-      ...(journey.findN ? { findN: findNOutcome(journey, finalRecords) } : {}),
+      ...(screenFirstSeen ? { screenFirstSeen } : {}),
+      ...(journey.findN ? { findN: findNOutcome(journey, finalRecords, stateTimeline) } : {}),
       candidateDocuments: await Promise.all(candidateDocumentReadbacks(candidates, turns).map(async document => {
         const response = await readCandidateDocument(document.url, true);
         if (!response.ok) throw new InfraError(`Could not read the candidate document receipts (${response.status}).`);
@@ -2163,7 +2180,7 @@ async function runOne(journey, sample, owner, mailbox) {
     // The test's own gap, apart from the product's result: goals no move exercised.
     ...(unexercised?.length ? { unexercised: unexercised.map((id) => journey.goals[id - 1]) } : {}),
     ...(result?.findN ? { findN: result.findN } : {}),
-    ...(journey.findN && result?.stateTimeline ? { firstPersonSeconds: firstPersonSeconds(result.stateTimeline, result.turns?.find((turn) => turn.move?.action === "say")?.at) } : {}),
+    ...(journey.findN && result?.stateTimeline ? { firstPersonSeconds: firstPersonSeconds(result.stateTimeline, result.turns?.find((turn) => turn.move?.action === "say")?.at, result.screenFirstSeen) } : {}),
     ...(requests.length && verdict ? { requests } : {}),
     ...(result?.leftRunning?.length ? { leftRunning: result.leftRunning } : {}),
     ...overlapOf(result?.records),
@@ -2193,7 +2210,7 @@ async function runOne(journey, sample, owner, mailbox) {
     ...(checks.length ? ["## 规则检查", ...checks.map((c) => `- ${c}`), ""] : []),
     ...(row.unexercised ? ["## 测试没测到（不算产品失败）", ...row.unexercised.map((goal) => `- ${goal}`), ""] : []),
     ...(row.findN ? [`找人结果（记录）：要 ${row.findN.asked}，计入 ${row.findN.countedForRequest ?? "-"}，核实了没发到聊天 ${row.findN.verifiedNotShownInChat ?? "-"}，结束时${row.findN.searching ? "还在搜" : "没在搜"}`, ""] : []),
-    ...(row.firstPersonSeconds ? [`第一个人（从第一句话算）：看得到 ${row.firstPersonSeconds.firstVisible ?? "-"} 秒（结果页 ${row.firstPersonSeconds.inResults ?? "-"} 秒，聊天 ${row.firstPersonSeconds.inChat ?? "-"} 秒），搜索开始回传 ${row.firstPersonSeconds.searchStreaming ?? "-"} 秒`, ""] : []),
+    ...(row.firstPersonSeconds ? [`第一个人（从第一句话算）：看得到 ${row.firstPersonSeconds.firstVisible ?? "-"} 秒（结果页 ${row.firstPersonSeconds.inResults ?? "-"} 秒，聊天 ${row.firstPersonSeconds.inChat ?? "-"} 秒），搜索开始回传 ${row.firstPersonSeconds.searchStreaming ?? "-"} 秒；客户屏幕上：聊天表格第一行 ${row.firstPersonSeconds.screenChatTable ?? "-"} 秒，结果表第一行 ${row.firstPersonSeconds.screenResults ?? "-"} 秒（只在当时打开的页面上量得到）`, ""] : []),
     ...(row.leftRunning
       ? [
           `玩完还在跑：${row.leftRunning.map((r) => `${r.chat} ${r.status} ${r.minutes} 分钟`).join("；")}`,

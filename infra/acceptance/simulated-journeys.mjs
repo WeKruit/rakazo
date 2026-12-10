@@ -1360,6 +1360,7 @@ export const JOURNEYS = [
   {
     name: "big-find-50-change-mid",
     findN: 50,
+    writeOnFirstPeople: true,
     premises: {
       2: { says: "people were already shown in the role chat", holds: (roles) => roles.some((role) => role.shownInChat > 0) },
     },
@@ -1384,6 +1385,7 @@ export const JOURNEYS = [
   {
     name: "big-find-50-pause-feedback",
     findN: 50,
+    writeOnFirstPeople: true,
     // A move only exercises pause or resume when the request is in the state it acts on (round S:
     // the pause came after the number was met, and the judge failed the product for it).
     premises: {

@@ -430,6 +430,7 @@ export function compactRoleState(chat, progress, people) {
     chat,
     ...(progress
       ? {
+          request: progress.requestId,
           searching: Boolean(progress.activeSearchRunId),
           target: progress.target,
           counted: progress.counted,
@@ -500,17 +501,27 @@ export function unexercisedGoals(turns) {
  * A find-N play's outcome from the role's final records (journey.findN = the number asked): code
  * decides what the records decide, and the judge reads these as given.
  */
-export function findNOutcome(journey, roles) {
+export function findNOutcome(journey, roles, timeline = []) {
   if (!journey.findN) return null;
   const role = (roles ?? []).find((item) => item.requestProgress || item.people);
   if (!role) return { asked: journey.findN, observed: false };
   const progress = role.requestProgress ?? {};
   const people = role.people ?? {};
+  // Each find-N request the play saw, with its last measured state: a later request (a new ask
+  // for 30 more) never stands in for the first one (round Y: its 49 was read as the original's).
+  const requests = new Map();
+  for (const entry of timeline ?? [])
+    for (const state of entry.roles ?? [])
+      if (state.request) requests.set(state.request, { request: state.request, target: state.target, counted: state.counted, remaining: state.remaining, stopped: state.stopped, at: entry.readAt });
+  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, stopped: progress.stopped, at: "end" });
+  const first = [...requests.values()][0];
+  const firstCounted = first && first.request !== progress.requestId ? first.counted : (people.countedForRequest ?? progress.counted ?? null);
   return {
     asked: journey.findN,
     observed: true,
-    countedForRequest: people.countedForRequest ?? progress.counted ?? null,
-    met: (people.countedForRequest ?? progress.counted ?? 0) >= journey.findN,
+    countedForRequest: firstCounted,
+    met: (firstCounted ?? 0) >= journey.findN,
+    ...(requests.size > 1 ? { requests: [...requests.values()] } : {}),
     verifiedNotShownInChat: people.verifiedNotShownInChat ?? role.notPostedInChat?.length ?? null,
     searching: Boolean(progress.activeSearchRunId),
     stopped: Boolean(progress.stopped),
@@ -530,11 +541,9 @@ export function findNProblems(outcome) {
  * Seconds from the first move to the search's first streamed update, the first person saved in
  * Results, the first shown in the chat and the first the recruiter could see (null when unseen).
  */
-export function firstPersonSeconds(timeline, startedAt) {
-  const first = (seen) => {
-    const entry = (timeline ?? []).find((item) => item.roles?.some(seen));
-    return entry ? Math.round((Date.parse(entry.readAt) - Date.parse(startedAt)) / 1000) : null;
-  };
+export function firstPersonSeconds(timeline, startedAt, screen = {}) {
+  const since = (at) => (at ? Math.round((Date.parse(at) - Date.parse(startedAt)) / 1000) : null);
+  const first = (seen) => since((timeline ?? []).find((item) => item.roles?.some(seen))?.readAt);
   const inResults = first((role) => role.saved > 0);
   const inChat = first((role) => role.shownInChat > 0);
   return {
@@ -543,5 +552,8 @@ export function firstPersonSeconds(timeline, startedAt) {
     inChat,
     // What the recruiter waits for: the first person they can see, on either surface.
     firstVisible: [inResults, inChat].filter((value) => value !== null).sort((a, b) => a - b)[0] ?? null,
+    // Stamped by the recruiter's own page, only for the page open at that moment.
+    screenChatTable: since(screen?.chatTable),
+    screenResults: since(screen?.resultsRow),
   };
 }

@@ -63,3 +63,16 @@ it("shows found people with their profile fields at once, the grade when given, 
   expect(cells()[2]).toContain("Partial");
   act(() => root.unmount());
 });
+
+it("shows the opening search's people, still being graded, before the role has saved its request", async () => {
+  roleCandidates.mockResolvedValueOnce({ items: [row("a"), row("old", "Strong")] });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<LiveSearchTable threadId="t2" groupId="g2" />);
+  });
+  expect([...container.querySelectorAll("tbody tr")].map((tr) => tr.textContent)).toEqual([
+    "Person aBackend EngineerShanghaiGrading",
+  ]);
+  act(() => root.unmount());
+});

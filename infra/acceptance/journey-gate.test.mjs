@@ -498,6 +498,12 @@ test("find-N records decide unposted verified people once the search has finishe
   assert.equal(running.met, false);
   assert.deepEqual(findNProblems(running), []);
   assert.equal(findNOutcome({}, []), null);
+  // A later request (30 more) never stands in for the first one.
+  const timeline = [{ readAt: "t1", roles: [{ request: "first", target: 50, counted: 69, remaining: 0, stopped: false }] }];
+  const later = findNOutcome({ findN: 50 }, role({ countedForRequest: 49, verifiedNotShownInChat: 0 }, { requestId: "later", target: 30, counted: 49 }), timeline);
+  assert.equal(later.countedForRequest, 69);
+  assert.equal(later.met, true);
+  assert.deepEqual(later.requests.map((item) => item.request), ["first", "later"]);
   assert.deepEqual(findNProblems(findNOutcome({ findN: 10 }, [])), []);
 });
 
@@ -507,7 +513,7 @@ test("first person seconds come from measured server state, the first visible on
     { readAt: "2026-12-10T09:00:38Z", roles: [{ saved: 3, shownInChat: 0 }] },
     { readAt: "2026-12-10T09:00:50Z", roles: [{ saved: 10, shownInChat: 10 }] },
   ];
-  assert.deepEqual(firstPersonSeconds(timeline, "2026-12-10T09:00:00Z"), {
-    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38,
+  assert.deepEqual(firstPersonSeconds(timeline, "2026-12-10T09:00:00Z", { chatTable: "2026-12-10T09:00:15Z" }), {
+    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38, screenChatTable: 15, screenResults: null,
   });
 });

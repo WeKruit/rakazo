@@ -2462,7 +2462,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         where: { idempotencyKey: winner.key },
         data: { status: "uncertain" },
       });
-      await expect(create(other, other === 1, "still-uncertain", "low")).rejects.toThrow(/budget/i);
+      await expect(create(other, other === 1, "still-uncertain", "low")).rejects.toBeInstanceOf(recruiting.RecruitingDiscoveryDeferred);
       const bound = { ...winner.binding, runId: providerId };
       await prisma.externalEffect.update({
         where: { idempotencyKey: winner.key },
