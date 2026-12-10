@@ -174,6 +174,38 @@ describe("pool wait log", () => {
     });
   });
 
+  it("names a transaction that held its session for a second, with the row locks it took", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-test", sinks: [sink] }));
+    const pool = createPool("postgres://rakazo:rakazo@127.0.0.1:9/rakazo");
+    pools.push(pool);
+    const client = Object.assign(new EventEmitter(), {
+      query: (text: string) =>
+        new Promise((resolve) => setTimeout(resolve, text.startsWith("SELECT r") ? 1_200 : 1)),
+    });
+    pool.emit("connect", client);
+    const transaction = async (lockText: string) => {
+      for (const text of ["BEGIN", 'SELECT id FROM threads WHERE id=$1 FOR NO KEY UPDATE', lockText, "COMMIT"]) {
+        const pending = client.query(text);
+        await vi.advanceTimersByTimeAsync(1_300);
+        await pending;
+      }
+    };
+    await runWithLogContext({ "tool.name": "recruiting_research:calibration_round" }, () =>
+      transaction("SELECT r.id FROM recruiting_roles r FOR SHARE OF r"),
+    );
+    const held = sink.events.filter((event) => event.message === "db.tx.held");
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({
+      work: "recruiting_research:calibration_round",
+      statements: 2,
+      locks: "SELECT id FROM threads WHERE id=$1 FOR NO KEY UPDATE | SELECT r.id FROM recruiting_roles r FOR SHARE OF r",
+      slowestMs: 1_200,
+      slowest: "SELECT recruiting_roles",
+    });
+  });
+
   it("counts a job's statements under the line that sent them", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-test", sinks: [sink] }));

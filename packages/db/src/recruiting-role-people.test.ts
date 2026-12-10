@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { countRolePeople, selectRolePeople } from "./recruiting-role-people.js";
+
+const people = new Map([
+  ["a", { kind: "candidate", state: "verified", grade: "Strong", shownInList: 1, counted: true, linkedinKey: "a" }],
+  ["b", { kind: "candidate", state: "verified", grade: "Promising", shownInList: null, counted: true, linkedinKey: "b" }],
+  ["c", { kind: "candidate", state: "verified", grade: null, shownInList: 2, counted: false, linkedinKey: "c" }],
+  ["d", { kind: "candidate", state: "pending", grade: "Partial", shownInList: 2, counted: false, linkedinKey: "b" }],
+  ["e", { kind: "candidate", state: "ineligible", grade: "Strong", shownInList: null, counted: false, linkedinKey: null }],
+  ["f", { kind: "contact", state: null, grade: null, shownInList: null, counted: false, linkedinKey: null }],
+] as const);
+
+describe("role people", () => {
+  it("counts every saved row by kind, state, grade, chat and request from one per-person state", () => {
+    // Round Q 12-10: the role counted 28 Strong names as 27, Kruit could not say how many distinct
+    // people the chat had shown, and nobody could name the contacts in the Results total.
+    expect(countRolePeople(people)).toEqual({
+      total: 6,
+      candidates: 5,
+      contacts: 1,
+      verified: 3,
+      pending: 1,
+      ineligible: 1,
+      verifiedByGrade: { Strong: 1, Promising: 1, ungraded: 1 },
+      shownInChat: 3,
+      verifiedNotShownInChat: 1,
+      countedForRequest: 2,
+      distinctLinkedIn: 3,
+    });
+  });
+
+  it("selects the keys matching every filter given, and all keys with none", () => {
+    expect(selectRolePeople(people, {})).toBeNull();
+    expect(selectRolePeople(people, { state: "verified", shownInChat: false })).toEqual(["b"]);
+    expect(selectRolePeople(people, { kind: "contact" })).toEqual(["f"]);
+    expect(selectRolePeople(people, { counted: true, shownInChat: true })).toEqual(["a"]);
+  });
+});

@@ -16,14 +16,13 @@ import {
   NativeSelectOption,
 } from "@rakazo/ui-web";
 import { ArrowUpRight, MoreHorizontal, PanelLeftOpen, Plus, Search } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { DeferredPopover } from "../../components/DeferredPopover";
-import { retryTransientRead } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
 import { SequenceOverview, sequenceObservations } from "./SequenceOverview";
 import { campaignName } from "./SequenceTab";
-import { RecruitingReadCacheContext } from "./shared";
+import { RecruitingReadCacheContext, useKeyedRead } from "./shared";
 
 type Role = RecruitingAccountViewOutput["roles"][number];
 type Row = { role: Role; campaign: RecruitingRoleCampaign };
@@ -93,7 +92,7 @@ export function AccountSequences({
   const cache = useContext(RecruitingReadCacheContext);
   const [params, setParams] = useSearchParams();
   const role = params.get("role") ?? "all";
-  const [data, setData] = useState<{
+  type Page = {
     key: string;
     accountKey: string;
     roles: Role[];
@@ -103,8 +102,9 @@ export function AccountSequences({
     summary: RecruitingAccountViewOutput["sequenceSummary"];
     pending: boolean;
     changes: Row[];
-  }>();
-  const [failed, setFailed] = useState(false);
+  };
+  // A page whose saved observations are still updating is shown while it is read again.
+  const [pendingPage, setPendingPage] = useState<Page>();
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState(initialQuery);
   const [search, setSearch] = useState(initialQuery.trim());
@@ -196,7 +196,6 @@ export function AccountSequences({
   observations.splice(50);
   const filterKey = JSON.stringify([
     accountKey,
-    refreshSignal,
     contactSearch,
     search,
     role,
@@ -207,13 +206,9 @@ export function AccountSequences({
   const [pagination, setPagination] = useState<{ key: string; page: number }>();
   const pageIndex = pagination?.key === filterKey ? pagination.page : 0;
   const key = JSON.stringify([filterKey, pageIndex]);
-  const current = data?.key === key ? data : undefined;
-  const complete = Boolean(current);
-  useEffect(() => {
-    if (!spaceId) return;
-    const abort = new AbortController();
-    setFailed(false);
-    void retryTransientRead(async () => {
+  const pageRead = useKeyedRead<Page>(
+    spaceId ? JSON.stringify([key, retry]) : null,
+    async (signal?: AbortSignal) => {
       const page = await read(
         {
           view: "sequence",
@@ -230,10 +225,9 @@ export function AccountSequences({
             : {}),
           ...(contactSearch ? { sequenceContactQuery: contactSearch } : {}),
         },
-        abort.signal,
-        spaceId,
+        signal ?? new AbortController().signal,
+        spaceId!,
       );
-      if (abort.signal.aborted) return;
       const rows: Row[] = page.items.flatMap((item) => {
         const role = page.roles.find((role) => role.id === item.roleId);
         return role
@@ -293,7 +287,7 @@ export function AccountSequences({
                 )),
           )
         : rows;
-      setData({
+      const built: Page = {
         key,
         accountKey,
         roles: page.roles,
@@ -303,13 +297,20 @@ export function AccountSequences({
         nextCursor: page.nextCursor,
         total: page.total ?? rows.length,
         summary: page.sequenceSummary,
-      });
-      if (pendingKeys.length) throw new Error("Saved sequence observations are updating");
-    }, abort.signal).catch(() => {
-      if (!abort.signal.aborted) setFailed(true);
-    });
-    return () => abort.abort();
-  }, [key, read, retry, spaceId]);
+      };
+      if (!pendingKeys.length) return built;
+      if (!signal?.aborted) setPendingPage(built);
+      throw new Error("Saved sequence observations are updating");
+    },
+    {},
+    refreshSignal,
+  );
+  const current = pageRead.data ?? (pendingPage?.key === key ? pendingPage : undefined);
+  const failed = pageRead.failed;
+  const complete = Boolean(current);
+  const lastPage = useRef<Page>(undefined);
+  if (current) lastPage.current = current;
+  const data = lastPage.current;
   const filtered = current?.rows ?? [];
   const roles = data?.accountKey === accountKey ? data.roles : [];
   const summary = current?.summary;
