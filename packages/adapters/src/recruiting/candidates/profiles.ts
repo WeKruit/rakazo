@@ -1338,7 +1338,7 @@ export async function projectRecruitingCandidateProfiles(
             kind: "followUp",
             trigger: "recruiting_research" satisfies RunTrigger,
             payload: {
-              text: `Language checks finished for people saved in Results. Now verified and not yet shown in this chat: ${JSON.stringify(verifiedNow)}. The role's current count is in recruiting_candidates request_state.`,
+              text: `Language checks finished for people saved in Results. Now verified and not yet shown in this chat: ${JSON.stringify(verifiedNow)}. The role's state as this run starts is in run_facts, from the reads recruiting_candidates request_state returns.`,
               internal: true,
               wakeKey: `recruiting-language-check:${marker.id}:${language.lease ?? "complete"}`,
               ...(after?.progress.requestId ? { recruitingRequestId: after.progress.requestId } : {}),
