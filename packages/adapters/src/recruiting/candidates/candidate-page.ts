@@ -5,6 +5,7 @@ import {
   listRecruitingCandidates,
   readRoleCrmDecisionPeople,
   readRolePeople,
+  roleRequestState,
   selectRolePeople,
 } from "@rakazo/db";
 import { bestLookedUpEmail, lookedUpContacts } from "../search/research.js";
@@ -124,4 +125,21 @@ export async function readRecruitingCandidatePage(
     }
   }
   return page;
+}
+
+/**
+ * The role's request state with its people counts: what request_state returns and what a notice
+ * run starts with (user decision 12-10), read from the request facts and the one people query.
+ */
+export async function readRoleState(
+  db: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  roleId: string,
+  detail: "concise" | "detailed" = "concise",
+) {
+  const [state, people] = await Promise.all([
+    roleRequestState(db, actor, roleId, detail),
+    readRolePeople(db, actor, roleId),
+  ]);
+  return state ? { ...state, people: countRolePeople(people) } : null;
 }

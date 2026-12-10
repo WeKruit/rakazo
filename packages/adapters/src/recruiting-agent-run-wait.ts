@@ -76,9 +76,10 @@ export function runningAgentRunId(result: unknown): string | undefined {
 }
 
 /**
- * What this search did, at completion. The role's count and the people behind it are not repeated
- * here: they come from one live read, recruiting_candidates request_state (big-ask plays 12-08:
- * per-notice snapshots of the count disagreed with later reads and with each other).
+ * What this search did, at completion. The role's count and the people behind it are not frozen
+ * into the notice (big-ask plays 12-08: snapshots taken at notice time disagreed with later reads);
+ * the run that handles it starts with the role's state read then, from request_state's own reads
+ * (run-facts.ts roleState, user decision 12-10).
  */
 export function completedSearchFacts(
   rows: readonly { candidateKey: string; alreadyInPool: boolean }[],
@@ -101,7 +102,7 @@ export function recruitingCompletionMessage(
   // Facts only: how to present a returned batch lives in the role's skills.
   const next = fulfilledInResults ? "The requested number is met in Results." : "";
   const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results, all available to open now. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
-  return `${saved}The role's current count and the people it covers are in recruiting_candidates request_state. Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
+  return `${saved}The role's state as this run starts is in run_facts, from the reads recruiting_candidates request_state returns. Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
 
 ${asked}`;
 }
@@ -313,7 +314,7 @@ async function recordSearchRead(
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
       payload: {
-        text: `${text} The role's current count is in recruiting_candidates request_state. Update the recruiter on this existing request.`,
+        text: `${text} The role's state as this run starts is in run_facts, from the reads recruiting_candidates request_state returns. Update the recruiter on this existing request.`,
         internal: true,
         wakeKey: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${bound.runId}:read:${next.checkedAt}:${next.issue?.reason ?? "recovered"}`,
         ...(bound.requestId ? { recruitingRequestId: bound.requestId } : {}),

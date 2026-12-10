@@ -508,6 +508,17 @@ describe("run facts", () => {
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
   });
 
+  it("starts a notice run with the role's state read then, and a person's run without it", async () => {
+    const reads: string[] = [];
+    const roleState = async () => (reads.push("state"), { target: 40, verified: 15, remaining: 25 });
+    const notice = { ...fakeDeps({ inputs: [{ ...person("a"), kind: "followUp" }] }), roleState };
+    const facts = await loadRunFacts(notice, scope, prompt("a"), new AbortController().signal);
+    expect(runFactsText(facts)).toContain('{"target":40,"verified":15,"remaining":25}');
+    const typed = { ...fakeDeps({ inputs: [person("a")] }), roleState };
+    expect((await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal)).roleState).toBeUndefined();
+    expect(reads).toEqual(["state"]);
+  });
+
   it("keeps a verified empty role directory distinct from a failed or unrequested read", async () => {
     const deps = fakeDeps({ inputs: [person("a")] });
     const read = () => loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);

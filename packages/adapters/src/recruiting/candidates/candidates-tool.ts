@@ -24,7 +24,6 @@ import {
   readRecruitingResultsMarks,
   readRecruitingRoleCriteria,readRoleReport, 
   recordRecruitingWebMaterial,
-  roleRequestState,
   scoped
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -49,7 +48,7 @@ import {
   roundListedNotRecorded,
   roundRepeats,
 } from "../search/round-check.js";
-import { readRecruitingCandidatePage } from "./candidate-page.js";
+import { readRecruitingCandidatePage, readRoleState } from "./candidate-page.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { readRecruitingCandidateSubset } from "./candidate-subset.js";
 
@@ -324,14 +323,10 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "request_state") {
       const selected = roleId ?? input.roleId;
       if (!selected) return noCurrentRole();
-      const state = await roleRequestState(deps.prisma, trusted.actor, selected, input.detail);
+      const state = await readRoleState(deps.prisma, trusted.actor, selected, input.detail);
       if (!state) throw new IsolationError();
-      // The role's people counts come from the one people query the Results page and list read.
-      const { people } = await readRecruitingCandidatePage(
-        deps.prisma, trusted.actor, { roleId: selected, limit: 1 }, { contacts: "brief", people: true },
-      );
       succeeded = true;
-      return { operation: "request_state" as const, ...state, people, ...(await resultsPageOf(deps, selected)) };
+      return { operation: "request_state" as const, ...state, ...(await resultsPageOf(deps, selected)) };
     }
     if (input.operation === "mail_history") {
       if (!roleId)

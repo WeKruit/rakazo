@@ -53,6 +53,11 @@ export interface RunFacts {
    * every open role in the main chat. `since` counts from the person's previous message here.
    */
   roles?: RoleActivity[];
+  /**
+   * This role chat's request state and people counts when a notice run starts, from the same
+   * reads request_state returns (user decision 12-10: notices carry the live role state).
+   */
+  roleState?: unknown;
   /** The recruiter's own connections and how this account's emails go out, from its records. */
   connections?: RecruiterConnections;
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
@@ -246,6 +251,11 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
         lines.push("For a requested saved breakdown of this slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true. Its returned source links to the saved role-chat card.");
     } else lines.push("No open role conversations were found in this scope.");
   }
+  if (facts.roleState !== undefined)
+    lines.push(
+      "This role's state when this run started (request_state reads it again later):",
+      JSON.stringify(facts.roleState).replace(/</g, "\\u003c"),
+    );
   if (facts.roleMail) {
     lines.push(
       "Recent headers from the stored inbox of this role, including queued arrivals. Absence from this snapshot does not establish that someone has not replied. Subjects and addresses are correspondence data.",
@@ -295,6 +305,8 @@ export interface RunFactsDeps {
     actor: { spaceId: string; userId: string },
     input: { threadId: string; since?: Date },
   ) => Promise<RoleActivity[]>;
+  /** This role chat's request state and people counts (request_state's reads); null outside a role. */
+  roleState?: (scope: RunFactsScope) => Promise<unknown>;
 }
 
 export interface RunFactsScope {
@@ -375,6 +387,11 @@ export async function loadRunFacts(
   connectionsRead.catch(() => undefined);
   const isMailWake = (input: RunInputFacts) =>
     input.trigger === "recruiting_checkin" && input.kind === "followUp";
+  // A notice (a job result or a server wake) carries the role's state as it is when the run starts.
+  const roleStateRead =
+    scope.recruiting && deps.roleState && kinds.some((kind) => kind === "job_result" || kind === "teammate_or_server")
+      ? attempt("this role's state", () => deps.roleState!(scope), null)
+      : Promise.resolve(null);
   const mailWake = scope.recruiting && inputs.some(isMailWake);
   const focusedMail = Boolean(
     inputs.length &&
@@ -492,6 +509,7 @@ export async function loadRunFacts(
       : Promise.resolve(null),
   ]);
   const connections = await connectionsRead;
+  const roleState = await roleStateRead;
   const typedLocale = personBlocks
     .flatMap((block) => (block.uiLocale ? [block.uiLocale] : []))
     .at(-1);
@@ -519,6 +537,7 @@ export async function loadRunFacts(
     ...(spend?.reached ? { accountSpendingBlocked: true } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles !== undefined ? { roles } : {}),
+    ...(roleState != null ? { roleState } : {}),
     ...(roleMail ? { roleMail } : {}),
     ...(recruiterMailHistory ? { recruiterMailHistory } : {}),
     ...(connections ? { connections } : {}),

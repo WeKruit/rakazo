@@ -76,3 +76,9 @@ The `directory` CRM view (a different source: the bound CRM). Mail, interview an
 - The `roles` operation status (`savedPeople`, `grades`, `progress`) and the `round` / `latest_report` people facts still have their own counts. Move them onto `people`.
 - Notices carrying live state wait for the user's decision (12-09 "notices carry no counts").
 - The Results header numbers.
+
+## Notices carry the live role state (user decision 12-10 08:47)
+
+A run started by a notice (job result or server wake) in a role chat starts with the role's state in
+run_facts, read at that moment by `readRoleState` (adapters candidate-page.ts): the same request
+facts and people counts request_state returns. Person runs keep reading request_state themselves.
