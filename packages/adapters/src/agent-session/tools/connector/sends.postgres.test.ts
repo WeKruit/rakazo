@@ -38,6 +38,7 @@ import { createSendConfirmation } from "../confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
 import { createEffectLedger, effectKey } from "../effects.js";
 import { buildToolSet, dispatchApproved } from "../factory.js";
+import { createReplySteps } from "../connector-reply.js";
 import { connectorDefinitions, createConnectorSend } from "./catalog.js";
 
 // The send path of the runner on a real database (plan step 5, workstream C): a connector write
@@ -115,6 +116,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     events: (call: ConnectorCall) => ConnectorEvent[],
     tool: ConnectorTool = unknownWrite,
     endpoints: ReadonlyMap<string, string> = new Map(),
+    withReplies = false,
   ) {
     const execute = vi.fn(async function* (call: ConnectorCall): AsyncIterable<ConnectorEvent> {
       yield* events(call);
@@ -141,7 +143,11 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
         signal: new AbortController().signal,
       }),
     };
-    const definitions = connectorDefinitions(deps, [tool], endpoints);
+    const definitions = connectorDefinitions(
+      withReplies ? { ...deps, replies: createReplySteps(deps) } : deps,
+      [tool],
+      endpoints,
+    );
     const set = buildToolSet(definitions, { services });
     return { set, execute, services, definitions };
   }
@@ -965,6 +971,76 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(people.map((row) => row.idempotencyKey)).toEqual(
       execute.mock.calls.map(([sent]) => sent.executionId),
     );
+  });
+
+  // Maintainer 12-10: a follow-up to several people already emailed (who answered or not) is one
+  // card, each message in that person's own thread, each sent once.
+  it("an outreach-mailbox list continues each person's thread on one card, then sends once to each", async () => {
+    const mailbox = "sender@example.test";
+    const [ethan, mia] = [`ethan-${randomUUID()}@example.test`, `mia-${randomUUID()}@example.test`];
+    const emails: Record<string, Record<string, unknown>> = {
+      "0193a5f0-0000-7000-8000-00000000000e": {
+        id: "0193a5f0-0000-7000-8000-00000000000e", thread_id: "t-ethan", subject: "Re: Data role",
+        eaccount: mailbox, ue_type: 2, from_address_email: ethan, to_address_email_list: mailbox,
+        replySenderCheck: { ready: true },
+      },
+      "0193a5f0-0000-7000-8000-00000000000a": {
+        id: "0193a5f0-0000-7000-8000-00000000000a", thread_id: "t-mia", subject: "Data role",
+        eaccount: mailbox, ue_type: 1, from_address_email: mailbox, to_address_email_list: mia,
+        replySenderCheck: { ready: true },
+      },
+    };
+    const reply: ConnectorTool = {
+      name: "instantly__mail__reply_to_email",
+      description: "Sends a message in one person's thread.",
+      inputSchema: { type: "object", properties: { reply_to_uuid: { type: "string" }, body: { type: "object" }, open_questions: { type: "array" } } },
+      readOnly: false,
+      route: { connectorId: "mcp", toolName: "native_instantly_reply_to_email", resourceId: "mail" },
+    };
+    const { set, execute, services } = harness(
+      (connectorCall) =>
+        connectorCall.tool === "native_instantly_get_email"
+          ? [{ type: "result", data: { structuredContent: { result: emails[String(connectorCall.args.id)] } } }]
+          : [{ type: "result", data: { id: randomUUID(), sent: true } }],
+      reply,
+      new Map(),
+      true,
+    );
+    const current = await run();
+    const pressed = invocation(current.id);
+    const message = (id: string) => ({ reply_to_uuid: id, body: { text: "Add me on WeChat: sam-hunts-data" }, open_questions: [] });
+    const shown = await set.tools[0]!.execute(
+      "call",
+      { messages: Object.keys(emails).map(message) },
+      () => undefined,
+      scope,
+      pressed,
+      context,
+    );
+    expect(shown.details).toMatchObject({ approval: "paused" });
+    const cards = await p.message.findMany({ where: { runId: current.id, role: "bot" } });
+    expect(cards).toHaveLength(1);
+    for (const person of [ethan, mia]) expect(JSON.stringify(cards[0]!.blocks)).toContain(person);
+    execute.mockClear();
+    const batch = await p.externalEffect.findFirstOrThrow({
+      where: { idempotencyKey: effectKey(pressed.invocationId) },
+    });
+    await p.externalEffect.update({ where: { id: batch.id }, data: { status: "approved" } });
+    const approved = { id: batch.id, kind: batch.kind, request: batch.request as never };
+    const first = await dispatchApproved(set, approved, call(services, current.id));
+    await dispatchApproved(set, approved, call(services, current.id));
+    const sends = execute.mock.calls.filter(([c]) => c.tool === reply.name);
+    expect(sends.map(([c]) => c.args.reply_to_uuid)).toEqual(Object.keys(emails));
+    expect(first.details).toMatchObject({
+      messages: [
+        { to: ethan, status: "sent" },
+        { to: mia, status: "sent" },
+      ],
+    });
+    const people = await p.externalEffect.findMany({
+      where: { spaceId: id, kind: reply.name, id: { not: batch.id }, runId: current.id },
+    });
+    expect(people.map((row) => row.status)).toEqual(["completed", "completed"]);
   });
 
   it("keeps each person's Gmail thread snapshot with their approved body across a resumed batch", async () => {

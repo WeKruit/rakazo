@@ -3,7 +3,7 @@ import type { MailReply, RecruitingCorrespondence } from "@rakazo/contracts";
 import { inboxThreadKey, MailReplySchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
-import { receivedInstantlyAnchor } from "./instantly-reply.js";
+import { instantlyThreadCorrespondent } from "./instantly-reply.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
@@ -37,7 +37,8 @@ export async function mailReplyFromKnownAnchor(
   roleId: string | null | undefined,
 ): Promise<MailReply> {
   const found = route.resourceId && typeof original.id === "string";
-  if (found && receivedInstantlyAnchor(original)) return mailReplyFromAnchor(route, args, original);
+  if (found && instantlyThreadCorrespondent(original))
+    return mailReplyFromAnchor(route, args, original);
   const threadKey =
     found && typeof original.eaccount === "string" && typeof original.thread_id === "string"
       ? inboxThreadKey({
@@ -70,7 +71,7 @@ export async function mailReplyFromKnownAnchor(
   throw new Error(
     [
       found
-        ? `The selected email ${String(original.id)} was not received from the candidate. Read their latest incoming message in this thread and use its provider ID.`
+        ? `The selected email ${String(original.id)} is not one person's thread with this mailbox. Use the provider ID of the latest email in that person's thread.`
         : `No email in this mailbox has the id "${String(args.reply_to_uuid ?? "")}".`,
       known.length ? `Emails this role received there, newest first: ${known.join("; ")}.` : "",
     ]
@@ -86,8 +87,9 @@ export function mailReplyFromAnchor(
 ): MailReply {
   if (!route.resourceId || typeof original.id !== "string")
     throw new Error("The original email is unavailable.");
-  if (!receivedInstantlyAnchor(original))
-    throw new Error("Select an email received from the candidate in this mailbox.");
+  const correspondent = instantlyThreadCorrespondent(original);
+  if (!correspondent)
+    throw new Error("Select an email in one person's thread with this mailbox.");
   const body = object(args.body);
   const from =
     typeof args.eaccount === "string"
@@ -95,7 +97,7 @@ export function mailReplyFromAnchor(
       : typeof original.eaccount === "string"
         ? original.eaccount
         : null;
-  const to = replyAddresses(args.to ?? original.from_address_email);
+  const to = replyAddresses(args.to ?? correspondent);
   const sourceId = route.resourceId;
   const threadId = typeof original.thread_id === "string" ? original.thread_id : null;
   // The provider workspace is not a CRM organization. Native mail indexes have no CRM org.

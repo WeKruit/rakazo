@@ -59,6 +59,7 @@ import type { Ledger } from "../effects.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
 import { gmailBatchDefinition } from "./gmail-batch.js";
+import { instantlyReplyBatchDefinition } from "./instantly-reply-batch.js";
 import { reviewRoleMaterialShare } from "./material-review.js";
 
 // The connector family (plan step 5, workstream C): every `ConnectorTool` discovery returns (MCP,
@@ -686,6 +687,20 @@ export function connectorDefinitions(
             ),
           (call, args, effectId) =>
             createConnectorSend(deps)(call, { tool, args, ownGmail: true }, effectId),
+        ),
+      );
+    if (
+      effect === "send" &&
+      tool.route?.connectorId === "mcp" &&
+      tool.route.toolName === "native_instantly_reply_to_email"
+    )
+      return named(
+        instantlyReplyBatchDefinition(
+          deps,
+          tool,
+          sendDefinition(deps, tool, exposed, endpoint),
+          (call, request, effectId, key, approval) =>
+            dispatchOnce(deps, tool, storedArgs(request), call, effectId, key, "intended", {}, approval),
         ),
       );
     if (effect === "send") return named(sendDefinition(deps, tool, exposed, endpoint));
