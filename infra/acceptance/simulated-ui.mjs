@@ -138,6 +138,25 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       globalThis.localStorage.setItem("rakazo.uiLocale", value);
     } catch {}
   }, locale);
+  // When the first person showed on the recruiter's own screen: a row in the chat's live table or
+  // in the Results table, stamped by the page itself (the user's measure of "first person").
+  await context.addInitScript(() => {
+    const marks = {
+      chatTable: "[data-message-id] tr[data-candidate-key]",
+      resultsRow: "section.candidate-viewport tbody tr, ul[data-candidate-grid] > li",
+    };
+    const check = () => {
+      const seen = JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}");
+      let changed = false;
+      for (const [mark, selector] of Object.entries(marks))
+        if (!seen[mark] && document.querySelector(selector)) {
+          seen[mark] = new Date().toISOString();
+          changed = true;
+        }
+      if (changed) sessionStorage.setItem("rakazo.firstSeen", JSON.stringify(seen));
+    };
+    new MutationObserver(check).observe(document, { subtree: true, childList: true });
+  });
   let page = await context.newPage();
   // Retain only the exact public receipt for a recruiting action made in this browser.
   const actionReceipts = [];
@@ -639,6 +658,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       await page.screenshot({ path: path.join(out, file) }).catch(() => {});
       return file;
     },
+    /** The page's own first-seen stamps (ISO), per mark. */
+    firstSeen: () => page.evaluate(() => JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}")).catch(() => ({})),
     close: () => context.close().catch(() => {}),
   };
 }

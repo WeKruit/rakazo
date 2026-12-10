@@ -541,11 +541,9 @@ export function findNProblems(outcome) {
  * Seconds from the first move to the search's first streamed update, the first person saved in
  * Results, the first shown in the chat and the first the recruiter could see (null when unseen).
  */
-export function firstPersonSeconds(timeline, startedAt) {
-  const first = (seen) => {
-    const entry = (timeline ?? []).find((item) => item.roles?.some(seen));
-    return entry ? Math.round((Date.parse(entry.readAt) - Date.parse(startedAt)) / 1000) : null;
-  };
+export function firstPersonSeconds(timeline, startedAt, screen = {}) {
+  const since = (at) => (at ? Math.round((Date.parse(at) - Date.parse(startedAt)) / 1000) : null);
+  const first = (seen) => since((timeline ?? []).find((item) => item.roles?.some(seen))?.readAt);
   const inResults = first((role) => role.saved > 0);
   const inChat = first((role) => role.shownInChat > 0);
   return {
@@ -554,5 +552,8 @@ export function firstPersonSeconds(timeline, startedAt) {
     inChat,
     // What the recruiter waits for: the first person they can see, on either surface.
     firstVisible: [inResults, inChat].filter((value) => value !== null).sort((a, b) => a - b)[0] ?? null,
+    // Stamped by the recruiter's own page, only for the page open at that moment.
+    screenChatTable: since(screen?.chatTable),
+    screenResults: since(screen?.resultsRow),
   };
 }
