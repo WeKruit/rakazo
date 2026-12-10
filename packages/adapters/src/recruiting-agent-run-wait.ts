@@ -24,6 +24,7 @@ import {
   wakeUnsubmittedRecruitingSearches,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { postPeopleBeyondTarget } from "./recruiting/candidates/post-beyond-target.js";
 import { ExaRunBinding } from "./recruiting/search/exa-evidence.js";
 import { observeRecruitingTerminal } from "./recruiting/search/observed-terminal.js";
 import {
@@ -706,6 +707,8 @@ export async function waitForRecruitingAgentRun(
   });
   if (!sessionId) return skipped(skipReason);
   getLogger().info("recruiting.agent_run_wait.woken", { ...payload, status, sessionId });
+  // People verified after the target is met are posted by the system before the role wakes.
+  await postPeopleBeyondTarget({ prisma: deps.prisma, ...(deps.notify ? { notify: deps.notify } : {}) }, key);
   // The session sweep drives a session whose input was not taken after a lost wake.
   await deps.events.wakeSessions([sessionId]);
 }

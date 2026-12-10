@@ -15,6 +15,7 @@ import {
   recruiterRequestText,
   recruitingCompletionMessage,
 } from "../../recruiting-agent-run-wait.js";
+import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
 import { isPeopleSearchEndpoint, linkedinPersonKey } from "../candidates/profiles.js";
 import type { CriterionVerdict, TextJudge } from "../judge/judge.js";
 import { roleExclusionSource } from "./source-exclusions.js";
@@ -478,6 +479,8 @@ export async function runQuickPeopleSearch(
     });
     return submitted?.sessionId ?? null;
   });
+  // People verified after the target is met are posted by the system before the role wakes.
+  await postPeopleBeyondTarget({ prisma: deps.prisma }, key);
   if (sessionId) await deps.events.wakeSessions([sessionId]);
 }
 
