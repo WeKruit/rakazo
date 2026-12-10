@@ -123,7 +123,10 @@ image = (
     nonpreemptible=not TEST_ENVIRONMENT,
     # Request is the idle reservation; the limit lets the cold start burst.
     cpu=(0.125, 4.0),
-    memory=(1024 if TEST_ENVIRONMENT else 2048, 4096),
+    # The limit holds the web server, job worker and each open agent session (a Claude Code
+    # subprocess, ~580 MB). Stage 12-09: eight sessions filled 4 GiB and the container restarted
+    # mid-turn. Both environments hold 8 GiB (about ten open sessions).
+    memory=(1024 if TEST_ENVIRONMENT else 2048, 8192),
     startup_timeout=180,
     # A stop lets each live agent turn finish (session host quiesce, 20 s) and the job worker
     # release its locks; ServiceRuntime.stop waits up to 25 s of this before SIGKILL. Modal

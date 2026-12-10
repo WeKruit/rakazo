@@ -705,6 +705,16 @@ export interface BackgroundJobPayloads {
   "cloud_agent.poll": { agentId: string };
   /** Look for new candidate replies on a role conversation and tell the recruiter about them. */
   "recruiting_checkin.start": { threadId: string };
+  /** Run the quick people search beside a started discovery and save its people. */
+  "recruiting_quick_search.run": { threadId: string; botId: string; creationEffectId: string };
+  /** Run the quick people search on a new role's opening request and save its people at once. */
+  "recruiting_quick_search.opening": {
+    threadId: string;
+    botId: string;
+    roleId: string;
+    messageId: string;
+    query: string;
+  };
   /** Bring a people-search agent run that outlived its turn back to the agent that started it. */
   "recruiting_agent_run.wait": { threadId: string; botId: string; agentRunId: string };
   /** Tell a conversation once when the sending mailbox a send waited on becomes active. */

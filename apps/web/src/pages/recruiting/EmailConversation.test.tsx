@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import type { ReactNode } from "react";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -418,7 +419,8 @@ it("loads only the opened preview's real body, retains it on reselection, and re
   };
   globalInbox
     .mockReset()
-    .mockRejectedValueOnce(new Error("Unavailable"))
+    // A refusal is shown at once; a network failure is retried by the shared read first.
+    .mockRejectedValueOnce(new ORPCError("BAD_REQUEST", { message: "unavailable" }))
     .mockResolvedValue({ items: [{ email: complete }] });
   const select = vi.fn();
   const node = (id: string) => (
@@ -431,6 +433,9 @@ it("loads only the opened preview's real body, retains it on reselection, and re
     />
   );
   const { view, render } = await mount(node(first.id));
+  // The shared keyed read settles on a later tick than the render.
+  const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  await settle();
   expect(globalInbox).toHaveBeenCalledTimes(1);
   expect(globalInbox.mock.calls[0]![0]).toMatchObject({
     limit: 1,
@@ -441,6 +446,7 @@ it("loads only the opened preview's real body, retains it on reselection, and re
   expect(view.querySelector("article")?.textContent).toContain("Preview");
   expect(view.querySelector("summary")).not.toBeNull();
   await act(async () => button(view, "Retry").click());
+  await settle();
   expect(view.querySelector("article")?.textContent).toContain(complete.body);
   expect(view.querySelector("article")?.textContent).not.toContain(
     "Only the start of this email is shown.",
