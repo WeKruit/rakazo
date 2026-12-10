@@ -5783,7 +5783,7 @@ describe("people search candidate save", () => {
       hash: createHash("sha256").update(bytes).digest("hex"),
     });
     f.tx.$queryRaw.mockImplementation(async (query: unknown) =>
-      (query as { sql: string }).sql.includes('AS "providerEffectId"')
+      (query as { sql: string }).sql.includes("recruiting_candidate_exa_grades")
         ? [
             {
               candidateKey: "linkedin:/in/example",
