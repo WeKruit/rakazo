@@ -3,6 +3,9 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import { recruitingOpeningSearchJob } from "@rakazo/adapter-kit";
+import { getLogger } from "@rakazo/logging";
 import { recruitingBotKey } from "@rakazo/core";
 import {
   ensureConversationSession,
@@ -35,6 +38,8 @@ type PeerScope = {
   prisma: PrismaClient;
   wake: (sessionId: string) => Promise<void>;
   notify?: (threadId: string, seq: number) => Promise<unknown>;
+  /** Starts the opening people search of a role Kruit opens (quick-search.ts). */
+  jobs?: Pick<JobPublisher, "enqueue">;
 };
 
 type RecruiterSource = { messageId: string; materialMessageId?: string; originalRequestId?: string | null; words?: string; confirmedOriginalTerms?: boolean };
@@ -458,6 +463,23 @@ export async function openClaudePeer(scope: PeerScope) {
       });
       if (link) await scope.notify?.(link.threadId, link.seq);
       await scope.wake(sessionId);
+      // The first people come from the recruiter's own words while the role starts on them.
+      const roleId = opened.address.startsWith("role-") ? opened.address.slice("role-".length) : "";
+      const query = source.words?.trim();
+      if (roleId && query)
+        await scope.jobs
+          ?.enqueue(
+            recruitingOpeningSearchJob({
+              threadId: opened.threadId,
+              botId,
+              roleId,
+              messageId: copied.id,
+              query: query.slice(0, 4_000),
+            }),
+          )
+          .catch((error: unknown) =>
+            getLogger().warn("recruiting.opening_search.not_scheduled", { error: String(error) }),
+          );
       return inputId;
     },
     async recordOpeningReceipt(

@@ -7,7 +7,7 @@ import * as recruiting from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../artifacts.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
-import { runQuickPeopleSearch } from "./quick-search.js";
+import { runOpeningPeopleSearch, runQuickPeopleSearch } from "./quick-search.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -179,6 +179,103 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     // A replayed job neither searches nor saves nor wakes again.
     await runQuickPeopleSearch(deps, payload);
     expect(await prisma.recruitingCandidate.count({ where: { roleId } })).toBe(2);
+    expect(wakeSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a new role's first people from the recruiter's words at once, and grades them with the role's quick search", async () => {
+    const group = await prisma.chatGroup.create({
+      data: { spaceId, userId, name: "Opening", members: { create: { botId } } },
+    });
+    const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
+    const message = await recruiting.createThreadMessage(prisma, {
+      threadId: thread.id,
+      role: "user",
+      blocks: [{ kind: "text", text: "Find 20 SREs with Kubernetes" }],
+    });
+    const ref = {
+      id: `source-${message.id}`,
+      kind: "original_material" as const,
+      anchor: { kind: "message" as const, messageId: message.id, locator: "text:0" },
+      readState: "read" as const,
+      readAt: "2026-12-08T00:00:00.000Z",
+    };
+    const role = await recruiting.createRecruitingRole(prisma, actor, {
+      sourceThreadId: thread.id, expectedRevision: 0, title: "SRE", sourceRefs: [ref],
+      preferences: [], definitionQuestions: [], criteria: [],
+    });
+    const roleId = role.role.id;
+    const server = await prisma.mcpServer.create({
+      data: {
+        spaceId, userId, name: "Exa opening", slug: `exa-open-${suffix}`, transport: "streamable_http",
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+      },
+    });
+    const person = (slug: string, text: string) => ({
+      url: `https://www.linkedin.com/in/${slug}`, title: slug, text,
+      entities: [{ properties: { name: slug, location: "Austin, TX", workHistory: [{ title: "SRE", company: { name: "Acme" } }] } }],
+    });
+    const searched: string[] = [];
+    const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      searched.push(JSON.parse(String(init?.body)).query);
+      return Response.json({
+        results: [person("cy", "Ran Kubernetes clusters in production.")],
+        costDollars: { total: 0.006 },
+      });
+    });
+    const criteria = vi.fn(async () =>
+      new Map([["k8s", { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Ran Kubernetes clusters in production." }]]),
+    );
+    const wakeSessions = vi.fn(async () => undefined);
+    const deps = {
+      prisma, artifacts: new LocalArtifactStore(dir), events: { wakeSessions },
+      judge: { resolve: async () => ({ criteria }) },
+      fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test",
+    };
+    await runOpeningPeopleSearch(deps, {
+      threadId: thread.id, botId, roleId, messageId: message.id, query: "Find 20 SREs with Kubernetes",
+    });
+    // The recruiter's words are the query; the person is in Results with no grade yet.
+    expect(searched).toEqual(["Find 20 SREs with Kubernetes"]);
+    expect((await prisma.recruitingCandidate.findMany({ where: { roleId } })).map((r) => r.candidateKey)).toEqual(["linkedin:/in/cy"]);
+    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).size).toBe(0);
+    expect(criteria).not.toHaveBeenCalled();
+
+    // The role saves its requirement and dispatches; its quick search grades the opening person.
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: role.role.revision, title: "SRE", sourceRefs: [ref],
+      preferences: [], definitionQuestions: [], criteria: [{
+        id: "k8s", verificationMethod: "profile", priority: "hard",
+        expression: { kind: "atom", id: "k8s", statement: "Kubernetes in production" },
+        sourceRefs: [ref], definitionQuestions: [],
+      }],
+    });
+    const run = await prisma.run.create({
+      data: { spaceId, userId, botId, threadId: thread.id, status: "running", trigger: "user", sourceMessageId: message.id },
+    });
+    const scope = { ...actor, roleId, threadId: thread.id, botId };
+    await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, message, { asked: 20 }));
+    const { hardCriteria, revision } = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
+    const creationKey = `deep-open-${suffix}`;
+    const creation = await prisma.externalEffect.create({
+      data: {
+        spaceId, runId: run.id, kind: "people-search__agent_run", idempotencyKey: creationKey,
+        status: "completed", recruitingExaSource: true,
+        request: ["__rakazoCatalogTool", "direct", {
+          route: { connectorId: "mcp", resourceId: server.id, resourceRevision: server.revision, toolName: "agent_run" },
+          args: { query: "Site reliability engineers with Kubernetes" },
+        }],
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ id: "agent_run_open", status: "running" }) }],
+          recruitingSearchBinding: {
+            roleId, requestId: message.id, maxPeople: 10, requirementsRevision: revision,
+            creationKey, createdAt: new Date().toISOString(), runId: "agent_run_open",
+            hardCriteria, candidateKeys: [],
+          },
+        },
+      },
+    });
+    await runQuickPeopleSearch(deps, { threadId: thread.id, botId, creationEffectId: creation.id });
+    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).get("linkedin:/in/cy")).toMatchObject({ grade: "Strong" });
     expect(wakeSessions).toHaveBeenCalledTimes(1);
   });
 });

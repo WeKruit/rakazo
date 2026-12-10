@@ -565,6 +565,7 @@ async function runClaudeQuery(
       dataDir: deps.dataDir ?? ".rakazo",
       wake: (id) => deps.load.events.wakeSessions([id]),
       notify: (threadId, seq) => deps.projection.events.notify(threadId, seq),
+      jobs: deps.projection.jobs,
     });
     const endpoint = peer;
     if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
