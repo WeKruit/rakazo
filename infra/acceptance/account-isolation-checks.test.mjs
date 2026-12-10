@@ -55,17 +55,17 @@ test("uses bootstrap and native duplicate, then archives both copies even when t
     assert.equal(owner.calls[1].route, "onboarding/ensureRecruiting");
     assert.ok(owner.calls.some((call) => call.route === "groups/duplicate"));
     assert.ok(!owner.calls.some((call) => call.route === "groups/create"));
-    assert.equal(owner.calls.at(-1).route, "groups/archive");
+    assert.equal(owner.calls.at(-1).route, "groups/remove");
   }
 });
 
-test("archives a copy when fixture preparation fails part way through", async () => {
+test("deletes a copy when fixture preparation fails part way through", async () => {
   const a = client("A", true);
   await assert.rejects(
     withIsolationTestCopies([a], async () => {}),
     /recruiting\/createRole/,
   );
-  assert.equal(a.calls.at(-1).route, "groups/archive");
+  assert.equal(a.calls.at(-1).route, "groups/remove");
 });
 
 test("never runs mutations against a customer conversation and rejects false authorization failures", async () => {

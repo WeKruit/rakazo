@@ -114,15 +114,15 @@ export async function withIsolationTestCopies(clients, run) {
             );
         } finally {
           success(
-            await copy.owner.rpc("groups/archive", { groupId: copy.groupId }),
-            "groups/archive",
+            await copy.owner.rpc("groups/remove", { groupId: copy.groupId }),
+            "groups/remove",
           );
         }
       }),
     );
     assert.ok(
       archived.every((result) => result.status === "fulfilled"),
-      "every isolation test copy must archive, including after a failed check",
+      "every isolation test copy must be deleted, including after a failed check",
     );
   }
 }

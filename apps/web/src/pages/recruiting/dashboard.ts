@@ -7,14 +7,7 @@ import type { Group, RecruitingOverviewRole, RecruitingReminder } from "@rakazo/
 /** One role's numbers as the server's overview read reported them. */
 export type RoleSummary = Pick<
   RecruitingOverviewRole,
-  | "groupId"
-  | "roleId"
-  | "shortlisted"
-  | "shortlistedDates"
-  | "contacted"
-  | "replied"
-  | "interested"
-  | "interestedPartial"
+  "groupId" | "roleId" | "shortlisted" | "shortlistedDates" | "contacted" | "replied" | "interested"
 >;
 
 export type WeekBucket = { start: Date; count: number };
@@ -69,30 +62,20 @@ export function bucketByWeek(dates: Iterable<string | null>, now: Date, weeks = 
   return buckets;
 }
 
+/** The known roles' total; null only when no role's number is known. */
 const sumKnown = (values: (number | null)[]) =>
-  values.length > 0 && values.every((value) => value !== null)
+  values.some((value) => value !== null)
     ? values.reduce<number>((total, value) => total + (value ?? 0), 0)
     : null;
 
-/** Current stage counts across roles; unknown and partial reads remain distinct. */
+/**
+ * Current stage counts across roles. A role whose number is unknown leaves the total partial
+ * (shown as at least the known roles' sum) instead of hiding every other role's number.
+ */
 export function outreachFunnel(roles: readonly RoleSummary[]): FunnelStage[] {
-  const counts: Record<FunnelStageKey, number | null> = {
-    shortlisted: sumKnown(roles.map((role) => role.shortlisted)),
-    contacted: sumKnown(roles.map((role) => role.contacted)),
-    replied: sumKnown(roles.map((role) => role.replied)),
-    interested: sumKnown(roles.map((role) => role.interested)),
-  };
   return (["shortlisted", "contacted", "replied", "interested"] as const).map((key) => {
-    const count = counts[key];
-    return {
-      key,
-      count,
-      partial:
-        count !== null &&
-        roles.some(
-          (role) => role[key] === null || (key === "interested" && role.interestedPartial),
-        ),
-    };
+    const count = sumKnown(roles.map((role) => role[key]));
+    return { key, count, partial: count !== null && roles.some((role) => role[key] === null) };
   });
 }
 

@@ -6698,7 +6698,7 @@ describe("role campaign read", () => {
     expect(db.getRecruitingWorkspaceCrmTarget).not.toHaveBeenCalled();
   });
 
-  it.each(["failed", "malformed", "full-page", "cursor", "empty"])(
+  it.each(["failed", "malformed", "full-page", "last-page-cursor", "empty"])(
     "keeps campaign identity but reports honest %s lead coverage",
     async (kind) => {
       const f = fixture({
@@ -6726,13 +6726,16 @@ describe("role campaign read", () => {
             ? [{ id: "bad" }]
             : kind === "full-page"
               ? Array.from({ length: 100 }, (_, i) => ({ email: `person-${i}@example.test` }))
-              : [];
+              : kind === "last-page-cursor"
+                ? [{ email: "a@example.test" }, { email: "b@example.test" }]
+                : [];
         yield {
           type: "result" as const,
           data: {
             structuredContent: {
               source: "local_native_instantly_rest",
-              result: { items, ...(kind === "cursor" ? { next_starting_after: "next-page" } : {}) },
+              // The real service returns a cursor after every page, its last one included.
+              result: { items, ...(kind === "empty" ? {} : { next_starting_after: "next-page" }) },
             },
           },
         };
@@ -6740,7 +6743,8 @@ describe("role campaign read", () => {
       const output = await api.getRecruitingRoleCampaign(f.deps, actor, target);
       expect(output.status).toBe("ready");
       expect(output.campaign?.id).toBe(CAMPAIGN);
-      expect(output.leadsComplete).toBe(kind === "empty");
+      expect(output.leadsComplete).toBe(kind === "empty" || kind === "last-page-cursor");
+      expect(output.nextLeadCursor).toBe(kind === "full-page" ? "next-page" : undefined);
     },
   );
 
