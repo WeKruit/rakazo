@@ -273,8 +273,8 @@ msgid "{stepCount, plural, one {Working… · # tool} other {Working… · # too
 msgstr "{stepCount, plural, one {Working… · # tool} other {Working… · # tools}}"
 
 #: src/pages/recruiting/ContactsTab.tsx
-msgid "{total, plural, =1 {# candidate} other {# candidates}}"
-msgstr "{total, plural, =1 {# candidate} other {# candidates}}"
+msgid "{total, plural, =1 {# person} other {# people}}"
+msgstr "{total, plural, =1 {# person} other {# people}}"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "{years} yr"
