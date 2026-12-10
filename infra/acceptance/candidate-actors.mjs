@@ -209,12 +209,13 @@ export function candidateDeliveryArrived(
   const current = mail.filter((m) => Date.parse(m.timestamp_created) >= start);
   const people = new Set(candidates.map((c) => addressOf(c.address)));
   if (!approval) {
+    // A list card sends first emails (1) or messages in each person's earlier thread (3).
     return expected.every(
       (address) =>
         people.has(address) &&
         current.some(
           (m) =>
-            m.ue_type === 1 &&
+            (m.ue_type === 1 || m.ue_type === 3) &&
             candidateReceived(m, address) &&
             sameAddresses(m.to_address_email_list, [address]) &&
             sameAddresses(m.cc_address_email_list, []) &&

@@ -66,7 +66,7 @@ function batchOf(request: JsonValue): Batch | undefined {
 }
 
 /** One person's effect key, under the batch's own key. */
-function personKey(batchKey: string, to: string): string {
+export function personKey(batchKey: string, to: string): string {
   try {
     const parts = JSON.parse(batchKey) as unknown;
     if (Array.isArray(parts)) return JSON.stringify([...parts, "to", to]);
