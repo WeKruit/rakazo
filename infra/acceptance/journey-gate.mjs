@@ -583,3 +583,11 @@ export function chatListRepeats(chats) {
     };
   });
 }
+
+/** Whether every role's find request has settled at one measured moment: no search run, no
+ * search result waiting to be delivered, and no verified person left unposted (P22 counts people
+ * verified after the turn ends, so the judge reads the count once this holds). */
+export function requestsSettled(roles) {
+  return roles.length > 0 && roles.every((role) =>
+    !role.searching && role.searchDelivery !== "pending" && !(role.verifiedNotShownInChat > 0));
+}
