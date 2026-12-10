@@ -141,3 +141,58 @@ it("keeps the reading place only when a few people are added or moved to the top
   expect(keepsReadingPlace(keys, ["x", "y"])).toBe(false);
   expect(keepsReadingPlace([], ["a"])).toBe(false);
 });
+
+it("keeps the paging footer inside the scroll box and asks for more when its end comes into view", async () => {
+  let onIntersection!: IntersectionObserverCallback;
+  const observe = vi.fn();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        onIntersection = callback;
+      }
+      observe = observe;
+      disconnect = vi.fn();
+    },
+  );
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const more = vi.fn();
+  await act(async () =>
+    root?.render(
+      <CandidateWindow
+        itemKeys={["a", "b"]}
+        mode="table"
+        label="Candidates"
+        renderRow={() => <tr />}
+        footer={<button type="button">Load more</button>}
+        onEndReached={more}
+        offsets={{
+          current: {
+            table: { offset: 0, measurements: [] },
+            cards: { offset: 0, measurements: [] },
+          },
+        }}
+      />,
+    ),
+  );
+  const viewport = container.querySelector("section[aria-label='Candidates']")!;
+  expect(viewport.querySelector("button")?.textContent).toBe("Load more");
+  expect(observe).toHaveBeenCalledOnce();
+  act(() =>
+    onIntersection(
+      [{ isIntersecting: false }] as IntersectionObserverEntry[],
+      {} as IntersectionObserver,
+    ),
+  );
+  expect(more).not.toHaveBeenCalled();
+  act(() =>
+    onIntersection(
+      [{ isIntersecting: true }] as IntersectionObserverEntry[],
+      {} as IntersectionObserver,
+    ),
+  );
+  expect(more).toHaveBeenCalledOnce();
+  vi.unstubAllGlobals();
+});
