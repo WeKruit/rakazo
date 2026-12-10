@@ -1,0 +1,75 @@
+import { useLingui } from "@lingui/react/macro";
+import type { RecruitingRequestProgress } from "@rakazo/contracts";
+import { verifiedRequestCount } from "@rakazo/contracts";
+import { Shimmer } from "../../components/ai/primitives";
+import { rpc } from "../../lib/rpc";
+import { roleCandidateProfilePath } from "./roleCandidates";
+import { useKeyedRead } from "./shared";
+
+/** The most recent people a running search brought in, as many as one Results page holds. */
+const ROWS = 50;
+
+/**
+ * While a role's search runs, the people it has brought into Results so far, newest first, with
+ * their profile fields at once and the grade as soon as it is given (recruiter's spec 2026-12-08:
+ * the chat shows a live table; the list message follows when a batch returns). It reads the same
+ * Results rows the role's Results page shows. Before the role has saved its request, the people the
+ * opening search found from the recruiter's words show here as they wait for their grade (round Y
+ * 12-10: they were saved 13–16 s after the message but the table waited ~40 s for the deep search).
+ */
+export function LiveSearchTable({
+  threadId,
+  groupId,
+  progress,
+  refreshSignal,
+}: {
+  threadId: string;
+  groupId: string;
+  progress?: RecruitingRequestProgress;
+  refreshSignal?: number;
+}) {
+  const { t } = useLingui();
+  const verified = progress ? verifiedRequestCount(progress) : 0;
+  const read = useKeyedRead(
+    `live-search:${threadId}`,
+    () => rpc.recruiting.roleCandidates({ threadId, sort: "recent", limit: ROWS }),
+    {},
+    [refreshSignal, verified, progress?.sourceProgress?.sources],
+  );
+  const rows = (read.data?.items ?? []).filter((row) => row.sourced && (progress || !row.sourced.tier));
+  if (!rows.length) return null;
+  return (
+    <div className="mt-2 max-h-72 overflow-auto rounded-lg border border-border">
+      <table className="w-full text-left text-sm" aria-label={t`People found so far`}>
+        <thead className="sticky top-0 bg-card text-muted-foreground">
+          <tr>
+            <th className="px-3 py-1.5 font-medium">{t`Name`}</th>
+            <th className="px-3 py-1.5 font-medium">{t`Title`}</th>
+            <th className="px-3 py-1.5 font-medium">{t`Location`}</th>
+            <th className="px-3 py-1.5 font-medium">{t`Grade`}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} className="border-t border-border" data-candidate-key={row.key}>
+              <td className="px-3 py-1.5" dir="auto">
+                <a className="underline" href={roleCandidateProfilePath(groupId, row.key)}>
+                  {row.name ?? t`Unnamed candidate`}
+                </a>
+              </td>
+              <td className="px-3 py-1.5 text-muted-foreground" dir="auto">
+                {row.title ?? ""}
+              </td>
+              <td className="px-3 py-1.5 text-muted-foreground" dir="auto">
+                {row.location ?? ""}
+              </td>
+              <td className="px-3 py-1.5">
+                {row.sourced?.tier ?? <Shimmer>{t`Grading`}</Shimmer>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -1,0 +1,147 @@
+import type { Actor, ListRecruitingCandidatesInput, RolePeopleCounts } from "@rakazo/contracts";
+import { recruitingLinkedinPersonKey } from "@rakazo/core";
+import type { PrismaClient } from "./client.js";
+import { Prisma } from "./client.js";
+import { IsolationError } from "./scope.js";
+import { candidateIndexQuery } from "./recruiting.js";
+import { readRecruitingAssessmentPage } from "./recruiting-assessments.js";
+import { readRoleMailContacts } from "./recruiting-role-mail-contacts.js";
+import { currentCandidateQualification, roleRequestFacts } from "./recruiting-request-progress.js";
+import { requestPeople } from "./recruiting-request-state.js";
+
+/**
+ * One state per saved person of a role, for every row Results holds. The Results page, the agents'
+ * people reads and request_state filter and count by it, so no reader rebuilds it from a page of
+ * rows (round Q 12-10: seven reads covered different people and agents counted names themselves).
+ */
+export type RolePerson = {
+  kind: "candidate" | "contact";
+  /** Null for a contact the recruiter added: it is not judged against the requirements. */
+  state: "verified" | "pending" | "ineligible" | null;
+  grade: string | null;
+  /** The role chat's first list that showed the person; null while not shown. */
+  shownInList: number | null;
+  counted: boolean;
+  linkedinKey: string | null;
+};
+
+export type RolePeopleFilter = Pick<ListRecruitingCandidatesInput, "state" | "kind" | "shownInChat" | "counted">;
+
+type Db = Pick<PrismaClient, "$queryRaw" | "recruitingAssessment" | "user" | "recruitingRole" | "recruitingCandidatePage"> & Parameters<typeof readRoleMailContacts>[0];
+
+/** Reads every saved row of the role, as the Results index lists them. */
+export async function readRolePeople(
+  db: Db,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  roleId: string,
+): Promise<Map<string, RolePerson>> {
+  const owned = await db.recruitingRole.findFirst({
+    where: { id: roleId, userId: actor.userId, spaceId: actor.spaceId },
+    select: { id: true },
+  });
+  if (!owned) throw new IsolationError();
+  // The same grade domain the Results list sorts by: the role's newest saved result.
+  const newest = await db.recruitingCandidatePage.findFirst({
+    where: { roleId },
+    select: { effectId: true },
+    orderBy: [{ observedAt: "desc" }, { effectId: "desc" }],
+  });
+  const index = candidateIndexQuery(roleId, "ranking", newest?.effectId, undefined, await readRoleMailContacts(db, actor, roleId));
+  const [rows, shown, facts] = await Promise.all([
+    db.$queryRaw<
+      {
+        candidateKey: string;
+        origin: string | null;
+        unsourced: boolean;
+        consideration: unknown;
+        recruiterVerdict: string | null;
+        reviewerGrade: string | null;
+        linkedinUrl: string | null;
+      }[]
+    >(Prisma.sql`${index} SELECT "candidateKey", origin, consideration, "recruiterVerdict",
+      "reviewerGrade", "linkedinUrl", EXISTS (SELECT 1 FROM recruiting_candidates c WHERE c."roleId" = ${roleId}
+        AND c."candidateKey" = base."candidateKey" AND c."contactEmail" IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM recruiting_candidate_occurrences o
+          WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey")) AS unsourced FROM base`),
+    db.$queryRaw<{ key: string; round: number }[]>(Prisma.sql`
+      SELECT p.key, min(c.round)::int AS round FROM recruiting_calibration_rounds c
+      CROSS JOIN LATERAL unnest(c."candidateKeys") AS p(key)
+      WHERE c."roleId" = ${roleId} GROUP BY p.key`),
+    roleRequestFacts(db, actor, [roleId]),
+  ]);
+  // A saved address no search ever returned is a contact (a recruiter-saved contact or a stage
+  // test contact), never a candidate (P22; round X 12-10 counted the stage contacts as candidates).
+  const contact = (row: (typeof rows)[number]) => Boolean(row.origin) || row.unsourced;
+  const candidates = rows.filter((row) => !contact(row)).map((row) => row.candidateKey);
+  const { evidenceByKey, hardCriteria } = await readRecruitingAssessmentPage(db, roleId, candidates);
+  const firstList = new Map(shown.map((row) => [row.key, row.round]));
+  const roleFacts = facts.get(roleId);
+  const counted = new Set(roleFacts ? requestPeople(roleFacts).counted : []);
+  return new Map(
+    rows.map((row) => [
+      row.candidateKey,
+      {
+        kind: contact(row) ? "contact" : "candidate",
+        state: contact(row)
+          ? null
+          : currentCandidateQualification(
+              row.consideration,
+              actor,
+              row.recruiterVerdict,
+              evidenceByKey.get(row.candidateKey),
+              hardCriteria,
+              row.reviewerGrade,
+            ).state,
+        grade: row.reviewerGrade,
+        shownInList: firstList.get(row.candidateKey) ?? null,
+        counted: counted.has(row.candidateKey),
+        linkedinKey: row.linkedinUrl ? recruitingLinkedinPersonKey(row.linkedinUrl) : null,
+      } satisfies RolePerson,
+    ]),
+  );
+}
+
+export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePeopleCounts {
+  const counts: RolePeopleCounts = {
+    total: people.size,
+    candidates: 0,
+    contacts: 0,
+    verified: 0,
+    pending: 0,
+    ineligible: 0,
+    verifiedByGrade: {},
+    shownInChat: 0,
+    verifiedNotShownInChat: 0,
+    countedForRequest: 0,
+    distinctLinkedIn: 0,
+  };
+  const linkedin = new Set<string>();
+  for (const person of people.values()) {
+    counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
+    if (person.state) counts[person.state] += 1;
+    if (person.state === "verified") {
+      const grade = person.grade ?? "ungraded";
+      counts.verifiedByGrade[grade] = (counts.verifiedByGrade[grade] ?? 0) + 1;
+      if (person.shownInList === null) counts.verifiedNotShownInChat += 1;
+    }
+    if (person.shownInList !== null) counts.shownInChat += 1;
+    if (person.counted) counts.countedForRequest += 1;
+    if (person.linkedinKey) linkedin.add(person.linkedinKey);
+  }
+  counts.distinctLinkedIn = linkedin.size;
+  return counts;
+}
+
+/** The keys matching every filter given; null when no filter narrows the role. */
+export function selectRolePeople(people: ReadonlyMap<string, RolePerson>, filter: RolePeopleFilter) {
+  if (filter.state === undefined && filter.kind === undefined && filter.shownInChat === undefined && filter.counted === undefined)
+    return null;
+  return [...people].flatMap(([key, person]) =>
+    (filter.state === undefined || person.state === filter.state)
+      && (filter.kind === undefined || person.kind === filter.kind)
+      && (filter.shownInChat === undefined || (person.shownInList !== null) === filter.shownInChat)
+      && (filter.counted === undefined || person.counted === filter.counted)
+      ? [key]
+      : [],
+  );
+}

@@ -7,6 +7,12 @@ import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-sessi
 import {
   acceptedReadings,
   brokenTools,
+  clickEffect,
+  findNOutcome,
+  findNProblems,
+  firstPersonSeconds,
+  movePremise,
+  statesAround,
   missingCanaryObservation,
   initialRoleProblem,
   readingProblem,
@@ -438,4 +444,76 @@ test("the template starts and stays with the pre-existing role, including its ac
     assert.ok(releaseCanaryFailure({ ...row, initialRoleCheck: check }, true));
   }
   assert.match(releaseCanaryFailure({ ...row, initialRoleCheck: null, independentReadings: 0 }, true), /strict review/);
+});
+
+// Measured facts the judge reads as given (rounds Q–T, 12-10: each misread was a fact it inferred).
+test("a reply is checked against the states measured around its own moment, not the step's end", () => {
+  const timeline = [
+    { readAt: "2026-12-10T09:11:00Z", roles: [{ counted: 30 }] },
+    { readAt: "2026-12-10T09:11:20Z", roles: [{ counted: 39 }] },
+    { readAt: "2026-12-10T09:14:00Z", roles: [{ counted: 58 }] },
+  ];
+  const { before, after } = statesAround(timeline, "2026-12-10T09:11:13Z");
+  assert.equal(before.roles[0].counted, 30);
+  assert.equal(after.roles[0].counted, 39);
+  assert.deepEqual(statesAround([], "2026-12-10T09:11:13Z"), { before: null, after: null });
+});
+
+test("a reading may not call a click dead when the measured effect shows a change", () => {
+  const before = { url: "/app/g/role-1?view=results", text: "Results" };
+  const opened = clickEffect(before, { ...before, conversationPanel: "Data Engineer" });
+  assert.equal(opened.conversationOpened, true);
+  assert.equal(opened.addressChanged, false);
+  const played = { ...evidence, turns: [{ ...evidence.turns[0], clickEffect: opened }, evidence.turns[1]] };
+  const dead = { ...good, turns: good.turns.map((turn) => turn.turn === 1 ? { ...turn, issues: ["button did nothing"] } : turn) };
+  assert.match(readingProblem(journey, played, dead), /measured click effect/);
+  const still = clickEffect(before, { ...before });
+  assert.equal(Object.values(still).some(Boolean), false);
+  const unchanged = { ...evidence, turns: [{ ...evidence.turns[0], clickEffect: still }, evidence.turns[1]] };
+  assert.equal(readingProblem(journey, unchanged, dead), null);
+});
+
+test("a goal whose premise failed at every serving move is the test's gap, not a product failure", () => {
+  const paused = { ...journey, premises: { 2: { says: "a search was running", holds: (roles) => roles.some((role) => role.searching) } } };
+  const idle = { readAt: "x", roles: [{ searching: false }] };
+  const premise = movePremise(paused, { goalId: "2" }, idle);
+  assert.deepEqual(premise, { goalId: 2, says: "a search was running", held: false });
+  assert.equal(movePremise(paused, { goalId: 1 }, idle), null);
+  const missed = { ...good, goals: good.goals.map((goal) => goal.goalId === 2 ? { ...goal, met: false } : goal) };
+  const played = { ...evidence, turns: [{ ...evidence.turns[0], premise }, evidence.turns[1]] };
+  const bar = strictJourneyBar(paused, missed, played);
+  assert.deepEqual(bar.unexercised, [2]);
+  assert.equal(bar.missed.length, 0);
+  assert.equal(bar.pass, true);
+  const exercised = { ...evidence, turns: [{ ...evidence.turns[0], premise: { ...premise, held: true } }, evidence.turns[1]] };
+  assert.equal(strictJourneyBar(paused, missed, exercised).pass, false);
+});
+
+test("find-N records decide unposted verified people once the search has finished", () => {
+  const role = (people, progress) => [{ chat: "role", people, requestProgress: progress }];
+  const finished = findNOutcome({ findN: 30 }, role({ countedForRequest: 43, verifiedNotShownInChat: 13 }, { counted: 43, stopped: false, activeSearchRunId: null }));
+  assert.equal(finished.met, true);
+  assert.equal(findNProblems(finished).length, 1);
+  const running = findNOutcome({ findN: 30 }, role({ countedForRequest: 20, verifiedNotShownInChat: 4 }, { counted: 20, stopped: false, activeSearchRunId: "run" }));
+  assert.equal(running.met, false);
+  assert.deepEqual(findNProblems(running), []);
+  assert.equal(findNOutcome({}, []), null);
+  // A later request (30 more) never stands in for the first one.
+  const timeline = [{ readAt: "t1", roles: [{ request: "first", target: 50, counted: 69, remaining: 0, stopped: false }] }];
+  const later = findNOutcome({ findN: 50 }, role({ countedForRequest: 49, verifiedNotShownInChat: 0 }, { requestId: "later", target: 30, counted: 49 }), timeline);
+  assert.equal(later.countedForRequest, 69);
+  assert.equal(later.met, true);
+  assert.deepEqual(later.requests.map((item) => item.request), ["first", "later"]);
+  assert.deepEqual(findNProblems(findNOutcome({ findN: 10 }, [])), []);
+});
+
+test("first person seconds come from measured server state, the first visible on either surface", () => {
+  const timeline = [
+    { readAt: "2026-12-10T09:00:20Z", roles: [{ streamedSources: 2, saved: 0, shownInChat: 0 }] },
+    { readAt: "2026-12-10T09:00:38Z", roles: [{ saved: 3, shownInChat: 0 }] },
+    { readAt: "2026-12-10T09:00:50Z", roles: [{ saved: 10, shownInChat: 10 }] },
+  ];
+  assert.deepEqual(firstPersonSeconds(timeline, "2026-12-10T09:00:00Z"), {
+    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38,
+  });
 });
