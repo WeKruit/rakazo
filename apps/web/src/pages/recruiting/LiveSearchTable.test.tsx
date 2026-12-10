@@ -22,6 +22,7 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 
+import { appContract } from "@rakazo/contracts";
 import { LiveSearchTable } from "./LiveSearchTable";
 
 const progress = (counted: number) =>
@@ -51,7 +52,9 @@ it("shows found people with their profile fields at once, the grade when given, 
     "Person aBackend EngineerShanghaiStrong",
     "Person bBackend EngineerShanghaiGrading",
   ]);
-  expect(roleCandidates).toHaveBeenCalledWith({ threadId: "t1", sort: "recent", limit: 50 });
+  expect(roleCandidates).toHaveBeenCalledWith({ groupId: "g1", threadId: "t1", sort: "recent", limit: 50 });
+  // Round Z 12-10: without the group the read was refused (HTTP 400) on every call since 12-08.
+  expect(() => appContract.recruiting.roleCandidates["~orpc"].inputSchema!.parse(roleCandidates.mock.calls[0]![0])).not.toThrow();
 
   roleCandidates.mockResolvedValueOnce({
     items: [row("c"), row("a", "Strong"), row("b", "Partial")],
