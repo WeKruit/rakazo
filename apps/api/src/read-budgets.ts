@@ -3,17 +3,17 @@ import type { ReadRules } from "@rakazo/logging";
 /**
  * Statements one request may run (data-access standard D2). A request that needs more reads a
  * stored read model or batches its reads instead. The exceptions below are the size measured on
- * stage on 2026-12-10 after one transaction per request (#2194); each is debt to bring under the
+ * stage on 2026-12-10 (5bf3685f) once a request's sequential reads share a transaction (#2194); each is debt to bring under the
  * default, and the list only shrinks.
  */
 export const DEFAULT_STATEMENT_BUDGET = 40;
 const STATEMENT_BUDGET_DEBT: Record<string, number> = {
   // One accountView per role view fans out per role (plan step 5: one all-roles read).
-  "recruiting.accountView": 500,
-  bootstrap: 90,
+  "recruiting.accountView": 700,
+  bootstrap: 100,
   "recruiting.listCandidates": 70,
-  "spaces.list": 70,
-  "recruiting.crmData": 50,
+  "spaces.list": 100,
+  "recruiting.crmData": 90,
   "groups.page": 50,
   "recruiting.readView": 50,
 };

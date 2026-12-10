@@ -1,0 +1,154 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Actor, RunTrigger } from "@rakazo/contracts";
+import { RECRUITING_ROUND_MAX_PEOPLE } from "@rakazo/contracts";
+import { roleRequestState, saveRecruitingCalibrationRound } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { recruiterScreenLanguage } from "../../recruiter-language.js";
+import { persistMessageInTransaction } from "../../agent-session/run-projection.js";
+import { recruitingRoundDelivery } from "../../turn-end-guard.js";
+
+/**
+ * Posts in the role's chat, as a list, the verified people of a request whose target is already met
+ * and whom no list has shown yet. User decision 12-10 17:09 (card): people found after the target
+ * are posted by the system itself, not at the role's discretion; the role only adds a line when its
+ * notice wakes it (rounds AA–AD: the role kept such batches in Results "to avoid exceeding the
+ * request"). Before the target the role posts each batch itself. The list goes through the same
+ * round record, list text and message as the role's own calibration_round, in a run of the role's
+ * conversation. Called after every save (search completion, quick search, language check) and as
+ * the role's turn ends, so a batch saved while the role's run was queued is posted at its end.
+ */
+export async function postPeopleBeyondTarget(deps: PostDeps, scope: PostScope) {
+  // A failed post never fails the save that called it: the next save or turn end posts them.
+  await postOnce(deps, scope).catch((error) =>
+    getLogger().warn("recruiting.beyond_target.skipped", { threadId: scope.threadId, error: String(error) }),
+  );
+}
+
+type PostDeps = { prisma: PrismaClient; notify?: ThreadEvents["notify"] };
+type PostScope = Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string };
+
+async function postOnce(deps: PostDeps, scope: PostScope) {
+  const { prisma } = deps;
+  const thread = await prisma.thread.findFirst({
+    where: { id: scope.threadId, spaceId: scope.spaceId, userId: scope.userId },
+    select: { activeRecruitingRoleId: true },
+  });
+  const roleId = thread?.activeRecruitingRoleId;
+  if (!roleId) return;
+  const [state, role] = await Promise.all([
+    roleRequestState(prisma, scope, roleId),
+    prisma.recruitingRole.findFirst({ where: { id: roleId }, select: { revision: true } }),
+  ]);
+  if (!state?.requestId || state.remaining !== 0 || !state.verifiedNotShownInChat.length || !role) return;
+  const input = {
+    operation: "calibration_round" as const,
+    expectedRoleRevision: role.revision,
+    candidateKeys: state.verifiedNotShownInChat
+      .slice(0, RECRUITING_ROUND_MAX_PEOPLE)
+      .map((person) => person.candidateKey),
+    requestId: state.requestId,
+  };
+  const actor = { spaceId: scope.spaceId, userId: scope.userId } as Actor;
+  // The list is a message of the role's conversation, so it belongs to the role's run: the one
+  // running now (a turn ending posts before it settles), or one opened for this post alone.
+  // Only one run per agent is active; a run that is queued or waiting leaves this to its turn.
+  const active = await prisma.run.findFirst({
+    where: {
+      threadId: scope.threadId,
+      botId: scope.botId,
+      status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
+    },
+    select: { id: true, status: true, spaceId: true, threadId: true, botId: true },
+  });
+  if (active && active.status !== "running") return;
+  const run =
+    active ??
+    (await prisma.run
+      .create({
+        data: {
+          spaceId: scope.spaceId,
+          userId: scope.userId,
+          botId: scope.botId,
+          threadId: scope.threadId,
+          status: "running",
+          trigger: "recruiting_research" satisfies RunTrigger,
+        },
+        select: { id: true, status: true, spaceId: true, threadId: true, botId: true },
+      })
+      // The role's own run opened in between; its turn end posts them.
+      .catch(() => null));
+  if (!run) return;
+  const own = !active;
+  let eventSeq: number | undefined;
+  try {
+    const effect = await prisma.externalEffect.create({
+      data: {
+        id: randomUUID(),
+        idempotencyKey: `recruiting-beyond-target:${run.id}:${createHash("sha256")
+          .update(input.candidateKeys.join("\n"))
+          .digest("hex")}`,
+        spaceId: scope.spaceId,
+        runId: run.id,
+        kind: "recruiting_research",
+        status: "executing",
+        request: input,
+      },
+      select: { id: true },
+    });
+    const chinese =
+      (await recruiterScreenLanguage(prisma, scope).catch(() => undefined)) === "zh";
+    await saveRecruitingCalibrationRound(
+      prisma,
+      actor,
+      { runId: run.id, effectId: effect.id, effectRequest: input },
+      input,
+      async (round) => ({
+        text: (
+          await recruitingRoundDelivery(prisma, {
+            roleTitle: round.roleTitle,
+            round: round.round,
+            chinese,
+            qualifications: round.qualifications,
+            threadId: scope.threadId,
+            spaceId: scope.spaceId,
+            roleId: round.roleId,
+            candidateKeys: round.candidateKeys,
+          })
+        ).text,
+      }),
+      async (tx, round, prepared) => {
+        const posted = await persistMessageInTransaction(
+          tx,
+          run,
+          "bot",
+          [{ kind: "text", text: prepared.text, recruitingRoundList: { roundId: effect.id } }],
+          undefined,
+          `recruiting-round-list:${effect.id}`,
+        );
+        eventSeq = posted.eventSeq;
+        return {
+          shownToRecruiter: {
+            messageId: posted.message.id,
+            threadId: scope.threadId,
+            roleId: round.roleId,
+            listed: round.candidateKeys.length,
+          },
+        };
+      },
+    );
+    getLogger().info("recruiting.beyond_target.posted", { roleId, people: input.candidateKeys.length });
+  } catch (error) {
+    // Another list took these people first, or the role changed: they stay in Results and the
+    // next save tries again.
+    getLogger().warn("recruiting.beyond_target.skipped", { roleId, error: String(error) });
+  } finally {
+    if (own)
+      await prisma.run.update({
+        where: { id: run.id },
+        data: { status: "completed", completedAt: new Date() },
+      });
+  }
+  if (eventSeq !== undefined)
+    await deps.notify?.(scope.threadId, eventSeq).catch(() => undefined);
+}

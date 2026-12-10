@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../artifacts.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { runOpeningPeopleSearch, runQuickPeopleSearch } from "./quick-search.js";
+import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -327,5 +328,98 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     await runQuickPeopleSearch(deps, { threadId: thread.id, botId, creationEffectId: creation.id });
     expect((await recruiting.readOriginalExaGrades(prisma, roleId)).get("linkedin:/in/cy")).toMatchObject({ grade: "Strong" });
     expect(wakeSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("posts people found after the target is met in the role's chat itself, once", async () => {
+    // User decision 12-10 17:09 (card): rounds AA–AD kept such people in Results only, because the
+    // role chose not to post past the number asked; the system posts them now.
+    const group = await prisma.chatGroup.create({
+      data: { spaceId, userId, name: "Beyond", members: { create: { botId } } },
+    });
+    const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
+    const message = await recruiting.createThreadMessage(prisma, {
+      threadId: thread.id, role: "user", blocks: [{ kind: "text", text: "Find 2 SREs with Kubernetes" }],
+    });
+    const ref = {
+      id: `source-${message.id}`, kind: "original_material" as const,
+      anchor: { kind: "message" as const, messageId: message.id, locator: "text:0" },
+      readState: "read" as const, readAt: "2026-12-08T00:00:00.000Z",
+    };
+    const role = await recruiting.createRecruitingRole(prisma, actor, {
+      sourceThreadId: thread.id, expectedRevision: 0, title: "SRE", sourceRefs: [ref],
+      preferences: [], definitionQuestions: [], criteria: [{
+        id: "k8s", verificationMethod: "profile", priority: "hard",
+        expression: { kind: "atom", id: "k8s", statement: "Kubernetes in production" },
+        sourceRefs: [ref], definitionQuestions: [],
+      }],
+    });
+    const roleId = role.role.id;
+    await prisma.thread.update({ where: { id: thread.id }, data: { activeRecruitingRoleId: roleId } });
+    const run = await prisma.run.create({
+      data: { spaceId, userId, botId, threadId: thread.id, status: "running", trigger: "user", sourceMessageId: message.id },
+    });
+    const scope = { ...actor, roleId, threadId: thread.id, botId };
+    await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, message, { asked: 2 }));
+    const { hardCriteria, revision } = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
+    const server = await prisma.mcpServer.create({
+      data: {
+        spaceId, userId, name: "Exa beyond", slug: `exa-beyond-${suffix}`, transport: "streamable_http",
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+      },
+    });
+    const creationKey = `deep-beyond-${suffix}`;
+    const creation = await prisma.externalEffect.create({
+      data: {
+        spaceId, runId: run.id, kind: "people-search__agent_run", idempotencyKey: creationKey,
+        status: "completed", recruitingExaSource: true,
+        request: ["__rakazoCatalogTool", "direct", {
+          route: { connectorId: "mcp", resourceId: server.id, resourceRevision: server.revision, toolName: "agent_run" },
+          args: { query: "Site reliability engineers with Kubernetes" },
+        }],
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ id: "agent_run_beyond", status: "running" }) }],
+          recruitingSearchBinding: {
+            roleId, requestId: message.id, maxPeople: 10, requirementsRevision: revision,
+            creationKey, createdAt: new Date().toISOString(), runId: "agent_run_beyond",
+            hardCriteria, candidateKeys: [],
+          },
+        },
+      },
+    });
+    const person = (slug: string) => ({
+      url: `https://www.linkedin.com/in/${slug}`, title: slug, text: `${slug} ran Kubernetes clusters in production.`,
+      entities: [{ properties: { name: slug, location: "Austin, TX", workHistory: [{ title: "SRE", company: { name: "Acme" } }] } }],
+    });
+    const fetch = vi.fn(async () =>
+      Response.json({ results: [person("dee"), person("eli")], costDollars: { total: 0.006 } }),
+    );
+    const criteria = vi.fn(async () =>
+      new Map([["k8s", { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Ran Kubernetes clusters in production." }]]),
+    );
+    const deps = {
+      prisma, artifacts: new LocalArtifactStore(dir), events: { wakeSessions: vi.fn(async () => undefined) },
+      judge: { resolve: async () => ({ criteria }) },
+      fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test",
+    };
+    // The role's turn has ended by the time the search's people are saved.
+    await prisma.run.update({ where: { id: run.id }, data: { status: "completed", completedAt: new Date() } });
+    await runQuickPeopleSearch(deps, { threadId: thread.id, botId, creationEffectId: creation.id });
+
+    const rounds = await prisma.recruitingCalibrationRound.findMany({ where: { roleId } });
+    expect(rounds).toHaveLength(1);
+    expect([...rounds[0]!.candidateKeys].sort()).toEqual(["linkedin:/in/dee", "linkedin:/in/eli"]);
+    const listed = await prisma.message.findMany({ where: { threadId: thread.id, role: "bot" } });
+    expect(listed).toHaveLength(1);
+    expect(JSON.stringify(listed[0]!.blocks)).toContain(rounds[0]!.effectId);
+    expect(await recruiting.roleRequestState(prisma, scope, roleId)).toMatchObject({ verifiedNotShownInChat: [] });
+    // Posted under a run of its own, settled at once, so the role's next turn can open.
+    const posting = await prisma.run.findUniqueOrThrow({ where: { id: listed[0]!.runId! } });
+    expect(posting).toMatchObject({ trigger: "recruiting_research", status: "completed" });
+    expect(posting.id).not.toBe(run.id);
+
+    // Nobody is left to post: a later call (a turn ending) posts nothing.
+    await postPeopleBeyondTarget({ prisma }, { userId, spaceId, threadId: thread.id, botId });
+    expect(await prisma.recruitingCalibrationRound.count({ where: { roleId } })).toBe(1);
+    expect(await prisma.message.count({ where: { threadId: thread.id, role: "bot" } })).toBe(1);
   });
 });
