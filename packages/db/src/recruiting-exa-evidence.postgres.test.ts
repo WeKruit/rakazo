@@ -2873,6 +2873,17 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         .map((p) => p.candidateKey)
         .sort(),
     ).toEqual(keys.slice(1).sort());
+    // The one people query agrees with the page's own rows and the request (plan 2026-12-10).
+    const people = await recruiting.readRolePeople(prisma, actor, roleId);
+    expect(recruiting.countRolePeople(people)).toMatchObject({
+      total: keys.length,
+      candidates: keys.length,
+      verified: 1,
+      pending: keys.length - 1,
+      shownInChat: keys.length,
+      countedForRequest: 1,
+    });
+    expect(recruiting.selectRolePeople(people, { state: "verified" })).toEqual([keys[0]]);
     const assessment = await recruiting.readRecruitingAssessments(prisma, roleId, [keys[0]!]);
     expect(assessment.get(keys[0]!)?.criteria).toMatchObject([
       { status: "confirmed", sources: [{ scope: "person" }] },

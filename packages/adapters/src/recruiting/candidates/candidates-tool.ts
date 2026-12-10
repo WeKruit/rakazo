@@ -326,8 +326,12 @@ export async function executeRecruitingCandidatesTool(
       if (!selected) return noCurrentRole();
       const state = await roleRequestState(deps.prisma, trusted.actor, selected, input.detail);
       if (!state) throw new IsolationError();
+      // The role's people counts come from the one people query the Results page and list read.
+      const { people } = await readRecruitingCandidatePage(
+        deps.prisma, trusted.actor, { roleId: selected, limit: 1 }, { contacts: "brief" },
+      );
       succeeded = true;
-      return { operation: "request_state" as const, ...state, ...(await resultsPageOf(deps, selected)) };
+      return { operation: "request_state" as const, ...state, people, ...(await resultsPageOf(deps, selected)) };
     }
     if (input.operation === "mail_history") {
       if (!roleId)
@@ -768,6 +772,7 @@ export async function executeRecruitingCandidatesTool(
           } : {}),
           nextCursor: result.nextCursor,
           ...(result.counts ? { counts: result.counts } : {}),
+          ...(result.people ? { people: result.people } : {}),
           items: result.items.map((item) => {
             const person = seen.people.get(item.candidateKey);
             return {

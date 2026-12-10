@@ -59,3 +59,20 @@ The per-person state already has one rule, `currentCandidateQualification`, and 
 ## Not in scope
 
 The `directory` CRM view (a different source: the bound CRM). Mail, interview and inbox reads.
+
+## Built (step 1)
+
+- `packages/db/src/recruiting-role-people.ts`: `readRolePeople` is authorized by role ownership and reads the Results index base. `countRolePeople` and `selectRolePeople` work on its result.
+- `readRecruitingCandidatePage` (adapters) runs it for every read that the Results page and the agents' `list` share:
+  - the filters become the exact-key set;
+  - the page carries `people`, its counts.
+  - The db list stays one projection, so its unit tests keep that property.
+- `request_state` carries the same `people`. The two counts added to it earlier (`verifiedByGrade`, `shownInChat`) are removed.
+- Filters: the tool's `list` exposes `state`, `shownInChat` and `counted`. `kind` is available only on the RPC; it was left off the tool to keep the tool text budget.
+- The judge records carry `people` from the page read. The test-side chat-link count is removed.
+
+## Next (step 2)
+
+- The `roles` operation status (`savedPeople`, `grades`, `progress`) and the `round` / `latest_report` people facts still have their own counts. Move them onto `people`.
+- Notices carrying live state wait for the user's decision (12-09 "notices carry no counts").
+- The Results header numbers.
