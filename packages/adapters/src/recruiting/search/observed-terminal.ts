@@ -1,4 +1,4 @@
-import type { ArtifactStore } from "@rakazo/adapter-kit";
+import type { ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
 import {
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
@@ -21,14 +21,16 @@ const marker = "__rakazoCatalogTool";
  * The first receipt wins, including one collected concurrently by the ordinary connector. */
 export async function observeRecruitingTerminal(
   prisma: PrismaClient,
-  observer: { kind: "worker"; artifacts: ArtifactStore } | { kind: "stop" },
+  observer:
+    | { kind: "worker"; artifacts: ArtifactStore; jobs?: Pick<JobPublisher, "enqueue"> }
+    | { kind: "stop" },
   scope: { threadId: string; botId: string; spaceId: string; userId: string },
   creationKey: string,
   providerRunId: string,
   returned: unknown,
 ) {
   const receipt = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR NO KEY UPDATE`;
     // An explicit Stop can settle a confirmed cancellation even while the request is paused.
     // Any people in an already completed search still belong to the ordinary collection path.
     if (observer.kind === "stop" && mcpObject(returned)?.status !== "cancelled") return;
@@ -145,7 +147,7 @@ export async function observeRecruitingTerminal(
     );
   } else if (observer.kind === "worker" && mcpObject(provider)?.status === "completed") {
     const collection = await observedRecruitingResults(
-      { prisma, artifacts: observer.artifacts },
+      { prisma, artifacts: observer.artifacts, jobs: observer.jobs },
       receipt.winner.id,
     );
     if (collection.state !== "obsolete")

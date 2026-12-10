@@ -54,6 +54,7 @@ export interface SessionInputRow {
   /** `{ text }` for message, followUp and cardAnswer; unused for stop. */
   payload: unknown;
   trigger: string;
+  createdAt?: Date;
 }
 
 export interface SessionInputDelivery {

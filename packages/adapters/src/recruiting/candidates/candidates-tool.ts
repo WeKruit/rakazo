@@ -5,7 +5,7 @@ import type {
   ConnectorProvider,
   WebFetchResult,
 } from "@rakazo/adapter-kit";
-import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
+import type { Actor, RecruitingCandidate, RecruitingRoleCandidate } from "@rakazo/contracts";
 import {
   RecruitingCandidatesToolInputSchema,
   RecruitingMaterialReadPayloadSchema,
@@ -48,7 +48,7 @@ import {
   roundListedNotRecorded,
   roundRepeats,
 } from "../search/round-check.js";
-import { readRecruitingCandidatePage } from "./candidate-page.js";
+import { readRecruitingCandidatePage, readRoleState } from "./candidate-page.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { readRecruitingCandidateSubset } from "./candidate-subset.js";
 
@@ -201,6 +201,36 @@ function fitAccountPage(result: { items: { roleId: string }[]; nextCursor: strin
   result.nextCursor = result.items.at(-1)!.roleId;
 }
 
+/**
+ * A directory row in its concise form: who the person is and where they stand, without the saved
+ * profile, requirement evidence or CRM profile. Round F 12-09: a 50-person directory page was
+ * 55,671 characters and was cut off, so Kruit could not tell whether 60 people were distinct.
+ * Anthropic, "Writing effective tools for agents": a concise default with a detailed option.
+ */
+function conciseDirectoryRow(person: RecruitingRoleCandidate) {
+  const { sourced, crm } = person;
+  return {
+    key: person.key,
+    name: person.name,
+    title: person.title,
+    location: person.location,
+    linkedinUrl: person.linkedinUrl,
+    email: person.email,
+    shortlisted: person.shortlisted,
+    sourced: sourced && {
+      candidateKey: sourced.candidateKey,
+      tier: sourced.tier,
+      ...(sourced.qualification ? { qualification: sourced.qualification.state } : {}),
+    },
+    crm: crm && {
+      stage: crm.stage,
+      contactStatus: crm.contactStatus,
+      outreachStatus: crm.outreachStatus,
+      ...(crm.lastReplyAt ? { lastReplyAt: crm.lastReplyAt } : {}),
+    },
+  };
+}
+
 /** Use the role profile's original mail and verified CRM identity for one selected person. */
 async function readRoleProfileResume(
   prisma: PrismaClient,
@@ -222,6 +252,20 @@ async function readRoleProfileResume(
       source: current.source.kind === "text" ? { kind: "text" } : current.source,
     } : null,
   };
+}
+
+/** The role's Results page, the recruiter's own view of every saved person
+ * (fosp x5 11-20: without it Kruit wrote an HTML file and said it had attached a page). */
+async function resultsPageOf(
+  deps: { prisma: Pick<PrismaClient, "recruitingRole">; webOrigin?: string },
+  roleId: string,
+): Promise<{ resultsPage?: string }> {
+  if (!deps.webOrigin) return {};
+  const role = await deps.prisma.recruitingRole
+    .findFirst({ where: { id: roleId }, select: { sourceThread: { select: { groupId: true } } } })
+    .catch(() => null);
+  const groupId = role?.sourceThread?.groupId;
+  return groupId ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href } : {};
 }
 
 export async function executeRecruitingCandidatesTool(
@@ -273,7 +317,16 @@ export async function executeRecruitingCandidatesTool(
       if (!selected) return noCurrentRole();
       const original = await readRoleReport(deps.prisma, trusted.actor, selected);
       succeeded = true;
-      return { operation: "latest_report" as const, original };
+      // Big-ask plays 12-08: asked from Kruit to open a role's Results, it had only a manual path to give.
+      return { operation: "latest_report" as const, original, ...(await resultsPageOf(deps, selected)) };
+    }
+    if (input.operation === "request_state") {
+      const selected = roleId ?? input.roleId;
+      if (!selected) return noCurrentRole();
+      const state = await readRoleState(deps.prisma, trusted.actor, selected, input.detail);
+      if (!state) throw new IsolationError();
+      succeeded = true;
+      return { operation: "request_state" as const, ...state, ...(await resultsPageOf(deps, selected)) };
     }
     if (input.operation === "mail_history") {
       if (!roleId)
@@ -475,7 +528,8 @@ export async function executeRecruitingCandidatesTool(
       itemCount = directory.items.length;
       // From outside the role's conversation (Kruit) the read also carries its saved requirements.
       const roleCriteria = roleId ? undefined : await readRecruitingRoleCriteria(deps.prisma, trusted.actor, selected);
-      return { operation: "directory", roleId: selected, ...(roleCriteria ? { roleCriteria } : {}), ...directory,
+      const rows = input.detail === "detailed" ? directory.items : directory.items.map(conciseDirectoryRow);
+      return { operation: "directory", roleId: selected, ...(roleCriteria ? { roleCriteria } : {}), ...directory, items: rows,
         evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
           ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
     }
@@ -666,10 +720,14 @@ export async function executeRecruitingCandidatesTool(
         deps.prisma,
         trusted.actor,
         { roleId: listRoleId, ...query },
-        brief ? { contacts: "brief" } : {},
+        brief ? { contacts: "brief", people: true } : { people: true },
       );
       queryMs = Math.round(performance.now() - queryStarted);
       itemCount = result.items.length;
+      // Big-ask plays 12-08: asked to open Results, the role said it had no way to and read the rows out instead.
+      const roleViews = {
+        ...(await resultsPageOf(deps, listRoleId)),
+      };
       // A whole role in one read: 179 people at ten full rows a page took a helper 172 reads
       // and eight minutes before it could mark anyone (big-ask play, 11-25).
       if (brief) {
@@ -693,6 +751,7 @@ export async function executeRecruitingCandidatesTool(
           : undefined;
         succeeded = true;
         return {
+          ...roleViews,
           ...(roleCriteria ? { roleCriteria } : {}),
           ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
           ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
@@ -708,6 +767,7 @@ export async function executeRecruitingCandidatesTool(
           } : {}),
           nextCursor: result.nextCursor,
           ...(result.counts ? { counts: result.counts } : {}),
+          ...(result.people ? { people: result.people } : {}),
           items: result.items.map((item) => {
             const person = seen.people.get(item.candidateKey);
             return {
@@ -764,10 +824,11 @@ export async function executeRecruitingCandidatesTool(
       const scope = result.items.some((item) => "resumeUrl" in item)
         ? { resumeUrlSource: "Saved candidate record. The role profile also displays candidate-submitted materials." }
         : {};
-      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope };
+      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope, ...roleViews };
       return {
         ...result,
         ...scope,
+        ...roleViews,
         ...(seen.latestRound
           ? {
               latestRound: {
@@ -854,16 +915,7 @@ export async function executeRecruitingCandidatesTool(
       }).catch(() => []);
       // fosp x5 11-20: asked to open Results and see the marks, Kruit had no link to give and
       // wrote an HTML file instead, then said it had attached a page.
-      const group =
-        deps.webOrigin && roundRoleId
-          ? await deps.prisma.recruitingRole
-              .findFirst({
-                where: { id: roundRoleId },
-                select: { sourceThread: { select: { groupId: true } } },
-              })
-              .catch(() => null)
-          : null;
-      const groupId = group?.sourceThread?.groupId;
+      const roleViews = roundRoleId ? await resultsPageOf(deps, roundRoleId) : {};
       const marks = roundRoleId
         ? await readRecruitingResultsMarks(deps.prisma, trusted.actor, {
             roleId: roundRoleId,
@@ -881,9 +933,7 @@ export async function executeRecruitingCandidatesTool(
                 : "Results marks no one on this role yet.",
             }
           : {}),
-        ...(groupId && deps.webOrigin
-          ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href }
-          : {}),
+        ...roleViews,
         round: {
           ...round,
           candidates: round.candidates.map((person) => {
