@@ -30,7 +30,9 @@ import type { openClaudePeer } from "./claude-peers.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
 import { CARD_TOOL_NAMES } from "./session-tools.js";
+import { cancelUnavailableApproval } from "./session-driver.js";
 import { toolResultError } from "./tool-result-error.js";
+import { queuedApprovalEffectId } from "./tools/confirmation.js";
 import type { ToolDefinition, ToolScope } from "./tools/contract.js";
 
 /** Native discovery and the permission hook must agree on which assigned tools a specialist can read. */
@@ -153,6 +155,10 @@ export interface ClaudeToolRun {
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
   ended(name: string, id: string, output: AgentToolResult<unknown>, error: boolean): Promise<void>;
 }
+
+/** Facts only: why a second card in one step was refused. */
+const ONE_CARD_PER_STEP =
+  "Not sent and no card opened: an approval card pauses a step only when it is that step's single tool call, and this step also made another card call.";
 
 function converted(output: AgentToolResult<unknown>): CallToolResult {
   const content = output.content.map((block) =>
@@ -555,6 +561,14 @@ export function createClaudeToolServer(
         config.requiresApproval(id)
       ) {
         const result = await invoke(name, id, args, run);
+        // Claude Code pauses a step at a card only when the card's call is the step's one tool
+        // call ("defer", hooks docs: "Defer a tool call for later"). A second card asked in the
+        // same step is not queued behind the first: it is closed unsent and the call refused.
+        const queued = queuedApprovalEffectId(result.details);
+        if (queued) {
+          await cancelUnavailableApproval(db, { id: queued, runId: run.id }, ONE_CARD_PER_STEP);
+          return decision("deny", ONE_CARD_PER_STEP);
+        }
         if (
           result.terminate ||
           (CARD_TOOL_NAMES.has(config.storedToolName(name)) && !toolResultError(result))
