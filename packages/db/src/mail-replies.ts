@@ -968,7 +968,7 @@ export async function publishMailReplyCard(
     const [thread] = await tx.$queryRaw<{ roleId: string | null }[]>`
       SELECT "activeRecruitingRoleId" AS "roleId" FROM threads
       WHERE id=${effect.run.threadId} AND "spaceId"=${actor.spaceId} AND "userId"=${actor.userId}
-      FOR UPDATE`;
+      FOR NO KEY UPDATE`;
     if (!thread) return null;
     const [origin] = await answeredMailCardOrigins(tx, actor, [effectId]);
     const message = await tx.message.findFirst({

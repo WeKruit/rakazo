@@ -16,43 +16,22 @@ vi.mock("./recruiting/search/observed-terminal.js", () => ({
   observeRecruitingTerminal: vi.fn(async () => undefined),
 }));
 
-it("preserves a new pending person, an existing shortlist, and the unused ceiling at completion", () => {
+it("reports what the search added and points to the one live count", () => {
   const rows = [
     { candidateKey: "new", alreadyInPool: false }, { candidateKey: "old", alreadyInPool: true },
   ];
-  const facts = completedSearchFacts(rows, new Map([
-    ["new", { state: "pending", reason: "Production replication ownership lacks a source." }],
-  ]), {
+  const facts = completedSearchFacts(rows, {
     requestId: "request", target: 1, counted: 0, remaining: 1, stopped: false, shortlistedCount: 1,
     searchBudget: { approvedTotalUsd: .10, reservedUsd: 0, settledUsd: .025, firstStartedAt: null },
   });
   // The keys of the people this search added, so the role can show them without another read
   // (simulated reference-profiles 2026-12-06: a list read sat between every search and its round).
-  expect(facts).toEqual({ added: 1, alreadySaved: 1, roleShortlisted: 1,
-    addedQualification: { verified: 0, pending: 1, ineligible: 0, unknown: 0 }, budgetStatus: "below_ceiling",
-    addedPeople: [{ candidateKey: "new", qualification: "pending", fullProfileSaved: false }] });
-  const notification = recruitingCompletionMessage(
-    { requestId: "request", target: 1, counted: 0, remaining: 1, stopped: false, shortlistedCount: 1 },
-    facts, false, "请补充一名人选",
-  );
-  expect(notification).toContain("available to open now, including 1 pending verification");
-  expect(notification).toContain("0 of 1 verified people count toward the requested target");
-
-});
-
-it("counts, per hard requirement, the added people the search left it unconfirmed for", () => {
-  // Stage 12-06 nurse role: 99 of 105 lacked evidence for the license requirement, and nothing
-  // told the role which requirement held the count back (user card 12-07: ask beside the first ten).
-  const pending: { state: "pending" | "verified"; reason: string } = { state: "pending", reason: "open" };
-  const rows = ["a", "b", "c", "old"].map((candidateKey) => ({ candidateKey, alreadyInPool: candidateKey === "old" }));
-  const facts = completedSearchFacts(rows, new Map([
-    ["a", pending], ["b", pending], ["c", { state: "verified" as const, reason: "ok" }], ["old", pending],
-  ]), { requestId: "r", target: 10, counted: 0, remaining: 10, stopped: false }, new Set(), new Map([
-    ["a", ["License", "Team of 10+"]], ["b", ["License"]], ["old", ["License"]],
-  ]));
-  expect(facts.unconfirmedByRequirement).toEqual([
-    { requirement: "License", people: 2 }, { requirement: "Team of 10+", people: 1 },
-  ]);
+  expect(facts).toEqual({ added: 1, alreadySaved: 1, roleShortlisted: 1, budgetStatus: "below_ceiling",
+    addedPeople: [{ candidateKey: "new", fullProfileSaved: false }] });
+  // No count snapshot in the notice (big-ask plays 12-08: a stale 45 read over the live 81).
+  const notification = recruitingCompletionMessage(facts, false, "请补充一名人选");
+  expect(notification).toContain("request_state");
+  expect(notification).not.toMatch(/\d+ of \d+ verified/);
 });
 
 const now = Date.parse("2026-10-30T20:00:00Z");
@@ -92,6 +71,7 @@ function fixture(options: {
   const tx = {
     externalEffect: { updateMany: updateEstimate },
     thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    recruitingSearchRequest: { count: vi.fn(async () => 0) },
     run: { findFirst: vi.fn(async () => (options.parked ? { id: "approval-run" } : null)) },
     sessionInput: {
       findFirst: vi.fn(async (args: { where: { payload: { equals: string } } }) =>
@@ -118,6 +98,7 @@ function fixture(options: {
   };
   const prisma = {
     $queryRaw: vi.fn(async () => (options.outstanding ? [payload] : [])),
+    $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => 1),
     thread: {
       findUnique: vi.fn(async () => ({
         id: "thread",
@@ -187,6 +168,18 @@ describe("people-search agent runs that outlive their turn", () => {
         availableAt: new Date(now + RECRUITING_AGENT_RUN_POLL_MS),
       }),
     );
+  });
+
+  it("reads a running search again on time, keeping the later read as the fallback", async () => {
+    const test = fixture({ answers: [answer("newest", "running")], provider: "running" });
+    const pace = vi.fn(async (_ms: number) => undefined);
+    await waitForRecruitingAgentRun({ ...test, pace }, payload, Date.now());
+    expect(pace).toHaveBeenCalledTimes(1);
+    const [fallback, onTime] = test.jobs.enqueue.mock.calls.map(
+      (call) => (call as unknown as [{ availableAt: Date; replaceKey: string }])[0],
+    );
+    expect(onTime?.replaceKey).toBe(fallback?.replaceKey);
+    expect(onTime!.availableAt.getTime()).toBeLessThan(fallback!.availableAt.getTime());
   });
 
   it("reports a verified overrun of the original estimate once, then completion for the same search", async () => {
