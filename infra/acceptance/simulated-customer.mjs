@@ -2117,7 +2117,9 @@ async function runOne(journey, sample, owner, mailbox) {
     rolesOpened: result?.newRoleGroupIds?.length ?? result?.roles?.length ?? 0,
     ...(journey.initialRole ? { initialRoleCheck: initialRoleProblem(result) } : {}),
     brokenTools: [...brokenTools(result?.chats ?? [])],
-    ...(verdict ? { verdict: verdict.verdict, independentReadings: verdict.readings?.length } : {}),
+    // Each independent reading's score: their spread is the judge's own noise on this play, so a
+    // score change between rounds can be told from a product change.
+    ...(verdict ? { verdict: verdict.verdict, independentReadings: verdict.readings?.length, readingScores: verdict.readings?.map((reading) => reading.score) } : {}),
     ...(notRun ? { infra: true, notRun: true } : {}),
     ...(slowStart.length ? { slowStart } : {}),
     // The test's own gap, apart from the product's result: goals no move exercised.
@@ -2138,7 +2140,7 @@ async function runOne(journey, sample, owner, mailbox) {
     ...(result?.variation ? [`客户这次：${result.variation}`, ""] : []),
     ...(blocking.length ? ["## 一票否决", ...blocking.map((b) => `- ${b}`), ""] : []),
     verdict?.verdict ?? `出错: ${error?.message}`,
-    ...(verdict ? [`有效独立评审 ${verdict.readings.length}/3${verdict.readings.length === 1 ? "（单审）" : ""}。`] : []),
+    ...(verdict ? [`有效独立评审 ${verdict.readings.length}/3${verdict.readings.length === 1 ? "（单审）" : ""}，各自打分 ${verdict.readings.map((reading) => reading.score).join(" / ")}。`] : []),
     "",
     ...(result?.reviewEvidence ? [
       "## 业务记录", verdict?.review?.business ?? "未取得独立评语。",
