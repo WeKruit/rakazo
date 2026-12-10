@@ -132,11 +132,16 @@ function useStreamedPeople(threadId: string, groupId: string, roleIdRef: RefObje
     };
     const unsubscribe = subscribeRecruitingChanges(({ roleId, candidateKey, person }) => {
       if (!candidateKey) return;
+      if (roleId && roleIdRef.current && roleId !== roleIdRef.current) return;
       // The stream carries the saved row's own display fields: show the person at once, before any
       // read (round AD: a one-person read took 3.5-5.8 s under load). A frame for another role is
       // shown only once this role's read returns the person.
-      if (person && roleId && roleId === roleIdRef.current)
+      if (person && roleId && roleId === roleIdRef.current) {
         setPeople((current) => withStreamedFields(current, candidateKey, person));
+        // Named by the stream: the table's own refresh adds the rest. Round AE: a read per saved
+        // row from every open table (about one a second each) slowed the reads at six plays.
+        if (person.name) return;
+      }
       pending.add(candidateKey);
       timer ??= setTimeout(flush, STREAM_BATCH_MS);
     });

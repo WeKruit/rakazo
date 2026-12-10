@@ -31,6 +31,7 @@ import {
   createRouter,
   enqueueBotIntroRun,
   HEARTBEAT_MS,
+  ROSTER_REREAD_MS,
   SESSION_RECHECK_MS,
 } from "./router.js";
 
@@ -5736,13 +5737,48 @@ describe("spaces.subscribe", () => {
       value: { recruiting: { roleId: "role-1" } },
     });
     const next = stream.next();
-    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
-    // No role row changed, so only the heartbeat follows.
+    // The role is read within a second; no role row changed, so only the heartbeat follows.
+    await vi.advanceTimersByTimeAsync(ROSTER_REREAD_MS + HEARTBEAT_MS);
     expect(((await next).value as { groupId?: string }).groupId).toBeUndefined();
     expect(vi.mocked(deps.prisma.bot.findMany).mock.calls.length).toBe(botReads);
     expect(vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.length).toBe(roleReads + 1);
     expect(vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.at(-1)?.[0]).toMatchObject({
       where: { thread: { is: { activeRecruitingRoleId: { in: ["role-1"] } } } },
+    });
+  });
+
+  it("sends each change frame while a role's roster read is still running, and reads its roles together", async () => {
+    const { client, wake, deps } = sidebarStream();
+    const stream = await client.spaces.subscribe({});
+    wake();
+    await stream.next();
+    const roleReads = vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.length;
+    let finish: (rows: never[]) => void = () => {};
+    vi.mocked(deps.prisma.chatGroup.findMany).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)) as never,
+    );
+    await vi.advanceTimersByTimeAsync(ROSTER_REREAD_MS);
+    wake({ type: "recruiting.changed", roleId: "role-1", candidateKey: "a" });
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { recruiting: { roleId: "role-1", candidateKey: "a" } },
+    });
+    // role-1's read now hangs; the next changes still go out at once.
+    wake({ type: "recruiting.changed", roleId: "role-1", candidateKey: "b" });
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { recruiting: { candidateKey: "b" } },
+    });
+    wake({ type: "recruiting.changed", roleId: "role-2", candidateKey: "c" });
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { recruiting: { roleId: "role-2", candidateKey: "c" } },
+    });
+    finish([]);
+    const next = stream.next();
+    await vi.advanceTimersByTimeAsync(ROSTER_REREAD_MS + HEARTBEAT_MS);
+    await next;
+    const calls = vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.slice(roleReads);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.[0]).toMatchObject({
+      where: { thread: { is: { activeRecruitingRoleId: { in: ["role-1", "role-2"] } } } },
     });
   });
 
