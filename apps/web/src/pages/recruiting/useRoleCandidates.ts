@@ -69,11 +69,12 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
         props.refreshSignal,
         reload,
       ],
-      enabled: !!unscoredThread,
+      enabled: !!unscoredThread && !!props.conversation,
       initialPageParam: undefined as string | undefined,
       queryFn: ({ pageParam, signal }) =>
         rpc.recruiting.roleCandidates(
           {
+            ...props.conversation!,
             threadId: unscoredThread!,
             rankingGroup: "unscored",
             limit: 100,

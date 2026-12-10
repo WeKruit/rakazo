@@ -3,6 +3,7 @@ import type {
   RecruitingCorrespondenceReference,
   RecruitingSchedulingPlan,
   RecruitingSchedulingPlanInput,
+  ThreadTargetInput,
 } from "@rakazo/contracts";
 import { RecruitingSchedulingPlanInputSchema, SchedulingTimeZoneSchema } from "@rakazo/contracts";
 import {
@@ -213,6 +214,7 @@ export function SchedulingPlanHistory({
 /** Saves an exact reviewed plan; only the native action approval can authorize booking or mail. */
 export function SchedulingPlanForm({
   originalEmail,
+  conversation,
   roleRevision,
   candidate: knownCandidate,
   onReview,
@@ -221,6 +223,8 @@ export function SchedulingPlanForm({
   onClose,
 }: {
   originalEmail: RecruitingCorrespondenceReference;
+  /** The role conversation the email belongs to; its people are read through it. */
+  conversation: ThreadTargetInput;
   roleRevision: number;
   candidate?: SchedulingCandidate;
   onReview?: (handoff: SchedulingPlanHandoff) => void;
@@ -276,6 +280,7 @@ export function SchedulingPlanForm({
       : null,
     () =>
       rpc.recruiting.roleCandidates({
+        ...conversation,
         threadId: originalEmail.threadId,
         limit: 100,
         ...(query.trim() ? { query: query.trim() } : {}),
