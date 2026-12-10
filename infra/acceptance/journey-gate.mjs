@@ -430,7 +430,7 @@ export function compactRoleState(chat, progress, people) {
     chat,
     ...(progress
       ? {
-          request: progress.requestId,
+          savedFindRequest: progress.requestId,
           searching: Boolean(progress.activeSearchRunId),
           target: progress.target,
           counted: progress.counted,
@@ -514,7 +514,7 @@ export function findNOutcome(journey, roles, timeline = []) {
   const requests = new Map();
   for (const entry of timeline ?? [])
     for (const state of entry.roles ?? [])
-      if (state.request) requests.set(state.request, { request: state.request, target: state.target, counted: state.counted, remaining: state.remaining, stopped: state.stopped, at: entry.readAt });
+      if (state.savedFindRequest) requests.set(state.savedFindRequest, { request: state.savedFindRequest, target: state.target, counted: state.counted, remaining: state.remaining, stopped: state.stopped, at: entry.readAt });
   if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, stopped: progress.stopped, at: "end" });
   const first = [...requests.values()][0];
   const firstCounted = first && first.request !== progress.requestId ? first.counted : (people.countedForRequest ?? progress.counted ?? null);

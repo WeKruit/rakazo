@@ -631,6 +631,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       }
       const seen = {
         url: page.url().replace(origin, ""),
+        takenAt: new Date().toISOString(),
         text: visibleText.length > limit ? `${excerpt}\n[Excerpt truncated]` : visibleText,
         buttons: await buttons(panel),
         fields: await fields(panel),

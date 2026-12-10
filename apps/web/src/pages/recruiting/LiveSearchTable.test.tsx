@@ -72,7 +72,9 @@ it("shows found people with their profile fields at once, the grade when given, 
 });
 
 it("shows the opening search's people, still being graded, before the role has saved its request", async () => {
-  roleCandidates.mockResolvedValueOnce({ items: [row("a"), row("old", "Strong")] });
+  roleCandidates.mockResolvedValueOnce({
+    items: [row("a"), row("old", "Strong"), { ...row("contact"), sourced: { discovered: false } }],
+  });
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () => {
