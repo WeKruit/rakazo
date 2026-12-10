@@ -438,6 +438,8 @@ export function compactRoleState(chat, progress, people) {
           stopped: progress.stopped,
           ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
           ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
+          // Counted people with a current hard requirement still unconfirmed (they count, 12-10 16:01).
+          ...(typeof progress.countedUnconfirmed === "number" ? { countedUnconfirmed: progress.countedUnconfirmed } : {}),
         }
       : {}),
     ...(people
