@@ -7656,7 +7656,8 @@ export async function saveRecruitingCalibrationRound<P>(
   if (current?.status === "completed") return current.result;
   const planned = await planCalibrationRound(prisma, actor, trusted.runId, input);
   const prepared = await prepare(planned);
-  return prisma.$transaction(async (tx) => {
+  let continuation: (Actor & { roleId: string; threadId: string; botId: string; round: number }) | undefined;
+  const saved = await prisma.$transaction(async (tx) => {
     const { run, thread } = await lockLiveRecruitingRun(tx, actor, trusted.runId, false);
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "external_effects" WHERE "id" = ${trusted.effectId} FOR NO KEY UPDATE`,
@@ -7726,12 +7727,7 @@ export async function saveRecruitingCalibrationRound<P>(
         effectId: saving.id,
         candidateKeys: keys,
       });
-      await continueRoleDiscovery(
-        tx,
-        { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId },
-        `round:${round.round}`,
-        input.requestId,
-      );
+      continuation = { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId, round: round.round };
     }
     const completed = await tx.externalEffect.updateMany({
       where: {
@@ -7756,6 +7752,19 @@ export async function saveRecruitingCalibrationRound<P>(
     });
     return result;
   });
+  // The open request goes on after the list is posted, in its own transaction: it reads the
+  // whole role twice, and inside the posting transaction it outran the 15 s limit on a busy stage
+  // and the list was refused (round W 12-10: 12 posts refused). A failure here leaves the list
+  // posted; the search's own follow-up continues the request.
+  if (continuation && input.requestId) {
+    const { round, ...key } = continuation;
+    await prisma
+      .$transaction((tx) => continueRoleDiscovery(tx, key, `round:${round}`, input.requestId))
+      .catch((error) =>
+        getLogger().warn("recruiting.round.continuation_failed", { roleId: key.roleId, error: String(error) }),
+      );
+  }
+  return saved;
 }
 
 

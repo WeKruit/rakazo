@@ -193,6 +193,10 @@ const story = STORY && {
   maxTurns: Number(option("--turns", "8")),
   persona: /\p{Script=Han}/u.test(STORY) ? PERSONAS.AGENCY_RECRUITER : PERSONAS.US_RECRUITER,
   goals: [STORY],
+  // A story can play on a shared fixture account (--account batch), e.g. one holding a mailbox;
+  // with RAKAZO_SIM_RECIPIENTS set, its sends are held to those internal inboxes.
+  ...(option("--account") ? { account: option("--account") } : {}),
+  ...(RECIPIENTS.length ? { sends: true } : {}),
 };
 const JOURNEYS = [
   ...WRITTEN,
@@ -1607,9 +1611,9 @@ async function play(journey, label, owner, mailbox, out) {
       const seen = await ui.view();
       last.screen = { ...seen, text: seen.text.slice(-2500) };
     }
-    // Mail that arrived while the last send was being observed starts its own role turn: let it
-    // finish, so the transcript shows what the recruiter is told about it.
-    if (last?.candidateMail?.length) await settle(rpc, { quietMs: 30_000, limitMs: 4 * 60_000 });
+    // A candidate's mail starts its own role turn, also one that lands after the last move: let
+    // it finish, so the transcript shows what the recruiter is told about it.
+    if (turns.some((turn) => turn.candidateMail?.length)) await settle(rpc, { quietMs: 30_000, limitMs: 4 * 60_000 });
     // Keep the recruiter's departure and any later worker effect as separate observations.
     const leftAt = new Date().toISOString();
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);

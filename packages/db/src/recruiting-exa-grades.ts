@@ -13,42 +13,16 @@ export type OriginalExaGrade = {
   providerEffectId: string;
 };
 
-/** The immutable occurrence is the normalized projection of this one connector result. The
- * report retains the provider's score even where a legacy self-grade already occupied grade.
- * A named recheck or an old save_grades page cannot become a person's discovery grade. */
+/** Each person's original search grade on these roles, as saved when the page that gave it
+ * completed (recruiting_candidate_exa_grades, kept by the recruiting_project_exa_grades trigger
+ * from the immutable occurrences). The report retains the provider's score even where a legacy
+ * self-grade already occupied grade; a named recheck or an old save_grades page cannot become a
+ * person's discovery grade. */
 export function originalExaGradesSql(roleIds: readonly string[], keys?: readonly string[]) {
-  return Prisma.sql`SELECT DISTINCT ON (o."roleId",o."candidateKey")
-    o."roleId",o."candidateKey",value.grade,value.score,o.reason,
-    o."pageId",page."roleRevisionId", native.id AS "providerEffectId"
-    FROM recruiting_candidate_occurrences o
-    JOIN recruiting_candidate_pages page ON page."effectId"=o."pageId" AND page."roleId"=o."roleId"
-    JOIN external_effects saving ON saving.id=page."effectId" AND saving.kind='recruiting_research'
-      AND saving.status='completed' AND saving.request->>'operation'='save_search'
-    JOIN external_effects native ON native.id=o."profileSourceEffectId" AND native."spaceId"=saving."spaceId" AND native."runId"=saving."runId"
-      AND native."recruitingExaSource" AND native.status='completed'
-    CROSS JOIN LATERAL (SELECT COALESCE(native.result->'providerResult',native.result) AS result) provider
-    CROSS JOIN LATERAL (SELECT COALESCE(provider.result->'recruitingSearchBinding',provider.result#>'{recruitingQuickSearch,binding}') AS binding) bound
-    LEFT JOIN LATERAL (
-      SELECT 1 AS verified
-      FROM (SELECT provider.result#>>'{content,0,text}' AS raw) call
-      CROSS JOIN LATERAL (SELECT CASE WHEN call.raw IS JSON OBJECT THEN call.raw::jsonb END AS receipt) terminal
-      WHERE binding IS NULL
-        AND receipt->>'status'='completed' AND starts_with(receipt->>'id','agent_run_')
-        AND jsonb_typeof(receipt->'request')='object' AND receipt#>'{request,input,data}' IS NULL
-        AND jsonb_typeof(receipt#>'{output,structured,people}')='array'
-      LIMIT 1
-    ) historical ON binding IS NULL
-    CROSS JOIN LATERAL (SELECT
-      jsonb_path_query_first(o.report,'$.fields[*] ? (@.label == "Match tier").value') #>> '{}' AS tier,
-      jsonb_path_query_first(o.report,'$.fields[*] ? (@.label == "Match score").value') #>> '{}' AS score
-    ) report
-    CROSS JOIN LATERAL (SELECT COALESCE(o."matchFields"->>'match_tier',report.tier) AS grade,
-      CASE WHEN jsonb_typeof(o."matchFields"->'match_score')='number' THEN (o."matchFields"->>'match_score')::float8
-        WHEN report.score ~ '^[0-9]{1,3}$' THEN report.score::float8 END AS score) value
-    WHERE o."roleId" IN (${Prisma.join(roleIds)}) ${keys ? Prisma.sql`AND o."candidateKey" IN (${Prisma.join(keys)})` : Prisma.empty}
-      AND ((binding->>'roleId'=o."roleId" AND binding->'candidateKeys'='[]'::jsonb AND binding ? 'runId') OR historical.verified=1)
-      AND value.grade IN (${Prisma.join([...RECRUITING_GRADES])}) AND value.score BETWEEN 0 AND 100
-    ORDER BY o."roleId",o."candidateKey",page."observedAt",page."effectId" COLLATE "C",o."rowIndex"`;
+  return Prisma.sql`SELECT g."roleId",g."candidateKey",g.grade,g.score,g.reason,
+    g."pageId",g."roleRevisionId",g."providerEffectId"
+    FROM recruiting_candidate_exa_grades g
+    WHERE g."roleId" IN (${Prisma.join(roleIds)}) ${keys ? Prisma.sql`AND g."candidateKey" IN (${Prisma.join(keys)})` : Prisma.empty}`;
 }
 
 export async function readOriginalExaGrades(

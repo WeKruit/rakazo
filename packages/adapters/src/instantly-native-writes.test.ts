@@ -109,7 +109,7 @@ describe("native reply_to_email", () => {
     vi.fn(async (method: string, path: string) => {
       if (method === "GET" && path === `/emails/${ORIGINAL.id}`) return OWN;
       if (method === "GET" && path === "/accounts/team%40example.test") return { email: "team@example.test" };
-      if (method === "POST" && path === "/emails/reply") return { id: "sent-2", to_address_email_list: recordedTo };
+      if (method === "POST" && path === "/emails/forward") return { id: "sent-2", to_address_email_list: recordedTo };
       throw new Error(`unexpected ${method} ${path}`);
     });
   const sendFollowUp = (rest: ReturnType<typeof followUp>) =>
@@ -118,8 +118,16 @@ describe("native reply_to_email", () => {
       body: { text: "Add me on WeChat" },
     });
 
-  it("follows up in the thread of the mailbox's own email to its one recipient", async () => {
-    await expect(sendFollowUp(followUp("ada@example.test"))).resolves.toMatchObject({ id: "sent-2" });
+  it("follows up on the mailbox's own email to its one recipient, named explicitly", async () => {
+    // A reply would go to the replied email's sender (the mailbox itself, per the provider docs).
+    const rest = followUp("ada@example.test");
+    await expect(sendFollowUp(rest)).resolves.toMatchObject({ id: "sent-2" });
+    expect(rest).toHaveBeenLastCalledWith("POST", "/emails/forward", expect.objectContaining({
+      reply_to_uuid: ORIGINAL.id,
+      to_address_email_list: "ada@example.test",
+      include_original_body: false,
+      subject: expect.stringMatching(/^Re: /),
+    }));
   });
 
   it("reports a follow-up the provider addressed to someone else as not received", async () => {

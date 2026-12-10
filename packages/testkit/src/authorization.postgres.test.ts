@@ -2020,6 +2020,14 @@ describeWithDatabase("API authorization and resource isolation", () => {
       await sweepUser("keep");
       const active = await sweepUser("active");
       await sweepUser("real", "rakazo.test");
+      const sender = await sweepUser("sender");
+      await handles.prisma.sendingMailboxAssignment.create({
+        data: {
+          email: `sweep-${stamp}@mail.example.test`,
+          userId: sender.id,
+          assignedByUserId: ownerActor.userId,
+        },
+      });
       await handles.prisma.session.create({
         data: {
           id: `sweep-session-${stamp}`,
@@ -2055,7 +2063,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
             orderBy: { email: "asc" },
           })
         ).map((user) => user.email.split("-")[1]),
-      ).toEqual(["active", "keep", "real"]);
+      ).toEqual(["active", "keep", "real", "sender"]);
     } finally {
       await rpc(app, owner, "deployment/update", {
         signupsEnabled: true,

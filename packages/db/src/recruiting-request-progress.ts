@@ -912,7 +912,15 @@ export async function setRoleSearchTarget(
   });
   if ("resume" in input) {
     if (!latest) throw new Error("This role has no saved search request.");
-    const limit = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId)?.limitedAt;
+    // The whole role read runs only when a run of this role ever stopped at a cost or time limit:
+    // a resume transaction read the role three times and outran its 15 s limit on a busy stage
+    // (round W pause play 12-10: five resumes refused in a row).
+    const everLimited = await tx.$queryRaw<unknown[]>`SELECT 1 FROM runs n
+      JOIN recruiting_roles r ON r."sourceThreadId"=n."threadId" AND r.id=${scope.roleId}
+      WHERE n."stopKind" IN ('cost','time') LIMIT 1`;
+    const limit = everLimited.length
+      ? (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId)?.limitedAt
+      : undefined;
     if (limit && source.createdAt <= limit)
       throw new Error("Resuming after a limit requires a new recruiter instruction.");
     if (latest.providerRefusedThroughSeq != null) {

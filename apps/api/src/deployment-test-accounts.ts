@@ -14,9 +14,10 @@ export interface IdleTestAccountSweep {
 /**
  * The deployment owner removes test accounts that runs left behind, also when the run lost the
  * account's password. Only example.com accounts that are older than the idle window and have had
- * no run or sign-in inside it qualify; the owner's own account never does. Each account goes
- * through the same deletion as a user deleting their own account: the configured `beforeDelete`
- * cleanup, then better-auth's internal adapter (as better-auth's admin `removeUser` does).
+ * no run or sign-in inside it qualify; the owner's account and accounts holding a sending mailbox
+ * never do. Each account goes through the same deletion as a user deleting their own account: the
+ * configured `beforeDelete` cleanup, then better-auth's internal adapter (as better-auth's admin
+ * `removeUser` does).
  */
 export async function removeIdleTestAccounts(
   prisma: PrismaClient,
@@ -25,8 +26,19 @@ export async function removeIdleTestAccounts(
   input: IdleTestAccountSweep,
 ): Promise<{ removed: string[]; failed: { email: string; error: string }[]; more: boolean }> {
   const cutoff = new Date(Date.now() - input.idleHours * 3_600_000);
-  const owners = await prisma.deploymentSettings.findMany({ select: { ownerUserId: true } });
-  const protectedIds = [ownerUserId, ...owners.flatMap((row) => row.ownerUserId ?? [])];
+  const [owners, mailboxes] = await Promise.all([
+    prisma.deploymentSettings.findMany({ select: { ownerUserId: true } }),
+    // An account holding a sending mailbox is a fixture the send checks reuse.
+    prisma.sendingMailboxAssignment.findMany({
+      where: { userId: { not: null } },
+      select: { userId: true },
+    }),
+  ]);
+  const protectedIds = [
+    ownerUserId,
+    ...owners.flatMap((row) => row.ownerUserId ?? []),
+    ...mailboxes.flatMap((row) => row.userId ?? []),
+  ];
   const candidates = await prisma.user.findMany({
     where: {
       email: { endsWith: TEST_DOMAIN, mode: "insensitive" },

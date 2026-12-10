@@ -4255,12 +4255,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         where: { id: server.id },
         data: { endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT, revision: { increment: 1 } },
       });
-      expect(await lookup()).toBeUndefined();
+      // The grade was saved when its page completed; rewriting receipts afterwards changes nothing.
+      expect(await lookup()).toEqual(older);
       await tx.externalEffect.update({
         where: { id: imitation.id },
         data: { result: envelope(body, recovered) },
       });
-      expect(await lookup()).toBeUndefined();
+      expect(await lookup()).toEqual(older);
       return imitation.id;
     });
     const fakeSaveKey = `save-unrelated-${suffix}`;
@@ -4271,8 +4272,12 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const savedFake = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
       where: { pageId: fakeSave.id, candidateKey: originalKey },
     });
-    expect(savedFake.shown).not.toHaveProperty("gradeSource");
-    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).has(originalKey)).toBe(false);
+    // The person keeps the grade their first page gave; the unrelated page adds none of its own.
+    expect(savedFake.shown).toMatchObject({ alreadyGraded: true, gradeSourceEffectId: read.id });
+    // A page saved from the unrelated source never becomes the person's grade.
+    const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
+    expect(grades.get(originalKey)).toMatchObject({ providerEffectId: read.id });
+    expect([...grades.values()].filter((g) => g.providerEffectId === fakeId)).toEqual([]);
   });
   it("reserves only the genuine shortage while original language checks settle", async () => {
     const hard = {
