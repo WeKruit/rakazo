@@ -258,11 +258,18 @@ export function createBackgroundJobHandlers(deps: {
         await deps.driveSession(payload.sessionId, signal, payload.approvalEffectId);
         return;
       }
-      while (
-        (await deps.driveSession(payload.sessionId, signal)) === "released" &&
-        !signal.aborted &&
-        (await pendingSessionInputs(deps.prisma, payload.sessionId)).length > 0
-      );
+      for (;;) {
+        const outcome = await deps.driveSession(payload.sessionId, signal);
+        // Which drive took a session and how it ended: a session left mid-turn by a restart was
+        // never driven again for 23 minutes (stage round AG 12-10) and no log said why.
+        getLogger().info("session.drive.outcome", { sessionId: payload.sessionId, outcome });
+        if (
+          outcome !== "released" ||
+          signal.aborted ||
+          !(await pendingSessionInputs(deps.prisma, payload.sessionId)).length
+        )
+          break;
+      }
     },
     "session.cutover": async () => {
       await cutoverToSessions({ prisma: deps.prisma, events: deps.events });
