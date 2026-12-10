@@ -1839,6 +1839,7 @@ model RecruitingRole {
   currentRevision RecruitingRoleRevision @relation("CurrentRecruitingRevision", fields: [currentRevisionId], references: [id], onDelete: NoAction)
   revisions RecruitingRoleRevision[] @relation("RecruitingRoleRevisions")
   activeThreads Thread[] @relation("ActiveRecruitingRole")
+  exaGrades RecruitingCandidateExaGrade[]
   candidates RecruitingCandidate[]
   sourcePages RecruitingCandidatePage[]
   reminders RecruitingReminder[]
@@ -1975,6 +1976,28 @@ model RecruitingCandidate {
 }
 
 /// One native get_rows effect, including genuine zero-row pages; never a synthetic sentinel row.
+/// A person's original search grade on a role, saved when the page that gave it completed
+/// (trigger recruiting_project_exa_grades on external_effects). Readers use this instead of
+/// deriving the grade from the page, saving and provider receipts.
+model RecruitingCandidateExaGrade {
+  roleId String
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  candidateKey String
+  userId String
+  spaceId String
+  grade String
+  score Float
+  reason String?
+  pageId String
+  page RecruitingCandidatePage @relation(fields: [pageId], references: [effectId], onDelete: Cascade)
+  roleRevisionId String
+  providerEffectId String
+
+  @@id([roleId, candidateKey])
+  @@index([pageId], map: "recruiting_candidate_exa_grades_page_idx")
+  @@map("recruiting_candidate_exa_grades")
+}
+
 model RecruitingCandidatePage {
   effectId String @id
   effect ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
@@ -1990,6 +2013,7 @@ model RecruitingCandidatePage {
   observedAt DateTime
   /// Null means the native receipt did not establish an accepted row array.
   rowCount Int?
+  exaGrades RecruitingCandidateExaGrade[]
   occurrences RecruitingCandidateOccurrence[]
 
   @@index([roleId, observedAt, effectId])
