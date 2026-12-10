@@ -499,7 +499,7 @@ test("find-N records decide unposted verified people once the search has finishe
   assert.deepEqual(findNProblems(running), []);
   assert.equal(findNOutcome({}, []), null);
   // A later request (30 more) never stands in for the first one.
-  const timeline = [{ readAt: "t1", roles: [{ request: "first", target: 50, counted: 69, remaining: 0, stopped: false }] }];
+  const timeline = [{ readAt: "t1", roles: [{ savedFindRequest: "first", target: 50, counted: 69, remaining: 0, stopped: false }] }];
   const later = findNOutcome({ findN: 50 }, role({ countedForRequest: 49, verifiedNotShownInChat: 0 }, { requestId: "later", target: 30, counted: 49 }), timeline);
   assert.equal(later.countedForRequest, 69);
   assert.equal(later.met, true);
