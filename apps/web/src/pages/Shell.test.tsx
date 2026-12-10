@@ -4582,6 +4582,18 @@ it("shows the ongoing role search charge and hold from Results in the open conve
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent).not.toContain("USD");
 });
 
+it("keeps one live people table when the role's request is saved", async () => {
+  const view = await renderFeedbackShell("group", [], { openFeedback: false });
+  const before = document.querySelector("[data-live-search-slot]");
+  expect(before).not.toBeNull();
+  const progress = { requestId: "rq", shortlistedCount: 0, target: 10, counted: 0, remaining: 10, stopped: false };
+  for (const group of view.bootstrap.groups) Object.assign(group, { progress });
+  await view.render();
+  expect(document.querySelector('[aria-label="Search in progress"]')).not.toBeNull();
+  // Swapping the table for another dropped the people streamed into it (round AH 12-10).
+  expect(document.querySelector("[data-live-search-slot]")).toBe(before);
+});
+
 it("stops the search that starts while the role chat stays open", async () => {
   let resolveSearch!: (value: unknown) => void;
   shellApi.recruiting.workEstimate.mockImplementation(() => new Promise((resolve) => { resolveSearch = resolve; }));
