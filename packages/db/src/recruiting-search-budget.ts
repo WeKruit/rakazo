@@ -1,5 +1,6 @@
 import type { Prisma } from "./client.js";
 import { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
+import { RecruitingDiscoveryDeferred } from "./recruiting-request-progress.js";
 import { accountSpend } from "./usage.js";
 
 export type RecruitingSearchBudget = { minimum: number; maximum: number };
@@ -28,7 +29,9 @@ export async function reserveRecruitingSearchBudget(
       ? current.approvedTotalUsd - current.reservedUsd - current.settledUsd
       : Number.POSITIVE_INFINITY;
   if (remaining + 1e-8 < budget.minimum)
-    throw new Error(
+    // A refusal the agent reads as such (round Y 12-10: masked as "did not return a successful
+    // result", the role retried and then handed the search back to the recruiter).
+    throw new RecruitingDiscoveryDeferred(
       "The remaining authorized USD total for this request does not cover this search effort. Deliver available results and clarify the cost before starting another paid search.",
     );
   const [held] = await tx.$queryRaw<{ amount: number }[]>`
@@ -40,7 +43,9 @@ export async function reserveRecruitingSearchBudget(
     : Number.POSITIVE_INFINITY;
   const amount = Math.min(budget.maximum, Math.round(Math.min(available, remaining) * 1e8) / 1e8);
   if (amount < budget.minimum)
-    throw new Error("The remaining account budget does not cover this search effort.");
+    throw new RecruitingDiscoveryDeferred(
+      "The remaining account budget does not cover this search effort while other searches hold their reservations.",
+    );
   const changed = await tx.$executeRaw`UPDATE external_effects SET "recruitingReservedUsd"=${amount}
     WHERE "idempotencyKey"=${creationKey} AND "runId"=${runId} AND "spaceId"=${actor.spaceId}
       AND status='executing' AND "recruitingReservedUsd" IS NULL`;

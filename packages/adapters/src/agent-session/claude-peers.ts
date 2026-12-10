@@ -3,6 +3,9 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import { recruitingOpeningSearchJob } from "@rakazo/adapter-kit";
+import { getLogger } from "@rakazo/logging";
 import { recruitingBotKey } from "@rakazo/core";
 import {
   ensureConversationSession,
@@ -35,6 +38,8 @@ type PeerScope = {
   prisma: PrismaClient;
   wake: (sessionId: string) => Promise<void>;
   notify?: (threadId: string, seq: number) => Promise<unknown>;
+  /** Starts the opening people search of a role Kruit opens (quick-search.ts). */
+  jobs?: Pick<JobPublisher, "enqueue">;
 };
 
 type RecruiterSource = { messageId: string; materialMessageId?: string; originalRequestId?: string | null; words?: string; confirmedOriginalTerms?: boolean };
@@ -44,7 +49,9 @@ export function selectRecruiterSource(
   active: ReadonlyMap<string, RecruiterSource> | undefined,
   messageId?: string,
 ) {
-  if (!messageId) return (active?.size ?? 0) > 1 ? undefined : current;
+  // A recruiter message that steered a turn begun by a role's report or a wake is that turn's only
+  // recruiter source, though the turn itself has none.
+  if (!messageId) return active?.size ? (active.size > 1 ? undefined : [...active.values()][0]) : current;
   const exact = active?.get(messageId) ?? (current?.messageId === messageId ? current : undefined);
   if (exact) return exact;
   if (!active?.size) return current?.originalRequestId === messageId ? current : undefined;
@@ -370,21 +377,19 @@ export async function openClaudePeer(scope: PeerScope) {
       );
     },
     /**
-     * Kruit forwarding while the role waits on its recruiter card: the role's run is paused
-     * (`waiting_input`), and a native peer message would start a turn under that paused run, whose
-     * tools refuse every write (12-05 reference journey). The forwarded recruiter message instead
-     * enters the role conversation as the recruiter's own typed message, which answers the waiting
-     * card (Claude Code AskUserQuestion takes typed text as the answer) and resumes the role.
-     * Returns false when the role is not waiting, so the native send goes ahead.
+     * Every recruiter message Kruit forwards to an existing role enters the role conversation the
+     * way the opening request does (`deliverOpening`): as the recruiter's own message, copied there,
+     * and the role's input. The role's turn then acts for that message, so actions that need the
+     * recruiter's own words for this role accept it (round J 12-09: a native peer message started
+     * a teammate turn, and "make the AZ license nice-to-have" could not resume the search). While
+     * the role waits on its card, the message is the typed answer (Claude Code AskUserQuestion
+     * takes typed text as the answer); while it works, it steers that turn like a typed message.
+     * Returns the delivery id, or undefined when there is no copied recruiter message to deliver.
      */
-    async deliverBesideCard(to: string, body: string, source: RecruiterSource) {
-      if (!home) return false;
+    async deliverRecruiterMessage(to: string, body: string, source: RecruiterSource) {
+      if (!home) return undefined;
       const target = await endpointFor(to);
-      if (!target) return false;
-      const waiting = await prisma.run.count({
-        where: { threadId: target.threadId, botId, status: "waiting_input" },
-      });
-      if (!waiting) return false;
+      if (!target) return undefined;
       const copied = await prisma.message.findFirst({
         where: {
           threadId: target.threadId,
@@ -394,16 +399,88 @@ export async function openClaudePeer(scope: PeerScope) {
         },
         select: { id: true },
       });
-      if (!copied) return false;
-      const { sessionId } = await prisma.$transaction((tx) =>
-        submitConversationInput(
-          tx,
-          { ...actor, threadId: target.threadId, botId },
-          { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body } },
-        ),
-      );
+      if (!copied) return undefined;
+      const { sessionId, inputId } = await prisma.$transaction(async (tx) => {
+        // A repeated send of the same recruiter message is the delivery already made.
+        const earlier = await tx.sessionInput.findFirst({
+          where: { messageId: copied.id, session: { threadId: target.threadId, botId } },
+          select: { id: true, sessionId: true },
+        });
+        return earlier
+          ? { sessionId: earlier.sessionId, inputId: earlier.id }
+          : submitConversationInput(
+              tx,
+              { ...actor, threadId: target.threadId, botId },
+              { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body } },
+            );
+      });
       await scope.wake(sessionId);
-      return true;
+      return inputId;
+    },
+    /**
+     * The recruiter's original request reaches a role Kruit just opened at once, as the request
+     * copied into the role's conversation, instead of after Kruit's next model step writes a
+     * native SendMessage (round G 12-09: that step sat on the path of every new role's start).
+     * Agent SDK handoffs pass the conversation itself to the receiving agent (OpenAI Agents SDK
+     * handoffs; Claude Code teammates receive the original task). Returns the delivery id.
+     */
+    async deliverOpening(
+      opened: { address: string; threadId: string; groupId: string },
+      source: RecruiterSource,
+    ) {
+      if (!home || !source?.messageId) return undefined;
+      const body = await this.sourceFor(
+        opened.address,
+        "Kruit opened this role from the recruiter's request below. It is your assignment.",
+        source,
+      );
+      const copied = await prisma.message.findFirst({
+        where: {
+          threadId: opened.threadId,
+          clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
+          role: "user",
+          botId: null,
+        },
+        select: { id: true },
+      });
+      if (!copied) return undefined;
+      const { sessionId, inputId, link } = await prisma.$transaction(async (tx) => {
+        const submitted = await submitConversationInput(
+          tx,
+          { ...actor, threadId: opened.threadId, botId },
+          { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body } },
+        );
+        const link = await confirmRoleOpeningDelivery(tx, {
+          ...actor,
+          botId,
+          sourceThreadId: threadId,
+          roleThreadId: opened.threadId,
+          roleGroupId: opened.groupId,
+          sourceMessageId: source.messageId,
+          deliveryId: submitted.inputId,
+        });
+        return { sessionId: submitted.sessionId, inputId: submitted.inputId, link };
+      });
+      if (link) await scope.notify?.(link.threadId, link.seq);
+      await scope.wake(sessionId);
+      // The first people come from the recruiter's own words while the role starts on them.
+      const roleId = opened.address.startsWith("role-") ? opened.address.slice("role-".length) : "";
+      const query = source.words?.trim();
+      if (roleId && query)
+        await scope.jobs
+          ?.enqueue(
+            recruitingOpeningSearchJob({
+              threadId: opened.threadId,
+              botId,
+              roleId,
+              messageId: copied.id,
+              query: query.slice(0, 4_000),
+            }),
+          )
+          .catch((error: unknown) =>
+            getLogger().warn("recruiting.opening_search.not_scheduled", { error: String(error) }),
+          );
+      return inputId;
     },
     async recordOpeningReceipt(
       tx: Prisma.TransactionClient,

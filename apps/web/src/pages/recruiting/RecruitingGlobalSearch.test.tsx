@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+import "../../lib/query.test-support";
 
+import { ORPCError } from "@orpc/client";
 import type { RecruitingContact, RecruitingSearchTarget } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -140,7 +142,8 @@ it("ignores a previous search completing after the newer query and exposes parti
     ),
   );
   await type("old");
-  calls.mail.mockRejectedValueOnce(new Error("unavailable"));
+  // A refusal is the answer; a network failure would be retried first.
+  calls.mail.mockRejectedValueOnce(new ORPCError("BAD_REQUEST"));
   await type("new");
   expect(container.textContent).toContain("Some results could not be loaded.");
   expect(container.textContent).toContain("Avery");
@@ -231,5 +234,6 @@ it("waits for every scope before displaying an empty result and cancels on space
   expect(oldSignal.aborted).toBe(true);
   await act(async () => targets({ items: [{ ...role, title: "Other space" }] }));
   expect(container.textContent).not.toContain("Other space");
-  expect(container.textContent).not.toContain("Avery");
+  // The new space is searched afresh.
+  expect(calls.targets).toHaveBeenCalledTimes(2);
 });

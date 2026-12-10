@@ -1,14 +1,16 @@
+import "../../lib/query.test-support";
 // @vitest-environment jsdom
 
 import { ORPCError } from "@orpc/client";
 import type {
   GlobalRecruitingInboxOutput,
   Group,
+  Me,
   RecruitingAccountViewOutput,
   RecruitingCorrespondence,
 } from "@rakazo/contracts";
 import type { ComponentProps, ReactNode } from "react";
-import { act } from "react";
+import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -43,6 +45,8 @@ vi.mock("../../lib/rpc", () => ({
 vi.mock("./RecruitingRoutines", () => ({ RecruitingRoutines: () => null }));
 
 import { publishRecruitingChange } from "../../lib/recruiting-changes";
+import { createRecruitingReadCache } from "../../lib/recruiting-read-cache";
+import { useShellRecruitingRefresh } from "../shell/useShellRecruitingRefresh";
 import { AccountRecruitingView } from "./AccountRecruitingView";
 
 const roles = ["one", "two"].map((id) => ({
@@ -127,7 +131,7 @@ const host = document.createElement("div");
 const root = createRoot(host);
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => vi.clearAllMocks());
-it("reads each role on its own, shows one calendar, role labels and a picker that filters without opening chat", async () => {
+it("reads a page of roles in one request, shows one calendar, role labels and a picker that filters without opening chat", async () => {
   read.mockImplementation(async (input: { roleId?: string }) =>
     input.roleId
       ? { ...data, items: data.items.filter((item) => item.roleId === input.roleId) }
@@ -151,12 +155,8 @@ it("reads each role on its own, shows one calendar, role labels and a picker tha
         </MemoryRouter>,
       ),
     );
-    expect(read).toHaveBeenCalledTimes(3);
-    expect(read.mock.calls.map(([input]) => input)).toEqual([
-      { view: "roles", roleDirectoryOnly: true, limit: 5 },
-      { view: "interview", roleId: "one", limit: 1 },
-      { view: "interview", roleId: "two", limit: 1 },
-    ]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]![0]).toEqual({ view: "interview", cursor: undefined, limit: 5 });
     expect(host.querySelectorAll('[aria-label="Calendar"]').length).toBe(1);
     expect(host.textContent).toContain("Role one / Role two · Candidate interview");
     const picker = host.querySelector<HTMLSelectElement>('select[aria-label="Role"]')!;
@@ -164,8 +164,8 @@ it("reads each role on its own, shows one calendar, role labels and a picker tha
       picker.value = "two";
       picker.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(read).toHaveBeenCalledTimes(4);
-    expect(read.mock.calls[3]![0]).toEqual({
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls[1]![0]).toEqual({
       view: "interview",
       roleId: "two",
       cursor: undefined,
@@ -370,21 +370,39 @@ it("pages saved mail by number and reads only the chosen page", async () => {
 
 it("reads the open Inbox again when the account stream says recruiting rows changed", async () => {
   vi.useFakeTimers();
+  // The shell's account refresh, with no conversation open: the page re-reads on its signal.
+  function WithShellRefresh() {
+    const [, setRecruitingRefresh] = useState(0);
+    const recruitingReadCache = useRef(createRecruitingReadCache());
+    const { accountRecruitingRefresh } = useShellRecruitingRefresh({
+      userId: "user",
+      bootstrapMe: { userId: "user", spaceId: "space" } as Me,
+      botsRefreshUser: { current: { id: "user" } },
+      snapshotRef: { current: null },
+      activeGroupId: { current: undefined },
+      activeBotId: { current: undefined },
+      recruitingReadCache,
+      setRecruitingRefresh,
+    });
+    return (
+      <AccountRecruitingView
+        spaceId="space"
+        accountKey="user-space"
+        groups={[{ id: "recruiting-global-user" } as Group]}
+        bots={[]}
+        refreshSignal={accountRecruitingRefresh}
+        onOpenNavigation={() => {}}
+        onOpenConnections={() => {}}
+      />
+    );
+  }
   const container = document.createElement("div");
   const pageRoot = createRoot(container);
   try {
     await act(async () =>
       pageRoot.render(
         <MemoryRouter initialEntries={["/app?view=inbox&role=all"]}>
-          <AccountRecruitingView
-            spaceId="space"
-            accountKey="user-space"
-            groups={[{ id: "recruiting-global-user" } as Group]}
-            bots={[]}
-            refreshSignal={0}
-            onOpenNavigation={() => {}}
-            onOpenConnections={() => {}}
-          />
+          <WithShellRefresh />
         </MemoryRouter>,
       ),
     );
@@ -1098,43 +1116,32 @@ it("lists every role's people in one server-paged table", async () => {
     container.remove();
   }
 });
-it("shows the interview calendar for arrived roles and marks only the rest as loading", async () => {
-  read.mockImplementation((input: { view: string; roleId?: string }) =>
-    input.view === "roles"
-      ? Promise.resolve({
-          roles,
-          items: roles.map((role) => ({ roleId: role.id })),
-          nextCursor: null,
-        })
-      : input.roleId === "one"
-        ? new Promise(() => {})
-        : Promise.resolve({
-            ...data,
-            items: data.items.filter((item) => item.roleId === "two"),
-          }),
-  );
+it("keeps the page on screen through a live refresh while the fresh read runs", async () => {
+  // The read key carried the live refresh, so each update blanked the page and remounted it.
+  read.mockResolvedValueOnce(data).mockImplementation(() => new Promise(() => {}));
   const container = document.createElement("div");
   const pageRoot = createRoot(container);
+  const page = (refreshSignal: number) => (
+    <MemoryRouter initialEntries={["/app?view=shortlist&role=two"]}>
+      <AccountRecruitingView
+        spaceId="space"
+        accountKey="account"
+        groups={[]}
+        bots={[]}
+        refreshSignal={refreshSignal}
+        onOpenNavigation={() => {}}
+        onOpenConnections={() => {}}
+      />
+    </MemoryRouter>
+  );
   try {
-    await act(async () =>
-      pageRoot.render(
-        <MemoryRouter initialEntries={["/app?view=interview&role=all"]}>
-          <AccountRecruitingView
-            spaceId="space"
-            accountKey="user-space"
-            groups={[]}
-            bots={[]}
-            refreshSignal={0}
-            onOpenNavigation={() => {}}
-            onOpenConnections={() => {}}
-          />
-        </MemoryRouter>,
-      ),
-    );
-    expect(container.querySelectorAll('[aria-label="Calendar"]').length).toBe(1);
-    const loading = [...container.querySelectorAll('[role="status"]')];
-    expect(loading.length).toBeGreaterThan(0);
-    expect(loading.every((node) => node.closest('[aria-busy="true"]'))).toBe(true);
+    await act(async () => pageRoot.render(page(0)));
+    const roleOptions = () =>
+      [...container.querySelectorAll("option")].map((option) => option.textContent);
+    expect(roleOptions()).toContain("Role two");
+    await act(async () => pageRoot.render(page(1)));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(roleOptions()).toContain("Role two");
   } finally {
     await act(async () => pageRoot.unmount());
   }
@@ -1175,6 +1182,7 @@ it("groups Contacts and Shortlist under Candidates and keeps selected-role conte
     expect(container.querySelector("h1")?.textContent).toBe("Job Brief");
     expect(read).toHaveBeenLastCalledWith(
       expect.objectContaining({ view: "brief", roleId: "two" }),
+      { context: { readPriority: "page" } },
     );
   } finally {
     await act(async () => pageRoot.unmount());

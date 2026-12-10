@@ -28,7 +28,7 @@ export async function lockedCardMessage(
     select: { id: true, threadId: true },
   });
   if (!found) return null;
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${found.threadId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${found.threadId} FOR NO KEY UPDATE`;
   const message = await tx.message.findUnique({
     where: { id: found.id },
     select: {
