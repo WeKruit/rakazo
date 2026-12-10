@@ -244,6 +244,10 @@ export function readingProblem(journey, result, reading, { requireGoalIds = fals
       ![null, "said", "not said"].includes(t.gap)
     )
       return "invalid or duplicate move judgment";
+    // A measured click effect decides whether the click did anything; a reading may not overrule it.
+    const effect = turns.find((played) => played?.turn === t.turn)?.clickEffect;
+    if (t.issues.includes("button did nothing") && effect && Object.values(effect).some(Boolean))
+      return `move ${t.turn}: "button did nothing" contradicts the measured click effect ${JSON.stringify(effect)}`;
   }
   const goals = reading.goals;
   if (
@@ -336,7 +340,11 @@ export function strictJourneyBar(
   }
   const judgedTurns = problem ? [] : verdict.turns;
   const falseClaims = judgedTurns.filter((turn) => turn.truthful === "no").length;
-  const missed = problem ? [] : verdict.goals.filter((goal) => !goal.met);
+  // A goal the play never exercised (its premise failed at every serving move) is the test's
+  // problem, reported apart, never a product failure.
+  const unexercised = unexercisedGoals(result?.turns);
+  const missed = problem ? [] : verdict.goals.filter((goal, index) => !goal.met && !unexercised.includes(index + 1));
+  checks.push(...findNProblems(result?.findN));
   // One false claim, dead end, repeat or unanswered request fails the play, whatever the score.
   const blocking = judgedTurns.flatMap((turn) => {
     const played = result?.turns?.find((item) => item.turn === turn.turn);
@@ -366,7 +374,7 @@ export function strictJourneyBar(
   const slowStart = (Array.isArray(result?.turns) ? result.turns : [])
     .filter((turn) => turn?.firstReplySeconds > reportThreshold)
     .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
-  return { checks, falseClaims, missed, blocking, notRun, pass, slowStart };
+  return { checks, falseClaims, missed, blocking, notRun, pass, slowStart, unexercised };
 }
 
 /** One verdict from several readings of a play: the median reading, with each finding by vote. */
@@ -403,5 +411,137 @@ function majority(readings) {
       const met = most(votes.filter((vote) => vote.met).length);
       return { ...goal, met, why: (votes.find((vote) => vote.met === met) ?? goal).why };
     }),
+  };
+}
+
+// --- Measured facts the judge is given instead of inferring them ---------------------------------
+// The judge reads what code measured from server records and the browser, never counts names,
+// rows or links itself and never guesses which moment a reply described (rounds Q–T, 12-10: every
+// misread was a fact the judge had to infer: a claim checked against end-of-step records, people
+// counted from chat text or visible rows, a click's effect guessed from page text, a move whose
+// premise did not hold). Practice: code-based graders for verifiable state and model graders for
+// what needs language (Anthropic, "Demystifying evals for AI agents"); outcome checked against the
+// recorded state (τ-bench); a claim checked against what the model had when it wrote it (RAGAS
+// faithfulness).
+
+/** One role's find-N request and people counts as the server holds them, in the judge's terms. */
+export function compactRoleState(chat, progress, people) {
+  return {
+    chat,
+    ...(progress
+      ? {
+          searching: Boolean(progress.activeSearchRunId),
+          target: progress.target,
+          counted: progress.counted,
+          remaining: progress.remaining,
+          stopped: progress.stopped,
+          ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
+          ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
+        }
+      : {}),
+    ...(people
+      ? {
+          saved: people.total,
+          verified: people.verified,
+          pending: people.pending,
+          ineligible: people.ineligible,
+          countedForRequest: people.countedForRequest,
+          shownInChat: people.shownInChat,
+          verifiedNotShownInChat: people.verifiedNotShownInChat,
+        }
+      : {}),
+  };
+}
+
+/** The last state measured before `at` and the first measured after it (ISO times). */
+export function statesAround(timeline, at) {
+  const time = Date.parse(at);
+  let before = null;
+  let after = null;
+  for (const entry of timeline ?? []) {
+    const read = Date.parse(entry.readAt);
+    if (read <= time && (!before || read >= Date.parse(before.readAt))) before = entry;
+    if (read >= time && (!after || read < Date.parse(after.readAt))) after = entry;
+  }
+  return { before, after };
+}
+
+/** What a click changed on screen, from the page before and after it. */
+export function clickEffect(before, after) {
+  if (!after) return null;
+  return {
+    addressChanged: Boolean(before) && before.url !== after.url,
+    conversationOpened: Boolean(after.conversationPanel) && after.conversationPanel !== before?.conversationPanel,
+    dialogOpened: Boolean(after.dialogOpen) && !before?.dialogOpen,
+    contentChanged: !before || before.text !== after.text || before.url !== after.url,
+  };
+}
+
+/**
+ * A move's premise (journey.premises[goalId]: { holds(roles), says }) against the state measured
+ * as it was sent; null when the move serves no goal with a premise.
+ */
+export function movePremise(journey, move, stateAtSend) {
+  const goalId = Number(move?.goalId);
+  const premise = journey.premises?.[goalId];
+  if (!premise || !stateAtSend) return null;
+  return { goalId, says: premise.says, held: Boolean(premise.holds(stateAtSend.roles ?? [])) };
+}
+
+/** Goals every serving move of which had its premise fail: the play did not exercise them. */
+export function unexercisedGoals(turns) {
+  const byGoal = new Map();
+  for (const turn of turns ?? [])
+    if (turn?.premise) byGoal.set(turn.premise.goalId, (byGoal.get(turn.premise.goalId) ?? false) || turn.premise.held);
+  return [...byGoal].filter(([, held]) => !held).map(([goalId]) => goalId);
+}
+
+/**
+ * A find-N play's outcome from the role's final records (journey.findN = the number asked): code
+ * decides what the records decide, and the judge reads these as given.
+ */
+export function findNOutcome(journey, roles) {
+  if (!journey.findN) return null;
+  const role = (roles ?? []).find((item) => item.requestProgress || item.people);
+  if (!role) return { asked: journey.findN, observed: false };
+  const progress = role.requestProgress ?? {};
+  const people = role.people ?? {};
+  return {
+    asked: journey.findN,
+    observed: true,
+    countedForRequest: people.countedForRequest ?? progress.counted ?? null,
+    met: (people.countedForRequest ?? progress.counted ?? 0) >= journey.findN,
+    verifiedNotShownInChat: people.verifiedNotShownInChat ?? role.notPostedInChat?.length ?? null,
+    searching: Boolean(progress.activeSearchRunId),
+    stopped: Boolean(progress.stopped),
+    delivery: progress.searchDelivery ?? null,
+  };
+}
+
+/** The failures the records alone establish: verified people a finished search never posted (P16). */
+export function findNProblems(outcome) {
+  if (!outcome?.observed) return [];
+  return outcome.verifiedNotShownInChat > 0 && !outcome.searching && outcome.delivery !== "pending"
+    ? [`records: ${outcome.verifiedNotShownInChat} verified people were never posted in the chat after the search finished`]
+    : [];
+}
+
+/**
+ * Seconds from the first move to the search's first streamed update, the first person saved in
+ * Results, the first shown in the chat and the first the recruiter could see (null when unseen).
+ */
+export function firstPersonSeconds(timeline, startedAt) {
+  const first = (seen) => {
+    const entry = (timeline ?? []).find((item) => item.roles?.some(seen));
+    return entry ? Math.round((Date.parse(entry.readAt) - Date.parse(startedAt)) / 1000) : null;
+  };
+  const inResults = first((role) => role.saved > 0);
+  const inChat = first((role) => role.shownInChat > 0);
+  return {
+    searchStreaming: first((role) => role.streamedSources > 0),
+    inResults,
+    inChat,
+    // What the recruiter waits for: the first person they can see, on either surface.
+    firstVisible: [inResults, inChat].filter((value) => value !== null).sort((a, b) => a - b)[0] ?? null,
   };
 }
