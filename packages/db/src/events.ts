@@ -2043,6 +2043,8 @@ export interface SidebarSignal {
   roleId?: string | null;
   /** The table the recruiting change came from (absent when an application published it). */
   table?: string | null;
+  /** The saved person a candidate row change belongs to. */
+  candidateKey?: string | null;
 }
 
 export function sidebarTopic(spaceId: string, userId: string): string {
@@ -2100,7 +2102,11 @@ async function notifySidebar(
  * when nothing arrived. Callers re-read durable bot state on every wake; the signal is only a hint.
  */
 const sameChange = (a: SidebarSignal | undefined, b: SidebarSignal) =>
-  a?.type === b.type && !a.botId && a.roleId === b.roleId && a.table === b.table;
+  a?.type === b.type &&
+  !a.botId &&
+  a.roleId === b.roleId &&
+  a.table === b.table &&
+  a.candidateKey === b.candidateKey;
 
 export async function* followSidebar(
   actor: { spaceId: string; userId: string },
@@ -2125,6 +2131,7 @@ export async function* followSidebar(
                 type: parsed.type,
                 roleId: typeof parsed.roleId === "string" ? parsed.roleId : null,
                 table: typeof parsed.table === "string" ? parsed.table : null,
+                candidateKey: typeof parsed.candidateKey === "string" ? parsed.candidateKey : null,
               };
             }
           } catch {

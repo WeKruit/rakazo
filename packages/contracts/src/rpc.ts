@@ -343,6 +343,8 @@ export const SidebarBotStateSchema = z.object({
       roleId: Id.nullable(),
       /** The table the change came from, so a screen re-reads only what depends on it. */
       table: z.string().nullable().optional(),
+      /** The saved person a candidate row change belongs to, so a screen reads just that person. */
+      candidateKey: z.string().nullable().optional(),
     })
     .optional(),
   updatedAt: IsoDate,

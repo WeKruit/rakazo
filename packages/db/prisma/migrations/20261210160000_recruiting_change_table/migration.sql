@@ -1,7 +1,8 @@
 SET statement_timeout = 0;
--- A recruiting change also names the table it came from, so an open screen re-reads only what
--- depends on that table (plan step 4, entity-scoped invalidation). Identical payloads in one
--- transaction are still sent once, now once per role and table.
+-- A recruiting change also names the table it came from and, for a person's rows, that person, so
+-- an open screen re-reads only what depends on it: the one saved person instead of the whole list
+-- (plan step 4, entity-scoped invalidation). Identical payloads in one transaction are still sent
+-- once, now once per role, table and person.
 CREATE OR REPLACE FUNCTION rakazo_signal_recruiting_change() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   "row" jsonb := to_jsonb(CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END);
@@ -23,7 +24,8 @@ BEGIN
   IF "spaceId" IS NOT NULL AND "userId" IS NOT NULL THEN
     PERFORM pg_notify('rakazo_events', json_build_object(
       'topic', 'space:' || "spaceId" || ':user:' || "userId",
-      'payload', json_build_object('type', 'recruiting.changed', 'roleId', "roleId", 'table', TG_TABLE_NAME)::text
+      'payload', json_build_object('type', 'recruiting.changed', 'roleId', "roleId", 'table', TG_TABLE_NAME,
+        'candidateKey', "row"->>'candidateKey')::text
     )::text);
     -- The Contacts read model of this account is rebuilt from its sources: once per
     -- transaction here, debounced and serialized by the job queue.

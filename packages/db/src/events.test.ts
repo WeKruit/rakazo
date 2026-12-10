@@ -2830,22 +2830,24 @@ describe("sidebar signal", () => {
     );
     await stream.next();
     // The shape the migration's trigger sends at commit; repeats queued together arrive once.
-    const change = (table: string) =>
+    const change = (table: string, candidateKey: string | null) =>
       f.fanout.publish(
         "space:workspace-1:user:user-1",
-        JSON.stringify({ type: "recruiting.changed", roleId: "role-1", table }),
+        JSON.stringify({ type: "recruiting.changed", roleId: "role-1", table, candidateKey }),
       );
-    await change("recruiting_candidates");
-    await change("recruiting_candidate_pages");
-    await change("recruiting_candidates");
-    await expect(stream.next()).resolves.toEqual({
-      value: { type: "recruiting.changed", roleId: "role-1", table: "recruiting_candidate_pages" },
-      done: false,
-    });
-    await expect(stream.next()).resolves.toEqual({
-      value: { type: "recruiting.changed", roleId: "role-1", table: "recruiting_candidates" },
-      done: false,
-    });
+    await change("recruiting_candidates", "person-a");
+    await change("recruiting_candidate_pages", null);
+    await change("recruiting_candidates", "person-b");
+    await change("recruiting_candidates", "person-a");
+    for (const [table, candidateKey] of [
+      ["recruiting_candidate_pages", null],
+      ["recruiting_candidates", "person-b"],
+      ["recruiting_candidates", "person-a"],
+    ])
+      await expect(stream.next()).resolves.toEqual({
+        value: { type: "recruiting.changed", roleId: "role-1", table, candidateKey },
+        done: false,
+      });
     abort.abort();
     await stream.return(undefined);
   });
