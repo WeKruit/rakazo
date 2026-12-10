@@ -9,6 +9,7 @@ import {
 } from "@rakazo/adapters";
 import type { FirstPartySessionConfig, OidcConfig } from "@rakazo/auth";
 import { firstPartySessionConfigFromEnv, oidcConfigFromEnv } from "@rakazo/auth";
+import { pooledActorUrl } from "@rakazo/db";
 import {
   resolveAuthSecret,
   resolveEncryptionKey,
@@ -137,13 +138,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const updaterUrl = optional(source.RAKAZO_UPDATER_URL);
   const updaterToken = optional(source.RAKAZO_UPDATER_TOKEN);
   const actorDatabaseUrl = optional(source.ACTOR_DATABASE_URL);
-  if (
-    actorDatabaseUrl &&
-    source.NODE_ENV === "production" &&
-    new URL(actorDatabaseUrl).port !== "6543"
-  ) {
+  if (actorDatabaseUrl && source.NODE_ENV === "production" && !pooledActorUrl(actorDatabaseUrl)) {
     throw new Error(
-      "ACTOR_DATABASE_URL must use the transaction pooler on port 6543 in production",
+      "ACTOR_DATABASE_URL must use the transaction pooler on port 6543, or a session with named_statements=1, in production",
     );
   }
   const googleClientId = optional(source.GOOGLE_CLIENT_ID);
