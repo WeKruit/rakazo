@@ -438,8 +438,6 @@ export function compactRoleState(chat, progress, people) {
           stopped: progress.stopped,
           ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
           ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
-          // Counted people with a current hard requirement still unconfirmed (they count, 12-10 16:01).
-          ...(typeof progress.countedUnconfirmed === "number" ? { countedUnconfirmed: progress.countedUnconfirmed } : {}),
         }
       : {}),
     ...(people
@@ -449,6 +447,8 @@ export function compactRoleState(chat, progress, people) {
           pending: people.pending,
           ineligible: people.ineligible,
           countedForRequest: people.countedForRequest,
+          // Counted people with a current hard requirement still unconfirmed (they count, 12-10 16:01).
+          ...(typeof people.countedUnconfirmed === "number" ? { countedUnconfirmed: people.countedUnconfirmed } : {}),
           shownInChat: people.shownInChat,
           verifiedNotShownInChat: people.verifiedNotShownInChat,
         }
