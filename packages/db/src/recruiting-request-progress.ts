@@ -627,16 +627,18 @@ export async function assignQualifiedRequestPeople(
     !facts ||
     !progress?.requestId ||
     progress.stopped ||
-    !progress.remaining ||
+    progress.remaining == null ||
     (expected && expected !== progress.requestId)
   )
     return;
+  // People verified beyond the target belong to the open request too and are shown and counted
+  // like the rest (user decision 12-09); capping the credit at the target left them "extras"
+  // the role kept out of the chat (round T scarce: 13, round S PMs: 19).
   const eligible = new Set(facts.unclaimed);
-  const ordered =
+  const keys =
     source && source !== "discovery"
       ? [...new Set(source)].filter((key) => eligible.has(key))
       : [...eligible].sort();
-  const keys = ordered.slice(0, progress.remaining);
   const requestId = progress.requestId;
   await persistRequestOwners(
     tx,
