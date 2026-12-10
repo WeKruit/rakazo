@@ -44,6 +44,10 @@ describe("roleRequestState", () => {
       remaining: 1,
       searching: true,
       chatLists: 2,
+      // Round Q 12-10: agents counted names by hand ("Strong (27)" over 28 names) and could not say
+      // how many distinct people the chat had shown.
+      verifiedByGrade: { Strong: 1, Promising: 1 },
+      shownInChat: 3,
       pendingCount: 1,
       verifiedNotShownInChat: [
         { name: "Bo", candidateKey: "waiting", grade: "Promising", shownInList: null },
