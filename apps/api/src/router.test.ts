@@ -5741,6 +5741,9 @@ describe("spaces.subscribe", () => {
     expect(((await next).value as { groupId?: string }).groupId).toBeUndefined();
     expect(vi.mocked(deps.prisma.bot.findMany).mock.calls.length).toBe(botReads);
     expect(vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.length).toBe(roleReads + 1);
+    expect(vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.at(-1)?.[0]).toMatchObject({
+      where: { thread: { is: { activeRecruitingRoleId: { in: ["role-1"] } } } },
+    });
   });
 
   it("heartbeats while idle and closes the follower on return", async () => {
