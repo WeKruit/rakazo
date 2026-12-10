@@ -142,6 +142,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   // in the Results table, stamped by the page itself (the user's measure of "first person").
   await context.addInitScript(() => {
     const marks = {
+      // The role chat's live table is mounted (empty until a person arrives): splits the time to
+      // the first person into "waiting for the screen" and "waiting for the person".
+      chatTableMounted: "[data-live-search-slot]",
       chatTable: "[data-message-id] tr[data-candidate-key], table[data-live-search] tr[data-candidate-key]",
       resultsRow: "section.candidate-viewport tbody tr, ul[data-candidate-grid] > li",
     };
