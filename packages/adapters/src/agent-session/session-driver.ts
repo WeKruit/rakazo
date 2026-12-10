@@ -136,10 +136,11 @@ export const NO_LONGER_AVAILABLE = "This action is no longer available. Nothing 
 export function cancelUnavailableApproval(
   db: Pick<PrismaClient, "externalEffect">,
   where: Prisma.ExternalEffectWhereInput,
+  error = NO_LONGER_AVAILABLE,
 ) {
   return db.externalEffect.updateMany({
     where: { ...where, status: { in: ["intended", "approved"] } },
-    data: { status: "cancelled", result: { error: NO_LONGER_AVAILABLE, dispatched: false } },
+    data: { status: "cancelled", result: { error, dispatched: false } },
   });
 }
 
