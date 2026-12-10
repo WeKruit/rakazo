@@ -13,7 +13,40 @@ export type CandidateWindowProps = {
   className?: string;
   renderRow: (index: number) => ReactElement<Record<string, unknown>>;
   offsets: RefObject<Record<"table" | "cards", { offset: number; measurements: VirtualItem[] }>>;
+  /** Paging control shown after the last row, inside the scroll box, so loaded rows appear where the reader is. */
+  footer?: ReactNode;
+  /** Called when the end of the list scrolls into view (infinite scroll; the footer stays as the fallback). */
+  onEndReached?: () => void;
 };
+
+/**
+ * The list's end, inside its scroll box: calls `onEndReached` when it scrolls into view.
+ * TanStack Virtual's infinite-scroll pattern; the viewport root also sees clipping by the box.
+ */
+export function CandidateWindowEnd({
+  footer,
+  onEndReached,
+}: Pick<CandidateWindowProps, "footer" | "onEndReached">) {
+  const end = useRef<HTMLDivElement>(null);
+  const reached = useRef(onEndReached);
+  reached.current = onEndReached;
+  const watching = Boolean(onEndReached);
+  useEffect(() => {
+    const element = end.current;
+    if (!watching || !element || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) reached.current?.();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [watching]);
+  if (!footer && !onEndReached) return null;
+  return (
+    <div ref={end} className="px-3 pb-3">
+      {footer}
+    </div>
+  );
+}
 
 /** True when the new list is the old one with a few people (at most ten, under half) added or moved to the top. */
 export function keepsReadingPlace(previous: readonly string[], next: readonly string[]) {
@@ -50,6 +83,8 @@ function SmallCandidateWindow({
   cardGridClassName = "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3",
   className = "",
   tableClassName = "w-full min-w-[960px] table-fixed border-collapse text-left text-sm",
+  footer,
+  onEndReached,
 }: CandidateWindowProps) {
   const scrollRef = useRef<HTMLElement>(null);
   const firstKey = itemKeys[0];
@@ -117,6 +152,7 @@ function SmallCandidateWindow({
           {header}
           <tbody>{content}</tbody>
         </table>
+        <CandidateWindowEnd footer={footer} onEndReached={onEndReached} />
       </section>
     );
   return (
@@ -125,6 +161,7 @@ function SmallCandidateWindow({
       <ul aria-label={label} data-candidate-grid className={cardGridClassName}>
         {content}
       </ul>
+      <CandidateWindowEnd footer={footer} onEndReached={onEndReached} />
     </section>
   );
 }

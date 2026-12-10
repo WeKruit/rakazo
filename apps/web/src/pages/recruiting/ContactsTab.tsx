@@ -325,6 +325,12 @@ export function ContactsTab(
         <CandidateDirectory
           showQualification={Boolean(sourced)}
           rows={rows}
+          footer={loading ? null : <LoadMore pages={list.more} />}
+          onEndReached={
+            !loading && list.more.hasMore && !list.more.loadingMore && !list.more.moreFailed
+              ? list.more.loadMore
+              : undefined
+          }
           criterionRevision={props.criterionRevision}
           toolbar={toolbar}
           selectedKey={
@@ -426,7 +432,7 @@ export function ContactsTab(
           )}
         </TabNotice>
       ) : null}
-      {!loading ? <LoadMore pages={list.more} /> : null}
+      {!loading && !rows.length ? <LoadMore pages={list.more} /> : null}
       {unmatched.length ? (
         <section className="mt-6" aria-label={t`Saved contact lookups`}>
           <h3 className="mb-2 text-sm font-semibold">
