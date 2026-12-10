@@ -2874,10 +2874,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         .sort(),
     ).toEqual(keys.slice(1).sort());
     // The one people query agrees with the page's own rows and the request (plan 2026-12-10).
+    // A row no search returned, like a stage test contact, is a contact (round X 12-10).
+    await prisma.recruitingCandidate.create({
+      data: { roleId, candidateKey: `stage-contact-${suffix}`, contactName: "Test", contactEmail: "test@example.test" },
+    });
     const people = await recruiting.readRolePeople(prisma, actor, roleId);
     expect(recruiting.countRolePeople(people)).toMatchObject({
-      total: keys.length,
+      total: keys.length + 1,
       candidates: keys.length,
+      contacts: 1,
       verified: 1,
       pending: keys.length - 1,
       shownInChat: keys.length,

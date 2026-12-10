@@ -52,20 +52,27 @@ export async function readRolePeople(
       {
         candidateKey: string;
         origin: string | null;
+        unsourced: boolean;
         consideration: unknown;
         recruiterVerdict: string | null;
         reviewerGrade: string | null;
         linkedinUrl: string | null;
       }[]
     >(Prisma.sql`${index} SELECT "candidateKey", origin, consideration, "recruiterVerdict",
-      "reviewerGrade", "linkedinUrl" FROM base`),
+      "reviewerGrade", "linkedinUrl", EXISTS (SELECT 1 FROM recruiting_candidates c WHERE c."roleId" = ${roleId}
+        AND c."candidateKey" = base."candidateKey" AND c."contactEmail" IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM recruiting_candidate_occurrences o
+          WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey")) AS unsourced FROM base`),
     db.$queryRaw<{ key: string; round: number }[]>(Prisma.sql`
       SELECT p.key, min(c.round)::int AS round FROM recruiting_calibration_rounds c
       CROSS JOIN LATERAL unnest(c."candidateKeys") AS p(key)
       WHERE c."roleId" = ${roleId} GROUP BY p.key`),
     roleRequestFacts(db, actor, [roleId]),
   ]);
-  const candidates = rows.filter((row) => !row.origin).map((row) => row.candidateKey);
+  // A saved address no search ever returned is a contact (a recruiter-saved contact or a stage
+  // test contact), never a candidate (P22; round X 12-10 counted the stage contacts as candidates).
+  const contact = (row: (typeof rows)[number]) => Boolean(row.origin) || row.unsourced;
+  const candidates = rows.filter((row) => !contact(row)).map((row) => row.candidateKey);
   const { evidenceByKey, hardCriteria } = await readRecruitingAssessmentPage(db, roleId, candidates);
   const firstList = new Map(shown.map((row) => [row.key, row.round]));
   const roleFacts = facts.get(roleId);
@@ -74,8 +81,8 @@ export async function readRolePeople(
     rows.map((row) => [
       row.candidateKey,
       {
-        kind: row.origin ? "contact" : "candidate",
-        state: row.origin
+        kind: contact(row) ? "contact" : "candidate",
+        state: contact(row)
           ? null
           : currentCandidateQualification(
               row.consideration,

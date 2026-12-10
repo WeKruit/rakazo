@@ -329,6 +329,14 @@ export async function runQuickPeopleSearch(
     ...person,
     item: { ...person.item, highlights: [] },
   }));
+  // A pause during the search call saves nothing new (round X 12-10: a pause landed while the
+  // call ran and 4 people were added after "paused").
+  const request = await deps.prisma.recruitingSearchRequest.findFirst({
+    where: { roleId: scope.roleId, sourceMessageId: binding.requestId },
+    select: { stoppedAt: true },
+  });
+  if (request?.stoppedAt)
+    return log.info("recruiting.quick_search.skipped", { ...payload, reason: "request stopped" });
   const firstRows = shown.length
     ? await save(`${WAKE_PREFIX}${creation.id}:rows`, shown)
     : [];

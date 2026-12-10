@@ -71,7 +71,10 @@ export async function roleRequestState(
     pendingCount: pending.length,
     ...(detail === "detailed"
       ? {
-          counted: counted.map(person),
+          counted: counted.map((key) => {
+            const unconfirmed = facts.openRequirements.get(key) ?? [];
+            return unconfirmed.length ? { ...person(key), unconfirmed } : person(key);
+          }),
           pending: pending.map((key) => ({ ...person(key), unconfirmed: facts.openRequirements.get(key) ?? [] })),
         }
       : {}),

@@ -174,7 +174,7 @@ export type RoleRequestFacts = {
   hasSavedCandidates: boolean;
   progress: RecruitingRequestProgress;
   candidates: Map<string, CandidateQualification>;
-  /** Per pending person, the hard requirements the search left unconfirmed. */
+  /** Per person not ineligible, the current hard requirements the search left unconfirmed. */
   openRequirements: Map<string, string[]>;
   verifiedPresentedSince: number;
   readyToShow: number;
@@ -546,7 +546,9 @@ export async function roleRequestFacts(
     role.candidates.set(row.candidateKey, qualification);
     role.shownInList.set(row.candidateKey, row.firstRound);
     role.grades.set(row.candidateKey, grades.get(`${row.roleId}\u0000${row.candidateKey}`) ?? null);
-    if (qualification.state === "pending")
+    // A person can count on their first grade with a current hard requirement still unconfirmed
+    // (P5); every reader of this list (re-check notices, request_state) gets that fact too.
+    if (qualification.state !== "ineligible")
       role.openRequirements.set(row.candidateKey, unconfirmedRequirements(evidence, hardCriteria));
     if (
       qualification.state === "pending" &&

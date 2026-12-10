@@ -189,6 +189,47 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     await runQuickPeopleSearch(deps, payload);
     expect(await prisma.recruitingCandidate.count({ where: { roleId } })).toBe(2);
     expect(wakeSessions).toHaveBeenCalledTimes(1);
+
+    // Round X 12-10 (pause): a pause that lands while the search call runs saves nobody new.
+    const paused = await prisma.externalEffect.create({
+      data: {
+        spaceId, runId: run.id, kind: creation.kind, idempotencyKey: `${creationKey}-paused`, status: "completed",
+        recruitingExaSource: true, request: creation.request as never, result: creation.result as never,
+      },
+    });
+    fetch.mockImplementationOnce(async () => {
+      await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { stoppedAt: new Date() } });
+      return Response.json({ results: [person("cy", "Ran Kubernetes clusters in production.")], costDollars: { total: 0.003 } });
+    });
+    await runQuickPeopleSearch(deps, { ...payload, creationEffectId: paused.id });
+    expect(await prisma.recruitingCandidate.count({ where: { roleId } })).toBe(2);
+    await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { stoppedAt: null } });
+
+    // Round X 12-10 (change-mid): after a hard requirement was added, the re-check said
+    // "not stated" for it, the person still counted on their Strong grade, and the role's facts
+    // listed no unconfirmed requirement, so the role told the recruiter everyone met the new one.
+    const current = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId }, select: { revision: true } });
+    const hard = (id: string, statement: string) => ({
+      id, verificationMethod: "profile" as const, priority: "hard" as const,
+      expression: { kind: "atom" as const, id, statement }, sourceRefs: [ref], definitionQuestions: [],
+    });
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: current.revision, title: "SRE", sourceRefs: [ref], preferences: [],
+      definitionQuestions: [], criteria: [hard("k8s", "Kubernetes in production"), hard("fintech", "Worked at a payments company")],
+    });
+    const after = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
+    const urls = ["https://www.linkedin.com/in/ada"];
+    await recruiting.saveExaAssessment(prisma, roleId, "linkedin:/in/ada", after.revision, {
+      creationKey: `recheck-${suffix}`, runId: "agent_run_recheck", sourceEffectId: creation.id,
+      createdAt: new Date().toISOString(), requestId: message.id, sourceUrls: urls,
+      hardCriteria: [
+        { id: "k8s", statement: "Kubernetes in production", status: "confirmed", evidence: "Ran Kubernetes clusters in production for five years.", sourceUrls: urls, sources: [{ url: urls[0]!, scope: "finding" as const }] },
+        { id: "fintech", statement: "Worked at a payments company", status: "insufficient", evidence: "No payments employer is named.", sourceUrls: urls, sources: [{ url: urls[0]!, scope: "finding" as const }] },
+      ],
+    });
+    const rechecked = (await recruiting.roleRequestFacts(prisma, scope, [roleId])).get(roleId)!;
+    expect(rechecked.candidates.get("linkedin:/in/ada")?.state).toBe("verified");
+    expect(rechecked.openRequirements.get("linkedin:/in/ada")).toEqual(["Worked at a payments company"]);
   });
 
   it("saves a new role's first people from the recruiter's words at once, and grades them with the role's quick search", async () => {
