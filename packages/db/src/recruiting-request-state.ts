@@ -56,13 +56,6 @@ export async function roleRequestState(
   });
   const { counted, notShown } = requestPeople(facts);
   const pending = keys.filter((key) => facts.candidates.get(key)?.state === "pending");
-  // Counts the agent states come from data, not from counting names in a list (round Q 12-10:
-  // "Strong (27)" over 28 names; "how many distinct people has the chat shown" went unanswered).
-  const verifiedByGrade: Record<string, number> = {};
-  for (const key of counted) {
-    const grade = facts.grades.get(key) ?? "ungraded";
-    verifiedByGrade[grade] = (verifiedByGrade[grade] ?? 0) + 1;
-  }
   return {
     // calibration_round names the request it serves (round G 12-09: a top-up list could not be
     // posted because no read gave the new request's id).
@@ -74,8 +67,6 @@ export async function roleRequestState(
     searching: facts.searching || Boolean(progress.activeSearchRunId),
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
-    verifiedByGrade,
-    shownInChat: [...facts.shownInList.values()].filter((round) => round != null).length,
     verifiedNotShownInChat: notShown.map(person),
     pendingCount: pending.length,
     ...(detail === "detailed"

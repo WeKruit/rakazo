@@ -46,6 +46,7 @@ vi.mock("@rakazo/db", async (original) => ({
   getRecruitingWorkspaceRoleId: db.roleId,
   recordRecruitingWebMaterial: db.material,
   listRecruitingCandidates: db.candidates,
+  readRolePeople: async () => new Map(),
   listRecruitingCandidateSources: db.sources,
   readRecruitingCalibrationRound: db.round,
   readRecruitingSubsetPopulation: db.subsetPopulation,
@@ -776,6 +777,7 @@ describe("native saved candidate reads", () => {
       expect(result).toEqual({
         ...page,
         items: page.items.map((item) => ({ ...item, contactLookup: "not_looked_up" })),
+        people: expect.any(Object),
       });
       expect(db.workspace).toHaveBeenCalledWith(f.deps.prisma, actor, { threadId: "thread" });
       expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, {
