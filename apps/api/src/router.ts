@@ -4244,7 +4244,7 @@ export function createRouter(deps: RouterDeps) {
         readRecruitingView(deps, context.actor, input, context.stillAuthorized),
       ),
       listCandidates: authed.recruiting.listCandidates.handler(({ context, input }) =>
-        listRecruitingCandidates(deps, context.actor, input),
+        listRecruitingCandidates(deps, context.actor, input, { people: true }),
       ),
       workEstimate: authed.recruiting.workEstimate.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
