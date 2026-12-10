@@ -433,6 +433,8 @@ const COMPUTER_COMMAND_HISTORY_EVENTS = 200;
 const THREAD_MESSAGE_PAGE_SIZE = 100;
 /** Silence longer than this on a thread stream is indistinguishable from a dead socket. */
 export const HEARTBEAT_MS = 20_000;
+/** A role's roster row is read again at most this often while its changes stream in. */
+export const ROSTER_REREAD_MS = 1_000;
 /** A thread stream re-checks its session at least this often while it delivers. */
 export const SESSION_RECHECK_MS = 10_000;
 const EXPORT_MESSAGE_PAGE_SIZE = 500;
@@ -1194,12 +1196,12 @@ export function createRouter(deps: RouterDeps) {
         // A recruiting change names its role, so only that role's row is read again: a search
         // writes about once a second, and re-reading every role per write is most of a busy
         // account's database time.
-        const changed = async (roleId?: string): Promise<SidebarBotState[]> => {
+        const changed = async (roleIds?: string[]): Promise<SidebarBotState[]> => {
           const frames: SidebarBotState[] = [];
           const updatedAt = new Date().toISOString();
           const [bots, groups] = await Promise.all([
-            roleId ? [] : repos.listBots(context.actor),
-            groupRepos.listGroups(context.actor, roleId ? { roleIds: [roleId] } : { limit: 200 }),
+            roleIds ? [] : repos.listBots(context.actor),
+            groupRepos.listGroups(context.actor, roleIds ? { roleIds } : { limit: 200 }),
           ]);
           for (const frame of [
             ...bots.map((bot) => sidebarBotState(bot, updatedAt)),
@@ -1216,6 +1218,22 @@ export function createRouter(deps: RouterDeps) {
         let pending:
           | Promise<IteratorResult<Awaited<ReturnType<typeof follow.next>>["value"]>>
           | undefined;
+        // Roster rows are re-read beside the hints, never in front of them: a change frame
+        // (which may carry the saved person) goes out the moment it arrives, and the roles it
+        // names are read together at most once a second, the way a debounced invalidation does.
+        const dueRoles = new Set<string>();
+        let dueAll = false;
+        let roster: Promise<SidebarBotState[]> | undefined;
+        let rosterAt = Number.NEGATIVE_INFINITY;
+        const startRoster = () => {
+          if (roster || (!dueAll && dueRoles.size === 0)) return;
+          if (!dueAll && Date.now() - rosterAt < ROSTER_REREAD_MS) return;
+          const roleIds = dueAll ? undefined : [...dueRoles];
+          dueAll = false;
+          dueRoles.clear();
+          rosterAt = Date.now();
+          roster = changed(roleIds);
+        };
         let authorizedAt = Date.now();
         const assertStillAuthorized = async () => {
           if (!context.stillAuthorized || Date.now() - authorizedAt < SESSION_RECHECK_MS) return;
@@ -1225,21 +1243,32 @@ export function createRouter(deps: RouterDeps) {
         try {
           while (!context.signal?.aborted) {
             pending ??= follow.next();
+            startRoster();
+            const waiting = !roster && dueRoles.size > 0;
             let timer: ReturnType<typeof setTimeout> | undefined;
             const next = await Promise.race([
-              pending,
-              new Promise<"silent">((resolve) => {
-                timer = setTimeout(() => resolve("silent"), HEARTBEAT_MS);
+              pending.then((result) => ({ hint: result })),
+              ...(roster ? [roster.then((frames) => ({ frames }))] : []),
+              new Promise<"silent" | "due">((resolve) => {
+                timer = waiting
+                  ? setTimeout(() => resolve("due"), rosterAt + ROSTER_REREAD_MS - Date.now())
+                  : setTimeout(() => resolve("silent"), HEARTBEAT_MS);
               }),
             ]).finally(() => clearTimeout(timer));
             await assertStillAuthorized();
+            if (next === "due") continue;
             if (next === "silent") {
               yield { updatedAt: new Date().toISOString() };
               continue;
             }
+            if ("frames" in next) {
+              roster = undefined;
+              for (const frame of next.frames) yield frame;
+              continue;
+            }
             pending = undefined;
-            if (next.done) return;
-            const hint = next.value;
+            if (next.hint.done) return;
+            const hint = next.hint.value;
             if (hint && !hint.botId && hint.type === "recruiting.changed") {
               yield {
                 recruiting: {
@@ -1250,10 +1279,10 @@ export function createRouter(deps: RouterDeps) {
                 },
                 updatedAt: new Date().toISOString(),
               };
-              if (hint.roleId) for (const frame of await changed(hint.roleId)) yield frame;
+              if (hint.roleId) dueRoles.add(hint.roleId);
               continue;
             }
-            for (const frame of await changed()) yield frame;
+            dueAll = true;
           }
         } finally {
           void follow.return(undefined).catch(() => {});
