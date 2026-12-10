@@ -37,6 +37,7 @@ import {
   type LanguageService,
   savePageLanguages,
 } from "../judge/language-evidence.js";
+import { postPeopleBeyondTarget } from "./post-beyond-target.js";
 import { addStatedProfileFacts } from "./profile-contents.js";
 import { inlineProfilePhotos, linkedinPhotoUrl } from "./profile-photo.js";
 
@@ -1369,6 +1370,12 @@ export async function projectRecruitingCandidateProfiles(
   );
   if (event) await deps.events.notify(run.threadId, event.seq);
   const wake = woken as { sessionId: string } | null;
+  // People verified after the target is met are posted by the system before the role wakes.
+  if (event && wake)
+    await postPeopleBeyondTarget(
+      { prisma: deps.prisma, notify: deps.events.notify },
+      { spaceId, userId, threadId: run.threadId, botId: run.botId },
+    );
   if (event && wake) await deps.events.wakeSessions([wake.sessionId]);
   if (event && language.retry)
     throw new Error("A candidate language check is awaiting its provider response.");
