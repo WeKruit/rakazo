@@ -1740,6 +1740,37 @@ async function forgetEarlierPlays(rpc, label) {
   if (emptied) log(`${label}: emptied ${emptied} memory document(s) earlier plays left`);
 }
 /** Deletes the roles one play opened on a reused account, through the shared removal script. */
+/**
+ * Accounts earlier plays left behind, including plays that died with the password: the owner
+ * removes example.com accounts with no run or sign-in for a day. Fixture accounts (the sender and
+ * batch accounts, every account named in this run's environment) and the prefixes in
+ * RAKAZO_KEEP_TEST_ACCOUNTS (comma-separated, e.g. accounts kept to trace a failure) stay.
+ */
+async function removeIdleTestAccounts() {
+  const keepPrefixes = [
+    "kruit-sim-sender-",
+    "kruit-sim-batch",
+    "role-roster-",
+    "launch-walk-",
+    ...[...MAILBOXES, BATCH, ONBOARDED, RESTORED].map(([email]) => email),
+    ...(process.env.RAKAZO_KEEP_TEST_ACCOUNTS ?? "").split(","),
+  ]
+    .map((prefix) => prefix?.trim().toLowerCase())
+    .filter((prefix) => prefix && prefix.length >= 3);
+  for (let call = 0; call < 8; call += 1) {
+    let result;
+    try {
+      result = await owner.rpc("deployment/removeIdleTestAccounts", { idleHours: 24, keepPrefixes });
+    } catch (error) {
+      console.warn(`Idle test accounts not removed: ${error.message}`);
+      return;
+    }
+    if (result.removed.length) console.log(`Removed ${result.removed.length} idle test accounts.`);
+    for (const { email, error } of result.failed) console.warn(`Could not remove ${email}: ${error}`);
+    if (!result.more || !result.removed.length) return;
+  }
+}
+
 function removeRoles([email, password], groupIds, label, { idleHours = 0 } = {}) {
   return new Promise((resolve) => {
     const child = spawn(
@@ -2299,6 +2330,7 @@ if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.ch
   throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
+await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
 if (!MAILBOXES.length && !FRESH_SENDER) {

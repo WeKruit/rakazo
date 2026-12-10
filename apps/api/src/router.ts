@@ -297,6 +297,7 @@ import {
 import type { BillingService } from "./billing.js";
 import type { MailboxBillingService } from "./mailbox-billing.js";
 import { botProfileLabelsChanged, commitBotUpdate } from "./bot-update.js";
+import { removeIdleTestAccounts } from "./deployment-test-accounts.js";
 import {
   executionBlocksUserTakeover,
   resolveBusyBotName,
@@ -1575,6 +1576,13 @@ export function createRouter(deps: RouterDeps) {
           });
         }
       }),
+      removeIdleTestAccounts: authed.deployment.removeIdleTestAccounts.handler(
+        async ({ context, input }) => {
+          if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+          const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+          return removeIdleTestAccounts(db, deps.auth, context.actor.userId, input);
+        },
+      ),
       assignSendingMailbox: authed.deployment.assignSendingMailbox.handler(
         async ({ context, input }) => {
           if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");

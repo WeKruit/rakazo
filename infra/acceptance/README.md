@@ -82,6 +82,10 @@ access and delivery. Autonomous skill selection by a live model needs its own ev
 
 Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
 `remove-test-copies.mjs`.
+Every simulated-customer run first removes example.com test accounts idle for a day (owner-only
+`deployment/removeIdleTestAccounts`), so accounts of plays that died with their password go too.
+Fixture accounts named in the run's environment stay; to keep others (an account kept to trace a
+failure), list their email prefixes in `RAKAZO_KEEP_TEST_ACCOUNTS`, comma-separated.
 
 `playtest/` and `simulated-customer.mjs` overlap. New conversation tests go to the simulated
 customer; `playtest/` is folded into it, not extended. The scripted `real-user.mjs` scenarios were

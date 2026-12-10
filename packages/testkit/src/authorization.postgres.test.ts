@@ -93,6 +93,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         "deployment/createAccount",
         { email: "nobody@example.test", password: "long-enough-password" },
       ],
+      ["deployment/removeIdleTestAccounts", { idleHours: 24 }],
       ["updater/status"],
       ["updater/check", {}],
       ["updater/apply", {}],
@@ -2002,6 +2003,59 @@ describeWithDatabase("API authorization and resource isolation", () => {
       expect(
         await handles.prisma.user.findUniqueOrThrow({ where: { id: created.userId } }),
       ).toMatchObject({ email: approvedEmail, emailVerified: true });
+
+      // Test accounts a run left behind (password lost) are removed by the owner only:
+      // example.com, older than the idle window, no sign-in or run inside it, no kept prefix.
+      const old = new Date(Date.now() - 3 * 24 * 3_600_000);
+      const sweepUser = (label: string, domain = "example.com") =>
+        handles.prisma.user.create({
+          data: {
+            id: `sweep-${label}-${stamp}`,
+            email: `sweep-${label}-${stamp}@${domain}`,
+            name: label,
+            createdAt: old,
+          },
+        });
+      const leftover = await sweepUser("leftover");
+      await sweepUser("keep");
+      const active = await sweepUser("active");
+      await sweepUser("real", "rakazo.test");
+      await handles.prisma.session.create({
+        data: {
+          id: `sweep-session-${stamp}`,
+          token: `sweep-token-${stamp}`,
+          userId: active.id,
+          expiresAt: new Date(Date.now() + 3_600_000),
+        },
+      });
+      const sweepInput = { idleHours: 24, keepPrefixes: [`sweep-keep-${stamp}`] };
+      await expectDenied(app, other, "deployment/removeIdleTestAccounts", sweepInput);
+      const preview = await rpc<{ removed: string[] }>(
+        app,
+        owner,
+        "deployment/removeIdleTestAccounts",
+        { ...sweepInput, dryRun: true },
+      );
+      expect(preview.removed).toContain(leftover.email);
+      expect(await handles.prisma.user.count({ where: { id: leftover.id } })).toBe(1);
+      const swept = await rpc<{ removed: string[]; failed: unknown[] }>(
+        app,
+        owner,
+        "deployment/removeIdleTestAccounts",
+        sweepInput,
+      );
+      expect(swept.failed).toEqual([]);
+      expect(swept.removed).toContain(leftover.email);
+      expect(swept.removed.filter((email) => email.includes(stamp))).toEqual([leftover.email]);
+      expect(
+        (
+          await handles.prisma.user.findMany({
+            where: { email: { startsWith: "sweep-", contains: stamp } },
+            select: { email: true },
+            orderBy: { email: "asc" },
+          })
+        ).map((user) => user.email.split("-")[1]),
+      ).toEqual(["active", "keep", "real"]);
     } finally {
       await rpc(app, owner, "deployment/update", {
         signupsEnabled: true,
