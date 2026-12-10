@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { FIRST_REPLY_MS } from "./real-user-checks.mjs";
-import { requestOutcomes } from "./request-completion.mjs";
+import { profilesIn, requestOutcomes } from "./request-completion.mjs";
 
 /** Plays a run records, one JSON row per line: `results.jsonl` in a run's folder, or a --bench file. */
 const RUN_FILE = /(^results\.jsonl$|-simulated\.jsonl$)/;
@@ -558,4 +558,28 @@ export function firstPersonSeconds(timeline, startedAt, screen = {}) {
     screenChatTable: since(screen?.chatTable),
     screenResults: since(screen?.resultsRow),
   };
+}
+
+/** Each chat's people lists, counted by LinkedIn from the posted messages: who was listed in more
+ * than one message of the same chat (a repeat the recruiter saw) — round AE: the judge counted
+ * names itself and called 75 distinct people "repeated". */
+export function chatListRepeats(chats) {
+  return chats.map((chat) => {
+    const seen = new Map();
+    for (const message of chat.messages ?? []) {
+      if (message.role === "user") continue;
+      for (const profile of profilesIn(`${message.text ?? ""}\n${message.detail ?? ""}`)) {
+        const at = seen.get(profile) ?? new Set();
+        at.add(message.at);
+        seen.set(profile, at);
+      }
+    }
+    const repeated = [...seen].filter(([, at]) => at.size > 1);
+    return {
+      chat: chat.group?.name ?? null,
+      distinctLinkedIn: seen.size,
+      inMoreThanOneMessage: repeated.length,
+      ...(repeated.length ? { repeated: repeated.slice(0, 10).map(([profile, at]) => ({ profile, at: [...at] })) } : {}),
+    };
+  });
 }

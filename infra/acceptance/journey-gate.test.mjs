@@ -517,3 +517,20 @@ test("first person seconds come from measured server state, the first visible on
     searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38, screenChatTable: 15, screenResults: null,
   });
 });
+
+test("chat list repeats count a LinkedIn profile listed in two messages of one chat", async () => {
+  const { chatListRepeats } = await import("./journey-gate.mjs");
+  const link = (handle) => `[x](https://www.linkedin.com/in/${handle})`;
+  const chats = [
+    { group: { name: "Role" }, messages: [
+      { role: "bot", at: "t1", text: `${link("ann")} ${link("bo")}` },
+      { role: "user", at: "t2", text: link("ann") },
+      { role: "bot", at: "t3", text: `${link("cy")} ${link("Ann")}` },
+    ] },
+    { group: { name: "Kruit" }, messages: [{ role: "bot", at: "t4", text: link("bo") }] },
+  ];
+  assert.deepEqual(chatListRepeats(chats), [
+    { chat: "Role", distinctLinkedIn: 3, inMoreThanOneMessage: 1, repeated: [{ profile: "ann", at: ["t1", "t3"] }] },
+    { chat: "Kruit", distinctLinkedIn: 1, inMoreThanOneMessage: 0 },
+  ]);
+});
