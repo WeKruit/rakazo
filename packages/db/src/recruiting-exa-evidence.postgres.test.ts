@@ -33,6 +33,7 @@ import {
 } from "../../adapters/src/recruiting-agent-run-wait.js";
 import { executeRecruitingFeedback } from "../../adapters/src/recruiting-feedback.js";
 import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
+import { recruitingRoundCsv } from "../../adapters/src/turn-end-guard.js";
 import {
   logicalHref,
   mcpFetch,
@@ -697,16 +698,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         throw new Error("Unexpected search operation");
       });
       const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
-      const deliveredCsv = new Map<string, string>();
       const deps = {
         prisma,
         jobs: { enqueue: vi.fn(async () => {}) },
         events: { wakeSessions: vi.fn(async () => {}) },
-        artifacts: { put: async (file: {mimeType: string; bytes: Uint8Array}) => {
-          const id = crypto.randomUUID();
-          if (file.mimeType === "text/csv") deliveredCsv.set(id, Buffer.from(file.bytes).toString("utf8"));
-          return {id};
-        } } as never,
+        artifacts: { put: async () => ({ id: crypto.randomUUID() }) } as never,
       };
       const check = (now: number) =>
         waitForRecruitingAgentRun(
@@ -776,9 +772,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             ).toMatchObject({
               payload: {
                 internal: true,
-                text: expect.stringContaining(
-                  `0 of ${target} requested people are verified in Results`,
-                ),
+                text: expect.stringContaining("request_state"),
               },
             });
             const retry = Date.parse(progress.searchReadIssue!.retryAt);
@@ -998,7 +992,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         const id = await acceptWake(f, f.run.id);
         expect((await wakes())[0]!.payload).toMatchObject({
           recruitingSearchCompletion: {
-            added: 2, alreadySaved: 0, addedQualification: { verified: 1, pending: 1 }, roleShortlisted: 0,
+            added: 2, alreadySaved: 0, roleShortlisted: 0,
           },
         });
         if (failure === "fulfilled in Results") {
@@ -1012,9 +1006,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(progress.remaining).toBe(0);
           expect(progress.searchDelivery).toBeUndefined();
           const terminal = (await wakes())[0]!.payload as { text: string };
-          expect(terminal.text).toContain("1 of 1");
-          expect(terminal.text).toContain("Published chat rounds account for 0 of those verified people.");
-          expect(terminal.text).toContain("Results contains 1 verified outside those rounds.");
+          // The count is read live through request_state, not carried in the notice (12-09).
+          expect(terminal.text).toContain("request_state");
           expect(terminal.text).toContain("No more spending today.");
           const sourceRead = await recruiting.listRecruitingCandidateSources(prisma, actor, {
             roleId: scope.roleId,
@@ -1138,6 +1131,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
                 effectRequest: raw,
               },
               raw,
+              async () => undefined,
               publish,
             ),
           ).rejects.toThrow("already credited");
@@ -1313,13 +1307,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           const message = await prisma.message.findFirstOrThrow({
             where: {threadId: f.thread.id, clientNonce: {startsWith: "recruiting-round-list:"}},
           });
-          const blocks = message.blocks as {kind: string; text?: string; artifactId?: string}[];
-          const file = blocks.find(b=>b.kind==="file");
-          const storedFile = await prisma.artifact.findUniqueOrThrow({where: {id: file!.artifactId!}});
-          const csv = parseCsv(deliveredCsv.get(storedFile.storageKey)!);
+          const blocks = message.blocks as {kind: string; text?: string; recruitingRoundList?: {roundId?: string}}[];
+          // The round's spreadsheet is built when the recruiter downloads it.
+          const roundId = blocks.find(b=>b.recruitingRoundList)?.recruitingRoundList?.roundId;
+          const csv = parseCsv((await recruitingRoundCsv(prisma, actor, {threadId: f.thread.id, roundId: roundId!})).csv);
           const chat = blocks.find(b=>b.kind==="text")!.text!;
           expect(chat).toContain("本轮");
-          expect(chat).toContain("本次请求已核实达标");
+          expect(chat).not.toContain("本次请求已核实达标");
           const members = await prisma.recruitingCandidateOccurrence.findMany({where:{roleId:scope.roleId}});
           for (const person of output.structured.people) {
             expect(members.find(row=>row.linkedinUrl === person.linkedin_url)?.name).toBe(person.name);
@@ -1454,7 +1448,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         await Promise.all([check(start + 900_000), check(start + 900_000)]);
         expect(await wakes()).toHaveLength(expected + 1);
         expect((await wakes()).at(-1)?.payload).toMatchObject({
-          text: expect.stringContaining("1 of 3 verified people"),
+          text: expect.stringContaining("request_state"),
           recruitingTerminalKey: expect.stringContaining(providerId),
           recruitingRequestId: f.message.id,
         });
@@ -2879,6 +2873,17 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         .map((p) => p.candidateKey)
         .sort(),
     ).toEqual(keys.slice(1).sort());
+    // The one people query agrees with the page's own rows and the request (plan 2026-12-10).
+    const people = await recruiting.readRolePeople(prisma, actor, roleId);
+    expect(recruiting.countRolePeople(people)).toMatchObject({
+      total: keys.length,
+      candidates: keys.length,
+      verified: 1,
+      pending: keys.length - 1,
+      shownInChat: keys.length,
+      countedForRequest: 1,
+    });
+    expect(recruiting.selectRolePeople(people, { state: "verified" })).toEqual([keys[0]]);
     const assessment = await recruiting.readRecruitingAssessments(prisma, roleId, [keys[0]!]);
     expect(assessment.get(keys[0]!)?.criteria).toMatchObject([
       { status: "confirmed", sources: [{ scope: "person" }] },
@@ -4250,12 +4255,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         where: { id: server.id },
         data: { endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT, revision: { increment: 1 } },
       });
-      expect(await lookup()).toBeUndefined();
+      // The grade was saved when its page completed; rewriting receipts afterwards changes nothing.
+      expect(await lookup()).toEqual(older);
       await tx.externalEffect.update({
         where: { id: imitation.id },
         data: { result: envelope(body, recovered) },
       });
-      expect(await lookup()).toBeUndefined();
+      expect(await lookup()).toEqual(older);
       return imitation.id;
     });
     const fakeSaveKey = `save-unrelated-${suffix}`;
@@ -4266,8 +4272,12 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const savedFake = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
       where: { pageId: fakeSave.id, candidateKey: originalKey },
     });
-    expect(savedFake.shown).not.toHaveProperty("gradeSource");
-    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).has(originalKey)).toBe(false);
+    // The person keeps the grade their first page gave; the unrelated page adds none of its own.
+    expect(savedFake.shown).toMatchObject({ alreadyGraded: true, gradeSourceEffectId: read.id });
+    // A page saved from the unrelated source never becomes the person's grade.
+    const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
+    expect(grades.get(originalKey)).toMatchObject({ providerEffectId: read.id });
+    expect([...grades.values()].filter((g) => g.providerEffectId === fakeId)).toEqual([]);
   });
   it("reserves only the genuine shortage while original language checks settle", async () => {
     const hard = {
@@ -4338,7 +4348,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expect(await next()).toBeNull();
       const reserve = () =>
         recruiting.reserveRecruitingDiscovery(prisma, scope, f.run.id, crypto.randomUUID());
-      const events = { notify: async () => {} };
+      const events = { notify: async () => {}, wakeSessions: vi.fn(async () => {}) };
       const project = (
         language: NonNullable<import("../../adapters/src/recruiting/judge/judge.js").TextJudge["language"]>,
       ) =>
@@ -4370,11 +4380,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         ]);
       });
       await expect(gate()).resolves.toMatchObject({ remaining: 1, maxPeople: 1 });
+      // The person the check verified reaches the role, which has not shown them yet (round N
+      // 12-09: people verified after the search's notice were counted and never posted).
+      expect(await wakes()).toBe(2);
+      expect(events.wakeSessions).toHaveBeenCalledOnce();
       await expect(reserve()).resolves.toMatchObject({ maxPeople: 1 });
       await project(async () => {
         throw Error("completed page checked twice");
       });
-      expect(await wakes()).toBe(1);
+      expect(await wakes()).toBe(2);
     } finally {
       await prisma.spaceMember.deleteMany({ where: { id: spaceMemberId } });
       await prisma.member.deleteMany({ where: { id: memberId } });

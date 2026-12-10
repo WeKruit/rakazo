@@ -110,7 +110,7 @@ export async function updateQueuedMessage(
   input: UpdateQueuedMessageInput,
 ): Promise<UpdateQueuedMessageResult> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
     const message = await tx.message.findFirst({
       where: { id: input.messageId, threadId: input.threadId, role: "user" },
       select: { id: true, blocks: true, replyToMessageId: true, replyQuote: true, sourceRuns: { take: 1, select: { id: true } } },
