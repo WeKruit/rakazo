@@ -38,6 +38,7 @@ import { clampWidth } from "../../lib/pane-width";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
 import { errorText } from "../../lib/user-error";
 import { LongSearchChoiceContext } from "../../lib/work-estimate";
+import { prepareConversation } from "../../lib/conversation-prepare";
 
 const CalibrationRoundCard = lazyPanel(() =>
   import("../recruiting/CalibrationRound").then((m) => m.CalibrationRoundCard),
@@ -53,6 +54,7 @@ import {
 import { KruitWorkMenu } from "../recruiting/KruitWorkMenu";
 import { RetryNotice } from "../recruiting/RetryNotice";
 import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
+import { LiveSearchTable } from "../recruiting/LiveSearchTable";
 import { RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
@@ -911,14 +913,21 @@ export function ShellConversation({
                   <AskSuggestionContext.Provider value={askSuggestion}>
                     {inGroup &&
                     activeGroup?.id === activeSnapshot.groupId &&
-                    activeGroup?.progress?.activeSearchRunId &&
-                    activeGroup.progress.searchBudget ? (
+                    activeGroup?.progress?.activeSearchRunId ? (
                       <div
                         role="status"
                         aria-label={t`Search in progress`}
                         className="px-4 py-2 text-sm text-muted-foreground"
                       >
-                        <SearchRequestProgress progress={activeGroup.progress} showBudget />
+                        {activeGroup.progress.searchBudget ? (
+                          <SearchRequestProgress progress={activeGroup.progress} showBudget />
+                        ) : null}
+                        <LiveSearchTable
+                          threadId={activeSnapshot.threadId}
+                          groupId={activeGroup.id}
+                          progress={activeGroup.progress}
+                          refreshSignal={recruitingRefresh}
+                        />
                       </div>
                     ) : null}
                     <Transcript
@@ -1014,6 +1023,15 @@ export function ShellConversation({
                   key={`${userId}:${bootstrapMe?.spaceId}:${composerDraftKey}:${showToolActivity ? "developer" : "recruiting"}`}
                   ref={composerRef}
                   draftKey={composerDraftKey}
+                  onDraftInput={
+                    emptyCrmChat
+                      ? undefined
+                      : inGroup && activeGroup
+                        ? () => prepareConversation({ groupId: activeGroup.id })
+                        : active
+                          ? () => prepareConversation({ botId: active.id })
+                          : undefined
+                  }
                   contextKey={
                     selectedCorrespondence?.scope === correspondenceScope
                       ? JSON.stringify([

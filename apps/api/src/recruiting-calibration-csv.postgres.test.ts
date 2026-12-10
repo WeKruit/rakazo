@@ -16,9 +16,8 @@ import { createSendConfirmation } from "../../../packages/adapters/src/agent-ses
 import type { ToolCall } from "../../../packages/adapters/src/agent-session/tools/contract.js";
 import { createEffectLedger } from "../../../packages/adapters/src/agent-session/tools/effects.js";
 import { researchTool } from "../../../packages/adapters/src/agent-session/tools/recruiting/research.js";
-import { readActorArtifact } from "../../../packages/adapters/src/artifact-read.js";
+import { recruitingRoundCsv } from "../../../packages/adapters/src/turn-end-guard.js";
 import { LocalArtifactStore } from "../../../packages/adapters/src/artifacts.js";
-import { getSpaceArtifact } from "./artifacts.js";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
   "publishes each numbered roster with its own downloadable evidence CSV and reuses it on replay",
@@ -248,7 +247,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
             company: i === 2 ? "=formula" : "Company",
             reason: p.reason,
             profileSourceEffectId: provider.id,
-            matchFields: { match_tier: "Strong", match_score: 90 },
+            // Person 9's finding has no linked source; a Partial grade keeps them pending (P5).
+            matchFields: { match_tier: i === 9 ? "Partial" : "Strong", match_score: 90 },
             evidenceUrls: [p.source],
             issues: [],
           },
@@ -330,39 +330,32 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       };
       const tool = researchTool(deps);
       const result = (await tool.run(input, call)) as {
-        shownToRecruiter: { artifactId: string; messageId: string };
-        counted: number;
-        verifiedAwaitingPresentation?: number;
-        verifiedInResults: number;
+        shownToRecruiter: { messageId: string };
       };
       expect(result).toMatchObject({ chatDelivery: expect.stringContaining("already see this round") });
-      expect(result.verifiedInResults).toBe(result.counted + (result.verifiedAwaitingPresentation ?? 0));
+      // The round's receipt carries no count: the role's count is request_state's alone.
+      expect(result).not.toHaveProperty("verifiedInResults");
+      expect(result).not.toHaveProperty("counted");
       const receipt = result.shownToRecruiter;
       const message = await prisma.message.findUniqueOrThrow({
         where: { id: receipt.messageId },
       });
       const blocks = message.blocks as MessageBlock[];
-      expect(blocks).toHaveLength(2);
-      const [roster, attachment] = blocks;
-      expect(attachment).toMatchObject({
-        kind: "file",
-        artifactId: receipt.artifactId,
-        mimeType: "text/csv",
-        name: "calibration-round-1.csv",
-      });
+      // The list posts as text only; its spreadsheet is built from the records on download.
+      expect(blocks).toHaveLength(1);
+      const [roster] = blocks;
       expect(roster?.kind).toBe("text");
       if (roster?.kind !== "text") throw new Error("Missing chat roster");
-      const { row, bytes } = await readActorArtifact(deps, actor, {
-        artifactId: receipt.artifactId,
+      expect(await prisma.artifact.count({ where: { ...account, mimeType: "text/csv" } })).toBe(0);
+      const roundId = (roster as { recruitingRoundList?: { roundId?: string } }).recruitingRoundList
+        ?.roundId;
+      expect(roundId).toBeTruthy();
+      const downloaded = await recruitingRoundCsv(prisma, actor, {
+        threadId: thread.id,
+        roundId: roundId!,
       });
-      expect(row.runId).toBe(run.id);
-      const downloaded = await getSpaceArtifact(deps, actor, {
-        artifactId: receipt.artifactId,
-        groupId: group.id,
-        contextBotId: bot.id,
-      });
-      const downloadedBytes = Buffer.from(downloaded.contentBase64, "base64");
-      expect(downloadedBytes).toEqual(Buffer.from(bytes));
+      expect(downloaded.name).toBe("candidates-round-1.csv");
+      const downloadedBytes = Buffer.from(downloaded.csv, "utf8");
       const csv = parseCsv(downloadedBytes.toString("utf8"));
       expect(csv.rowCount).toBe(10);
       expect(downloadedBytes.toString("utf8")).not.toMatch(/\bExa\b/i);
@@ -390,7 +383,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           "Hiring role": title,
           Round: "1",
           Name: p.name,
-          Grade: "Strong",
+          Grade: p.key.endsWith("-9") ? "Partial" : "Strong",
           "Match score": "90",
           "Current title": p.title,
           LinkedIn: p.profile,
@@ -417,17 +410,11 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(await tool.run(input, call)).toMatchObject({
         shownToRecruiter: receipt,
       });
-      expect(
-        await prisma.artifact.count({
-          where: { ...account, name: "calibration-round-1.csv" },
-        }),
-      ).toBe(1);
       await expect(
-        readActorArtifact(
-          deps,
-          { ...account, userId: "another" },
-          { artifactId: receipt.artifactId },
-        ),
+        recruitingRoundCsv(prisma, { ...account, userId: "another" }, {
+          threadId: thread.id,
+          roundId: roundId!,
+        }),
       ).rejects.toThrow();
       await approveRecruitingCalibrationRound(prisma, actor, { threadId: thread.id, round: 1 });
       const additional = people[10]!;
@@ -435,24 +422,20 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       const nextCall = { ...call, invocationId: id + "-next" };
       const next = (await tool.run(nextInput, nextCall)) as typeof result;
       const nextReceipt = next.shownToRecruiter;
-      expect(nextReceipt.artifactId).not.toBe(receipt.artifactId);
       const nextMessage = await prisma.message.findUniqueOrThrow({
         where: { id: nextReceipt.messageId },
       });
       expect(nextMessage.blocks).toEqual([
         expect.objectContaining({ kind: "text", text: expect.stringContaining(additional.name) }),
-        expect.objectContaining({
-          kind: "file",
-          name: "candidates-round-2.csv",
-          artifactId: nextReceipt.artifactId,
-        }),
       ]);
-      const nextFile = await getSpaceArtifact(deps, actor, {
-        artifactId: nextReceipt.artifactId,
-        groupId: group.id,
-        contextBotId: bot.id,
+      const nextRoundId = (nextMessage.blocks as { recruitingRoundList?: { roundId?: string } }[])[0]
+        ?.recruitingRoundList?.roundId;
+      const nextFile = await recruitingRoundCsv(prisma, actor, {
+        threadId: thread.id,
+        roundId: nextRoundId!,
       });
-      const nextCsv = parseCsv(Buffer.from(nextFile.contentBase64, "base64").toString("utf8"));
+      expect(nextFile.name).toBe("candidates-round-2.csv");
+      const nextCsv = parseCsv(nextFile.csv);
       expect(nextCsv.rowCount).toBe(1);
       expect(
         Object.fromEntries(nextCsv.header.map((field, i) => [field, nextCsv.rows[0]![i]])),
@@ -464,7 +447,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         "Evidence and sources": expect.stringContaining(additional.source),
       });
       expect(await tool.run(nextInput, nextCall)).toMatchObject({ shownToRecruiter: nextReceipt });
-      expect(await prisma.artifact.count({ where: { ...account, mimeType: "text/csv" } })).toBe(2);
+      expect(await prisma.artifact.count({ where: { ...account, mimeType: "text/csv" } })).toBe(0);
     } finally {
       await prisma.space.deleteMany({ where: { id } });
       await prisma.user.deleteMany({ where: { id } });

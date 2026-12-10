@@ -92,8 +92,10 @@ export function RecruitingRolesDirectory({
   const [pagination, setPagination] = useState({ query: "", page: 0 });
   const closed = params.get("state") === "closed";
   const read = useKeyedRead(
-    spaceId ? JSON.stringify(["roles-directory", spaceId, refreshSignal, reload]) : null,
+    spaceId ? JSON.stringify(["roles-directory", spaceId]) : null,
     () => rpc.recruiting.accountView({ view: "roles", roleDirectoryOnly: true, limit: 1 }),
+    {},
+    [refreshSignal, reload],
   );
   const overview = useOverview(
     groups,
@@ -127,13 +129,15 @@ export function RecruitingRolesDirectory({
     : [...new Set([...visible.map((role) => role.id), ...(selected ? [selected.id] : [])])];
   const statuses = useKeyedRead(
     spaceId && statusIds.length
-      ? JSON.stringify(["roles-status", spaceId, refreshSignal, reload, statusIds])
+      ? JSON.stringify(["roles-status", spaceId, statusIds])
       : null,
     (signal) =>
       rpc.recruiting.accountView(
         { view: "roles", roleIds: statusIds, limit: statusIds.length },
         { signal },
       ),
+    {},
+    [refreshSignal, reload],
   );
   const statusOf = (roleId: string) =>
     statuses.data?.items.find((item) => item.roleId === roleId)?.status;
@@ -397,13 +401,17 @@ function ClosedRoles({ onRestored }: { onRestored: () => void }) {
   const [reload, setReload] = useState(0);
   const [restoring, setRestoring] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const read = useKeyedRead(JSON.stringify(["closed-roles", page, reload]), () =>
-    rpc.groups.page({
-      archived: true,
-      rolesOnly: true,
-      offset: page * CLOSED_PAGE_SIZE,
-      limit: CLOSED_PAGE_SIZE,
-    }),
+  const read = useKeyedRead(
+    JSON.stringify(["closed-roles", page]),
+    () =>
+      rpc.groups.page({
+        archived: true,
+        rolesOnly: true,
+        offset: page * CLOSED_PAGE_SIZE,
+        limit: CLOSED_PAGE_SIZE,
+      }),
+    {},
+    reload,
   );
   if (read.loading) return <TabLoading />;
   if (read.failed || !read.data)

@@ -1,9 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ThreadBackgroundTask } from "@rakazo/contracts";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { rpc } from "../lib/rpc";
+import { useKeyedRead } from "../pages/recruiting/shared";
 import { backgroundTaskTime } from "./background-task-time";
 
 export function BackgroundTasks({
@@ -14,32 +15,26 @@ export function BackgroundTasks({
   onClose: () => void;
 }) {
   const { t } = useLingui();
-  const [tasks, setTasks] = useState<ThreadBackgroundTask[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [cancelFailed, setCancelFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setTasks(null);
-    setFailed(false);
-    void rpc.threads
-      .backgroundTasks(target, { signal: controller.signal })
-      .then((rows) => {
-        if (!controller.signal.aborted) setTasks(rows);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [target, attempt]);
+  // The thread's background tasks through the shared keyed read; Retry reads them again.
+  const read = useKeyedRead(
+    JSON.stringify(target),
+    (signal) => rpc.threads.backgroundTasks(target, { signal }),
+    {},
+    attempt,
+  );
+  const tasks = read.data ?? null;
+  const failed = read.failed || cancelFailed;
   const cancel = async (task: ThreadBackgroundTask) => {
     setBusy(task.id);
-    setFailed(false);
+    setCancelFailed(false);
     try {
       await rpc.threads.cancelTask({ ...target, id: task.id, kind: task.kind });
-      setTasks(await rpc.threads.backgroundTasks(target));
+      read.set(await rpc.threads.backgroundTasks(target));
     } catch {
-      setFailed(true);
+      setCancelFailed(true);
     } finally {
       setBusy(null);
     }
@@ -53,7 +48,14 @@ export function BackgroundTasks({
         {failed ? (
           <div className="flex items-center gap-2" role="alert">
             <Trans>Could not update tasks.</Trans>
-            <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setCancelFailed(false);
+                setAttempt((value) => value + 1);
+              }}
+            >
               <Trans>Retry</Trans>
             </Button>
           </div>

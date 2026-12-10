@@ -22,6 +22,9 @@ import type { EmailConversationItem } from "./EmailConversation";
 import { RecruitingReadCacheContext } from "./shared";
 import { useInboxReadState } from "./useInboxReadState";
 
+// The shared keyed read settles on a later tick than the render.
+const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
 afterEach(() => {
   read.mockReset();
   mark.mockReset();
@@ -65,6 +68,7 @@ it("hides the old reader immediately and ignores their late mutation in the same
   const root = createRoot(host);
   try {
     await act(async () => root.render(<View />));
+    await settle();
     expect(controls.unread(email)).toBe(true);
     let mutation!: Promise<void>;
     await act(async () => {
@@ -88,6 +92,7 @@ it("hides the old reader immediately and ignores their late mutation in the same
     expect(read).toHaveBeenCalledTimes(2);
     expect(controls.ready).toBe(false);
     await act(async () => finishRead(baseline));
+    await settle();
     expect(controls.ready).toBe(true);
   } finally {
     await act(async () => root.unmount());
@@ -121,6 +126,7 @@ it("reads every loaded thread in bounded batches, including saved unread after t
   const root = createRoot(document.createElement("div"));
   try {
     await act(async () => root.render(<View />));
+    await settle();
     expect(read.mock.calls.map(([input]) => input.threads.length)).toEqual([200, 1]);
     expect(controls.unread(emails[0]!)).toBe(false);
     expect(controls.unread(emails[200]!)).toBe(true);
