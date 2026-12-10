@@ -430,6 +430,7 @@ export function compactRoleState(chat, progress, people) {
     chat,
     ...(progress
       ? {
+          request: progress.requestId,
           searching: Boolean(progress.activeSearchRunId),
           target: progress.target,
           counted: progress.counted,
@@ -500,17 +501,27 @@ export function unexercisedGoals(turns) {
  * A find-N play's outcome from the role's final records (journey.findN = the number asked): code
  * decides what the records decide, and the judge reads these as given.
  */
-export function findNOutcome(journey, roles) {
+export function findNOutcome(journey, roles, timeline = []) {
   if (!journey.findN) return null;
   const role = (roles ?? []).find((item) => item.requestProgress || item.people);
   if (!role) return { asked: journey.findN, observed: false };
   const progress = role.requestProgress ?? {};
   const people = role.people ?? {};
+  // Each find-N request the play saw, with its last measured state: a later request (a new ask
+  // for 30 more) never stands in for the first one (round Y: its 49 was read as the original's).
+  const requests = new Map();
+  for (const entry of timeline ?? [])
+    for (const state of entry.roles ?? [])
+      if (state.request) requests.set(state.request, { request: state.request, target: state.target, counted: state.counted, remaining: state.remaining, stopped: state.stopped, at: entry.readAt });
+  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, stopped: progress.stopped, at: "end" });
+  const first = [...requests.values()][0];
+  const firstCounted = first && first.request !== progress.requestId ? first.counted : (people.countedForRequest ?? progress.counted ?? null);
   return {
     asked: journey.findN,
     observed: true,
-    countedForRequest: people.countedForRequest ?? progress.counted ?? null,
-    met: (people.countedForRequest ?? progress.counted ?? 0) >= journey.findN,
+    countedForRequest: firstCounted,
+    met: (firstCounted ?? 0) >= journey.findN,
+    ...(requests.size > 1 ? { requests: [...requests.values()] } : {}),
     verifiedNotShownInChat: people.verifiedNotShownInChat ?? role.notPostedInChat?.length ?? null,
     searching: Boolean(progress.activeSearchRunId),
     stopped: Boolean(progress.stopped),

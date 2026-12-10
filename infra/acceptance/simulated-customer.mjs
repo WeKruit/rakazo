@@ -1535,10 +1535,22 @@ async function play(journey, label, owner, mailbox, out) {
       }
       if (waitForKruit && action.length && !turn.disconnectedAt) {
         // An interrupting customer writes again as soon as Kruit starts on the first ask.
+        const firstAsk = move.action === "say" && !turns.some((item) => item.move.action === "say");
+        // A customer who acts on the first people (pause, a new must-have) gets the turn back as
+        // soon as they are in the chat, not after the whole search settles (round Y: the pause came
+        // after the request had filled, so the play could not measure a pause).
+        const onFirstPeople = journey.writeOnFirstPeople && firstAsk;
         const quick =
-          (journey.interrupt && move.action === "say" && !turns.some((item) => item.move.action === "say")) ||
+          (journey.interrupt && firstAsk) || onFirstPeople ||
           (journey.interruptSearch && !turns.some((item) => item.stop?.acknowledged));
         const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick, verifyModel);
+        if (onFirstPeople) {
+          const until = Date.now() + 10 * 60_000;
+          while (Date.now() < until && !states.timeline.some((entry) => entry.roles.some((role) => role.shownInChat > 0)))
+            await changeOrTimeout(rpc, 30_000);
+          // The list's own summary line follows it within seconds.
+          await changeOrTimeout(rpc, 10_000);
+        }
         turn.firstReplySeconds = firstSeconds;
         if (action.length === 1 && Number.isFinite(action[0].requestedAt) && Number.isFinite(firstSeconds)) {
           turn.requestToUsableReplySeconds = Math.max(0, (at + firstSeconds * 1000 - action[0].requestedAt) / 1000);
@@ -1713,7 +1725,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
       stateTimeline,
-      ...(journey.findN ? { findN: findNOutcome(journey, finalRecords) } : {}),
+      ...(journey.findN ? { findN: findNOutcome(journey, finalRecords, stateTimeline) } : {}),
       candidateDocuments: await Promise.all(candidateDocumentReadbacks(candidates, turns).map(async document => {
         const response = await readCandidateDocument(document.url, true);
         if (!response.ok) throw new InfraError(`Could not read the candidate document receipts (${response.status}).`);
