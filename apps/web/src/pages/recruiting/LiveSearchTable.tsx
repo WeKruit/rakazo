@@ -32,7 +32,7 @@ export function LiveSearchTable({
   const verified = progress ? verifiedRequestCount(progress) : 0;
   const read = useKeyedRead(
     `live-search:${threadId}`,
-    () => rpc.recruiting.roleCandidates({ threadId, sort: "recent", limit: ROWS }),
+    () => rpc.recruiting.roleCandidates({ groupId, threadId, sort: "recent", limit: ROWS }),
     {},
     [refreshSignal, verified, progress?.sourceProgress?.sources],
   );
