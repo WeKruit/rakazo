@@ -100,6 +100,7 @@ import {
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import {
   receivedEmailFiles,
+  refreshInboxBehindSavedMail,
   refreshRecruitingCorrespondence,
 } from "./recruiting-live-correspondence.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
@@ -1353,20 +1354,35 @@ export async function getRecruitingCorrespondence(
         output.contacts.push(...(await savedContacts).contacts);
       }
       timer?.mark("mailInterviewContactsMs");
-      if (workspace && crmReads)
-        await refreshRecruitingCorrespondence(
-          { prisma, ...crmReads },
-          actor,
-          {
-            threadId: target.threadId,
-            roleId: workspace.role.id,
-            view,
-            contactEmails,
-            pageEnd: Number(page.cursor ?? 0) + Math.min(200, Math.max(1, page.limit ?? 50)),
-          },
-          sourceRows,
-          output,
-        );
+      if (workspace && crmReads) {
+        const scope = {
+          threadId: target.threadId,
+          roleId: workspace.role.id,
+          view,
+          contactEmails,
+          pageEnd: Number(page.cursor ?? 0) + Math.min(200, Math.max(1, page.limit ?? 50)),
+        };
+        if (view === "inbox")
+          await refreshInboxBehindSavedMail(
+            (live, signal) =>
+              refreshRecruitingCorrespondence(
+                { prisma, ...crmReads, signal },
+                actor,
+                scope,
+                sourceRows,
+                live,
+              ),
+            output,
+          );
+        else
+          await refreshRecruitingCorrespondence(
+            { prisma, ...crmReads },
+            actor,
+            scope,
+            sourceRows,
+            output,
+          );
+      }
       timer?.mark("mailRefreshMs");
       let assertNativeCurrent: (() => Promise<void>) | null = null;
       if (workspace && view === "inbox" && !page.savedReceipts) {
