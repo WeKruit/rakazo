@@ -553,6 +553,67 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("in flight");
   });
 
+  it("lets a search for changed hard requirements start while the earlier one runs on", async () => {
+    const role = await openRole("Requirements change mid-search");
+    const scope = { ...actor, roleId: role.roleId };
+    const request = await target(role, 1, 10);
+    const key = `running-before-change:${role.roleId}`;
+    const before = await roleHardRequirementsSnapshot(prisma, scope);
+    await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: role.runId,
+        kind: "mcp__people-search__agent_run",
+        idempotencyKey: key,
+        status: "completed",
+        request: {},
+        result: {
+          recruitingSearchBinding: {
+            roleId: role.roleId,
+            requestId: request.requestId,
+            creationKey: key,
+            requirementsRevision: before.revision,
+            candidateKeys: [],
+          },
+        },
+      },
+    });
+    await prisma.recruitingSearchRequest.update({
+      where: {
+        roleId_sourceMessageId: { roleId: role.roleId, sourceMessageId: request.requestId! },
+      },
+      data: { activeSearchKey: key },
+    });
+    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("in flight");
+    const revision = await prisma.recruitingRoleRevision.create({
+      data: {
+        id: `rev-change-${role.roleId}`,
+        roleId: role.roleId,
+        revision: 2,
+        sourceRefs: [],
+        criteria: [
+          {
+            id: "k8s",
+            priority: "hard",
+            expression: { kind: "atom", id: "k8s", statement: "Runs Kubernetes in production" },
+            sourceRefs: [],
+            definitionQuestions: [],
+          },
+        ],
+        preferences: [],
+        definitionQuestions: [],
+      },
+    });
+    await prisma.recruitingRole.update({
+      where: { id: role.roleId },
+      data: { revision: 2, currentRevisionId: revision.id },
+    });
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({
+      requestId: request.requestId,
+      supersedes: key,
+    });
+  });
+
   it("keeps two equal additional requests distinct, reads rechecks and stops before new discovery", async () => {
     const role = await openRole("Equal requests");
     const scope = { ...actor, roleId: role.roleId };
@@ -654,18 +715,19 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       counted: 0,
       remaining: null,
     });
-    // No unaffiliated stock was already attributed to a request.
+    // No unaffiliated stock was already attributed to a request. The first request takes all of
+    // it, beyond its number too (recruiter 12-09: people found beyond N are posted and count).
     const first = await target(role, 1, 1);
-    expect(first).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 1 });
+    expect(first).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 2 });
     const second = await target(role, 2, 1);
-    expect(second).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 1 });
+    expect(second).toMatchObject({ counted: 0, remaining: 1 });
     const owners = () => prisma.$queryRaw<
       { candidateKey: string; creditedRequestId: string }[]
     >`SELECT "candidateKey","creditedRequestId" FROM recruiting_candidates
       WHERE "roleId"=${role.roleId} AND "creditedRequestId" IS NOT NULL ORDER BY "candidateKey"`;
     expect(await owners()).toEqual([
       { candidateKey: "free-a", creditedRequestId: first.requestId },
-      { candidateKey: "free-b", creditedRequestId: second.requestId },
+      { candidateKey: "free-b", creditedRequestId: first.requestId },
     ]);
     const previousSettings = await prisma.deploymentSettings.findUnique({
       where: { id: "default" },

@@ -716,7 +716,12 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       "The previous search has no confirmed provider receipt. Reconcile it before starting another.",
     );
-  if (facts.searching)
+  // A search started before the hard requirements changed no longer serves the request: the
+  // search for the new requirements starts now and takes the slot, while the earlier one runs to
+  // its end and its people are saved and re-checked (recruiter 12-10: no waiting on a change;
+  // cancelling would return none of its people and still be charged).
+  const supersedes = facts.searching ? await supersededSearch(db, scope, requestId) : undefined;
+  if (facts.searching && supersedes === undefined)
     throw new RecruitingDiscoveryDeferred("A search is already in flight. Collect its result before starting another.");
   const sampleOpen = facts.replacementCalibration
     ? RECRUITING_CALIBRATION_ROUND_SIZE
@@ -743,7 +748,21 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       "Saved people have pending language checks that cover the current shortage. Wait for their results before paying for another search.",
     );
-  return { requestId, target, counted, remaining, stopped, maxPeople };
+  return { requestId, target, counted, remaining, stopped, maxPeople, ...(supersedes ? { supersedes } : {}) };
+}
+
+/** The in-flight search's slot key when it was started for older hard requirements. */
+async function supersededSearch(db: ReadDb, scope: Scope, requestId: string) {
+  const [active] = await db.$queryRaw<{ key: string; revision: number | null }[]>(Prisma.sql`
+    SELECT q."activeSearchKey" AS key,
+      COALESCE(e.result#>>'{recruitingSearchBinding,requirementsRevision}',
+        e.result#>>'{pendingRecruitingSearch,binding,requirementsRevision}')::int AS revision
+    FROM recruiting_search_requests q
+    LEFT JOIN external_effects e ON e."idempotencyKey"=q."activeSearchKey"
+    WHERE q."roleId"=${scope.roleId} AND q."sourceMessageId"=${requestId} AND q."activeSearchKey" IS NOT NULL`);
+  if (!active || active.revision === null) return undefined;
+  const { revision } = await roleSearchRequirementsSnapshot(db, scope);
+  return active.revision < revision ? active.key : undefined;
 }
 
 /** In the same transaction as a partial publication or human calibration acceptance, place a
