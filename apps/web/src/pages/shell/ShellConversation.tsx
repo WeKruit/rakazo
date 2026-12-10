@@ -909,7 +909,7 @@ export function ShellConversation({
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
-                    {inGroup && activeGroup && activeGroup.id === activeSnapshot.groupId && !activeGroup.progress ? (
+                    {inGroup && activeGroup && activeGroup.id === activeSnapshot.groupId && !activeGroup.progress?.requestId ? (
                       <div className="px-4">
                         <LiveSearchTable
                           threadId={activeSnapshot.threadId}
@@ -920,7 +920,9 @@ export function ShellConversation({
                     ) : null}
                     {inGroup &&
                     activeGroup?.id === activeSnapshot.groupId &&
-                    activeGroup?.progress?.activeSearchRunId ? (
+                    activeGroup?.progress?.requestId &&
+                    (activeGroup.progress.activeSearchRunId ||
+                      (!activeGroup.progress.stopped && (activeGroup.progress.remaining ?? 0) > 0)) ? (
                       <div
                         role="status"
                         aria-label={t`Search in progress`}
