@@ -508,7 +508,8 @@ export async function runOpeningPeopleSearch(
     .flatMap((item) => {
       const key = linkedinPersonKey(item.url);
       return key && !excluded.has(key) && typeof item.text === "string" && item.text.trim()
-        ? [item]
+        ? // No evidence line until the judge picks a passage (never the profile's opening).
+          [{ ...item, highlights: [] }]
         : [];
     })
     .slice(0, OPENING_PEOPLE);
