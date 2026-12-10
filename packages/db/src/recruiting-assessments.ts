@@ -106,7 +106,8 @@ export async function reserveRecruitingDiscovery(
       throw new RecruitingDiscoveryDeferred("This continuation belongs to an earlier search request.");
     const changed =
       await tx.$executeRaw`UPDATE recruiting_search_requests SET "activeSearchKey"=${creationKey}
-      WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId} AND "activeSearchKey" IS NULL AND "stoppedAt" IS NULL`;
+      WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId} AND "stoppedAt" IS NULL
+        AND ("activeSearchKey" IS NULL ${gate.supersedes ? Prisma.sql`OR "activeSearchKey"=${gate.supersedes}` : Prisma.empty})`;
     if (changed !== 1) throw new RecruitingDiscoveryDeferred("The search changed or is already in flight.");
     const snapshot = await roleSearchRequirementsSnapshot(tx, scope);
     const roundDirections = await pendingRoundDirections(tx, scope);
