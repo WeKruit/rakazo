@@ -135,7 +135,7 @@ export function AllContacts({
   }, [filters, debouncedText, debouncedQuery, days]);
   const filterKey = JSON.stringify(request);
   const offset = page?.filterKey === filterKey ? page.offset : 0;
-  const readKey = JSON.stringify([accountKey, filterKey, offset, reload, refreshSignal]);
+  const readKey = JSON.stringify([accountKey, filterKey, offset]);
 
   // A new filter starts from the first page with nothing selected.
   useEffect(() => {
@@ -150,12 +150,14 @@ export function AllContacts({
         { signal, context: { spaceId } },
       ),
     { cache, key: `contacts:${JSON.stringify([accountKey, filterKey, offset])}` },
+    [reload, refreshSignal],
   );
   const needsFacets = filterMenuAccount === accountKey || selected.size > 0;
   const facetRead = useKeyedRead(
-    spaceId && needsFacets ? JSON.stringify([accountKey, refreshSignal, reload]) : null,
+    spaceId && needsFacets ? JSON.stringify([accountKey]) : null,
     (signal) => rpc.recruiting.contacts.facets({}, { signal, context: { spaceId } }),
     { cache, key: `contact-facets:${accountKey}` },
+    [refreshSignal, reload],
   );
 
   const facets = facetRead.data;

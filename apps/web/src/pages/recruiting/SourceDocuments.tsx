@@ -25,6 +25,7 @@ import { rpc } from "../../lib/rpc";
 import { CrmDetails } from "../recruiting/CandidatePresentation";
 import type { SourceContent, SourceReadTarget } from "../recruiting/workspace-types";
 import { CandidateReport } from "./CandidatePresentation";
+import { useKeyedPages, useKeyedRead } from "./shared";
 import { useRoleMatchGrade } from "./useRoleMatchGrade";
 
 export function ArtifactReference({
@@ -44,88 +45,65 @@ export function ArtifactReference({
   const sourceKey = JSON.stringify([reference, source, showDiagnostics, sourceRequest]);
   const currentSource = useRef({ reference, source, sourceRequest });
   currentSource.current = { reference, source, sourceRequest };
-  const [state, setState] = useState<{
-    key: string;
+  // Opening the source reads it through the shared keyed read; a failure shows as unavailable.
+  const read = useKeyedRead<{
     artifact?: Artifact;
     excerpt?: SourceContent;
     unavailable?: boolean;
     failed?: boolean;
-  } | null>(null);
-  const current = state?.key === sourceKey ? state : null;
-  const artifact = current?.artifact;
-  useEffect(() => {
-    if (!open || artifact || current?.excerpt) return;
+  }>(open ? sourceKey : null, async () => {
     const { reference, source, sourceRequest } = currentSource.current;
-    let cancelled = false;
-    setState(null);
     if (!showDiagnostics) {
-      if (!sourceRequest) {
-        setState({ key: sourceKey, unavailable: true });
-        return;
-      }
-      void rpc.recruiting.readSource(sourceRequest).then(
-        (excerpt) => {
-          if (!cancelled) setState({ key: sourceKey, excerpt });
-        },
-        () => {
-          if (!cancelled) setState({ key: sourceKey, failed: true });
-        },
-      );
-      return () => {
-        cancelled = true;
-      };
+      if (!sourceRequest) return { unavailable: true };
+      return { excerpt: await rpc.recruiting.readSource(sourceRequest) };
     }
-    void rpc.artifacts
-      .getById({ artifactId: reference.artifactId, includeDiagnostics: showDiagnostics })
-      .then(async (value) => {
-        if (value.id !== reference.artifactId) throw new Error("Source Artifact changed");
-        const bytes = decodeArtifactBase64(value.contentBase64);
-        if (bytes.byteLength !== value.size) throw new Error("Source Artifact size changed");
-        await verifyRecruitingArtifactBytes(bytes, reference.sha256);
-        let excerpt: Extract<SourceContent, { kind: "text" }> | undefined;
-        let unavailable = false;
-        if (source?.readState === "read" && source.quote) {
-          try {
-            const selection = "selection" in source ? source.selection : undefined;
-            // ponytail: legacy role sources attest only native text; other strings need a typed path.
-            if (
-              source.anchor.kind !== "artifact" ||
-              selection?.kind === "message_text" ||
-              (!selection && source.anchor.locator !== "text")
-            )
-              throw new Error("Source text unavailable");
-            const json = value.mimeType === "application/json" || value.mimeType.endsWith("+json");
-            const path =
-              selection?.kind === "artifact_json_string"
-                ? selection.path
-                : !selection && json
-                  ? ["text"]
-                  : undefined;
-            if (path ? !json : !value.mimeType.startsWith("text/") || json)
-              throw new Error("Source text unavailable");
-            const text = path
-              ? readRecruitingJsonString(bytes, path)
-              : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-            const start = selection?.start ?? text.indexOf(source.quote);
-            if (!selection && start < 0) excerpt = { kind: "text", text, start: 0, end: 0 };
-            else {
-              const end = selection?.end ?? start + source.quote.length;
-              validateRecruitingTextSelection(text, start, end, source.quote);
-              excerpt = { kind: "text", text, start, end };
-            }
-          } catch {
-            unavailable = true;
-          }
+    const value = await rpc.artifacts.getById({
+      artifactId: reference.artifactId,
+      includeDiagnostics: showDiagnostics,
+    });
+    if (value.id !== reference.artifactId) throw new Error("Source Artifact changed");
+    const bytes = decodeArtifactBase64(value.contentBase64);
+    if (bytes.byteLength !== value.size) throw new Error("Source Artifact size changed");
+    await verifyRecruitingArtifactBytes(bytes, reference.sha256);
+    let excerpt: Extract<SourceContent, { kind: "text" }> | undefined;
+    let unavailable = false;
+    if (source?.readState === "read" && source.quote) {
+      try {
+        const selection = "selection" in source ? source.selection : undefined;
+        // ponytail: legacy role sources attest only native text; other strings need a typed path.
+        if (
+          source.anchor.kind !== "artifact" ||
+          selection?.kind === "message_text" ||
+          (!selection && source.anchor.locator !== "text")
+        )
+          throw new Error("Source text unavailable");
+        const json = value.mimeType === "application/json" || value.mimeType.endsWith("+json");
+        const path =
+          selection?.kind === "artifact_json_string"
+            ? selection.path
+            : !selection && json
+              ? ["text"]
+              : undefined;
+        if (path ? !json : !value.mimeType.startsWith("text/") || json)
+          throw new Error("Source text unavailable");
+        const text = path
+          ? readRecruitingJsonString(bytes, path)
+          : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        const start = selection?.start ?? text.indexOf(source.quote);
+        if (!selection && start < 0) excerpt = { kind: "text", text, start: 0, end: 0 };
+        else {
+          const end = selection?.end ?? start + source.quote.length;
+          validateRecruitingTextSelection(text, start, end, source.quote);
+          excerpt = { kind: "text", text, start, end };
         }
-        if (!cancelled) setState({ key: sourceKey, artifact: value, excerpt, unavailable });
-      })
-      .catch(() => {
-        if (!cancelled) setState({ key: sourceKey, failed: true });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, artifact, sourceKey, current?.excerpt, showDiagnostics]);
+      } catch {
+        unavailable = true;
+      }
+    }
+    return { artifact: value, excerpt, unavailable };
+  });
+  const current = read.data ?? (read.failed ? { failed: true } : null);
+  const artifact = current?.artifact;
   const target = artifact?.groupId
     ? { groupId: artifact.groupId }
     : artifact?.botId
@@ -284,24 +262,12 @@ export function MemoryDocumentView({
   showDiagnostics?: boolean;
 }) {
   const [showHistory, setShowHistory] = useState(false);
-  const [history, setHistory] = useState<MemoryRevision[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!showHistory || history) return;
-    let cancelled = false;
-    setFailed(false);
-    void rpc.memory
-      .history({ documentId: document.id })
-      .then((value) => {
-        if (!cancelled) setHistory(value);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showHistory, history, document.id]);
+  const historyRead = useKeyedRead<MemoryRevision[]>(
+    showHistory ? JSON.stringify(["memory-history", document.id]) : null,
+    () => rpc.memory.history({ documentId: document.id }),
+  );
+  const history = historyRead.data ?? null;
+  const failed = historyRead.failed;
   return (
     <details className="border-b border-border py-3">
       <summary className="cursor-pointer break-words">
@@ -379,70 +345,48 @@ export function CandidateSources({
 }) {
   const { t } = useLingui();
   const { original, label: gradeLabel } = useRoleMatchGrade(candidate.ranking);
-  const [page, setPage] = useState<Awaited<
-    ReturnType<typeof rpc.recruiting.listCandidateSources>
-  > | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const scope = useRef({ active: true, busy: false, generation: 0 });
+  type SourcePage = Awaited<ReturnType<typeof rpc.recruiting.listCandidateSources>>;
+  // The first fresh candidate list starts the read; each later one revalidates the loaded source
+  // pages in place, and they stay on screen while the candidate list is read again.
+  const [refresh, setRefresh] = useState({
+    signal: refreshSignal,
+    count: 0,
+    ready: refreshSignal !== null,
+  });
+  if (refresh.signal !== refreshSignal)
+    setRefresh({
+      signal: refreshSignal,
+      count: refresh.count + (refreshSignal ? 1 : 0),
+      ready: refresh.ready || refreshSignal !== null,
+    });
+  const sources = useKeyedPages<SourcePage, string>(
+    refresh.ready || refreshSignal
+      ? JSON.stringify([candidate.roleId, candidate.candidateKey])
+      : null,
+    (cursor) =>
+      rpc.recruiting.listCandidateSources({
+        roleId: candidate.roleId,
+        candidateKey: candidate.candidateKey,
+        limit: 20,
+        ...(cursor ? { cursor } : {}),
+      }),
+    (value) => value.nextCursor,
+    {},
+    refresh.count,
+  );
+  const page = sources.pages?.length
+    ? {
+        items: sources.pages.flatMap((value) => value.items),
+        nextCursor: sources.pages.at(-1)!.nextCursor,
+      }
+    : null;
+  const loading = sources.loading || sources.loadingMore;
+  const failed = sources.failed || sources.moreFailed;
+  // A denial counts once no read follows it: a refresh's trailing read replaces an earlier one.
+  const sourceError = (failed && !sources.fetching) || sources.moreFailed ? sources.error : null;
   useEffect(() => {
-    scope.current.active = refreshSignal !== null;
-    scope.current.busy = false;
-    const generation = ++scope.current.generation;
-    setLoading(refreshSignal !== null);
-    setFailed(false);
-    if (!refreshSignal) return;
-    void rpc.recruiting
-      .listCandidateSources({
-        roleId: candidate.roleId,
-        candidateKey: candidate.candidateKey,
-        limit: 20,
-      })
-      .then((value) => {
-        if (scope.current.active && generation === scope.current.generation) setPage(value);
-      })
-      .catch((error: unknown) => {
-        if (scope.current.active && generation === scope.current.generation) {
-          onAccessError(error);
-          setFailed(true);
-        }
-      })
-      .finally(() => {
-        if (scope.current.active && generation === scope.current.generation) setLoading(false);
-      });
-    return () => {
-      scope.current.active = false;
-    };
-  }, [candidate.roleId, candidate.candidateKey, refreshSignal, onAccessError]);
-  async function more() {
-    if (!page?.nextCursor || !scope.current.active || scope.current.busy) return;
-    const generation = scope.current.generation;
-    scope.current.busy = true;
-    setLoading(true);
-    setFailed(false);
-    try {
-      const value = await rpc.recruiting.listCandidateSources({
-        roleId: candidate.roleId,
-        candidateKey: candidate.candidateKey,
-        limit: 20,
-        cursor: page.nextCursor,
-      });
-      if (scope.current.active && generation === scope.current.generation)
-        setPage((current) =>
-          current ? { ...value, items: current.items.concat(value.items) } : value,
-        );
-    } catch (error) {
-      if (scope.current.active && generation === scope.current.generation) {
-        onAccessError(error);
-        setFailed(true);
-      }
-    } finally {
-      if (scope.current.active && generation === scope.current.generation) {
-        scope.current.busy = false;
-        setLoading(false);
-      }
-    }
-  }
+    if (sourceError) onAccessError(sourceError);
+  }, [sourceError, onAccessError]);
   return (
     <section aria-label={t`Saved candidate sources`} className="space-y-3">
       <h4 className="font-medium">
@@ -557,7 +501,7 @@ export function CandidateSources({
           size="sm"
           variant="outline"
           disabled={loading || !refreshSignal}
-          onClick={() => void more()}
+          onClick={sources.loadMore}
         >
           <Trans>More sources</Trans>
         </Button>

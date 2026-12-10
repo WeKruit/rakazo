@@ -1,4 +1,4 @@
-import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
+import type { AdapterContext, ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
 import { ExaCompletedPeopleRun, ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
@@ -19,7 +19,7 @@ import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { keepProfileText, searchThatFoundNobody } from "./research.js";
 import { roleExclusionSource } from "./source-exclusions.js";
 
-type Deps = { prisma: PrismaClient; artifacts: ArtifactStore };
+type Deps = { prisma: PrismaClient; artifacts: ArtifactStore; jobs?: Pick<JobPublisher, "enqueue"> };
 type Owner = {
   id: string;
   userId: string;
@@ -42,7 +42,7 @@ export async function settleRecruitingSearchReceipt(
   sourceId: string,
   completed: boolean,
 ) {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR NO KEY UPDATE`;
   await markRecruitingSearchCollected(tx, binding, sourceId, completed && !!binding.roundDirections?.length);
   await releaseRecruitingDiscovery(tx, binding);
   if (!completed || !binding.requestId || binding.candidateKeys.length) return;

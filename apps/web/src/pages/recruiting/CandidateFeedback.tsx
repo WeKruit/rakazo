@@ -1,10 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingFeedbackRecord, RecruitingSearchQualityOutput } from "@rakazo/contracts";
 import { Button, NativeSelect, NativeSelectOption, Textarea } from "@rakazo/ui-web";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
-import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
+import { useKeyedRead } from "./shared";
 import type { CandidateDiscussionContext, CandidateFeedback, Props } from "./workspace-types";
 export function CandidateFeedbackForm({
   candidate,
@@ -239,55 +239,67 @@ export function FeedbackHistory({
   const cacheKey = readCacheScope
     ? `${readCacheScope}:feedback:${JSON.stringify([roleId, candidateKey])}`
     : undefined;
-  const cached = cacheKey
-    ? (savedRecruitingRead(readCache, cacheKey) as
-        | Awaited<ReturnType<typeof rpc.recruiting.listFeedback>>
-        | undefined)
-    : undefined;
-  const [records, setRecords] = useState<RecruitingFeedbackRecord[]>(cached?.feedback ?? []);
-  const [cursor, setCursor] = useState<string | null>(cached?.nextCursor ?? null);
-  const [failed, setFailed] = useState(false);
-  const [pending, setPending] = useState(false);
-  const generation = useRef(0);
-  const displayedFeedbackScope = useRef(cacheKey);
-  const read = useCallback(
-    async (before?: string) => {
-      const current = ++generation.current;
-      const cacheEpoch = readCache?.epoch;
-      setPending(true);
-      setFailed(false);
-      try {
-        const result = await rpc.recruiting.listFeedback({
-          roleId,
-          ...(candidateKey ? { candidateKey } : {}),
-          limit: 20,
-          ...(before ? { before } : {}),
-        });
-        if (current !== generation.current || (readCache && cacheEpoch !== readCache.epoch)) return;
-        if (!before) rememberRecruitingRead(readCache, cacheKey, result, cacheEpoch);
-        setRecords((previous) => (before ? [...previous, ...result.feedback] : result.feedback));
-        setCursor(result.nextCursor);
-      } catch (error) {
-        if (current !== generation.current) return;
-        onAccessError(error);
-        setFailed(true);
-      } finally {
-        if (current === generation.current) setPending(false);
-      }
-    },
-    [roleId, candidateKey, onAccessError, readCache, cacheKey],
+  type FeedbackPage = Awaited<ReturnType<typeof rpc.recruiting.listFeedback>>;
+  const [retry, setRetry] = useState(0);
+  const identity = JSON.stringify([roleId, candidateKey ?? null, retry]);
+  // The first page is the shared keyed read: a live refresh revalidates it in place.
+  const first = useKeyedRead<FeedbackPage>(
+    `feedback:${identity}`,
+    () =>
+      rpc.recruiting.listFeedback({
+        roleId,
+        ...(candidateKey ? { candidateKey } : {}),
+        limit: 20,
+      }),
+    cacheKey ? { cache: readCache, key: cacheKey } : {},
+    refreshSignal,
   );
+  const firstError = first.failed ? first.error : undefined;
   useEffect(() => {
-    if (cached || !readCache || displayedFeedbackScope.current !== cacheKey) {
-      setRecords(cached?.feedback ?? []);
-      setCursor(cached?.nextCursor ?? null);
+    if (firstError) onAccessError(firstError);
+  }, [firstError]);
+  // Older pages are appended on request; they belong to the list they were asked from.
+  const [older, setOlder] = useState<{
+    identity: string;
+    records: RecruitingFeedbackRecord[];
+    cursor: string | null;
+    pending?: boolean;
+    failed?: boolean;
+  }>();
+  const more = older?.identity === identity ? older : undefined;
+  const generation = useRef(0);
+  const readOlder = async (before: string) => {
+    const current = ++generation.current;
+    setOlder({ identity, records: more?.records ?? [], cursor: before, pending: true });
+    try {
+      const result = await rpc.recruiting.listFeedback({
+        roleId,
+        ...(candidateKey ? { candidateKey } : {}),
+        limit: 20,
+        before,
+      });
+      if (current !== generation.current) return;
+      setOlder({
+        identity,
+        records: [...(more?.records ?? []), ...result.feedback],
+        cursor: result.nextCursor,
+      });
+    } catch (error) {
+      if (current !== generation.current) return;
+      onAccessError(error);
+      setOlder({ identity, records: more?.records ?? [], cursor: before, failed: true });
     }
-    displayedFeedbackScope.current = cacheKey;
-    void read();
-    return () => {
-      generation.current++;
-    };
-  }, [read, refreshSignal]);
+  };
+  const shownIds = new Set(first.data?.feedback.map((record) => record.id));
+  const records = [
+    ...(first.data?.feedback ?? []),
+    ...(more?.records ?? []).filter((record) => !shownIds.has(record.id)),
+  ];
+  const cursor = more ? more.cursor : (first.data?.nextCursor ?? null);
+  const failed = first.failed || Boolean(more?.failed);
+  const pending = first.loading || Boolean(more?.pending);
+  const read = (before?: string) =>
+    first.failed || !before ? setRetry((value) => value + 1) : void readOlder(before);
   if (!records.length && !failed && !showEmpty) return null;
   const Container = collapsed ? "details" : "section";
   const Heading = collapsed ? "summary" : "h4";
@@ -353,19 +365,12 @@ function recordFit(record: RecruitingFeedbackRecord) {
 
 /** How the recruiter judged each calibration round, so they can see the search getting closer. */
 function SearchQuality({ roleId, refreshSignal }: { roleId: string; refreshSignal?: number }) {
-  const [quality, setQuality] = useState<RecruitingSearchQualityOutput | null>(null);
-  useEffect(() => {
-    let current = true;
-    rpc.recruiting
-      .searchQuality({ roleId })
-      .then((result) => {
-        if (current) setQuality(result);
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [roleId, refreshSignal]);
+  const quality = useKeyedRead<RecruitingSearchQualityOutput>(
+    `search-quality:${roleId}`,
+    () => rpc.recruiting.searchQuality({ roleId }),
+    {},
+    refreshSignal,
+  ).data;
   const rounds = quality?.rounds.filter((round) => round.goodExample || round.notFit) ?? [];
   if (!rounds.length) return null;
   return (
