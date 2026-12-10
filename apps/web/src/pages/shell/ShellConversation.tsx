@@ -909,6 +909,15 @@ export function ShellConversation({
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
+                    {inGroup && activeGroup && activeGroup.id === activeSnapshot.groupId && !activeGroup.progress ? (
+                      <div className="px-4">
+                        <LiveSearchTable
+                          threadId={activeSnapshot.threadId}
+                          groupId={activeGroup.id}
+                          refreshSignal={recruitingRefresh}
+                        />
+                      </div>
+                    ) : null}
                     {inGroup &&
                     activeGroup?.id === activeSnapshot.groupId &&
                     activeGroup?.progress?.activeSearchRunId ? (

@@ -13,7 +13,9 @@ const ROWS = 50;
  * While a role's search runs, the people it has brought into Results so far, newest first, with
  * their profile fields at once and the grade as soon as it is given (recruiter's spec 2026-12-08:
  * the chat shows a live table; the list message follows when a batch returns). It reads the same
- * Results rows the role's Results page shows.
+ * Results rows the role's Results page shows. Before the role has saved its request, the people the
+ * opening search found from the recruiter's words show here as they wait for their grade (round Y
+ * 12-10: they were saved 13–16 s after the message but the table waited ~40 s for the deep search).
  */
 export function LiveSearchTable({
   threadId,
@@ -23,18 +25,18 @@ export function LiveSearchTable({
 }: {
   threadId: string;
   groupId: string;
-  progress: RecruitingRequestProgress;
+  progress?: RecruitingRequestProgress;
   refreshSignal?: number;
 }) {
   const { t } = useLingui();
-  const verified = verifiedRequestCount(progress);
+  const verified = progress ? verifiedRequestCount(progress) : 0;
   const read = useKeyedRead(
     `live-search:${threadId}`,
     () => rpc.recruiting.roleCandidates({ threadId, sort: "recent", limit: ROWS }),
     {},
-    [refreshSignal, verified, progress.sourceProgress?.sources],
+    [refreshSignal, verified, progress?.sourceProgress?.sources],
   );
-  const rows = (read.data?.items ?? []).filter((row) => row.sourced);
+  const rows = (read.data?.items ?? []).filter((row) => row.sourced && (progress || !row.sourced.tier));
   if (!rows.length) return null;
   return (
     <div className="mt-2 max-h-72 overflow-auto rounded-lg border border-border">
