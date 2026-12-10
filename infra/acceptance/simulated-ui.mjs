@@ -241,6 +241,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     }
     return null;
   };
+  const conversationBeside = async () => {
+    const beside = page.locator("[data-stacked-conversation-panel]:visible, [data-docked-conversation]:visible").last();
+    if (!(await beside.isVisible().catch(() => false))) return {};
+    const title = await beside.getAttribute("aria-label").catch(() => null);
+    return { conversationPanel: (title || "a role chat").slice(0, 120) };
+  };
   const buttons = async (panel) => {
     const controls = (panel ?? page).locator(panel
       ? ":is(button, a, summary):visible"
@@ -614,6 +620,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         ...(panel && await panel.evaluate(node => node.matches('[role="dialog"], [role="alertdialog"], dialog[open]'))
           ? { dialogOpen: true } : {}),
         chatComposerVisible: await (panel ?? page).getByTestId("composer-bar").last().isVisible(),
+        // The role chat opens beside Results (docked or stacked panel); the address does not change.
+        ...(await conversationBeside()),
         ...(openedLink ? { openedLink } : {}),
         ...(openedEvent ? { openedEvent } : {}),
         ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),
