@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { getLogContext, getLogger, recordJobStatement, statementTallyId } from "@rakazo/logging";
 import type { Client, PoolClient } from "pg";
@@ -38,7 +39,52 @@ const poolSessions = new WeakMap<Pool, Set<Client>>();
 /** The API's stop ends the pool sessions still open this long after it begins. */
 export const SESSION_RELEASE_MS = 4_000;
 
-export function createPool(connectionString: string, options: DbClientOptions = {}): Pool {
+/** Statements at least this long are prepared once per session (see `named_statements`). */
+export const NAMED_STATEMENT_MIN_CHARS = 1_000;
+
+/**
+ * `named_statements=1` on a connection URL prepares each long statement once per session, so
+ * Postgres reuses its plan instead of planning it on every call: the large hand-written reads
+ * spend more time planning than running. It needs a connection that keeps its session (direct,
+ * or a pooler in session mode); a transaction-mode pooler cannot keep a prepared statement.
+ */
+function withNamedStatements(connectionString: string) {
+  const url = URL.canParse(connectionString) ? new URL(connectionString) : undefined;
+  const named = url?.searchParams.get("named_statements") === "1";
+  url?.searchParams.delete("named_statements");
+  return { connectionString: url ? url.href : connectionString, named };
+}
+
+/**
+ * Actor sessions hold a pooled connection each, so production reaches Postgres through the
+ * transaction pooler (6543), or through a session that reuses plans (`named_statements=1`).
+ */
+export function pooledActorUrl(connectionString: string): boolean {
+  const url = new URL(connectionString);
+  return url.port === "6543" || url.searchParams.get("named_statements") === "1";
+}
+
+function nameLongStatements(client: PoolClient): void {
+  const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+  client.query = ((...args: unknown[]) => {
+    const statement = args[0] as { text?: unknown; name?: unknown } | undefined;
+    if (
+      statement &&
+      typeof statement === "object" &&
+      typeof statement.text === "string" &&
+      statement.name === undefined &&
+      statement.text.length >= NAMED_STATEMENT_MIN_CHARS
+    )
+      args[0] = {
+        ...statement,
+        name: `rk_${createHash("sha256").update(statement.text).digest("hex").slice(0, 24)}`,
+      };
+    return query(...args);
+  }) as PoolClient["query"];
+}
+
+export function createPool(target: string, options: DbClientOptions = {}): Pool {
+  const { connectionString, named } = withNamedStatements(target);
   const config = {
     connectionString,
     pipeline: options.pipeline ?? false,
@@ -72,6 +118,7 @@ export function createPool(connectionString: string, options: DbClientOptions = 
     client.on("error", () => undefined);
     sessions.add(client);
     client.once("end", () => sessions.delete(client));
+    if (named) nameLongStatements(client);
     timeQueries(client, report.queried);
   });
   installConnectRetry(pool, report.acquired);
