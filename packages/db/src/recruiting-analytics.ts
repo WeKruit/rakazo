@@ -188,6 +188,39 @@ export async function readRecruitingActivity(
   };
 }
 
+/**
+ * How many people each role has emailed and heard from, all time: the stored mail the Contacts
+ * page and the activity read count (product mail receipts, the synced inbox and CRM mail).
+ */
+export async function readRecruitingRoleOutreach(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  actor: Actor,
+  roleIds: readonly string[],
+): Promise<Map<string, { contacted: number; replied: number }>> {
+  if (!roleIds.length) return new Map();
+  const all = { since: "1970-01-01T00:00:00.000Z", until: "9999-12-31T00:00:00.000Z" };
+  const rows = await prisma.$queryRaw<{ roleId: string; contacted: number; replied: number }[]>(
+    Prisma.sql`
+    ${analyticsScope(actor, all)}, ${productMailSql(actor, roleIds, undefined)}
+    outreach_mail AS (
+      SELECT role, person, direction FROM mail WHERE role IN (${Prisma.join(roleIds)})
+      UNION ALL
+      SELECT role, person, direction FROM product_mail_events
+    )
+    SELECT role AS "roleId",
+      count(DISTINCT person) FILTER (WHERE direction = 'sent')::int AS contacted,
+      count(DISTINCT person) FILTER (WHERE direction = 'received')::int AS replied
+    FROM outreach_mail GROUP BY role
+  `,
+  );
+  return new Map(
+    roleIds.map((id) => {
+      const row = rows.find((item) => item.roleId === id);
+      return [id, { contacted: row?.contacted ?? 0, replied: row?.replied ?? 0 }];
+    }),
+  );
+}
+
 /** Same scoped cohorts as the counters; paged identities make the denominator inspectable. */
 export async function readRecruitingAnalyticsPeople(
   prisma: PrismaClient,

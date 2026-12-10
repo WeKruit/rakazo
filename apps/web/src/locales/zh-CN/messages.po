@@ -5937,10 +5937,6 @@ msgstr "发送日"
 msgid "Send to"
 msgstr "发送给"
 
-#: src/pages/recruiting/HomeDashboard.tsx
-msgid "Send totals are not available from these records."
-msgstr "这些记录无法提供发送总数。"
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send unconfirmed"
 msgstr "发送结果待核实"

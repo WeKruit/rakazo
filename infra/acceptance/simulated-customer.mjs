@@ -76,7 +76,6 @@ import {
   recruiterCardDetail,
   recruiterFile,
   requestCount,
-  retireRoutines,
   roleChats,
   send,
   settle,
@@ -824,7 +823,7 @@ async function play(journey, label, owner, mailbox, out) {
         journey.leftover.test(group.name ?? ""),
       );
       if (old.length)
-        await archiveRoles(
+        await removeRoles(
           credentials,
           old.map((group) => group.id),
           label,
@@ -1656,16 +1655,17 @@ async function play(journey, label, owner, mailbox, out) {
     if (!restored) await stopAll(rpc).catch((error) => log(`${label}: stop failed: ${error.message}`));
     unfollowAll(rpc);
     // A reused account keeps every role a play opens, so the next play would start among them:
-    // archive (restorable) the roles this play made, so plays stay independent. Only roles named
-    // with this play's tag: another play on the same account may be running at the same time.
-    if (journey.account) {
+    // delete the roles this play made, so plays stay independent. Only roles named with this
+    // play's tag: another play on the same account may be running at the same time. An account
+    // made for this play is deleted with everything in it.
+    if (journey.account && !credentials.fresh) {
       const made = (await groupsOf(rpc).catch(() => []))
         .filter((group) => !groupsBefore.has(group.id) && group.name?.includes(tag))
         .map((group) => group.id);
-      if (made.length) await archiveRoles(credentials, made, label);
+      if (made.length) await removeRoles(credentials, made, label);
     } else
-      await retireRoutines(rpc).catch((error) =>
-        log(`${label}: routines not stopped: ${error.message}`),
+      await user.deleteAccount(...credentials).catch((error) =>
+        log(`${label}: test account not deleted: ${error.message}`),
       );
   }
 }
@@ -1739,13 +1739,44 @@ async function forgetEarlierPlays(rpc, label) {
     }
   if (emptied) log(`${label}: emptied ${emptied} memory document(s) earlier plays left`);
 }
-/** Archives the roles one play opened on a reused account, through the shared archive script. */
-function archiveRoles([email, password], groupIds, label, { idleHours = 0 } = {}) {
+/** Deletes the roles one play opened on a reused account, through the shared removal script. */
+/**
+ * Accounts earlier plays left behind, including plays that died with the password: the owner
+ * removes example.com accounts with no run or sign-in for a day. Fixture accounts (the sender and
+ * batch accounts, every account named in this run's environment) and the prefixes in
+ * RAKAZO_KEEP_TEST_ACCOUNTS (comma-separated, e.g. accounts kept to trace a failure) stay.
+ */
+async function removeIdleTestAccounts() {
+  const keepPrefixes = [
+    "kruit-sim-sender-",
+    "kruit-sim-batch",
+    "role-roster-",
+    "launch-walk-",
+    ...[...MAILBOXES, BATCH, ONBOARDED, RESTORED].map(([email]) => email),
+    ...(process.env.RAKAZO_KEEP_TEST_ACCOUNTS ?? "").split(","),
+  ]
+    .map((prefix) => prefix?.trim().toLowerCase())
+    .filter((prefix) => prefix && prefix.length >= 3);
+  for (let call = 0; call < 8; call += 1) {
+    let result;
+    try {
+      result = await owner.rpc("deployment/removeIdleTestAccounts", { idleHours: 24, keepPrefixes });
+    } catch (error) {
+      console.warn(`Idle test accounts not removed: ${error.message}`);
+      return;
+    }
+    if (result.removed.length) console.log(`Removed ${result.removed.length} idle test accounts.`);
+    for (const { email, error } of result.failed) console.warn(`Could not remove ${email}: ${error}`);
+    if (!result.more || !result.removed.length) return;
+  }
+}
+
+function removeRoles([email, password], groupIds, label, { idleHours = 0 } = {}) {
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
       [
-        path.join(import.meta.dirname, "archive-test-copies.mjs"),
+        path.join(import.meta.dirname, "remove-test-copies.mjs"),
         "--idle-hours",
         String(idleHours),
         ...(idleHours ? [] : ["--stop"]),
@@ -1764,7 +1795,7 @@ function archiveRoles([email, password], groupIds, label, { idleHours = 0 } = {}
       },
     );
     child.on("exit", (code) => {
-      if (code) log(`${label}: archiving its ${groupIds.length} role(s) exited ${code}`);
+      if (code) log(`${label}: deleting its ${groupIds.length} role(s) exited ${code}`);
       resolve();
     });
   });
@@ -2299,6 +2330,7 @@ if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.ch
   throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
+await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
 if (!MAILBOXES.length && !FRESH_SENDER) {

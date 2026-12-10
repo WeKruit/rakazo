@@ -46,8 +46,9 @@ for (const { width, height } of [
     await expect(page.getByRole("heading", { name: "Hello, Jordan" })).toBeVisible();
     await expect(page.getByTestId("weekly-shortlist-total")).toHaveText("6");
     const funnel = page.getByRole("region", { name: "Outreach funnel" });
-    await expect(funnel).toContainText("Contacted—Unknown");
-    await expect(funnel).toContainText("Interested≥1Partial data");
+    await expect(funnel).toContainText("Contacted4");
+    await expect(funnel).toContainText("Replied3");
+    await expect(funnel).toContainText("Interested1");
     await expect(funnel).toContainText("Current totals · all dates");
     await readableWeekTicks(page);
     await expect(funnel.locator('[style*="height"]')).toHaveCount(0);
