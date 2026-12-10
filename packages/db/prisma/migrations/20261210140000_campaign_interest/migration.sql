@@ -1,3 +1,5 @@
+SET statement_timeout = 0;
+
 -- How many of a role campaign's leads the mail service marks interested or further, saved by the
 -- campaign read that saw every lead. Home and the Sequence page read this row instead of asking the
 -- mail service on every page load (three provider calls, 8–12 s per role on stage 12-10).
