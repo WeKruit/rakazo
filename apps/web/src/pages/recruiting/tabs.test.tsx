@@ -26,7 +26,7 @@ vi.mock("../../lib/rpc", () => ({
 }));
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
-  Plural: ({ value }: { value: number }) => `${value} candidates`,
+  Plural: ({ value, other }: { value: number; other: string }) => other.replace("#", String(value)),
   useLingui: () => ({
     t: (parts: TemplateStringsArray, ...values: unknown[]) =>
       parts.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
@@ -1417,7 +1417,7 @@ it("renders each source as it loads, with skeleton rows only while one is still 
   expect(rows[0]).toContain("Screening");
   expect(rows[1]).toContain("Ben");
   expect(view.querySelector('[role="status"]')).toBeNull();
-  expect(view.textContent).toContain("2 candidates");
+  expect(view.textContent).toContain("2 people");
 });
 
 it("shows a failed source as a compact Retry that re-reads only that source", async () => {

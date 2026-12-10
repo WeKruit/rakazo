@@ -32,7 +32,13 @@ export function LiveSearchTable({
   const verified = progress ? verifiedRequestCount(progress) : 0;
   const read = useKeyedRead(
     `live-search:${threadId}`,
-    () => rpc.recruiting.roleCandidates({ groupId, threadId, sort: "recent", limit: ROWS }),
+    // The open conversation's own read: it goes ahead of queued background reads (round AB 12-10:
+    // it waited ~3 s for a browser read slot behind 4–9 s CRM reads after the people were saved).
+    () =>
+      rpc.recruiting.roleCandidates(
+        { groupId, threadId, sort: "recent", limit: ROWS },
+        { context: { readPriority: "page" } },
+      ),
     {},
     [refreshSignal, verified, progress?.sourceProgress?.sources],
   );
