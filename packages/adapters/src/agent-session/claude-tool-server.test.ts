@@ -149,12 +149,13 @@ async function fixture(
   }));
   const openRole = vi.fn(async (title: string) => ({ title, groupId: "new", address: "role-new" }));
   const selected = vi.fn(() => ({ messageId: "human" }));
+  const deliverRecruiterMessage = vi.fn(async () => "forward-1");
   const endpoint = createClaudeToolServer(
     config,
     db as never,
     1,
     async () => run,
-    { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true, deliverOpening: async () => "delivery-1" } as never,
+    { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true, deliverOpening: async () => "delivery-1", sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
     selected,
     withdrawn,
   );
@@ -185,6 +186,7 @@ async function fixture(
     client,
     openRole,
     selected,
+    deliverRecruiterMessage,
     execute,
     runApproved,
     before,
@@ -340,6 +342,19 @@ describe("product tools on the Claude SDK", () => {
         title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: true,
       }) }]);
       expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human", originalRequestId: "original-brief" }, f.run.showRole);
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("delivers the selected recruiter message when Kruit opens an existing role's chat", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const input = { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: { address: "role-1" } };
+      expect(await f.before("forward", input)).toMatchObject({ permissionDecision: "allow" });
+      const opened = await f.client.callTool({ name: "open_recruiting_chat", arguments: input.tool_input, _meta: { "claudecode/toolUseId": "forward" } });
+      expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({ address: "role-1", ready: true, assignmentDispatched: true }) }]);
+      expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
     } finally {
       await f.client.close();
     }

@@ -261,7 +261,7 @@ export function createClaudeToolServer(
             {
               name: "open_recruiting_chat",
               description:
-                "Prepare the selected existing recruiting conversation to receive a native SendMessage. Opening alone delivers no assignment. Use its exact address from the recruiting directory: kruit or role-<id>.",
+                "Open the selected existing recruiting conversation and deliver the selected recruiter message to it (assignmentDispatched); when that is false, send it to the address with native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -659,19 +659,35 @@ export function createClaudeToolServer(
       const to = item.args.address;
       if (typeof to !== "string" || !(await peer.prepareSend(to, item.run.signal)))
         throw new Error("The chosen recruiting conversation is unavailable.");
-      if (peer.title === "kruit" && (item.args.recruiterMessageId !== undefined || item.args.priorMaterialMessageId !== undefined)) {
+      let delivered: string | undefined;
+      if (peer.title === "kruit") {
+        const chosen = item.args.recruiterMessageId !== undefined || item.args.priorMaterialMessageId !== undefined;
         if (item.args.recruiterMessageId !== undefined && typeof item.args.recruiterMessageId !== "string")
           throw new Error("Invalid recruiterMessageId.");
         const original = source(item.args.recruiterMessageId);
-        if (!original) throw new Error("Choose the recruiterMessageId of a request in this turn.");
-        const destination = (await peer.addresses()).find(row => row.address === to)?.label ?? to;
-        bindSource?.(item.run.id, to, await withMaterial(item.run, original, item.args.priorMaterialMessageId, destination));
+        if (!original && chosen) throw new Error("Choose the recruiterMessageId of a request in this turn.");
+        if (original) {
+          const destination = (await peer.addresses()).find(row => row.address === to)?.label ?? to;
+          const forwarded = await withMaterial(item.run, original, item.args.priorMaterialMessageId, destination);
+          // The recruiter's message reaches the role as it opens, the way new_role delivers the
+          // opening request, instead of after two more model steps (ToolSearch for the deferred
+          // SendMessage, then SendMessage) whose hook delivered the same copy (round AH 12-10:
+          // forwards answered 10.6–13.5 s after the message).
+          delivered = await peer
+            .sourceFor(to, "Kruit forwarded the recruiter's message below to this role.", forwarded)
+            .then((body) => peer.deliverRecruiterMessage(to, body, forwarded))
+            .catch((error: unknown) => {
+              getLogger().warn("recruiting.forward.failed", { address: to, error: String(error) });
+              return undefined;
+            });
+          bindSource?.(item.run.id, to, forwarded, false, delivered);
+        }
       }
       return {
         content: [
           {
             type: "text",
-            text: JSON.stringify({ address: to, ready: true, assignmentDispatched: false }),
+            text: JSON.stringify({ address: to, ready: true, assignmentDispatched: Boolean(delivered) }),
           },
         ],
       };
