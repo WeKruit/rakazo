@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Actor, RecruitingResearchToolInput, RecruitingSourceRef } from "@rakazo/contracts";
-import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
+import { recruitingSearchBriefMarkdown, verifiedRequestCount } from "@rakazo/contracts";
 import { boundDirectApprovalRequest, catalogApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSendConfirmation } from "../../adapters/src/agent-session/tools/confirmation.js";
@@ -2879,6 +2879,17 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       data: { roleId, candidateKey: `stage-contact-${suffix}`, contactName: "Test", contactEmail: "test@example.test" },
     });
     const people = await recruiting.readRolePeople(prisma, actor, roleId);
+    // Every surface's number is the one people query's (data-access standard D5): the Results
+    // list, the request progress Kruit, the roster and the live table read. A surface that shows
+    // a count of this role's people joins this list.
+    const counts = recruiting.countRolePeople(people);
+    expect({
+      resultsTotal: (await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 1 }))
+        .total,
+      requestCounted: verifiedRequestCount(
+        await roleRequestProgress(prisma, { roleId, spaceId, userId }),
+      ),
+    }).toEqual({ resultsTotal: counts.total, requestCounted: counts.countedForRequest });
     expect(recruiting.countRolePeople(people)).toMatchObject({
       total: keys.length + 1,
       candidates: keys.length,
