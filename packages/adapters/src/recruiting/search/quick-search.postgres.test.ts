@@ -159,6 +159,11 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
     expect(grades.get("linkedin:/in/ada")).toMatchObject({ grade: "Strong", score: 100 });
     expect(grades.get("linkedin:/in/bo")).toMatchObject({ grade: "Uncertain", score: 0 });
+    // The grade's reason is the judge's reading of each requirement, where Results reads it.
+    expect(grades.get("linkedin:/in/ada")?.reason).toBe(
+      "Kubernetes in production: “Ran Kubernetes clusters in production for five years.”",
+    );
+    expect(grades.get("linkedin:/in/bo")?.reason).toBe("Kubernetes in production: not shown on the profile");
     const facts = (await recruiting.roleRequestFacts(prisma, scope, [roleId])).get(roleId)!;
     expect(facts.candidates.get("linkedin:/in/ada")?.state).toBe("verified");
     // Someone the judge could not confirm is saved but does not count toward the target.

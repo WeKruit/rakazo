@@ -16,6 +16,8 @@ type RoundPerson = {
   name?: string | null;
   title?: string | null;
   company?: string | null;
+  /** The first school on the saved profile, as Results shows it. */
+  school?: string | null;
   location?: string | null;
   linkedinUrl?: string | null;
   resumeUrl?: string | null;
@@ -37,6 +39,18 @@ type RoundPerson = {
   /** How the person's full profile was judged on each requirement of the role, when it was. */
   verdicts?: Array<{ statement: string; level: string; avoid?: boolean }>;
 };
+
+/** The first school name in a saved occurrence's profile facts. */
+function firstSchool(facts: unknown): string | undefined {
+  const education = (facts as { education?: unknown } | null)?.education;
+  const first = Array.isArray(education)
+    ? education.find(
+        (entry): entry is { school_name: string } =>
+          typeof entry?.school_name === "string" && !!entry.school_name.trim(),
+      )
+    : undefined;
+  return first?.school_name.trim();
+}
 
 /** The saved people behind round keys, each with its search's reason and the judged verdicts. */
 export async function recruitingRoundPeople(
@@ -64,6 +78,7 @@ export async function recruitingRoundPeople(
         linkedinUrl: true,
         resumeUrl: true,
         evidenceUrls: true,
+        profileFacts: true,
       },
       orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
     }),
@@ -72,14 +87,16 @@ export async function recruitingRoundPeople(
   ]);
   const people = new Map<string, RoundPerson>();
   // Newest saved row first; the search's reason is the newest one a search gave.
-  for (const { evidenceUrls, ...row } of occurrences) {
+  for (const { evidenceUrls, profileFacts, ...row } of occurrences) {
     const person = people.get(row.candidateKey);
+    const school = firstSchool(profileFacts);
     const urls = Array.isArray(evidenceUrls)
       ? evidenceUrls.filter((url): url is string => typeof url === "string")
       : [];
     if (!person)
       people.set(row.candidateKey, {
         ...row,
+        school,
         grade: grades.get(row.candidateKey)?.grade,
         score: grades.get(row.candidateKey)?.score,
         gradeSourceEffectId: grades.get(row.candidateKey)?.providerEffectId,
@@ -90,6 +107,7 @@ export async function recruitingRoundPeople(
       person.name ||= row.name;
       person.title ||= row.title;
       person.company ||= row.company;
+      person.school ||= school;
       person.location ||= row.location;
 
       person.resumeUrl ||= row.resumeUrl;
@@ -232,7 +250,7 @@ type RoundListInput = {
   firstNumber?: number;
   /** The recruiter writes Chinese: the server's own words follow. */
   chinese?: boolean;
-  /** Name, title, company and location only, so a long list fits one message. */
+  /** Name, title, company, school and location only, so a long list fits one message. */
   brief?: boolean;
 };
 
@@ -281,7 +299,13 @@ function formatRoundList(
     const slug = /^linkedin:(\/in\/[^\s/?#]+)\/?$/i.exec(key)?.[1];
     const name =
       person?.name && slug ? `[${person.name}](https://www.linkedin.com${slug})` : person?.name;
-    const head = [name ? `**${name}**` : null, person?.title, person?.company, person?.location]
+    const head = [
+      name ? `**${name}**` : null,
+      person?.title,
+      person?.company,
+      person?.school,
+      person?.location,
+    ]
       .filter(Boolean)
       .join(" · ");
     // A person whose full profile was judged is described by what that judgement leaves open, else

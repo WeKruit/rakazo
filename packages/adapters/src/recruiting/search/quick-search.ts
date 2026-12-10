@@ -39,6 +39,8 @@ const QUICK_PEOPLE_MAX = 25;
 export const QUICK_SEARCH_TOOL = "web_search_advanced_exa";
 const WAKE_PREFIX = "recruiting-quick-search:";
 const OPENING_PREFIX = "recruiting-quick-opening:";
+/** How much of a chosen passage the reason quotes per requirement. */
+const REASON_PASSAGE_MAX = 160;
 /**
  * People the opening search saves before the role has saved its requirements: half the first
  * ten, so the role's first deep search still starts for the rest of the sample (roleDiscoveryGate
@@ -86,6 +88,32 @@ export function quickFindings(
             : "insufficient",
     };
   });
+}
+
+/**
+ * The grade's reason, from the judge's findings: each requirement with the passage it chose, or
+ * how it read the profile where it chose none. It is saved where the deep search's own reason
+ * (`fit_reasons`) is saved, so Results, the chat list and the agent read one reason field
+ * (round V 12-10: every person the quick search graded had an empty reason).
+ */
+export function quickReason(findings: readonly Finding[]): string | undefined {
+  const parts = findings.flatMap((f) => {
+    if (f.verificationMethod === "spoken_language") return [];
+    const passage = f.evidence?.replace(/\s+/g, " ").trim();
+    const quoted = passage
+      ? `“${passage.length > REASON_PASSAGE_MAX ? `${passage.slice(0, REASON_PASSAGE_MAX).trimEnd()}…` : passage}”`
+      : undefined;
+    const read =
+      f.status === "confirmed"
+        ? quoted
+        : f.status === "contradicted"
+          ? `not met${quoted ? ` ${quoted}` : ""}`
+          : f.judgeLevel === "partial"
+            ? `partly shown${quoted ? ` ${quoted}` : ""}`
+            : "not shown on the profile";
+    return [`${f.statement}: ${read}`];
+  });
+  return parts.length ? parts.join("; ") : undefined;
 }
 
 /**
@@ -345,7 +373,7 @@ export async function runQuickPeopleSearch(
     ];
     answered.push({
       ...person,
-      item: { ...person.item, highlights: passages },
+      item: { ...person.item, highlights: passages, fit_reasons: quickReason(hardCriteria) },
     });
     findingsByKey.set(person.key, hardCriteria);
   };
