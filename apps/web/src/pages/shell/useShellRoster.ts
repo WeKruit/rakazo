@@ -12,6 +12,7 @@ import {
 } from "../../lib/bot-run-status";
 import { markOnce } from "../../lib/performance";
 import { retryTransientRead } from "../../lib/read-retry";
+import type { RecruitingChange } from "../../lib/recruiting-changes";
 import { publishRecruitingChange } from "../../lib/recruiting-changes";
 import { savedRecruitingReadsLoaded } from "../../lib/recruiting-read-cache";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
@@ -408,8 +409,12 @@ export function useShellRoster({
       onFrame: (frame) => {
         if (frame.recruiting) {
           // The saved person a candidate row change belongs to, when the stream names one.
-          const named = frame.recruiting as { roleId: string | null; candidateKey?: string | null };
-          publishRecruitingChange({ roleId: named.roleId, candidateKey: named.candidateKey ?? null });
+          const named = frame.recruiting as RecruitingChange;
+          publishRecruitingChange({
+            roleId: named.roleId,
+            candidateKey: named.candidateKey ?? null,
+            person: named.person ?? null,
+          });
           return;
         }
         const next = applyAccountFrame(listsRef.current, frame);

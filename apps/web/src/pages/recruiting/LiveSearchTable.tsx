@@ -1,8 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { RecruitingRequestProgress, RecruitingRoleCandidate } from "@rakazo/contracts";
-import { useEffect, useMemo, useState } from "react";
+import type { RefObject } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { verifiedRequestCount } from "@rakazo/contracts";
 import { Shimmer } from "../../components/ai/primitives";
+import type { RecruitingChangedPerson } from "../../lib/recruiting-changes";
 import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import { rpc } from "../../lib/rpc";
 import { roleCandidateProfilePath } from "./roleCandidates";
@@ -46,12 +48,14 @@ export function LiveSearchTable({
     {},
     [refreshSignal, verified, progress?.sourceProgress?.sources],
   );
-  const streamed = useStreamedPeople(threadId, groupId);
+  const roleIdRef = useRef<string | undefined>(undefined);
+  if (read.data?.roleId) roleIdRef.current = read.data.roleId;
+  const streamed = useStreamedPeople(threadId, groupId, roleIdRef);
   const rows = useMemo(() => {
     const listed = read.data?.items ?? [];
     const known = new Set(listed.map((row) => row.key));
     const fresh = [...streamed.values()].filter((row) => !known.has(row.key)).reverse();
-    return [...fresh, ...listed.map((row) => streamed.get(row.key) ?? row)];
+    return [...fresh, ...listed.map((row) => newerRow(row, streamed.get(row.key)))];
   }, [read.data, streamed]).filter(
     // People a search returned; a contact saved without a search (the stage test contacts) is not
     // one of them (round AC: the three test contacts showed as "Grading" before the request).
@@ -99,7 +103,7 @@ export function LiveSearchTable({
  * (user 12-10: "每存一个后端我们也应该 stream back"): no wait for the whole list's re-read. The
  * stream names the person; this reads just that row under the viewer's own access.
  */
-function useStreamedPeople(threadId: string, groupId: string) {
+function useStreamedPeople(threadId: string, groupId: string, roleIdRef: RefObject<string | undefined>) {
   const [people, setPeople] = useState<ReadonlyMap<string, RecruitingRoleCandidate>>(new Map());
   useEffect(() => {
     setPeople(new Map());
@@ -117,6 +121,7 @@ function useStreamedPeople(threadId: string, groupId: string) {
         )
         .then((page) => {
           if (!live || !page.items.length) return;
+          if (page.roleId) roleIdRef.current = page.roleId;
           setPeople((current) => {
             const next = new Map(current);
             for (const row of page.items) next.set(row.key, row);
@@ -125,8 +130,13 @@ function useStreamedPeople(threadId: string, groupId: string) {
         })
         .catch(() => undefined);
     };
-    const unsubscribe = subscribeRecruitingChanges(({ candidateKey }) => {
+    const unsubscribe = subscribeRecruitingChanges(({ roleId, candidateKey, person }) => {
       if (!candidateKey) return;
+      // The stream carries the saved row's own display fields: show the person at once, before any
+      // read (round AD: a one-person read took 3.5-5.8 s under load). A frame for another role is
+      // shown only once this role's read returns the person.
+      if (person && roleId && roleId === roleIdRef.current)
+        setPeople((current) => withStreamedFields(current, candidateKey, person));
       pending.add(candidateKey);
       timer ??= setTimeout(flush, STREAM_BATCH_MS);
     });
@@ -137,4 +147,45 @@ function useStreamedPeople(threadId: string, groupId: string) {
     };
   }, [threadId, groupId]);
   return people;
+}
+
+/** The person as the stream's row shows them, under any fields a read already gave. */
+function withStreamedFields(
+  current: ReadonlyMap<string, RecruitingRoleCandidate>,
+  candidateKey: string,
+  person: RecruitingChangedPerson,
+) {
+  const key = `sourced:${candidateKey}`;
+  const known = current.get(key);
+  // A frame without a name only adds to a person already shown here (a grade for a listed row).
+  if (!known && !person.name) return current;
+  const pick = (read: string | null | undefined, streamed: string | null | undefined) =>
+    read ?? streamed ?? null;
+  const sourced = known?.sourced ?? {
+    candidateKey,
+    discovered: true,
+    score: null,
+    rank: null,
+    tier: null,
+    matchSummary: null,
+    criteria: [],
+  };
+  const next = new Map(current);
+  next.set(key, {
+    ...(known ?? { email: null, crm: null, shortlisted: false, shortlistedAt: null }),
+    key,
+    name: pick(known?.name, person.name),
+    title: pick(known?.title, person.title),
+    location: pick(known?.location, person.location),
+    linkedinUrl: pick(known?.linkedinUrl, person.linkedinUrl),
+    sourced: { ...sourced, tier: sourced.tier ?? person.grade ?? null },
+  } as RecruitingRoleCandidate);
+  return next;
+}
+
+/** The listed row, with what a later streamed save of the same person adds to it. */
+function newerRow(listed: RecruitingRoleCandidate, streamed: RecruitingRoleCandidate | undefined) {
+  if (!streamed) return listed;
+  const tier = streamed.sourced?.tier ?? listed.sourced?.tier ?? null;
+  return { ...listed, ...streamed, sourced: streamed.sourced ? { ...streamed.sourced, tier } : listed.sourced };
 }
