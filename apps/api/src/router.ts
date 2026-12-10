@@ -1242,7 +1242,7 @@ export function createRouter(deps: RouterDeps) {
             const hint = next.value;
             if (hint && !hint.botId && hint.type === "recruiting.changed") {
               yield {
-                recruiting: { roleId: hint.roleId ?? null },
+                recruiting: { roleId: hint.roleId ?? null, table: hint.table ?? null },
                 updatedAt: new Date().toISOString(),
               };
               if (hint.roleId) for (const frame of await changed(hint.roleId)) yield frame;

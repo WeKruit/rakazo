@@ -2829,13 +2829,21 @@ describe("sidebar signal", () => {
       abort.signal,
     );
     await stream.next();
-    // The shape the migration's trigger sends at commit.
-    await f.fanout.publish(
-      "space:workspace-1:user:user-1",
-      JSON.stringify({ type: "recruiting.changed", roleId: "role-1" }),
-    );
+    // The shape the migration's trigger sends at commit; repeats queued together arrive once.
+    const change = (table: string) =>
+      f.fanout.publish(
+        "space:workspace-1:user:user-1",
+        JSON.stringify({ type: "recruiting.changed", roleId: "role-1", table }),
+      );
+    await change("recruiting_candidates");
+    await change("recruiting_candidate_pages");
+    await change("recruiting_candidates");
     await expect(stream.next()).resolves.toEqual({
-      value: { type: "recruiting.changed", roleId: "role-1" },
+      value: { type: "recruiting.changed", roleId: "role-1", table: "recruiting_candidate_pages" },
+      done: false,
+    });
+    await expect(stream.next()).resolves.toEqual({
+      value: { type: "recruiting.changed", roleId: "role-1", table: "recruiting_candidates" },
       done: false,
     });
     abort.abort();
