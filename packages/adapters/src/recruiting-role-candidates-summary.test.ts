@@ -86,3 +86,34 @@ it("retains the already-owned saved profile in a role candidate summary without 
   );
   expect(page.items[0]?.sourced?.savedProfile).toEqual(profile);
 });
+
+it("reads only the named saved people, without the CRM side, for a streamed save", async () => {
+  // User 12-10: each saved person streams to the open page; the page reads just that person.
+  const calls: unknown[][] = [];
+  let crmReads = 0;
+  const page = await mergeRoleCandidates(
+    { threadId: "thread", limit: 50, sort: "recent", candidateKeys: ["person"] },
+    {
+      sourced: async (...args) => {
+        calls.push(args);
+        return {
+          items: [{ candidateKey: "person", name: "Avery Example", title: null, location: null, linkedinUrl: null,
+            latestSource: null, match: { tier: null, rank: null, score: null }, shortlisted: false, shortlistedAt: null }],
+          nextCursor: "more",
+          total: 1,
+          counts: { shortlisted: 0 },
+          crmTarget: { target: {} },
+        } as never;
+      },
+      sourcedIdentities: async () => [],
+      crm: async () => {
+        crmReads += 1;
+        return { status: "ok", rows: [] };
+      },
+    },
+  );
+  expect(calls).toEqual([[undefined, 1, ["person"]]]);
+  expect(crmReads).toBe(0);
+  expect(page.items.map((item) => item.key)).toEqual(["sourced:person"]);
+  expect(page.nextCursor).toBeNull();
+});

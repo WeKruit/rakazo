@@ -6,7 +6,7 @@ import { IsolationError } from "./scope.js";
 import { candidateIndexQuery } from "./recruiting.js";
 import { readRecruitingAssessmentPage } from "./recruiting-assessments.js";
 import { readRoleMailContacts } from "./recruiting-role-mail-contacts.js";
-import { currentCandidateQualification, roleRequestFacts } from "./recruiting-request-progress.js";
+import { currentCandidateQualification, roleRequestFacts, unconfirmedRequirements } from "./recruiting-request-progress.js";
 import { requestPeople } from "./recruiting-request-state.js";
 
 /**
@@ -22,6 +22,8 @@ export type RolePerson = {
   /** The role chat's first list that showed the person; null while not shown. */
   shownInList: number | null;
   counted: boolean;
+  /** Current hard requirements the evidence leaves unconfirmed (empty for contacts). */
+  unconfirmed: readonly string[];
   linkedinKey: string | null;
 };
 
@@ -95,6 +97,7 @@ export async function readRolePeople(
         grade: row.reviewerGrade,
         shownInList: firstList.get(row.candidateKey) ?? null,
         counted: counted.has(row.candidateKey),
+        unconfirmed: contact(row) ? [] : unconfirmedRequirements(evidenceByKey.get(row.candidateKey), hardCriteria),
         linkedinKey: row.linkedinUrl ? recruitingLinkedinPersonKey(row.linkedinUrl) : null,
       } satisfies RolePerson,
     ]),
@@ -113,6 +116,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     shownInChat: 0,
     verifiedNotShownInChat: 0,
     countedForRequest: 0,
+    countedUnconfirmed: 0,
     distinctLinkedIn: 0,
   };
   const linkedin = new Set<string>();
@@ -126,6 +130,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     }
     if (person.shownInList !== null) counts.shownInChat += 1;
     if (person.counted) counts.countedForRequest += 1;
+    if (person.counted && person.unconfirmed.length) counts.countedUnconfirmed += 1;
     if (person.linkedinKey) linkedin.add(person.linkedinKey);
   }
   counts.distinctLinkedIn = linkedin.size;

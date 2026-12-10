@@ -111,6 +111,11 @@ export function recordJobStatement(site: string, ms: number): void {
   tally.sites.set(site, entry);
 }
 
+/** Statements counted so far for a running job or request. */
+export function statementCount(id: string): number {
+  return jobStatements.get(id)?.count ?? 0;
+}
+
 export function takeStatementTally(jobId: string): LogBindings {
   const tally = jobStatements.get(jobId);
   jobStatements.delete(jobId);

@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { countRolePeople, selectRolePeople } from "./recruiting-role-people.js";
 
 const people = new Map([
-  ["a", { kind: "candidate", state: "verified", grade: "Strong", shownInList: 1, counted: true, linkedinKey: "a" }],
-  ["b", { kind: "candidate", state: "verified", grade: "Promising", shownInList: null, counted: true, linkedinKey: "b" }],
-  ["c", { kind: "candidate", state: "verified", grade: null, shownInList: 2, counted: false, linkedinKey: "c" }],
-  ["d", { kind: "candidate", state: "pending", grade: "Partial", shownInList: 2, counted: false, linkedinKey: "b" }],
-  ["e", { kind: "candidate", state: "ineligible", grade: "Strong", shownInList: null, counted: false, linkedinKey: null }],
-  ["f", { kind: "contact", state: null, grade: null, shownInList: null, counted: false, linkedinKey: null }],
+  ["a", { kind: "candidate", state: "verified", grade: "Strong", shownInList: 1, counted: true, unconfirmed: [], linkedinKey: "a" }],
+  ["b", { kind: "candidate", state: "verified", grade: "Promising", shownInList: null, counted: true, unconfirmed: ["Fintech"], linkedinKey: "b" }],
+  ["c", { kind: "candidate", state: "verified", grade: null, shownInList: 2, counted: false, unconfirmed: [], linkedinKey: "c" }],
+  ["d", { kind: "candidate", state: "pending", grade: "Partial", shownInList: 2, counted: false, unconfirmed: ["Fintech"], linkedinKey: "b" }],
+  ["e", { kind: "candidate", state: "ineligible", grade: "Strong", shownInList: null, counted: false, unconfirmed: [], linkedinKey: null }],
+  ["f", { kind: "contact", state: null, grade: null, shownInList: null, counted: false, unconfirmed: [], linkedinKey: null }],
 ] as const);
 
 describe("role people", () => {
@@ -25,6 +25,8 @@ describe("role people", () => {
       shownInChat: 3,
       verifiedNotShownInChat: 1,
       countedForRequest: 2,
+      // User decision 12-10 16:01: the count keeps people with a must-have unconfirmed and says how many.
+      countedUnconfirmed: 1,
       distinctLinkedIn: 3,
     });
   });

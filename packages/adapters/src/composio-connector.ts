@@ -10,7 +10,7 @@ import type {
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
 import { isDatabaseUnreachable } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { getLogger, noteProviderCall } from "@rakazo/logging";
 import {
   composioToolkitDirectory,
   mergeCatalogWithConnected,
@@ -492,6 +492,7 @@ export class ComposioConnector implements ComposioProvider {
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
+    noteProviderCall(call.tool);
     const executed = [];
     try {
       const available = connectedComposioConnections(context);
@@ -843,6 +844,7 @@ export class ConnectorRegistry implements ConnectorProvider {
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
+    noteProviderCall(call.tool);
     const connectorId =
       call.route?.connectorId ?? (call.tool === "destination.write" ? "destination" : "composio");
     const provider = this.providers.get(connectorId);
