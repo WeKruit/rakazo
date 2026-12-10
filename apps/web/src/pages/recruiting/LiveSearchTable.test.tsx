@@ -23,6 +23,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 import { appContract } from "@rakazo/contracts";
+import { publishRecruitingChange } from "../../lib/recruiting-changes";
 import { LiveSearchTable } from "./LiveSearchTable";
 
 const progress = (counted: number) =>
@@ -81,4 +82,38 @@ it("shows the opening search's people, still being graded, before the role has s
     "Person aBackend EngineerShanghaiGrading",
   ]);
   act(() => root.unmount());
+});
+
+it("reads and shows each person the stream names as saved, without re-reading the list", async () => {
+  // User 12-10: each person the backend saves streams to the page; the table read just them.
+  vi.useFakeTimers();
+  try {
+    roleCandidates.mockResolvedValueOnce({ items: [row("a", "Strong")] });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<LiveSearchTable threadId="t3" groupId="g3" progress={progress(1)} />);
+    });
+    roleCandidates.mockClear();
+    roleCandidates.mockResolvedValueOnce({ items: [row("b")] });
+    await act(async () => {
+      publishRecruitingChange({ roleId: "role", candidateKey: "b" });
+      publishRecruitingChange({ roleId: "role", candidateKey: "b" });
+      publishRecruitingChange({ roleId: null });
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(roleCandidates).toHaveBeenCalledTimes(1);
+    expect(roleCandidates).toHaveBeenCalledWith(
+      { groupId: "g3", threadId: "t3", sort: "recent", limit: 1, candidateKeys: ["b"] },
+      { context: { readPriority: "page" } },
+    );
+    expect(() => appContract.recruiting.roleCandidates["~orpc"].inputSchema!.parse(roleCandidates.mock.calls[0]![0])).not.toThrow();
+    expect([...container.querySelectorAll("tbody tr")].map((tr) => tr.textContent)).toEqual([
+      "Person bBackend EngineerShanghaiGrading",
+      "Person aBackend EngineerShanghaiStrong",
+    ]);
+    act(() => root.unmount());
+  } finally {
+    vi.useRealTimers();
+  }
 });

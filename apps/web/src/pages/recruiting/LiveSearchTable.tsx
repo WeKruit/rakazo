@@ -1,13 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
-import type { RecruitingRequestProgress } from "@rakazo/contracts";
+import type { RecruitingRequestProgress, RecruitingRoleCandidate } from "@rakazo/contracts";
+import { useEffect, useMemo, useState } from "react";
 import { verifiedRequestCount } from "@rakazo/contracts";
 import { Shimmer } from "../../components/ai/primitives";
+import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import { rpc } from "../../lib/rpc";
 import { roleCandidateProfilePath } from "./roleCandidates";
 import { useKeyedRead } from "./shared";
 
 /** The most recent people a running search brought in, as many as one Results page holds. */
 const ROWS = 50;
+/** Saves named within this window are read together (a person's row and its occurrence arrive as two). */
+const STREAM_BATCH_MS = 150;
 
 /**
  * While a role's search runs, the people it has brought into Results so far, newest first, with
@@ -42,7 +46,13 @@ export function LiveSearchTable({
     {},
     [refreshSignal, verified, progress?.sourceProgress?.sources],
   );
-  const rows = (read.data?.items ?? []).filter((row) => row.sourced && (progress || !row.sourced.tier));
+  const streamed = useStreamedPeople(threadId, groupId);
+  const rows = useMemo(() => {
+    const listed = read.data?.items ?? [];
+    const known = new Set(listed.map((row) => row.key));
+    const fresh = [...streamed.values()].filter((row) => !known.has(row.key)).reverse();
+    return [...fresh, ...listed.map((row) => streamed.get(row.key) ?? row)];
+  }, [read.data, streamed]).filter((row) => row.sourced && (progress || !row.sourced.tier));
   if (!rows.length) return null;
   return (
     <div className="mt-2 max-h-72 overflow-auto rounded-lg border border-border">
@@ -78,4 +88,49 @@ export function LiveSearchTable({
       </table>
     </div>
   );
+}
+
+/**
+ * Each person the backend saves for this role, read on its own as the account stream names them
+ * (user 12-10: "每存一个后端我们也应该 stream back"): no wait for the whole list's re-read. The
+ * stream names the person; this reads just that row under the viewer's own access.
+ */
+function useStreamedPeople(threadId: string, groupId: string) {
+  const [people, setPeople] = useState<ReadonlyMap<string, RecruitingRoleCandidate>>(new Map());
+  useEffect(() => {
+    setPeople(new Map());
+    let pending = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let live = true;
+    const flush = () => {
+      timer = undefined;
+      const candidateKeys = [...pending].slice(0, ROWS);
+      pending = new Set();
+      void rpc.recruiting
+        .roleCandidates(
+          { groupId, threadId, sort: "recent", limit: candidateKeys.length, candidateKeys },
+          { context: { readPriority: "page" } },
+        )
+        .then((page) => {
+          if (!live || !page.items.length) return;
+          setPeople((current) => {
+            const next = new Map(current);
+            for (const row of page.items) next.set(row.key, row);
+            return next;
+          });
+        })
+        .catch(() => undefined);
+    };
+    const unsubscribe = subscribeRecruitingChanges(({ candidateKey }) => {
+      if (!candidateKey) return;
+      pending.add(candidateKey);
+      timer ??= setTimeout(flush, STREAM_BATCH_MS);
+    });
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [threadId, groupId]);
+  return people;
 }
