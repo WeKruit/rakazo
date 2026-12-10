@@ -907,7 +907,7 @@ it("maps the current role Contacts to its bound CRM while preserving search resu
     crmTarget: boundCrmTarget,
   });
   // One list: the role's search result plus its distinct CRM contact, no source toggle.
-  expect(document.body.textContent).toContain("2 candidates");
+  expect(document.body.textContent).toContain("2 people");
   expect(document.body.textContent).not.toContain("Current search");
   expect(container?.textContent).toContain(view.candidate.name);
   expect(shellApi.recruiting.crmData).toHaveBeenCalledWith(
@@ -1146,7 +1146,7 @@ it("refreshes a failed current-role CRM connection before reading its history", 
   expect(shellApi.recruiting.getWorkspace.mock.calls.length).toBeGreaterThan(priorReads);
   expect(container?.textContent).not.toContain("Could not load this role’s candidate records.");
   expect(container?.querySelector('section[aria-label="Contacts"]')?.textContent).toMatch(
-    /2 candidates/,
+    /2 people/,
   );
   expect(shellApi.recruiting.crmData).toHaveBeenCalledWith(
     expect.objectContaining({
