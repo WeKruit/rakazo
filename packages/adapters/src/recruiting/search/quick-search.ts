@@ -229,72 +229,6 @@ export async function runQuickPeopleSearch(
   if (!people.length)
     return log.info("recruiting.quick_search.skipped", { ...payload, reason: "nobody new" });
 
-  // The judge reads every full profile in parallel; a person it could not answer for stays
-  // pending (P11) and the deep search or a recheck can still confirm them.
-  const judge = await deps.judge?.resolve().catch(() => undefined);
-  const questions = binding.hardCriteria
-    .filter((criterion) => criterion.verificationMethod !== "spoken_language")
-    .map(({ id, statement }) => ({ id, statement }));
-  const verdicts = await Promise.all(
-    people.map((person) =>
-      judge?.criteria && questions.length
-        ? judge.criteria({ profile: person.item.text }, questions).catch(() => undefined)
-        : Promise.resolve(undefined),
-    ),
-  );
-  const effectId = randomUUID();
-  const quickBinding = { ...binding, creationKey: quickCreationKey(binding.creationKey) };
-  const assessments: Record<string, ExaAssessmentEvidence> = {};
-  const grades: Record<string, QuickGrade> = {};
-  people.forEach((person, index) => {
-    const answer = verdicts[index];
-    if (questions.length && !answer) return;
-    const hardCriteria = quickFindings(binding.hardCriteria, answer, person.url);
-    assessments[person.key] = {
-      runId: binding.runId,
-      creationKey: quickBinding.creationKey,
-      createdAt: binding.createdAt,
-      requestId: binding.requestId,
-      sourceEffectId: effectId,
-      sourceUrls: [person.url],
-      hardCriteria,
-    };
-    grades[person.key] = quickGrade(hardCriteria);
-    // The row's short evidence line is the passages the judge chose, never the profile's opening
-    // (big-ask play 12-08: rows without a passage quoted the profile header as their reason).
-    const passages = [...new Set(hardCriteria.flatMap((f) => (f.evidence ? [f.evidence] : [])))];
-    person.item.highlights = passages;
-  });
-  const created = await deps.prisma.externalEffect.createMany({
-    data: [
-      {
-        id: effectId,
-        idempotencyKey: `${WAKE_PREFIX}${creation.id}`,
-        spaceId: run.spaceId,
-        runId: run.id,
-        kind: creation.kind,
-        status: "completed",
-        recruitingExaSource: true,
-        request: [
-          marker,
-          "direct",
-          {
-            route: { connectorId: "mcp", resourceId, toolName: QUICK_SEARCH_TOOL },
-            args: { query, category: "people", numResults: wanted },
-          },
-        ],
-        result: {
-          content: [
-            { type: "text", text: JSON.stringify({ results: people.map((p) => p.item) }) },
-          ],
-          recruitingQuickSearch: { binding: quickBinding, assessments, grades },
-        },
-      },
-    ],
-    skipDuplicates: true,
-  });
-  if (!created.count)
-    return log.info("recruiting.quick_search.skipped", { ...payload, reason: "already run" });
   const owner = { ...run, botId: run.botId };
   const context = {
     spaceId: run.spaceId,
@@ -305,17 +239,172 @@ export async function runQuickPeopleSearch(
     traceId: run.id,
     signal: new AbortController().signal,
   };
-  const receipt = await saveReturnedPeopleReceipt(deps, owner, scope.roleId, effectId, context);
+  type Person = (typeof people)[number];
+  const save = async (
+    key: string,
+    batch: Person[],
+    quick?: object,
+    effectId = randomUUID(),
+  ) => {
+    const created = await deps.prisma.externalEffect.createMany({
+      data: [
+        {
+          id: effectId,
+          idempotencyKey: key,
+          spaceId: run.spaceId,
+          runId: run.id,
+          kind: creation.kind,
+          status: "completed",
+          recruitingExaSource: true,
+          request: [
+            marker,
+            "direct",
+            {
+              route: {
+                connectorId: "mcp",
+                resourceId,
+                toolName: QUICK_SEARCH_TOOL,
+              },
+              args: { query, category: "people", numResults: wanted },
+            },
+          ],
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({ results: batch.map((p) => p.item) }),
+              },
+            ],
+            ...(quick ? { recruitingQuickSearch: quick } : {}),
+          },
+        },
+      ],
+      skipDuplicates: true,
+    });
+    if (!created.count) return undefined;
+    const receipt = await saveReturnedPeopleReceipt(
+      deps,
+      owner,
+      scope.roleId,
+      effectId,
+      context,
+    );
+    return (record(receipt?.output)?.candidateRows ?? []) as {
+      candidateKey: string;
+      alreadyInPool: boolean;
+    }[];
+  };
+  // The new people reach Results at once with their profile fields and no grade; their grade
+  // follows as the judge answers for each (recruiter 12-10: people appear one by one, grading
+  // streamed). The first graded save is each person's one grade (P2).
+  const shown = fresh.map((person) => ({
+    ...person,
+    item: { ...person.item, highlights: [] },
+  }));
+  const firstRows = shown.length
+    ? await save(`${WAKE_PREFIX}${creation.id}:rows`, shown)
+    : [];
+  if (!firstRows)
+    return log.info("recruiting.quick_search.skipped", {
+      ...payload,
+      reason: "already run",
+    });
+  if (shown.length)
+    log.info("recruiting.quick_search.rows_saved", {
+      ...payload,
+      people: shown.length,
+      ms: Date.now() - startedAt,
+    });
+
+  // The judge reads every full profile in parallel; a person it could not answer for stays
+  // pending (P11) and the deep search or a recheck can still confirm them.
+  const judge = await deps.judge?.resolve().catch(() => undefined);
+  const questions = binding.hardCriteria
+    .filter((criterion) => criterion.verificationMethod !== "spoken_language")
+    .map(({ id, statement }) => ({ id, statement }));
+  const quickBinding = {
+    ...binding,
+    creationKey: quickCreationKey(binding.creationKey),
+  };
+  const answered: Person[] = [];
+  const findingsByKey = new Map<string, Finding[]>();
+  const graded = (
+    person: Person,
+    answer: ReadonlyMap<string, CriterionVerdict> | undefined,
+  ) => {
+    if (questions.length && !answer) return;
+    // The row's short evidence line is the passages the judge chose, never the profile's opening
+    // (big-ask play 12-08: rows without a passage quoted the profile header as their reason).
+    const hardCriteria = quickFindings(
+      binding.hardCriteria,
+      answer,
+      person.url,
+    );
+    const passages = [
+      ...new Set(hardCriteria.flatMap((f) => (f.evidence ? [f.evidence] : []))),
+    ];
+    answered.push({
+      ...person,
+      item: { ...person.item, highlights: passages },
+    });
+    findingsByKey.set(person.key, hardCriteria);
+  };
+  let wave = 0;
+  let flushing: Promise<void> = Promise.resolve();
+  const rows = [...firstRows];
+  // Each wave saves every grade that landed while the previous wave was saving.
+  const flush = () => {
+    flushing = flushing.then(async () => {
+      const batch = answered.splice(0);
+      if (!batch.length) return;
+      const effectKey = `${WAKE_PREFIX}${creation.id}:grades:${wave++}`;
+      const sourceEffectId = randomUUID();
+      const assessments: Record<string, ExaAssessmentEvidence> = {};
+      const grades: Record<string, QuickGrade> = {};
+      for (const person of batch) {
+        const hardCriteria = findingsByKey.get(person.key)!;
+        assessments[person.key] = {
+          runId: binding.runId,
+          creationKey: quickBinding.creationKey,
+          createdAt: binding.createdAt,
+          requestId: binding.requestId,
+          sourceEffectId,
+          sourceUrls: [person.url],
+          hardCriteria,
+        };
+        grades[person.key] = quickGrade(hardCriteria);
+      }
+      rows.push(
+        ...((await save(
+          effectKey,
+          batch,
+          { binding: quickBinding, assessments, grades },
+          sourceEffectId,
+        )) ?? []),
+      );
+    });
+    return flushing;
+  };
+  await Promise.all(
+    people.map(async (person) => {
+      const answer =
+        judge?.criteria && questions.length
+          ? await judge
+              .criteria({ profile: person.item.text }, questions)
+              .catch(() => undefined)
+          : undefined;
+      graded(person, answer);
+      await flush();
+    }),
+  );
+  await flushing;
   log.info("recruiting.quick_search.saved", {
     ...payload,
     people: people.length,
-    judged: Object.keys(assessments).length,
+    judged: findingsByKey.size,
+    waves: wave,
     ms: Date.now() - startedAt,
   });
-  const rows = (record(receipt?.output)?.candidateRows ?? []) as {
-    candidateKey: string;
-    alreadyInPool: boolean;
-  }[];
   if (!toGrade.length && !rows.some((row) => !row.alreadyInPool)) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
   const requestId = binding.requestId;

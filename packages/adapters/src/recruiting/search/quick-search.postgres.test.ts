@@ -130,14 +130,16 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
         costDollars: { total: 0.006 },
       }),
     );
-    const criteria = vi.fn(async (state: Record<string, unknown>) =>
-      new Map([[
+    const rowsBeforeGrade: number[] = [];
+    const criteria = vi.fn(async (state: Record<string, unknown>) => {
+      rowsBeforeGrade.push(await prisma.recruitingCandidate.count({ where: { roleId } }));
+      return new Map([[
         "k8s",
         String(state.profile).includes("Kubernetes")
           ? { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Ran Kubernetes clusters in production for five years." }
           : { level: "silent" as const, confidence: 0.8, against: 0 },
-      ]]),
-    );
+      ]]);
+    });
     const wakeSessions = vi.fn(async () => undefined);
     const deps = {
       prisma,
@@ -149,6 +151,8 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     };
     const payload = { threadId: thread.id, botId, creationEffectId: creation.id };
     await runQuickPeopleSearch(deps, payload);
+    // The people are in Results with their profile before the judge answers for any of them.
+    expect(rowsBeforeGrade).toEqual([2, 2]);
 
     const saved = await prisma.recruitingCandidate.findMany({ where: { roleId }, select: { candidateKey: true } });
     expect(saved.map((row) => row.candidateKey).sort()).toEqual(["linkedin:/in/ada", "linkedin:/in/bo"]);
