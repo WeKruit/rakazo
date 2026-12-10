@@ -1246,6 +1246,7 @@ export function createRouter(deps: RouterDeps) {
                   roleId: hint.roleId ?? null,
                   table: hint.table ?? null,
                   candidateKey: hint.candidateKey ?? null,
+                  person: hint.person ?? null,
                 },
                 updatedAt: new Date().toISOString(),
               };
