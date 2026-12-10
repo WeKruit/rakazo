@@ -10,6 +10,8 @@ export type RecruitingChangedPerson = {
 /** One recruiting row change as the account stream names it; candidateKey is set for a saved person. */
 export type RecruitingChange = {
   roleId: string | null;
+  /** The table whose row changed, as the stream names it; null when unknown (a reconnect). */
+  table?: string | null;
   candidateKey?: string | null;
   person?: RecruitingChangedPerson | null;
 };
@@ -32,3 +34,19 @@ export function subscribeRecruitingChanges(listener: Listener) {
     listeners.delete(listener);
   };
 }
+
+/**
+ * Tables a search writes many times a second while it streams people: their people reach the open
+ * table from the frame itself, so the reads that count or list them refresh on a slower beat, and
+ * account pages (contacts, mail, CRM) that do not show search results do not refresh for them
+ * (round AL 12-10: every such write re-read every open page each second, ~600 statements/s at six
+ * searches, and opening a role chat took 12-17 s).
+ */
+export const STREAMED_SEARCH_TABLES: ReadonlySet<string> = new Set([
+  "recruiting_candidates",
+  "recruiting_candidate_occurrences",
+  "recruiting_candidate_pages",
+  "recruiting_assessments",
+  "external_effects",
+  "memory_documents",
+]);

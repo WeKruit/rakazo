@@ -412,6 +412,7 @@ export function useShellRoster({
           const named = frame.recruiting as RecruitingChange;
           publishRecruitingChange({
             roleId: named.roleId,
+            table: named.table ?? null,
             candidateKey: named.candidateKey ?? null,
             person: named.person ?? null,
           });

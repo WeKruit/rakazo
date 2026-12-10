@@ -681,6 +681,7 @@ export function useShellController(visit: string | null) {
     refreshBots,
     markBotReadIfVisible,
     activeGroup,
+    rosterLoaded: initialBotsLoaded,
     manuallyUnread,
     readVisibleGroups,
     setGroups,

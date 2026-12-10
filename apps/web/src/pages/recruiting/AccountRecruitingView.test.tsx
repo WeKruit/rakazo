@@ -406,6 +406,13 @@ it("reads the open Inbox again when the account stream says recruiting rows chan
         </MemoryRouter>,
       ),
     );
+    const before = globalRead.mock.calls.length;
+    // A search saving people does not change the Inbox (round AL 12-10: every save re-read it).
+    await act(async () => {
+      publishRecruitingChange({ roleId: "role", table: "recruiting_candidates", candidateKey: "linkedin:/in/x" });
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(globalRead.mock.calls.length).toBe(before);
     const reads = globalRead.mock.calls.length;
     // Mail saved at night: the mail rows announce the write, whoever made it.
     await act(async () => {
