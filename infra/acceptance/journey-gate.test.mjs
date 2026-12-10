@@ -513,7 +513,7 @@ test("first person seconds come from measured server state, the first visible on
     { readAt: "2026-12-10T09:00:38Z", roles: [{ saved: 3, shownInChat: 0 }] },
     { readAt: "2026-12-10T09:00:50Z", roles: [{ saved: 10, shownInChat: 10 }] },
   ];
-  assert.deepEqual(firstPersonSeconds(timeline, "2026-12-10T09:00:00Z"), {
-    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38,
+  assert.deepEqual(firstPersonSeconds(timeline, "2026-12-10T09:00:00Z", { chatTable: "2026-12-10T09:00:15Z" }), {
+    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38, screenChatTable: 15, screenResults: null,
   });
 });
