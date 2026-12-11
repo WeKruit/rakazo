@@ -262,6 +262,23 @@ it("binds a message an earlier worker handed to Claude Code to its re-run, not a
   expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
 });
 
+it("settles the interrupted message when a folded message takes over the re-run's echo", async () => {
+  // Big-AY pause play 12-11: the recruiter's stop was folded into the re-run and its result
+  // named only the stop; the interrupted notice stayed open and the next run waited forever.
+  const state = new Map<string, unknown>([
+    ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
+  ]);
+  await worker(
+    [human],
+    async function* () {
+      yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
+      yield { ...success("folded-stop"), resume_reason: "container_recreated" };
+    },
+    state,
+  );
+  expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
+});
+
 it("keeps a plain send cancellation on the answered card and replies to the next user request", async () => {
   const cancel = { id: "cancel", kind: "cardAnswer", trigger: "user",
     payload: { effectId: "mail", toolCallId: "send", approved: false, cancellationShownOnCard: true } };

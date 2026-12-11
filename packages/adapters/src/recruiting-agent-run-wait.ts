@@ -655,6 +655,17 @@ export async function waitForRecruitingAgentRun(
         )}`;
     }
     if ((discovery || observed) && !(await lockThread())) return null;
+    // A re-check holds the request's one search slot, so a discovery that ended meanwhile could
+    // not continue (big-AY mandarin 12-11: stopped at 10 of 40 behind a re-check). A collected
+    // re-check continues the open request through the same discovery wake and gate as a
+    // collected discovery with nothing to publish.
+    if (observed && bound?.requestId && !discovery && status === "completed")
+      await continueRoleDiscovery(
+        tx,
+        { ...key, roleId: bound.roleId },
+        "rechecked:" + bound.creationKey,
+        bound.requestId,
+      );
     const wakeKey =
       observed && bound
         ? await nextTerminalDeliveryKey(

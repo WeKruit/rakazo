@@ -202,6 +202,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let lastPressAt;
   // The slowest server calls of the last page open, so a slow page shows where its time went.
   let calls = null;
+  // The longest any of the last page open's calls waited in the test browser before being sent.
+  let queuedMs = 0;
 
   // The app keeps a live stream open, so the network is never idle: a page has settled when its
   // text has stopped changing for a second and nothing shows as loading (at most 15 s).
@@ -248,6 +250,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
             call: kind ? `${path}#${kind}` : path,
             doneMs: Date.now() - at,
             serverMs: Number(response?.headers()["x-envoy-upstream-service-time"]) || null,
+            // Time the call waited in the browser before it was sent: the test browser reaches
+            // the deployment over HTTP/1.1 through the sandbox proxy (6 connections per host,
+            // some held by live streams), which a recruiter's HTTP/2 browser does not wait.
+            queuedMs: Math.max(0, Math.round(request.timing().requestStart)) || 0,
           }))
           .catch(() => null),
       );
@@ -258,8 +264,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     page.off("requestfinished", record);
     // Time until the page showed its content with nothing loading.
     loadMs = shownAt === null ? Date.now() - at : Math.max(0, shownAt - at);
-    calls = (await Promise.all(seen))
-      .filter(Boolean)
+    const finished = (await Promise.all(seen)).filter(Boolean);
+    queuedMs = finished.length ? Math.max(...finished.map((call) => call.queuedMs)) : 0;
+    calls = finished
       .sort((a, b) => b.doneMs - a.doneMs)
       .slice(0, 8);
   };
@@ -664,11 +671,16 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         ...(await conversationBeside()),
         ...(openedLink ? { openedLink } : {}),
         ...(openedEvent ? { openedEvent } : {}),
-        ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),
+        ...(loadMs === null ? {} : {
+          loadSeconds: Math.round(loadMs / 100) / 10,
+          // What a recruiter's browser would wait: the show time less the test browser's own queue.
+          loadSecondsWithoutTestQueue: Math.round(Math.max(0, loadMs - queuedMs) / 100) / 10,
+        }),
         ...(calls?.length ? { calls } : {}),
       };
       loadMs = null;
       calls = null;
+      queuedMs = 0;
       return seen;
     },
     async shot(label) {

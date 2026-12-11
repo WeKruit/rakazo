@@ -2032,7 +2032,13 @@ async function runClaudeQuery(
         }
         if (Object.keys(m.modelUsage ?? {}).length) await setValue("usage", priorUsage);
         const held = m.subtype === "success" ? m.deferred_tool_use : undefined;
-        const consumed = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : []);
+        const consumed = [
+          ...(m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : [])),
+          // Claude Code's re-run of a turn a restart cut off answers the interrupted message even
+          // when a message folded into it takes over the echo (big-AY pause play 12-11: the
+          // folded stop was acknowledged, the interrupted notice was not, and the role waited).
+          ...(m.resume_reason && interrupted && submitted.has(interrupted.id) ? [interrupted.id] : []),
+        ];
         // An independent peer turn echoes its native envelope ID. A folded peer can instead
         // appear only in the assistant's persisted parent chain, inside an echoed human turn.
         const originId =
