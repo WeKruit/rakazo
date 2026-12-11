@@ -38,6 +38,8 @@ export const RolePeopleCountsSchema = z.strictObject({
   total: z.number().int().nonnegative(),
   candidates: z.number().int().nonnegative(),
   contacts: z.number().int().nonnegative(),
+  /** Of the contacts, the shared stage's test contacts the product adds to every role (P17). */
+  stageTestContacts: z.number().int().positive().optional(),
   verified: z.number().int().nonnegative(),
   pending: z.number().int().nonnegative(),
   ineligible: z.number().int().nonnegative(),

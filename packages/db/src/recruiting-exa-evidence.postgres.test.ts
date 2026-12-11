@@ -2897,6 +2897,18 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     await prisma.recruitingCandidate.create({
       data: { roleId, candidateKey: `stage-contact-${suffix}`, contactName: "Test", contactEmail: "test@example.test" },
     });
+    // Round AU change-mid: the role called the stage test contacts "contacts you saved earlier".
+    await prisma.recruitingSavedProfile.create({
+      data: {
+        spaceId,
+        ownerUserId: userId,
+        personKey: `stage-contact-${suffix}`,
+        provider: "synthetic_stage_fixture",
+        sourceEffectId: "fixture",
+        profile: {},
+        fetchedAt: new Date(),
+      },
+    });
     const people = await recruiting.readRolePeople(prisma, actor, roleId);
     // Every surface's number is the one people query's (data-access standard D5): the Results
     // list, the request progress Kruit, the roster and the live table read. A surface that shows
@@ -2913,6 +2925,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       total: keys.length + 1,
       candidates: keys.length,
       contacts: 1,
+      stageTestContacts: 1,
       verified: 1,
       pending: keys.length - 1,
       shownInChat: keys.length,
