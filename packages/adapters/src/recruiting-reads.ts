@@ -98,7 +98,11 @@ import {
   lookedUpContacts,
 } from "./recruiting/search/research.js";
 import type { AccountCorrespondenceReads } from "./recruiting-account-reads.js";
-import { accountCorrespondenceReads, accountMcpServers } from "./recruiting-account-reads.js";
+import {
+  accountCorrespondenceReads,
+  accountMcpServers,
+  accountSchedulingPlans,
+} from "./recruiting-account-reads.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import {
   receivedEmailFiles,
@@ -1104,10 +1108,7 @@ async function recruitingReplyOutcomes(
     if (!current || current.revision !== operation.revision || !grants(current, operation.botId))
       throw new IsolationError();
   }
-  const current = await recruiting.getRecruitingWorkspace(prisma, actor, {
-    threadId: target.threadId,
-  });
-  if (current?.role.id !== roleId) throw new IsolationError();
+  await recruiting.assertThreadRole(prisma, actor, { threadId: target.threadId, roleId });
   return { operations, partial: effects.length > 100 };
 }
 
@@ -1360,6 +1361,14 @@ export async function getRecruitingCorrespondence(
           view,
           contactEmails,
           pageEnd: Number(page.cursor ?? 0) + Math.min(200, Math.max(1, page.limit ?? 50)),
+          ...(view === "interview"
+            ? {
+                plans: accountSchedulingPlans(shared, prisma, actor, {
+                  threadId: target.threadId,
+                  workspace,
+                }),
+              }
+            : {}),
         };
         if (view === "inbox")
           await refreshInboxBehindSavedMail(
@@ -4872,4 +4881,4 @@ export {
   readRoleResumeHolders,
 } from "./candidate-mail-materials.js";
 export type { AccountCorrespondenceReads } from "./recruiting-account-reads.js";
-export { accountCorrespondenceReads } from "./recruiting-account-reads.js";
+export { accountCorrespondenceReads, accountSchedulingPlans } from "./recruiting-account-reads.js";

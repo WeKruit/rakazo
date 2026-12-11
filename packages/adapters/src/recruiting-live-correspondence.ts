@@ -188,6 +188,8 @@ export async function refreshRecruitingCorrespondence(
     contactEmails?: readonly string[];
     /** One participant whose role-scoped campaign history is being refreshed. */
     contactEmail?: string;
+    /** The conversation's interview plans when this request already reads them. */
+    plans?: ReturnType<typeof listRecruitingSchedulingPlans>;
   },
   sources: Source[],
   output: RecruitingCorrespondence,
@@ -446,7 +448,8 @@ export async function refreshRecruitingCorrespondence(
     }
   const plans =
     scope.view === "interview"
-      ? await listRecruitingSchedulingPlans(deps.prisma, actor, { threadId: scope.threadId })
+      ? await (scope.plans ??
+          listRecruitingSchedulingPlans(deps.prisma, actor, { threadId: scope.threadId }))
       : { plans: [], partial: false };
   const bookingIds = new Set<string>();
   const planBookingIds = new Map<string, string>();

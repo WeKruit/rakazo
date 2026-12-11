@@ -591,3 +591,15 @@ export function requestsSettled(roles) {
   return roles.length > 0 && roles.every((role) =>
     !role.searching && role.searchDelivery !== "pending" && !(role.verifiedNotShownInChat > 0));
 }
+
+/** Each move's records as the judge reads them: the per-person evidence (every saved candidate's
+ * grade and qualification) only after the last move that has records, counts before it. Round AP:
+ * twelve moves × ~400 people made a 1.5 MB prompt and every reading came back empty. */
+export function recordsForJudge(turns) {
+  const last = turns.findLastIndex((turn) => turn.records?.some((role) => role.candidates));
+  return turns.map((turn, index) =>
+    index === last || !turn.records
+      ? turn.records
+      : turn.records.map(({ candidates, ...role }) =>
+          candidates ? { ...role, candidatesSaved: candidates.length } : role));
+}
