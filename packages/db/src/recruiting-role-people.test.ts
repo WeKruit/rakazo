@@ -18,15 +18,17 @@ describe("role people", () => {
       total: 6,
       candidates: 5,
       contacts: 1,
-      verified: 3,
+      qualifying: 3,
       pending: 1,
       ineligible: 1,
-      verifiedByGrade: { Strong: 1, Promising: 1, ungraded: 1 },
+      qualifyingByGrade: { Strong: 1, Promising: 1, ungraded: 1 },
       shownInChat: 3,
-      verifiedNotShownInChat: 1,
+      qualifyingNotShownInChat: 1,
       countedForRequest: 2,
       // User decision 12-10 16:01: the count keeps people with a must-have unconfirmed and says how many.
       countedUnconfirmed: 1,
+      // Rounds BA–BB 12-11: a question about one requirement is answered from this, not a recount.
+      countedUnconfirmedByRequirement: { Fintech: 1 },
       distinctLinkedIn: 3,
     });
   });

@@ -265,6 +265,50 @@ it("submits a custom answer on the original choice card", async () => {
   }
 });
 
+it("keeps a half-typed card answer through a reload and forgets it once answered", () => {
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Which time should we confirm?",
+    actions: [
+      { id: "a", label: "10:00 AM" },
+      { id: "b", label: "10:30 AM" },
+    ],
+  };
+  const mount = (shown: AskBlock) => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => root.render(<AskCard block={shown} canAnswer onAnswer={vi.fn()} draftKey="m1:0" />));
+    return { container, close: () => (act(() => root.unmount()), container.remove()) };
+  };
+  localStorage.clear();
+  const first = mount(block);
+  const input = first.container.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Answer"]',
+  )!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      input,
+      "Friday after 2pm",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  first.close();
+
+  const reopened = mount(block);
+  expect(
+    reopened.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Answer"]')!.value,
+  ).toBe("Friday after 2pm");
+  reopened.close();
+
+  mount({ ...block, status: "answered", answer: "a" }).close();
+  const later = mount(block);
+  expect(
+    later.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Answer"]')!.value,
+  ).toBe("");
+  later.close();
+});
+
 it("keeps approval cards restricted to their native decisions", () => {
   const container = document.createElement("div");
   const root = createRoot(container);

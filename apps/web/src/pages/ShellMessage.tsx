@@ -814,6 +814,7 @@ export const MessageView = memo(function MessageView({
             <AskCard
               postedAt={message.createdAt}
               key={i}
+              draftKey={`${message.id}:${i}`}
               block={block}
               canAnswer={canAnswer}
               onAnswer={(text, username) => onAnswer(message, text, username)}

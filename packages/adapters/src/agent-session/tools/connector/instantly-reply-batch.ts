@@ -1,6 +1,7 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { MailReplySchema } from "@rakazo/contracts";
+import { REVIEWED_EMAIL_BODIES } from "../../../approval-ask.js";
 import { recruiterScreenLanguage } from "../../../recruiter-language.js";
 import type { SendOutcome, SendToolDefinition, ToolCall } from "../contract.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
@@ -115,7 +116,11 @@ export function instantlyReplyBatchDefinition(
             ? `在各自的邮件线程里发送 ${drafts.length} 封邮件`
             : `Send ${drafts.length} emails, each in its own thread`,
           recipients: drafts.flatMap((draft) => draft.to),
-          reviewedEmails: drafts.map((draft) => ({ to: draft.to, subject: draft.subject })),
+          reviewedEmails: drafts.map((draft, index) => ({
+            to: draft.to,
+            subject: draft.subject,
+            ...(index < REVIEWED_EMAIL_BODIES ? { body: draft.body } : {}),
+          })),
           content: [
             ...drafts.map((draft) =>
               [
