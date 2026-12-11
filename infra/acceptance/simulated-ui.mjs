@@ -199,6 +199,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let openedLink = null;
   let openedDisclosure = null;
   let openedSelect = null;
+  let lastPressAt;
   // The slowest server calls of the last page open, so a slow page shows where its time went.
   let calls = null;
 
@@ -339,14 +340,17 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       throw new Error(`no page called ${name}`);
     },
     /** Types a message in the open chat's composer and sends it; false when there is none. */
-    async say(text, file) {
+    get lastPressAt() { return lastPressAt; },
+    async say(text, file, typingMs = 0) {
       const surface = await activePanel() ?? page;
       const bar = surface.getByTestId("composer-bar");
       const composer = bar.getByRole("combobox");
       if (!(await composer.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false))) return false;
       if (file) await bar.locator('input[type="file"]').setInputFiles(recruiterFile(file.name, file.lines));
       await composer.fill(text);
+      if (typingMs) await sleep(typingMs);
       const sendButton = bar.getByRole("button", { name: /^(Send|发送)$/ }).last();
+      lastPressAt = Date.now();
       if (!(await press(sendButton))) return false;
       await sleep(1_500);
       // The composer empties once the page has taken the message (it may wait in a queue while

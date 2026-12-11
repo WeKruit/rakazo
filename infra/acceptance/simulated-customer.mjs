@@ -1201,7 +1201,7 @@ async function play(journey, label, owner, mailbox, out) {
           JSON.stringify(move.text);
       // The roles' state as the move is sent: the first reply's "before", and the move's premise.
       const stateAtSend = move.action === "say" ? await states.atMove(index + 1) : null;
-      const at = Date.now();
+      let at = Date.now();
       const premise = movePremise(journey, move, stateAtSend);
       const turn = { turn: index + 1, at: new Date(at).toISOString(), move, ...(premise ? { premise } : {}) };
       if (restored) {
@@ -1352,7 +1352,13 @@ async function play(journey, label, owner, mailbox, out) {
         let typed = false;
         if (ui) {
           await ui.openChat(chat.id);
-          typed = await ui.say(move.text, file ? { name: move.attach, lines: file } : undefined);
+          // A recruiter types the message before sending it (the composer starts the conversation's
+          // session while they type); the move's time is when they press Send.
+          typed = await ui.say(move.text, file ? { name: move.attach, lines: file } : undefined, typingMs(move.text));
+          if (typed && ui.lastPressAt) {
+            at = ui.lastPressAt;
+            turn.at = new Date(at).toISOString();
+          }
           if (!typed)
             problems.push(`could not send "${move.text.slice(0, 40)}" from the chat composer`);
           // Taken by the page but never shown in the chat: report it, and never send it twice.
@@ -2752,3 +2758,8 @@ const productFailed = GATE
   ? blocking.length > 0 || Boolean(gateStopped)
   : rows.some((row) => !row.pass && !row.infra);
 process.exit(productFailed ? 1 : rows.some((row) => row.infra) ? 2 : 0);
+
+/** How long a recruiter takes to type a message: about 60 ms a character, 2 to 8 s. */
+function typingMs(text) {
+  return Math.min(8_000, 2_000 + String(text ?? "").length * 60);
+}
