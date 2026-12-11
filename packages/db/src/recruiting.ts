@@ -7209,22 +7209,26 @@ async function setCandidateShortlistInTransaction(
     requirePlanRoom(await accountPlan(tx, actor.userId), "shortlist");
   }
   await persistRoleDecisionPeople(tx, role.id, [candidate]);
+  // A shortlist the agent made is reported in its own reply; only a recruiter's page action is
+  // written into the conversation, where it tells the agent what the recruiter did.
+  // The profile read also refuses a person whose profile came from another account.
   const profile = (await candidateProfiles(tx, actor, role.id, [candidate]))[0]!;
   const identity = [profile.name ?? "Unnamed candidate", profile.linkedinUrl ?? profile.resumeUrl]
     .filter(Boolean)
     .join(" · ");
-  const message = await createThreadMessageInTransaction(tx, {
-    threadId: thread.id,
-    role: native ? "bot" : "user",
-    ...(native ? { botId: native.botId, runId: native.runId } : {}),
-    clientNonce: `recruiting-shortlist:${native ? native.effectId : JSON.stringify([role.id, role.currentRevisionId, candidate.candidateKey, candidate.revision, input.shortlisted])}`,
-    blocks: [
-      {
-        kind: "text",
-        text: `${input.shortlisted ? "Shortlist" : "Remove from shortlist"} ${identity} for ${role.title} (requirements version ${role.revision}).`,
-      },
-    ],
-  });
+  const message = native
+    ? undefined
+    : await createThreadMessageInTransaction(tx, {
+        threadId: thread.id,
+        role: "user",
+        clientNonce: `recruiting-shortlist:${JSON.stringify([role.id, role.currentRevisionId, candidate.candidateKey, candidate.revision, input.shortlisted])}`,
+        blocks: [
+          {
+            kind: "text",
+            text: `${input.shortlisted ? "Shortlist" : "Remove from shortlist"} ${identity} for ${role.title} (requirements version ${role.revision}).`,
+          },
+        ],
+      });
   const changed = await tx.recruitingCandidate.updateMany({
     where: {
       roleId: role.id,
@@ -7235,7 +7239,7 @@ async function setCandidateShortlistInTransaction(
       shortlisted: input.shortlisted,
       shortlistedAt: input.shortlisted ? (candidate.shortlistedAt ?? new Date()) : null,
       revision: candidate.revision + 1,
-      shortlistMessageId: message.id,
+      shortlistMessageId: message?.id ?? null,
     },
   });
   if (changed.count !== 1) throw new RecruitingConflictError();
