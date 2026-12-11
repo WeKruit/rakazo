@@ -223,6 +223,23 @@ it("only projects the final answer of a recruiting SDK turn", async () => {
   expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
 });
 
+// Rounds AQ–BE: every search event woke the role and each wake posted a fresh reply that restated
+// the question the recruiter had not answered yet (five times in four minutes).
+it("posts nothing from a role turn a background job started; a recruiter turn still answers", async () => {
+  const notice = {
+    id: "notice",
+    kind: "followUp",
+    trigger: "recruiting_research",
+    payload: { internal: true, wakeKey: "recruiting-request:role:req:turn-ended:3", text: "Search done" },
+  };
+  await worker([notice], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "Still waiting for your answer." }] } };
+    yield { ...success(id), result: "Still waiting for your answer." };
+  });
+  expect(native.post).not.toHaveBeenCalled();
+});
+
 it("starts a new run for an input whose earlier run already ended", async () => {
   // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
   // reopened the failed run under the input's id; every later write was refused.

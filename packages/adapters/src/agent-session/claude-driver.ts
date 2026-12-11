@@ -1523,7 +1523,9 @@ async function runClaudeQuery(
             : []),
           ...(endpoint.recruiting
             ? [
-                "The recruiter receives your final answer. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
+                roleAgent
+                  ? "The recruiter receives your final answer, except on a turn a background job's result started (run_facts says so): there only message_user reaches them, and a list posted with calibration_round already carries the request's count. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK."
+                  : "The recruiter receives your final answer. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
               ]
             : []),
           ...(endpoint.recruiting ? [
@@ -2124,7 +2126,13 @@ async function runClaudeQuery(
           // denied tool result so pending work, an explicit message, or a peer can continue.
           const cardOnlyCancellation = answeredCard && run.input?.payload.cancellationShownOnCard &&
             !answeredSteer && !mailInputId && !owed && !awaitingBackground && !run.continuedAfterCancellation;
-          const publicAnswer = !cardOnlyCancellation && (resolvedMail ||
+          // A role turn a background job started (a search event, a re-check, a continuation) posts
+          // nothing by itself: the system posts each list with the request's count, and the role
+          // speaks with message_user. Rounds AQ–BE: every such wake (about ten in four minutes)
+          // posted a fresh reply, and each restated the question the recruiter had not answered.
+          const backgroundOnly =
+            roleAgent && !mailInputId && run.input?.kind === "followUp" && !answeredSteer;
+          const publicAnswer = !cardOnlyCancellation && !backgroundOnly && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
           if (publicAnswer && m.subtype === "success" && m.result.trim()) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
@@ -2139,7 +2147,7 @@ async function runClaudeQuery(
             if (receipt)
               await projection.postText(id, receipt.text, answerId, receipt.cardMessageId);
             else await projection.postText(id, m.result, answerId);
-          } else if (!mailInputId) {
+          } else if (!mailInputId && !backgroundOnly) {
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
