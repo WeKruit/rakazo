@@ -2816,6 +2816,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         ) : null}
         <ThreadComposer
           key={threadKey}
+          draftKey={threadKey}
           ref={composerRef}
           agentSkills={agentSkills}
           composerMentionTargets={composerMentionTargets}
@@ -3875,6 +3876,7 @@ const MessageBubble = memo(function MessageBubble({
                 </Text>
               ) : canAnswer && onAnswer ? (
                 <AskActions
+                  draftKey={`${message.id}:ask`}
                   actions={askBlock.actions ?? []}
                   allowCustomAnswer={!isApprovalAskBlock(askBlock) && !isSecretAskBlock(askBlock)}
                   multiple={Boolean(askBlock.multiple) && !isApprovalAskBlock(askBlock)}

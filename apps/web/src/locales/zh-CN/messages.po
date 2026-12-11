@@ -185,6 +185,10 @@ msgstr "{toolCount, plural, other {# 个工具}}"
 msgid "{undated} without a recorded date"
 msgstr "{undated} 条未记录日期"
 
+#: src/components/AskCard.tsx
+msgid "{unquoted, plural, one {Not sent yet · # more email in the details} other {Not sent yet · # more emails in the details}}"
+msgstr "{unquoted, plural, other {还没发送 · 另有 # 封在详情里}}"
+
 #: src/pages/PlanUsage.tsx
 msgid "{used} · no limit"
 msgstr "{used} · 不限"
@@ -4227,6 +4231,10 @@ msgstr "未审核"
 msgid "Not sent"
 msgstr "未发送"
 
+#: src/components/AskCard.tsx
+msgid "Not sent yet"
+msgstr "还没发送"
+
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -6212,6 +6220,10 @@ msgstr "部分已保存的结果来自之前的连接。请重新检查以加载
 msgid "Some selected times no longer meet minimum notice. Review recorded times."
 msgstr "部分选定时间已不满足最短提前通知要求。请检查已记录时间。"
 
+#: src/components/AskCard.tsx
+msgid "Something else"
+msgstr "其他"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -6611,6 +6623,12 @@ msgstr "收件人"
 #: src/pages/ActivityList.tsx
 msgid "To {0}"
 msgstr "发送给 {0}"
+
+#. placeholder {0}: email.to.join(", ")
+#: src/components/AskCard.tsx
+msgctxt "email recipients"
+msgid "To {0}"
+msgstr "发给 {0}"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/recruiting/InterviewCalendar.tsx

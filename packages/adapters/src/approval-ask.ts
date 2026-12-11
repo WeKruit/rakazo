@@ -12,6 +12,8 @@ import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
+/** The card quotes the first few emails as written; the rest stay in its details. */
+export const REVIEWED_EMAIL_BODIES = 3;
 type CrmApprovalOperation =
   | "crm_bind_candidate_role"
   | "crm_update_candidate_stage"
@@ -120,27 +122,37 @@ export function buildApprovalAskBlock(
     outboundAction && (bookingAttendee(toolName, args)?.name ?? pickScopeLabel(args));
   const activation = options?.instantlyActivation;
   const reply = options?.instantlyReply;
-  const reviewedEmails = activation
-    ? activation.recipients.map((person) => ({
-        to: [person.email],
-        subject: (person.firstEmail ?? activation.firstEmail)?.subject,
-      }))
+  const reviewedEmails: { to: string[]; subject?: string; body?: string }[] | undefined = activation
+    ? activation.recipients.map((person) => {
+        const email = person.firstEmail ?? activation.firstEmail;
+        return {
+          to: [person.email],
+          subject: email?.subject,
+          body: email?.body ? htmlToPlainText(email.body) : undefined,
+        };
+      })
     : reply?.to
-      ? [{ to: [reply.to], subject: reply.subject }]
+      ? [{ to: [reply.to], subject: reply.subject, body: reply.body }]
       : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
-        ? [{
-            to: args.to.filter((address): address is string => typeof address === "string"),
-            subject: typeof args.subject === "string" ? args.subject : undefined,
-          }]
+        ? [
+            {
+              to: args.to.filter((address): address is string => typeof address === "string"),
+              subject: typeof args.subject === "string" ? args.subject : undefined,
+              body: gmailBody(args),
+            },
+          ]
         : undefined;
   const outbound = outboundTarget ? `${outboundAction} → ${outboundTarget}` : outboundAction;
   return {
     kind: "ask",
     approvalEffectId: effectId,
     ...(reviewedEmails?.length && {
-      reviewedEmails: reviewedEmails.map(({ to, subject }) => ({
+      reviewedEmails: reviewedEmails.map(({ to, subject, body }, index) => ({
         to: to.map((address) => redactSecrets(address, secrets)),
         ...(subject ? { subject: redactSecrets(subject, secrets) } : {}),
+        ...(body && index < REVIEWED_EMAIL_BODIES
+          ? { body: truncate(redactSecrets(body, secrets), MAX_APPROVAL_DETAIL_LENGTH) }
+          : {}),
       })),
     }),
     text: truncate(
@@ -405,12 +417,7 @@ function formatGmailSend(toolName: string, args: Record<string, unknown>, mailbo
   if (!operation) return undefined;
   const list = (value: unknown) =>
     Array.isArray(value) ? value.filter((item) => typeof item === "string").join(", ") : "";
-  const body =
-    typeof args.body === "string" && args.body.trim()
-      ? args.body
-      : typeof args.htmlBody === "string"
-        ? htmlToPlainText(args.htmlBody)
-        : "";
+  const body = gmailBody(args) ?? "";
   return [
     ...(mailbox ? [`From: ${mailbox}`] : []),
     ...(operation === "send_message" || list(args.to) ? [`To: ${list(args.to) || "unknown"}`] : []),
@@ -656,4 +663,10 @@ function pickScopeLabel(args: Record<string, unknown>): string | undefined {
 
 function truncate(value: string, maxLength: number): string {
   return value.length > maxLength ? `${value.slice(0, maxLength)}…` : value;
+}
+
+/** A Gmail send's text as the recipient reads it. */
+function gmailBody(args: Record<string, unknown>): string | undefined {
+  if (typeof args.body === "string" && args.body.trim()) return args.body;
+  return typeof args.htmlBody === "string" ? htmlToPlainText(args.htmlBody) : undefined;
 }

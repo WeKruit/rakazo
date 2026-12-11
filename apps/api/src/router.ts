@@ -123,7 +123,6 @@ import {
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
   revokeScreenControl,
-  roleInterviews,
   routineOptionError,
   sanitizeComposioError,
   savePushToken,
@@ -248,7 +247,6 @@ import {
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
   readRecruitingRoleOutreach,
-  readSavedInterviews,
   readSavedRoleInterest,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
@@ -411,6 +409,7 @@ import {
   listThreadBackgroundTasks,
   reactToThreadMessage,
   isRecruitingThreadTarget,
+  resolveGroupTargets,
   resolveThreadTarget,
   sendThreadMessage,
   setThreadUnreadState,
@@ -4318,13 +4317,6 @@ export function createRouter(deps: RouterDeps) {
           actor,
           groups.map((group) => group.roleId),
         );
-        // Every role's saved Interview read in one statement.
-        // A failed read leaves every role to its live read.
-        const savedInterviews = readSavedInterviews(
-          deps.prisma,
-          actor,
-          groups.map((group) => group.roleId),
-        ).catch(() => new Map<string, never>());
         const byRole = new Map(
           groups.map((group) => [
             group.roleId,
@@ -4335,11 +4327,21 @@ export function createRouter(deps: RouterDeps) {
             },
           ]),
         );
+        // Every role's conversation check in one read; a group it left out is checked on its own.
+        const checked = resolveGroupTargets(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.id),
+        ).catch(() => new Map<string, never>());
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
         const targetOf = (group: { id: string }) => {
           let target = targets.get(group.id);
           if (!target) {
-            target = resolveThreadTarget(deps.prisma, actor, { groupId: group.id });
+            target = checked.then(
+              (known) =>
+                known.get(group.id) ??
+                resolveThreadTarget(deps.prisma, actor, { groupId: group.id }),
+            );
             targets.set(group.id, target);
           }
           return target;
@@ -4374,48 +4376,18 @@ export function createRouter(deps: RouterDeps) {
                 {},
               );
             },
-            // The role's saved Interview read (the Interview page's table) when there is one,
-            // read again in the background when old. A role never saved answers from the narrower
-            // events-only read and is saved by a full read in the background. Home reads no
-            // plans, so its saves keep the saved ones.
             calendar: async (group, signal) => {
               const { target, prisma, artifacts: _, ...read } = await readDeps(group, signal);
-              const roleId = byGroup.get(group.id)!;
-              const interviews = await roleInterviews(
+              return getRecruitingCorrespondence(
                 prisma,
                 actor,
-                { roleId, threadId: target.threadId },
-                (await savedInterviews).get(roleId),
-                async () => ({
-                  correspondence: await getRecruitingCorrespondence(
-                    prisma,
-                    actor,
-                    target,
-                    "interview",
-                    undefined,
-                    mcpOAuth,
-                    { shared, eventsOnly: true },
-                    read,
-                  ),
-                  scheduling: undefined,
-                }),
-                async () => ({
-                  // The Interview page's full read and page size, so this save matches its own.
-                  correspondence: await getRecruitingCorrespondence(
-                    prisma,
-                    actor,
-                    target,
-                    "interview",
-                    undefined,
-                    mcpOAuth,
-                    { limit: 200 },
-                    { ...read, signal: undefined },
-                  ),
-                  scheduling: undefined,
-                }),
-                false,
+                target,
+                "interview",
+                undefined,
+                mcpOAuth,
+                { shared, eventsOnly: true },
+                read,
               );
-              return interviews.correspondence;
             },
           },
           context.signal ?? new AbortController().signal,

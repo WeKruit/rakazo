@@ -3,33 +3,21 @@ import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 
-/**
- * A role's Interview read as its last assembly returned it: the read, and the role's plans
- * (undefined when the reader did not read them; a save then keeps the saved plans).
- */
+/** A role's Interview read as its last assembly returned it: the read, and the role's plans. */
 export type SavedRoleInterviews = {
   roleId: string;
   correspondence: RecruitingCorrespondence;
   scheduling: unknown;
 };
 
-const hash = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
-
-/**
- * "<read>:<plans>". checkedAt changes on every read; it is kept but does not make a read
- * "changed". A save without plans (a reader that does not read them, such as Home) keeps the
- * saved plans and their half of the digest.
- */
-function digestOf(interviews: SavedRoleInterviews, saved: string | null) {
+function digestOf(interviews: SavedRoleInterviews) {
+  // checkedAt changes on every read; it is kept but does not make a read "changed".
   const { checkedAt: _checkedAt, ...correspondence } = interviews.correspondence as {
     checkedAt?: unknown;
   };
-  const plans =
-    interviews.scheduling === undefined
-      ? (saved?.split(":")[1] ?? hash(null))
-      : hash(interviews.scheduling);
-  return `${hash(correspondence)}:${plans}`;
+  return createHash("sha256")
+    .update(JSON.stringify([correspondence, interviews.scheduling ?? null]))
+    .digest("hex");
 }
 
 const json = (value: unknown) => value as Prisma.InputJsonValue;
@@ -45,6 +33,7 @@ export async function saveRoleInterviews(
   actor: Pick<Actor, "userId" | "spaceId">,
   input: SavedRoleInterviews & { threadId: string },
 ): Promise<boolean> {
+  const digest = digestOf(input);
   return prisma.$transaction(async (tx) => {
     const [current] = await tx.$queryRaw<{ live: boolean; digest: string | null }[]>`
       SELECT EXISTS (
@@ -54,7 +43,6 @@ export async function saveRoleInterviews(
         ) AS live,
         (SELECT r.digest FROM recruiting_interview_reads r WHERE r."roleId" = ${input.roleId}) AS digest`;
     if (!current?.live) return false;
-    const digest = digestOf(input, current.digest);
     if (current.digest === digest) return true;
     const scope = { userId: actor.userId, spaceId: actor.spaceId };
     const { events, ...rest } = input.correspondence;

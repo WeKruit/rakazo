@@ -185,6 +185,10 @@ msgstr "{toolCount, plural, one {# tool} other {# tools}}"
 msgid "{undated} without a recorded date"
 msgstr "{undated} without a recorded date"
 
+#: src/components/AskCard.tsx
+msgid "{unquoted, plural, one {Not sent yet · # more email in the details} other {Not sent yet · # more emails in the details}}"
+msgstr "{unquoted, plural, one {Not sent yet · # more email in the details} other {Not sent yet · # more emails in the details}}"
+
 #: src/pages/PlanUsage.tsx
 msgid "{used} · no limit"
 msgstr "{used} · no limit"
@@ -4227,6 +4231,10 @@ msgstr "Not reviewed"
 msgid "Not sent"
 msgstr "Not sent"
 
+#: src/components/AskCard.tsx
+msgid "Not sent yet"
+msgstr "Not sent yet"
+
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -6212,6 +6220,10 @@ msgstr "Some saved results use an earlier connection setup. Check again to load 
 msgid "Some selected times no longer meet minimum notice. Review recorded times."
 msgstr "Some selected times no longer meet minimum notice. Review recorded times."
 
+#: src/components/AskCard.tsx
+msgid "Something else"
+msgstr "Something else"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -6609,6 +6621,12 @@ msgstr "To"
 
 #. placeholder {0}: filters.dateRange.to
 #: src/pages/ActivityList.tsx
+msgid "To {0}"
+msgstr "To {0}"
+
+#. placeholder {0}: email.to.join(", ")
+#: src/components/AskCard.tsx
+msgctxt "email recipients"
 msgid "To {0}"
 msgstr "To {0}"
 

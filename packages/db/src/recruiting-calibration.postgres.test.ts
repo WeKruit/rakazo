@@ -585,9 +585,11 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       candidateKeys: ["first-0", "first-2", "second-0", "spare-0"],
     });
     expect(seen.latestRound).toMatchObject({ round: 3, people: expect.any(Number) });
-    expect(seen.people.get("first-0")).toMatchObject({ round: 1, verdict: "not_fit" });
-    expect(seen.people.get("first-2")).toMatchObject({ round: 1, verdict: "good_example" });
-    expect(seen.people.get("second-0")).toMatchObject({ round: 2, verdict: "not_fit" });
+    // Sample conversation 12-11: Kruit mapped "1、3、5" by its own read order; each row carries
+    // the number the recruiter saw in that round's chat list.
+    expect(seen.people.get("first-0")).toMatchObject({ round: 1, number: 1, verdict: "not_fit" });
+    expect(seen.people.get("first-2")).toMatchObject({ round: 1, number: 3, verdict: "good_example" });
+    expect(seen.people.get("second-0")).toMatchObject({ round: 2, number: 1, verdict: "not_fit" });
     expect(seen.people.get("spare-0")).toMatchObject({ verdict: "not_fit" });
     expect(seen.people.get("spare-0")?.round).toBeUndefined();
 

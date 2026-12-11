@@ -185,6 +185,10 @@ msgstr ""
 msgid "{undated} without a recorded date"
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgid "{unquoted, plural, one {Not sent yet · # more email in the details} other {Not sent yet · # more emails in the details}}"
+msgstr ""
+
 #: src/pages/PlanUsage.tsx
 msgid "{used} · no limit"
 msgstr ""
@@ -4226,6 +4230,10 @@ msgstr ""
 msgid "Not sent"
 msgstr "No enviado"
 
+#: src/components/AskCard.tsx
+msgid "Not sent yet"
+msgstr ""
+
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -6209,6 +6217,10 @@ msgstr ""
 msgid "Some selected times no longer meet minimum notice. Review recorded times."
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgid "Something else"
+msgstr ""
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -6606,6 +6618,12 @@ msgstr ""
 
 #. placeholder {0}: filters.dateRange.to
 #: src/pages/ActivityList.tsx
+msgid "To {0}"
+msgstr ""
+
+#. placeholder {0}: email.to.join(", ")
+#: src/components/AskCard.tsx
+msgctxt "email recipients"
 msgid "To {0}"
 msgstr ""
 
