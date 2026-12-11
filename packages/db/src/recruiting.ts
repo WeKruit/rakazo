@@ -7677,7 +7677,9 @@ export async function saveRecruitingCalibrationRound<P>(
     )
       throw new IsolationError();
     if (saving.status === "completed") return saving.result;
-    requireLiveRun(run);
+    // A run paused on the recruiter's card is live: the system posts people found beyond the
+    // target under it (round AZ 12-11).
+    if (!["running", "waiting_input", "waiting_takeover"].includes(run.status)) throw new IsolationError();
     if (saving.status !== "executing" || thread.activeRecruitingRoleId !== planned.roleId)
       throw new IsolationError();
     const role = await requireRole(tx, actor, planned.roleId, true, thread);
@@ -7736,7 +7738,7 @@ export async function saveRecruitingCalibrationRound<P>(
         runId: run.id,
         status: "executing",
         run: {
-          status: "running",
+          status: { in: ["running", "waiting_input", "waiting_takeover"] },
         },
       },
       data: { status: "completed", result },

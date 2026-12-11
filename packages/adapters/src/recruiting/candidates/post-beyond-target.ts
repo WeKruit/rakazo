@@ -64,8 +64,10 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
   };
   const actor = { spaceId: scope.spaceId, userId: scope.userId } as Actor;
   // The list is a message of the role's conversation, so it belongs to the role's run: the one
-  // running now (a turn ending posts before it settles), or one opened for this post alone.
-  // Only one run per agent is active; a run that is queued or waiting leaves this to its turn.
+  // running now (a turn ending posts before it settles), the one paused on the recruiter's card, or
+  // one opened for this post alone. Only one run per agent is active; a run that is queued leaves
+  // this to its turn. A card can wait for hours, so its run posts too (round AZ backend 12-11: 35
+  // people saved while the role's card waited reached the chat only after the answer).
   const active = await prisma.run.findFirst({
     where: {
       threadId: scope.threadId,
@@ -74,7 +76,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     },
     select: { id: true, status: true, spaceId: true, threadId: true, botId: true },
   });
-  if (active && active.status !== "running") return;
+  if (active && !["running", "waiting_input", "waiting_takeover"].includes(active.status)) return;
   const run =
     active ??
     (await prisma.run
