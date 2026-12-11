@@ -493,6 +493,8 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
           : {}),
         // A user-role row written by an agent is a handoff, not the recruiter.
         role: message.role === "user" ? "user" : "bot",
+        // The recruiter's message as Kruit forwarded it into a role chat (the role answers there).
+        ...(message.role === "user" && message.forwardedFromKruit ? { forwardedFromKruit: true } : {}),
         text: (message.blocks ?? []).some((block) => block.approvalEffectId)
           ? asSeen(botText(message), chinese)
           : botText(message),
