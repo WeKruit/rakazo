@@ -293,6 +293,8 @@ async function runClaudeQuery(
   let unsub: (() => void) | undefined;
   let client: ReturnType<typeof query> | undefined;
   let effort: EffortLevel | undefined;
+  /** Claude Code's response-language setting: the recruiter's screen language (user decision 2026-12-11). */
+  let language: string | undefined;
   let peer: Peer | undefined;
   let toolEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let skillsDir: string | undefined;
@@ -356,6 +358,9 @@ async function runClaudeQuery(
         : { trigger: "bot_message", sourceMessageId: r.source?.messageId }),
       model: { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL },
     });
+    const screenRead = peer?.recruiting
+      ? recruiterScreenLanguage(db, key).catch(() => undefined)
+      : Promise.resolve(undefined);
     if (configureEffort) {
       const [, next] = await Promise.all([
         openingRun,
@@ -366,6 +371,12 @@ async function runClaudeQuery(
         effort = next;
       }
     } else await openingRun;
+    const screen = await screenRead;
+    const nextLanguage = screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+    if (nextLanguage !== language) {
+      if (client) await client.applyFlagSettings({ language: nextLanguage ?? null });
+      language = nextLanguage;
+    }
     return r;
   };
   const finish = async (
@@ -1401,6 +1412,7 @@ async function runClaudeQuery(
         title: peer.title,
         model: RECRUITING_CLAUDE_MODEL,
         ...(effort ? { effort } : {}),
+        ...(language ? { settings: { language } } : {}),
         ...(hasTranscript ? { resume: peer.nativeSessionId } : { sessionId: peer.nativeSessionId }),
 
         persistSession: true,
@@ -1460,7 +1472,7 @@ async function runClaudeQuery(
             : []),
           ...(screen
             ? [
-                `Address the recruiter directly in the language of their original message, including when a background update resumes it. Their explicit language preference takes precedence. If there is no recruiter message or preference, use the screen language (${screen === "zh" ? "Chinese" : "English"}). When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
+                `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}), including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
               ]
             : []),
           ...(endpoint.recruiting

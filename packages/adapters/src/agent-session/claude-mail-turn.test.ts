@@ -20,6 +20,7 @@ const native = vi.hoisted(() => ({
   post: vi.fn(),
   unresolved: vi.fn(),
   title: "role-one",
+  applyFlagSettings: vi.fn(async () => {}),
 }));
 vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
 vi.mock("@rakazo/db", async (load) => ({
@@ -188,6 +189,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     return {
       [Symbol.asyncIterator]: () => stream[Symbol.asyncIterator](),
       initializationResult: vi.fn(),
+      applyFlagSettings: native.applyFlagSettings,
       close: vi.fn(),
     };
   });
@@ -552,8 +554,9 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
     async function* (_stop, next) {
       await next();
       const config = native.query.mock.calls.at(-1)![0].options;
-      expect(config.systemPrompt).toContain("in the language of their original message");
       expect(config.systemPrompt).toContain("screen language (Chinese)");
+      // Claude Code's own response-language setting carries the screen language too.
+      expect(config.settings).toEqual({ language: "Simplified Chinese" });
       const toolName = "mcp__recruiting__mail__reply_to_email";
       // The SDK invokes all matching PreToolUse hooks together.
       const hooks = config.hooks.PreToolUse
