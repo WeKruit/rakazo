@@ -17,8 +17,8 @@ import { requestPeople } from "./recruiting-request-state.js";
  */
 export type RolePerson = {
   kind: "candidate" | "contact";
-  /** A shared-stage test contact the product added to the role (P17), not one the recruiter saved. */
-  stageTestContact?: true;
+  /** A shared-stage test contact the product added to the role (P17), by name; not one the recruiter saved. */
+  stageTestContact?: string;
   /** Null for a contact the recruiter added: it is not judged against the requirements. */
   state: "verified" | "pending" | "ineligible" | null;
   grade: string | null;
@@ -62,16 +62,18 @@ export async function readRolePeople(
         recruiterVerdict: string | null;
         reviewerGrade: string | null;
         linkedinUrl: string | null;
-        stageFixture: boolean;
+        stageFixture: string | null;
       }[]
     >(Prisma.sql`${index} SELECT "candidateKey", origin, consideration, "recruiterVerdict",
       "reviewerGrade", "linkedinUrl", EXISTS (SELECT 1 FROM recruiting_candidates c WHERE c."roleId" = ${roleId}
         AND c."candidateKey" = base."candidateKey" AND c."contactEmail" IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM recruiting_candidate_occurrences o
           WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey")) AS unsourced,
-      EXISTS (SELECT 1 FROM recruiting_saved_profiles p WHERE p."spaceId" = ${actor.spaceId}
-        AND p."ownerUserId" = ${actor.userId} AND p."personKey" = base."candidateKey"
-        AND p.provider = ${STAGE_FIXTURE_PROVIDER}) AS "stageFixture" FROM base`),
+      (SELECT COALESCE(c."contactName", c."contactEmail") FROM recruiting_candidates c
+        WHERE c."roleId" = ${roleId} AND c."candidateKey" = base."candidateKey" AND EXISTS (
+          SELECT 1 FROM recruiting_saved_profiles p WHERE p."spaceId" = ${actor.spaceId}
+            AND p."ownerUserId" = ${actor.userId} AND p."personKey" = base."candidateKey"
+            AND p.provider = ${STAGE_FIXTURE_PROVIDER})) AS "stageFixture" FROM base`),
     db.$queryRaw<{ key: string; round: number }[]>(Prisma.sql`
       SELECT p.key, min(c.round)::int AS round FROM recruiting_calibration_rounds c
       CROSS JOIN LATERAL unnest(c."candidateKeys") AS p(key)
@@ -91,7 +93,7 @@ export async function readRolePeople(
       row.candidateKey,
       {
         kind: contact(row) ? "contact" : "candidate",
-        ...(contact(row) && row.stageFixture ? { stageTestContact: true as const } : {}),
+        ...(contact(row) && row.stageFixture ? { stageTestContact: row.stageFixture } : {}),
         state: contact(row)
           ? null
           : currentCandidateQualification(
@@ -142,8 +144,10 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     if (person.linkedinKey) linkedin.add(person.linkedinKey);
   }
   counts.distinctLinkedIn = linkedin.size;
-  const stageTestContacts = [...people.values()].filter((person) => person.stageTestContact).length;
-  return stageTestContacts ? { ...counts, stageTestContacts } : counts;
+  const stageTestContacts = [...people.values()].flatMap((person) =>
+    person.stageTestContact ? [person.stageTestContact] : [],
+  );
+  return stageTestContacts.length ? { ...counts, stageTestContacts } : counts;
 }
 
 /** The keys matching every filter given; null when no filter narrows the role. */

@@ -2925,7 +2925,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       total: keys.length + 1,
       candidates: keys.length,
       contacts: 1,
-      stageTestContacts: 1,
+      stageTestContacts: ["Test"],
       verified: 1,
       pending: keys.length - 1,
       shownInChat: keys.length,
