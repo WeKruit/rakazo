@@ -1,7 +1,9 @@
 import { Trans } from "@lingui/react/macro";
-import type { RecruitingRequestProgress } from "@rakazo/contracts";
+import { type RecruitingRequestProgress, verifiedRequestCount } from "@rakazo/contracts";
 
-/** Show the saved role shortlist alongside current search activity. */
+/** Show the find-N request's one count (P5) alongside current search activity; the saved role
+ * shortlist only while there is no request (gap board S15: "0 shortlisted candidates" stood beside
+ * 54 people counted toward the request). */
 export function SearchRequestProgress({
   progress,
   showBudget = false,
@@ -9,10 +11,18 @@ export function SearchRequestProgress({
   progress: RecruitingRequestProgress;
   showBudget?: boolean;
 }) {
-  const hasCount = progress.shortlistedCount !== undefined;
+  const target = progress.requestId ? progress.target : null;
+  const found = verifiedRequestCount(progress);
+  const hasCount = target !== null || progress.shortlistedCount !== undefined;
   return (
     <>
-      {hasCount ? (
+      {target !== null ? (
+        <span data-count="request" data-count-value={found} data-count-scope="role">
+          <Trans>
+            {found} of {target} found
+          </Trans>
+        </span>
+      ) : hasCount ? (
         <span data-count="shortlisted" data-count-value={progress.shortlistedCount} data-count-scope="role">
           <Trans>{progress.shortlistedCount} shortlisted candidates</Trans>
         </span>

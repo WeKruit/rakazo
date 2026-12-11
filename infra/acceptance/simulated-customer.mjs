@@ -1131,7 +1131,7 @@ async function play(journey, label, owner, mailbox, out) {
       return { state, differ: screenCountDisagreements(counts, state) };
     };
     const first = await measure(screen.counts);
-    screen.serverCounts = { people: first.state?.saved ?? null, shortlisted: first.state?.shortlisted ?? null };
+    screen.serverCounts = { people: first.state?.saved ?? null, shortlisted: first.state?.shortlisted ?? null, request: first.state?.found ?? null };
     if (!first.differ.length) return screen;
     await sleep(10_000);
     const again = await measure(await ui.shownCounts());

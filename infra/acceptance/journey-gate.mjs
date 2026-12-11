@@ -435,6 +435,8 @@ export function compactRoleState(chat, progress, people) {
           searching: Boolean(progress.activeSearchRunId),
           target: progress.target,
           counted: progress.counted,
+          // The one count the role page's progress line shows (P5: counted + verified awaiting a list).
+          found: progress.counted + (progress.verifiedAwaitingPresentation ?? 0),
           remaining: progress.remaining,
           stopped: progress.stopped,
           ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
@@ -615,7 +617,7 @@ export function chatListRepeats(chats) {
  * filtered view counts something else. */
 export function screenCountDisagreements(counts, state) {
   if (!state) return [];
-  const server = { people: state.saved, shortlisted: state.shortlisted };
+  const server = { people: state.saved, shortlisted: state.shortlisted, request: state.found };
   return (counts ?? [])
     .filter((item) => item.scope === "role" && typeof server[item.count] === "number" && item.value !== server[item.count])
     .map((item) => ({ count: item.count, shown: item.value, server: server[item.count] }));
