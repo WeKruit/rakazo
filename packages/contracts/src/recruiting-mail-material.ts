@@ -195,6 +195,10 @@ export const ArchivedMailMaterialSchema = original.extend({
             "unverified",
           ]),
           checkedAt: IsoDate.optional(),
+          via: z
+            .enum(["connected_drive", "public_link"])
+            .optional()
+            .describe("connected_drive: the recruiter's connected Drive; public_link: as anyone with the link, signed out."),
           copyRemoved: z.literal(true).optional(),
           savedCopy: savedFile
             .extend({ format: z.enum(["document_export", "original_file", "original_text"]) })

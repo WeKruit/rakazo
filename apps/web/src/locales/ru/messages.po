@@ -209,6 +209,10 @@ msgstr ""
 msgid "A bit of everything"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "A copy was saved."
+msgstr ""
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "A draft creation request could not be confirmed. Review the saved sequences before starting another copy."
 msgstr ""
@@ -1482,26 +1486,6 @@ msgstr "Подключено: {0}."
 msgid "Connected and using {0}."
 msgstr "Подключено и используется {0}."
 
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive can see the file’s details."
-msgstr "Подключённый аккаунт Google Диска может просматривать сведения о файле."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive could not find or access this file."
-msgstr "Подключённый аккаунт Google Диска не нашёл файл или не получил к нему доступ."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permits download. No copy was saved."
-msgstr "Подключённый аккаунт Google Диска разрешает скачивание. Копия не сохранена."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permitted this saved copy."
-msgstr "Подключённый аккаунт Google Диска разрешил сохранить эту копию."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive was denied access."
-msgstr "Подключённому аккаунту Google Диска отказано в доступе."
-
 #: src/pages/shell/message-cards.tsx
 msgid "Connected. Its tools are available from your next message."
 msgstr "Подключено. Его инструменты доступны из вашего следующего сообщения."
@@ -2405,6 +2389,10 @@ msgstr "Готово"
 
 #: src/pages/Artifacts.tsx
 msgid "Download"
+msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Download allowed. No copy was saved."
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
@@ -4355,6 +4343,10 @@ msgstr ""
 msgid "Only run when"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Only the file’s details are visible."
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Only the start of this email is shown."
 msgstr ""
@@ -4430,6 +4422,10 @@ msgstr ""
 
 #: src/pages/Onboarding.tsx
 msgid "Opening chat…"
+msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Opening it needs permission."
 msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -6471,6 +6467,10 @@ msgstr "Тестовый запуск"
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "The calendar connection changed. These saved records may be out of date."
+msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "The file could not be found or is private."
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
