@@ -27,38 +27,62 @@ export async function readRecruitingView(
     if (!allowed) throw new ORPCError("UNAUTHORIZED");
     return workspace;
   };
-  const matches = (workspace: Awaited<ReturnType<typeof getRecruitingWorkspace>>) =>
-    workspace?.role.id === input.roleId && workspace.revision.id === input.roleRevisionId;
   const initial = await readWorkspace();
-  if (!matches(initial))
+  // A first open names no role: the read is for the role and revision the conversation has now.
+  const roleId = input.roleId ?? initial?.role.id;
+  const roleRevisionId = input.roleRevisionId ?? initial?.revision.id;
+  const matches = (workspace: Awaited<ReturnType<typeof getRecruitingWorkspace>>) =>
+    !!roleId && workspace?.role.id === roleId && workspace.revision.id === roleRevisionId;
+  /**
+   * The end-of-read check: one row saying the conversation still has this live role at the
+   * revision the page asked for. Only when it fails is the whole workspace read again, so the page
+   * learns what changed.
+   */
+  const stillMatches = async () => {
+    const [current, allowed] = await Promise.all([
+      deps.prisma.thread.findFirst({
+        where: {
+          id: input.threadId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          activeRecruitingRole: {
+            id: roleId,
+            currentRevisionId: roleRevisionId,
+            archivedAt: null,
+          },
+        },
+        select: { id: true },
+      }),
+      stillAuthorized?.() ?? true,
+    ]);
+    if (!allowed) throw new ORPCError("UNAUTHORIZED");
+    return current !== null;
+  };
+  if (!matches(initial) || !roleId || !roleRevisionId)
     return input.kind === "candidates"
       ? { kind: "candidates" as const, workspace: initial, data: null }
       : { kind: "research" as const, workspace: initial, data: null };
   if (input.kind === "candidates") {
     const data = await listRecruitingCandidates(deps, actor, {
       ...input.query,
-      roleId: input.roleId,
+      roleId,
     });
-    const workspace = await readWorkspace();
+    const current = await stillMatches();
     return {
       kind: "candidates" as const,
-      workspace,
+      workspace: current ? initial : await readWorkspace(),
       data:
-        matches(workspace) &&
-        data.roleId === input.roleId &&
-        data.roleRevisionId === input.roleRevisionId
-          ? data
-          : null,
+        current && data.roleId === roleId && data.roleRevisionId === roleRevisionId ? data : null,
     };
   }
   const data = await listRecruitingResearch(deps.prisma, actor, {
-    roleId: input.roleId,
+    roleId,
     offset: input.offset ?? 0,
   });
-  const workspace = await readWorkspace();
+  const current = await stillMatches();
   return {
     kind: "research" as const,
-    workspace,
-    data: matches(workspace) ? data : null,
+    workspace: current ? initial : await readWorkspace(),
+    data: current ? data : null,
   };
 }
