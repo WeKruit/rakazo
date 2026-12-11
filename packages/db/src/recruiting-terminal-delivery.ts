@@ -43,7 +43,6 @@ export async function nextTerminalDeliveryKey(
   key: string,
   now: Date,
   createdAt: Date,
-  retryCompleted: boolean,
 ): Promise<string | null | undefined> {
   const [last] = await tx.$queryRaw<
     Array<{
@@ -70,8 +69,10 @@ export async function nextTerminalDeliveryKey(
     );
     return prior?.blocked ? undefined : key;
   }
-  // Null acknowledges a previously successful notice once Results have filled this request.
-  if (last.status === "completed" && !retryCompleted) return null;
+  // Null acknowledges a notice the role already received: a notice is delivered once, and only a
+  // failed delivery is offered again (user decision 12-11: a delivered notice re-sent while the
+  // request was short woke the role every ~6 h to answer "nothing has changed", $0.2–0.6 a wake).
+  if (last.status === "completed") return null;
   if (
     (last.status !== "failed" && last.status !== "completed") ||
     !last.completedAt ||

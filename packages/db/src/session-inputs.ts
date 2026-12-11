@@ -13,6 +13,8 @@ export interface SessionInputPayload {
   text: string;
   /** Written by the server or a teammate, not by the person. */
   internal?: true;
+  /** The recruiter's message as Kruit copied it into a role's conversation from its own chat. */
+  forwarded?: true;
   /** The routine whose saved prompt this is. */
   routineId?: string;
   /** For a routine's scheduled wake: the occurrence it fired for (ISO time). */

@@ -18,7 +18,7 @@ const native = vi.hoisted(() => ({
   capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
-  progress: vi.fn(async () => undefined),
+  dropSteps: vi.fn(),
   unresolved: vi.fn(),
   title: "role-one",
 }));
@@ -88,7 +88,7 @@ vi.mock("./run-projection.js", () => ({
     endTool: vi.fn(),
     finishRun: native.finish,
     postText: native.post,
-    postProgress: native.progress,
+    dropSteps: native.dropSteps,
   }),
 }));
 vi.mock("./session-driver.js", async (load) => ({
@@ -212,15 +212,50 @@ afterEach(() => {
   native.title = "role-one";
 });
 
-it("only projects the final answer of a recruiting SDK turn", async () => {
+it.each([
+  ["the recruiter's own message", { ...human, messageId: "recruiter-message" }, true],
+  ["the recruiter's own message in Kruit's main chat", { ...human, messageId: "kruit-message" }, false, "kruit"],
+  ["a request Kruit forwarded", { ...human, messageId: "role-copy", payload: { text: "Hello", forwarded: true } }, false],
+  ["a hand-off or notice", human, false],
+])("on %s, shows what a recruiting turn writes as it works only then, and its answer once", async (_case, input, showsWork, title?: string) => {
+  if (title) native.title = title;
+  const update = "已找到 4 人，继续找剩下的 46 人。";
   const answer = "已核实 4 人，还差 46 人。";
-  await worker([human], async function* (_stop, next) {
+  await worker([input], async function* (_stop, next) {
     const id = await next();
-    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: "Next I need to read the remaining records." }] } };
+    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: update }] } };
     yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: answer }] } };
     yield { ...success(id), result: answer };
   });
-  expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
+  // The final answer is published under the SDK message that wrote it (one row per message).
+  expect(native.post.mock.calls).toEqual([
+    ...(showsWork
+      ? [
+          [input.id, update, "interim"],
+          [input.id, answer, "public"],
+        ]
+      : []),
+    [input.id, answer, "public"],
+  ]);
+});
+
+// Rounds AQ–BE: every search event woke the role and each wake posted a fresh reply that restated
+// the question the recruiter had not answered yet (five times in four minutes).
+it("posts nothing from a role turn a background job started; a recruiter turn still answers", async () => {
+  const notice = {
+    id: "notice",
+    kind: "followUp",
+    trigger: "recruiting_research",
+    payload: { internal: true, wakeKey: "recruiting-request:role:req:turn-ended:3", text: "Search done" },
+  };
+  await worker([notice], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "Still waiting for your answer." }] } };
+    yield { ...success(id), result: "Still waiting for your answer." };
+  });
+  expect(native.post).not.toHaveBeenCalled();
+  // Round BF: without a reply its tool steps stood alone as an empty-looking message.
+  expect(native.dropSteps).toHaveBeenCalled();
 });
 
 it("starts a new run for an input whose earlier run already ended", async () => {

@@ -76,6 +76,9 @@ export async function roleRequestState(
     remaining: progress.remaining,
     stopped: progress.stopped,
     searching,
+    // Round BG mandarin: after the recruiter said fluency counts only once confirmed, the count was
+    // already confirmed-only, but no read said so and Kruit told them the rule was not applied yet.
+    ...(facts.countedOnlyOnceConfirmed.length ? { countedOnlyOnceConfirmed: facts.countedOnlyOnceConfirmed } : {}),
     ...(superseded ? { runningSearchForEarlierRequirements: true } : {}),
     ...(recheck.length ? { shownNeedingRecheck: recheck } : {}),
     ...(progress.limit ? { limit: progress.limit } : {}),

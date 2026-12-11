@@ -180,6 +180,8 @@ export type RoleRequestFacts = {
   candidates: Map<string, CandidateQualification>;
   /** Per person not ineligible, the current hard requirements the search left unconfirmed. */
   openRequirements: Map<string, string[]>;
+  /** Current hard requirements the recruiter said count only once confirmed (confirmationRequired). */
+  countedOnlyOnceConfirmed: string[];
   verifiedPresentedSince: number;
   readyToShow: number;
   awaitingLanguageChecks: number;
@@ -208,6 +210,7 @@ function emptyFacts(): RoleRequestFacts {
     progress: { requestId: null, target: null, counted: 0, remaining: null, stopped: false },
     candidates: new Map(),
     openRequirements: new Map(),
+    countedOnlyOnceConfirmed: [],
     hasSavedCandidates: false,
     verifiedPresentedSince: 0,
     readyToShow: 0,
@@ -531,6 +534,9 @@ export async function roleRequestFacts(
       role.searching = row.searching;
       facts.set(row.roleId, role);
       criteria.set(row.roleId, savedHardCriteria(row.criteria));
+      role.countedOnlyOnceConfirmed = criteria
+        .get(row.roleId)!
+        .flatMap((criterion) => (criterion.confirmationRequired ? [criterion.statement] : []));
     }
     if (!row.candidateKey) continue;
     if (row.priorOwner) {

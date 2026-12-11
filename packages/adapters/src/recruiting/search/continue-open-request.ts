@@ -31,6 +31,11 @@ export async function continueOpenRequest(
         { ...scope, roleId },
         `turn-ended:${verifiedRequestCount(progress)}`,
         progress.requestId!,
+        false,
+        // Saved verified people not yet shown also leave the request open: the notice goes out even
+        // when they cover the shortage, since only the role posts them before the target is met
+        // (they were the re-sent completion notice's case, which the user dropped on 12-11 14:56).
+        Number.NEGATIVE_INFINITY,
       ),
     );
     if (sessionId) getLogger().info("recruiting.request.continued_at_turn_end", { roleId, remaining: progress.remaining });

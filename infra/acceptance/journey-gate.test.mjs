@@ -514,8 +514,15 @@ test("first person seconds come from measured server state, the first visible on
     { readAt: "2026-12-10T09:00:50Z", roles: [{ saved: 10, shownInChat: 10 }] },
   ];
   assert.deepEqual(firstPersonSeconds(timeline, "2026-12-10T09:00:00Z", { chatTable: "2026-12-10T09:00:15Z" }), {
-    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38, screenChatTable: 15, screenResults: null,
+    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38, screenChatTable: 15, screenResults: null, screenResultsOpenToRow: null,
   });
+});
+
+test("Results page speed is timed from opening Results to its first row", () => {
+  const screen = { resultsOpened: "2026-12-10T09:04:00Z", resultsRow: "2026-12-10T09:04:02.4Z" };
+  const seconds = firstPersonSeconds([], "2026-12-10T09:00:00Z", screen);
+  assert.equal(seconds.screenResults, 242);
+  assert.equal(seconds.screenResultsOpenToRow, 2.4);
 });
 
 test("chat list repeats count a LinkedIn profile listed in two messages of one chat", async () => {
@@ -555,4 +562,16 @@ test("the judge reads per-person records only after the last move that has them"
     [role(3)],
     [{ chat: "Kruit" }],
   ]);
+});
+
+test("a find play that ran out of time while still searching leaves its finish goal undecided", async () => {
+  const { unfinishedFindGoal } = await import("./journey-gate.mjs");
+  const journey = { finishGoal: 3 };
+  const running = { observed: true, met: false, searching: true, verifiedNotShownInChat: 0, requestSettle: { settled: false } };
+  assert.deepEqual(unfinishedFindGoal(journey, running), [3]);
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, met: true }), []);
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, searching: false }), []);
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, requestSettle: { settled: true } }), []);
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, verifiedNotShownInChat: 2 }), []);
+  assert.deepEqual(unfinishedFindGoal({}, running), []);
 });

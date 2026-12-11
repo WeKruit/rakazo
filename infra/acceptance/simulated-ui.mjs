@@ -167,6 +167,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           seen[mark] = new Date().toISOString();
           changed = true;
         }
+      // When the recruiter first opened a role's Results, so its first row is timed from the open,
+      // not from the first message (round BD: the sim opened Results minutes after rows existed).
+      if (!seen.resultsOpened && new URLSearchParams(location.search).get("view") === "results") {
+        seen.resultsOpened = new Date().toISOString();
+        changed = true;
+      }
       if (changed) sessionStorage.setItem("rakazo.firstSeen", JSON.stringify(seen));
     };
     new MutationObserver(check).observe(document, { subtree: true, childList: true });
