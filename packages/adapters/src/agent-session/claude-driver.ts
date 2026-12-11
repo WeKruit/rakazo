@@ -93,7 +93,6 @@ import {
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
-import { firstProgressLine, showsItself } from "./claude-first-progress.js";
 import { ownSearchRunning } from "../work-estimate.js";
 
 const STATE = "claude-agent-sdk";
@@ -283,7 +282,6 @@ async function runClaudeQuery(
   let lastActivity = Date.now();
   let run: Run | undefined;
   /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
-  const progressSteps = new Map<string, number>();
   let openingRun: Promise<void> | undefined;
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome | "reload_tools" = "released";
@@ -1246,7 +1244,6 @@ async function runClaudeQuery(
     const screen = resumeInput && endpoint.recruiting
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
-    let progressLanguage: Promise<"zh" | "en" | undefined> | undefined;
     const sessionStore = claudeTranscript(
       db,
       lease,
@@ -1332,7 +1329,7 @@ async function runClaudeQuery(
             : []),
           ...(endpoint.recruiting
             ? [
-                "The recruiter receives your final answer. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
+                "The recruiter sees the text you write as you work, then your final answer. When a request needs tools, start with one short sentence saying what you understood and what you will do. While working, write a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call tools without commentary. Do not repeat facts or questions the recruiter already has. Keep your next tool choice and private coordination inside the SDK.",
               ]
             : []),
           ...(endpoint.recruiting ? [
@@ -1415,45 +1412,6 @@ async function runClaudeQuery(
             },
           ],
           PreToolUse: [
-            {
-              hooks: [
-                async (event) => {
-                  if (event.hook_event_name !== "PreToolUse") return {};
-                  // The recruiter sees only the final answer of a recruiting turn; a second step
-                  // on their own message shows one plain progress line (user decision 12-06).
-                  const input = run?.input;
-                  const steps = run ? (progressSteps.get(run.id) ?? 0) : -1;
-                  if (
-                    endpoint.recruiting &&
-                    run &&
-                    steps >= 0 &&
-                    !event.agent_id &&
-                    event.session_id === endpoint.nativeSessionId &&
-                    input?.kind === "message" &&
-                    input.trigger === "user" &&
-                    input.messageId &&
-                    !input.payload.internal &&
-                    !input.payload.nativePeer
-                  ) {
-                    const visible = showsItself(event.tool_name) || steps + 1 >= 2;
-                    progressSteps.set(run.id, visible ? -1 : steps + 1);
-                    // Ordinary turns do not read the screen language up front (only resumes do).
-                    progressLanguage ??= screen
-                      ? Promise.resolve(screen)
-                      : recruiterScreenLanguage(db, key).catch(() => undefined);
-                    const line =
-                      visible &&
-                      !showsItself(event.tool_name) &&
-                      firstProgressLine(event.tool_name, await progressLanguage);
-                    if (line)
-                      await projection.postProgress(run.id, line).catch((error) =>
-                        getLogger().error("first progress line", error),
-                      );
-                  }
-                  return {};
-                },
-              ],
-            },
             {
               hooks: [
                 async (...args) => {
@@ -1763,9 +1721,9 @@ async function runClaudeQuery(
             continue;
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
-            // Recruiting progress is a deliberate message_user action. Tool-turn narration
-            // stays in the SDK transcript; the result below supplies the public answer.
-            if (!endpoint.recruiting && !activeMailInput() && !(run.input?.kind === "cardAnswer" && run.input.payload.effectId)) {
+            // The recruiter sees the agent's own words as it works, as in Claude Code (user
+            // decision 2026-12-11). Mail and send-card turns keep their text until the outcome.
+            if (!activeMailInput() && !(run.input?.kind === "cardAnswer" && run.input.payload.effectId)) {
               if ([...submitted.values()].some((i) => i.payload.nativePeer))
                 withheld.push(lastAnswer);
               else await projection.postText(run.id, text, m.uuid);

@@ -44,7 +44,6 @@ import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
 export { toolResultError } from "./tool-result-error.js";
 
 import { TAKEOVER_RESUME_CHECKPOINTS } from "../takeover-resume.js";
-import { userProgressClientNonce } from "../user-progress.js";
 
 /**
  * Agent output projected into the rows the web app reads: `tasks`, `runs`, `messages`, `events`
@@ -1089,11 +1088,6 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
 
   return {
     /** A progress line beside the coming answer, kept apart from the run's steps and reply. */
-    async postProgress(runId: string, text: string) {
-      const run = runs.get(runId);
-      if (run)
-        await publishMessage(deps, messageRun(run), "bot", [{ kind: "text", text }], true, userProgressClientNonce(run.id));
-    },
     async postText(runId: string, text: string, sdkMessageId: string, replyToMessageId?: string) {
       const run = runs.get(runId);
       if (run) await postText(run, text, sdkMessageId, replyToMessageId);
