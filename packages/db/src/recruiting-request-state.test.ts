@@ -68,4 +68,24 @@ describe("roleRequestState", () => {
     });
     expect(state?.counted).toHaveLength(state!.verified);
   });
+
+  it("does not read a stopped request as searching while its run is being cancelled", async () => {
+    // Round AS pause: stopped at 07:16:08 but searching stayed true for 80 s, so Kruit told the
+    // recruiter the pause was not confirmed.
+    facts.value = {
+      progress: { requestId: "r", target: 50, counted: 38, remaining: 12, stopped: true, activeSearchRunId: "run" },
+      searching: true,
+      candidates: new Map(),
+      unclaimed: [],
+      qualifiedAwaiting: new Set(),
+      shownInList: new Map(),
+      grades: new Map(),
+      openRequirements: new Map(),
+      awaitingLanguageChecks: 0,
+    };
+    const db = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) } };
+    const state = await roleRequestState(db as never, { userId: "u", spaceId: "s" }, "role");
+    expect(state).toMatchObject({ stopped: true, searching: false });
+    expect(state).not.toHaveProperty("runningSearchForEarlierRequirements");
+  });
 });

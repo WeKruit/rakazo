@@ -55,7 +55,7 @@ export async function roleRequestState(
     grade: facts.grades.get(key) ?? null,
     shownInList: facts.shownInList.get(key) ?? null,
   });
-  const searching = facts.searching || Boolean(progress.activeSearchRunId);
+  const searching = !progress.stopped && (facts.searching || Boolean(progress.activeSearchRunId));
   // Round AM change-mid: with only `searching`, the role waited for a search started before a
   // must-have was added (the gate lets the search for the current requirements start), and people
   // that search saved afterwards were never re-checked because only the save listed who needs it.

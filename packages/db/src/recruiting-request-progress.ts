@@ -437,9 +437,11 @@ export async function roleRequestFacts(
         AS "awaitingCalibration", COALESCE(sample.shown,0) AS "sampleShown",
       COALESCE(latest.rejected,false) AS "replacementCalibration",
       EXISTS (SELECT 1 FROM expansion c WHERE c."roleId"=r.id) AS calibrated,
-      (q."activeSearchKey" IS NOT NULL OR EXISTS (SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
+      -- A stopped request adds nobody: its run is being cancelled, so it does not read as searching
+      -- (round AS pause: stopped and still "searching" for 80 s, Kruit said the pause was unconfirmed).
+      (q."stoppedAt" IS NULL AND (q."activeSearchKey" IS NOT NULL OR EXISTS (SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
         WHERE n."threadId"=r."sourceThreadId" AND e.kind='work_estimate' AND e.status='running'
-          AND starts_with(e."idempotencyKey",'work_estimate:agent_run_'))) AS searching,
+          AND starts_with(e."idempotencyKey",'work_estimate:agent_run_')))) AS searching,
       CASE WHEN active.status='completed' AND active."recruitingExaSource"
         AND active.result#>>'{recruitingSearchBinding,roleId}'=q."roleId"
         AND active.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
