@@ -10,7 +10,7 @@ import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 //
 // Usage (the deployment owner's sign-in creates the throwaway accounts):
 //   RAKAZO_URL=<direct backend> RAKAZO_ORIGIN=<public origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
-//     node infra/acceptance/simulated-customer.mjs [--journeys a,b | --mechanism reference,language | --gate | --story "<test in plain words>" | --calibrate <gold dir>] [--paid] [--keep-data] [--samples 1]
+//     node infra/acceptance/simulated-customer.mjs [--journeys a,b | --mechanism reference,language | --gate | --story "<test in plain words>" [--story-file <path>] | --calibrate <gold dir>] [--paid] [--keep-data] [--samples 1]
 //       [--concurrency 6] [--out <dir>] [--bench <dir>] [--history <dir>] [--model sonnet] [--candidate-model haiku] [--judge-model sonnet]
 // Without --journeys it plays every journey that needs no paid search (with --paid, all of them),
 // side by side, each on its own brand-new account, and writes one scoreboard, <out>/summary.md,
@@ -201,6 +201,10 @@ const story = STORY && {
   // with RAKAZO_SIM_RECIPIENTS set, its sends are held to those internal inboxes.
   ...(option("--account") ? { account: option("--account") } : {}),
   ...(RECIPIENTS.length ? { sends: true } : {}),
+  // --story-file <path>: a document the recruiter can attach, named as the file (.pdf is sent as a PDF).
+  ...(option("--story-file")
+    ? { files: { [option("--story-file").split("/").pop()]: fs.readFileSync(option("--story-file"), "utf8").trim().split("\n") } }
+    : {}),
 };
 const JOURNEYS = [
   ...WRITTEN,
