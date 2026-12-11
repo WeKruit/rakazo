@@ -245,7 +245,12 @@ export function useShellRecruiting({
       const spaceId = bootstrapMe?.spaceId;
       const readGroupId = groupId;
       try {
-        const workspace = await rpc.recruiting.getWorkspace({ threadId });
+        // The open role page waits on this binding, so it is a page read (round AV: Results
+        // first open 5.5-5.8 s, the binding queued behind sidebar and background reads).
+        const workspace = await rpc.recruiting.getWorkspace(
+          { threadId },
+          { context: { readPriority: "page" } },
+        );
         // An answer that lands after the account, Space or conversation changed is not kept.
         if (
           botsRefreshUser.current.id !== userId ||
