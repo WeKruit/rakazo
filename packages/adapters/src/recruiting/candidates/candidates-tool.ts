@@ -533,8 +533,16 @@ export async function executeRecruitingCandidatesTool(
       itemCount = directory.items.length;
       // From outside the role's conversation (Kruit) the read also carries its saved requirements.
       const roleCriteria = roleId ? undefined : await readRecruitingRoleCriteria(deps.prisma, trusted.actor, selected);
-      const rows = input.detail === "detailed" ? directory.items : directory.items.map(conciseDirectoryRow);
+      // Detailed rows only when the page still fits one result the model reads; past that the SDK
+      // hands back a saved-file notice instead (round BD solo: 78 people, 55,645 characters, and
+      // Kruit sent a helper to parse a file it could not open).
+      const detailedChars = input.detail === "detailed" ? JSON.stringify(directory.items).length : 0;
+      const detailed = detailedChars > 0 && detailedChars <= ACCOUNT_PAGE_CHARS;
+      const rows = detailed ? directory.items : directory.items.map(conciseDirectoryRow);
       return { operation: "directory", roleId: selected, ...(roleCriteria ? { roleCriteria } : {}), ...directory, items: rows,
+        ...(detailedChars && !detailed
+          ? { detail: `concise: detailed rows for these ${directory.items.length} people are ${detailedChars} characters, more than one result holds` }
+          : {}),
         evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
           ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
     }
@@ -785,7 +793,7 @@ export async function executeRecruitingCandidatesTool(
               gradeReason: item.ranking?.source === "exa" ? item.ranking.reason : null,
               gradeSourceEffectId: item.ranking?.providerEffectId ?? null,
               ...(item.qualification ? { qualification: item.qualification.state } : {}),
-              ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
+              ...(person?.round !== undefined ? { shownInRound: person.round, numberInRound: person.number } : {}),
               ...(person?.verdict ? { recruiterVerdict: person.verdict } : {}),
             };
           }),
@@ -849,7 +857,7 @@ export async function executeRecruitingCandidatesTool(
           return {
             ...item,
             ...(roleCandidateProfile ? { roleCandidateProfile } : {}),
-            ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
+            ...(person?.round !== undefined ? { shownInRound: person.round, numberInRound: person.number } : {}),
             // A later round may not show people a round showed. Said in words, so a person only
             // found (who a later round may show) is never called a repeat of a round.
             // Staging 11-15: "shown in round 2" on round 2's own people read as repeats.
