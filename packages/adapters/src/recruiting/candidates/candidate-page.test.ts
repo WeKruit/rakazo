@@ -81,7 +81,7 @@ it("gives the role's state one pending count and list: every pending person Resu
   db.people.mockResolvedValueOnce(new Map<string, unknown>([
     ["in-request", row("pending")],
     ["outside", row("pending")],
-    ["out", row("ineligible")],
+    ["out", { ...row("ineligible"), ineligibleBecause: "B2B SaaS product experience" }],
     ["contact", { ...row("pending", "contact"), state: null }],
   ]) as never);
   db.state.mockResolvedValueOnce({
@@ -89,7 +89,7 @@ it("gives the role's state one pending count and list: every pending person Resu
     pendingCount: 1,
     pending: [{ name: "Ann", candidateKey: "in-request", grade: "Uncertain", shownInList: null, unconfirmed: ["Bay Area"] }],
   });
-  const names = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => [{ candidateKey: "outside", name: "Bo" }]) } };
+  const names = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => [{ candidateKey: "outside", name: "Bo" }, { candidateKey: "out", name: "Cy" }]) } };
   const state = await readRoleState({ ...prisma, ...names } as never, actor, "role", "detailed");
   expect(state).toMatchObject({
     pendingCount: 2,
@@ -97,5 +97,7 @@ it("gives the role's state one pending count and list: every pending person Resu
       { name: "Ann", candidateKey: "in-request" },
       { name: "Bo", candidateKey: "outside", grade: "Uncertain", unconfirmed: ["Bay Area"] },
     ],
+    // Round BD PM: the role could not name or explain the ineligible people Results held.
+    ineligible: [{ name: "Cy", candidateKey: "out", because: "B2B SaaS product experience" }],
   });
 });

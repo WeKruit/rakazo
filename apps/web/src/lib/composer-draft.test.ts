@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   composerDraftStorageKey,
+  readCardDraft,
   readComposerDraft,
+  writeCardDraft,
   writeComposerDraft,
 } from "./composer-draft.js";
 
@@ -38,5 +40,25 @@ describe("composer drafts", () => {
   it("tolerates missing storage", () => {
     expect(readComposerDraft("bot:1", null)).toBe("");
     expect(() => writeComposerDraft("bot:1", "hi", null)).not.toThrow();
+  });
+});
+
+describe("card drafts", () => {
+  it("keeps each card's started answer apart and forgets it on undefined", () => {
+    const storage = memoryStorage();
+    expect(readCardDraft("m1:0", { answer: "" }, storage)).toEqual({ answer: "" });
+    writeCardDraft("m1:0", { answer: "Friday 10am", picked: ["a"] }, storage);
+    expect(readCardDraft("m1:0", { answer: "" }, storage)).toEqual({
+      answer: "Friday 10am",
+      picked: ["a"],
+    });
+    expect(readCardDraft("m2:0", { answer: "" }, storage)).toEqual({ answer: "" });
+    writeCardDraft("m1:0", undefined, storage);
+    expect(readCardDraft("m1:0", { answer: "" }, storage)).toEqual({ answer: "" });
+  });
+
+  it("falls back when the stored value is unreadable", () => {
+    const storage = memoryStorage({ "rakazo.cardDraft.m1:0": "{not json" });
+    expect(readCardDraft("m1:0", "fallback", storage)).toBe("fallback");
   });
 });
