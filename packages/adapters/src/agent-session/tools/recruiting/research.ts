@@ -140,7 +140,7 @@ async function repaired(
     );
     if (fresh.shownBefore && !fresh.keys.length)
       return {
-        notRecorded: `Not recorded: all ${fresh.shownBefore} were already shown to the recruiter in an earlier round, so nothing was listed again.`,
+        notRecorded: `Not recorded: all ${fresh.shownBefore} were already shown to the recruiter, in ${fresh.shownIn.map(({ round, at }) => `round ${round} (posted ${at})`).join(", ")}, so nothing was listed again.`,
       };
     const groups =
       args.groupOf && typeof args.groupOf === "object"

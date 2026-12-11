@@ -85,14 +85,21 @@ export async function withoutShownBefore(
   prisma: Pick<PrismaClient, "recruitingCalibrationRound">,
   roleId: string,
   keys: readonly string[],
-): Promise<{ keys: string[]; shownBefore: number }> {
+): Promise<{ keys: string[]; shownBefore: number; shownIn: { round: number; at: string }[] }> {
   const earlier = await prisma.recruitingCalibrationRound.findMany({
     where: { roleId, candidateKeys: { hasSome: [...keys] } },
-    select: { candidateKeys: true },
+    select: { candidateKeys: true, round: true, createdAt: true },
+    orderBy: { round: "asc" },
   });
   const shown = new Set(earlier.flatMap((round) => round.candidateKeys));
   const fresh = [...new Set(keys)].filter((key) => !shown.has(key));
-  return { keys: fresh, shownBefore: keys.length - fresh.length };
+  return {
+    keys: fresh,
+    shownBefore: keys.length - fresh.length,
+    // Which lists showed them, so a list the system posted moments ago is not called "earlier"
+    // (round AN pause play: the role said "already shown before" right under the list just posted).
+    shownIn: earlier.map(({ round, createdAt }) => ({ round, at: createdAt.toISOString() })),
+  };
 }
 
 export const requestCounts = roleRequestProgress;
