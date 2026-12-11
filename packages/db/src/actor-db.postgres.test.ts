@@ -312,6 +312,8 @@ suite("first-batch RLS with a real restricted role", () => {
         await db.$executeRaw`INSERT INTO recruiting_inbox_cursors (user_id, space_id, thread_key) VALUES (${id}, ${spaceId}, 'synthetic')`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_messages (id,user_id,space_id,role_id,origin_key,dedupe_key,source_id,source_kind,observed_at,search_text,email) VALUES (${id},${id},${spaceId},${id},'synthetic','synthetic','synthetic','observed',CURRENT_TIMESTAMP,'synthetic','{}'::jsonb)`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_messages (id,user_id,space_id,thread_id,origin_key,dedupe_key,source_id,source_kind,observed_at,search_text,email) VALUES (${`${id}-conversation`},${id},${spaceId},${id},'synthetic','synthetic','synthetic','observed',CURRENT_TIMESTAMP,'synthetic','{}'::jsonb)`;
+        await db.$executeRaw`INSERT INTO recruiting_interview_reads ("roleId","userId","spaceId","threadId",status,digest,correspondence) VALUES (${id},${id},${spaceId},${id},'ready','synthetic','{}'::jsonb)`;
+        await db.$executeRaw`INSERT INTO recruiting_interview_events ("roleId","eventId","userId","spaceId",start,event) VALUES (${id},'synthetic',${id},${spaceId},CURRENT_TIMESTAMP,'{}'::jsonb)`;
         await db.run.create({
           data: {
             id,

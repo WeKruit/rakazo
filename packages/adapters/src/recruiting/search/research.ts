@@ -579,7 +579,7 @@ export async function prepareAgentRun(
         },
       }
     : { ...baseFindings, maxItems: 0 };
-  prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria)}`;
+  prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria.map(({ confirmationRequired: _count, ...criterion }) => criterion))}`;
   if (searchBrief) prepared.query += `\nUse this current role brief when earlier search wording conflicts. Preferences guide discovery only.\n${searchBrief}`;
   const roundDirections = "roundDirections" in admission ? admission.roundDirections : [];
   if (roundDirections.length) {

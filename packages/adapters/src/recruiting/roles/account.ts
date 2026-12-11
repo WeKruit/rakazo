@@ -10,7 +10,7 @@ import {
   RecruitingAccountViewOutputSchema,
 } from "@rakazo/contracts";
 import { pendingInputAttention } from "@rakazo/core";
-import type { PrismaClient, RoleFence } from "@rakazo/db";
+import type { PrismaClient, RoleFence, SavedRoleInterviews } from "@rakazo/db";
 import {
   countSavedPeopleByExaGrade,
   createGroupRepos,
@@ -24,12 +24,18 @@ import {
   listRecruitingReminders,
   listRoutinesDto,
   Prisma,
+  readSavedInterviews,
   readSavedRecruitingSequences,
   roleRequestFacts,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpOAuthBroker } from "../../mcp-oauth.js";
-import type { CrmMembershipReads, PhaseTimer, RecruitingThreadTarget } from "../../recruiting-reads.js";
+import type {
+  AccountCorrespondenceReads,
+  CrmMembershipReads,
+  PhaseTimer,
+  RecruitingThreadTarget,
+} from "../../recruiting-reads.js";
 import {
   authenticated,
   accountCorrespondenceReads,
@@ -40,6 +46,7 @@ import {
   getRecruitingRoleCandidates,
   phaseTimer,
 } from "../../recruiting-reads.js";
+import { roleInterviews } from "../../recruiting-account-interviews.js";
 import { openRecruitingRoles } from "./open-recruiting-roles.js";
 
 export const listRecruitingAccountContacts = listRecruitingContacts;
@@ -291,6 +298,16 @@ export async function readRecruitingAccountView(
       ),
     ]);
     const crmMemberships: CrmMembershipReads = new Map();
+    // Every role's saved Interview read in one statement, before any role is read.
+    const savedInterviews =
+      input.view === "interview" && !input.itemCursor && !input.roleDirectoryOnly
+        ? readSavedInterviews(
+            deps.prisma,
+            actor,
+            page.map((row) => row.id),
+          )
+        : Promise.resolve(new Map<string, SavedRoleInterviews>());
+    savedInterviews.catch(() => undefined);
     // Each role's end-of-read fences are checked together once every role is read.
     const shared = { ...accountCorrespondenceReads(), fences: [] as RoleFence[] };
     const readItem = async (
@@ -484,19 +501,11 @@ export async function readRecruitingAccountView(
         }
       }
       timer.mark("campaignsMs");
-      // Interview plans are local and independent of the calendar read, so they load meanwhile.
-      const scheduling =
-        input.view === "interview"
-          ? accountSchedulingPlans(shared, deps.prisma, actor, { threadId: thread.id, workspace })
-          : undefined;
-      // A failed calendar read must not leave the plans read unobserved.
-      scheduling?.catch(() => undefined);
-      if (["inbox", "interview", "contacts", "sequence"].includes(input.view)) {
-        const view =
-          input.view === "sequence"
-            ? "contacts"
-            : (input.view as "inbox" | "interview" | "contacts");
-        item.correspondence = await getRecruitingCorrespondence(
+      const correspondence = (
+        view: "inbox" | "interview" | "contacts",
+        own: { shared: AccountCorrespondenceReads; reads: typeof reads; timer?: PhaseTimer },
+      ) =>
+        getRecruitingCorrespondence(
           deps.prisma,
           actor,
           target,
@@ -508,26 +517,68 @@ export async function readRecruitingAccountView(
           deps.oauth,
           {
             workspace,
-            shared,
+            shared: own.shared,
             // The inbox shows its newest mail first and pages the rest.
             limit: input.view === "inbox" ? 50 : 200,
             ...(input.itemCursor && (input.view === "inbox" || input.view === "interview")
               ? { cursor: input.itemCursor }
               : {}),
           },
-          reads,
-          timer,
+          own.reads,
+          own.timer,
+        );
+      if (input.view === "interview" && !input.itemCursor) {
+        // Saved first; the calendar is read again in the background (stale-while-revalidate).
+        const assemble = async (own: { shared: AccountCorrespondenceReads; reads: typeof reads }) => {
+          // Interview plans are local and independent of the calendar read, so they load meanwhile.
+          const scheduling = accountSchedulingPlans(own.shared, deps.prisma, actor, {
+            threadId: thread.id,
+            workspace,
+          });
+          scheduling.catch(() => undefined);
+          const read = await correspondence("interview", { ...own, timer });
+          return { correspondence: read, scheduling: await scheduling };
+        };
+        const { correspondence: read, scheduling } = await roleInterviews(
+          deps.prisma,
+          actor,
+          { roleId: row.id, threadId: thread.id },
+          (await savedInterviews).get(row.id),
+          () => assemble({ shared, reads }),
+          // Not this page's request: its own checks run at once, and closing the page stops nothing.
+          () => assemble({ shared: accountCorrespondenceReads(), reads: { ...reads, signal: undefined } }),
         );
         timer.mark("correspondenceMs");
-        if (input.since) {
-          const since = Date.parse(input.since);
-          item.correspondence.emails = item.correspondence.emails.filter(
+        item.correspondence = read;
+        item.scheduling = scheduling as typeof item.scheduling;
+      }
+      // Interview plans are local and independent of the calendar read, so they load meanwhile.
+      const scheduling =
+        input.view === "interview" && input.itemCursor
+          ? accountSchedulingPlans(shared, deps.prisma, actor, { threadId: thread.id, workspace })
+          : undefined;
+      // A failed calendar read must not leave the plans read unobserved.
+      scheduling?.catch(() => undefined);
+      if (
+        ["inbox", "contacts", "sequence"].includes(input.view) ||
+        (input.view === "interview" && input.itemCursor)
+      ) {
+        const view =
+          input.view === "sequence"
+            ? "contacts"
+            : (input.view as "inbox" | "interview" | "contacts");
+        item.correspondence = await correspondence(view, { shared, reads, timer });
+        timer.mark("correspondenceMs");
+      }
+      if (input.since && item.correspondence) {
+        const since = Date.parse(input.since);
+        item.correspondence = {
+          ...item.correspondence,
+          emails: item.correspondence.emails.filter(
             (email) => email.date !== null && Date.parse(email.date) >= since,
-          );
-          item.correspondence.events = item.correspondence.events.filter(
-            (event) => Date.parse(event.start) >= since,
-          );
-        }
+          ),
+          events: item.correspondence.events.filter((event) => Date.parse(event.start) >= since),
+        };
       }
       if (scheduling) item.scheduling = await scheduling;
       timer.mark("schedulingMs");
