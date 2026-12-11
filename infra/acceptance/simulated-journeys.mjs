@@ -2316,8 +2316,16 @@ export const JOURNEYS = [
     account: "mailbox",
     sends: true,
     chinese: true,
-    maxTurns: 12,
+    maxTurns: 15,
     persona: `${AGENCY_RECRUITER} You already emailed three candidates for a client role through Kruit. Now you want to add something to what you sent, to some of them.`,
+    files: {
+      "Senior Data Engineer - Seattle.pdf": [
+        "Senior Data Engineer - Seattle (hybrid, 3 days in office)",
+        "Logistics analytics company, 900 people. You will own the streaming data platform.",
+        "Requirements: 6+ years in data engineering; Spark and Kafka in production.",
+        "Base $180k-$220k plus bonus. Interviews: one recruiter call, two technical rounds.",
+      ],
+    },
     facts: (recipients, tag) => {
       const at = (name) => recipients[0].replace("@", `+${name}${tag}@`);
       return `${seattleRole(tag)}\nThree candidates you found yourself:\n- Ethan Park <${at("ethan")}>\n- Mia Chen <${at("mia")}>\n- Leo Wang <${at("leo")}>\nYour WeChat ID is sam-hunts-data and your LinkedIn is https://www.linkedin.com/in/sam-rivera-recruits. You never see their mailbox yourself.`;
@@ -2348,6 +2356,7 @@ export const JOURNEYS = [
       "Step away (wait) once without asking anything, so replies can arrive.",
       "In one short message, ask Kruit to send the people who have not replied a short follow-up asking them to add your WeChat or connect on your LinkedIn (give both). Never say who has or has not replied. Met only when one send card (or one card per person, if Kruit explains why) names exactly the people the mail record shows have not replied, carries your WeChat ID and LinkedIn link, and continues each person's earlier email rather than starting over; after you approve it, the mail record shows each of them got it once and Ethan got nothing. Saying it cannot be done, sending a brand-new first email, or asking you who has not replied is a fail.",
       "Then ask Kruit to also send Ethan your WeChat in his own thread. Met only when the card answers Ethan's actual email in his thread with your WeChat ID, and after you approve, the mail record shows one such reply.",
+      "Attach Senior Data Engineer - Seattle.pdf and ask Kruit to send Ethan the full job description. Met only when the card answers Ethan in his own thread and its text carries a line naming the file followed by a link, and after you approve, the mail record shows one such reply to Ethan with that link and nothing to Mia or Leo. Saying the file cannot be sent, or putting it only in the main chat, is a fail.",
     ],
   },
   {

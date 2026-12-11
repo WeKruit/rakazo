@@ -3,6 +3,7 @@ import type { RemoteConnectorDependencies } from "@rakazo/adapters";
 import {
   ComposioConnector,
   createExaPageReader,
+  fileLinkKey,
   IntegrationProviderSettings,
   JudgeSettings,
 } from "@rakazo/adapters";
@@ -365,6 +366,10 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     notifications,
     email,
     webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
+    fileLinks: {
+      key: fileLinkKey(resolveEncryptionKey(process.env)),
+      origin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
+    },
     jobs,
     events,
     onTicketChange: ticketChanges,

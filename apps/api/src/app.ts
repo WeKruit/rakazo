@@ -48,6 +48,7 @@ import {
   EmailEmulator,
   ExpoPushProvider,
   endSessionPushToken,
+  fileLinkKey,
   GraphileJobPublisher,
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
@@ -138,6 +139,7 @@ import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
 import { startRecruitingCrmAutoSync } from "./recruiting-crm-autosync.js";
 import { mountApiRequestBodyLimits } from "./request-body-limit.js";
 import { createOwnProfile, createProductIdentityStatus, createRouter } from "./router.js";
+import { mountFileLinks } from "./file-links.js";
 import { mountScreenTarget } from "./screen-proxy.js";
 import { isDeferredReservationLost, TeamChatBridge } from "./team-chat-bridge.js";
 import {
@@ -599,6 +601,7 @@ export async function createApp(
     notifications,
     email,
     webOrigin: env.webOrigin,
+    fileLinks: { key: fileLinkKey(env.encryptionKey), origin: env.webOrigin },
     jobs,
     events,
     onTicketChange: ticketChanges,
@@ -820,6 +823,7 @@ export async function createApp(
   }
   mountApiRequestBodyLimits(app);
   mountScreenTarget(app, prisma, env.screenProxySecret);
+  mountFileLinks(app, prisma, artifacts, fileLinkKey(env.encryptionKey));
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {
