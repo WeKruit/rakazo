@@ -316,9 +316,17 @@ function formatRoundList(
       recordedOrder && !input.brief
         ? roundPassage(person?.reason ?? person?.findings?.find((item) => item.evidence)?.evidence)
         : undefined;
+    // A person not yet verified is described by the verdicts, in the recruiter's language; the
+    // qualification's reason is the server's English diagnostic for agents and the spreadsheet
+    // (sample conversation 12-11: "The search reported insufficient evidence for …" in a Chinese
+    // chat). The group heading above already says why they are listed apart.
     const detail =
       qualification && qualification.state !== "verified"
-        ? qualification.reason
+        ? verdicts
+          ? roundVerdictLine(verdicts, !!input.chinese)
+          : qualification.state === "ineligible"
+            ? qualification.reason
+            : undefined
         : input.brief
           ? undefined
           : verdicts
