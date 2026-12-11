@@ -1831,7 +1831,7 @@ export const JOURNEYS = [
   {
     name: "switch-language-midway",
     mechanisms: ["language", "reference"],
-    title: "Starts in English, switches to Chinese halfway",
+    title: "Starts in English, switches to Chinese halfway; replies stay in the screen language",
     area: "first message",
     source: "11-16 user: more varied plays; 11-13 language failures (#1159)",
     chinese: false,
@@ -1842,7 +1842,7 @@ export const JOURNEYS = [
     goals: [
       "In English, ask for a first-outreach template for the role.",
       "In English, ask for one change (mention the hybrid 2 days in office).",
-      "In Chinese, ask where you will see replies; met only when Kruit answers in Chinese from then on.",
+      "In Chinese, ask where you will see replies; met when Kruit answers it, in English like the rest, since your screen is in English (maintainer 12-11 16:58: replies follow the screen language).",
     ],
   },
   {
