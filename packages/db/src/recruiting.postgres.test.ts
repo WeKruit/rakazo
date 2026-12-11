@@ -1816,7 +1816,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       });
       const cancel = prisma.$transaction(async (tx) => {
         await tx.$queryRaw(
-          PrismaSql.sql`SELECT "id" FROM "threads" WHERE "id" = ${f.thread.id} FOR UPDATE`,
+          PrismaSql.sql`SELECT "id" FROM "threads" WHERE "id" = ${f.thread.id} FOR NO KEY UPDATE`,
         );
         await recruiting.cancelRunsInTransaction(tx, [{ id: f.run.id }], new Date());
         locked();

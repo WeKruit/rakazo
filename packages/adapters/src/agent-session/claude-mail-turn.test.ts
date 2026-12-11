@@ -140,9 +140,15 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     botMcpServer: { findMany: async () => state.get("connectorAssignments") ?? [] },
     sessionEntry: {
       findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
+      findMany: async () => state.get("transcriptInputs") ?? [],
     },
     sessionInput: { findFirst: async () => null },
-    run: { count: async () => 0, findFirst: async () => null },
+    run: {
+      count: async () => 0,
+      findFirst: async () => null,
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        (state.get("runRows") as Record<string, { status: string }> | undefined)?.[where.id] ?? null,
+    },
     message: { findMany: async () => [{ blocks: [{ kind: "ask", toolCallId: "ask" }] }] },
     conversationSession: {
       updateMany: async () => ({ count: 1 }),
@@ -215,6 +221,62 @@ it("only projects the final answer of a recruiting SDK turn", async () => {
     yield { ...success(id), result: answer };
   });
   expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
+});
+
+it("starts a new run for an input whose earlier run already ended", async () => {
+  // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
+  // reopened the failed run under the input's id; every later write was refused.
+  const state = new Map<string, unknown>([["runRows", { [human.id]: { status: "failed" } }]]);
+  await worker(
+    [human],
+    async function* (_stop, next) {
+      const id = await next();
+      yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "On it." }] } };
+      yield { ...success(id), result: "On it." };
+    },
+    state,
+  );
+  const [runId] = native.post.mock.calls[0]!;
+  expect(runId).not.toBe(human.id);
+  expect(native.finish.mock.calls[0]?.[0]).toBe(runId);
+});
+
+it("binds a message an earlier worker handed to Claude Code to its re-run, not a re-sent copy", async () => {
+  // Stage 12-11: a preempted worker had handed the message over mid-turn; the next worker sent it
+  // again under the same uuid, Claude Code dropped the copy, and the role never answered.
+  const state = new Map<string, unknown>([
+    ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
+  ]);
+  await worker(
+    [human],
+    async function* () {
+      yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
+      yield { type: "assistant", uuid: "public", user_message_uuid: human.id, message: { content: [{ type: "text", text: "Picked up again." }] } };
+      yield { ...success(human.id), result: "Picked up again." };
+    },
+    state,
+  );
+  expect(native.query.mock.lastCall![0].options.env).toMatchObject({ CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1" });
+  expect(native.capturedInput).not.toHaveBeenCalled();
+  expect(native.post.mock.calls).toEqual([[human.id, "Picked up again.", "public"]]);
+  expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
+});
+
+it("settles the interrupted message when a folded message takes over the re-run's echo", async () => {
+  // Big-AY pause play 12-11: the recruiter's stop was folded into the re-run and its result
+  // named only the stop; the interrupted notice stayed open and the next run waited forever.
+  const state = new Map<string, unknown>([
+    ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
+  ]);
+  await worker(
+    [human],
+    async function* () {
+      yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
+      yield { ...success("folded-stop"), resume_reason: "container_recreated" };
+    },
+    state,
+  );
+  expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
 });
 
 it("keeps a plain send cancellation on the answered card and replies to the next user request", async () => {

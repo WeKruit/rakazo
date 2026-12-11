@@ -33,7 +33,9 @@ import {
 } from "./messaging/messaging-delivery.js";
 import { closePollAndWake } from "./poll-close.js";
 import { projectRecruitingCandidateProfiles } from "./recruiting/candidates/profiles.js";
+import type { TextJudge } from "./recruiting/judge/judge.js";
 import type { LanguageService } from "./recruiting/judge/language-evidence.js";
+import { runOpeningPeopleSearch, runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
 import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
@@ -116,7 +118,7 @@ export function createBackgroundJobHandlers(deps: {
   connector?: ConnectorProvider;
   /** Saved files; a reply's attachments read in the background are kept here. */
   artifacts?: ArtifactStore;
-  judge?: LanguageService;
+  judge?: LanguageService & { resolve(): Promise<TextJudge | undefined> };
   /** Owns one session until it is idle (plan Task 4 `runSessionHost`, deps bound). */
   driveSession: DriveSession;
   /** Aborted when the worker drains: each owned session quiesces and releases its lease. */
@@ -180,6 +182,32 @@ export function createBackgroundJobHandlers(deps: {
         payload,
       );
     },
+    "recruiting_quick_search.opening": async (payload) => {
+      if (!deps.artifacts) return;
+      await runOpeningPeopleSearch(
+        {
+          prisma: deps.prisma,
+          artifacts: deps.artifacts,
+          jobs: deps.jobs,
+          events: deps.events,
+          judge: deps.judge,
+        },
+        payload,
+      );
+    },
+    "recruiting_quick_search.run": async (payload) => {
+      if (!deps.artifacts) return;
+      await runQuickPeopleSearch(
+        {
+          prisma: deps.prisma,
+          artifacts: deps.artifacts,
+          jobs: deps.jobs,
+          events: deps.events,
+          judge: deps.judge,
+        },
+        payload,
+      );
+    },
     "recruiting_agent_run.wait": async (payload) => {
       await waitForRecruitingAgentRun(
         {
@@ -189,6 +217,7 @@ export function createBackgroundJobHandlers(deps: {
           artifacts: deps.artifacts,
           readEvents: readPeopleSearchEvents,
           notify: (id, seq) => deps.events.notify(id, seq),
+          pace: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         },
         payload,
       );
@@ -229,11 +258,18 @@ export function createBackgroundJobHandlers(deps: {
         await deps.driveSession(payload.sessionId, signal, payload.approvalEffectId);
         return;
       }
-      while (
-        (await deps.driveSession(payload.sessionId, signal)) === "released" &&
-        !signal.aborted &&
-        (await pendingSessionInputs(deps.prisma, payload.sessionId)).length > 0
-      );
+      for (;;) {
+        const outcome = await deps.driveSession(payload.sessionId, signal);
+        // Which drive took a session and how it ended: a session left mid-turn by a restart was
+        // never driven again for 23 minutes (stage round AG 12-10) and no log said why.
+        getLogger().info("session.drive.outcome", { sessionId: payload.sessionId, outcome });
+        if (
+          outcome !== "released" ||
+          signal.aborted ||
+          !(await pendingSessionInputs(deps.prisma, payload.sessionId)).length
+        )
+          break;
+      }
     },
     "session.cutover": async () => {
       await cutoverToSessions({ prisma: deps.prisma, events: deps.events });

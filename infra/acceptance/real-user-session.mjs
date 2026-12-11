@@ -236,6 +236,31 @@ async function follow(rpc, state, groupId) {
     if (!state.abort.signal.aborted) await sleep(5_000);
   }
 }
+/**
+ * The account's one live stream (spaces/subscribe, the sidebar's own): a role frame or a
+ * recruiting data change wakes changeOrTimeout, the way the page learns of changes, so a watcher
+ * needs no short timer (round AP: a 3 s timer read groups, messages and role state for six plays
+ * at once while first-person speed was measured). A role the play has not listed yet marks the
+ * roster changed, so the next activeGroupsOf lists the chats afresh.
+ */
+export function followAccount(rpc) {
+  const state = liveOf(rpc);
+  state.account ??= (async () => {
+    while (!state.abort.signal.aborted) {
+      try {
+        for await (const frame of rpc.stream("spaces/subscribe", {}, state.abort.signal)) {
+          if (!frame?.groupId && !frame?.recruiting) continue;
+          if (frame.groupId && !watched.get(rpc)?.groups?.some((group) => group.id === frame.groupId))
+            state.rosterChanged = true;
+          state.changed = Date.now();
+          for (const wake of state.waiters) wake();
+          state.waiters.clear();
+        }
+      } catch {}
+      if (!state.abort.signal.aborted) await sleep(5_000);
+    }
+  })();
+}
 /** Keeps a live stream open for each of these chats. */
 export function follows(rpc, groups) {
   const state = liveOf(rpc);
@@ -493,6 +518,8 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
           : {}),
         // A user-role row written by an agent is a handoff, not the recruiter.
         role: message.role === "user" ? "user" : "bot",
+        // The recruiter's message as Kruit forwarded it into a role chat (the role answers there).
+        ...(message.role === "user" && message.forwardedFromKruit ? { forwardedFromKruit: true } : {}),
         text: (message.blocks ?? []).some((block) => block.approvalEffectId)
           ? asSeen(botText(message), chinese)
           : botText(message),
@@ -543,7 +570,9 @@ export async function activeGroupsOf(rpc, { refresh = false } = {}) {
     return groups;
   }
   // Background polls share the sidebar cache. A new recruiter decision reads current roles.
-  if (refresh || !play.groups || Date.now() - play.listedAt > 30_000) {
+  const roster = liveOf(rpc);
+  if (refresh || roster.rosterChanged || !play.groups || Date.now() - play.listedAt > 30_000) {
+    roster.rosterChanged = false;
     play.groups = await groupsOf(rpc);
     play.listedAt = Date.now();
   }

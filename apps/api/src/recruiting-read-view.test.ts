@@ -19,7 +19,10 @@ const actor = {
   email: "test@example.test",
   isDeploymentOwner: false,
 } satisfies Actor;
-const deps = { prisma: {}, artifacts: {} } as Parameters<typeof readRecruitingView>[0];
+const fence = vi.hoisted(() => vi.fn());
+const deps = { prisma: { thread: { findFirst: fence } }, artifacts: {} } as unknown as Parameters<
+  typeof readRecruitingView
+>[0];
 const workspace = { role: { id: "role" }, revision: { id: "revision" }, crmTarget: null };
 const page = { roleId: "role", roleRevisionId: "revision", items: [] };
 const input = {
@@ -34,18 +37,28 @@ beforeEach(() => {
   reads.workspace.mockResolvedValue(workspace);
   reads.candidates.mockResolvedValue(page);
   reads.research.mockResolvedValue({ observations: [] });
+  fence.mockResolvedValue({ id: "thread" });
 });
 
 it("returns a candidate view only after a fresh scoped post-read binding check", async () => {
   const result = await readRecruitingView(deps, actor, input);
   expect(result).toEqual({ kind: "candidates", workspace, data: page });
-  expect(reads.workspace).toHaveBeenCalledTimes(2);
-  expect(reads.workspace).toHaveBeenNthCalledWith(2, deps.prisma, actor, { threadId: "thread" });
+  // One full workspace read; the post-read check is one row on the same binding.
+  expect(reads.workspace).toHaveBeenCalledTimes(1);
   expect(reads.candidates).toHaveBeenCalledWith(deps, actor, { roleId: "role", limit: 30 });
+  expect(fence).toHaveBeenCalledWith({
+    where: {
+      id: "thread",
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      activeRecruitingRole: { id: "role", currentRevisionId: "revision", archivedAt: null },
+    },
+    select: { id: true },
+  });
   expect(reads.workspace.mock.invocationCallOrder[0]).toBeLessThan(
     reads.candidates.mock.invocationCallOrder[0]!,
   );
-  expect(reads.workspace.mock.invocationCallOrder[1]).toBeGreaterThan(
+  expect(fence.mock.invocationCallOrder[0]).toBeGreaterThan(
     reads.candidates.mock.invocationCallOrder[0]!,
   );
 });
@@ -59,6 +72,7 @@ it.each(["role", "revision", "missing"])(
   async (change) => {
     const next = change === "missing" ? null : { ...workspace, [change]: { id: "changed" } };
     reads.workspace.mockResolvedValueOnce(workspace).mockResolvedValueOnce(next);
+    fence.mockResolvedValue(null);
     expect(await readRecruitingView(deps, actor, input)).toEqual({
       kind: "candidates",
       workspace: next,
@@ -77,8 +91,8 @@ it.each(["initial", "post-read"])(
   "propagates account/Space denial at %s without returning data",
   async (phase) => {
     const denied = new Error("Scope denied");
-    if (phase === "post-read") reads.workspace.mockResolvedValueOnce(workspace);
-    reads.workspace.mockRejectedValueOnce(denied);
+    if (phase === "post-read") fence.mockRejectedValueOnce(denied);
+    else reads.workspace.mockRejectedValueOnce(denied);
     await expect(readRecruitingView(deps, actor, input)).rejects.toBe(denied);
     if (phase === "initial") expect(reads.candidates).not.toHaveBeenCalled();
   },
@@ -87,6 +101,7 @@ it("discards research on a concurrent role revision change", async () => {
   reads.workspace
     .mockResolvedValueOnce(workspace)
     .mockResolvedValueOnce({ ...workspace, revision: { id: "next" } });
+  fence.mockResolvedValue(null);
   const result = await readRecruitingView(deps, actor, {
     kind: "research",
     threadId: "thread",
@@ -166,4 +181,17 @@ it("refuses a later research page after session revocation", async () => {
     readRecruitingView(deps, actor, { ...researchInput, offset: 200 }, authorized),
   ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   expect(reads.research).toHaveBeenCalledOnce();
+});
+it("reads a first open for the conversation's current role and names it", async () => {
+  const { roleId: _role, roleRevisionId: _revision, ...first } = input;
+  expect(ReadRecruitingViewInput.safeParse(first).success).toBe(true);
+  expect(ReadRecruitingViewInput.safeParse({ ...first, roleId: "role" }).success).toBe(false);
+  expect(await readRecruitingView(deps, actor, first)).toEqual({
+    kind: "candidates",
+    workspace,
+    data: page,
+  });
+  expect(reads.candidates).toHaveBeenCalledWith(deps, actor, { roleId: "role", limit: 30 });
+  reads.workspace.mockResolvedValue(null);
+  expect((await readRecruitingView(deps, actor, first)).data).toBeNull();
 });

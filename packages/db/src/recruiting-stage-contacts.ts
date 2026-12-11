@@ -49,7 +49,8 @@ const contacts = [
 
 type Scope = Pick<Actor, "spaceId" | "userId">;
 type Tx = Prisma.TransactionClient;
-const provider = "synthetic_stage_fixture";
+export const STAGE_FIXTURE_PROVIDER = "synthetic_stage_fixture";
+const provider = STAGE_FIXTURE_PROVIDER;
 
 function profileFor(
   c: (typeof contacts)[number],

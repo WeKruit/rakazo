@@ -16,5 +16,51 @@ export const ListRecruitingCandidatesInput = z.strictObject({
   sourceEffectId: RecruitingId.optional(),
   rankingGroup: RecruitingCandidateRankingGroupSchema.optional(),
   sort: z.enum(["name", "recent", "rank", "tier", "score", "ranking"]).optional(),
+  /** The person's one server-computed state for the role's current requirements. */
+  state: z.enum(["verified", "pending", "ineligible"]).optional(),
+  /** A sourced candidate, or a contact the recruiter added (such as the stage test contacts). */
+  kind: z.enum(["candidate", "contact"]).optional(),
+  /** Shown in one of the role chat's lists. */
+  shownInChat: z.boolean().optional(),
+  /** Counted toward the role's current find-N request. */
+  counted: z.boolean().optional(),
 });
 export type ListRecruitingCandidatesInput = z.infer<typeof ListRecruitingCandidatesInput>;
+
+/**
+ * Counts over every saved person of the role, returned with each read of its people so no agent,
+ * page or reviewer counts names itself (round Q 12-10: "Strong (27)" over 28 names, 74 distinct
+ * people called repeats, Results rows nobody could name). Computed from the same per-person state
+ * the filters above use.
+ */
+export const RolePeopleCountsSchema = z.strictObject({
+  /** Every saved row of the role, as Results counts them. */
+  total: z.number().int().nonnegative(),
+  candidates: z.number().int().nonnegative(),
+  contacts: z.number().int().nonnegative(),
+  /** Of the contacts, the names of the shared stage's test contacts the product adds to every role (P17). */
+  stageTestContacts: z.array(z.string()).min(1).optional(),
+  verified: z.number().int().nonnegative(),
+  pending: z.number().int().nonnegative(),
+  ineligible: z.number().int().nonnegative(),
+  /** Verified candidates by the search's first grade; "ungraded" when the search gave none. */
+  verifiedByGrade: z.record(z.string(), z.number().int().nonnegative()),
+  shownInChat: z.number().int().nonnegative(),
+  verifiedNotShownInChat: z.number().int().nonnegative(),
+  countedForRequest: z.number().int().nonnegative(),
+  /**
+   * Counted people with a current hard requirement the evidence leaves unconfirmed: they count
+   * because the search graded them Strong or Promising and nothing contradicts it (user decision
+   * 12-10 16:01: the count stays, the role says how many of it are unconfirmed).
+   */
+  countedUnconfirmed: z.number().int().nonnegative(),
+  /**
+   * Per current hard requirement, how many counted people the evidence leaves it unconfirmed for,
+   * so a question about one requirement is answered from data (rounds BA–BB 12-11: agents counted
+   * names themselves and reported 9 or 39 where the records held 6 and 35).
+   */
+  countedUnconfirmedByRequirement: z.record(z.string(), z.number().int().positive()).optional(),
+  /** Distinct LinkedIn profiles among the saved rows. */
+  distinctLinkedIn: z.number().int().nonnegative(),
+});
+export type RolePeopleCounts = z.infer<typeof RolePeopleCountsSchema>;

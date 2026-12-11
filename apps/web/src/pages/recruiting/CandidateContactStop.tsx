@@ -1,8 +1,9 @@
 import { Trans } from "@lingui/react/macro";
 import type { CandidateContactInput, CandidateContactOutput } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { useKeyedRead } from "./shared";
 
 /**
  * "Don't contact again" for one person of the role: the same stop the agent makes, taken back with
@@ -14,22 +15,19 @@ export function CandidateContactStop(props: {
   roleId: string;
   candidateKey: string;
 }) {
-  const [state, setState] = useState<CandidateContactOutput | null>(null);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const { target, roleId, candidateKey } = props;
   const key = JSON.stringify([target, roleId, candidateKey]);
-  useEffect(() => {
-    let current = true;
-    setState(null);
-    rpc.recruiting
-      .candidateContact({ ...target, command: { roleId, candidateKey, action: "read" } })
-      .then((result) => current && setState(result))
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [key]);
+  const read = useKeyedRead<CandidateContactOutput>(`candidate-contact:${key}`, () =>
+    rpc.recruiting.candidateContact({
+      ...target,
+      command: { roleId, candidateKey, action: "read" },
+    }),
+  );
+  const state = read.data;
+  // The server's reply to a change is the updated contact state.
+  const setState = read.set;
   if (!state?.addresses.length) return null;
   const change = (action: CandidateContactInput["action"]) => {
     setPending(true);

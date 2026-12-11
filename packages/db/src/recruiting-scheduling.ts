@@ -94,7 +94,7 @@ async function lockScope(
 ) {
   await assertSpaceMembership(tx, actor);
   await tx.$queryRaw(
-    Prisma.sql`SELECT id FROM threads WHERE id=${input.threadId} AND "spaceId"=${actor.spaceId} AND "userId"=${actor.userId} FOR UPDATE`,
+    Prisma.sql`SELECT id FROM threads WHERE id=${input.threadId} AND "spaceId"=${actor.spaceId} AND "userId"=${actor.userId} FOR NO KEY UPDATE`,
   );
   const thread = await tx.thread.findFirst({
     where: {

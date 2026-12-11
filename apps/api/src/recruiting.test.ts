@@ -31,6 +31,7 @@ vi.mock("@rakazo/db", async (importOriginal) => {
   const actual = await importOriginal<typeof DbExports>();
   return {
     ...actual,
+    readRolePeople: vi.fn(async () => new Map()),
     editRecruitingCriteria: vi.fn(),
     createRecruitingRole: vi.fn(),
     bindRecruitingRole: vi.fn(),
@@ -3455,7 +3456,7 @@ describe("native recruiting RPC", () => {
         limit: 20,
         sourceEffectId: "native-read",
       }),
-    ).toEqual(candidatePage);
+    ).toEqual({ ...candidatePage, people: expect.any(Object) });
     expect(db.listRecruitingCandidates).toHaveBeenLastCalledWith(prisma, actor, {
       roleId: "role",
       query: "Engineer",
