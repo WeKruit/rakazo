@@ -212,9 +212,11 @@ afterEach(() => {
 
 it.each([
   ["the recruiter's own message", { ...human, messageId: "recruiter-message" }, true],
+  ["the recruiter's own message in Kruit's main chat", { ...human, messageId: "kruit-message" }, false, "kruit"],
   ["a request Kruit forwarded", { ...human, messageId: "role-copy", payload: { text: "Hello", forwarded: true } }, false],
   ["a hand-off or notice", human, false],
-])("on %s, shows what a recruiting turn writes as it works only then, and its answer once", async (_case, input, showsWork) => {
+])("on %s, shows what a recruiting turn writes as it works only then, and its answer once", async (_case, input, showsWork, title?: string) => {
+  if (title) native.title = title;
   const update = "已找到 4 人，继续找剩下的 46 人。";
   const answer = "已核实 4 人，还差 46 人。";
   await worker([input], async function* (_stop, next) {
