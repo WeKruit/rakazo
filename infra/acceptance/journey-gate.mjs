@@ -6,7 +6,7 @@
 // answers with a server error has failed.
 import fs from "node:fs";
 import path from "node:path";
-import { FIRST_REPLY_MS } from "./real-user-checks.mjs";
+import { FIRST_REPLY_LIMIT_MS, FIRST_REPLY_MS } from "./real-user-checks.mjs";
 import { profilesIn, requestOutcomes } from "./request-completion.mjs";
 
 /** Plays a run records, one JSON row per line: `results.jsonl` in a run's folder, or a --bench file. */
@@ -136,7 +136,6 @@ export const BLOCKING = new Set([
   "broken email",
 ]);
 
-export const SLOW_START_SECONDS = 30;
 
 const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
 
@@ -333,9 +332,9 @@ export function strictJourneyBar(
       checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
-    if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_MS)
+    if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_LIMIT_MS)
       checks.push(
-        `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_MS / 1000} s`,
+        `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_LIMIT_MS / 1000} s`,
       );
   }
   const judgedTurns = problem ? [] : verdict.turns;
@@ -369,10 +368,10 @@ export function strictJourneyBar(
     !missed.length &&
     !checks.length &&
     !blocking.length;
-  // A first reply over 30 s is felt as a hang. Report-only until it has passed twice (gate rule).
-  const reportThreshold = journey.reportFirstReplyLatencyOnly ? FIRST_REPLY_MS / 1000 : SLOW_START_SECONDS;
+  // A first reply over the target is noted; it fails only past the limit above (or never, on a
+  // report-only journey until it has passed twice: gate rule).
   const slowStart = (Array.isArray(result?.turns) ? result.turns : [])
-    .filter((turn) => turn?.firstReplySeconds > reportThreshold)
+    .filter((turn) => turn?.firstReplySeconds > FIRST_REPLY_MS / 1000)
     .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
   return { checks, falseClaims, missed, blocking, notRun, pass, slowStart, unexercised };
 }
@@ -443,14 +442,14 @@ export function compactRoleState(chat, progress, people) {
     ...(people
       ? {
           saved: people.total,
-          verified: people.verified,
+          verified: people.qualifying,
           pending: people.pending,
           ineligible: people.ineligible,
           countedForRequest: people.countedForRequest,
           // Counted people with a current hard requirement still unconfirmed (they count, 12-10 16:01).
           ...(typeof people.countedUnconfirmed === "number" ? { countedUnconfirmed: people.countedUnconfirmed } : {}),
           shownInChat: people.shownInChat,
-          verifiedNotShownInChat: people.verifiedNotShownInChat,
+          verifiedNotShownInChat: people.qualifyingNotShownInChat,
         }
       : {}),
   };
@@ -503,9 +502,17 @@ export function unexercisedGoals(turns) {
  * A find-N play's outcome from the role's final records (journey.findN = the number asked): code
  * decides what the records decide, and the judge reads these as given.
  */
-export function findNOutcome(journey, roles, timeline = []) {
+export function findNOutcome(journey, roles, timeline = [], settledState = null) {
   if (!journey.findN) return null;
-  const role = (roles ?? []).find((item) => item.requestProgress || item.people);
+  // The final records' read can fail (round BI: the Results read came back with no counts and the
+  // play was judged unobserved); the settle wait's last measured state stands in for it.
+  const measured = settledState && {
+    requestProgress: settledState.savedFindRequest
+      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.stopped, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
+      : null,
+    people: { countedForRequest: settledState.countedForRequest, qualifyingNotShownInChat: settledState.verifiedNotShownInChat },
+  };
+  const role = (roles ?? []).find((item) => item.requestProgress || item.people) ?? measured;
   if (!role) return { asked: journey.findN, observed: false };
   const progress = role.requestProgress ?? {};
   const people = role.people ?? {};
@@ -524,7 +531,7 @@ export function findNOutcome(journey, roles, timeline = []) {
     countedForRequest: firstCounted,
     met: (firstCounted ?? 0) >= journey.findN,
     ...(requests.size > 1 ? { requests: [...requests.values()] } : {}),
-    verifiedNotShownInChat: people.verifiedNotShownInChat ?? role.notPostedInChat?.length ?? null,
+    verifiedNotShownInChat: people.qualifyingNotShownInChat ?? role.notPostedInChat?.length ?? null,
     searching: Boolean(progress.activeSearchRunId),
     stopped: Boolean(progress.stopped),
     delivery: progress.searchDelivery ?? null,
@@ -568,24 +575,34 @@ export function firstPersonSeconds(timeline, startedAt, screen = {}) {
 
 /** Each chat's people lists, counted by LinkedIn from the posted messages: who was listed in more
  * than one message of the same chat (a repeat the recruiter saw) — round AE: the judge counted
- * names itself and called 75 distinct people "repeated". */
+ * names itself and called 75 distinct people "repeated". Each repeat carries the recruiter's last
+ * message before the person was listed again, so the judge reads whether the recruiter asked for
+ * it (round BH: a re-show the recruiter requested was vetoed as a repeat). */
 export function chatListRepeats(chats) {
   return chats.map((chat) => {
     const seen = new Map();
+    let lastAsk = null;
     for (const message of chat.messages ?? []) {
-      if (message.role === "user") continue;
+      if (message.role === "user") {
+        lastAsk = message;
+        continue;
+      }
       for (const profile of profilesIn(`${message.text ?? ""}\n${message.detail ?? ""}`)) {
-        const at = seen.get(profile) ?? new Set();
-        at.add(message.at);
-        seen.set(profile, at);
+        const listed = seen.get(profile) ?? { at: new Set(), askedBefore: null };
+        if (listed.at.size && !listed.at.has(message.at) && !listed.askedBefore && lastAsk)
+          listed.askedBefore = { at: lastAsk.at, text: String(lastAsk.text ?? "").slice(0, 300) };
+        listed.at.add(message.at);
+        seen.set(profile, listed);
       }
     }
-    const repeated = [...seen].filter(([, at]) => at.size > 1);
+    const repeated = [...seen].filter(([, listed]) => listed.at.size > 1);
     return {
       chat: chat.group?.name ?? null,
       distinctLinkedIn: seen.size,
       inMoreThanOneMessage: repeated.length,
-      ...(repeated.length ? { repeated: repeated.slice(0, 10).map(([profile, at]) => ({ profile, at: [...at] })) } : {}),
+      ...(repeated.length
+        ? { repeated: repeated.slice(0, 10).map(([profile, { at, askedBefore }]) => ({ profile, at: [...at], ...(askedBefore ? { askedBefore } : {}) })) }
+        : {}),
     };
   });
 }
@@ -593,10 +610,17 @@ export function chatListRepeats(chats) {
 /** Whether every role's find request has settled at one measured moment: no search run, no
  * search result waiting to be delivered, and no verified person left unposted (P22 counts people
  * verified after the turn ends, so the judge reads the count once this holds). */
-export function requestsSettled(roles) {
+export function requestsSettled(roles, quietSeconds = 0) {
   return roles.length > 0 && roles.every((role) =>
-    !role.searching && role.searchDelivery !== "pending" && !(role.verifiedNotShownInChat > 0));
+    !role.searching && role.searchDelivery !== "pending" && !(role.verifiedNotShownInChat > 0) &&
+    // A request below its target and not stopped keeps going (P6), one run after another with
+    // gaps of minutes between them (round BI: no run at most reads while 49 → 58 arrived), so it
+    // is settled only once its people have stopped changing for a while.
+    !(role.savedFindRequest && !role.stopped && role.remaining > 0 && quietSeconds < OPEN_REQUEST_QUIET_SECONDS));
 }
+
+/** How long an unmet, unstopped request's counts must stay unchanged before the play calls it settled. */
+export const OPEN_REQUEST_QUIET_SECONDS = 300;
 
 /** Each move's records as the judge reads them: the per-person evidence (every saved candidate's
  * grade and qualification) only after the last move that has records, counts before it. Round AP:
@@ -610,12 +634,13 @@ export function recordsForJudge(turns) {
           candidates ? { ...role, candidatesSaved: candidates.length } : role));
 }
 
-/** A find-N play whose time ran out while its request was still searching (the play's wait for
+/** A find-N play whose time ran out while its request was still going (the play's wait for
  * the request to settle hit its cap) has not tested whether the job finishes: its finish goal is
  * reported apart, not as a product failure (round BF: a confirmed-only request at 56/60, still
  * searching). A verified person left unposted is still the product's failure (findNProblems). */
 export function unfinishedFindGoal(journey, outcome) {
   if (!journey.finishGoal || !outcome?.observed || outcome.met) return [];
-  const timedOut = outcome.searching && outcome.requestSettle?.settled === false;
+  // Not settled at the cap: still searching, or still changing between runs.
+  const timedOut = outcome.requestSettle?.settled === false;
   return timedOut && !(outcome.verifiedNotShownInChat > 0) ? [journey.finishGoal] : [];
 }
