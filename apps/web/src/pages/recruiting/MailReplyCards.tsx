@@ -137,6 +137,7 @@ function MailReplyCardPage({ conversation, filter, readCacheScope, refreshSignal
         ? [
             <AskCard
               key={`${message.id}:${index}`}
+              draftKey={`${message.id}:${index}`}
               block={block}
               canAnswer={!read.isError && block.mailReply.canAnswer === true}
               onAnswer={async (answer) => {
