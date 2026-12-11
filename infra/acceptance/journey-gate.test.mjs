@@ -598,3 +598,16 @@ test("a find play that ran out of time while still searching leaves its finish g
   assert.deepEqual(unfinishedFindGoal(journey, { ...running, verifiedNotShownInChat: 2 }), []);
   assert.deepEqual(unfinishedFindGoal({}, running), []);
 });
+
+test("a role number on a page is compared with the server count of the same thing (gap board K6)", async () => {
+  const { screenCountDisagreements, rpcCallRates } = await import("./journey-gate.mjs");
+  const state = { saved: 384, shortlisted: 0 };
+  assert.deepEqual(screenCountDisagreements([
+    { count: "people", scope: "role", value: 361 },
+    { count: "people", scope: "filtered", value: 12 },
+    { count: "shortlisted", scope: "role", value: 0 },
+  ], state), [{ count: "people", shown: 361, server: 384 }]);
+  assert.deepEqual(screenCountDisagreements([{ count: "people", scope: "role", value: 361 }], null), []);
+  assert.deepEqual(rpcCallRates({ since: "2026-12-11T20:00:00Z", until: "2026-12-11T20:10:00Z", byCall: { "a/b": 50, "c/d": 5 } }, 1),
+    [{ call: "a/b", calls: 50, perMinute: 5 }]);
+});

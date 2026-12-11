@@ -180,10 +180,16 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let page = await context.newPage();
   // Retain only the exact public receipt for a recruiting action made in this browser.
   const actionReceipts = [];
+  const rpcCalls = new Map();
+  const rpcSince = new Date().toISOString();
   context.on("request", (request) => {
     const requested = new URL(request.url());
     if (requested.origin !== new URL(origin).origin) return;
     const route = requested.pathname;
+    if (route.startsWith("/rpc/")) {
+      const call = route.slice(5);
+      rpcCalls.set(call, (rpcCalls.get(call) ?? 0) + 1);
+    }
     if (!["/rpc/threads/send", "/rpc/threads/answer"].includes(route)) return;
     const input = request.postDataJSON()?.json;
     if (!input?.groupId) return;
@@ -276,6 +282,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       .sort((a, b) => b.doneMs - a.doneMs)
       .slice(0, 8);
   };
+  // The numbers the page shows for a role, by what each counts (the page marks them): measured
+  // against the server's people count at the same moment (gap board K6).
+  const shownCounts = () =>
+    page.locator("[data-count]:visible").evaluateAll((nodes) => nodes.map((node) => ({
+      count: node.dataset.count, scope: node.dataset.countScope ?? null, value: Number(node.dataset.countValue),
+    })).filter((item) => Number.isFinite(item.value))).catch(() => []);
   const activePanel = async () => {
     const layers = [
       page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible, dialog[open]:visible'),
@@ -354,6 +366,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     },
     /** Types a message in the open chat's composer and sends it; false when there is none. */
     get lastPressAt() { return lastPressAt; },
+    shownCounts,
+    /** Every server call this browser made in the play, by call (gap board K7). */
+    rpcCalls: () => ({ since: rpcSince, byCall: Object.fromEntries([...rpcCalls].sort((a, b) => b[1] - a[1])) }),
     async say(text, file, typingMs = 0) {
       const surface = await activePanel() ?? page;
       const bar = surface.getByTestId("composer-bar");
@@ -684,6 +699,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         }),
         ...(calls?.length ? { calls } : {}),
       };
+      const counts = await shownCounts();
+      if (counts.length) seen.counts = counts;
       loadMs = null;
       calls = null;
       queuedMs = 0;

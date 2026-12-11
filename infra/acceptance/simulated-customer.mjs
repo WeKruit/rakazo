@@ -54,6 +54,8 @@ import {
   compactRoleState,
   recordsForJudge,
   findNOutcome,
+  screenCountDisagreements,
+  rpcCallRates,
   requestsSettled,
   firstPersonSeconds,
   movePremise,
@@ -1119,6 +1121,27 @@ async function play(journey, label, owner, mailbox, out) {
         mobile: Boolean(journey.mobile),
       });
   let ui = browser ? await openRecruiterWindow() : null;
+  // A screen with role numbers on it (Results total, progress line) is measured against the
+  // server's people count at the same moment; a difference that lasts past 10 s is recorded
+  // (gap board K6: the same number computed differently in different places).
+  const screenRoleIds = new Map();
+  const view = async () => {
+    const screen = await ui.view();
+    const groupId = screen.counts?.length && new URL(screen.url, "http://page").pathname.split("/")[3];
+    if (!groupId?.startsWith("role-")) return screen;
+    const group = { id: groupId, name: "" };
+    const measure = async (counts) => {
+      const state = await roleStateNow(rpc, group, screenRoleIds).catch(() => null);
+      return { state, differ: screenCountDisagreements(counts, state) };
+    };
+    const first = await measure(screen.counts);
+    screen.serverCounts = { people: first.state?.saved ?? null, shortlisted: first.state?.shortlisted ?? null, request: first.state?.found ?? null };
+    if (!first.differ.length) return screen;
+    await sleep(10_000);
+    const again = await measure(await ui.shownCounts());
+    if (again.differ.length) screen.countMismatch = { first: first.differ, after10s: again.differ };
+    return screen;
+  };
   if (ui) await ui.openChat(initialRole?.groupId ?? restored?.id ?? kruit.id);
   const turns = [];
   const readReviewEvidence = (chats) => reviewerEvidence({
@@ -1188,7 +1211,7 @@ async function play(journey, label, owner, mailbox, out) {
         if (newMail.length) await changeOrTimeout(rpc, 20_000);
       }
       const belongsToPlay = id => !journey.checkInterestReply || id === kruit.id || reviewRole({ id });
-      const screen = ui ? await ui.view() : null;
+      const screen = ui ? await view() : null;
       await activeGroupsOf(rpc, { refresh: true });
       const chats = (await transcripts(rpc, startedAt, journey.chinese)).filter(({group}) => belongsToPlay(group.id));
       noteBrokenTools(journey.name, chats);
@@ -1267,7 +1290,7 @@ async function play(journey, label, owner, mailbox, out) {
           connectedInBrowser = await ui.connectOnCard(card.messageId, isolatedConsent);
           if (!connectedInBrowser) {
             turn.invalid = "The connection card did not finish sign-in in the browser";
-            turn.screen = await ui.view();
+            turn.screen = await view();
             turn.shot = await ui.shot(`turn-${turn.turn}-connect`);
             turns.push(turn);
             continue;
@@ -1309,7 +1332,7 @@ async function play(journey, label, owner, mailbox, out) {
           await ui.openChat(kruit.id);
           turn.reconnectedAt = new Date().toISOString();
           if (restored) fs.writeFileSync(path.join(out, "browser-interval.json"), JSON.stringify({ disconnectedAt: turn.disconnectedAt, reconnectedAt: turn.reconnectedAt, request: previous }));
-          turn.screen = await ui.view();
+          turn.screen = await view();
         }
         turn.previousRequestUpdateSeconds = times.firstSeconds;
         log(
@@ -1378,7 +1401,7 @@ async function play(journey, label, owner, mailbox, out) {
         }
         if (problems.length && ui && journey.requiresSearchEvidence) {
           turn.ui = problems;
-          turn.screen = await ui.view();
+          turn.screen = await view();
           turn.shot = await ui.shot(`turn-${turn.turn}-composer`);
           turns.push(turn);
           throw new Error(problems.join(". "));
@@ -1521,7 +1544,7 @@ async function play(journey, label, owner, mailbox, out) {
             turn.approvedSend = false;
             turn.invalid = problems.at(-1);
             turn.ui = problems;
-            turn.screen = await ui.view();
+            turn.screen = await view();
             turn.shot = await ui.shot(`turn-${turn.turn}-card`);
             log(`${label}:   UI: ${turn.invalid}`);
             turns.push(turn);
@@ -1664,7 +1687,7 @@ async function play(journey, label, owner, mailbox, out) {
     // The page after Kruit's last reply, so the judge can check the final claims too.
     const last = turns.at(-1);
     if (ui && last && !last.screen) {
-      const seen = await ui.view();
+      const seen = await view();
       last.screen = { ...seen, text: seen.text.slice(-2500) };
     }
     // Work the last move set off (a search's completion notice posting its people) finishes before
@@ -1801,6 +1824,7 @@ async function play(journey, label, owner, mailbox, out) {
       records: finalRecords,
       stateTimeline,
       ...(screenFirstSeen ? { screenFirstSeen } : {}),
+      ...(ui ? { rpcCalls: { ...ui.rpcCalls(), until: new Date().toISOString() } } : {}),
       ...(journey.findN ? { findN: { ...findNOutcome(journey, finalRecords, stateTimeline, requestSettle?.lastState), ...(requestSettle ? { requestSettle } : {}) } } : {}),
       candidateDocuments: await Promise.all(candidateDocumentReadbacks(candidates, turns).map(async document => {
         const response = await readCandidateDocument(document.url, true);
@@ -2254,6 +2278,7 @@ async function runOne(journey, sample, owner, mailbox) {
     ...(verdict ? { verdict: verdict.verdict, independentReadings: verdict.readings?.length, readingScores: verdict.readings?.map((reading) => reading.score) } : {}),
     ...(notRun ? { infra: true, notRun: true } : {}),
     ...(slowStart.length ? { slowStart } : {}),
+    ...(result?.rpcCalls ? { rpcCallRates: rpcCallRates(result.rpcCalls) } : {}),
     // The test's own gap, apart from the product's result: goals no move exercised.
     ...(unexercised?.length ? { unexercised: unexercised.map((id) => journey.goals[id - 1]) } : {}),
     ...(result?.findN ? { findN: result.findN } : {}),
@@ -2299,6 +2324,9 @@ async function runOne(journey, sample, owner, mailbox) {
       : []),
     ...(row.finds
       ? [`重复找到：${row.foundAgain}/${row.finds}，同一 LinkedIn 两行 ${row.sameLinkedIn} 次`, ""]
+      : []),
+    ...(row.rpcCallRates?.length
+      ? [`页面请求最多的调用：${row.rpcCallRates.map((r) => `${r.call} ${r.calls} 次（${r.perMinute}/分钟）`).join("，")}`, ""]
       : []),
     ...(slowStart.length
       ? [
