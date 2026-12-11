@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { publicGoogleFileUrl, readPublicGoogleFile } from "../../web/google-public-file.js";
+import { HttpStatusError } from "../../web/undici-fetch.js";
 import { fetchSafeWebBytes } from "../../web/web-ssrf.js";
 import { driveFileReference, readConnectedDriveFile } from "./candidate-drive-access.js";
 
@@ -137,5 +139,75 @@ describe("candidate files from the connected Drive account", () => {
           .copy,
       ).toBeNull();
     }
+  });
+});
+
+describe("candidate files shared with anyone who has the link", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+  const pdf = Buffer.from([37, 80, 68, 70, 45, 1]);
+
+  it.each([
+    [
+      "https://drive.google.com/file/d/cv/view?resourcekey=k1",
+      "https://drive.usercontent.google.com/download?id=cv&export=download&resourcekey=k1",
+    ],
+    [
+      "https://docs.google.com/document/d/cv/edit",
+      "https://docs.google.com/document/d/cv/export?format=txt",
+    ],
+    [
+      "https://docs.google.com/spreadsheets/d/cv/edit#gid=0",
+      "https://docs.google.com/spreadsheets/d/cv/export?format=csv",
+    ],
+    [
+      "https://docs.google.com/presentation/d/cv/edit",
+      "https://docs.google.com/presentation/d/cv/export/txt",
+    ],
+    ["https://docs.google.com/drawings/d/cv/edit", undefined],
+  ])("reads %s where Google serves it signed out", (link, served) => {
+    expect(publicGoogleFileUrl(link)?.url).toBe(served);
+  });
+
+  it("keeps a shared file's own name and type", async () => {
+    vi.mocked(fetchSafeWebBytes).mockResolvedValue({
+      url: "https://drive.usercontent.google.com/download?id=cv&export=download",
+      body: pdf,
+      contentType: "application/pdf",
+      contentDisposition: `attachment; filename="cv.pdf"; filename*=UTF-8''Robin%20CV.pdf`,
+    });
+    expect(await readPublicGoogleFile("https://drive.google.com/file/d/cv/view")).toEqual({
+      status: "download_permitted",
+      file: {
+        bytes: pdf,
+        name: "Robin CV.pdf",
+        mimeType: "application/pdf",
+        format: "original_file",
+      },
+    });
+  });
+
+  it("tells a file that needs permission from one that is missing or unread", async () => {
+    const link = "https://drive.google.com/file/d/cv/view";
+    const answer = async (
+      result: Error | Partial<Awaited<ReturnType<typeof fetchSafeWebBytes>>>,
+    ) => {
+      if (result instanceof Error) vi.mocked(fetchSafeWebBytes).mockRejectedValueOnce(result);
+      else
+        vi.mocked(fetchSafeWebBytes).mockResolvedValueOnce({
+          url: link,
+          body: pdf,
+          contentType: null,
+          ...result,
+        });
+      return (await readPublicGoogleFile(link))?.status;
+    };
+    expect(await answer(new HttpStatusError(401))).toBe("access_denied");
+    expect(await answer(new HttpStatusError(403))).toBe("access_denied");
+    expect(await answer(new HttpStatusError(404))).toBe("not_found_or_private");
+    expect(await answer(new Error("timeout"))).toBe("unverified");
+    expect(await answer({ url: "https://accounts.google.com/ServiceLogin" })).toBe("access_denied");
+    expect(await answer({ contentType: "text/html; charset=utf-8" })).toBe("unverified");
   });
 });
