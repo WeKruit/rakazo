@@ -114,6 +114,7 @@ type Input = SessionInputRow & {
     text?: string;
     originalRequestId?: string;
     internal?: boolean;
+    forwarded?: true;
     answeredCardId?: string;
     cancellationShownOnCard?: boolean;
     wakeKey?: string;
@@ -1467,7 +1468,7 @@ async function runClaudeQuery(
             : []),
           ...(endpoint.recruiting
             ? [
-                "When the recruiter's own message starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.",
+                "When a message the recruiter typed in this conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.",
               ]
             : []),
           ...(endpoint.recruiting ? [
@@ -1871,15 +1872,17 @@ async function runClaudeQuery(
             continue;
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
-            // On the recruiter's own message the recruiter sees the agent's words as it works, as
-            // in Claude Code (user decision 2026-12-11). Hand-offs, notices and resumes, and mail
-            // and send-card turns, show only the answer the result below supplies.
+            // On a message the recruiter typed in this conversation they see the agent's words as
+            // it works, as in Claude Code (user decision 2026-12-11). A request Kruit forwarded
+            // (the recruiter reads Kruit's chat), notices, resumes, and mail and send-card turns
+            // show only the answer the result below supplies.
             const input = run.input;
             const recruiterTurn =
               input?.kind === "message" &&
               input.trigger === "user" &&
               !!input.messageId &&
               !input.payload.internal &&
+              !input.payload.forwarded &&
               !input.payload.nativePeer;
             if (
               (!endpoint.recruiting || recruiterTurn) &&

@@ -148,7 +148,8 @@ export async function readRoleState(
   const base = { ...state, people: countRolePeople(people), pendingCount: pendingKeys.length };
   if (detail !== "detailed" || !state.pending) return base;
   const known = new Map(state.pending.map((entry) => [entry.candidateKey, entry]));
-  const missing = pendingKeys.filter((key) => !known.has(key));
+  const ineligibleKeys = [...people].flatMap(([key, p]) => (p.kind === "candidate" && p.state === "ineligible" ? [key] : []));
+  const missing = [...pendingKeys.filter((key) => !known.has(key)), ...ineligibleKeys];
   const names = missing.length
     ? new Map(
         (
@@ -170,5 +171,11 @@ export async function readRoleState(
       unconfirmed: [...p.unconfirmed],
     };
   });
-  return { ...base, pending };
+  const ineligible = ineligibleKeys.map((key) => ({
+    name: names.get(key) ?? null,
+    candidateKey: key,
+    grade: people.get(key)!.grade,
+    because: people.get(key)!.ineligibleBecause ?? null,
+  }));
+  return { ...base, pending, ...(ineligible.length ? { ineligible } : {}) };
 }

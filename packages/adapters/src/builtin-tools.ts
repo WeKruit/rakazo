@@ -763,7 +763,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "web_fetch",
     description:
-      "Fetch a public http(s) page, or a linked PDF or Word (.docx) file, and return its readable text (title + content). Read-only; no JavaScript. Opens only an address that appears in this conversation (a message, file or earlier result), exactly as written there. Use after web_search when you need the page itself.",
+      "Read a public page, PDF or Word (.docx) file and return its text. Only at an address this conversation contains (a message, file or result), exactly as written.",
     inputSchema: {
       type: "object",
       properties: {
