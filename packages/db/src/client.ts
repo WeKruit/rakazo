@@ -3,6 +3,7 @@ import { getLogContext, getLogger, recordJobStatement, statementTallyId } from "
 import type { Client, PoolClient } from "pg";
 import { Pool } from "pg";
 import { PrismaClient } from "./generated/prisma/client.js";
+import { pipelineBegin } from "./pipelined-begin.js";
 
 export type Db = PrismaClient;
 
@@ -35,6 +36,7 @@ const POOL_CALLERS_LOGGED = 8;
 const SLOW_QUERY_P90_MS = 100;
 
 const poolSessions = new WeakMap<Pool, Set<Client>>();
+const beginResets = new WeakMap<Client, () => void>();
 /** The API's stop ends the pool sessions still open this long after it begins. */
 export const SESSION_RELEASE_MS = 4_000;
 
@@ -73,7 +75,10 @@ export function createPool(connectionString: string, options: DbClientOptions = 
     sessions.add(client);
     client.once("end", () => sessions.delete(client));
     timeQueries(client, report.queried);
+    if (config.pipeline) beginResets.set(client, pipelineBegin(client));
   });
+  if (config.pipeline)
+    pool.on("release", (_error: unknown, client: PoolClient) => beginResets.get(client)?.());
   installConnectRetry(pool, report.acquired);
   return pool;
 }
