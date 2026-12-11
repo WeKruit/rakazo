@@ -64,7 +64,9 @@ export type RecruitingAccountReadDeps = {
 };
 
 const ROLE_READ_CONCURRENCY = 2;
-// Interview reads share the account calendar, so they take Home's limit for the same reads.
+// Interview reads share the account calendar, so they take Home's limit for the same reads. The
+// roles table's status read per role (its Results total) is the same kind of read, so it takes
+// the same limit: at two at a time a page of 20 roles took 6–7 s on stage with nothing else running.
 const INTERVIEW_READ_CONCURRENCY = 8;
 
 type RoleStatusFacts = Omit<
@@ -600,7 +602,9 @@ export async function readRecruitingAccountView(
       Array.from(
         {
           length: Math.min(
-            input.view === "interview" ? INTERVIEW_READ_CONCURRENCY : ROLE_READ_CONCURRENCY,
+            input.view === "interview" || input.view === "roles"
+              ? INTERVIEW_READ_CONCURRENCY
+              : ROLE_READ_CONCURRENCY,
             page.length,
           ),
         },

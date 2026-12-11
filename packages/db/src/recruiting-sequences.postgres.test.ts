@@ -183,8 +183,20 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             interested: 3,
             interestObservedAt: "2026-12-10T12:00:00+00:00",
           });
+          // role-61 has no campaign and no CRM role, so nobody was emailed through one; role-62's
+          // CRM role may hold campaigns, so it is read live.
+          await tx.$executeRaw`INSERT INTO recruiting_roles VALUES ('role-61','Role 061','thread-61',NULL,'brief','owner','space',NULL),('role-62','Role 062','thread-62',NULL,'brief','owner','space',NULL)`;
+          await tx.$executeRaw`INSERT INTO recruiting_crm_workspace_attachments VALUES ('role-62','owner','space','crm',3,'org','crm-role-62')`;
           // role-1 also has a CRM campaign with its own lead record; role-3 has no saved number.
-          const perRole = await readSavedRoleInterest(tx, actor, ["role-1", "role-2", "role-3"]);
+          const perRole = await readSavedRoleInterest(tx, actor, [
+            "role-1",
+            "role-2",
+            "role-3",
+            "role-61",
+            "role-62",
+          ]);
+          expect(perRole.get("role-61")).toMatchObject({ interested: 0 });
+          expect(perRole.has("role-62")).toBe(false);
           expect(perRole.get("role-2")).toEqual({
             interested: 1,
             observedAt: "2026-12-10T10:00:00+00:00",
