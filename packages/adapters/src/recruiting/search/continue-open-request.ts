@@ -1,0 +1,41 @@
+import type { Actor } from "@rakazo/contracts";
+import { verifiedRequestCount } from "@rakazo/contracts";
+import { continueRoleDiscovery, roleRequestProgress } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+
+/**
+ * As the role's turn ends, an authorized find-N request that is short, not stopped, not limited
+ * and has no search running gets the same continuation notice a collected search gives (P6: "find
+ * N" keeps going until it is met). Round BA mandarin 12-11: the search's completion woke the role
+ * with remaining 9 and nothing running; it posted the last batch, said it would wait for people it
+ * misread as being verified, and no later event woke it, so the request stopped at 31 of 40. The
+ * notice is keyed by the request's count, so it is sent once per count, never in a loop.
+ */
+export async function continueOpenRequest(
+  prisma: PrismaClient,
+  scope: Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string },
+) {
+  try {
+    const thread = await prisma.thread.findFirst({
+      where: { id: scope.threadId, spaceId: scope.spaceId, userId: scope.userId },
+      select: { activeRecruitingRoleId: true },
+    });
+    const roleId = thread?.activeRecruitingRoleId;
+    if (!roleId) return;
+    const progress = await roleRequestProgress(prisma, { ...scope, roleId });
+    if (!progress.requestId || !progress.remaining) return;
+    const sessionId = await prisma.$transaction((tx) =>
+      continueRoleDiscovery(
+        tx,
+        { ...scope, roleId },
+        `turn-ended:${verifiedRequestCount(progress)}`,
+        progress.requestId!,
+      ),
+    );
+    if (sessionId) getLogger().info("recruiting.request.continued_at_turn_end", { roleId, remaining: progress.remaining });
+    return sessionId;
+  } catch (error) {
+    getLogger().warn("recruiting.request.continue_skipped", { threadId: scope.threadId, error: String(error) });
+  }
+}

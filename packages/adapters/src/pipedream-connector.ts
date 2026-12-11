@@ -8,7 +8,7 @@ import type {
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
 import { ResponseTooLargeError } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { getLogger, noteProviderCall } from "@rakazo/logging";
 import { collectPages, filterCatalog } from "./composio-connector.js";
 import {
   combineSignals,
@@ -205,6 +205,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
+    noteProviderCall(call.tool);
     const app = call.route?.resourceId;
     if (!app) {
       yield { type: "error", message: "Pipedream app route is missing" };

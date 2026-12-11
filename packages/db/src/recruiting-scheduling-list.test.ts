@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
+import type { RoleFence } from "./recruiting-role-fences.js";
+import { failedRoleFences, fenceThreadRole } from "./recruiting-role-fences.js";
 import type * as Scope from "./scope.js";
 
 vi.mock("./recruiting.js", () => ({
@@ -32,6 +34,7 @@ describe("listRecruitingSchedulingPlans", () => {
       externalEffect: {
         findMany: async () => [effect("a", "agent_run"), effect("b", "list_crm_candidates")],
       },
+      thread: { findFirst: async () => ({ id: "thread" }) },
       $transaction: transaction,
     } as unknown as PrismaClient;
     const result = await listRecruitingSchedulingPlans(
@@ -57,6 +60,7 @@ describe("listRecruitingSchedulingPlans", () => {
     );
     const prisma = {
       externalEffect: { findMany },
+      thread: { findFirst: async () => ({ id: "thread" }) },
       $transaction: vi.fn(),
     } as unknown as PrismaClient;
     const result = await listRecruitingSchedulingPlans(
@@ -70,5 +74,73 @@ describe("listRecruitingSchedulingPlans", () => {
         where: expect.objectContaining({ kind: "recruiting_scheduling_plan" }),
       }),
     );
+  });
+  it("refuses the plans when the conversation's role changed while they were read", async () => {
+    const findFirst = vi.fn(async () => null);
+    const prisma = {
+      externalEffect: { findMany: async () => [] },
+      thread: { findFirst },
+      $transaction: vi.fn(),
+    } as unknown as PrismaClient;
+    const workspace = { role: { id: "role", revision: 2, currentRevisionId: "revision" } };
+    await expect(
+      listRecruitingSchedulingPlans(prisma, { userId: "user", spaceId: "space" } as never, {
+        threadId: "thread",
+        workspace: workspace as never,
+      }),
+    ).rejects.toThrow();
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "thread",
+          activeRecruitingRoleId: "role",
+          activeRecruitingRole: { archivedAt: null, revision: 2 },
+        }),
+      }),
+    );
+  });
+  it("checks an account read's deferred fences in one read and names each failed conversation", async () => {
+    const role = (id: string, extra = {}) => ({
+      activeRecruitingRole: {
+        id,
+        revision: 2,
+        crmBindingEffectId: "binding",
+        archivedAt: null,
+        ...extra,
+      },
+    });
+    const findMany = vi.fn(async () => [
+      { id: "kept", ...role("a") },
+      { id: "switched", ...role("other") },
+      { id: "revised", ...role("c", { revision: 3 }) },
+      { id: "rebound", ...role("d", { crmBindingEffectId: "new" }) },
+      { id: "archived", ...role("e", { archivedAt: new Date() }) },
+    ]);
+    const fences: RoleFence[] = [];
+    const prisma = { thread: { findFirst: vi.fn(), findMany } } as unknown as PrismaClient;
+    const actor = { userId: "user", spaceId: "space" };
+    for (const [threadId, roleId] of [
+      ["kept", "a"],
+      ["switched", "b"],
+      ["revised", "c"],
+      ["rebound", "d"],
+      ["archived", "e"],
+      ["missing", "f"],
+    ] as const)
+      await fenceThreadRole(
+        prisma,
+        actor,
+        { threadId, roleId, revision: 2, crmBindingEffectId: "binding" },
+        fences,
+      );
+    expect(prisma.thread.findFirst).not.toHaveBeenCalled();
+    expect([...(await failedRoleFences(prisma, actor, fences))].sort()).toEqual([
+      "archived",
+      "missing",
+      "rebound",
+      "revised",
+      "switched",
+    ]);
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 });

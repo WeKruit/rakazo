@@ -37,6 +37,7 @@ export * from "./notifications.js";
 export * from "./polls.js";
 export * from "./queued-messages.js";
 export * from "./recruiting.js";
+export * from "./recruiting-workspaces.js";
 export { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 export * from "./account-plans.js";
 export * from "./recruiting-analytics.js";
@@ -64,12 +65,17 @@ export * from "./recruiting-referents.js";
 export * from "./recruiting-reminders.js";
 export { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
 export * from "./recruiting-request-progress.js";
+export * from "./recruiting-request-state.js";
+export * from "./recruiting-role-people.js";
 export * from "./recruiting-role-delete.js";
 export * from "./recruiting-saved-profiles.js";
+export * from "./recruiting-interviews.js";
+export * from "./recruiting-role-fences.js";
 export * from "./recruiting-scheduling.js";
 export { convertInterviewTime } from "./scheduling-clock.js";
 export * from "./recruiting-search-budget.js";
 export * from "./recruiting-search-quality.js";
+export * from "./recruiting-campaign-interest.js";
 export * from "./recruiting-sequences.js";
 export {
   nextTerminalDeliveryKey,

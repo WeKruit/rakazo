@@ -46,7 +46,7 @@ import {
   releaseRefusedRecruitingSearch,
   rememberRecruitingSequenceObservation,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { getLogger, noteProviderCall } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
@@ -1206,6 +1206,7 @@ export class McpConnector implements ConnectorProvider {
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
+    noteProviderCall(call.tool);
     if (call.route?.connectorId !== "mcp") {
       yield { type: "error", message: `MCP route required for ${call.tool}` };
       return;

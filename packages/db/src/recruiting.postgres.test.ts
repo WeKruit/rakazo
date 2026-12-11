@@ -1463,6 +1463,36 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       await recruiting.bindRecruitingRole(prisma, actor, { threadId, roleId: firstRoleId }),
     ).toEqual(first);
   });
+  it("reads many role conversations in a fixed number of statements, each answered as one read would", async () => {
+    const spare = await prisma.bot.create({ data: { spaceId, userId, name: "Spare", color: "blue" } });
+    const roleless = (await prisma.thread.create({ data: { spaceId, userId, botId: spare.id } })).id;
+    const ids = [threadId, roleless, otherThreadId, wrongSpaceThreadId, wrongGroupThreadId];
+    const single = await Promise.all(
+      ids.map((id) =>
+        recruiting.getRecruitingWorkspace(prisma, actor, { threadId: id }).catch((error) => error),
+      ),
+    );
+    const count = async (threadIds: string[]) => {
+      sourceQueries = [];
+      const answers = await recruiting.getRecruitingWorkspaces(prisma, actor, threadIds);
+      const statements = sourceQueries.length;
+      sourceQueries = undefined;
+      return { answers, statements };
+    };
+    const { answers, statements } = await count(ids);
+    for (const [index, id] of ids.entries()) {
+      const expected = single[index];
+      if (expected instanceof Error) expect(answers.get(id)).toBeInstanceOf(expected.constructor);
+      else expect(answers.get(id)).toEqual(expected);
+    }
+    expect(single[0]).toMatchObject({ role: { id: firstRoleId } });
+    expect(single[1]).toBeNull();
+    // One statement per table, however many conversations: BEGIN, threads, their owners (bots,
+    // groups), roles, CRM links, revisions, COMMIT. The one-conversation read is about ten each.
+    expect(statements).toBeLessThanOrEqual(10);
+    await prisma.thread.delete({ where: { id: roleless } });
+    await prisma.bot.delete({ where: { id: spare.id } });
+  });
   it("CAS appends one immutable revision and changes the current pointer together", async () => {
     const { sourceThreadId: _, ...input } = roleInput();
     const settled = await Promise.allSettled([
@@ -1786,7 +1816,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       });
       const cancel = prisma.$transaction(async (tx) => {
         await tx.$queryRaw(
-          PrismaSql.sql`SELECT "id" FROM "threads" WHERE "id" = ${f.thread.id} FOR UPDATE`,
+          PrismaSql.sql`SELECT "id" FROM "threads" WHERE "id" = ${f.thread.id} FOR NO KEY UPDATE`,
         );
         await recruiting.cancelRunsInTransaction(tx, [{ id: f.run.id }], new Date());
         locked();

@@ -84,6 +84,7 @@ import {
   embedRecentMessages,
   isDatabaseUnreachable,
   parsePositiveInteger,
+  pooledActorUrl,
   pushSessionExpiresAt,
 } from "@rakazo/db";
 import { SERVICE_NAMES } from "@rakazo/logging";
@@ -164,10 +165,10 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
   if (
     actorDatabaseUrl &&
     process.env.NODE_ENV === "production" &&
-    new URL(actorDatabaseUrl).port !== "6543"
+    !pooledActorUrl(actorDatabaseUrl)
   )
     throw new Error(
-      "ACTOR_DATABASE_URL must use the transaction pooler on port 6543 in production",
+      "ACTOR_DATABASE_URL must use the transaction pooler on port 6543, or a session with named_statements=1, in production",
     );
   const actorDb = actorDatabaseUrl
     ? createActorDb(actorDatabaseUrl, {

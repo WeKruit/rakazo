@@ -111,17 +111,23 @@ import {
 } from "@rakazo/db";
 import type { Logger } from "@rakazo/logging";
 import {
+  ANSWERING,
   createServiceLogger,
+  enforceStatementBudget,
   enrichLogContext,
   getLogger,
   installLogger,
+  installReadRules,
   SERVICE_NAMES,
+  statementCount,
+  statementTallyId,
 } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createBillingService } from "./billing.js";
+import { readRules } from "./read-budgets.js";
 import { mountBillingRoutes } from "./billing-webhook.js";
 import { createMailboxBillingService } from "./mailbox-billing.js";
 import type { AppEnv } from "./env.js";
@@ -219,6 +225,7 @@ export async function createApp(
   const env = { ...loadEnv(process.env), ...envOverrides };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
+  installReadRules(readRules(process.env.RAKAZO_ENFORCE_READ_RULES === "1"));
   const created = prismaOverride
     ? { prisma: prismaOverride, pool: undefined }
     : createDb(env.databaseUrl, {
@@ -744,17 +751,24 @@ export async function createApp(
   const rpc = new RPCHandler(router, {
     clientInterceptors: [
       async ({ path, input, next }) => {
-        enrichLogContext({ "rpc.procedure": path.join(".") });
+        const procedure = path.join(".");
+        enrichLogContext({ "rpc.procedure": procedure, [ANSWERING]: true });
         // The role a recruiting read was asked about, so a not-found answer can be traced.
         const roleId = (input as { roleId?: unknown } | undefined)?.roleId;
         if (typeof roleId === "string") enrichLogContext({ "recruiting.role_id": roleId });
         const started = performance.now();
         try {
-          return await next();
+          const output = await next();
+          const request = statementTallyId();
+          if (request) enforceStatementBudget(procedure, statementCount(request));
+          return output;
         } catch (error) {
           throw notFoundForIsolation(error);
         } finally {
-          enrichLogContext({ "rpc.handler.duration_ms": Math.round(performance.now() - started) });
+          enrichLogContext({
+            "rpc.handler.duration_ms": Math.round(performance.now() - started),
+            [ANSWERING]: false,
+          });
         }
       },
       onError((error, { path }) => logUnexpectedRpcError(error, path)),
@@ -880,13 +894,19 @@ export async function createApp(
         signal: c.req.raw.signal,
         // Same user in the same space, so leaving the space also ends a stream.
         // A database failure rejects this check; only a missing membership is unauthorized.
-        // A long read checks this before each step; checks within a second share one lookup.
-        stillAuthorized: recentlyChecked(async () => {
-          const current = await sessionActor(c.req.raw);
-          return Boolean(
-            actor && current?.userId === actor.userId && current.spaceId === actor.spaceId,
-          );
-        }),
+        // A long read checks this before each step; checks within a second share one lookup, and
+        // the sign-in above counts as the first.
+        stillAuthorized: recentlyChecked(
+          async () => {
+            const current = await sessionActor(c.req.raw);
+            return Boolean(
+              actor && current?.userId === actor.userId && current.spaceId === actor.spaceId,
+            );
+          },
+          undefined,
+          undefined,
+          Boolean(actor),
+        ),
       },
     });
     if (matched) return c.newResponse(response.body, response);
@@ -1326,8 +1346,12 @@ export function recentlyChecked(
   check: () => Promise<boolean>,
   ms = 1_000,
   now: () => number = Date.now,
+  /** The request was signed in just now: that lookup is the window's first check. */
+  checkedNow = false,
 ): () => Promise<boolean> {
-  let last: { at: number; result: Promise<boolean> } | undefined;
+  let last: { at: number; result: Promise<boolean> } | undefined = checkedNow
+    ? { at: now(), result: Promise.resolve(true) }
+    : undefined;
   return () => {
     if (last && now() - last.at < ms) return last.result;
     const result = check();

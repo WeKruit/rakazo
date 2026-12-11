@@ -69,6 +69,8 @@ export type ConversationWork = {
   waitingInput: boolean;
   /** The active role owns a native search which can be stopped after its agent turn ends. */
   roleSearchActive?: boolean;
+  /** The role this conversation is the chat of, so its page knows the role before any roster read. */
+  recruitingRoleId?: string;
   approvalVerificationActive?: boolean;
   /** Everything running for the conversation, here and in conversations it handed work to. */
   running: ConversationWorkItem[];
@@ -138,6 +140,7 @@ export async function conversationWorkFor(
         spaceId: string;
         userId: string;
         roleSearchActive: boolean;
+        recruitingRoleId: string | null;
         approvalVerificationActive: boolean;
       }[]
     >`
@@ -147,7 +150,11 @@ export async function conversationWorkFor(
         WHERE r.id=t."activeRecruitingRoleId" AND r."sourceThreadId"=t.id
           AND r."spaceId"=t."spaceId" AND r."userId"=t."userId" AND r."archivedAt" IS NULL
         ORDER BY q."sourceSeq" DESC LIMIT 1
-      ), false) AS "roleSearchActive", EXISTS (
+      ), false) AS "roleSearchActive", (
+        SELECT r.id FROM recruiting_roles r
+        WHERE r.id=t."activeRecruitingRoleId" AND r."sourceThreadId"=t.id
+          AND r."spaceId"=t."spaceId" AND r."userId"=t."userId" AND r."archivedAt" IS NULL
+      ) AS "recruitingRoleId", EXISTS (
         SELECT 1 FROM external_effects v JOIN runs r ON r.id=v."runId"
         JOIN external_effects e ON e.id=v.request->>'effectId' AND e.status='approved'
         WHERE v.kind='approved_send_verification' AND v.status='running' AND v."spaceId"=t."spaceId"
@@ -238,6 +245,7 @@ export async function conversationWorkFor(
       threadId: owner.id,
       ...(owner.approvalVerificationActive ? { approvalVerificationActive: true } : {}),
       ...(owner.roleSearchActive ? { roleSearchActive: true } : {}),
+      ...(owner.recruitingRoleId ? { recruitingRoleId: owner.recruitingRoleId } : {}),
       working: false,
       waitingInput: false,
       running: [],
