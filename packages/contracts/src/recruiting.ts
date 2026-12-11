@@ -1488,7 +1488,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("request_state"),
     roleId: RecruitingId.optional(),
     detail: z.enum(["concise", "detailed"]).optional()
-      .describe("concise: counts and the counted people not yet shown in chat; detailed: also every counted and pending person."),
+      .describe("concise: counts and counted people not in chat; detailed: plus all counted and pending people."),
   }),
   ListRecruitingCandidatesInput.pick({ query: true, cursor: true, sort: true, state: true, kind: true, shownInChat: true, counted: true }).extend({
     operation: z.literal("list"),
@@ -1506,14 +1506,14 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     show: z
       .boolean()
       .optional()
-      .describe("Post this result in the recruiter’s current conversation."),
+      .describe("Post this result in the recruiter’s conversation."),
     matchedKeys: z
       .array(RecruitingId)
       .describe("People whose reviewed evidence establishes the criterion."),
     otherKeys: z
       .array(RecruitingId)
       .describe(
-        "Reviewed people whose records do not establish the criterion. Omit unread or unresolved people.",
+        "Reviewed people whose records don't establish it; omit unread or unresolved people.",
       ),
   }),
   ListRecruitingCandidateSourcesInput.extend({
@@ -1545,7 +1545,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
   z.strictObject({
     operation: z.literal("recheck"),
     evidence: Text.optional().describe(
-      "Additional source or evidence the recruiter supplied for the named people.",
+      "Source or evidence the recruiter supplied for these people.",
     ),
     candidateKeys: z.array(RecruitingId).min(1).max(20),
     roleId: RecruitingId.optional(),
