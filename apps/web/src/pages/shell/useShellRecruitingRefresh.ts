@@ -2,15 +2,20 @@ import type { Me, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
 import { isRunTerminalEvent } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
+import { createCoalescedRefresh, createSettledRefresh } from "../../lib/coalesced-refresh";
 import { STREAMED_SEARCH_TABLES, subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { revalidateRecruitingReads } from "../../lib/recruiting-read-cache";
 import { selectedSpaceId } from "../../lib/rpc";
 
 const RECONNECT_RECRUITING_RETRY_MS = 30_000;
-/** How often a streaming search's writes re-read the open conversation's counts and rounds. */
-const STREAMED_REFRESH_MS = 3_000;
+/**
+ * A streaming search's writes re-read the open conversation's rounds and tables once the burst
+ * settles: the stream itself carries each saved person to the live table (round AO: a 3 s re-read
+ * ran nonstop while six roles saved, calibrationRound + roleCandidates = 53% of statements).
+ */
+const STREAMED_QUIET_MS = 10_000;
+const STREAMED_MAX_WAIT_MS = 30_000;
 /** The rows the account Inbox count is read from. */
 const INBOX_TABLES = new Set(["recruiting_inbox_messages", "recruiting_replies"]);
 
@@ -58,7 +63,7 @@ export function useShellRecruitingRefresh({
     before.cursor !== fresh.cursor ||
     Date.now() - lastRecruitingRefreshAt.current >= RECONNECT_RECRUITING_RETRY_MS;
   const recruitingRefreshScope = useRef<string | undefined>(undefined);
-  const streamedRefreshQueue = useRef<ReturnType<typeof createCoalescedRefresh>>(undefined);
+  const streamedRefreshQueue = useRef<ReturnType<typeof createSettledRefresh>>(undefined);
   const crmRefreshQueue = useRef<ReturnType<typeof createCoalescedRefresh>>(undefined);
   const inboxRefreshQueue = useRef<ReturnType<typeof createCoalescedRefresh>>(undefined);
   useEffect(() => {
@@ -79,7 +84,10 @@ export function useShellRecruitingRefresh({
       }
     };
     const queue = createCoalescedRefresh(refresh, { windowMs: 1_000 });
-    const streamed = createCoalescedRefresh(refresh, { windowMs: STREAMED_REFRESH_MS });
+    const streamed = createSettledRefresh(() => queue.request(), {
+      quietMs: STREAMED_QUIET_MS,
+      maxWaitMs: STREAMED_MAX_WAIT_MS,
+    });
     recruitingRefreshQueue.current = queue;
     streamedRefreshQueue.current = streamed;
     return () => {

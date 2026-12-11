@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createCoalescedRefresh } from "./coalesced-refresh";
+import { createCoalescedRefresh, createSettledRefresh } from "./coalesced-refresh";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -32,4 +32,23 @@ it("waits for the page to be visible", () => {
   doc.dispatchEvent(new Event("visibilitychange"));
   expect(run).toHaveBeenCalledTimes(1);
   queue.dispose();
+});
+
+it("re-reads once a burst goes quiet, and at the latest after the longest wait", () => {
+  vi.useFakeTimers();
+  const run = vi.fn();
+  const settled = createSettledRefresh(run, { quietMs: 10_000, maxWaitMs: 30_000 });
+  // Saves every 4 s keep the burst going: no re-read until 30 s after the first.
+  for (let second = 0; second < 32; second += 4) {
+    settled.request();
+    vi.advanceTimersByTime(4_000);
+  }
+  expect(run).toHaveBeenCalledTimes(1);
+  settled.request();
+  vi.advanceTimersByTime(9_999);
+  expect(run).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(1);
+  expect(run).toHaveBeenCalledTimes(2);
+  settled.dispose();
+  vi.useRealTimers();
 });

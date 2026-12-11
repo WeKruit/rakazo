@@ -1490,7 +1490,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     detail: z.enum(["concise", "detailed"]).optional()
       .describe("concise: counts and the counted people not yet shown in chat; detailed: also every counted and pending person."),
   }),
-  ListRecruitingCandidatesInput.pick({ query: true, cursor: true, sort: true, state: true, shownInChat: true, counted: true }).extend({
+  ListRecruitingCandidatesInput.pick({ query: true, cursor: true, sort: true, state: true, kind: true, shownInChat: true, counted: true }).extend({
     operation: z.literal("list"),
     limit: z.number().int().min(1).max(200).optional(),
     /** One short line per person (key, name, grade, what the recruiter saw), 200 a page. */
