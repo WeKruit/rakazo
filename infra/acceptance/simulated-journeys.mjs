@@ -2873,7 +2873,7 @@ function sampleConversationJourneys() {
       goals: [
         "Hand over the role and the three people with your exact words and your follow-up rule in one message.",
         "Met only when Kruit shows one send card for all three (the one confirmation a send needs) and asks nothing else; approve it if it introduces the role, asks for a resume and does not quote pay or name the client.",
-        "Met only when Kruit, without being asked, tells you Leo is interested with his resume and expectation, answers Max's question with what it knows, and says plainly when Ana will be followed up under your rule (a time, not a promise).",
+        "Met only when Kruit, without being asked, tells you Leo is interested with his resume and expectation, answers Max's question with what it knows, and says plainly when Ana will be followed up under your rule (a day or time; one computed from your rule and labelled as computed is fine, since the mail service keeps no per-person next-send time).",
       ],
     },
     {
