@@ -1493,20 +1493,11 @@ export async function listRecruitingSchedulingPlans(
     }
   }
   // The plans hold only while the conversation still has the same role at the same revision.
-  const current = await prisma.thread.findFirst({
-    where: {
-      id: input.threadId,
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      activeRecruitingRole: {
-        id: workspace.role.id,
-        revision: workspace.role.revision,
-        archivedAt: null,
-      },
-    },
-    select: { id: true },
+  await assertThreadRole(prisma, actor, {
+    threadId: input.threadId,
+    roleId: workspace.role.id,
+    revision: workspace.role.revision,
   });
-  if (!current) throw new IsolationError();
   return { plans, slots: available, partial: planRows.length > LIMIT };
 }
 export async function bindRecruitingSchedulingOperation(
@@ -1701,4 +1692,29 @@ export async function bindRecruitingSchedulingOperation(
     );
     return { ...boundPlan, verifiedEventId };
   });
+}
+
+/**
+ * One-row check that a conversation still has this live role (at this revision when given): the
+ * end-of-read fence for reads that already hold the role, instead of reading the whole workspace again.
+ */
+export async function assertThreadRole(
+  prisma: Pick<PrismaClient, "thread">,
+  actor: Actor,
+  input: { threadId: string; roleId: string; revision?: number },
+) {
+  const current = await prisma.thread.findFirst({
+    where: {
+      id: input.threadId,
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      activeRecruitingRole: {
+        id: input.roleId,
+        ...(input.revision === undefined ? {} : { revision: input.revision }),
+        archivedAt: null,
+      },
+    },
+    select: { id: true },
+  });
+  if (!current) throw new IsolationError();
 }
