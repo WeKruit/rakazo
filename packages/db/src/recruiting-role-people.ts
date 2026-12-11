@@ -138,7 +138,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     distinctLinkedIn: 0,
   };
   const linkedin = new Set<string>();
-  const byRequirement: Record<string, number> = {};
+  const byMissing = new Map<string, { missing: string[]; people: number }>();
   for (const person of people.values()) {
     counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
     if (person.state) counts[person.state === "verified" ? "qualifying" : person.state] += 1;
@@ -150,13 +150,17 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     if (person.shownInList !== null) counts.shownInChat += 1;
     if (person.counted) counts.countedForRequest += 1;
     if (person.counted && person.unconfirmed.length) counts.countedUnconfirmed += 1;
-    if (person.counted)
-      for (const requirement of person.unconfirmed)
-        byRequirement[requirement] = (byRequirement[requirement] ?? 0) + 1;
+    if (person.counted && person.unconfirmed.length) {
+      const missing = [...person.unconfirmed].sort();
+      const group = byMissing.get(JSON.stringify(missing)) ?? { missing, people: 0 };
+      group.people += 1;
+      byMissing.set(JSON.stringify(missing), group);
+    }
     if (person.linkedinKey) linkedin.add(person.linkedinKey);
   }
   counts.distinctLinkedIn = linkedin.size;
-  if (Object.keys(byRequirement).length) counts.countedUnconfirmedByRequirement = byRequirement;
+  if (byMissing.size)
+    counts.countedUnconfirmedByMissing = [...byMissing.values()].sort((a, b) => b.people - a.people);
   const stageTestContacts = [...people.values()].flatMap((person) =>
     person.stageTestContact ? [person.stageTestContact] : [],
   );
