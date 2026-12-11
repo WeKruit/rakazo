@@ -14,13 +14,16 @@ export function recruitingReadViewFixture(
   api: Pick<typeof rpc.recruiting, "getWorkspace" | "listCandidates" | "listResearch">,
 ) {
   return async (input: ReadRecruitingViewInput, options?: { signal?: AbortSignal }) => {
+    // A first open names no role and reads for the conversation's current one.
+    const first = input.roleId ? undefined : await api.getWorkspace({ threadId: input.threadId });
+    const roleId = input.roleId ?? first?.role.id ?? "";
+    const roleRevisionId = input.roleRevisionId ?? first?.revision.id;
     const data =
       input.kind === "candidates"
-        ? await api.listCandidates({ ...input.query, roleId: input.roleId }, options)
-        : await api.listResearch({ roleId: input.roleId });
+        ? await api.listCandidates({ ...input.query, roleId }, options)
+        : await api.listResearch({ roleId });
     const workspace = await api.getWorkspace({ threadId: input.threadId });
-    const current =
-      workspace?.role.id === input.roleId && workspace.revision.id === input.roleRevisionId;
+    const current = workspace?.role.id === roleId && workspace.revision.id === roleRevisionId;
     return { kind: input.kind, workspace, data: current ? data : null };
   };
 }

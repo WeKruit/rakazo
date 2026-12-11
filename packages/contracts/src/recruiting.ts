@@ -1038,13 +1038,21 @@ export type RecruitingAssessmentAskTarget = z.infer<typeof RecruitingAssessmentA
 
 /** One display read followed by a fresh thread binding check; not a serializable DB snapshot. */
 export const ReadRecruitingViewInput = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("candidates"),
-    threadId: RecruitingId,
-    roleId: RecruitingId,
-    roleRevisionId: RecruitingId,
-    query: ListRecruitingCandidatesInput.omit({ roleId: true }),
-  }),
+  z
+    .strictObject({
+      kind: z.literal("candidates"),
+      threadId: RecruitingId,
+      /**
+       * Omitted together on a first open: the read is for the conversation's current role and
+       * revision, which the response's workspace names.
+       */
+      roleId: RecruitingId.optional(),
+      roleRevisionId: RecruitingId.optional(),
+      query: ListRecruitingCandidatesInput.omit({ roleId: true }),
+    })
+    .refine((input) => (input.roleId === undefined) === (input.roleRevisionId === undefined), {
+      message: "roleId and roleRevisionId go together",
+    }),
   z.strictObject({
     kind: z.literal("research"),
     offset: z.number().int().min(0).optional(),
