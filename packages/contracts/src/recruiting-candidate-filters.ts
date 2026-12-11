@@ -54,6 +54,12 @@ export const RolePeopleCountsSchema = z.strictObject({
    * 12-10 16:01: the count stays, the role says how many of it are unconfirmed).
    */
   countedUnconfirmed: z.number().int().nonnegative(),
+  /**
+   * Per current hard requirement, how many counted people the evidence leaves it unconfirmed for,
+   * so a question about one requirement is answered from data (rounds BA–BB 12-11: agents counted
+   * names themselves and reported 9 or 39 where the records held 6 and 35).
+   */
+  countedUnconfirmedByRequirement: z.record(z.string(), z.number().int().positive()).optional(),
   /** Distinct LinkedIn profiles among the saved rows. */
   distinctLinkedIn: z.number().int().nonnegative(),
 });

@@ -27,6 +27,8 @@ describe("role people", () => {
       countedForRequest: 2,
       // User decision 12-10 16:01: the count keeps people with a must-have unconfirmed and says how many.
       countedUnconfirmed: 1,
+      // Rounds BA–BB 12-11: a question about one requirement is answered from this, not a recount.
+      countedUnconfirmedByRequirement: { Fintech: 1 },
       distinctLinkedIn: 3,
     });
   });

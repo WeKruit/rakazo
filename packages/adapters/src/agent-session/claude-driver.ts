@@ -1477,7 +1477,7 @@ async function runClaudeQuery(
             : []),
           ...(endpoint.recruiting
             ? [
-                "When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.",
+                `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does${roleAgent ? ", except on a turn a background job's result started (run_facts says so): there nothing you write reaches them and only message_user does, and a list posted with calibration_round already carries the request's count" : ""}. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
               ]
             : []),
           ...(endpoint.recruiting ? [
@@ -2028,7 +2028,13 @@ async function runClaudeQuery(
           // denied tool result so pending work, an explicit message, or a peer can continue.
           const cardOnlyCancellation = answeredCard && run.input?.payload.cancellationShownOnCard &&
             !answeredSteer && !mailInputId && !owed && !awaitingBackground && !run.continuedAfterCancellation;
-          const publicAnswer = !cardOnlyCancellation && (resolvedMail ||
+          // A role turn a background job started (a search event, a re-check, a continuation) posts
+          // nothing by itself: the system posts each list with the request's count, and the role
+          // speaks with message_user. Rounds AQ–BE: every such wake (about ten in four minutes)
+          // posted a fresh reply, and each restated the question the recruiter had not answered.
+          const backgroundOnly =
+            roleAgent && !mailInputId && run.input?.kind === "followUp" && !answeredSteer;
+          const publicAnswer = !cardOnlyCancellation && !backgroundOnly && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
           if (publicAnswer && m.subtype === "success" && m.result.trim()) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
@@ -2043,7 +2049,7 @@ async function runClaudeQuery(
             if (receipt)
               await projection.postText(id, receipt.text, answerId, receipt.cardMessageId);
             else await projection.postText(id, m.result, answerId);
-          } else if (!mailInputId) {
+          } else if (!mailInputId && !backgroundOnly) {
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
