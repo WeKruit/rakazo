@@ -166,7 +166,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
     const changes = [
       ...(role.since.verifiedPresented
         ? [
-            `${plural(role.since.verifiedPresented, "verified person", "verified people")} presented`,
+            `${plural(role.since.verifiedPresented, "person", "people")} who count toward the request presented`,
           ]
         : []),
       ...(role.since.emailsSent ? [`${plural(role.since.emailsSent, "email")} sent`] : []),

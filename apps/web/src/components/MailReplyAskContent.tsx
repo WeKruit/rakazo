@@ -5,6 +5,7 @@ import { Badge, Button, Input, Textarea } from "@rakazo/ui-web";
 import { ChevronDown, Mail } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { readCardDraft, writeCardDraft } from "../lib/composer-draft";
 import { LoadingState } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
 
@@ -13,17 +14,30 @@ export function MailReplyAskContent({
   reply,
   canAnswer,
   onAnswer,
+  draftKey,
 }: {
   reply: MailReply;
   canAnswer: boolean;
   onAnswer: (answer: AskAnswer) => Promise<void>;
+  /** The card's own key: an edit not yet sent survives a reload. */
+  draftKey?: string;
 }) {
   const { t, i18n } = useLingui();
   const id = useId();
   const inFlight = useRef(false);
-  const [body, setBody] = useState(reply.body);
-  const [cc, setCc] = useState(reply.cc.join(", "));
-  const [showCc, setShowCc] = useState(reply.cc.length > 0);
+  const original = { body: reply.body, cc: reply.cc.join(", ") };
+  const keepKey = reply.status === "needs_approval" ? draftKey : undefined;
+  const [edited] = useState(() => readCardDraft(keepKey ?? "", original));
+  const [body, setBody] = useState(edited.body);
+  const [cc, setCc] = useState(edited.cc);
+  const [showCc, setShowCc] = useState(edited.cc.length > 0);
+  useEffect(() => {
+    if (!draftKey) return;
+    writeCardDraft(
+      draftKey,
+      keepKey && (body !== original.body || cc !== original.cc) ? { body, cc } : undefined,
+    );
+  }, [draftKey, keepKey, body, cc, original.body, original.cc]);
   const [expanded, setExpanded] = useState(reply.status !== "sent" && reply.status !== "discarded");
   const [pending, setPending] = useState<"send" | "discard" | null>(null);
   const [accepted, setAccepted] = useState<"send" | "discard" | null>(null);

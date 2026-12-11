@@ -84,3 +84,39 @@ export function writeComposerDraft(
     // Quota or private-mode failures: the draft still lives in memory.
   }
 }
+
+/**
+ * What the recruiter has started on an open card (typed answer, picked options, form fields, an
+ * edited email) survives a reload or a closed tab the same way the composer's draft does. Keyed
+ * by the card's message and block, so it can never land on another card. Secrets are never kept.
+ */
+export const CARD_DRAFT_STORAGE_PREFIX = "rakazo.cardDraft.";
+
+export function readCardDraft<T>(
+  cardKey: string,
+  fallback: T,
+  storage: DraftStorage | null = getLocalStorage(),
+): T {
+  if (!storage || !cardKey) return fallback;
+  try {
+    const stored = storage.getItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`);
+    return stored === null ? fallback : (JSON.parse(stored) as T);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Saves what was started on a card; undefined forgets it (answered, closed or sent). */
+export function writeCardDraft(
+  cardKey: string,
+  value: unknown,
+  storage: DraftStorage | null = getLocalStorage(),
+): void {
+  if (!storage || !cardKey) return;
+  try {
+    if (value === undefined) storage.removeItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`);
+    else storage.setItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`, JSON.stringify(value));
+  } catch {
+    // Quota or private-mode failures: the card still holds it in memory.
+  }
+}
