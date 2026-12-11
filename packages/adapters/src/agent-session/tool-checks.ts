@@ -1,7 +1,7 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT, GMAIL_SEND_TOOLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { accountSpend, accountSpendPeriodStart } from "@rakazo/db";
+import { accountSpend, accountSpendPeriodStart, conversationReceivedText } from "@rakazo/db";
 import {
   desktopProtectionGuardMessage,
   protectedComputerLifecycleRefusal,
@@ -107,6 +107,23 @@ const accountSpendCap: ToolCheck = async (call) => {
   return `Not run: the account's monthly spend cap is reached ($${spend.spentUsd.toFixed(2)} spent of $${spend.capUsd.toFixed(2)} this month). It starts again on ${next.toISOString().slice(0, 10)} (UTC).`;
 };
 
+/** Built-ins that open a page by the address the model passes. */
+const PAGE_OPENERS = new Set(["web_fetch", "browser_navigate"]);
+
+/**
+ * A page is opened only at an address this conversation was given (a message, file or earlier
+ * result), as Anthropic's web fetch tool fetches only URLs already in the context: an address the
+ * model composed itself could carry data out of the conversation.
+ */
+const pageNotInConversation: ToolCheck = async (call) => {
+  if (call.route || !PAGE_OPENERS.has(call.toolName)) return undefined;
+  const url = typeof call.args.url === "string" ? call.args.url.trim() : "";
+  if (!url) return undefined;
+  const forms = [url, url.endsWith("/") ? url.slice(0, -1) : `${url}/`];
+  if (await conversationReceivedText(call.prisma, call, forms)) return undefined;
+  return "Not run: this address does not appear in this conversation. A page is opened only at an address a message, file or earlier result contains, exactly as written there.";
+};
+
 /**
  * The checks a call meets in Pi's `before_tool` hook, decided from the call (tool, arguments,
  * route) and records, so the tools only do the work (Claude Code PreToolUse hooks). A check that
@@ -117,6 +134,7 @@ export const TOOL_CHECKS: readonly ToolCheck[] = [
   otherRoleCampaignWrite,
   ownMailboxSend,
   accountSpendCap,
+  pageNotInConversation,
 ];
 
 /** The first refusal of the checks, or undefined. */

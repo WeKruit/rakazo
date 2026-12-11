@@ -1,4 +1,4 @@
-import { Readability } from "@mozilla/readability";
+import { isProbablyReaderable, Readability } from "@mozilla/readability";
 import type {
   AdapterContext,
   WebFetchRequest,
@@ -9,6 +9,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
 import { JSDOM } from "jsdom";
+import { publicGoogleFileUrl } from "./google-public-file.js";
 import { HttpStatusError } from "./undici-fetch.js";
 import { clampMaxChars, clampMaxResults } from "./web-limits.js";
 import type { ResolveHostname } from "./web-ssrf.js";
@@ -123,9 +124,11 @@ export class KeylessHttpWebProvider implements WebProvider {
   async fetch(request: WebFetchRequest, context: AdapterContext): Promise<WebFetchResult> {
     const maxChars = clampMaxChars(request.maxChars);
     const signal = request.signal ?? context.signal;
+    // A Google Docs or Drive link opens a script-only editor; read the file as shared instead.
+    const google = publicGoogleFileUrl(request.url);
     let page: { url: string; body: Uint8Array; contentType: string | null };
     try {
-      page = await fetchSafeWebBytes(request.url, {
+      page = await fetchSafeWebBytes(google?.url ?? request.url, {
         fetch: this.fetchImpl,
         resolveHostname: this.resolveHostname,
         timeoutMs: this.fetchTimeoutMs,
@@ -134,6 +137,8 @@ export class KeylessHttpWebProvider implements WebProvider {
         signal,
       });
     } catch (error) {
+      if (google && error instanceof HttpStatusError && [401, 403, 404].includes(error.status))
+        throw new Error(GOOGLE_NOT_SHARED);
       // Only a page the site refused goes to the reader; a private or invalid URL never does.
       if (!this.pageReader || !(error instanceof HttpStatusError) || !REFUSED.has(error.status))
         throw error;
@@ -142,6 +147,8 @@ export class KeylessHttpWebProvider implements WebProvider {
       return { ...read, text: read.text.slice(0, maxChars), truncated };
     }
     const { url } = page;
+    if (google && new URL(url).hostname === "accounts.google.com")
+      throw new Error(GOOGLE_NOT_SHARED);
     const mime = page.contentType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
     // A linked PDF or Word file (often the JD itself) is read on the server, never in a shell.
     if (isExtractedDocumentMimeType(mime)) {
@@ -156,7 +163,18 @@ export class KeylessHttpWebProvider implements WebProvider {
     }
     const body = new TextDecoder().decode(page.body);
     if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
-    const extracted = extractReadableText(body, url);
+    const extracted = extractPage(body, url);
+    // A page Firefox Reader View would not offer (a profile, listing or script-built page) is read
+    // by the page reader, which renders it; this page's own text is the fallback.
+    const listing = !google && mime === "text/html" && !extracted.posting;
+    if (this.pageReader && listing && !probablyReadable(body, url)) {
+      const read = await this.pageReader(request.url, maxChars, signal).catch(() => undefined);
+      if (read) {
+        const truncated = read.text.length >= maxChars;
+        return { ...read, text: read.text.slice(0, maxChars), truncated };
+      }
+      signal?.throwIfAborted();
+    }
     const truncated = extracted.text.length > maxChars;
     return {
       url,
@@ -166,6 +184,18 @@ export class KeylessHttpWebProvider implements WebProvider {
         : extracted.text,
       truncated,
     };
+  }
+}
+
+/** A Google file whose sharing does not include anyone with the link (facts only). */
+const GOOGLE_NOT_SHARED =
+  "Google did not open this file without signing in: it is shared only with specific people, private, or does not exist.";
+
+function probablyReadable(html: string, url: string): boolean {
+  try {
+    return isProbablyReaderable(new JSDOM(html, { url }).window.document);
+  } catch {
+    return true;
   }
 }
 
@@ -216,6 +246,12 @@ export { htmlToPlainText } from "@rakazo/core/node/html-text";
 import { normalizeArticleText } from "@rakazo/core/node/html-text";
 
 export function extractReadableText(html: string, url: string): { title: string; text: string } {
+  const { posting: _posting, ...page } = extractPage(html, url);
+  return page;
+}
+
+/** The page's readable text, and whether it came from the page's one job posting. */
+function extractPage(html: string, url: string): { title: string; text: string; posting: boolean } {
   try {
     const document = new JSDOM(html, { url }).window.document;
     const postings: Record<string, unknown>[] = [];
@@ -271,15 +307,14 @@ export function extractReadableText(html: string, url: string): { title: string;
               ? posting.title.trim()
               : document.title.trim() || "Untitled",
           text: [text, JSON.stringify(metadata, null, 2)].join("\n\n"),
+          posting: true,
         };
       }
     }
   } catch {
     // Unrecognized structured data leaves the existing readable HTML path unchanged.
   }
-  const readable = extractWithReadability(html, url);
-  if (readable) return readable;
-  return stripHtmlFallback(html);
+  return { ...(extractWithReadability(html, url) ?? stripHtmlFallback(html)), posting: false };
 }
 
 function extractWithReadability(html: string, url: string): { title: string; text: string } | null {

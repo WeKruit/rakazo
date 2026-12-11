@@ -22,6 +22,7 @@ export function reviewedMaterialDrafts(
     instantlyActivationShown?: InstantlyActivationDisplay;
     mailReplyApproval?: { body: string; subject: string };
     gmailAttachment?: { hash: string };
+    fileLink?: { artifactId: string; hash: string };
   } | null;
   const campaign = shown?.instantlyActivationShown;
   if (campaign)
@@ -41,8 +42,10 @@ export function reviewedMaterialDrafts(
       recipients,
       body: [mail.subject, mail.body].join("\n"),
       attachmentArtifactId:
-        typeof args.attachmentArtifactId === "string" ? args.attachmentArtifactId : undefined,
-      attachmentHash: shown?.gmailAttachment?.hash,
+        typeof args.attachmentArtifactId === "string"
+          ? args.attachmentArtifactId
+          : shown?.fileLink?.artifactId,
+      attachmentHash: shown?.gmailAttachment?.hash ?? shown?.fileLink?.hash,
     },
   ];
 }
