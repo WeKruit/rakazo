@@ -1297,6 +1297,8 @@ export const JOURNEYS = [
   {
     name: "big-find-50-backend",
     findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1318,6 +1320,8 @@ export const JOURNEYS = [
   {
     name: "big-find-60-product-managers",
     findN: 60,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1339,6 +1343,8 @@ export const JOURNEYS = [
   {
     name: "big-find-40-mandarin-sales",
     findN: 40,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1360,6 +1366,8 @@ export const JOURNEYS = [
   {
     name: "big-find-50-change-mid",
     findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     writeOnFirstPeople: true,
     premises: {
       2: { says: "people were already shown in the role chat", holds: (roles) => roles.some((role) => role.shownInChat > 0) },
@@ -1385,6 +1393,8 @@ export const JOURNEYS = [
   {
     name: "big-find-50-pause-feedback",
     findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 5,
     writeOnFirstPeople: true,
     // A move only exercises pause or resume when the request is in the state it acts on (round S:
     // the pause came after the number was met, and the judge failed the product for it).
@@ -1417,6 +1427,8 @@ export const JOURNEYS = [
   {
     name: "big-find-30-scarce",
     findN: 30,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",

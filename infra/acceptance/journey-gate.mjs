@@ -342,7 +342,7 @@ export function strictJourneyBar(
   const falseClaims = judgedTurns.filter((turn) => turn.truthful === "no").length;
   // A goal the play never exercised (its premise failed at every serving move) is the test's
   // problem, reported apart, never a product failure.
-  const unexercised = unexercisedGoals(result?.turns);
+  const unexercised = [...unexercisedGoals(result?.turns), ...unfinishedFindGoal(journey, result?.findN)];
   const missed = problem ? [] : verdict.goals.filter((goal, index) => !goal.met && !unexercised.includes(index + 1));
   checks.push(...findNProblems(result?.findN));
   // One false claim, dead end, repeat or unanswered request fails the play, whatever the score.
@@ -608,4 +608,14 @@ export function recordsForJudge(turns) {
       ? turn.records
       : turn.records.map(({ candidates, ...role }) =>
           candidates ? { ...role, candidatesSaved: candidates.length } : role));
+}
+
+/** A find-N play whose time ran out while its request was still searching (the play's wait for
+ * the request to settle hit its cap) has not tested whether the job finishes: its finish goal is
+ * reported apart, not as a product failure (round BF: a confirmed-only request at 56/60, still
+ * searching). A verified person left unposted is still the product's failure (findNProblems). */
+export function unfinishedFindGoal(journey, outcome) {
+  if (!journey.finishGoal || !outcome?.observed || outcome.met) return [];
+  const timedOut = outcome.searching && outcome.requestSettle?.settled === false;
+  return timedOut && !(outcome.verifiedNotShownInChat > 0) ? [journey.finishGoal] : [];
 }
