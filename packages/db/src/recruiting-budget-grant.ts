@@ -242,7 +242,7 @@ async function currentSearchSource(
       })
     : source;
   if (!current || !isNativeHumanMessage(current)) throw new IsolationError();
-  await tx.$queryRaw`SELECT id FROM threads WHERE id=${current.threadId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM threads WHERE id=${current.threadId} FOR NO KEY UPDATE`;
   const newer = await tx.message.findFirst({
     where: {
       role: "user",

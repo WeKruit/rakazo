@@ -18,13 +18,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArtifactFileCard } from "../components/ArtifactFileCard";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { fetchArtifactBytes } from "../lib/artifact-open";
-import { retryTransientRead } from "../lib/read-retry";
 import type { RecruitingReadCache } from "../lib/recruiting-read-cache";
-import {
-  clearRecruitingReads,
-  rememberRecruitingRead,
-  savedRecruitingRead,
-} from "../lib/recruiting-read-cache";
+import { clearRecruitingReads, savedRecruitingRead } from "../lib/recruiting-read-cache";
 import { rpc } from "../lib/rpc";
 import { AvailabilityRanges } from "./recruiting/AvailabilityRanges";
 import { useRecruitingDetail } from "./recruiting/detail";
@@ -455,7 +450,8 @@ function SavedCorrespondenceView({
       if (backButton.current?.getClientRects().length) backButton.current.focus();
     } else railTrigger.current?.focus();
   }, [mobileConversation]);
-  const key = JSON.stringify([artifactTarget, view, refreshSignal, refresh]);
+  // A Refresh the recruiter asks for is a new read; a live update revalidates the same one.
+  const key = JSON.stringify([artifactTarget, view, refresh]);
   const savedWorkspace = readCacheScope
     ? (savedRecruitingRead(readCache, `${readCacheScope}:workspace`) as
         | { workspace: Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>> }
@@ -465,76 +461,39 @@ function SavedCorrespondenceView({
     readCacheScope && savedWorkspace?.workspace
       ? `${readCacheScope}:correspondence:${JSON.stringify([view, artifactTarget, savedWorkspace.workspace.role.id, savedWorkspace.workspace.revision.id])}`
       : undefined;
-  const [read, setRead] = useState<{
-    key: string;
-    scopeKey?: string;
-    data?: SavedCorrespondence;
-    failed?: boolean;
-    fresh?: boolean;
-  }>();
+  const read = useKeyedRead<SavedCorrespondence>(
+    initialPage ? null : JSON.stringify([scopeKey, key]),
+    (signal) => rpc.recruiting.correspondence({ ...artifactTarget, view }, { signal }),
+    cacheKey ? { cache: readCache, key: cacheKey } : {},
+    refreshSignal,
+  );
+  const readError = read.failed ? read.error : undefined;
   useEffect(() => {
-    if (initialPage) return;
-    let cancelled = false;
-    const abort = new AbortController();
-    const cacheEpoch = readCache?.epoch;
-    setRead((current) => ({
-      key,
-      scopeKey,
-      data:
-        (cacheKey
-          ? (savedRecruitingRead(readCache, cacheKey) as SavedCorrespondence | undefined)
-          : undefined) ?? (readCache && current?.scopeKey === scopeKey ? current?.data : undefined),
-    }));
-    void retryTransientRead(
-      () => rpc.recruiting.correspondence({ ...artifactTarget, view }, { signal: abort.signal }),
-      abort.signal,
+    if (
+      readError &&
+      typeof readError === "object" &&
+      "code" in readError &&
+      ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(String(readError.code))
     )
-      .then((data) => {
-        if (cancelled) return;
-        // Invalidated in flight: not trusted, but the view must not stay loading.
-        if (readCache && cacheEpoch !== readCache.epoch)
-          return setRead({ key, scopeKey, failed: true });
-        rememberRecruitingRead(readCache, cacheKey, data, cacheEpoch);
-        setRead({ key, scopeKey, data, fresh: true });
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          if (
-            error &&
-            typeof error === "object" &&
-            "code" in error &&
-            ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(String(error.code))
-          ) {
-            clearRecruitingReads(readCache, readCacheScope);
-            setRead({ key, scopeKey, failed: true });
-          } else
-            setRead((current) =>
-              current?.key === key && current.scopeKey === scopeKey
-                ? { ...current, failed: true }
-                : { key, scopeKey, failed: true },
-            );
-        }
-      });
-    return () => {
-      cancelled = true;
-      abort.abort();
-    };
-  }, [key, cacheKey, readCache, readCacheScope, scopeKey, initialPage]);
+      clearRecruitingReads(readCache, readCacheScope);
+  }, [readError, readCache, readCacheScope]);
   const current = initialPage
-    ? { key, scopeKey, data: initialPage.correspondence, fresh: true, failed: false }
-    : read?.key === key && read.scopeKey === scopeKey
-      ? read
-      : undefined;
+    ? { data: initialPage.correspondence, fresh: true, failed: false }
+    : read.loading
+      ? undefined
+      : { data: read.data, fresh: read.data !== undefined && !read.saved, failed: read.failed };
   const data = current?.data;
   const workspaceRead = useKeyedRead(
     !page && view === "inbox" && data?.roleId && threadId
-      ? JSON.stringify([scopeKey, data.roleId, threadId, refreshSignal, refresh])
+      ? JSON.stringify([scopeKey, data.roleId, threadId])
       : null,
     async () => {
       const workspace = await rpc.recruiting.getWorkspace({ threadId: threadId! });
       if (workspace?.role.id !== data?.roleId) throw new Error("Role changed");
       return workspace;
     },
+    {},
+    [refreshSignal, refresh],
   );
   const workspace = page?.workspace ?? workspaceRead.data;
   const target = workspace?.crmTarget?.target;
@@ -1111,6 +1070,11 @@ function SavedCorrespondenceView({
                     <SchedulingPlanForm
                       key={planKey}
                       originalEmail={parsed.data}
+                      conversation={
+                        "groupId" in artifactTarget
+                          ? { groupId: artifactTarget.groupId }
+                          : { botId: artifactTarget.botId }
+                      }
                       roleRevision={workspace.role.revision}
                       candidate={
                         selectedPerson?.name &&

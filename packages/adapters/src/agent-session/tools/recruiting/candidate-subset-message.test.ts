@@ -145,4 +145,19 @@ describe("showing a candidate evidence subset", () => {
     await candidatesTool(deps).run({ operation: "list", roleId: "role" }, call);
     expect(mocks.read.mock.calls[1]![2]).toMatchObject({ limit: 10 });
   });
+
+  it("says a list's show posted nothing when the page was not posted", async () => {
+    // Round AT solo: asked to re-post two people, the role ran list with show:true in its own chat,
+    // where show posts nothing, and told the recruiter the cards were above.
+    mocks.turn.mockResolvedValue(turn);
+    mocks.read.mockResolvedValue({ items: [{ candidateKey: "one", name: "One" }] });
+    mocks.publish.mockClear();
+    const deps = { artifacts: {}, prisma: {} } as unknown as RecruitingToolDeps;
+    const output = (await candidatesTool(deps).run(
+      { operation: "list", roleId: "role", query: "One", show: true },
+      call,
+    )) as Record<string, unknown>;
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(output.posted).toMatch(/^Nothing was posted/);
+  });
 });

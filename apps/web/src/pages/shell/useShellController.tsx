@@ -604,6 +604,9 @@ export function useShellController(visit: string | null) {
   } = shellComputer;
 
   const {
+    accountRecruitingRefresh,
+    crmRecruitingRefresh,
+    inboxRecruitingRefresh,
     recruitingOutage,
     reconnectNeedsRecruitingRead,
     refreshRecruitingReads,
@@ -680,6 +683,7 @@ export function useShellController(visit: string | null) {
     refreshBots,
     markBotReadIfVisible,
     activeGroup,
+    rosterLoaded: initialBotsLoaded,
     manuallyUnread,
     readVisibleGroups,
     setGroups,
@@ -1372,6 +1376,9 @@ export function useShellController(visit: string | null) {
     panel,
     setPanelState,
     recruitingRefresh,
+    accountRecruitingRefresh,
+    crmRecruitingRefresh,
+    inboxRecruitingRefresh,
     setRecruitingRefresh,
     roleChatOpen,
     setRoleChatOpen,

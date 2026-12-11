@@ -114,6 +114,7 @@ vi.mock("../../lib/rpc", async (importOriginal) => ({
       ),
       head: vi.fn().mockResolvedValue(null),
       markRead: vi.fn().mockResolvedValue({ ok: true }),
+      prepare: vi.fn(async () => ({ ok: true })),
     },
     artifacts: { create: shellApi.createArtifact },
     routines: {

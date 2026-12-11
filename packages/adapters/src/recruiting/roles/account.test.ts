@@ -10,6 +10,7 @@ vi.mock("@rakazo/db", async (original) => ({
   createRepos: vi.fn(),
   createGroupRepos: vi.fn(),
   getRecruitingWorkspace: vi.fn(),
+  getRecruitingWorkspaces: vi.fn(),
   listRecruitingFeedback: vi.fn(),
   readRecruitingSearchQuality: vi.fn(),
   readRecruitingVerdictPatterns: vi.fn(),
@@ -170,6 +171,11 @@ beforeEach(() => {
   vi.mocked(db.createRepos).mockReturnValue({
     getBot: async (_actor: Actor, id: string) => ({ id, thread: { id: `thread-${id.slice(4)}` } }),
   } as never);
+  vi.mocked(db.createGroupRepos).mockReturnValue({
+    getGroupTargets: async () => new Map(),
+  } as never);
+  // No up-front answers: each role takes the one-conversation read, as before the batch.
+  vi.mocked(db.getRecruitingWorkspaces).mockResolvedValue(new Map());
   vi.mocked(db.getRecruitingWorkspace).mockImplementation(
     async (_prisma, _actor, { threadId }) =>
       ({

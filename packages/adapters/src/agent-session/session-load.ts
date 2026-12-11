@@ -43,6 +43,7 @@ import { createAccountModels } from "./harness-models.js";
 import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import type { ContextSeen } from "./role-context.js";
 import { roleContextFor } from "./role-context.js";
+import { readRoleState } from "../recruiting/candidates/candidate-page.js";
 import { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
 import { type RunInputFacts, runFactsFor } from "./run-facts.js";
 import type { SessionConfig } from "./session-config.js";
@@ -491,6 +492,16 @@ export async function loadSessionConfig(
         readRecruiterMailHistory: (scope) => readRoleRecruiterHistory(deps.prisma, scope),
         readRoleMail: (scope) => readRoleMailEvidence(deps.prisma, scope, { includeText: false }),
         roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
+        // The role chat's role, read when the run starts (a chat can switch roles mid-session).
+        roleState: async (scope) => {
+          const roleId = (
+            await deps.prisma.thread.findUnique({
+              where: { id: scope.threadId },
+              select: { activeRecruitingRoleId: true },
+            })
+          )?.activeRecruitingRoleId;
+          return roleId ? readRoleState(deps.prisma, scope, roleId) : null;
+        },
       },
       { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
     ),
