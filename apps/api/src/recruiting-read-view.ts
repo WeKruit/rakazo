@@ -29,6 +29,31 @@ export async function readRecruitingView(
   };
   const matches = (workspace: Awaited<ReturnType<typeof getRecruitingWorkspace>>) =>
     workspace?.role.id === input.roleId && workspace.revision.id === input.roleRevisionId;
+  /**
+   * The end-of-read check: one row saying the conversation still has this live role at the
+   * revision the page asked for. Only when it fails is the whole workspace read again, so the page
+   * learns what changed.
+   */
+  const stillMatches = async () => {
+    const [current, allowed] = await Promise.all([
+      deps.prisma.thread.findFirst({
+        where: {
+          id: input.threadId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          activeRecruitingRole: {
+            id: input.roleId,
+            currentRevisionId: input.roleRevisionId,
+            archivedAt: null,
+          },
+        },
+        select: { id: true },
+      }),
+      stillAuthorized?.() ?? true,
+    ]);
+    if (!allowed) throw new ORPCError("UNAUTHORIZED");
+    return current !== null;
+  };
   const initial = await readWorkspace();
   if (!matches(initial))
     return input.kind === "candidates"
@@ -39,14 +64,12 @@ export async function readRecruitingView(
       ...input.query,
       roleId: input.roleId,
     });
-    const workspace = await readWorkspace();
+    const current = await stillMatches();
     return {
       kind: "candidates" as const,
-      workspace,
+      workspace: current ? initial : await readWorkspace(),
       data:
-        matches(workspace) &&
-        data.roleId === input.roleId &&
-        data.roleRevisionId === input.roleRevisionId
+        current && data.roleId === input.roleId && data.roleRevisionId === input.roleRevisionId
           ? data
           : null,
     };
@@ -55,10 +78,10 @@ export async function readRecruitingView(
     roleId: input.roleId,
     offset: input.offset ?? 0,
   });
-  const workspace = await readWorkspace();
+  const current = await stillMatches();
   return {
     kind: "research" as const,
-    workspace,
-    data: matches(workspace) ? data : null,
+    workspace: current ? initial : await readWorkspace(),
+    data: current ? data : null,
   };
 }
