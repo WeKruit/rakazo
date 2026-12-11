@@ -19,6 +19,8 @@ const OVERVIEW_CONCURRENCY = 8;
 const EXTERNAL_CONCURRENCY = 12;
 /** A role's optional sources (campaign, calendar) that take longer are reported partial. */
 export const OVERVIEW_SOURCE_MS = 8_000;
+/** A saved interested number newer than this is shown without asking the mail service again. */
+export const SAVED_INTEREST_MS = 15 * 60_000;
 
 const INTERESTED = new Set([1, 2, 3, 4]);
 
@@ -45,6 +47,11 @@ export type SavedRole = {
   shortlist: { total: number; dates: (string | null)[] };
   contacted: number;
   replied: number;
+  /**
+   * Interested people across the role's campaigns as last saved from complete campaign reads, and
+   * the oldest of those reads; null when any campaign has no saved number.
+   */
+  interest?: { interested: number; observedAt: string } | null;
 };
 /** One role's reads. Each is given a signal that ends with the request or the source budget. */
 export type OverviewReads = {
@@ -131,11 +138,11 @@ function savedRole(group: OverviewGroup, roleId: string, saved: SavedRole): Recr
     shortlistedDates: saved.shortlist.dates,
     replied: saved.replied,
     contacted: saved.contacted,
-    interested: null,
+    interested: saved.interest?.interested ?? null,
     incomplete: true,
     bookings: [],
     bookingUnknown: true,
-    unread: ["campaign", "calendar"],
+    unread: saved.interest ? ["calendar"] : ["campaign", "calendar"],
   };
 }
 
@@ -175,7 +182,16 @@ async function funnelRole(
   signal: AbortSignal,
   sourceMs: number,
   external: Limit,
+  savedInterest: SavedRole["interest"],
+  now: number,
 ): Promise<RecruitingOverviewRole> {
+  if (savedInterest && now - Date.parse(savedInterest.observedAt) < SAVED_INTEREST_MS)
+    return {
+      ...base,
+      interested: savedInterest.interested,
+      incomplete: false,
+      unread: ["calendar"],
+    };
   const campaign = await optional(
     external,
     (budget) => reads.campaign(group, budget),
@@ -185,7 +201,7 @@ async function funnelRole(
   // A campaign that did not answer stays unread and its number unknown, marked incomplete.
   return {
     ...base,
-    interested: campaign ? campaignInterested(campaign) : base.interested,
+    interested: campaign ? (campaignInterested(campaign) ?? base.interested) : base.interested,
     incomplete: !campaign,
     unread: [...(campaign ? [] : (["campaign"] as const)), "calendar"],
   };
@@ -258,7 +274,16 @@ export async function* streamRecruitingOverview(
       if (signal.aborted) return;
       const base = savedRole(group, roleId, saved);
       push({ kind: "role", role: base });
-      const funnel = funnelRole(base, group, reads, signal, sourceMs, external);
+      const funnel = funnelRole(
+        base,
+        group,
+        reads,
+        signal,
+        sourceMs,
+        external,
+        saved.interest,
+        now,
+      );
       const bookings = bookingsRole(base, group, reads, signal, now, sourceMs, external);
       sources.push(
         funnel.then(

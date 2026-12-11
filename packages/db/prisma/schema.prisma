@@ -1507,6 +1507,7 @@ model Secret {
 model McpServer {
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingRoleCampaigns RecruitingRoleCampaign[]
+  recruitingCampaignInterest RecruitingCampaignInterest[]
   recruitingSendingMailboxes RecruitingSendingMailbox[]
   recruitingCrmLeads RecruitingCrmLead[]
   recruitingCrmRoles RecruitingCrmRole[]
@@ -1834,6 +1835,7 @@ model RecruitingRole {
   interviewRead RecruitingInterviewRead?
   inboxMessages RecruitingInboxMessage[]
   campaigns RecruitingRoleCampaign[]
+  campaignInterest RecruitingCampaignInterest[]
   crmWorkspaceAttachment RecruitingCrmWorkspaceAttachment?
   crmBindingEffectId String? @unique
   crmBindingEffect ExternalEffect? @relation("RecruitingCrmBinding", fields: [crmBindingEffectId], references: [id], onDelete: NoAction)
@@ -2513,6 +2515,25 @@ model RecruitingRoleCampaign {
   @@index([mcpServerId, userId])
   @@index([userId])
   @@map("recruiting_role_campaigns")
+}
+
+/// Leads a role campaign's mail service marks interested or further, from the campaign read that saw
+/// every lead. Home and the Sequence page read it instead of asking the mail service per page.
+model RecruitingCampaignInterest {
+  roleId String
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  mcpServerId String
+  mcpServer McpServer @relation(fields: [mcpServerId], references: [id], onDelete: Cascade)
+  campaignId String
+  userId String
+  spaceId String
+  sourceRevision Int
+  interested Int
+  leads Int
+  observedAt DateTime
+
+  @@id([roleId, mcpServerId, campaignId])
+  @@map("recruiting_campaign_interest")
 }
 
 /// A sending address this account confirmed (or adopted) for outreach. The receipt of setting it
