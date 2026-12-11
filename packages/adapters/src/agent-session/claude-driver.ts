@@ -40,6 +40,7 @@ import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { postPeopleBeyondTarget } from "../recruiting/candidates/post-beyond-target.js";
 import { recheckShownPeople } from "../recruiting/candidates/recheck-shown.js";
+import { continueOpenRequest } from "../recruiting/search/continue-open-request.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
@@ -706,6 +707,8 @@ async function runClaudeQuery(
         await recheckShownPeople(db, key, (candidateKeys) =>
           tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
         );
+      // An open find-N request with nothing running gets its continuation notice (P6).
+      if (roleAgent) await continueOpenRequest(db, key);
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};
       return { decision: "block" as const, reason: reasons.join(" ") };
