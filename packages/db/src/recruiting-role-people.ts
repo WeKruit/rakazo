@@ -130,6 +130,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     distinctLinkedIn: 0,
   };
   const linkedin = new Set<string>();
+  const byRequirement: Record<string, number> = {};
   for (const person of people.values()) {
     counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
     if (person.state) counts[person.state] += 1;
@@ -141,9 +142,13 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     if (person.shownInList !== null) counts.shownInChat += 1;
     if (person.counted) counts.countedForRequest += 1;
     if (person.counted && person.unconfirmed.length) counts.countedUnconfirmed += 1;
+    if (person.counted)
+      for (const requirement of person.unconfirmed)
+        byRequirement[requirement] = (byRequirement[requirement] ?? 0) + 1;
     if (person.linkedinKey) linkedin.add(person.linkedinKey);
   }
   counts.distinctLinkedIn = linkedin.size;
+  if (Object.keys(byRequirement).length) counts.countedUnconfirmedByRequirement = byRequirement;
   const stageTestContacts = [...people.values()].flatMap((person) =>
     person.stageTestContact ? [person.stageTestContact] : [],
   );
