@@ -265,7 +265,7 @@ it.each(["+1 202 555 0123", null])("shows all email contacts and observed link a
   const link = (url: string) => drawer.querySelector(`a[href="${url}"]`)!.parentElement!;
   expect(link("https://resume.example.test/ada").textContent).toContain("Current résumé");
   expect(link("https://resume.example.test/ada").textContent).not.toMatch(/verified|Drive/i);
-  expect(link("https://drive.google.com/example").textContent).toContain("Connected Drive was denied access.");
+  expect(link("https://drive.google.com/example").textContent).toContain("Opening it needs permission.");
   expect(link("https://drive.google.com/unknown").textContent).toContain("Link access has not been verified.");
   expect(drawer.textContent?.split("You can call my work number")).toHaveLength(2);
 });

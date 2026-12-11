@@ -209,6 +209,10 @@ msgstr ""
 msgid "A bit of everything"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "A copy was saved."
+msgstr ""
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "A draft creation request could not be confirmed. Review the saved sequences before starting another copy."
 msgstr ""
@@ -1482,26 +1486,6 @@ msgstr "{0}에 연결했습니다."
 msgid "Connected and using {0}."
 msgstr "{0}에 연결하고 기본 모델로 설정했습니다."
 
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive can see the file’s details."
-msgstr "연결된 Drive 계정으로 파일 세부정보를 볼 수 있습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive could not find or access this file."
-msgstr "연결된 Drive 계정에서 파일을 찾거나 열 수 없습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permits download. No copy was saved."
-msgstr "연결된 Drive 계정으로 다운로드할 수 있습니다. 저장된 사본은 없습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permitted this saved copy."
-msgstr "연결된 Drive 계정의 권한으로 사본을 저장했습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive was denied access."
-msgstr "연결된 Drive 계정의 접근이 거부되었습니다."
-
 #: src/pages/shell/message-cards.tsx
 msgid "Connected. Its tools are available from your next message."
 msgstr "연결되었습니다. 다음 메시지부터 이 도구를 사용할 수 있습니다."
@@ -2405,6 +2389,10 @@ msgstr "완료"
 
 #: src/pages/Artifacts.tsx
 msgid "Download"
+msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Download allowed. No copy was saved."
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
@@ -4355,6 +4343,10 @@ msgstr ""
 msgid "Only run when"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Only the file’s details are visible."
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Only the start of this email is shown."
 msgstr ""
@@ -4431,6 +4423,10 @@ msgstr ""
 #: src/pages/Onboarding.tsx
 msgid "Opening chat…"
 msgstr "채팅 여는 중…"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Opening it needs permission."
+msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Opens this role’s records. The destination is not filtered to this metric’s exact candidates."
@@ -6471,6 +6467,10 @@ msgstr "테스트 실행"
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "The calendar connection changed. These saved records may be out of date."
+msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "The file could not be found or is private."
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
