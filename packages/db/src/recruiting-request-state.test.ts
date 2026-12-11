@@ -30,6 +30,8 @@ describe("roleRequestState", () => {
       shownInList: new Map([["shown", 2], ["waiting", null], ["open", 1], ["out", 1], ["extra", null]]),
       grades: new Map([["shown", "Strong"], ["waiting", "Promising"]]),
       openRequirements: new Map([["open", ["Remote, US"]]]),
+      // Round BG mandarin: the count was already confirmed-only, but no read said so.
+      countedOnlyOnceConfirmed: ["Fluent Mandarin"],
       awaitingLanguageChecks: 0,
     };
     const db = {
@@ -65,6 +67,7 @@ describe("roleRequestState", () => {
       // and people saved after the change were never re-checked.
       runningSearchForEarlierRequirements: true,
       shownNeedingRecheck: ["shown"],
+      countedOnlyOnceConfirmed: ["Fluent Mandarin"],
     });
     expect(state?.counted).toHaveLength(state!.verified);
   });
@@ -81,11 +84,13 @@ describe("roleRequestState", () => {
       shownInList: new Map(),
       grades: new Map(),
       openRequirements: new Map(),
+      countedOnlyOnceConfirmed: [],
       awaitingLanguageChecks: 0,
     };
     const db = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) } };
     const state = await roleRequestState(db as never, { userId: "u", spaceId: "s" }, "role");
     expect(state).toMatchObject({ stopped: true, searching: false });
     expect(state).not.toHaveProperty("runningSearchForEarlierRequirements");
+    expect(state).not.toHaveProperty("countedOnlyOnceConfirmed");
   });
 });

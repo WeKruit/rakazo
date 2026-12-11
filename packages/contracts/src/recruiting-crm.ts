@@ -148,22 +148,3 @@ export const RecruitingContactBackfillResultSchema = z.strictObject({
   ),
 });
 export type RecruitingContactBackfillResult = z.infer<typeof RecruitingContactBackfillResultSchema>;
-
-/** The account's CRM roles from the last finished sync, shown until the live CRM read answers. */
-export const RecruitingCrmSyncedRolesSchema = z.strictObject({
-  items: z.array(
-    z.strictObject({
-      serverId: NativeId,
-      serverRevision: Revision,
-      organizationId: z.uuid(),
-      organizationName: z.string().nullable(),
-      crmRoleId: z.uuid(),
-      clientId: z.uuid(),
-      clientLabel: z.string(),
-      roleLabel: z.string(),
-      summary: z.string().nullable(),
-      syncedAt: z.iso.datetime(),
-    }),
-  ),
-});
-export type RecruitingCrmSyncedRoles = z.infer<typeof RecruitingCrmSyncedRolesSchema>;

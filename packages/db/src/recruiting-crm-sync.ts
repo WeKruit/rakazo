@@ -1,10 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type {
-  Actor,
-  RecruitingCrmDataOutput,
-  RecruitingCrmSyncCounts,
-  RecruitingCrmSyncedRoles,
-} from "@rakazo/contracts";
+import type { Actor, RecruitingCrmDataOutput, RecruitingCrmSyncCounts } from "@rakazo/contracts";
 import { RecruitingCrmProfileSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 
@@ -527,57 +522,4 @@ export async function listSyncedRecruitingUnassignedSequences(
       syncedAt: campaign.syncedAt.toISOString(),
     };
   });
-}
-
-/**
- * The owner's synced CRM roles on the enabled first-party CRM source, for display only: opening one
- * still reads the CRM live, and the live list replaces this one as soon as it answers.
- */
-export async function readSyncedCrmRoles(
-  prisma: PrismaClient,
-  actor: Actor,
-  endpoint: string | undefined,
-): Promise<RecruitingCrmSyncedRoles> {
-  if (!endpoint) return { items: [] };
-  const rows = await prisma.recruitingCrmRole.findMany({
-    where: {
-      userId: actor.userId,
-      spaceId: actor.spaceId,
-      archivedAt: null,
-      mcpServer: {
-        userId: actor.userId,
-        spaceId: actor.spaceId,
-        endpoint,
-        transport: "streamable_http",
-        enabled: true,
-      },
-    },
-    select: {
-      mcpServerId: true,
-      organizationId: true,
-      organizationName: true,
-      crmRoleId: true,
-      clientId: true,
-      clientLabel: true,
-      roleLabel: true,
-      summary: true,
-      syncedAt: true,
-      mcpServer: { select: { revision: true } },
-    },
-    orderBy: [{ mcpServerId: "asc" }, { organizationId: "asc" }, { crmRoleId: "asc" }],
-  });
-  return {
-    items: rows.map((row) => ({
-      serverId: row.mcpServerId,
-      serverRevision: row.mcpServer.revision,
-      organizationId: row.organizationId,
-      organizationName: row.organizationName,
-      crmRoleId: row.crmRoleId,
-      clientId: row.clientId,
-      clientLabel: row.clientLabel,
-      roleLabel: row.roleLabel,
-      summary: row.summary,
-      syncedAt: row.syncedAt.toISOString(),
-    })),
-  };
 }
