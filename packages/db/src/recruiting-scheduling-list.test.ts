@@ -32,6 +32,7 @@ describe("listRecruitingSchedulingPlans", () => {
       externalEffect: {
         findMany: async () => [effect("a", "agent_run"), effect("b", "list_crm_candidates")],
       },
+      thread: { findFirst: async () => ({ id: "thread" }) },
       $transaction: transaction,
     } as unknown as PrismaClient;
     const result = await listRecruitingSchedulingPlans(
@@ -57,6 +58,7 @@ describe("listRecruitingSchedulingPlans", () => {
     );
     const prisma = {
       externalEffect: { findMany },
+      thread: { findFirst: async () => ({ id: "thread" }) },
       $transaction: vi.fn(),
     } as unknown as PrismaClient;
     const result = await listRecruitingSchedulingPlans(
@@ -68,6 +70,29 @@ describe("listRecruitingSchedulingPlans", () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ kind: "recruiting_scheduling_plan" }),
+      }),
+    );
+  });
+  it("refuses the plans when the conversation's role changed while they were read", async () => {
+    const findFirst = vi.fn(async () => null);
+    const prisma = {
+      externalEffect: { findMany: async () => [] },
+      thread: { findFirst },
+      $transaction: vi.fn(),
+    } as unknown as PrismaClient;
+    const workspace = { role: { id: "role", revision: 2, currentRevisionId: "revision" } };
+    await expect(
+      listRecruitingSchedulingPlans(prisma, { userId: "user", spaceId: "space" } as never, {
+        threadId: "thread",
+        workspace: workspace as never,
+      }),
+    ).rejects.toThrow();
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "thread",
+          activeRecruitingRole: { id: "role", revision: 2, archivedAt: null },
+        }),
       }),
     );
   });
