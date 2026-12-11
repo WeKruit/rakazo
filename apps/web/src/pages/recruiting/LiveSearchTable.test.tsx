@@ -41,7 +41,7 @@ const row = (key: string, tier?: string) => ({
   sourced: tier ? { tier } : {},
 });
 
-it("shows found people with their profile fields at once, the grade when given, and re-reads as the count grows", async () => {
+it("shows found people with their profile fields at once, the grade when given, and re-reads on the refresh, not on each count", async () => {
   roleCandidates.mockResolvedValueOnce({ items: [row("a", "Strong"), row("b")] });
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -65,6 +65,12 @@ it("shows found people with their profile fields at once, the grade when given, 
   });
   await act(async () => {
     root.render(<LiveSearchTable threadId="t1" groupId="g1" progress={progress(2)} />);
+  });
+  expect(roleCandidates).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    root.render(
+      <LiveSearchTable threadId="t1" groupId="g1" progress={progress(2)} refreshSignal={1} />,
+    );
   });
   expect(cells()).toHaveLength(3);
   expect(cells()[2]).toContain("Partial");

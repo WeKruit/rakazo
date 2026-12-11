@@ -544,3 +544,15 @@ test("a find request is settled only with no run, no pending delivery and nobody
   assert.equal(requestsSettled([{ ...done, searchDelivery: "pending" }]), false);
   assert.equal(requestsSettled([{ ...done, verifiedNotShownInChat: 2 }]), false);
 });
+
+test("the judge reads per-person records only after the last move that has them", async () => {
+  const { recordsForJudge } = await import("./journey-gate.mjs");
+  const role = (n) => ({ chat: "Role", saved: n, candidates: Array.from({ length: n }, (_, i) => ({ name: `p${i}` })) });
+  const turns = [{ records: [role(2)] }, {}, { records: [role(3)] }, { records: [{ chat: "Kruit" }] }];
+  assert.deepEqual(recordsForJudge(turns), [
+    [{ chat: "Role", saved: 2, candidatesSaved: 2 }],
+    undefined,
+    [role(3)],
+    [{ chat: "Kruit" }],
+  ]);
+});
