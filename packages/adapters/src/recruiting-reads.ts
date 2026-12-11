@@ -95,6 +95,8 @@ import {
   createRecruitingCandidateReportReader,
   lookedUpContacts,
 } from "./recruiting/search/research.js";
+import type { AccountCorrespondenceReads } from "./recruiting-account-reads.js";
+import { accountCorrespondenceReads, accountMcpServers } from "./recruiting-account-reads.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import {
   receivedEmailFiles,
@@ -1149,6 +1151,10 @@ export async function getRecruitingCorrespondence(
     allContacts?: boolean;
     /** The workspace this same request just read for the thread, so it is not read again. */
     workspace?: Awaited<ReturnType<typeof recruiting.getRecruitingWorkspace>>;
+    /** Account facts every role of one account read shares (see `accountCorrespondenceReads`). */
+    shared?: AccountCorrespondenceReads;
+    /** The caller shows only the role's interviews (Home): mail outcomes and imported history are not read. */
+    eventsOnly?: boolean;
     savedReceipts?: {
       /** Worker-only exact receipt selection; the canonical owner/thread fences still apply. */
       effectId?: string;
@@ -1175,22 +1181,12 @@ export async function getRecruitingCorrespondence(
         : await recruiting.getRecruitingWorkspace(prisma, actor, { threadId: target.threadId });
     timer?.mark("mailWorkspaceMs");
     const botIds = target.kind === "group" ? target.memberBotIds : [target.botId];
-    const servers = await prisma.mcpServer.findMany({
-      where: { userId: actor.userId, spaceId: actor.spaceId },
-      select: {
-        id: true,
-        name: true,
-        endpoint: true,
-        transport: true,
-        secretId: true,
-        enabled: true,
-        revision: true,
-        assignments: {
-          where: { userId: actor.userId, spaceId: actor.spaceId, botId: { in: botIds } },
-          select: { botId: true, allowAllTools: true, allowedTools: true },
-        },
-      },
-    });
+    const shared = page.shared ?? accountCorrespondenceReads();
+    shared.servers ??= accountMcpServers(prisma, actor);
+    const servers = (await shared.servers).map((server) => ({
+      ...server,
+      assignments: server.assignments.filter((assignment) => botIds.includes(assignment.botId)),
+    }));
     const sourceRows = servers.map((server) => ({
       ...server,
       provider: correspondenceProvider(
@@ -1218,7 +1214,10 @@ export async function getRecruitingCorrespondence(
           let signInExpired = false;
           if (source.enabled && source.secretId && oauth) {
             try {
-              const status = await oauth.statusFor(source, actor);
+              const key = `${source.id}:${source.revision}:${source.secretId}`;
+              const signIn = shared.signIn.get(key) ?? oauth.statusFor(source, actor);
+              shared.signIn.set(key, signIn);
+              const status = await signIn;
               if (source.provider?.kind === "crm") identityConnected = status === "connected";
               else signInExpired = status === "reconnect";
             } catch (error) {
@@ -1305,7 +1304,7 @@ export async function getRecruitingCorrespondence(
           "contacts",
           productIdentity,
           oauth,
-          { allContacts: true, workspace },
+          { allContacts: true, workspace, shared },
           crmReads,
         );
         savedContacts.catch(() => undefined);
@@ -1525,7 +1524,7 @@ export async function getRecruitingCorrespondence(
       }
       timer?.mark("mailInboxMs");
       await assertNativeCurrent?.();
-      if (workspace && view === "interview") {
+      if (workspace && view === "interview" && !page.eventsOnly) {
         const outcomes = await recruitingReplyOutcomes(
           prisma,
           actor,
@@ -1538,7 +1537,7 @@ export async function getRecruitingCorrespondence(
       }
       timer?.mark("mailOutcomesMs");
       const imported =
-        workspace && !page.savedReceipts
+        workspace && !page.savedReceipts && !page.eventsOnly
           ? await recruiting.readRecruitingImportedCorrespondence(prisma, actor, {
               threadId: target.threadId,
               roleId: workspace.role.id,
@@ -4836,3 +4835,5 @@ export {
   readCandidateMailMaterials,
   readRoleResumeHolders,
 } from "./candidate-mail-materials.js";
+export type { AccountCorrespondenceReads } from "./recruiting-account-reads.js";
+export { accountCorrespondenceReads } from "./recruiting-account-reads.js";
