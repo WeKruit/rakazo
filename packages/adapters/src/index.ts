@@ -60,6 +60,7 @@ export * from "./embeddings.js";
 export * from "./executor.js";
 export * from "./fake-browser.js";
 export * from "./fake-sandbox.js";
+export { FILE_LINK_PATH, type FileLinks, fileLinkKey, mintFileLink, openFileLink } from "./file-link.js";
 export * from "./fish-audio-voice.js";
 export * from "./github-webhook-emulator.js";
 export * from "./google-calendar-emulator.js";
