@@ -6,7 +6,7 @@ import {
 } from "../../../approval-verification.js";
 import { stopThreadRuns } from "../../../thread-stop.js";
 import { runApprovedCall } from "../../session-driver.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { AgentHarnessToolInvocation, Context } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-core";
 import { Type } from "@earendil-works/pi-ai";
@@ -38,7 +38,8 @@ import { createSendConfirmation } from "../confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
 import { createEffectLedger, effectKey } from "../effects.js";
 import { buildToolSet, dispatchApproved } from "../factory.js";
-import { createReplySteps } from "../connector-reply.js";
+import { createReplySteps, type ReplyStepsDeps } from "../connector-reply.js";
+import { fileLinkKey, openFileLink } from "../../../file-link.js";
 import { connectorDefinitions, createConnectorSend } from "./catalog.js";
 
 // The send path of the runner on a real database (plan step 5, workstream C): a connector write
@@ -117,6 +118,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     tool: ConnectorTool = unknownWrite,
     endpoints: ReadonlyMap<string, string> = new Map(),
     withReplies = false,
+    files?: Pick<ReplyStepsDeps, "artifacts" | "fileLinks">,
   ) {
     const execute = vi.fn(async function* (call: ConnectorCall): AsyncIterable<ConnectorEvent> {
       yield* events(call);
@@ -144,7 +146,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       }),
     };
     const definitions = connectorDefinitions(
-      withReplies ? { ...deps, replies: createReplySteps(deps) } : deps,
+      withReplies ? { ...deps, replies: createReplySteps({ ...deps, ...files }) } : deps,
       [tool],
       endpoints,
     );
@@ -1041,6 +1043,86 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       where: { spaceId: id, kind: reply.name, id: { not: batch.id }, runId: current.id },
     });
     expect(people.map((row) => row.status)).toEqual(["completed", "completed"]);
+  });
+
+  it("sends a file from this conversation as an expiring link at the end of the reply the card shows", async () => {
+    const mailbox = "sender@example.test";
+    const candidate = `nora-${randomUUID()}@example.test`;
+    const emailId = "0193a5f0-0000-7000-8000-0000000000f1";
+    const email = {
+      id: emailId, thread_id: "t-nora", subject: "Re: Data role", eaccount: mailbox, ue_type: 2,
+      from_address_email: candidate, to_address_email_list: mailbox, replySenderCheck: { ready: true },
+    };
+    const reply: ConnectorTool = {
+      name: "instantly__mail__reply_to_email",
+      description: "Sends a message in one person's thread.",
+      inputSchema: { type: "object", properties: { reply_to_uuid: { type: "string" }, body: { type: "object" }, open_questions: { type: "array" }, attachmentArtifactId: { type: "string" } } },
+      readOnly: false,
+      route: { connectorId: "mcp", toolName: "native_instantly_reply_to_email", resourceId: "mail" },
+    };
+    const current = await run();
+    const bytes = Buffer.from("%PDF-1.4 the role description");
+    const file = await p.artifact.create({
+      data: {
+        spaceId: id, userId: id, runId: current.id, name: "Data role.pdf", mimeType: "application/pdf",
+        size: bytes.byteLength, hash: createHash("sha256").update(bytes).digest("hex"),
+        storageKey: `${id}/jd`,
+      },
+    });
+    const key = fileLinkKey("test-deployment-key");
+    const { set, execute, services } = harness(
+      (connectorCall) =>
+        connectorCall.tool === "native_instantly_get_email"
+          ? [{ type: "result", data: { structuredContent: { result: email } } }]
+          : [{ type: "result", data: { id: randomUUID(), sent: true } }],
+      reply,
+      new Map(),
+      true,
+      {
+        artifacts: { get: async () => new Uint8Array(bytes) } as never,
+        fileLinks: { key, origin: "https://app.example.test" },
+      },
+    );
+    const pressed = invocation(current.id);
+    const shown = await set.tools[0]!.execute(
+      "call",
+      { messages: [{ reply_to_uuid: emailId, body: { text: "Here is the role.", html: "<p>Here is the role.</p>" }, open_questions: [], attachmentArtifactId: file.id }] },
+      () => undefined,
+      scope,
+      pressed,
+      context,
+    );
+    expect(shown.details).toMatchObject({ approval: "paused" });
+    const effect = await p.externalEffect.findFirstOrThrow({
+      where: { idempotencyKey: effectKey(pressed.invocationId) },
+    });
+    const body = (effect.result as { mailReplyApproval: { body: string } }).mailReplyApproval.body;
+    const [, url] = body.match(/^Data role\.pdf: (\S+)$/m) ?? [];
+    expect(body.startsWith("Here is the role.\n\nData role.pdf: https://app.example.test/api/files/")).toBe(true);
+    expect(openFileLink(new URL(url!).pathname.split("/").pop()!, key)).toEqual({
+      artifactId: file.id, spaceId: id, hash: file.hash,
+    });
+    expect(effect.result).toMatchObject({ fileLink: { artifactId: file.id, name: "Data role.pdf", hash: file.hash } });
+    execute.mockClear();
+    await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
+    await dispatchApproved(set, { id: effect.id, kind: effect.kind, request: effect.request as never }, call(services, current.id));
+    const sent = execute.mock.calls.filter(([c]) => c.tool === reply.name).map(([c]) => c.args);
+    expect(sent).toEqual([{ reply_to_uuid: emailId, body: { text: body } }]);
+
+    // A file from another conversation is not this reply's to send.
+    const other = await p.artifact.create({
+      data: { ...file, id: undefined, runId: null, storageKey: `${id}/other` } as never,
+    });
+    await expect(
+      set.tools[0]!.execute(
+        "call",
+        { messages: [{ reply_to_uuid: emailId, body: { text: "Here." }, open_questions: [], attachmentArtifactId: other.id }] },
+        () => undefined,
+        scope,
+        invocation(current.id),
+        context,
+      ),
+    ).rejects.toThrow("Resource not found");
   });
 
   it("keeps each person's Gmail thread snapshot with their approved body across a resumed batch", async () => {
