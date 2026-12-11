@@ -75,6 +75,8 @@ async function main() {
     process.env.SANDBOX_PROVIDER = sandboxProvider;
     process.env.AGENT_RUNTIME = agentRuntime;
     if (!integration) process.env.TICKET_BOARD_ENABLED = "true";
+    // The data-access standard's statement budgets and provider rule fail requests in tests.
+    if (!serveMode) process.env.RAKAZO_ENFORCE_READ_RULES = "1";
     // Playwright/E2E force the offline cloud-agent emulator; clear Cursor keys so cards never hit a live VM.
     process.env.CLOUD_AGENT_PROVIDER = "emulator";
     delete process.env.CURSOR_API_KEY;
