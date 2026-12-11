@@ -1,6 +1,7 @@
+import { ORPCError } from "@orpc/server";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import type { PrismaClient, SavedRoleInterviews } from "@rakazo/db";
-import { saveRoleInterviews } from "@rakazo/db";
+import { IsolationError, saveRoleInterviews } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 /** A role's saved Interview read is read again from the calendar at most this often. */
@@ -11,6 +12,13 @@ const BACKGROUND_READS = 2;
 export type RoleInterviewRead = { correspondence: RecruitingCorrespondence; scheduling: unknown };
 
 const lastRead = new Map<string, number>();
+/**
+ * A role the assembly refused (not found or no longer allowed, such as a CRM membership the
+ * account lost) is refused again without reading for INTERVIEW_REFRESH_MS: a refusal is never
+ * saved, so without this every page open repeated the live provider check that refused it.
+ * Only refusals are remembered, never an allowed read.
+ */
+const refusedAt = new Map<string, number>();
 const waiting: (() => void)[] = [];
 let running = 0;
 
@@ -49,13 +57,28 @@ export async function roleInterviews(
       });
       return false;
     });
+  if (lastRead.size > 10_000) lastRead.clear();
+  if (refusedAt.size > 10_000) refusedAt.clear();
   if (!saved) {
+    if (Date.now() - (refusedAt.get(key) ?? -Infinity) < INTERVIEW_REFRESH_MS)
+      throw new IsolationError();
     lastRead.set(key, Date.now());
-    const fresh = await read();
+    let fresh: RoleInterviewRead;
+    try {
+      fresh = await read();
+    } catch (error) {
+      // The same refusals the account view skips a role for.
+      if (
+        error instanceof IsolationError ||
+        (error instanceof ORPCError && error.code === "NOT_FOUND")
+      )
+        refusedAt.set(key, Date.now());
+      throw error;
+    }
+    refusedAt.delete(key);
     void save(fresh);
     return fresh;
   }
-  if (lastRead.size > 10_000) lastRead.clear();
   const last = lastRead.get(key) ?? 0;
   if (Date.now() - last >= INTERVIEW_REFRESH_MS) {
     lastRead.set(key, Date.now());

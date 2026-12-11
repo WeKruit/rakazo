@@ -212,7 +212,8 @@ export async function readRecruitingAccountView(
       ...scope,
       ...(input.briefedOnly ? { currentRevision: { brief: { not: Prisma.AnyNull } } } : {}),
     };
-    const rows = await deps.prisma.recruitingRole.findMany({
+    // The page and the role catalog are independent reads; they run together.
+    const rowsRead = deps.prisma.recruitingRole.findMany({
       where: {
         ...listed,
         ...(input.roleId ? { id: input.roleId } : {}),
@@ -240,8 +241,7 @@ export async function readRecruitingAccountView(
         },
       },
     });
-    const page = rows.slice(0, input.limit);
-    const catalog = await deps.prisma.recruitingRole.findMany({
+    const catalogRead = deps.prisma.recruitingRole.findMany({
       where: scope,
       orderBy: { id: "desc" },
       select: {
@@ -251,6 +251,8 @@ export async function readRecruitingAccountView(
         sourceThread: { select: { groupId: true, botId: true } },
       },
     });
+    const [rows, catalog] = await Promise.all([rowsRead, catalogRead]);
+    const page = rows.slice(0, input.limit);
     const roles = catalog.map((row) => ({
       id: row.id,
       title: row.title,

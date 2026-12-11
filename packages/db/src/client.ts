@@ -304,6 +304,7 @@ const WRAPPER_FRAMES = [
   "db/src/client.ts",
   "db/src/actor-db.ts",
   "db/src/actor-read-batch.ts",
+  "db/src/pipelined-begin.ts",
   "adapters/src/secrets/secret-persistence.ts",
 ];
 
