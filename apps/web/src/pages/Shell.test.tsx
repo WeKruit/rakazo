@@ -84,6 +84,7 @@ vi.mock("../lib/conversation-export", () => ({
 
 import * as ComputerUpdateProgressModule from "../components/ComputerUpdateProgress";
 import * as LocalTimezoneModule from "../lib/local-timezone";
+import { publishRecruitingChange } from "../lib/recruiting-changes";
 import { clearRecruitingReads } from "../lib/recruiting-read-cache";
 import { rpc } from "../lib/rpc";
 import type { SavedShell } from "../lib/saved-shell";
@@ -1449,6 +1450,43 @@ it("re-reads the role list and inbox once when the stream recovers from an outag
   expect(text()).not.toContain("Loading roles…");
   expect(text()).not.toContain("Loading saved results");
   expect(text()).toContain("Existing role · Client");
+});
+
+it("re-reads the sidebar's CRM roles only when CRM rows change", async () => {
+  const source = { serverId: "crm-source", serverRevision: 2, name: "CRM", status: "ready" };
+  shellApi.recruiting.crmData.mockImplementation(async (input: { operation: string }) =>
+    input.operation === "memberships"
+      ? {
+          operation: "memberships",
+          checkedAt: "2026-10-22T00:00:00Z",
+          sources: [
+            { ...source, memberships: [{ organizationId: "org-1", name: "Org", role: "member" }] },
+          ],
+        }
+      : {
+          operation: "roles",
+          source: { ...source, organizationId: "org-1" },
+          checkedAt: "2026-10-22T00:00:00Z",
+          items: [],
+        },
+  );
+  await renderFeedbackShell("group", undefined, { isDeploymentOwner: false, openFeedback: false });
+  const memberships = () =>
+    shellApi.recruiting.crmData.mock.calls.filter(([input]) => input.operation === "memberships")
+      .length;
+  await vi.waitFor(() => expect(memberships()).toBeGreaterThan(0));
+  const before = memberships();
+  // Round AM: six searching roles re-read the CRM roles (live CRM calls) on every saved person.
+  await act(async () => {
+    publishRecruitingChange({ roleId: "role", table: "recruiting_candidates" });
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+  });
+  expect(memberships()).toBe(before);
+  await act(async () => {
+    publishRecruitingChange({ roleId: null, table: "recruiting_crm_roles" });
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+  });
+  expect(memberships()).toBe(before + 1);
 });
 
 it.each(["bot", "group"] as const)(

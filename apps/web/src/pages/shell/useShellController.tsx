@@ -605,6 +605,8 @@ export function useShellController(visit: string | null) {
 
   const {
     accountRecruitingRefresh,
+    crmRecruitingRefresh,
+    inboxRecruitingRefresh,
     recruitingOutage,
     reconnectNeedsRecruitingRead,
     refreshRecruitingReads,
@@ -1375,6 +1377,8 @@ export function useShellController(visit: string | null) {
     setPanelState,
     recruitingRefresh,
     accountRecruitingRefresh,
+    crmRecruitingRefresh,
+    inboxRecruitingRefresh,
     setRecruitingRefresh,
     roleChatOpen,
     setRoleChatOpen,

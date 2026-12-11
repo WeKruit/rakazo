@@ -41,7 +41,6 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     query,
     setQuery,
     botsSidebarDensity,
-    recruitingRefresh,
     recruitingReadCache,
     setPanel,
     setPluginsOpen,
@@ -83,7 +82,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
       : null,
     (signal) => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }, { signal }),
     { cache: recruitingReadCache.current, key: `global-inbox:${inboxScope}` },
-    recruitingRefresh,
+    model.inboxRecruitingRefresh,
   );
   const selectedRoleId = model.searchParams.get("role");
   const roleScope = useKeyedRead(
@@ -110,10 +109,10 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             target: transcriptArtifactTarget,
             scope: recruitingCacheScope,
             cache: readCache,
-            refreshSignal: recruitingRefresh,
+            refreshSignal: model.crmRecruitingRefresh,
           }
         : undefined,
-    [recruitingCacheScope, transcriptArtifactTarget, readCache, recruitingRefresh],
+    [recruitingCacheScope, transcriptArtifactTarget, readCache, model.crmRecruitingRefresh],
   );
   return (
     <aside
