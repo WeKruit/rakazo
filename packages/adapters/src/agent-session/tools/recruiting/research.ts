@@ -230,7 +230,9 @@ function roundOutcome(value: unknown): ToolOutput {
   return {
     ...receipt,
     status: "published",
-    chatDelivery: "The recruiter can already see this round’s roster, evidence, progress and CSV in this conversation. This completes the list request. End here unless they still need a separate answer.",
+    // Facts only (round AN scarce: "End here" ended the turn with "do you want me to continue?"
+    // while the request was open and nothing searched; what to do next is the skills' call).
+    chatDelivery: "The recruiter can already see this round’s roster, evidence, progress and CSV in this conversation.",
   } as ToolOutput;
 }
 

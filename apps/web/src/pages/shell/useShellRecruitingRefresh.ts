@@ -11,6 +11,8 @@ import { selectedSpaceId } from "../../lib/rpc";
 const RECONNECT_RECRUITING_RETRY_MS = 30_000;
 /** How often a streaming search's writes re-read the open conversation's counts and rounds. */
 const STREAMED_REFRESH_MS = 3_000;
+/** The rows the account Inbox count is read from. */
+const INBOX_TABLES = new Set(["recruiting_inbox_messages", "recruiting_replies"]);
 
 /**
  * Thread events that change what the open role's panel shows without writing a recruiting row:
@@ -57,6 +59,8 @@ export function useShellRecruitingRefresh({
     Date.now() - lastRecruitingRefreshAt.current >= RECONNECT_RECRUITING_RETRY_MS;
   const recruitingRefreshScope = useRef<string | undefined>(undefined);
   const streamedRefreshQueue = useRef<ReturnType<typeof createCoalescedRefresh>>(undefined);
+  const crmRefreshQueue = useRef<ReturnType<typeof createCoalescedRefresh>>(undefined);
+  const inboxRefreshQueue = useRef<ReturnType<typeof createCoalescedRefresh>>(undefined);
   useEffect(() => {
     const refresh = () => {
       lastRecruitingRefreshAt.current = Date.now();
@@ -68,6 +72,11 @@ export function useShellRecruitingRefresh({
         afterOutage,
       );
       setRecruitingRefresh((value) => value + 1);
+      // Changes made during an outage were never announced.
+      if (afterOutage) {
+        crmRefreshQueue.current?.request();
+        inboxRefreshQueue.current?.request();
+      }
     };
     const queue = createCoalescedRefresh(refresh, { windowMs: 1_000 });
     const streamed = createCoalescedRefresh(refresh, { windowMs: STREAMED_REFRESH_MS });
@@ -130,10 +139,33 @@ export function useShellRecruitingRefresh({
       accountRefreshQueue.current = undefined;
     };
   }, []);
+  // Reads that show only one kind of row re-read only when that kind changes, or when the stream
+  // can't say (reconnect): the sidebar's CRM roles (live CRM calls) and Inbox count re-read on
+  // every search write while six roles searched (round AM: crmData 555 calls in 12 minutes).
+  const [crmRecruitingRefresh, setCrmRecruitingRefresh] = useState(0);
+  const [inboxRecruitingRefresh, setInboxRecruitingRefresh] = useState(0);
+  useEffect(() => {
+    const crm = createCoalescedRefresh(() => setCrmRecruitingRefresh((value) => value + 1), {
+      windowMs: 1_000,
+    });
+    const inbox = createCoalescedRefresh(() => setInboxRecruitingRefresh((value) => value + 1), {
+      windowMs: 1_000,
+    });
+    crmRefreshQueue.current = crm;
+    inboxRefreshQueue.current = inbox;
+    return () => {
+      crm.dispose();
+      inbox.dispose();
+      crmRefreshQueue.current = undefined;
+      inboxRefreshQueue.current = undefined;
+    };
+  }, []);
   // Any recruiting row written for this account, by the agent, a page or a worker.
   useEffect(
     () =>
       subscribeRecruitingChanges(({ table }) => {
+        if (!table || table.startsWith("recruiting_crm_")) crmRefreshQueue.current?.request();
+        if (!table || INBOX_TABLES.has(table)) inboxRefreshQueue.current?.request();
         const streamed = Boolean(table && STREAMED_SEARCH_TABLES.has(table));
         if (!streamed || table === "memory_documents")
           accountRefreshQueue.current?.request();
@@ -145,6 +177,8 @@ export function useShellRecruitingRefresh({
 
   return {
     accountRecruitingRefresh,
+    crmRecruitingRefresh,
+    inboxRecruitingRefresh,
     recruitingOutage,
     reconnectNeedsRecruitingRead,
     refreshRecruitingReads,

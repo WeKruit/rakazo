@@ -53,6 +53,7 @@ import {
   chatListRepeats,
   compactRoleState,
   findNOutcome,
+  requestsSettled,
   firstPersonSeconds,
   movePremise,
   statesAround,
@@ -1200,7 +1201,7 @@ async function play(journey, label, owner, mailbox, out) {
           JSON.stringify(move.text);
       // The roles' state as the move is sent: the first reply's "before", and the move's premise.
       const stateAtSend = move.action === "say" ? await states.atMove(index + 1) : null;
-      const at = Date.now();
+      let at = Date.now();
       const premise = movePremise(journey, move, stateAtSend);
       const turn = { turn: index + 1, at: new Date(at).toISOString(), move, ...(premise ? { premise } : {}) };
       if (restored) {
@@ -1351,7 +1352,13 @@ async function play(journey, label, owner, mailbox, out) {
         let typed = false;
         if (ui) {
           await ui.openChat(chat.id);
-          typed = await ui.say(move.text, file ? { name: move.attach, lines: file } : undefined);
+          // A recruiter types the message before sending it (the composer starts the conversation's
+          // session while they type); the move's time is when they press Send.
+          typed = await ui.say(move.text, file ? { name: move.attach, lines: file } : undefined, typingMs(move.text));
+          if (typed && ui.lastPressAt) {
+            at = ui.lastPressAt;
+            turn.at = new Date(at).toISOString();
+          }
           if (!typed)
             problems.push(`could not send "${move.text.slice(0, 40)}" from the chat composer`);
           // Taken by the page but never shown in the chat: report it, and never send it twice.
@@ -1633,6 +1640,24 @@ async function play(journey, label, owner, mailbox, out) {
     // Work the last move set off (a search's completion notice posting its people) finishes before
     // the final records are read (round X: 14 people posted 14 s after the records said unposted).
     await settle(rpc, { quietMs: 15_000, limitMs: 5 * 60_000 });
+    // A find-N play's search can still be running when the recruiter's last move ends (rounds
+    // AK/AL: judged at 56/60 and 49/50 while the request kept going). P22 counts people verified
+    // after the turn, so wait until the request settles (two reads 30 s apart, as a run can end
+    // seconds before the next starts), up to 10 minutes, and say how long it took.
+    let requestSettle;
+    if (journey.findN) {
+      const roleIds = new Map();
+      const waitFrom = Date.now();
+      let calm = 0;
+      while (Date.now() - waitFrom < 10 * 60_000) {
+        const state = await playRoleStates(rpc, startedAt, roleIds).catch(() => null);
+        calm = state && requestsSettled(state.roles) ? calm + 1 : 0;
+        if (calm >= 2) break;
+        await changeOrTimeout(rpc, 30_000);
+      }
+      requestSettle = { settled: calm >= 2, waitedSeconds: Math.round((Date.now() - waitFrom) / 1000) };
+      if (requestSettle.waitedSeconds > 40) await settle(rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
+    }
     // A candidate's mail starts its own role turn, also one that lands after the last move: let
     // it finish, so the transcript shows what the recruiter is told about it.
     if (turns.some((turn) => turn.candidateMail?.length)) await settle(rpc, { quietMs: 30_000, limitMs: 4 * 60_000 });
@@ -1740,7 +1765,7 @@ async function play(journey, label, owner, mailbox, out) {
       records: finalRecords,
       stateTimeline,
       ...(screenFirstSeen ? { screenFirstSeen } : {}),
-      ...(journey.findN ? { findN: findNOutcome(journey, finalRecords, stateTimeline) } : {}),
+      ...(journey.findN ? { findN: { ...findNOutcome(journey, finalRecords, stateTimeline), ...(requestSettle ? { requestSettle } : {}) } } : {}),
       candidateDocuments: await Promise.all(candidateDocumentReadbacks(candidates, turns).map(async document => {
         const response = await readCandidateDocument(document.url, true);
         if (!response.ok) throw new InfraError(`Could not read the candidate document receipts (${response.status}).`);
@@ -2025,7 +2050,7 @@ async function judge(journey, result, requests = []) {
         `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}${turn.premise ? `\n  premise of goal ${turn.premise.goalId} (${turn.premise.says}), measured as the move was sent: ${turn.premise.held ? "held" : "did not hold, so this move did not exercise that goal"}` : ""}${turn.clickEffect ? `\n  measured click effect: ${JSON.stringify(turn.clickEffect)}` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.stop ? `\n  stop: ${JSON.stringify(turn.stop)}` : ""}${turn.deliveryCheck ? `\n  mailbox observer: ${turn.deliveryCheck}` : ""}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.takenAt ? `, taken at ${turn.screen.takenAt.slice(11, 19)}` : ""}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}${turn.screen.conversationPanel ? `; a conversation is open beside this page: ${turn.screen.conversationPanel}` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
-  const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true, measuredState(result.stateTimeline))}${result.findN ? `\n\nMeasured find-N outcome at the end (server records): ${JSON.stringify(result.findN)}` : ""}\n\nMeasured people lists per chat (LinkedIn profiles in Kruit\'s messages; inMoreThanOneMessage = people the recruiter saw listed again in the same chat): ${JSON.stringify(chatListRepeats(result.chats))}${result.roles?.length ? `\n\nThe roles observed during the play and their saved revision records (criteria, preferences, brief fields and the files each revision cites):\n${result.roles.map(savedRoleEvidenceText).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
+  const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true, measuredState(result.stateTimeline))}${result.findN ? `\n\nMeasured find-N outcome at the end (server records, read after the play waited for the request to settle; requestSettle says whether it did and how long the wait took; this is the request\'s result even when it landed after the recruiter\'s last move, P22): ${JSON.stringify(result.findN)}` : ""}\n\nMeasured people lists per chat (LinkedIn profiles in Kruit\'s messages; inMoreThanOneMessage = people the recruiter saw listed again in the same chat): ${JSON.stringify(chatListRepeats(result.chats))}${result.roles?.length ? `\n\nThe roles observed during the play and their saved revision records (criteria, preferences, brief fields and the files each revision cites):\n${result.roles.map(savedRoleEvidenceText).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
   // One reading flips on borderline moves, so three judges read the play and a finding stands
   // only when most of them give it (majority voting, as in self-consistency).
   let instructions = (result.reviewEvidence
@@ -2733,3 +2758,8 @@ const productFailed = GATE
   ? blocking.length > 0 || Boolean(gateStopped)
   : rows.some((row) => !row.pass && !row.infra);
 process.exit(productFailed ? 1 : rows.some((row) => row.infra) ? 2 : 0);
+
+/** How long a recruiter takes to type a message: about 60 ms a character, 2 to 8 s. */
+function typingMs(text) {
+  return Math.min(8_000, 2_000 + String(text ?? "").length * 60);
+}
