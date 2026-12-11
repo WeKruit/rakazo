@@ -135,6 +135,40 @@ function calendarWrite(effect: { request: unknown; result: unknown }) {
     : undefined;
 }
 
+/** How long a role's Inbox waits for the mail service before answering from saved mail. */
+export const INBOX_REFRESH_WAIT_MS = 3_000;
+/** The background refresh's own deadline once the page has answered without it. */
+const INBOX_REFRESH_DEADLINE_MS = 30_000;
+
+/**
+ * Stale-while-revalidate for a role's Inbox: the mail service read gets a short wait. When it
+ * answers in time its mail is in this page; otherwise the page answers from saved mail, marked
+ * partial, and the read finishes behind it with its own deadline, saving what it sees into the
+ * saved Inbox (recruiting_inbox.project) that the next read and live updates show. A read that
+ * fails within the wait fails the page as before.
+ */
+export async function refreshInboxBehindSavedMail(
+  refresh: (live: RecruitingCorrespondence, signal: AbortSignal) => Promise<void>,
+  output: RecruitingCorrespondence,
+  waitMs = INBOX_REFRESH_WAIT_MS,
+) {
+  const live = structuredClone(output);
+  const running = refresh(live, AbortSignal.timeout(INBOX_REFRESH_DEADLINE_MS)).then(() => true);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), waitMs);
+  });
+  try {
+    if (await Promise.race([running, waited])) Object.assign(output, live);
+    else {
+      running.catch(() => undefined);
+      output.partial = true;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function refreshRecruitingCorrespondence(
   deps: {
     prisma: PrismaClient;
@@ -154,6 +188,8 @@ export async function refreshRecruitingCorrespondence(
     contactEmails?: readonly string[];
     /** One participant whose role-scoped campaign history is being refreshed. */
     contactEmail?: string;
+    /** The conversation's interview plans when this request already reads them. */
+    plans?: ReturnType<typeof listRecruitingSchedulingPlans>;
   },
   sources: Source[],
   output: RecruitingCorrespondence,
@@ -412,7 +448,8 @@ export async function refreshRecruitingCorrespondence(
     }
   const plans =
     scope.view === "interview"
-      ? await listRecruitingSchedulingPlans(deps.prisma, actor, { threadId: scope.threadId })
+      ? await (scope.plans ??
+          listRecruitingSchedulingPlans(deps.prisma, actor, { threadId: scope.threadId }))
       : { plans: [], partial: false };
   const bookingIds = new Set<string>();
   const planBookingIds = new Map<string, string>();

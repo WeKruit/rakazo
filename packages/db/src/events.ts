@@ -482,7 +482,7 @@ export async function sendUserMessage(
           throw new IsolationError();
         // Group edits lock the group before its thread; keep membership valid through admission.
         await tx.$queryRaw`SELECT id FROM chat_groups WHERE id = (SELECT "groupId" FROM threads WHERE id = ${input.threadId}) FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
         const thread = await tx.thread.findFirst({
           where: {
             id: input.threadId,
@@ -693,7 +693,7 @@ export async function commitAnswerRunInput(
 ): Promise<AnsweredCard | null> {
   // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
   // concurrent clear cannot deadlock against this transaction.
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
   // The card ended its run; the answer is the next input of that agent's session.
   const run = await tx.run.findFirst({
     where: {
@@ -1317,7 +1317,7 @@ export async function pauseRunForInput(
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
     // concurrent clear cannot deadlock against this transaction.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
     const connect = input.blocks.find((block) => block.kind === "ask" && block.connection);
     if (connect?.kind === "ask" && connect.connection) {
       const [owner] = await tx.$queryRaw<{ userId: string }[]>`SELECT s."userId" FROM mcp_servers s
@@ -1461,7 +1461,7 @@ export async function pauseRunForTakeover(
   realtime?: RealtimeFanout,
 ): Promise<boolean> {
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
     const paused = await tx.run.updateMany({
       where: {
         id: input.runId,
@@ -1727,7 +1727,7 @@ async function finalizeRunOnce(
   input: FinalizeRunInput,
 ): Promise<{ threadId: string; seq: number; continuationRunId: string | null } | null> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
     let writableRun: { startedAt: Date | null } | undefined;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);
@@ -2031,7 +2031,9 @@ export const SIDEBAR_EVENT_TYPES: ReadonlySet<ProductEvent["type"]> = new Set<Pr
     "bot.updated",
     "bot.archived",
     "bot.deleted",
-    "recruiting.changed",
+    // A thread's recruiting.changed is not listed: the recruiting tables' own trigger already
+    // signals the role whose rows changed (followSidebar), so a bot hint here only re-read the
+    // whole roster once more per search tick.
   ],
 );
 
@@ -2041,6 +2043,25 @@ export interface SidebarSignal {
   type: ProductEvent["type"];
   /** A recruiting data change: the role whose rows changed (null for account-wide rows). */
   roleId?: string | null;
+  /** The table the recruiting change came from (absent when an application published it). */
+  table?: string | null;
+  /** The saved person a candidate row change belongs to. */
+  candidateKey?: string | null;
+  /** The fields a screen shows for that person, as the changed row holds them. */
+  person?: SignalPerson | null;
+}
+
+const PERSON_FIELDS = ["name", "title", "company", "location", "linkedinUrl", "grade"] as const;
+export type SignalPerson = Partial<Record<(typeof PERSON_FIELDS)[number], string | null>>;
+
+function signalPerson(value: unknown): SignalPerson | null {
+  if (!value || typeof value !== "object") return null;
+  const person: SignalPerson = {};
+  for (const field of PERSON_FIELDS) {
+    const item = (value as Record<string, unknown>)[field];
+    if (typeof item === "string" || item === null) person[field] = item;
+  }
+  return Object.keys(person).length ? person : null;
 }
 
 export function sidebarTopic(spaceId: string, userId: string): string {
@@ -2097,6 +2118,13 @@ async function notifySidebar(
  * Yield once at open, once per sidebar signal for this user+space, and once per catch-up tick
  * when nothing arrived. Callers re-read durable bot state on every wake; the signal is only a hint.
  */
+const sameChange = (a: SidebarSignal | undefined, b: SidebarSignal) =>
+  a?.type === b.type &&
+  !a.botId &&
+  a.roleId === b.roleId &&
+  a.table === b.table &&
+  a.candidateKey === b.candidateKey;
+
 export async function* followSidebar(
   actor: { spaceId: string; userId: string },
   realtime?: RealtimeFanout,
@@ -2119,6 +2147,9 @@ export async function* followSidebar(
               hint = {
                 type: parsed.type,
                 roleId: typeof parsed.roleId === "string" ? parsed.roleId : null,
+                table: typeof parsed.table === "string" ? parsed.table : null,
+                candidateKey: typeof parsed.candidateKey === "string" ? parsed.candidateKey : null,
+                person: signalPerson(parsed.person),
               };
             }
           } catch {
@@ -2140,7 +2171,14 @@ export async function* followSidebar(
           continue;
         }
       }
-      while (hints.length > 0 && !signal?.aborted) yield hints.shift();
+      while (hints.length > 0 && !signal?.aborted) {
+        const hint = hints.shift();
+        // A search writes the same role and table many times a second; the last copy queued
+        // carries the same news, so the earlier ones are not read again.
+        if (hint?.type === "recruiting.changed" && hints.some((later) => sameChange(later, hint)))
+          continue;
+        yield hint;
+      }
     }
   } finally {
     await unsubscribe();

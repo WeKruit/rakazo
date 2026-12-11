@@ -1277,6 +1277,8 @@ export const ThreadSnapshotSchema = z.object({
   backgroundWork: z.array(BackgroundWorkTimingSchema).optional(),
   backgroundTasks: z.array(ThreadBackgroundTaskSchema).optional(),
   roleSearchActive: z.boolean().optional(),
+  /** The role this conversation is the chat of. */
+  recruitingRoleId: Id.optional(),
   approvalVerificationActive: z.boolean().optional(),
   olderCursor: z.number().int().nonnegative().nullable(),
   /** Oldest seq of the latest-message window (excludes merged waiting cards); null when empty. */

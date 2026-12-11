@@ -4,9 +4,10 @@ import type {
   RecruitingAnalyticsPeopleOutput,
 } from "@rakazo/contracts";
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle } from "@rakazo/ui-web";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { profileImageUrl } from "./profileAssets";
+import { useKeyedPages } from "./shared";
 
 export function AnalyticsPeopleDialog({
   input,
@@ -19,52 +20,31 @@ export function AnalyticsPeopleDialog({
 }) {
   const { t } = useLingui();
   const key = JSON.stringify(input);
-  const [cursor, setCursor] = useState<{ key: string; value: string }>();
-  const [result, setResult] = useState<{ key: string; value: RecruitingAnalyticsPeopleOutput }>();
-  const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(true);
   const [retry, setRetry] = useState(0);
-  const value = result?.key === key ? result.value : undefined;
-  const after = cursor?.key === key ? cursor.value : undefined;
-  useEffect(() => {
-    let active = true;
-    setBusy(true);
-    setFailed(false);
-    void (load ?? rpc.recruiting.analyticsPeople)({
-      ...input,
-      limit: 50,
-      ...(after ? { cursor: after } : {}),
-    })
-      .then((next) => {
-        if (!active) return;
-        setResult((previous) => ({
-          key,
-          value: {
-            ...next,
-            items:
-              after && previous?.key === key
-                ? [
-                    ...new Map(
-                      [...previous.value.items, ...next.items].map((person) => [
-                        person.key,
-                        person,
-                      ]),
-                    ).values(),
-                  ]
-                : next.items,
-          },
-        }));
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      })
-      .finally(() => {
-        if (active) setBusy(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [key, after, retry, load]);
+  // The cohort pages through the shared paged read; Load more appends the next page.
+  const read = useKeyedPages<RecruitingAnalyticsPeopleOutput, string>(
+    key,
+    (cursor) =>
+      (load ?? rpc.recruiting.analyticsPeople)({
+        ...input,
+        limit: 50,
+        ...(cursor ? { cursor } : {}),
+      }),
+    (page) => page.nextCursor,
+    {},
+    retry,
+  );
+  const last = read.pages?.at(-1);
+  const value = last && {
+    ...last,
+    items: [
+      ...new Map(
+        read.pages!.flatMap((page) => page.items).map((person) => [person.key, person]),
+      ).values(),
+    ],
+  };
+  const busy = read.loading || read.loadingMore;
+  const failed = read.failed || read.moreFailed;
   const title =
     input.metric === "shortlisted"
       ? t`Shortlisted people`
@@ -148,17 +128,16 @@ export function AnalyticsPeopleDialog({
         {failed ? (
           <div role="alert">
             <Trans>Could not read this cohort.</Trans>
-            <Button variant="outline" onClick={() => setRetry((n) => n + 1)}>
+            <Button
+              variant="outline"
+              onClick={() => (read.moreFailed ? read.loadMore() : setRetry((n) => n + 1))}
+            >
               <Trans>Retry</Trans>
             </Button>
           </div>
         ) : null}
         {value?.nextCursor ? (
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => setCursor({ key, value: value.nextCursor! })}
-          >
+          <Button variant="outline" disabled={busy} onClick={read.loadMore}>
             <Trans>Load more</Trans>
           </Button>
         ) : null}

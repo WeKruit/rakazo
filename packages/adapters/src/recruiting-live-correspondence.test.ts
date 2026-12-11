@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CALENDAR_FRESH_MS,
   CALENDAR_KEEP_MS,
+  refreshInboxBehindSavedMail,
   refreshRecruitingCorrespondence,
 } from "./recruiting-live-correspondence.js";
 
@@ -1087,3 +1088,49 @@ it.each(["id", "campaign_id", "thread_id", "eaccount"])(
     expect(enqueue).not.toHaveBeenCalled();
   },
 );
+
+describe("role Inbox behind saved mail", () => {
+  const page = (): RecruitingCorrespondence =>
+    ({ status: "not_checked", partial: false, emails: [], events: [] }) as unknown as RecruitingCorrespondence;
+  const email = { id: "live-mail" } as RecruitingCorrespondence["emails"][number];
+
+  it("shows the mail service's mail when it answers within the wait", async () => {
+    const output = page();
+    await refreshInboxBehindSavedMail(async (live) => {
+      live.emails.push(email);
+      live.status = "ready";
+    }, output);
+    expect(output).toMatchObject({ status: "ready", partial: false, emails: [email] });
+  });
+
+  it("answers from saved mail, marked partial, while a slow read finishes behind it", async () => {
+    const output = page();
+    let finish!: () => void;
+    let deadline: AbortSignal | undefined;
+    const behind = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    await refreshInboxBehindSavedMail(
+      async (live, signal) => {
+        deadline = signal;
+        await behind;
+        live.emails.push(email);
+      },
+      output,
+      5,
+    );
+    expect(output).toMatchObject({ partial: true, emails: [] });
+    expect(deadline?.aborted).toBe(false);
+    finish();
+    await behind;
+    expect(output.emails).toEqual([]);
+  });
+
+  it("fails the page when the read fails within the wait", async () => {
+    await expect(
+      refreshInboxBehindSavedMail(async () => {
+        throw new IsolationError();
+      }, page()),
+    ).rejects.toBeInstanceOf(IsolationError);
+  });
+});

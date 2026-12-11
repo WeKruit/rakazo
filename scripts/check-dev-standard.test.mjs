@@ -115,6 +115,31 @@ describe("development standard", () => {
     ).toEqual([]);
   });
 
+  it("refuses a new per-read derivation from tool result JSON", () => {
+    const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 3, 0), addedLines });
+    expect(
+      rules({
+        files: [withLines("packages/db/src/roles.ts", "WHERE e.result->>'campaignId' = ${id}")],
+      }),
+    ).toEqual(["read-model"]);
+    expect(
+      rules({ files: [withLines("packages/adapters/src/x.ts", `AND (e."args" -> 'target')`)] }),
+    ).toEqual(["read-model"]);
+    // A stored column, a test, a migration backfill and an exception pass.
+    expect(
+      rules({ files: [withLines("packages/db/src/roles.ts", 'WHERE g."campaignId" = ${id}')] }),
+    ).toEqual([]);
+    expect(
+      rules({ files: [withLines("packages/db/src/roles.test.ts", "e.result->>'x'")] }),
+    ).toEqual([]);
+    expect(
+      rules({
+        files: [withLines("packages/db/src/roles.ts", "e.result->>'x'")],
+        body: "## Testing\nran\nStandard-Exception: read-model — one-time backfill",
+      }),
+    ).toEqual([]);
+  });
+
   it("refuses new product code that looks for words in text", () => {
     const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 3, 0), addedLines });
     const file = (line) => withLines("packages/adapters/src/role-start.ts", line);

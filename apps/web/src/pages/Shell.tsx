@@ -179,6 +179,7 @@ export function ShellPage() {
     removeSkippedAttachment,
     panel,
     recruitingRefresh,
+    accountRecruitingRefresh,
     recruitingReadCache,
     setPanel,
     teachBusy,
@@ -368,6 +369,8 @@ export function ShellPage() {
     ) : null;
   const accountSpace = userId && bootstrapMe?.userId === userId ? bootstrapMe.spaceId : undefined;
   const accountKey = JSON.stringify([userId, accountSpace]);
+  // Account pages show every role, so they also revalidate on changes outside the open conversation.
+  const accountRefreshSignal = recruitingRefresh + accountRecruitingRefresh;
   const accountPage = (
     <AccountRecruitingView
       key={accountKey}
@@ -376,7 +379,7 @@ export function ShellPage() {
       groupId={model.groupId}
       groups={groups}
       bots={bots}
-      refreshSignal={recruitingRefresh}
+      refreshSignal={accountRefreshSignal}
       onOpenNavigation={() => {
         setBotsSidebarCollapsedPref(false);
         setMobileSidebarOpen(true);
@@ -558,7 +561,7 @@ export function ShellPage() {
               ? JSON.stringify([userId, bootstrapMe.spaceId])
               : undefined
           }
-          refreshSignal={recruitingRefresh}
+          refreshSignal={accountRefreshSignal}
           onOpenRole={(id, view = "results", filter, eventId) =>
             navigate(
               `/app/g/${id}?${writeShortlistWeekFilter(new URLSearchParams({ view, ...(eventId ? { event: eventId } : {}) }), filter)}`,
@@ -585,7 +588,7 @@ export function ShellPage() {
               : undefined
           }
           onRolesChanged={() => void model.refreshBots(true)}
-          refreshSignal={recruitingRefresh}
+          refreshSignal={accountRefreshSignal}
           clientOf={(groupId) => {
             const sectionId = groups.find((group) => group.id === groupId)?.sectionId;
             return botSections.find((section) => section.id === sectionId)?.name;

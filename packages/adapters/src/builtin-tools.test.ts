@@ -100,7 +100,9 @@ describe("recruiting tool budget", () => {
       // the categories its original supplied so the server can refuse an unfiled one.
       // +240 (12-05): the material category defines a contact, including a single-use one, and a
       // disposition's supplied categories exclude what only reached a calendar or draft.
-      expect(chars).toBeLessThanOrEqual(97_150);
+      // +130 (12-10): the people list filters by state, shown in chat and counted (one people query).
+      // +150 (12-11): a requirement carries confirmationRequired, the recruiter's count rule (user card).
+      expect(chars).toBeLessThanOrEqual(97_430);
     },
   );
 });

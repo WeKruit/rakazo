@@ -1,12 +1,20 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
 import { beforeEach, expect, it, vi } from "vitest";
-import { readRecruitingCandidatePage } from "./candidate-page.js";
+import { readRecruitingCandidatePage, readRoleState } from "./candidate-page.js";
 
-const db = vi.hoisted(() => ({ list: vi.fn(), crm: vi.fn(), lookup: vi.fn() }));
+const db = vi.hoisted(() => ({
+  list: vi.fn(),
+  crm: vi.fn(),
+  lookup: vi.fn(),
+  people: vi.fn(async () => new Map()),
+  state: vi.fn(),
+}));
 vi.mock("@rakazo/db", async (load) => ({
   ...(await load<object>()),
   listRecruitingCandidates: db.list,
+  readRolePeople: db.people,
+  roleRequestState: db.state,
   readRoleCrmDecisionPeople: db.crm,
 }));
 vi.mock("../search/research.js", async (load) => ({
@@ -63,4 +71,31 @@ it("does not load contact history or resolve sourced CRM aliases for a compact p
   expect(result.items[0]?.name).toBe("Test");
   expect(db.crm).not.toHaveBeenCalled();
   expect(db.lookup).not.toHaveBeenCalled();
+});
+
+// Round AS backend: request_state said 4 pending (the request's people) while Results held 7, so
+// asked to post the rest, the role posted 4 and could not name the other 3.
+it("gives the role's state one pending count and list: every pending person Results holds", async () => {
+  const row = (state: string, kind = "candidate") =>
+    ({ kind, state, grade: "Uncertain", shownInList: null, counted: false, unconfirmed: ["Bay Area"], linkedinKey: null });
+  db.people.mockResolvedValueOnce(new Map<string, unknown>([
+    ["in-request", row("pending")],
+    ["outside", row("pending")],
+    ["out", row("ineligible")],
+    ["contact", { ...row("pending", "contact"), state: null }],
+  ]) as never);
+  db.state.mockResolvedValueOnce({
+    target: 50,
+    pendingCount: 1,
+    pending: [{ name: "Ann", candidateKey: "in-request", grade: "Uncertain", shownInList: null, unconfirmed: ["Bay Area"] }],
+  });
+  const names = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => [{ candidateKey: "outside", name: "Bo" }]) } };
+  const state = await readRoleState({ ...prisma, ...names } as never, actor, "role", "detailed");
+  expect(state).toMatchObject({
+    pendingCount: 2,
+    pending: [
+      { name: "Ann", candidateKey: "in-request" },
+      { name: "Bo", candidateKey: "outside", grade: "Uncertain", unconfirmed: ["Bay Area"] },
+    ],
+  });
 });
