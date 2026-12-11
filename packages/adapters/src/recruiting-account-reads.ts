@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { listRecruitingSchedulingPlans } from "@rakazo/db";
 
 export async function accountMcpServers(prisma: PrismaClient, actor: Actor) {
   return await prisma.mcpServer.findMany({
@@ -28,8 +29,25 @@ export async function accountMcpServers(prisma: PrismaClient, actor: Actor) {
 export type AccountCorrespondenceReads = {
   servers?: ReturnType<typeof accountMcpServers>;
   signIn: Map<string, Promise<"none" | "connected" | "reconnect">>;
+  /** Each conversation's interview plans, read once though the role page and its calendar both need them. */
+  plans: Map<string, ReturnType<typeof listRecruitingSchedulingPlans>>;
 };
 
 export function accountCorrespondenceReads(): AccountCorrespondenceReads {
-  return { signIn: new Map() };
+  return { signIn: new Map(), plans: new Map() };
+}
+
+export function accountSchedulingPlans(
+  shared: AccountCorrespondenceReads,
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof listRecruitingSchedulingPlans>[2],
+) {
+  let plans = shared.plans.get(input.threadId);
+  if (!plans) {
+    plans = listRecruitingSchedulingPlans(prisma, actor, input);
+    plans.catch(() => undefined);
+    shared.plans.set(input.threadId, plans);
+  }
+  return plans;
 }

@@ -21,7 +21,6 @@ import {
   listRecruitingContacts,
   listRecruitingFeedback,
   listRecruitingReminders,
-  listRecruitingSchedulingPlans,
   listRoutinesDto,
   Prisma,
   readSavedRecruitingSequences,
@@ -33,6 +32,7 @@ import type { CrmMembershipReads, PhaseTimer, RecruitingThreadTarget } from "../
 import {
   authenticated,
   accountCorrespondenceReads,
+  accountSchedulingPlans,
   getRecruitingCorrespondence,
   getRecruitingCrmData,
   getRecruitingRoleCampaign,
@@ -485,7 +485,7 @@ export async function readRecruitingAccountView(
       // Interview plans are local and independent of the calendar read, so they load meanwhile.
       const scheduling =
         input.view === "interview"
-          ? listRecruitingSchedulingPlans(deps.prisma, actor, { threadId: thread.id })
+          ? accountSchedulingPlans(shared, deps.prisma, actor, { threadId: thread.id, workspace })
           : undefined;
       // A failed calendar read must not leave the plans read unobserved.
       scheduling?.catch(() => undefined);

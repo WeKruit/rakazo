@@ -96,7 +96,11 @@ import {
   lookedUpContacts,
 } from "./recruiting/search/research.js";
 import type { AccountCorrespondenceReads } from "./recruiting-account-reads.js";
-import { accountCorrespondenceReads, accountMcpServers } from "./recruiting-account-reads.js";
+import {
+  accountCorrespondenceReads,
+  accountMcpServers,
+  accountSchedulingPlans,
+} from "./recruiting-account-reads.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import {
   receivedEmailFiles,
@@ -1348,6 +1352,14 @@ export async function getRecruitingCorrespondence(
             view,
             contactEmails,
             pageEnd: Number(page.cursor ?? 0) + Math.min(200, Math.max(1, page.limit ?? 50)),
+            ...(view === "interview"
+              ? {
+                  plans: accountSchedulingPlans(shared, prisma, actor, {
+                    threadId: target.threadId,
+                    workspace,
+                  }),
+                }
+              : {}),
           },
           sourceRows,
           output,
@@ -4836,4 +4848,4 @@ export {
   readRoleResumeHolders,
 } from "./candidate-mail-materials.js";
 export type { AccountCorrespondenceReads } from "./recruiting-account-reads.js";
-export { accountCorrespondenceReads } from "./recruiting-account-reads.js";
+export { accountCorrespondenceReads, accountSchedulingPlans } from "./recruiting-account-reads.js";
