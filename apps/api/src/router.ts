@@ -122,6 +122,7 @@ import {
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
   revokeScreenControl,
+  roleInterviews,
   routineOptionError,
   sanitizeComposioError,
   savePushToken,
@@ -246,6 +247,7 @@ import {
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
   readRecruitingRoleOutreach,
+  readSavedInterviews,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -4272,6 +4274,13 @@ export function createRouter(deps: RouterDeps) {
           groups.map((group) => group.roleId),
         );
         const byGroup = new Map(groups.map((group) => [group.id, group.roleId]));
+        // Every role's saved Interview read in one statement.
+        // A failed read leaves every role to its live read.
+        const savedInterviews = readSavedInterviews(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.roleId),
+        ).catch(() => new Map<string, never>());
         const byRole = new Map(
           groups.map((group) => [
             group.roleId,
@@ -4311,18 +4320,48 @@ export function createRouter(deps: RouterDeps) {
               const { target, artifacts: _, ...read } = await readDeps(group, signal);
               return getRecruitingRoleCampaign(read, actor, target, {});
             },
+            // The role's saved Interview read (the Interview page's table) when there is one,
+            // read again in the background when old. A role never saved answers from the narrower
+            // events-only read and is saved by a full read in the background. Home reads no
+            // plans, so its saves keep the saved ones.
             calendar: async (group, signal) => {
               const { target, prisma, artifacts: _, ...read } = await readDeps(group, signal);
-              return getRecruitingCorrespondence(
+              const roleId = byGroup.get(group.id)!;
+              const interviews = await roleInterviews(
                 prisma,
                 actor,
-                target,
-                "interview",
-                undefined,
-                mcpOAuth,
-                { shared, eventsOnly: true },
-                read,
+                { roleId, threadId: target.threadId },
+                (await savedInterviews).get(roleId),
+                async () => ({
+                  correspondence: await getRecruitingCorrespondence(
+                    prisma,
+                    actor,
+                    target,
+                    "interview",
+                    undefined,
+                    mcpOAuth,
+                    { shared, eventsOnly: true },
+                    read,
+                  ),
+                  scheduling: undefined,
+                }),
+                async () => ({
+                  // The Interview page's full read and page size, so this save matches its own.
+                  correspondence: await getRecruitingCorrespondence(
+                    prisma,
+                    actor,
+                    target,
+                    "interview",
+                    undefined,
+                    mcpOAuth,
+                    { limit: 200 },
+                    { ...read, signal: undefined },
+                  ),
+                  scheduling: undefined,
+                }),
+                false,
               );
+              return interviews.correspondence;
             },
           },
           context.signal ?? new AbortController().signal,
