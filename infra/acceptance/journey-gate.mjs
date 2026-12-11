@@ -557,6 +557,12 @@ export function firstPersonSeconds(timeline, startedAt, screen = {}) {
     // Stamped by the recruiter's own page, only for the page open at that moment.
     screenChatTable: since(screen?.chatTable),
     screenResults: since(screen?.resultsRow),
+    // Page speed: from opening Results to its first row (null when it was never opened, or showed
+    // a row before the open was stamped).
+    screenResultsOpenToRow:
+      screen?.resultsOpened && screen?.resultsRow && Date.parse(screen.resultsRow) >= Date.parse(screen.resultsOpened)
+        ? Math.round((Date.parse(screen.resultsRow) - Date.parse(screen.resultsOpened)) / 100) / 10
+        : null,
   };
 }
 

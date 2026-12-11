@@ -2262,7 +2262,7 @@ async function runOne(journey, sample, owner, mailbox) {
     ...(checks.length ? ["## 规则检查", ...checks.map((c) => `- ${c}`), ""] : []),
     ...(row.unexercised ? ["## 测试没测到（不算产品失败）", ...row.unexercised.map((goal) => `- ${goal}`), ""] : []),
     ...(row.findN ? [`找人结果（记录）：要 ${row.findN.asked}，计入 ${row.findN.countedForRequest ?? "-"}，核实了没发到聊天 ${row.findN.verifiedNotShownInChat ?? "-"}，结束时${row.findN.searching ? "还在搜" : "没在搜"}`, ""] : []),
-    ...(row.firstPersonSeconds ? [`第一个人（从第一句话算）：看得到 ${row.firstPersonSeconds.firstVisible ?? "-"} 秒（结果页 ${row.firstPersonSeconds.inResults ?? "-"} 秒，聊天 ${row.firstPersonSeconds.inChat ?? "-"} 秒），搜索开始回传 ${row.firstPersonSeconds.searchStreaming ?? "-"} 秒；客户屏幕上：聊天表格第一行 ${row.firstPersonSeconds.screenChatTable ?? "-"} 秒，结果表第一行 ${row.firstPersonSeconds.screenResults ?? "-"} 秒（只在当时打开的页面上量得到）`, ""] : []),
+    ...(row.firstPersonSeconds ? [`第一个人（从第一句话算）：看得到 ${row.firstPersonSeconds.firstVisible ?? "-"} 秒（结果页 ${row.firstPersonSeconds.inResults ?? "-"} 秒，聊天 ${row.firstPersonSeconds.inChat ?? "-"} 秒），搜索开始回传 ${row.firstPersonSeconds.searchStreaming ?? "-"} 秒；客户屏幕上：聊天表格第一行 ${row.firstPersonSeconds.screenChatTable ?? "-"} 秒，结果表第一行 ${row.firstPersonSeconds.screenResults ?? "-"} 秒（只在当时打开的页面上量得到）${row.firstPersonSeconds.screenResultsOpenToRow !== null && row.firstPersonSeconds.screenResultsOpenToRow !== undefined ? `；打开结果页到第一行 ${row.firstPersonSeconds.screenResultsOpenToRow} 秒` : ""}`, ""] : []),
     ...(row.leftRunning
       ? [
           `玩完还在跑：${row.leftRunning.map((r) => `${r.chat} ${r.status} ${r.minutes} 分钟`).join("；")}`,
