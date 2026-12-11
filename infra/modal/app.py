@@ -112,11 +112,7 @@ image = (
          # Parallel plays sign in many test accounts, so the test environment has no sign-in limit.
          "AUTH_RATE_LIMIT": "off" if MODAL_ENVIRONMENT == "test" else "on"},
     port=8000,
-    # The database is on AWS us-west-1 (N. California). "us-west" alone lets each deploy land on
-    # any cloud in the US West: an Azure container measured 29 ms per database round trip, a
-    # nearer one about 8 ms, and every page pays that per statement.
     compute_region="us-west",
-    cloud="aws",
     unauthenticated=True,  # Native Better Auth protects application/API routes.
     min_containers=1,
     max_containers=1,  # ponytail: one native DATA_DIR writer; scale only with a shared store.
