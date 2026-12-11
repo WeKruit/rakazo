@@ -141,5 +141,34 @@ export async function readRoleState(
     roleRequestState(db, actor, roleId, detail),
     readRolePeople(db, actor, roleId),
   ]);
-  return state ? { ...state, people: countRolePeople(people) } : null;
+  if (!state) return null;
+  // Pending is role-wide, as Results and the people facet count it: the request's own pending list
+  // left out people saved by earlier requests (round AS backend: 4 named, Results held 7).
+  const pendingKeys = [...people].flatMap(([key, p]) => (p.kind === "candidate" && p.state === "pending" ? [key] : []));
+  const base = { ...state, people: countRolePeople(people), pendingCount: pendingKeys.length };
+  if (detail !== "detailed" || !state.pending) return base;
+  const known = new Map(state.pending.map((entry) => [entry.candidateKey, entry]));
+  const missing = pendingKeys.filter((key) => !known.has(key));
+  const names = missing.length
+    ? new Map(
+        (
+          await db.recruitingCandidateOccurrence.findMany({
+            where: { roleId, candidateKey: { in: missing }, name: { not: null } },
+            distinct: ["candidateKey"],
+            select: { candidateKey: true, name: true },
+          })
+        ).map((row) => [row.candidateKey, row.name]),
+      )
+    : new Map<string, string | null>();
+  const pending = pendingKeys.map((key) => {
+    const p = people.get(key)!;
+    return known.get(key) ?? {
+      name: names.get(key) ?? null,
+      candidateKey: key,
+      grade: p.grade,
+      shownInList: p.shownInList,
+      unconfirmed: [...p.unconfirmed],
+    };
+  });
+  return { ...base, pending };
 }

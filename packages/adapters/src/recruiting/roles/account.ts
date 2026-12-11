@@ -10,11 +10,12 @@ import {
   RecruitingAccountViewOutputSchema,
 } from "@rakazo/contracts";
 import { pendingInputAttention } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, RoleFence } from "@rakazo/db";
 import {
   countSavedPeopleByExaGrade,
   createGroupRepos,
   createRepos,
+  failedRoleFences,
   getRecruitingWorkspace,
   getRecruitingWorkspaces,
   IsolationError,
@@ -290,7 +291,8 @@ export async function readRecruitingAccountView(
       ),
     ]);
     const crmMemberships: CrmMembershipReads = new Map();
-    const shared = accountCorrespondenceReads();
+    // Each role's end-of-read fences are checked together once every role is read.
+    const shared = { ...accountCorrespondenceReads(), fences: [] as RoleFence[] };
     const readItem = async (
       row: (typeof page)[number],
     ): Promise<RecruitingAccountViewOutput["items"][number]> => {
@@ -568,6 +570,13 @@ export async function readRecruitingAccountView(
         },
       ),
     );
+    const failed = await failedRoleFences(deps.prisma, actor, shared.fences);
+    for (const [index, row] of page.entries()) {
+      if (!items[index] || !failed.has(row.sourceThreadId)) continue;
+      if (input.roleId) throw new IsolationError();
+      getLogger().warn("recruiting.role_read.skipped", { "recruiting.role_id": row.id });
+      items[index] = undefined;
+    }
     const unassigned =
       input.view === "tasks" && !input.roleId
         ? await listRecruitingReminders(deps.prisma, actor, {})

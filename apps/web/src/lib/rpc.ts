@@ -76,17 +76,17 @@ const WRITE_PREFIX =
   /^(set|save|approve|confirm|edit|create|update|delete|remove|archive|restore|sync|bind|send|record)/i;
 let recruitingReadsInFlight = 0;
 /**
- * Reads waiting for a slot. The open page's own reads (context readPriority "page") start before
- * waiting sidebar and background reads. Stage 12-09: the Results table's read waited 2-4 s in line
- * behind sidebar, inbox-count and chat-card reads (the browser's fetchpriority, applied to our
- * own queue).
+ * Sidebar and background reads waiting for a slot. The open page's own reads (context
+ * readPriority "page") never wait: they start at once and hold a slot, so background reads yield
+ * to them (the browser's fetchpriority). Stage 12-11 round AS: ordering the queue was not enough,
+ * the Results rows read still left only after crmData, roleCandidates, the inbox summary and the
+ * work estimate freed a slot (rows 4.4-6.3 s after navigation).
  */
-const recruitingReadQueue: Array<{ page: boolean; start: () => void }> = [];
+const recruitingReadQueue: Array<{ start: () => void }> = [];
 
 function startWaitingReads() {
   while (recruitingReadsInFlight < RECRUITING_READ_LIMIT && recruitingReadQueue.length) {
-    const index = recruitingReadQueue.findIndex((waiter) => waiter.page);
-    const [next] = recruitingReadQueue.splice(Math.max(index, 0), 1);
+    const next = recruitingReadQueue.shift();
     recruitingReadsInFlight += 1;
     next!.start();
   }
@@ -105,12 +105,11 @@ export async function withRecruitingReadSlot<T>(
   call: () => Promise<T>,
   page = false,
 ): Promise<T> {
-  if (recruitingReadsInFlight < RECRUITING_READ_LIMIT && !recruitingReadQueue.length)
+  if (page || (recruitingReadsInFlight < RECRUITING_READ_LIMIT && !recruitingReadQueue.length))
     recruitingReadsInFlight += 1;
   else
     await new Promise<void>((resolve, reject) => {
       const waiter = {
-        page,
         start: () => {
           signal?.removeEventListener("abort", cancel);
           resolve();
