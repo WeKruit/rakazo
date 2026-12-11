@@ -60,7 +60,7 @@ type RecruitingRunContext = { actor: Actor; runId: string; threadId: string; bot
  * after saying nothing was new since yesterday.
  */
 const ROLE_STATUS_NOTE =
-  "status.savedPeople is the role's Results total, including deduplicated search, recruiting email and CRM contacts. A null total means Results could not establish the complete count. status.grades counts only people with an original Exa discovery grade. status.progress gives the current search request's verified count, target and remaining count. status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
+  "status.savedPeople is the role's Results total, including deduplicated search, recruiting email and CRM contacts. A null total means Results could not establish the complete count. status.grades counts only people with an original Exa discovery grade. status.progress gives the current search request's count, target and remaining count. status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
 
 /**
  * Role sequences are all this read covers; a reply to an older one-off email (sent before every

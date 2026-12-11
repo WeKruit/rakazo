@@ -502,16 +502,16 @@ test("a goal whose premise failed at every serving move is the test's gap, not a
 
 test("find-N records decide unposted verified people once the search has finished", () => {
   const role = (people, progress) => [{ chat: "role", people, requestProgress: progress }];
-  const finished = findNOutcome({ findN: 30 }, role({ countedForRequest: 43, verifiedNotShownInChat: 13 }, { counted: 43, stopped: false, activeSearchRunId: null }));
+  const finished = findNOutcome({ findN: 30 }, role({ countedForRequest: 43, qualifyingNotShownInChat: 13 }, { counted: 43, stopped: false, activeSearchRunId: null }));
   assert.equal(finished.met, true);
   assert.equal(findNProblems(finished).length, 1);
-  const running = findNOutcome({ findN: 30 }, role({ countedForRequest: 20, verifiedNotShownInChat: 4 }, { counted: 20, stopped: false, activeSearchRunId: "run" }));
+  const running = findNOutcome({ findN: 30 }, role({ countedForRequest: 20, qualifyingNotShownInChat: 4 }, { counted: 20, stopped: false, activeSearchRunId: "run" }));
   assert.equal(running.met, false);
   assert.deepEqual(findNProblems(running), []);
   assert.equal(findNOutcome({}, []), null);
   // A later request (30 more) never stands in for the first one.
   const timeline = [{ readAt: "t1", roles: [{ savedFindRequest: "first", target: 50, counted: 69, remaining: 0, stopped: false }] }];
-  const later = findNOutcome({ findN: 50 }, role({ countedForRequest: 49, verifiedNotShownInChat: 0 }, { requestId: "later", target: 30, counted: 49 }), timeline);
+  const later = findNOutcome({ findN: 50 }, role({ countedForRequest: 49, qualifyingNotShownInChat: 0 }, { requestId: "later", target: 30, counted: 49 }), timeline);
   assert.equal(later.countedForRequest, 69);
   assert.equal(later.met, true);
   assert.deepEqual(later.requests.map((item) => item.request), ["first", "later"]);

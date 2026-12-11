@@ -40,13 +40,18 @@ export const RolePeopleCountsSchema = z.strictObject({
   contacts: z.number().int().nonnegative(),
   /** Of the contacts, the names of the shared stage's test contacts the product adds to every role (P17). */
   stageTestContacts: z.array(z.string()).min(1).optional(),
-  verified: z.number().int().nonnegative(),
+  /**
+   * People who count toward a find-N request under the one count rule (P5): a confirmed current
+   * must-have, or Strong/Promising with none contradicted. Not "verified": countedUnconfirmed of
+   * them may lack confirmation (round BI 12-11: a field named verified was reported as 已核实).
+   */
+  qualifying: z.number().int().nonnegative(),
   pending: z.number().int().nonnegative(),
   ineligible: z.number().int().nonnegative(),
-  /** Verified candidates by the search's first grade; "ungraded" when the search gave none. */
-  verifiedByGrade: z.record(z.string(), z.number().int().nonnegative()),
+  /** Qualifying candidates by the search's first grade; "ungraded" when the search gave none. */
+  qualifyingByGrade: z.record(z.string(), z.number().int().nonnegative()),
   shownInChat: z.number().int().nonnegative(),
-  verifiedNotShownInChat: z.number().int().nonnegative(),
+  qualifyingNotShownInChat: z.number().int().nonnegative(),
   countedForRequest: z.number().int().nonnegative(),
   /**
    * Counted people with a current hard requirement the evidence leaves unconfirmed: they count

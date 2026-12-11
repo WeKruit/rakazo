@@ -53,11 +53,11 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     roleRequestState(prisma, scope, roleId),
     prisma.recruitingRole.findFirst({ where: { id: roleId }, select: { revision: true } }),
   ]);
-  if (!state?.requestId || state.remaining !== 0 || !state.verifiedNotShownInChat.length || !role) return;
+  if (!state?.requestId || state.remaining !== 0 || !state.qualifyingNotShownInChat.length || !role) return;
   const input = {
     operation: "calibration_round" as const,
     expectedRoleRevision: role.revision,
-    candidateKeys: state.verifiedNotShownInChat
+    candidateKeys: state.qualifyingNotShownInChat
       .slice(0, RECRUITING_ROUND_MAX_PEOPLE)
       .map((person) => person.candidateKey),
     requestId: state.requestId,

@@ -442,14 +442,14 @@ export function compactRoleState(chat, progress, people) {
     ...(people
       ? {
           saved: people.total,
-          verified: people.verified,
+          verified: people.qualifying,
           pending: people.pending,
           ineligible: people.ineligible,
           countedForRequest: people.countedForRequest,
           // Counted people with a current hard requirement still unconfirmed (they count, 12-10 16:01).
           ...(typeof people.countedUnconfirmed === "number" ? { countedUnconfirmed: people.countedUnconfirmed } : {}),
           shownInChat: people.shownInChat,
-          verifiedNotShownInChat: people.verifiedNotShownInChat,
+          verifiedNotShownInChat: people.qualifyingNotShownInChat,
         }
       : {}),
   };
@@ -510,7 +510,7 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
     requestProgress: settledState.savedFindRequest
       ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.stopped, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
       : null,
-    people: { countedForRequest: settledState.countedForRequest, verifiedNotShownInChat: settledState.verifiedNotShownInChat },
+    people: { countedForRequest: settledState.countedForRequest, qualifyingNotShownInChat: settledState.verifiedNotShownInChat },
   };
   const role = (roles ?? []).find((item) => item.requestProgress || item.people) ?? measured;
   if (!role) return { asked: journey.findN, observed: false };
@@ -531,7 +531,7 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
     countedForRequest: firstCounted,
     met: (firstCounted ?? 0) >= journey.findN,
     ...(requests.size > 1 ? { requests: [...requests.values()] } : {}),
-    verifiedNotShownInChat: people.verifiedNotShownInChat ?? role.notPostedInChat?.length ?? null,
+    verifiedNotShownInChat: people.qualifyingNotShownInChat ?? role.notPostedInChat?.length ?? null,
     searching: Boolean(progress.activeSearchRunId),
     stopped: Boolean(progress.stopped),
     delivery: progress.searchDelivery ?? null,
