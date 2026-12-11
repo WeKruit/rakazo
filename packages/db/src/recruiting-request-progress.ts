@@ -163,8 +163,12 @@ export function currentCandidateQualification(
   const qualification = exaQualification(evidence, hardCriteria);
   // "Find N" counts the people the search graded Strong or Promising, together (recruiter's
   // definition 2026-11-26, confirmed 2026-12-08); a must-have the evidence contradicts still rules
-  // a person out.
-  return qualification.state === "pending" && (grade === "Strong" || grade === "Promising")
+  // a person out. A requirement the recruiter said counts only once confirmed is not covered by the
+  // grade (user card 12-11 12:52: the count follows the recruiter's words).
+  const mustConfirm = hardCriteria.filter((criterion) => criterion.confirmationRequired);
+  return qualification.state === "pending" &&
+    (grade === "Strong" || grade === "Promising") &&
+    !unconfirmedRequirements(evidence, mustConfirm).length
     ? { state: "verified", reason: `The search graded this person ${grade}.` }
     : qualification;
 }

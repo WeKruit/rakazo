@@ -150,5 +150,12 @@ describe("Exa qualification for the current hard requirements", () => {
     expect(state(unconfirmed, null)).toBe("pending");
     expect(state(contradicted, "Strong")).toBe("ineligible");
     expect(state(unconfirmed, "Strong", "not_fit")).toBe("ineligible");
+    // User card 12-11 12:52: when the recruiter said unconfirmed people don't count, the grade no
+    // longer covers that requirement; only its confirmation does.
+    const strict = must.map((criterion) => ({ ...criterion, confirmationRequired: true as const }));
+    const strictState = (raw: unknown) =>
+      currentCandidateQualification(null, actor, undefined, raw, strict, "Strong").state;
+    expect(strictState(unconfirmed)).toBe("pending");
+    expect(strictState(evidence)).toBe("verified");
   });
 });

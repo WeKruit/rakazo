@@ -61,6 +61,7 @@ export function savedHardCriteria(raw: unknown): ExaRunBinding["hardCriteria"] {
       id: item.id,
       statement: recruitingCriterionText(item.expression),
       ...(item.verificationMethod ? { verificationMethod: item.verificationMethod } : {}),
+      ...(item.confirmationRequired ? { confirmationRequired: true as const } : {}),
     }));
 }
 
@@ -566,6 +567,34 @@ export async function shownPeopleNeedingRecheck(db: Db, roleId: string): Promise
               WHERE f->>'id'=id)))
     ORDER BY shown.ord`);
   return rows.map((row) => row.candidateKey);
+}
+
+/**
+ * The shown people needing a recheck whom no recheck under the current hard requirements has named
+ * yet, whatever its outcome: the system starts each person's recheck once per requirements
+ * revision (user card 12-11 12:52: after a hard requirement is added the system re-checks
+ * already-shown people itself), so a person the provider could not verify is not paid for again.
+ */
+export async function shownPeopleToRecheck(
+  db: Db,
+  scope: { roleId: string; spaceId: string; userId: string },
+): Promise<string[]> {
+  const keys = await shownPeopleNeedingRecheck(db, scope.roleId);
+  if (!keys.length) return [];
+  const { revision } = await roleHardRequirementsSnapshot(db, scope);
+  const named = await db.$queryRaw<{ key: string }[]>(Prisma.sql`
+    SELECT DISTINCT k.key FROM external_effects e
+    JOIN runs r ON r.id=e."runId" AND r."userId"=${scope.userId}
+    CROSS JOIN LATERAL (SELECT COALESCE(e.result->'recruitingSearchBinding',
+      e.result #> '{pendingRecruitingSearch,binding}') AS b) bound
+    CROSS JOIN LATERAL jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(bound.b->'candidateKeys')='array' THEN bound.b->'candidateKeys'
+        ELSE '[]'::jsonb END) AS k(key)
+    WHERE e."spaceId"=${scope.spaceId} AND bound.b->>'roleId'=${scope.roleId}
+      AND bound.b->>'requirementsRevision'=${String(revision)}
+      AND k.key = ANY(${keys}::text[])`);
+  const done = new Set(named.map((row) => row.key));
+  return keys.filter((key) => !done.has(key));
 }
 
 export type RecruitingAssessmentWrite = PersonAssessment & { candidateKey: string };
