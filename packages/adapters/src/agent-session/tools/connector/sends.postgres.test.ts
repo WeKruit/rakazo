@@ -26,6 +26,7 @@ import {
   type PrismaClient,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { REVIEWED_EMAIL_BODIES } from "../../../approval-ask.js";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { recordContactStop } from "../../../outreach-stops.js";
 import {
@@ -878,7 +879,12 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       const [card] = MessageBlock.array().parse(cards[0]!.blocks);
       if (card?.kind !== "ask") throw new Error("Expected an approval card");
       expect(card).toMatchObject({ status: "pending", approvalEffectId: effects[0]!.id });
-      expect(card.reviewedEmails).toEqual(drafts.map(({ to, subject }) => ({ to, subject })));
+      // The card quotes the first few emails exactly as they will be sent.
+      expect(card.reviewedEmails).toEqual(
+        drafts.map(({ to, subject, body }, index) =>
+          index < REVIEWED_EMAIL_BODIES ? { to, subject, body } : { to, subject },
+        ),
+      );
       for (const draft of drafts)
         expect(card.detail).toContain(
           `To: ${draft.to[0]}\nSubject: ${draft.subject}\n\n${draft.body}`,

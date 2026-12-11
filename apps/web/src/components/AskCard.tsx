@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web-lazy";
 import type {
   AskAnswer,
@@ -23,7 +23,8 @@ import {
 import { Button, Checkbox, Input, Textarea } from "@rakazo/ui-web";
 import { Plug } from "lucide-react";
 import type { ReactNode } from "react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { readCardDraft, writeCardDraft } from "../lib/composer-draft";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { errorText } from "../lib/user-error";
 import { SuccessPop } from "./ai/primitives";
@@ -31,6 +32,25 @@ import { InactiveAsk } from "./InactiveAsk";
 import { MailReplyAskContent } from "./MailReplyAskContent";
 
 export type AskBlock = Extract<ThreadMessage["blocks"][number], { kind: "ask" }>;
+
+/** What the recruiter has started on an open card, kept across reloads. */
+type CardDraft = { answer: string; picked: string[]; form: AskFormContent };
+
+/** A, B, C… beside a card's choices: a list to scan, ending in the recruiter's own answer. */
+function choiceLetter(index: number): string {
+  return index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+}
+
+function ChoiceLetter({ index }: { index: number }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-sm text-muted-foreground"
+    >
+      {choiceLetter(index)}
+    </span>
+  );
+}
 
 function formatAnsweredState(
   answer: string | undefined,
@@ -123,8 +143,11 @@ export function AskCard({
   onAnswer,
   panel,
   suggestion,
+  draftKey,
 }: {
   block: AskBlock;
+  /** This card's own key (its message and block): what the recruiter started on it survives a reload. */
+  draftKey?: string;
   /** When the card was posted: tells repeated approvals apart in the recruiter's own terms. */
   postedAt?: string;
   canAnswer: boolean;
@@ -152,6 +175,7 @@ export function AskCard({
       onAnswer={onAnswer}
       panel={canAnswer && block.status !== "answered" ? panel : undefined}
       suggestion={suggestion}
+      draftKey={draftKey}
     />
   );
 }
@@ -289,6 +313,7 @@ function QuestionAskCard({
   onAnswer,
   panel,
   suggestion,
+  draftKey,
 }: {
   block: AskBlock;
   /** When the card was posted: tells repeated approvals apart in the recruiter's own terms. */
@@ -297,19 +322,39 @@ function QuestionAskCard({
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   panel?: ReactNode;
   suggestion?: string;
+  draftKey?: string;
 }) {
   const { t, i18n } = useLingui();
   const posted = postedAt
     ? new Intl.DateTimeFormat(i18n?.locale ?? "en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(postedAt))
     : undefined;
-  const [answer, setAnswer] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
+  const secretInput = isSecretAskBlock(block);
+  // A secret is never written down; every other started answer is kept per card.
+  const keepKey = !secretInput && block.status !== "answered" ? draftKey : undefined;
+  const [started] = useState(() =>
+    readCardDraft<CardDraft>(keepKey ?? "", {
+      answer: "",
+      picked: [],
+      form: block.requestedSchema ? askFormDefaults(block.requestedSchema) : {},
+    }),
+  );
+  const [answer, setAnswer] = useState(started.answer);
+  const [picked, setPicked] = useState<string[]>(started.picked);
   const [username, setUsername] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [formValues, setFormValues] = useState<AskFormContent>(() =>
-    block.requestedSchema ? askFormDefaults(block.requestedSchema) : {},
-  );
+  const [formValues, setFormValues] = useState<AskFormContent>(started.form);
+  useEffect(() => {
+    if (!draftKey) return;
+    if (!keepKey) writeCardDraft(draftKey, undefined);
+    else
+      writeCardDraft(
+        keepKey,
+        answer || picked.length || JSON.stringify(formValues) !== JSON.stringify(started.form)
+          ? { answer, picked, form: formValues }
+          : undefined,
+      );
+  }, [draftKey, keepKey, answer, picked, formValues, started.form]);
   const formId = useId();
   const title = block.approvalEffectId ? approvalTitle(block.text) : block.text;
   const drafts = block.mailReply ? [block.mailReply] : block.reviewedEmails;
@@ -317,10 +362,15 @@ function QuestionAskCard({
     ?.map(({ to, subject }) => [to.join(", "), subject].filter(Boolean).join(" · "))
     .join(" / ");
   const reviewTitle = context ? `${title} · ${context}` : title;
+  const quoted = block.approvalEffectId
+    ? (block.reviewedEmails ?? []).flatMap((email) =>
+        email.body?.trim() ? [{ ...email, body: email.body }] : [],
+      )
+    : [];
+  const unquoted = quoted.length ? (block.reviewedEmails?.length ?? 0) - quoted.length : 0;
   const submitting = pendingAction !== null;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   const askActions = block.actions;
-  const secretInput = isSecretAskBlock(block);
   const multiple = Boolean(
     block.multiple && askActions?.length && !approvalActions && !secretInput,
   );
@@ -390,7 +440,12 @@ function QuestionAskCard({
       className="min-w-0 w-full max-w-2xl rounded-2xl border border-border bg-card px-3 py-3 sm:px-5 sm:py-4"
     >
       {block.mailReply ? (
-        <MailReplyAskContent reply={block.mailReply} canAnswer={canAnswer} onAnswer={onAnswer} />
+        <MailReplyAskContent
+          reply={block.mailReply}
+          canAnswer={canAnswer}
+          onAnswer={onAnswer}
+          draftKey={draftKey}
+        />
       ) : (
         <>
           <div className="text-base leading-relaxed text-foreground">
@@ -408,7 +463,47 @@ function QuestionAskCard({
                 : block.credential.origin}
             </div>
           ) : null}
-          {block.detail && !secretInput && (block.approvalEffectId ? canAnswer && block.status !== "answered" : canAnswer || block.status === "answered") ? (
+          {quoted.length && canAnswer && block.status !== "answered" ? (
+            // An email waiting to go out reads as written, quoted, with who it is for.
+            <div className="mt-3 space-y-4">
+              {quoted.map((email, index) => (
+                <div key={index} className="min-w-0">
+                  <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                    {t({ message: `To ${email.to.join(", ")}`, context: "email recipients" })}
+                    {email.subject ? ` · ${email.subject}` : ""}
+                  </p>
+                  <blockquote className="mt-1.5 whitespace-pre-wrap border-s-2 border-border ps-3 text-base leading-relaxed text-foreground [overflow-wrap:anywhere]">
+                    {email.body}
+                  </blockquote>
+                </div>
+              ))}
+              <p className="text-[13px] text-muted-foreground">
+                {unquoted > 0 ? (
+                  <Plural
+                    value={unquoted}
+                    one="Not sent yet · # more email in the details"
+                    other="Not sent yet · # more emails in the details"
+                  />
+                ) : (
+                  <Trans>Not sent yet</Trans>
+                )}
+              </p>
+              {block.detail ? (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-muted-foreground">
+                    <Trans>View details</Trans>
+                  </summary>
+                  <pre className="mt-2 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans">
+                    {block.detail}
+                  </pre>
+                </details>
+              ) : null}
+            </div>
+          ) : block.detail &&
+            !secretInput &&
+            (block.approvalEffectId
+              ? canAnswer && block.status !== "answered"
+              : canAnswer || block.status === "answered") ? (
             <pre className="mt-3 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans text-sm leading-relaxed text-foreground">
               {block.detail}
             </pre>
@@ -603,7 +698,7 @@ function QuestionAskCard({
                   className="flex w-full cursor-pointer items-start gap-3 rounded-md border border-border px-3.5 py-3 text-base hover:bg-muted"
                 >
                   <Checkbox
-                    className="mt-1"
+                    className="mt-1.5"
                     checked={picked.includes(action.id)}
                     disabled={submitting}
                     onCheckedChange={(checked) =>
@@ -620,23 +715,41 @@ function QuestionAskCard({
             </div>
           ) : askActions?.length ? (
             <div className="mt-3.5 space-y-1.5">
-              {askActions.map((action) => (
-                <Button
-                  key={action.id}
-                  variant={approvalActions && action.id === "allow" ? "default" : "outline"}
-                  className="h-auto w-full justify-start whitespace-normal px-3.5 py-3 text-start text-base font-normal"
-                  disabled={submitting}
-                  onClick={() => void submitAnswer(action.id)}
-                >
-                  {pendingAction === action.id ? (
-                    <Trans>Sending…</Trans>
-                  ) : approvalActions ? (
-                    approvalActionLabel(action.id, action.label, action.outcome)
-                  ) : (
-                    action.label
-                  )}
-                </Button>
-              ))}
+              {askActions.map((action, index) => {
+                const button = (
+                  <Button
+                    key={action.id}
+                    variant={
+                      approvalActions ? (action.id === "allow" ? "default" : "outline") : "ghost"
+                    }
+                    className={
+                      approvalActions
+                        ? "h-auto w-full justify-start whitespace-normal px-3.5 py-3 text-start text-base font-normal"
+                        : "h-auto min-h-10 w-full justify-start whitespace-normal rounded-lg py-1.5 ps-12 pe-1.5 text-start text-base font-normal hover:bg-muted"
+                    }
+                    disabled={submitting}
+                    onClick={() => void submitAnswer(action.id)}
+                  >
+                    {pendingAction === action.id ? (
+                      <Trans>Sending…</Trans>
+                    ) : approvalActions ? (
+                      approvalActionLabel(action.id, action.label, action.outcome)
+                    ) : (
+                      action.label
+                    )}
+                  </Button>
+                );
+                if (approvalActions) return button;
+                // The letter sits beside the option, outside its name.
+                return (
+                  <div key={action.id} className="relative">
+                    {button}
+                    <span className="pointer-events-none absolute start-1.5 top-1.5">
+                      <ChoiceLetter index={index} />
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           ) : secretInput ? (
             <form
@@ -683,42 +796,86 @@ function QuestionAskCard({
           !approvalActions &&
           !block.requestedSchema ? (
             <form
-              className="mt-3.5 flex flex-col gap-2"
+              className={
+                askActions?.length ? "mt-1.5 flex flex-col gap-2" : "mt-3.5 flex flex-col gap-2"
+              }
               onSubmit={(event) => {
                 event.preventDefault();
                 void submitAnswer(typedAnswer);
               }}
             >
-              <Textarea
-                aria-label={t`Answer`}
-                className="text-base leading-relaxed md:text-base"
-                value={answer}
-                disabled={submitting}
-                onChange={(event) => setAnswer(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    suggestion &&
-                    !answer &&
-                    event.key === "Tab" &&
-                    !event.shiftKey &&
-                    !event.ctrlKey &&
-                    !event.metaKey &&
-                    !event.altKey &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    setAnswer(suggestion);
+              {askActions?.length ? (
+                // The last row of the list is the recruiter's own answer, typed in place.
+                <div
+                  className={
+                    multiple
+                      ? "flex items-start gap-3 rounded-md border border-border px-3.5 py-3"
+                      : "flex items-start gap-3 rounded-lg px-1.5 py-1.5 focus-within:bg-muted"
                   }
-                }}
-                placeholder={suggestion ?? t`Type your answer`}
-              />
-              <Button
-                type="submit"
-                className="self-start"
-                disabled={!typedAnswer.trim() || submitting}
-              >
-                {submitting ? <Trans>Sending…</Trans> : <Trans>Send answer</Trans>}
-              </Button>
+                >
+                  {multiple ? null : <ChoiceLetter index={askActions.length} />}
+                  <Textarea
+                    aria-label={t`Answer`}
+                    rows={1}
+                    className="min-h-7 resize-none border-0 bg-transparent p-0 py-0.5 text-base leading-6 shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent"
+                    value={answer}
+                    disabled={submitting}
+                    onChange={(event) => setAnswer(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        void submitAnswer(typedAnswer);
+                      } else if (
+                        suggestion &&
+                        !answer &&
+                        event.key === "Tab" &&
+                        !event.shiftKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
+                        !event.altKey
+                      ) {
+                        event.preventDefault();
+                        setAnswer(suggestion);
+                      }
+                    }}
+                    placeholder={suggestion ?? t`Something else`}
+                  />
+                </div>
+              ) : (
+                <Textarea
+                  aria-label={t`Answer`}
+                  className="text-base leading-relaxed md:text-base"
+                  value={answer}
+                  disabled={submitting}
+                  onChange={(event) => setAnswer(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      suggestion &&
+                      !answer &&
+                      event.key === "Tab" &&
+                      !event.shiftKey &&
+                      !event.ctrlKey &&
+                      !event.metaKey &&
+                      !event.altKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      setAnswer(suggestion);
+                    }
+                  }}
+                  placeholder={suggestion ?? t`Type your answer`}
+                />
+              )}
+              {!askActions?.length || multiple || answer.trim() ? (
+                <Button
+                  type="submit"
+                  className="self-start"
+                  disabled={!typedAnswer.trim() || submitting}
+                >
+                  {submitting ? <Trans>Sending…</Trans> : <Trans>Send answer</Trans>}
+                </Button>
+              ) : null}
             </form>
           ) : null}
           {error ? <p className="mt-3 text-[13px] text-destructive">{error}</p> : null}
