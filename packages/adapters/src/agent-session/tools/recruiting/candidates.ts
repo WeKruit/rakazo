@@ -344,7 +344,16 @@ export function candidatesTool(
               spaceId: turn.run.spaceId,
             }).catch(() => ({}))
           : {};
-        return { ...(result as object), ...counts, ...roleCards } as ToolOutput;
+        // show posts a page only through showRolePeople above; anywhere else the flag posts nothing
+        // (round AT solo: a role told the recruiter cards were posted after list with show:true).
+        const notPosted =
+          args.operation === "list" && args.show === true
+            ? {
+                posted:
+                  "Nothing was posted: show posts an unfiltered page only in Kruit's conversation.",
+              }
+            : {};
+        return { ...(result as object), ...counts, ...roleCards, ...notPosted } as ToolOutput;
       } catch (error) {
         throw recruitingToolError(name, call, args.operation, error);
       }
