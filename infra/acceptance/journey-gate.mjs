@@ -502,9 +502,17 @@ export function unexercisedGoals(turns) {
  * A find-N play's outcome from the role's final records (journey.findN = the number asked): code
  * decides what the records decide, and the judge reads these as given.
  */
-export function findNOutcome(journey, roles, timeline = []) {
+export function findNOutcome(journey, roles, timeline = [], settledState = null) {
   if (!journey.findN) return null;
-  const role = (roles ?? []).find((item) => item.requestProgress || item.people);
+  // The final records' read can fail (round BI: the Results read came back with no counts and the
+  // play was judged unobserved); the settle wait's last measured state stands in for it.
+  const measured = settledState && {
+    requestProgress: settledState.savedFindRequest
+      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.stopped, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
+      : null,
+    people: { countedForRequest: settledState.countedForRequest, verifiedNotShownInChat: settledState.verifiedNotShownInChat },
+  };
+  const role = (roles ?? []).find((item) => item.requestProgress || item.people) ?? measured;
   if (!role) return { asked: journey.findN, observed: false };
   const progress = role.requestProgress ?? {};
   const people = role.people ?? {};
@@ -602,10 +610,17 @@ export function chatListRepeats(chats) {
 /** Whether every role's find request has settled at one measured moment: no search run, no
  * search result waiting to be delivered, and no verified person left unposted (P22 counts people
  * verified after the turn ends, so the judge reads the count once this holds). */
-export function requestsSettled(roles) {
+export function requestsSettled(roles, quietSeconds = 0) {
   return roles.length > 0 && roles.every((role) =>
-    !role.searching && role.searchDelivery !== "pending" && !(role.verifiedNotShownInChat > 0));
+    !role.searching && role.searchDelivery !== "pending" && !(role.verifiedNotShownInChat > 0) &&
+    // A request below its target and not stopped keeps going (P6), one run after another with
+    // gaps of minutes between them (round BI: no run at most reads while 49 → 58 arrived), so it
+    // is settled only once its people have stopped changing for a while.
+    !(role.savedFindRequest && !role.stopped && role.remaining > 0 && quietSeconds < OPEN_REQUEST_QUIET_SECONDS));
 }
+
+/** How long an unmet, unstopped request's counts must stay unchanged before the play calls it settled. */
+export const OPEN_REQUEST_QUIET_SECONDS = 300;
 
 /** Each move's records as the judge reads them: the per-person evidence (every saved candidate's
  * grade and qualification) only after the last move that has records, counts before it. Round AP:
@@ -619,12 +634,13 @@ export function recordsForJudge(turns) {
           candidates ? { ...role, candidatesSaved: candidates.length } : role));
 }
 
-/** A find-N play whose time ran out while its request was still searching (the play's wait for
+/** A find-N play whose time ran out while its request was still going (the play's wait for
  * the request to settle hit its cap) has not tested whether the job finishes: its finish goal is
  * reported apart, not as a product failure (round BF: a confirmed-only request at 56/60, still
  * searching). A verified person left unposted is still the product's failure (findNProblems). */
 export function unfinishedFindGoal(journey, outcome) {
   if (!journey.finishGoal || !outcome?.observed || outcome.met) return [];
-  const timedOut = outcome.searching && outcome.requestSettle?.settled === false;
+  // Not settled at the cap: still searching, or still changing between runs.
+  const timedOut = outcome.requestSettle?.settled === false;
   return timedOut && !(outcome.verifiedNotShownInChat > 0) ? [journey.finishGoal] : [];
 }

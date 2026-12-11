@@ -516,6 +516,11 @@ test("find-N records decide unposted verified people once the search has finishe
   assert.equal(later.met, true);
   assert.deepEqual(later.requests.map((item) => item.request), ["first", "later"]);
   assert.deepEqual(findNProblems(findNOutcome({ findN: 10 }, [])), []);
+  // A failed final read falls back to the settle wait's last measured state (round BI).
+  const measured = findNOutcome({ findN: 60 }, [{ chat: "Role", saved: 384 }], [], { savedFindRequest: "r", target: 60, counted: 58, remaining: 2, stopped: false, searching: false, countedForRequest: 58, verifiedNotShownInChat: 0 });
+  assert.equal(measured.observed, true);
+  assert.equal(measured.countedForRequest, 58);
+  assert.equal(measured.searching, false);
 });
 
 test("first person seconds come from measured server state, the first visible on either surface", () => {
@@ -561,6 +566,12 @@ test("a find request is settled only with no run, no pending delivery and nobody
   assert.equal(requestsSettled([done, { ...done, searching: true }]), false);
   assert.equal(requestsSettled([{ ...done, searchDelivery: "pending" }]), false);
   assert.equal(requestsSettled([{ ...done, verifiedNotShownInChat: 2 }]), false);
+  // An unmet, unstopped request between runs settles only once its counts stay put (round BI).
+  const open = { ...done, savedFindRequest: "r", remaining: 2, stopped: false };
+  assert.equal(requestsSettled([open], 60), false);
+  assert.equal(requestsSettled([open], 300), true);
+  assert.equal(requestsSettled([{ ...open, stopped: true }], 0), true);
+  assert.equal(requestsSettled([{ ...open, remaining: 0 }], 0), true);
 });
 
 test("the judge reads per-person records only after the last move that has them", async () => {
@@ -581,7 +592,8 @@ test("a find play that ran out of time while still searching leaves its finish g
   const running = { observed: true, met: false, searching: true, verifiedNotShownInChat: 0, requestSettle: { settled: false } };
   assert.deepEqual(unfinishedFindGoal(journey, running), [3]);
   assert.deepEqual(unfinishedFindGoal(journey, { ...running, met: true }), []);
-  assert.deepEqual(unfinishedFindGoal(journey, { ...running, searching: false }), []);
+  // Between runs (no run at the last read) but still changing at the cap: still undecided.
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, searching: false }), [3]);
   assert.deepEqual(unfinishedFindGoal(journey, { ...running, requestSettle: { settled: true } }), []);
   assert.deepEqual(unfinishedFindGoal(journey, { ...running, verifiedNotShownInChat: 2 }), []);
   assert.deepEqual(unfinishedFindGoal({}, running), []);

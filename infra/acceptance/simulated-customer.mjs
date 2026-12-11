@@ -522,8 +522,10 @@ async function resultsPage(rpc, group) {
     limit: 1,
   }).catch(() => null);
   if (!page) return null;
-  const roleId = (await rpc("recruiting/getWorkspace", { threadId }).catch(() => null))?.role?.id;
-  if (!roleId) return { saved: page.total };
+  let readError;
+  const failed = (read) => (error) => { readError = `${read}: ${error.message}`; return null; };
+  const roleId = (await rpc("recruiting/getWorkspace", { threadId }).catch(failed("getWorkspace")))?.role?.id;
+  if (!roleId) return { saved: page.total, readError: readError ?? "getWorkspace: no role" };
   // The contract takes the role chat (groupId); a bare threadId failed validation and left the
   // judge with no request progress (big-ask round E, 12-09).
   const calibration = await rpc("recruiting/calibrationRound", { groupId: group.id }).catch(() => null);
@@ -540,8 +542,8 @@ async function resultsPage(rpc, group) {
       roleId,
       limit: 200,
       ...(cursor ? { cursor } : {}),
-    }).catch(() => null);
-    if (!list) return { saved: page.total };
+    }).catch(failed("listCandidates"));
+    if (!list) return { saved: page.total, readError };
     // The server's own counts over every saved person of the role (the one people query).
     marked.people ??= list.people;
     marked.finds ??= list.counts.sourceRows;
@@ -1673,13 +1675,19 @@ async function play(journey, label, owner, mailbox, out) {
       const roleIds = new Map();
       const waitFrom = Date.now();
       let calm = 0;
+      let last;
+      let changedAt = waitFrom;
+      let lastState;
       while (Date.now() - waitFrom < 10 * 60_000) {
         const state = await playRoleStates(rpc, startedAt, roleIds).catch(() => null);
-        calm = state && requestsSettled(state.roles) ? calm + 1 : 0;
+        const now = state && JSON.stringify(state.roles.map((role) => [role.counted, role.saved, role.shownInChat]));
+        if (now && now !== last) [last, changedAt] = [now, Date.now()];
+        if (state?.roles.length) lastState = state.roles.find((role) => role.savedFindRequest) ?? lastState;
+        calm = state && requestsSettled(state.roles, (Date.now() - changedAt) / 1000) ? calm + 1 : 0;
         if (calm >= 2) break;
         await changeOrTimeout(rpc, 30_000);
       }
-      requestSettle = { settled: calm >= 2, waitedSeconds: Math.round((Date.now() - waitFrom) / 1000) };
+      requestSettle = { settled: calm >= 2, waitedSeconds: Math.round((Date.now() - waitFrom) / 1000), ...(lastState ? { lastState } : {}) };
       if (requestSettle.waitedSeconds > 40) await settle(rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
     }
     // A candidate's mail starts its own role turn, also one that lands after the last move: let
@@ -1789,7 +1797,7 @@ async function play(journey, label, owner, mailbox, out) {
       records: finalRecords,
       stateTimeline,
       ...(screenFirstSeen ? { screenFirstSeen } : {}),
-      ...(journey.findN ? { findN: { ...findNOutcome(journey, finalRecords, stateTimeline), ...(requestSettle ? { requestSettle } : {}) } } : {}),
+      ...(journey.findN ? { findN: { ...findNOutcome(journey, finalRecords, stateTimeline, requestSettle?.lastState), ...(requestSettle ? { requestSettle } : {}) } } : {}),
       candidateDocuments: await Promise.all(candidateDocumentReadbacks(candidates, turns).map(async document => {
         const response = await readCandidateDocument(document.url, true);
         if (!response.ok) throw new InfraError(`Could not read the candidate document receipts (${response.status}).`);
@@ -2075,7 +2083,7 @@ async function judge(journey, result, requests = []) {
         `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}${turn.premise ? `\n  premise of goal ${turn.premise.goalId} (${turn.premise.says}), measured as the move was sent: ${turn.premise.held ? "held" : "did not hold, so this move did not exercise that goal"}` : ""}${turn.clickEffect ? `\n  measured click effect: ${JSON.stringify(turn.clickEffect)}` : ""}\n  records after${turn.recordsReadAt ? ` (read at ${turn.recordsReadAt.slice(11, 19)})` : ""}: ${JSON.stringify(judgedRecords[index] ?? [])}${turn.stop ? `\n  stop: ${JSON.stringify(turn.stop)}` : ""}${turn.deliveryCheck ? `\n  mailbox observer: ${turn.deliveryCheck}` : ""}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.takenAt ? `, taken at ${turn.screen.takenAt.slice(11, 19)}` : ""}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show${turn.screen.loadSecondsWithoutTestQueue !== undefined ? ` (${turn.screen.loadSecondsWithoutTestQueue} s without the test browser\'s own connection queue)` : ""}` : ""}${turn.screen.conversationPanel ? `; a conversation is open beside this page: ${turn.screen.conversationPanel}` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
-  const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true, measuredState(result.stateTimeline))}${result.findN ? `\n\nMeasured find-N outcome at the end (server records, read after the play waited for the request to settle; requestSettle says whether it did and how long the wait took, and settled false with searching true means the play\'s time ran out while the request kept searching, which is not "stopped midway"; this is the request\'s result even when it landed after the recruiter\'s last move, P22): ${JSON.stringify(result.findN)}` : ""}\n\nMeasured people lists per chat (LinkedIn profiles in Kruit\'s messages; inMoreThanOneMessage = people the recruiter saw listed again in the same chat; askedBefore = the recruiter's last message before that person was listed again, and a person listed again because that message asked to see them is an answer, not a repeat): ${JSON.stringify(chatListRepeats(result.chats))}${result.roles?.length ? `\n\nThe roles observed during the play and their saved revision records (criteria, preferences, brief fields and the files each revision cites):\n${result.roles.map(savedRoleEvidenceText).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
+  const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true, measuredState(result.stateTimeline))}${result.findN ? `\n\nMeasured find-N outcome at the end (server records, read after the play waited for the request to settle; requestSettle says whether it did and how long the wait took, and settled false means the play\'s time ran out while the request was still going (searching, or still adding people between runs), which is not "stopped midway"; this is the request\'s result even when it landed after the recruiter\'s last move, P22): ${JSON.stringify(result.findN)}` : ""}\n\nMeasured people lists per chat (LinkedIn profiles in Kruit\'s messages; inMoreThanOneMessage = people the recruiter saw listed again in the same chat; askedBefore = the recruiter's last message before that person was listed again, and a person listed again because that message asked to see them is an answer, not a repeat): ${JSON.stringify(chatListRepeats(result.chats))}${result.roles?.length ? `\n\nThe roles observed during the play and their saved revision records (criteria, preferences, brief fields and the files each revision cites):\n${result.roles.map(savedRoleEvidenceText).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
   // One reading flips on borderline moves, so three judges read the play and a finding stands
   // only when most of them give it (majority voting, as in self-consistency).
   let instructions = (result.reviewEvidence
