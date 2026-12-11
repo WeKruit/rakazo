@@ -1495,7 +1495,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     limit: z.number().int().min(1).max(200).optional(),
     /** One short line per person (key, name, grade, what the recruiter saw), 200 a page. */
     brief: z.boolean().optional(),
-    /** A numbered page of `limit` people (default 10), for jumping back and forth. */
+    /** A numbered page of `limit` people (full rows: at most 6), for jumping back and forth. */
     page: z.number().int().min(1).max(600).optional(),
     /** In Kruit's conversation: post this page to the recruiter in the round's list lines. */
     show: z.boolean().optional(),
