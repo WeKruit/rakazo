@@ -339,6 +339,7 @@ import { prewarmTeamComputer } from "./prewarm.js";
 import { prepareConversation } from "./conversation-prepare.js";
 import {
   approveRecruitingCalibrationRound,
+  accountCorrespondenceReads,
   archiveRecruitingRole,
   bindRecruitingRole,
   createRecruitingCandidateNote,
@@ -4336,6 +4337,7 @@ export function createRouter(deps: RouterDeps) {
         };
         const crmMemberships: CrmMembershipReads = new Map();
         const crmRoleLists: CrmRoleListReads = new Map();
+        const shared = accountCorrespondenceReads();
         const readDeps = async (group: { id: string }, signal: AbortSignal) => ({
           prisma: deps.prisma,
           crmMemberships,
@@ -4372,7 +4374,7 @@ export function createRouter(deps: RouterDeps) {
                 "interview",
                 undefined,
                 mcpOAuth,
-                {},
+                { shared, eventsOnly: true },
                 read,
               );
             },

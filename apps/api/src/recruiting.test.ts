@@ -1028,6 +1028,29 @@ describe("saved recruiting correspondence", () => {
       expect(JSON.stringify(result)).not.toContain("personal-credential");
     },
   );
+  it("reads the account's services and sign-in once for every role of one account read", async () => {
+    const state = crmFixture();
+    state.server.secretId = "personal-credential";
+    const oauth = { statusFor: vi.fn().mockResolvedValue("connected") };
+    const shared = api.accountCorrespondenceReads();
+    for (let role = 0; role < 3; role++) {
+      state.client.externalEffect.findMany
+        .mockResolvedValueOnce([state.retained])
+        .mockResolvedValueOnce([{ id: "effect", result: state.result }]);
+      const result = await api.getRecruitingCorrespondence(
+        state.prisma,
+        actor,
+        target,
+        "inbox",
+        { ...crmIdentity, connected: false },
+        oauth,
+        { shared },
+      );
+      expect(result.connections[0]!.status).toBe("configured");
+    }
+    expect(state.prisma.mcpServer.findMany).toHaveBeenCalledTimes(1);
+    expect(oauth.statusFor).toHaveBeenCalledTimes(1);
+  });
   it("keeps authorized saved mail readable during a personal CRM secret-store outage", async () => {
     const state = crmFixture();
     state.server.secretId = "personal-credential";
