@@ -222,4 +222,33 @@ describe("recruiting read budget", () => {
     expect(started).toHaveBeenCalledTimes(RECRUITING_READ_LIMIT + 1);
     expect(peak).toBe(RECRUITING_READ_LIMIT);
   });
+
+  it("starts the open page's reads at once, without waiting behind background reads", async () => {
+    // Stage 12-11 round AS: the Results rows read left the browser only after crmData, roleCandidates,
+    // the inbox summary and the work estimate freed a slot (4.4-6.3 s to rows).
+    const releases: Array<() => void> = [];
+    const order: string[] = [];
+    const call = (name: string) => () =>
+      new Promise<void>((resolve) => {
+        order.push(name);
+        releases.push(resolve);
+      });
+    const background = Array.from({ length: RECRUITING_READ_LIMIT + 1 }, (_, index) =>
+      withRecruitingReadSlot(undefined, call(`background-${index}`)),
+    );
+    const page = withRecruitingReadSlot(undefined, call("page"), true);
+    await Promise.resolve();
+    expect(order).toHaveLength(RECRUITING_READ_LIMIT + 1);
+    expect(order.at(-1)).toBe("page");
+    // The page read still holds a slot: the waiting background read starts only when two finish.
+    releases.shift()?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toHaveLength(RECRUITING_READ_LIMIT + 1);
+    while (releases.length) {
+      releases.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await Promise.all([...background, page]);
+    expect(order.at(-1)).toBe(`background-${RECRUITING_READ_LIMIT}`);
+  });
 });

@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { getLogContext, getLogger, recordJobStatement, statementTallyId } from "@rakazo/logging";
 import type { Client, PoolClient } from "pg";
 import { Pool } from "pg";
 import { PrismaClient } from "./generated/prisma/client.js";
+import { pipelineBegin } from "./pipelined-begin.js";
 
 export type Db = PrismaClient;
 
@@ -35,10 +37,56 @@ const POOL_CALLERS_LOGGED = 8;
 const SLOW_QUERY_P90_MS = 100;
 
 const poolSessions = new WeakMap<Pool, Set<Client>>();
+const beginResets = new WeakMap<Client, () => void>();
 /** The API's stop ends the pool sessions still open this long after it begins. */
 export const SESSION_RELEASE_MS = 4_000;
 
-export function createPool(connectionString: string, options: DbClientOptions = {}): Pool {
+/** Statements at least this long are prepared once per session (see `named_statements`). */
+export const NAMED_STATEMENT_MIN_CHARS = 1_000;
+
+/**
+ * `named_statements=1` on a connection URL prepares each long statement once per session, so
+ * Postgres reuses its plan instead of planning it on every call: the large hand-written reads
+ * spend more time planning than running. It needs a connection that keeps its session (direct,
+ * or a pooler in session mode); a transaction-mode pooler cannot keep a prepared statement.
+ */
+function withNamedStatements(connectionString: string) {
+  const url = URL.canParse(connectionString) ? new URL(connectionString) : undefined;
+  const named = url?.searchParams.get("named_statements") === "1";
+  url?.searchParams.delete("named_statements");
+  return { connectionString: url ? url.href : connectionString, named };
+}
+
+/**
+ * Actor sessions hold a pooled connection each, so production reaches Postgres through the
+ * transaction pooler (6543), or through a session that reuses plans (`named_statements=1`).
+ */
+export function pooledActorUrl(connectionString: string): boolean {
+  const url = new URL(connectionString);
+  return url.port === "6543" || url.searchParams.get("named_statements") === "1";
+}
+
+function nameLongStatements(client: PoolClient): void {
+  const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+  client.query = ((...args: unknown[]) => {
+    const statement = args[0] as { text?: unknown; name?: unknown } | undefined;
+    if (
+      statement &&
+      typeof statement === "object" &&
+      typeof statement.text === "string" &&
+      statement.name === undefined &&
+      statement.text.length >= NAMED_STATEMENT_MIN_CHARS
+    )
+      args[0] = {
+        ...statement,
+        name: `rk_${createHash("sha256").update(statement.text).digest("hex").slice(0, 24)}`,
+      };
+    return query(...args);
+  }) as PoolClient["query"];
+}
+
+export function createPool(target: string, options: DbClientOptions = {}): Pool {
+  const { connectionString, named } = withNamedStatements(target);
   const config = {
     connectionString,
     pipeline: options.pipeline ?? false,
@@ -72,8 +120,12 @@ export function createPool(connectionString: string, options: DbClientOptions = 
     client.on("error", () => undefined);
     sessions.add(client);
     client.once("end", () => sessions.delete(client));
+    if (named) nameLongStatements(client);
     timeQueries(client, report.queried);
+    if (config.pipeline) beginResets.set(client, pipelineBegin(client));
   });
+  if (config.pipeline)
+    pool.on("release", (_error: unknown, client: PoolClient) => beginResets.get(client)?.());
   installConnectRetry(pool, report.acquired);
   return pool;
 }
@@ -246,7 +298,15 @@ function sampleCaller(): string | undefined {
 }
 
 /** Frames that sit under every query and would hide the code that asked for it. */
-const WRAPPER_FRAMES = ["db/src/client.ts", "adapters/src/secrets/secret-persistence.ts"];
+// The actor client's own frames name its transaction plumbing, not the read: past them a statement
+// is named by its verb and table (Prisma's engine drops the caller's async stack).
+const WRAPPER_FRAMES = [
+  "db/src/client.ts",
+  "db/src/actor-db.ts",
+  "db/src/actor-read-batch.ts",
+  "db/src/pipelined-begin.ts",
+  "adapters/src/secrets/secret-persistence.ts",
+];
 
 /** The first app source line on the current (async) stack outside the query wrappers. */
 function callerFrame(): string | undefined {
@@ -351,8 +411,10 @@ function statementShape(statement: unknown): string {
  */
 function timeQueries(client: PoolClient, queried: (ms: number) => void): void {
   const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+  const held = transactionHoldReporter();
   client.query = ((...args: unknown[]) => {
     const startedAt = performance.now();
+    held.statement(args[0], startedAt);
     // Inside a counted job or request, name the statement's source line for its tally.
     const site = statementTallyId() ? (callerFrame() ?? statementShape(args[0])) : undefined;
     const lost = setTimeout(() => {
@@ -364,6 +426,7 @@ function timeQueries(client: PoolClient, queried: (ms: number) => void): void {
       clearTimeout(lost);
       const ms = performance.now() - startedAt;
       queried(ms);
+      held.replied(args[0], ms);
       if (site) recordJobStatement(site, ms);
     };
     const last = args.length - 1;
@@ -380,6 +443,79 @@ function timeQueries(client: PoolClient, queried: (ms: number) => void): void {
     else clearTimeout(lost);
     return result;
   }) as PoolClient["query"];
+}
+
+/** A transaction that holds its session this long is logged with the row locks it took. */
+export const TRANSACTION_HELD_MS = 1_000;
+const HELD_LOCKS_LOGGED = 4;
+
+function statementText(statement: unknown): string {
+  return typeof statement === "string"
+    ? statement
+    : typeof (statement as { text?: unknown } | undefined)?.text === "string"
+      ? (statement as { text: string }).text
+      : "";
+}
+
+/**
+ * Names the transactions that hold a session, and so their row locks, for a second or more
+ * (`db.tx.held`): the statements that took row locks, the slowest statement and the job or RPC
+ * it served. Lock waits in Postgres's own log name only the waiter; this names the holder.
+ */
+function transactionHoldReporter() {
+  let open:
+    | {
+        startedAt: number;
+        statements: number;
+        locks: string[];
+        slowestMs: number;
+        slowest: string;
+        work: string;
+      }
+    | undefined;
+  return {
+    statement(statement: unknown, at: number) {
+      const text = statementText(statement).trim();
+      if (/^BEGIN\b/i.test(text)) {
+        const context = getLogContext();
+        open = {
+          startedAt: at,
+          statements: 0,
+          locks: [],
+          slowestMs: 0,
+          slowest: "",
+          work: String(context["job.type"] ?? context["rpc.procedure"] ?? context["tool.name"] ?? "-"),
+        };
+        return;
+      }
+      if (!open) return;
+      if (/^(COMMIT|ROLLBACK)\b/i.test(text)) {
+        const ms = Math.round(at - open.startedAt);
+        if (ms >= TRANSACTION_HELD_MS)
+          getLogger().warn("db.tx.held", {
+            ms,
+            work: open.work,
+            statements: open.statements,
+            locks: open.locks.join(" | "),
+            slowestMs: Math.round(open.slowestMs),
+            slowest: open.slowest,
+          });
+        open = undefined;
+        return;
+      }
+      open.statements += 1;
+      if (
+        open.locks.length < HELD_LOCKS_LOGGED &&
+        /\bFOR (NO KEY UPDATE|UPDATE|SHARE|KEY SHARE)\b|^UPDATE\b/i.test(text)
+      )
+        open.locks.push(text.replace(/\s+/g, " ").slice(0, 120));
+    },
+    replied(statement: unknown, ms: number) {
+      if (!open || ms <= open.slowestMs) return;
+      open.slowestMs = ms;
+      open.slowest = statementShape(statement);
+    },
+  };
 }
 
 export function parsePositiveInteger(value: string | undefined, fallback: number): number {

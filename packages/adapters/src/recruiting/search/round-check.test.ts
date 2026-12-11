@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   inGroupOrder,
   listedBeforeRound,
-  roundCountLine,
   roundCriteria,
   roundListedNotRecorded,
   roundRepeats,
@@ -48,17 +47,6 @@ describe("roundCriteria", () => {
   });
 });
 
-describe("roundCountLine", () => {
-  it("shows an unfilled target even at zero, without claiming work is running", () => {
-    expect(roundCountLine({ counted: 0, target: 10 }, true)).toBe("本次请求已核实达标 0 / 10 人。");
-    expect(roundCountLine({ counted: 6, target: 6 }, false)).toBe(
-      "6 / 6 verified for this request.",
-    );
-    expect(roundCountLine({ counted: 1, target: 2, verifiedAwaitingPresentation: 1 }, true)).toBe(
-      "本次请求已核实达标 2 / 2 人。",
-    );
-  });
-});
 
 describe("listedBeforeRound", () => {
   // Staging 11-15: Kruit listed saved, unreviewed people mid-round; the round then picked four of
@@ -185,12 +173,22 @@ describe("withoutShownBefore", () => {
   it("drops people an earlier round showed and keeps the rest in order", async () => {
     const prisma = {
       recruitingCalibrationRound: {
-        findMany: async () => [{ candidateKeys: ["a", "x"] }, { candidateKeys: ["c"] }],
+        findMany: async () => [
+          { candidateKeys: ["a", "x"], round: 2, createdAt: new Date("2026-12-11T03:31:00Z") },
+          { candidateKeys: ["c"], round: 5, createdAt: new Date("2026-12-11T03:32:01Z") },
+        ],
       },
     };
     await expect(
       withoutShownBefore(prisma as never, "role", ["a", "b", "c", "d", "b"]),
-    ).resolves.toEqual({ keys: ["b", "d"], shownBefore: 3 });
+    ).resolves.toEqual({
+      keys: ["b", "d"],
+      shownBefore: 3,
+      shownIn: [
+        { round: 2, at: "2026-12-11T03:31:00.000Z" },
+        { round: 5, at: "2026-12-11T03:32:01.000Z" },
+      ],
+    });
   });
 });
 

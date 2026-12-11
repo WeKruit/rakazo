@@ -84,7 +84,8 @@ interface JobStatements {
   sites: Map<string, { count: number; ms: number }>;
 }
 const jobStatements = new Map<string, JobStatements>();
-const JOB_STATEMENT_SITES_LOGGED = 8;
+// Enough for a whole request's statement breakdown (the largest page read has ~40 sites).
+const JOB_STATEMENT_SITES_LOGGED = 60;
 
 /** The running job or request whose statements are being counted, if any. */
 export function statementTallyId(): string | undefined {
@@ -109,6 +110,11 @@ export function recordJobStatement(site: string, ms: number): void {
   entry.count += 1;
   entry.ms += ms;
   tally.sites.set(site, entry);
+}
+
+/** Statements counted so far for a running job or request. */
+export function statementCount(id: string): number {
+  return jobStatements.get(id)?.count ?? 0;
 }
 
 export function takeStatementTally(jobId: string): LogBindings {

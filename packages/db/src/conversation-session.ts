@@ -223,7 +223,7 @@ export async function markSessionInputDelivered(
     // recording delivery and its thread event in the same transaction.
     const [row] = await tx.$queryRaw<Array<{ messageId: string | null; kind: string }>>`
       WITH locked_thread AS MATERIALIZED (
-        SELECT id FROM threads WHERE id = ${lease.threadId} FOR UPDATE
+        SELECT id FROM threads WHERE id = ${lease.threadId} FOR NO KEY UPDATE
       )
       UPDATE session_inputs SET "deliveredAt" = now(),
         "piEntryId" = ${delivery.piEntryId ?? null}, "operationId" = ${delivery.operationId ?? null}

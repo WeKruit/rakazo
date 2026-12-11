@@ -24,6 +24,10 @@ describe("loadEnv", () => {
     expect(() =>
       loadEnv({ ...production, ACTOR_DATABASE_URL: "postgres://actor@db.example.test:5432/test" }),
     ).toThrow("transaction pooler on port 6543");
+    const reusingPlans = "postgres://actor@db.example.test:5432/test?named_statements=1";
+    expect(loadEnv({ ...production, ACTOR_DATABASE_URL: reusingPlans }).actorDatabaseUrl).toBe(
+      reusingPlans,
+    );
     expect(
       loadEnv({ ...production, ACTOR_DATABASE_URL: "postgres://actor@db.example.test:6543/test" })
         .actorDatabaseUrl,

@@ -84,6 +84,7 @@ vi.mock("../lib/conversation-export", () => ({
 
 import * as ComputerUpdateProgressModule from "../components/ComputerUpdateProgress";
 import * as LocalTimezoneModule from "../lib/local-timezone";
+import { publishRecruitingChange } from "../lib/recruiting-changes";
 import { clearRecruitingReads } from "../lib/recruiting-read-cache";
 import { rpc } from "../lib/rpc";
 import type { SavedShell } from "../lib/saved-shell";
@@ -240,6 +241,8 @@ async function renderFeedbackShell(
     groupNeedsInput?: boolean;
     progress?: RecruitingRequestProgress;
     roleSearchActive?: boolean;
+    recruitingRoleId?: string;
+    groupRoleId?: string | null;
     approvalVerificationActive?: boolean;
     groupAttention?: "approval" | "question";
     crmRoleReference?: {
@@ -305,7 +308,7 @@ async function renderFeedbackShell(
     id: "group-1",
     spaceId: "space-1",
     name: options.groupName ?? "Recruiting crew",
-    roleId: "internal-role",
+    roleId: options.groupRoleId === undefined ? "internal-role" : options.groupRoleId,
     progress: options.progress,
     ...(options.groupNeedsInput ? { needsInput: true } : {}),
     ...(options.groupAttention ? { attention: options.groupAttention } : {}),
@@ -343,6 +346,7 @@ async function renderFeedbackShell(
     cursor: 1,
     messages: [pending, ...(options.messages ?? [])],
     roleSearchActive: options.roleSearchActive,
+    ...(options.recruitingRoleId ? { recruitingRoleId: options.recruitingRoleId } : {}),
     approvalVerificationActive: options.approvalVerificationActive,
     olderCursor: null,
     run: {
@@ -697,7 +701,7 @@ async function renderFeedbackShell(
   };
 }
 
-it("reads the CRM role catalog again after a first read that native invalidation outdated, without using its answer", async () => {
+it("reads the CRM role catalog once more after a first read that a recruiting change outdated", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const source = {
     serverId: "crm",
@@ -775,9 +779,7 @@ it("reads the CRM role catalog again after a first read that native invalidation
       ],
     }),
   );
-  expect(
-    shellApi.recruiting.crmData.mock.calls.some(([input]) => input.organizationId === "old-org"),
-  ).toBe(false);
+  // The shared read keeps the first answer on screen and reads exactly once more for the change.
   expect(memberships()).toHaveLength(2);
   expect(container.textContent).not.toContain("Loading roles…");
 });
@@ -909,7 +911,7 @@ it("maps the current role Contacts to its bound CRM while preserving search resu
     crmTarget: boundCrmTarget,
   });
   // One list: the role's search result plus its distinct CRM contact, no source toggle.
-  expect(document.body.textContent).toContain("2 candidates");
+  expect(document.body.textContent).toContain("2 people");
   expect(document.body.textContent).not.toContain("Current search");
   expect(container?.textContent).toContain(view.candidate.name);
   expect(shellApi.recruiting.crmData).toHaveBeenCalledWith(
@@ -1148,7 +1150,7 @@ it("refreshes a failed current-role CRM connection before reading its history", 
   expect(shellApi.recruiting.getWorkspace.mock.calls.length).toBeGreaterThan(priorReads);
   expect(container?.textContent).not.toContain("Could not load this role’s candidate records.");
   expect(container?.querySelector('section[aria-label="Contacts"]')?.textContent).toMatch(
-    /2 candidates/,
+    /2 people/,
   );
   expect(shellApi.recruiting.crmData).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -1450,6 +1452,63 @@ it("re-reads the role list and inbox once when the stream recovers from an outag
   expect(text()).toContain("Existing role · Client");
 });
 
+it("adds a conversation opened elsewhere from its own read, not the whole roster", async () => {
+  const view = await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+  });
+  const known = view.navigation.current.groups[0]!;
+  vi.mocked(rpc.groups.get).mockResolvedValueOnce({
+    ...known,
+    id: "group-new-role",
+    name: "Staff Data Engineer",
+    messages: [],
+  } as never);
+  const rosterReads = shellApi.listSpaces.mock.calls.length;
+  // Round AM: six roles Kruit opened each re-read the roster as their chats opened.
+  await sendAccountFrame({ groupId: "group-new-role", name: "Staff Data Engineer", roleId: "role-new" });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Staff Data Engineer"));
+  expect(rpc.groups.get).toHaveBeenCalledWith({ groupId: "group-new-role" });
+  expect(shellApi.listSpaces.mock.calls.length).toBe(rosterReads);
+});
+
+it("re-reads the sidebar's CRM roles only when CRM rows change", async () => {
+  const source = { serverId: "crm-source", serverRevision: 2, name: "CRM", status: "ready" };
+  shellApi.recruiting.crmData.mockImplementation(async (input: { operation: string }) =>
+    input.operation === "memberships"
+      ? {
+          operation: "memberships",
+          checkedAt: "2026-10-22T00:00:00Z",
+          sources: [
+            { ...source, memberships: [{ organizationId: "org-1", name: "Org", role: "member" }] },
+          ],
+        }
+      : {
+          operation: "roles",
+          source: { ...source, organizationId: "org-1" },
+          checkedAt: "2026-10-22T00:00:00Z",
+          items: [],
+        },
+  );
+  await renderFeedbackShell("group", undefined, { isDeploymentOwner: false, openFeedback: false });
+  const memberships = () =>
+    shellApi.recruiting.crmData.mock.calls.filter(([input]) => input.operation === "memberships")
+      .length;
+  await vi.waitFor(() => expect(memberships()).toBeGreaterThan(0));
+  const before = memberships();
+  // Round AM: six searching roles re-read the CRM roles (live CRM calls) on every saved person.
+  await act(async () => {
+    publishRecruitingChange({ roleId: "role", table: "recruiting_candidates" });
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+  });
+  expect(memberships()).toBe(before);
+  await act(async () => {
+    publishRecruitingChange({ roleId: null, table: "recruiting_crm_roles" });
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+  });
+  expect(memberships()).toBe(before + 1);
+});
+
 it.each(["bot", "group"] as const)(
   "clears a %s workbench failure from an outage once the recovered stream re-reads it",
   async (kind) => {
@@ -1495,7 +1554,7 @@ async function renderRoleNavigation(cache: ReturnType<typeof createRecruitingRea
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () =>
+  const draw = (refreshSignal?: number) =>
     root!.render(
       <RecruitingNavigation
         viewHref={(view) => `/app?view=${view}`}
@@ -1520,14 +1579,21 @@ async function renderRoleNavigation(cache: ReturnType<typeof createRecruitingRea
         onRoleMenu={() => {}}
         onToggleArchived={() => {}}
         onRestoreRole={() => {}}
-        crmContext={{ target: { groupId: "group-1" }, scope: "actor:space:thread", cache }}
+        crmContext={{
+          target: { groupId: "group-1" },
+          scope: "actor:space:thread",
+          cache,
+          refreshSignal,
+        }}
       />,
-    ),
-  );
-  return container;
+    );
+  await act(async () => draw());
+  return Object.assign(container, {
+    rerender: (refreshSignal: number) => act(async () => draw(refreshSignal)),
+  });
 }
 
-it("reads the CRM roles again when another read invalidates the cache, then offers a retry", async () => {
+it("reads the CRM roles again after another read clears the cache, then offers a retry on failure", async () => {
   const finishes: ((value: unknown) => void)[] = [];
   shellApi.recruiting.crmData.mockImplementation(
     () =>
@@ -1538,17 +1604,22 @@ it("reads the CRM roles again when another read invalidates the cache, then offe
   const cache = createRecruitingReadCache();
   const view = await renderRoleNavigation(cache);
   expect(view.textContent).toContain("Loading roles…");
-  // A sibling's saved change drops this scope while the roles are read; nothing else re-renders.
+  // A sibling's saved change drops this scope while the roles are read; its answer is discarded
+  // and the change's own live update reads the roles again.
   clearRecruitingReads(cache, "actor:space:thread");
   await act(async () => finishes.at(-1)!({ operation: "memberships", sources: [] }));
+  expect(shellApi.recruiting.crmData).toHaveBeenCalledTimes(1);
+  await view.rerender(1);
   expect(shellApi.recruiting.crmData).toHaveBeenCalledTimes(2);
+  // The read the refresh found in flight is followed by one more, which settles the list.
+  await act(async () => finishes.at(-1)!({ operation: "memberships", sources: [] }));
+  await act(async () => finishes.at(-1)!({ operation: "memberships", sources: [] }));
+  expect(shellApi.recruiting.crmData).toHaveBeenCalledTimes(3);
+  expect(view.textContent).not.toContain("Loading roles…");
   expect(view.textContent).not.toContain("Could not read candidate records.");
-  // A list that keeps being invalidated stops after a few reads and offers a retry.
-  for (let read = 0; read < 3; read++) {
-    clearRecruitingReads(cache, "actor:space:thread");
-    await act(async () => finishes.at(-1)!({ operation: "memberships", sources: [] }));
-  }
-  expect(shellApi.recruiting.crmData).toHaveBeenCalledTimes(4);
+  // A failed read offers a retry, which reads again.
+  shellApi.recruiting.crmData.mockRejectedValueOnce(new ORPCError("FORBIDDEN"));
+  await view.rerender(2);
   expect(view.textContent).toContain("Could not read candidate records.");
   const retry = [...view.querySelectorAll("button")].find(
     (item) => item.textContent === "Try again",
@@ -3578,6 +3649,7 @@ it("opens global Job Brief without waiting for a cold role thread", async () => 
   expect(container?.querySelector('[data-testid="account-recruiting-view"]')).not.toBeNull();
   expect(shellApi.recruiting.accountView).toHaveBeenCalledWith(
     expect.objectContaining({ view: "brief" }),
+    { context: { readPriority: "page" } },
   );
   expect(shellApi.recruiting.getWorkspace).not.toHaveBeenCalled();
   await act(async () => finishThread());
@@ -4569,6 +4641,23 @@ it("shows the ongoing role search charge and hold from Results in the open conve
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent)
     .toContain("2 shortlisted candidates");
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent).not.toContain("USD");
+});
+
+it("keeps one live people table when the role's request is saved", async () => {
+  const view = await renderFeedbackShell("group", [], { openFeedback: false });
+  const before = document.querySelector("[data-live-search-slot]");
+  expect(before).not.toBeNull();
+  const progress = { requestId: "rq", shortlistedCount: 0, target: 10, counted: 0, remaining: 10, stopped: false };
+  for (const group of view.bootstrap.groups) Object.assign(group, { progress });
+  await view.render();
+  expect(document.querySelector('[aria-label="Search in progress"]')).not.toBeNull();
+  // Swapping the table for another dropped the people streamed into it (round AH 12-10).
+  expect(document.querySelector("[data-live-search-slot]")).toBe(before);
+});
+
+it("names the role chat's role from the conversation read before the roster has it", async () => {
+  await renderFeedbackShell("group", [], { openFeedback: false, groupRoleId: null, recruitingRoleId: "role-from-thread" });
+  expect(document.querySelector("[data-live-search-slot][data-role-known]")).not.toBeNull();
 });
 
 it("stops the search that starts while the role chat stays open", async () => {

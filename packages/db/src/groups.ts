@@ -389,7 +389,7 @@ export function createGroupRepos(prisma: PrismaClient) {
   return {
     async listGroups(
       actor: Actor,
-      options: { archived?: boolean; offset?: number; limit?: number; ids?: string[]; deferRoleProgress?: boolean } = {},
+      options: { archived?: boolean; offset?: number; limit?: number; ids?: string[]; roleIds?: string[]; deferRoleProgress?: boolean } = {},
     ): Promise<Group[]> {
       const groups = await prisma.chatGroup.findMany({
         where: {
@@ -397,6 +397,9 @@ export function createGroupRepos(prisma: PrismaClient) {
           userId: actor.userId,
           archivedAt: options.archived ? { not: null } : null,
           ...(options.ids ? { id: { in: options.ids } } : {}),
+          ...(options.roleIds
+            ? { thread: { is: { activeRecruitingRoleId: { in: options.roleIds } } } }
+            : {}),
         },
         include: groupInclude,
         orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
@@ -406,6 +409,8 @@ export function createGroupRepos(prisma: PrismaClient) {
       });
       const shown = groups.filter((group) => hasMinimumActiveMembers(group.members));
       const roleOf = (group: (typeof shown)[number]) => group.thread?.activeRecruitingRoleId;
+      // Archived roles are listed by name to restore or copy; nothing shows their progress.
+      const withoutProgress = options.deferRoleProgress || options.archived;
       const [previews, work, requestFacts] = await Promise.all([
         groupPreviews(prisma, shown),
         conversationWorkFor(
@@ -415,7 +420,7 @@ export function createGroupRepos(prisma: PrismaClient) {
         roleRequestFacts(
           prisma,
           actor,
-          options.deferRoleProgress ? [] : shown.flatMap((group) => roleOf(group) ?? []),
+          withoutProgress ? [] : shown.flatMap((group) => roleOf(group) ?? []),
         ),
       ]);
       const waitingRunIds = [...work.values()].flatMap((thread) =>
@@ -454,7 +459,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           ),
         ...links.get(group.id),
         // The same facts the run facts read for a role (readRoleActivity), so every place agrees.
-        ...(roleOf(group) && !options.deferRoleProgress
+        ...(roleOf(group) && !withoutProgress
           ? {
               progress: requestFacts.get(roleOf(group)!)?.progress,
               searching:
@@ -495,6 +500,26 @@ export function createGroupRepos(prisma: PrismaClient) {
       });
       if (!group || !hasMinimumActiveMembers(group.members)) throw new IsolationError();
       return group;
+    },
+
+    /** getGroupTarget for many groups in one read; a group it would refuse is left out. */
+    async getGroupTargets(actor: Actor, groupIds: readonly string[]) {
+      const groups = groupIds.length
+        ? await prisma.chatGroup.findMany({
+            where: {
+              id: { in: [...new Set(groupIds)] },
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              archivedAt: null,
+            },
+            include: groupTargetInclude,
+          })
+        : [];
+      return new Map(
+        groups
+          .filter((group) => hasMinimumActiveMembers(group.members))
+          .map((group) => [group.id, group]),
+      );
     },
 
     async createGroup(

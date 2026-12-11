@@ -239,22 +239,17 @@ export const MailReplyMessageFilterSchema = z
   );
 export type MailReplyMessageFilter = z.infer<typeof MailReplyMessageFilterSchema>;
 
-const threadTarget = z
-  .object({
-    botId: Id.optional(),
-    groupId: Id.optional(),
-  })
-  .superRefine((input, ctx) => {
-    const hasBot = Boolean(input.botId);
-    const hasGroup = Boolean(input.groupId);
-    if (hasBot === hasGroup) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of botId or groupId",
-        path: ["botId"],
-      });
-    }
-  });
+/**
+ * The conversation a request is about: exactly one of a bot or a group. A union, so a call that
+ * names neither (or both) is a type error at the caller, not a 400 at runtime.
+ */
+const threadTarget = z.union([
+  z.object({ botId: Id, groupId: z.undefined().optional() }),
+  z.object({ groupId: Id, botId: z.undefined().optional() }),
+]);
+export type ThreadTargetInput = z.infer<typeof threadTarget>;
+/** A thread-target input with more fields. */
+const targeted = <T extends z.ZodRawShape>(shape: T) => threadTarget.and(z.object(shape));
 
 const WorkEstimateOutput = z
   .strictObject({
@@ -273,47 +268,45 @@ const structuredMentionTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("connector"), id: Id }),
 ]);
 
-const threadSendInput = threadTarget
-  .safeExtend({
-    text: z.string().optional(),
-    correspondenceReference: RecruitingCorrespondenceReferenceSchema.optional(),
-    recruitingContext: RecruitingChatContextSchema.optional(),
-    /** The sender's interface language, so replies can name controls as the screen shows them. */
-    uiLocale: UiLocaleTag.optional(),
-    /** The sender's device time zone, so the agent can state times in it. */
-    timeZone: ClientTimeZone.optional(),
-    artifactIds: z.array(Id).max(ATTACHMENT_MAX_COUNT).optional(),
-    /** Steer the current reply, or wait until it has finished speaking. */
-    queueMode: z.enum(["steer", "follow_up"]).optional(),
-    /** Bare bot ids (legacy) or typed mention chips from the composer. */
-    mentions: z
-      .array(z.union([Id, structuredMentionTarget]))
-      .max(64)
-      .optional(),
-    /** Mentioned connectors that have no connection row yet, so no mention id: by display name. */
-    connectorNames: z.array(z.string().trim().min(1).max(200)).max(64).optional(),
-    replyToMessageId: Id.optional(),
-    replyQuote: z.string().trim().min(1).optional(),
-    clientNonce: z.string().min(1).max(200).optional(),
-  })
-  .superRefine((input, ctx) => {
-    const text = input.text?.trim() ?? "";
-    const artifactIds = input.artifactIds ?? [];
-    if (!text && artifactIds.length === 0) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide text or at least one attachment",
-        path: ["text"],
-      });
-    }
-    if (input.replyQuote && !input.replyToMessageId) {
-      ctx.addIssue({
-        code: "custom",
-        message: "replyQuote requires replyToMessageId",
-        path: ["replyQuote"],
-      });
-    }
-  });
+const threadSendInput = targeted({
+  text: z.string().optional(),
+  correspondenceReference: RecruitingCorrespondenceReferenceSchema.optional(),
+  recruitingContext: RecruitingChatContextSchema.optional(),
+  /** The sender's interface language, so replies can name controls as the screen shows them. */
+  uiLocale: UiLocaleTag.optional(),
+  /** The sender's device time zone, so the agent can state times in it. */
+  timeZone: ClientTimeZone.optional(),
+  artifactIds: z.array(Id).max(ATTACHMENT_MAX_COUNT).optional(),
+  /** Steer the current reply, or wait until it has finished speaking. */
+  queueMode: z.enum(["steer", "follow_up"]).optional(),
+  /** Bare bot ids (legacy) or typed mention chips from the composer. */
+  mentions: z
+    .array(z.union([Id, structuredMentionTarget]))
+    .max(64)
+    .optional(),
+  /** Mentioned connectors that have no connection row yet, so no mention id: by display name. */
+  connectorNames: z.array(z.string().trim().min(1).max(200)).max(64).optional(),
+  replyToMessageId: Id.optional(),
+  replyQuote: z.string().trim().min(1).optional(),
+  clientNonce: z.string().min(1).max(200).optional(),
+}).superRefine((input, ctx) => {
+  const text = input.text?.trim() ?? "";
+  const artifactIds = input.artifactIds ?? [];
+  if (!text && artifactIds.length === 0) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Provide text or at least one attachment",
+      path: ["text"],
+    });
+  }
+  if (input.replyQuote && !input.replyToMessageId) {
+    ctx.addIssue({
+      code: "custom",
+      message: "replyQuote requires replyToMessageId",
+      path: ["replyQuote"],
+    });
+  }
+});
 
 const spaceName = z.string().trim().min(1).max(60);
 
@@ -338,7 +331,27 @@ export const SidebarBotStateSchema = z.object({
   progress: RecruitingRequestProgressSchema.optional(),
   searching: z.boolean().optional(),
   /** Recruiting rows changed; `roleId` names the role, null for account-wide rows (mail, CRM). */
-  recruiting: z.object({ roleId: Id.nullable() }).optional(),
+  recruiting: z
+    .object({
+      roleId: Id.nullable(),
+      /** The table the change came from, so a screen re-reads only what depends on it. */
+      table: z.string().nullable().optional(),
+      /** The saved person a candidate row change belongs to, so a screen reads just that person. */
+      candidateKey: z.string().nullable().optional(),
+      /** That person's shown fields from the changed row, so a screen can show them before reading. */
+      person: z
+        .object({
+          name: z.string().nullable().optional(),
+          title: z.string().nullable().optional(),
+          company: z.string().nullable().optional(),
+          location: z.string().nullable().optional(),
+          linkedinUrl: z.string().nullable().optional(),
+          grade: z.string().nullable().optional(),
+        })
+        .nullable()
+        .optional(),
+    })
+    .optional(),
   updatedAt: IsoDate,
 });
 export type SidebarBotState = z.infer<typeof SidebarBotStateSchema>;
@@ -631,9 +644,7 @@ export const appContract = {
   },
   botSections: {
     list: oc.input(z.object(listPageFields).nullish()).output(z.array(BotSectionSchema)),
-    create: oc
-      .input(threadTarget.safeExtend({ name: z.string().trim().min(1).max(60) }))
-      .output(BotSectionSchema),
+    create: oc.input(targeted({ name: z.string().trim().min(1).max(60) })).output(BotSectionSchema),
     update: oc
       .input(z.object({ sectionId: Id, name: z.string().trim().min(1).max(60) }))
       .output(BotSectionSchema),
@@ -648,7 +659,7 @@ export const appContract = {
     get: oc.input(threadTarget).output(ThreadSnapshotSchema),
     messages: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           before: z.number().int().nonnegative().optional(),
           mailReplyFor: MailReplyMessageFilterSchema.optional(),
           includePeerRuns: z.boolean().optional(),
@@ -664,7 +675,7 @@ export const appContract = {
       )
       .output(ThreadMessagePageSchema),
     subscribe: oc
-      .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
+      .input(targeted({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
     send: oc.input(threadSendInput).output(
       z.object({
@@ -676,12 +687,12 @@ export const appContract = {
     ),
     /** Set how hard this chat's replies think; FORBIDDEN for accounts outside the operator. */
     setEffort: oc
-      .input(threadTarget.safeExtend({ mode: EffortModeSchema }))
+      .input(targeted({ mode: EffortModeSchema }))
       .output(z.object({ ok: z.literal(true) })),
     /** Change a message still waiting for the working reply; CONFLICT once the run read it. */
     updateQueued: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           messageId: Id,
           change: z.discriminatedUnion("action", [
             z.object({ action: z.literal("edit"), text: z.string().trim().min(1) }),
@@ -708,7 +719,7 @@ export const appContract = {
       .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           messageId: Id,
           reaction: MessageReactionSchema,
           clientNonce: z.string().min(1).max(200),
@@ -719,12 +730,12 @@ export const appContract = {
       .output(z.object({ ok: z.literal(true) })),
     /** Data a canvas app in this conversation saved; replaces its earlier data. */
     saveCanvasState: oc
-      .input(threadTarget.safeExtend({ canvasId: Id, state: CanvasJsonSchema }))
+      .input(targeted({ canvasId: Id, state: CanvasJsonSchema }))
       .output(z.object({ ok: z.literal(true) })),
     /** The person's vote on a poll card in this conversation; a new vote replaces theirs. */
     votePoll: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           pollId: Id,
           optionIds: z.array(z.string().min(1)).min(1).max(6),
         }),
@@ -732,7 +743,7 @@ export const appContract = {
       .output(z.object({ ok: z.literal(true) })),
     stop: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           runId: Id.optional(),
           scope: z.enum(["turn", "all"]).default("turn"),
           uiLocale: UiLocaleTag.optional(),
@@ -742,7 +753,7 @@ export const appContract = {
     backgroundTasks: oc.input(threadTarget).output(z.array(ThreadBackgroundTaskSchema)),
     cancelTask: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           id: Id,
           kind: z.enum(["cloud_agent", "run", "agent_run"]),
         }),
@@ -750,7 +761,7 @@ export const appContract = {
       .output(z.object({ ok: z.literal(true) })),
     followUp: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           text: z.string().min(1),
           artifactIds: z.array(Id).max(ATTACHMENT_MAX_COUNT).optional(),
           recruitingFeedback: RecruitingCandidateFeedbackSelectionSchema.optional(),
@@ -780,7 +791,7 @@ export const appContract = {
     clear: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     answer: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           runId: Id,
           messageId: Id,
           answer: AskAnswerSchema,
@@ -869,10 +880,10 @@ export const appContract = {
       .input(RecruitingAnalyticsPeopleInputSchema)
       .output(RecruitingAnalyticsPeopleOutputSchema),
     sequenceDraft: oc
-      .input(threadTarget.safeExtend({ command: RecruitingSequenceInputSchema }))
+      .input(targeted({ command: RecruitingSequenceInputSchema }))
       .output(RecruitingSequenceOutputSchema),
     candidateContact: oc
-      .input(threadTarget.safeExtend({ command: CandidateContactInputSchema }))
+      .input(targeted({ command: CandidateContactInputSchema }))
       .output(CandidateContactOutputSchema),
     accountView: oc
       .input(RecruitingAccountViewInputSchema)
@@ -903,7 +914,7 @@ export const appContract = {
       .output(RecruitingSchedulingPlanSchema),
     correspondence: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           view: z.enum(["inbox", "interview", "contacts"]),
           ...RecruitingCorrespondenceInputPage,
         }),
@@ -929,10 +940,16 @@ export const appContract = {
       )
       .output(RecruitingRoleCampaignSchema),
     /** The latest calibration review round of the thread's role (the ten people it showed). */
-    calibrationRound: oc.input(threadTarget.safeExtend({ roundId: Id.optional() })).output(RecruitingCalibrationRoundOutput),
+    calibrationRound: oc
+      .input(targeted({ roundId: Id.optional() }))
+      .output(RecruitingCalibrationRoundOutput),
+    /** A published round's spreadsheet, built from the saved records when it is downloaded. */
+    roundCsv: oc
+      .input(targeted({ roundId: Id }))
+      .output(z.strictObject({ name: z.string(), csv: z.string() })),
     /** The recruiter accepts that round; the role moves on to finding more people. */
     approveCalibrationRound: oc
-      .input(threadTarget.safeExtend({ round: z.number().int().positive() }))
+      .input(targeted({ round: z.number().int().positive() }))
       .output(z.strictObject({ round: z.number().int().positive(), approvedAt: IsoDate })),
     listFeedback: oc.input(ListRecruitingFeedbackInput).output(ListRecruitingFeedbackOutput),
     /** The recruiter's good-example and not-a-fit verdicts per calibration round. */
@@ -979,7 +996,7 @@ export const appContract = {
     /** The recruiter's choice for a search still running: email when done, or keep waiting. */
     chooseLongSearch: oc
       .input(
-        threadTarget.safeExtend({
+        targeted({
           choice: z.enum(["email", "wait"]),
           /** Also for every later search. */
           remember: z.boolean(),
@@ -989,11 +1006,9 @@ export const appContract = {
     /** Every active role's Home numbers in one request, streamed as each role is read. */
     overview: oc.input(z.strictObject({})).output(eventIterator(RecruitingOverviewEventSchema)),
     roleCandidates: oc
-      .input(threadTarget.safeExtend(RecruitingRoleCandidatesInputFields))
+      .input(targeted(RecruitingRoleCandidatesInputFields))
       .output(RecruitingRoleCandidatesOutputSchema),
-    crmSync: oc
-      .input(threadTarget.safeExtend(RecruitingCrmSyncInputFields))
-      .output(RecruitingCrmSyncOutputSchema),
+    crmSync: oc.input(targeted(RecruitingCrmSyncInputFields)).output(RecruitingCrmSyncOutputSchema),
     /** Fill people's saved work history and photo from the role's earlier people searches. */
     fillRoleProfiles: oc
       .input(z.strictObject({ roleId: RecruitingId, dryRun: z.boolean().optional() }))

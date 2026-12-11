@@ -5,6 +5,7 @@ const criteria = z.array(
     id: z.string(),
     statement: z.string(),
     verificationMethod: z.enum(["profile", "spoken_language"]).optional(),
+    confirmationRequired: z.literal(true).optional(),
   }),
 );
 export const ExaRunBinding = z.object({
@@ -71,8 +72,11 @@ export type ExaAssessmentEvidence = {
     status: ExaFindingStatus;
     providerStatus?: ExaFindingStatus;
     verificationMethod?: "profile" | "spoken_language";
+    confirmationRequired?: true;
     languageCheck?: RecruitingLanguageEvidence;
     verificationIssue?: ExaVerificationIssue;
+    /** The judge's level on the full profile, for people a quick search found (P3). */
+    judgeLevel?: "strong" | "partial" | "silent" | "opposite";
     evidence: string;
     sourceUrls: string[];
     sources?: { url: string; scope: "person" | "finding" }[];
