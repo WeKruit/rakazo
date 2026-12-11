@@ -227,7 +227,8 @@ export async function startTestModelBudget(
       for await (const part of req) bytes.push(part);
       const body = JSON.parse(Buffer.concat(bytes).toString());
       if (
-        body.model !== "claude-sonnet-5-5" ||
+        // The product runs search-notice turns on Haiku 5.5; Sonnet 5.5 rates bound its cost from above.
+        !["claude-sonnet-5-5", "claude-haiku-5-5"].includes(body.model) ||
         body.speed === "fast" ||
         (body.inference_geo && body.inference_geo !== "global")
       ) {
