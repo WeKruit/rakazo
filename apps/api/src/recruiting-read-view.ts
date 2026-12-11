@@ -27,8 +27,12 @@ export async function readRecruitingView(
     if (!allowed) throw new ORPCError("UNAUTHORIZED");
     return workspace;
   };
+  const initial = await readWorkspace();
+  // A first open names no role: the read is for the role and revision the conversation has now.
+  const roleId = input.roleId ?? initial?.role.id;
+  const roleRevisionId = input.roleRevisionId ?? initial?.revision.id;
   const matches = (workspace: Awaited<ReturnType<typeof getRecruitingWorkspace>>) =>
-    workspace?.role.id === input.roleId && workspace.revision.id === input.roleRevisionId;
+    !!roleId && workspace?.role.id === roleId && workspace.revision.id === roleRevisionId;
   /**
    * The end-of-read check: one row saying the conversation still has this live role at the
    * revision the page asked for. Only when it fails is the whole workspace read again, so the page
@@ -42,8 +46,8 @@ export async function readRecruitingView(
           spaceId: actor.spaceId,
           userId: actor.userId,
           activeRecruitingRole: {
-            id: input.roleId,
-            currentRevisionId: input.roleRevisionId,
+            id: roleId,
+            currentRevisionId: roleRevisionId,
             archivedAt: null,
           },
         },
@@ -54,28 +58,25 @@ export async function readRecruitingView(
     if (!allowed) throw new ORPCError("UNAUTHORIZED");
     return current !== null;
   };
-  const initial = await readWorkspace();
-  if (!matches(initial))
+  if (!matches(initial) || !roleId || !roleRevisionId)
     return input.kind === "candidates"
       ? { kind: "candidates" as const, workspace: initial, data: null }
       : { kind: "research" as const, workspace: initial, data: null };
   if (input.kind === "candidates") {
     const data = await listRecruitingCandidates(deps, actor, {
       ...input.query,
-      roleId: input.roleId,
+      roleId,
     });
     const current = await stillMatches();
     return {
       kind: "candidates" as const,
       workspace: current ? initial : await readWorkspace(),
       data:
-        current && data.roleId === input.roleId && data.roleRevisionId === input.roleRevisionId
-          ? data
-          : null,
+        current && data.roleId === roleId && data.roleRevisionId === roleRevisionId ? data : null,
     };
   }
   const data = await listRecruitingResearch(deps.prisma, actor, {
-    roleId: input.roleId,
+    roleId,
     offset: input.offset ?? 0,
   });
   const current = await stillMatches();

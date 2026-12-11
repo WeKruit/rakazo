@@ -182,3 +182,16 @@ it("refuses a later research page after session revocation", async () => {
   ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   expect(reads.research).toHaveBeenCalledOnce();
 });
+it("reads a first open for the conversation's current role and names it", async () => {
+  const { roleId: _role, roleRevisionId: _revision, ...first } = input;
+  expect(ReadRecruitingViewInput.safeParse(first).success).toBe(true);
+  expect(ReadRecruitingViewInput.safeParse({ ...first, roleId: "role" }).success).toBe(false);
+  expect(await readRecruitingView(deps, actor, first)).toEqual({
+    kind: "candidates",
+    workspace,
+    data: page,
+  });
+  expect(reads.candidates).toHaveBeenCalledWith(deps, actor, { roleId: "role", limit: 30 });
+  reads.workspace.mockResolvedValue(null);
+  expect((await readRecruitingView(deps, actor, first)).data).toBeNull();
+});
