@@ -51,6 +51,37 @@ export interface SessionInputRow {
 
 type Sql = Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
 
+/**
+ * Whether any of `texts` appears, exactly as written, in what this conversation's agents were
+ * given: a person's message, an attachment or a tool result, in either runtime's stored
+ * transcript (Claude Agent SDK `user`/`attachment` entries, Pi `user`/`toolResult` messages).
+ * The agents' own words are not counted, since a model can write any address there.
+ */
+export async function conversationReceivedText(
+  db: Pick<PrismaClient, "$queryRaw">,
+  conversation: { spaceId: string; threadId: string },
+  texts: readonly string[],
+): Promise<boolean> {
+  const wanted = texts.filter((text) => text.length > 0);
+  if (!wanted.length) return false;
+  const rows = await db.$queryRaw<{ found: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1
+      FROM session_entries AS e
+      JOIN conversation_sessions AS s ON s.id = e."sessionId"
+      WHERE s."threadId" = ${conversation.threadId}
+        AND s."spaceId" = ${conversation.spaceId}
+        AND (
+          (e.type = 'claude' AND e.body->>'type' IN ('user', 'attachment'))
+          OR (e.type = 'message' AND e.body->'message'->>'role' IN ('user', 'toolResult'))
+        )
+        AND EXISTS (
+          SELECT 1 FROM unnest(${wanted}::text[]) AS t(text) WHERE strpos(e.body::text, t.text) > 0
+        )
+    ) AS found`;
+  return rows[0]?.found === true;
+}
+
 /** Concurrent inputs share one live session. Clearing it retires its input topic and every outstanding lease. */
 export async function ensureConversationSession(
   db: Pick<PrismaClient, "conversationSession">,

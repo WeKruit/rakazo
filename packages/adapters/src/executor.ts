@@ -25,6 +25,7 @@ import type { PrismaClient, TextEmbedder, ThreadEvents } from "@rakazo/db";
 import { submitRoutineInput } from "./agent-session/routine-input.js";
 import { resolveBotModel, resolveConnectedModelFor } from "./agent-session/session-models.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
+import type { FileLinks } from "./file-link.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
 import type { TextJudge } from "./recruiting/judge/judge.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
@@ -54,6 +55,8 @@ export interface ExecutorDeps {
   email?: TransactionalEmailProvider;
   /** Web app origin for links in those emails. */
   webOrigin?: string;
+  /** Signs links to role files sent to people by email (file-link.ts). */
+  fileLinks?: FileLinks;
   jobs: JobPublisher;
   /** Publishes board-change signals and wakes ticket owners; absent disables both. */
   onTicketChange?: TicketChangeNotifier;
