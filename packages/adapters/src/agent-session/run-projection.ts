@@ -1092,6 +1092,11 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       const run = runs.get(runId);
       if (run) await postText(run, text, sdkMessageId, replyToMessageId);
     },
+    /** A run that posts no reply of its own (a role's background turn) leaves no steps row. */
+    dropSteps(runId: string) {
+      const run = runs.get(runId);
+      if (run) run.steps = [];
+    },
     async startTool(runId: string, name: string, id: string, args: Record<string, unknown>) {
       const run = runs.get(runId);
       if (run)

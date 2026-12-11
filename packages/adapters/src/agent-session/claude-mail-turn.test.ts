@@ -18,6 +18,7 @@ const native = vi.hoisted(() => ({
   capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
+  dropSteps: vi.fn(),
   unresolved: vi.fn(),
   title: "role-one",
 }));
@@ -87,6 +88,7 @@ vi.mock("./run-projection.js", () => ({
     endTool: vi.fn(),
     finishRun: native.finish,
     postText: native.post,
+    dropSteps: native.dropSteps,
   }),
 }));
 vi.mock("./session-driver.js", async (load) => ({
@@ -252,6 +254,8 @@ it("posts nothing from a role turn a background job started; a recruiter turn st
     yield { ...success(id), result: "Still waiting for your answer." };
   });
   expect(native.post).not.toHaveBeenCalled();
+  // Round BF: without a reply its tool steps stood alone as an empty-looking message.
+  expect(native.dropSteps).toHaveBeenCalled();
 });
 
 it("starts a new run for an input whose earlier run already ended", async () => {

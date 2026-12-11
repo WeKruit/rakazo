@@ -2037,7 +2037,10 @@ async function runClaudeQuery(
             if (receipt)
               await projection.postText(id, receipt.text, answerId, receipt.cardMessageId);
             else await projection.postText(id, m.result, answerId);
-          } else if (!mailInputId && !backgroundOnly) {
+          } else if (backgroundOnly) {
+            // Rounds BF: without a reply the tool steps stood alone as an empty-looking message.
+            projection.dropSteps(id);
+          } else if (!mailInputId) {
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
