@@ -10,33 +10,43 @@ import {
   RecruitingAccountViewOutputSchema,
 } from "@rakazo/contracts";
 import { pendingInputAttention } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, RoleFence, SavedRoleInterviews } from "@rakazo/db";
 import {
   countSavedPeopleByExaGrade,
   createGroupRepos,
   createRepos,
+  failedRoleFences,
   getRecruitingWorkspace,
+  getRecruitingWorkspaces,
   IsolationError,
   listRecruitingContacts,
   listRecruitingFeedback,
   listRecruitingReminders,
-  listRecruitingSchedulingPlans,
   listRoutinesDto,
   Prisma,
+  readSavedInterviews,
   readSavedRecruitingSequences,
   roleRequestFacts,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpOAuthBroker } from "../../mcp-oauth.js";
-import type { CrmMembershipReads, PhaseTimer, RecruitingThreadTarget } from "../../recruiting-reads.js";
+import type {
+  AccountCorrespondenceReads,
+  CrmMembershipReads,
+  PhaseTimer,
+  RecruitingThreadTarget,
+} from "../../recruiting-reads.js";
 import {
   authenticated,
+  accountCorrespondenceReads,
+  accountSchedulingPlans,
   getRecruitingCorrespondence,
   getRecruitingCrmData,
   getRecruitingRoleCampaign,
   getRecruitingRoleCandidates,
   phaseTimer,
 } from "../../recruiting-reads.js";
+import { roleInterviews } from "../../recruiting-account-interviews.js";
 import { openRecruitingRoles } from "./open-recruiting-roles.js";
 
 export const listRecruitingAccountContacts = listRecruitingContacts;
@@ -202,7 +212,8 @@ export async function readRecruitingAccountView(
       ...scope,
       ...(input.briefedOnly ? { currentRevision: { brief: { not: Prisma.AnyNull } } } : {}),
     };
-    const rows = await deps.prisma.recruitingRole.findMany({
+    // The page and the role catalog are independent reads; they run together.
+    const rowsRead = deps.prisma.recruitingRole.findMany({
       where: {
         ...listed,
         ...(input.roleId ? { id: input.roleId } : {}),
@@ -230,8 +241,7 @@ export async function readRecruitingAccountView(
         },
       },
     });
-    const page = rows.slice(0, input.limit);
-    const catalog = await deps.prisma.recruitingRole.findMany({
+    const catalogRead = deps.prisma.recruitingRole.findMany({
       where: scope,
       orderBy: { id: "desc" },
       select: {
@@ -241,6 +251,8 @@ export async function readRecruitingAccountView(
         sourceThread: { select: { groupId: true, botId: true } },
       },
     });
+    const [rows, catalog] = await Promise.all([rowsRead, catalogRead]);
+    const page = rows.slice(0, input.limit);
     const roles = catalog.map((row) => ({
       id: row.id,
       title: row.title,
@@ -272,7 +284,34 @@ export async function readRecruitingAccountView(
       input.view === "roles" && !input.roleDirectoryOnly
         ? await readRoleStatuses(deps.prisma, actor, page)
         : new Map<string, RoleStatusFacts>();
+    // Every role's conversation check and workspace in one read up front: per role they were
+    // about a dozen statements each, the bulk of an account page's database round trips.
+    const [workspaces, groupTargets] = await Promise.all([
+      input.roleDirectoryOnly
+        ? new Map<string, never>()
+        : getRecruitingWorkspaces(
+            deps.prisma,
+            actor,
+            page.map((row) => row.sourceThreadId),
+          ),
+      createGroupRepos(deps.prisma).getGroupTargets(
+        actor,
+        page.flatMap((row) => (row.sourceThread.groupId ? [row.sourceThread.groupId] : [])),
+      ),
+    ]);
     const crmMemberships: CrmMembershipReads = new Map();
+    // Every role's saved Interview read in one statement, before any role is read.
+    const savedInterviews =
+      input.view === "interview" && !input.itemCursor && !input.roleDirectoryOnly
+        ? readSavedInterviews(
+            deps.prisma,
+            actor,
+            page.map((row) => row.id),
+          )
+        : Promise.resolve(new Map<string, SavedRoleInterviews>());
+    savedInterviews.catch(() => undefined);
+    // Each role's end-of-read fences are checked together once every role is read.
+    const shared = { ...accountCorrespondenceReads(), fences: [] as RoleFence[] };
     const readItem = async (
       row: (typeof page)[number],
     ): Promise<RecruitingAccountViewOutput["items"][number]> => {
@@ -296,32 +335,38 @@ export async function readRecruitingAccountView(
       const thread = row.sourceThread;
       if (thread.userId !== actor.userId || thread.spaceId !== actor.spaceId)
         throw new ORPCError("NOT_FOUND");
+      const groupTarget = (
+        group: Awaited<ReturnType<ReturnType<typeof createGroupRepos>["getGroupTarget"]>>,
+      ): RecruitingThreadTarget => {
+        if (group.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
+        return {
+          kind: "group",
+          groupId: group.id,
+          threadId: thread.id,
+          memberBotIds: group.members.map((member) => member.bot.id),
+        };
+      };
       const authorize = async (): Promise<RecruitingThreadTarget> => {
-        if (thread.groupId) {
-          const group = await createGroupRepos(deps.prisma).getGroupTarget(actor, thread.groupId);
-          if (group.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
-          return {
-            kind: "group",
-            groupId: group.id,
-            threadId: thread.id,
-            memberBotIds: group.members.map((member) => member.bot.id),
-          };
-        }
+        if (thread.groupId)
+          return groupTarget(
+            await createGroupRepos(deps.prisma).getGroupTarget(actor, thread.groupId),
+          );
         if (!thread.botId) throw new ORPCError("NOT_FOUND");
         const bot = await createRepos(deps.prisma).getBot(actor, thread.botId);
         if (bot.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
         return { kind: "bot", botId: bot.id, threadId: thread.id };
       };
-      if (input.roleDirectoryOnly) {
-        await authorize();
-        return { roleId: row.id };
-      }
-      // Each database round trip is slow, so the workspace read starts with the check; the check's
-      // answer still comes first, so a role whose conversation moved is skipped as before.
-      const reading = getRecruitingWorkspace(deps.prisma, actor, { threadId: thread.id });
-      reading.catch(() => undefined);
-      const target = await authorize();
-      const workspace = await reading;
+      // The up-front read answers the first check; a group it left out is checked again here so
+      // the error is the one the single check gives. Later re-checks (reauthorize) read afresh.
+      const known = thread.groupId ? groupTargets.get(thread.groupId) : undefined;
+      const target = known ? groupTarget(known) : await authorize();
+      if (input.roleDirectoryOnly) return { roleId: row.id };
+      const saved = workspaces.get(thread.id);
+      if (saved instanceof Error) throw saved;
+      const workspace =
+        saved === undefined
+          ? await getRecruitingWorkspace(deps.prisma, actor, { threadId: thread.id })
+          : saved;
       timer.mark("workspaceMs");
       if (workspace?.role.id !== row.id) throw new ORPCError("NOT_FOUND");
       const bound = workspace.crmTarget?.target;
@@ -458,19 +503,11 @@ export async function readRecruitingAccountView(
         }
       }
       timer.mark("campaignsMs");
-      // Interview plans are local and independent of the calendar read, so they load meanwhile.
-      const scheduling =
-        input.view === "interview"
-          ? listRecruitingSchedulingPlans(deps.prisma, actor, { threadId: thread.id })
-          : undefined;
-      // A failed calendar read must not leave the plans read unobserved.
-      scheduling?.catch(() => undefined);
-      if (["inbox", "interview", "contacts", "sequence"].includes(input.view)) {
-        const view =
-          input.view === "sequence"
-            ? "contacts"
-            : (input.view as "inbox" | "interview" | "contacts");
-        item.correspondence = await getRecruitingCorrespondence(
+      const correspondence = (
+        view: "inbox" | "interview" | "contacts",
+        own: { shared: AccountCorrespondenceReads; reads: typeof reads; timer?: PhaseTimer },
+      ) =>
+        getRecruitingCorrespondence(
           deps.prisma,
           actor,
           target,
@@ -482,25 +519,68 @@ export async function readRecruitingAccountView(
           deps.oauth,
           {
             workspace,
+            shared: own.shared,
             // The inbox shows its newest mail first and pages the rest.
             limit: input.view === "inbox" ? 50 : 200,
             ...(input.itemCursor && (input.view === "inbox" || input.view === "interview")
               ? { cursor: input.itemCursor }
               : {}),
           },
-          reads,
-          timer,
+          own.reads,
+          own.timer,
+        );
+      if (input.view === "interview" && !input.itemCursor) {
+        // Saved first; the calendar is read again in the background (stale-while-revalidate).
+        const assemble = async (own: { shared: AccountCorrespondenceReads; reads: typeof reads }) => {
+          // Interview plans are local and independent of the calendar read, so they load meanwhile.
+          const scheduling = accountSchedulingPlans(own.shared, deps.prisma, actor, {
+            threadId: thread.id,
+            workspace,
+          });
+          scheduling.catch(() => undefined);
+          const read = await correspondence("interview", { ...own, timer });
+          return { correspondence: read, scheduling: await scheduling };
+        };
+        const { correspondence: read, scheduling } = await roleInterviews(
+          deps.prisma,
+          actor,
+          { roleId: row.id, threadId: thread.id },
+          (await savedInterviews).get(row.id),
+          () => assemble({ shared, reads }),
+          // Not this page's request: its own checks run at once, and closing the page stops nothing.
+          () => assemble({ shared: accountCorrespondenceReads(), reads: { ...reads, signal: undefined } }),
         );
         timer.mark("correspondenceMs");
-        if (input.since) {
-          const since = Date.parse(input.since);
-          item.correspondence.emails = item.correspondence.emails.filter(
+        item.correspondence = read;
+        item.scheduling = scheduling as typeof item.scheduling;
+      }
+      // Interview plans are local and independent of the calendar read, so they load meanwhile.
+      const scheduling =
+        input.view === "interview" && input.itemCursor
+          ? accountSchedulingPlans(shared, deps.prisma, actor, { threadId: thread.id, workspace })
+          : undefined;
+      // A failed calendar read must not leave the plans read unobserved.
+      scheduling?.catch(() => undefined);
+      if (
+        ["inbox", "contacts", "sequence"].includes(input.view) ||
+        (input.view === "interview" && input.itemCursor)
+      ) {
+        const view =
+          input.view === "sequence"
+            ? "contacts"
+            : (input.view as "inbox" | "interview" | "contacts");
+        item.correspondence = await correspondence(view, { shared, reads, timer });
+        timer.mark("correspondenceMs");
+      }
+      if (input.since && item.correspondence) {
+        const since = Date.parse(input.since);
+        item.correspondence = {
+          ...item.correspondence,
+          emails: item.correspondence.emails.filter(
             (email) => email.date !== null && Date.parse(email.date) >= since,
-          );
-          item.correspondence.events = item.correspondence.events.filter(
-            (event) => Date.parse(event.start) >= since,
-          );
-        }
+          ),
+          events: item.correspondence.events.filter((event) => Date.parse(event.start) >= since),
+        };
       }
       if (scheduling) item.scheduling = await scheduling;
       timer.mark("schedulingMs");
@@ -543,6 +623,13 @@ export async function readRecruitingAccountView(
         },
       ),
     );
+    const failed = await failedRoleFences(deps.prisma, actor, shared.fences);
+    for (const [index, row] of page.entries()) {
+      if (!items[index] || !failed.has(row.sourceThreadId)) continue;
+      if (input.roleId) throw new IsolationError();
+      getLogger().warn("recruiting.role_read.skipped", { "recruiting.role_id": row.id });
+      items[index] = undefined;
+    }
     const unassigned =
       input.view === "tasks" && !input.roleId
         ? await listRecruitingReminders(deps.prisma, actor, {})

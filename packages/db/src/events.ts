@@ -2031,7 +2031,9 @@ export const SIDEBAR_EVENT_TYPES: ReadonlySet<ProductEvent["type"]> = new Set<Pr
     "bot.updated",
     "bot.archived",
     "bot.deleted",
-    "recruiting.changed",
+    // A thread's recruiting.changed is not listed: the recruiting tables' own trigger already
+    // signals the role whose rows changed (followSidebar), so a bot hint here only re-read the
+    // whole roster once more per search tick.
   ],
 );
 
@@ -2041,6 +2043,25 @@ export interface SidebarSignal {
   type: ProductEvent["type"];
   /** A recruiting data change: the role whose rows changed (null for account-wide rows). */
   roleId?: string | null;
+  /** The table the recruiting change came from (absent when an application published it). */
+  table?: string | null;
+  /** The saved person a candidate row change belongs to. */
+  candidateKey?: string | null;
+  /** The fields a screen shows for that person, as the changed row holds them. */
+  person?: SignalPerson | null;
+}
+
+const PERSON_FIELDS = ["name", "title", "company", "location", "linkedinUrl", "grade"] as const;
+export type SignalPerson = Partial<Record<(typeof PERSON_FIELDS)[number], string | null>>;
+
+function signalPerson(value: unknown): SignalPerson | null {
+  if (!value || typeof value !== "object") return null;
+  const person: SignalPerson = {};
+  for (const field of PERSON_FIELDS) {
+    const item = (value as Record<string, unknown>)[field];
+    if (typeof item === "string" || item === null) person[field] = item;
+  }
+  return Object.keys(person).length ? person : null;
 }
 
 export function sidebarTopic(spaceId: string, userId: string): string {
@@ -2097,6 +2118,13 @@ async function notifySidebar(
  * Yield once at open, once per sidebar signal for this user+space, and once per catch-up tick
  * when nothing arrived. Callers re-read durable bot state on every wake; the signal is only a hint.
  */
+const sameChange = (a: SidebarSignal | undefined, b: SidebarSignal) =>
+  a?.type === b.type &&
+  !a.botId &&
+  a.roleId === b.roleId &&
+  a.table === b.table &&
+  a.candidateKey === b.candidateKey;
+
 export async function* followSidebar(
   actor: { spaceId: string; userId: string },
   realtime?: RealtimeFanout,
@@ -2119,6 +2147,9 @@ export async function* followSidebar(
               hint = {
                 type: parsed.type,
                 roleId: typeof parsed.roleId === "string" ? parsed.roleId : null,
+                table: typeof parsed.table === "string" ? parsed.table : null,
+                candidateKey: typeof parsed.candidateKey === "string" ? parsed.candidateKey : null,
+                person: signalPerson(parsed.person),
               };
             }
           } catch {
@@ -2140,7 +2171,14 @@ export async function* followSidebar(
           continue;
         }
       }
-      while (hints.length > 0 && !signal?.aborted) yield hints.shift();
+      while (hints.length > 0 && !signal?.aborted) {
+        const hint = hints.shift();
+        // A search writes the same role and table many times a second; the last copy queued
+        // carries the same news, so the earlier ones are not read again.
+        if (hint?.type === "recruiting.changed" && hints.some((later) => sameChange(later, hint)))
+          continue;
+        yield hint;
+      }
     }
   } finally {
     await unsubscribe();

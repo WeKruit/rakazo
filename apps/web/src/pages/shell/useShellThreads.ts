@@ -10,6 +10,7 @@ import type {
   TaughtSkill,
   ThreadMessage,
   ThreadSnapshot,
+  ThreadTargetInput,
 } from "@rakazo/contracts";
 import {
   isRunBoundaryEvent,
@@ -236,7 +237,7 @@ export function useShellThreads({
     });
   }
 
-  function prefetchThread(target: { botId?: string; groupId?: string }, spaceId?: string) {
+  function prefetchThread(target: ThreadTargetInput, spaceId?: string) {
     const currentSpaceId = bootstrapMe?.spaceId;
     if (
       !userId ||
@@ -259,7 +260,7 @@ export function useShellThreads({
   }
 
   async function readThreadSnapshot(
-    target: { botId?: string; groupId?: string },
+    target: ThreadTargetInput,
     signal: AbortSignal | undefined,
     isCurrent: () => boolean,
     opening = false,
@@ -415,7 +416,7 @@ export function useShellThreads({
    * events from its cursor; otherwise the caller reads the whole conversation as before.
    */
   async function openSavedThread(
-    target: { botId?: string; groupId?: string },
+    target: ThreadTargetInput,
     epoch: number,
     isCurrent: () => boolean,
     signal: AbortSignal,

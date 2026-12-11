@@ -45,6 +45,11 @@ export const PRODUCT_CODE = /^(?:packages|apps)\/.+\.(?:[cm]?[jt]sx?)$/;
 const MIGRATION_FILE = /^packages\/db\/prisma\/migrations\/[^/]+\/migration\.sql$/;
 const LIFTS_TIMEOUT = /^\s*set\s+statement_timeout\s*=\s*0\s*;/im;
 const TEST_CODE = /\.test\.[cm]?[jt]sx?$|\/e2e\/|^packages\/testkit\//;
+/**
+ * A read of a tool result's or request's JSON fields in SQL (`result->>'…'`, `args->'…'`): state
+ * derived per read. Data-access standard D4: state a page shows is stored when it changes.
+ */
+const EFFECT_JSON_READ = /\b(?:result|args|request)"?\s*->>?\s*'/;
 const REGEX_LITERAL =
   /(?<![\w)\]])\/(?![/*\s])((?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+)\/[dgimsuvy]*/g;
 const REGEXP_CALL = /new RegExp\(\s*(["'`])((?:\\.|(?!\1).)*)\1/g;
@@ -152,6 +157,20 @@ export function evaluate({ files, body, isReferenced }) {
           "Code never reads a person's or the agent's words to decide anything (AGENTS.md P9): give " +
           "the model the text and let it pass a structured field, and check that field. If this " +
           "pattern reads a structured value (a mime type, a URL, a tool name), say so in the exception.",
+      );
+    }
+  }
+
+  for (const file of files) {
+    if (!PRODUCT_CODE.test(file.path) || TEST_CODE.test(file.path)) continue;
+    const line = (file.addedLines ?? []).find((added) => EFFECT_JSON_READ.test(added));
+    if (line) {
+      fail(
+        "read-model",
+        `${file.path} reads a tool result's JSON fields in SQL (${line.trim().slice(0, 80)}). State ` +
+          "a page or tool shows is stored when it changes (a read model or a column written with " +
+          "the result), not derived from JSON on every read (data-access standard D4). If this is " +
+          "a one-time backfill or a write path, say so in the exception.",
       );
     }
   }

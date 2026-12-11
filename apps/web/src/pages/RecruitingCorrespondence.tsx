@@ -1070,6 +1070,11 @@ function SavedCorrespondenceView({
                     <SchedulingPlanForm
                       key={planKey}
                       originalEmail={parsed.data}
+                      conversation={
+                        "groupId" in artifactTarget
+                          ? { groupId: artifactTarget.groupId }
+                          : { botId: artifactTarget.botId }
+                      }
                       roleRevision={workspace.role.revision}
                       candidate={
                         selectedPerson?.name &&

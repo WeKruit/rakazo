@@ -1,6 +1,7 @@
 import { Axiom } from "@axiomhq/js";
 import { createServiceLogger } from "./env.js";
 import { installLogger } from "./logger.js";
+import { reportProcessHealth } from "./process-health.js";
 import { guardedFlush, guardedWrite, reportSinkError } from "./sink-guard.js";
 import type { LogEvent, Logger, LogSink } from "./types.js";
 
@@ -80,6 +81,7 @@ export function createRootLogger(service: string, env: NodeJS.ProcessEnv = proce
   });
   if (axiom.warning) logger.warn(axiom.warning);
   installLogger(logger);
+  reportProcessHealth(logger);
   return logger;
 }
 

@@ -21,6 +21,8 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "./client.js";
+import type { RoleFence } from "./recruiting-role-fences.js";
+import { fenceThreadRole } from "./recruiting-role-fences.js";
 import { Prisma } from "./client.js";
 import { getRecruitingWorkspace } from "./recruiting.js";
 import { roleCampaignBinding, roleCampaignKey } from "./role-campaigns.js";
@@ -1426,9 +1428,16 @@ function verifiedPlan(
 export async function listRecruitingSchedulingPlans(
   prisma: PrismaClient,
   actor: Actor,
-  input: { threadId: string },
+  input: {
+    threadId: string;
+    /** The workspace this same request just read for the thread, so it is not read again. */
+    workspace?: Awaited<ReturnType<typeof getRecruitingWorkspace>>;
+    /** An account read's deferred fences (see fenceThreadRole). */
+    fences?: RoleFence[];
+  },
 ) {
-  const workspace = await scope(prisma, actor, input.threadId);
+  if (input.workspace) await assertSpaceMembership(prisma, actor);
+  const workspace = input.workspace ?? (await scope(prisma, actor, input.threadId));
   const run = { userId: actor.userId, spaceId: actor.spaceId, threadId: input.threadId };
   // A role's thread holds many other tool effects. Plans are read on their own so those never
   // crowd them out; slots come from the latest reads only, since older availability is stale.
@@ -1487,9 +1496,13 @@ export async function listRecruitingSchedulingPlans(
       if (!(error instanceof IsolationError)) throw error;
     }
   }
-  const current = await scope(prisma, actor, input.threadId);
-  if (current.role.id !== workspace.role.id || current.role.revision !== workspace.role.revision)
-    throw new IsolationError();
+  // The plans hold only while the conversation still has the same role at the same revision.
+  await fenceThreadRole(
+    prisma,
+    actor,
+    { threadId: input.threadId, roleId: workspace.role.id, revision: workspace.role.revision },
+    input.fences,
+  );
   return { plans, slots: available, partial: planRows.length > LIMIT };
 }
 export async function bindRecruitingSchedulingOperation(
