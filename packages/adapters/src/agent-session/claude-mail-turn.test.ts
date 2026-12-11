@@ -44,6 +44,7 @@ vi.mock("./reply-notice.js", () => ({ confirmedReplyNotice: native.receipt }));
 vi.mock("./session-load.js", () => ({
   RECRUITING_CLAUDE_MODEL: "fake",
   recruitingClaudeEffort: vi.fn(),
+  recruitingClaudeModel: () => "fake",
   loadSessionConfig: async () => ({
     skills: [],
     storedToolName: (name: string) => name,

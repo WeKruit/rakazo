@@ -130,6 +130,14 @@ const SESSION_TRIGGER = "user";
  * models and guardrails a person's turn on the old run path gets for that bot.
  */
 export const RECRUITING_CLAUDE_MODEL = "claude-sonnet-5-5";
+/** Search notices (a finished search, a continuation) carry no recruiter words: the role reads the
+ * saved results, posts them and starts the next search. They run on the smaller model of the same
+ * family; every turn that answers the recruiter stays on RECRUITING_CLAUDE_MODEL. */
+export const RECRUITING_CLAUDE_NOTICE_MODEL = "claude-haiku-5-5";
+
+export function recruitingClaudeModel(trigger: string) {
+  return trigger === "recruiting_research" ? RECRUITING_CLAUDE_NOTICE_MODEL : RECRUITING_CLAUDE_MODEL;
+}
 
 type EffortDeps = Pick<SessionLoadDeps, "prisma" | "isAccountOperator">;
 

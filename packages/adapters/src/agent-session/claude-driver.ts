@@ -92,6 +92,7 @@ import {
 import {
   loadSessionConfig,
   RECRUITING_CLAUDE_MODEL,
+  recruitingClaudeModel,
   recruitingClaudeEffort,
 } from "./session-load.js";
 import { isUniqueViolation } from "./tools/builtin/define.js";
@@ -299,6 +300,7 @@ async function runClaudeQuery(
   let unsub: (() => void) | undefined;
   let client: ReturnType<typeof query> | undefined;
   let effort: EffortLevel | undefined;
+  let model = RECRUITING_CLAUDE_MODEL;
   let peer: Peer | undefined;
   let toolEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let skillsDir: string | undefined;
@@ -363,12 +365,17 @@ async function runClaudeQuery(
         ),
       );
     }, RUN_WALL_CLOCK_LIMIT_MS);
+    const nextModel = recruitingClaudeModel(r.input?.trigger ?? "bot_message");
     openingRun = projection.openRun(r.id, {
       ...(r.input
         ? runInputOf(r.input)
         : { trigger: "bot_message", sourceMessageId: r.source?.messageId }),
-      model: { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL },
+      model: { provider: "anthropic", id: nextModel },
     });
+    if (nextModel !== model) {
+      if (client) await client.setModel(nextModel);
+      model = nextModel;
+    }
     if (configureEffort) {
       const [, next] = await Promise.all([
         openingRun,
@@ -380,6 +387,13 @@ async function runClaudeQuery(
       }
     } else await openingRun;
     return r;
+  };
+  // A recruiter or agent message steered into a notice turn is answered by the recruiter's model.
+  const steerModel = async (trigger = "bot_message") => {
+    if (model === RECRUITING_CLAUDE_MODEL || recruitingClaudeModel(trigger) !== RECRUITING_CLAUDE_MODEL)
+      return;
+    if (client) await client.setModel(RECRUITING_CLAUDE_MODEL);
+    model = RECRUITING_CLAUDE_MODEL;
   };
   const finish = async (
     error?: Error,
@@ -1220,6 +1234,7 @@ async function runClaudeQuery(
           source: await source(i),
         });
       else if (i.messageId) {
+        await steerModel(i.trigger);
         await deps.runner.operations?.steered(run.id, i.messageId);
         // A message steered into a running turn gets the same progress line as one that starts
         // a turn (round L: mid-run questions waited 10-16 s for the running turn to reach them).
@@ -1457,7 +1472,7 @@ async function runClaudeQuery(
             : {}),
         },
         title: peer.title,
-        model: RECRUITING_CLAUDE_MODEL,
+        model,
         ...(effort ? { effort } : {}),
         ...(hasTranscript ? { resume: peer.nativeSessionId } : { sessionId: peer.nativeSessionId }),
 
@@ -1940,7 +1955,10 @@ async function runClaudeQuery(
                 outcome = "reload_tools";
                 close();
               }
-            } else if (source) await deps.runner.operations?.steered(run.id, source.messageId);
+            } else {
+              await steerModel(input?.trigger);
+              if (source) await deps.runner.operations?.steered(run.id, source.messageId);
+            }
           })();
           await admittingPeer;
           admittingPeer = undefined;
