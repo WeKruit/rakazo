@@ -240,7 +240,12 @@ export function ContactsTab(
   const toolbar = (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-auto text-xs text-muted-foreground">
       {total !== null ? (
-        <p className="whitespace-nowrap">
+        <p
+          className="whitespace-nowrap"
+          data-count="people"
+          data-count-value={total}
+          data-count-scope={filter || !(sourced?.includeCrm ?? true) || sourced?.unscoredThreadId ? "filtered" : "role"}
+        >
           <Plural value={total} _1="# person" other="# people" />
         </p>
       ) : null}

@@ -332,6 +332,8 @@ export function strictJourneyBar(
       checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
+    for (const { count, shown, server } of t.screen?.countMismatch?.after10s ?? [])
+      checks.push(`step ${t.turn}: the page showed ${shown} for ${count} while the server counted ${server}, still 10 s later`);
     if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_LIMIT_MS)
       checks.push(
         `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_LIMIT_MS / 1000} s`,
@@ -437,6 +439,7 @@ export function compactRoleState(chat, progress, people) {
           stopped: progress.stopped,
           ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
           ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
+          ...(typeof progress.shortlistedCount === "number" ? { shortlisted: progress.shortlistedCount } : {}),
         }
       : {}),
     ...(people
@@ -605,6 +608,28 @@ export function chatListRepeats(chats) {
         : {}),
     };
   });
+}
+
+/** The role numbers a page showed that the server's count at the same moment does not give
+ * (gap board K6). Only numbers the page marks as covering the whole role are compared; a
+ * filtered view counts something else. */
+export function screenCountDisagreements(counts, state) {
+  if (!state) return [];
+  const server = { people: state.saved, shortlisted: state.shortlisted };
+  return (counts ?? [])
+    .filter((item) => item.scope === "role" && typeof server[item.count] === "number" && item.value !== server[item.count])
+    .map((item) => ({ count: item.count, shown: item.value, server: server[item.count] }));
+}
+
+/** Calls per minute of each server call the recruiter's browser made in a play (gap board K7),
+ * the busiest first: reported until per-call budgets are set from a round's numbers. */
+export function rpcCallRates(rpcCalls, top = 5) {
+  if (!rpcCalls?.byCall) return [];
+  const minutes = Math.max(1, (Date.parse(rpcCalls.until) - Date.parse(rpcCalls.since)) / 60_000);
+  return Object.entries(rpcCalls.byCall)
+    .map(([call, calls]) => ({ call, calls, perMinute: Math.round((calls / minutes) * 10) / 10 }))
+    .sort((a, b) => b.calls - a.calls)
+    .slice(0, top);
 }
 
 /** Whether every role's find request has settled at one measured moment: no search run, no

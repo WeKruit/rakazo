@@ -12,7 +12,11 @@ export function SearchRequestProgress({
   const hasCount = progress.shortlistedCount !== undefined;
   return (
     <>
-      {hasCount ? <Trans>{progress.shortlistedCount} shortlisted candidates</Trans> : null}
+      {hasCount ? (
+        <span data-count="shortlisted" data-count-value={progress.shortlistedCount} data-count-scope="role">
+          <Trans>{progress.shortlistedCount} shortlisted candidates</Trans>
+        </span>
+      ) : null}
       {progress.searchReadIssue ? (
         <>
           {hasCount ? " · " : ""}
