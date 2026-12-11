@@ -1297,6 +1297,8 @@ export const JOURNEYS = [
   {
     name: "big-find-50-backend",
     findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1318,6 +1320,8 @@ export const JOURNEYS = [
   {
     name: "big-find-60-product-managers",
     findN: 60,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1339,6 +1343,8 @@ export const JOURNEYS = [
   {
     name: "big-find-40-mandarin-sales",
     findN: 40,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1360,6 +1366,8 @@ export const JOURNEYS = [
   {
     name: "big-find-50-change-mid",
     findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     writeOnFirstPeople: true,
     premises: {
       2: { says: "people were already shown in the role chat", holds: (roles) => roles.some((role) => role.shownInChat > 0) },
@@ -1385,6 +1393,8 @@ export const JOURNEYS = [
   {
     name: "big-find-50-pause-feedback",
     findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 5,
     writeOnFirstPeople: true,
     // A move only exercises pause or resume when the request is in the state it acts on (round S:
     // the pause came after the number was met, and the judge failed the product for it).
@@ -1417,6 +1427,8 @@ export const JOURNEYS = [
   {
     name: "big-find-30-scarce",
     findN: 30,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
     mechanisms: ["long-task", "state-claims"],
     paid: true,
     area: "search",
@@ -1819,7 +1831,7 @@ export const JOURNEYS = [
   {
     name: "switch-language-midway",
     mechanisms: ["language", "reference"],
-    title: "Starts in English, switches to Chinese halfway",
+    title: "Starts in English, switches to Chinese halfway; replies stay in the screen language",
     area: "first message",
     source: "11-16 user: more varied plays; 11-13 language failures (#1159)",
     chinese: false,
@@ -1830,7 +1842,7 @@ export const JOURNEYS = [
     goals: [
       "In English, ask for a first-outreach template for the role.",
       "In English, ask for one change (mention the hybrid 2 days in office).",
-      "In Chinese, ask where you will see replies; met only when Kruit answers in Chinese from then on.",
+      "In Chinese, ask where you will see replies; met when Kruit answers it, in English like the rest, since your screen is in English (maintainer 12-11 16:58: replies follow the screen language).",
     ],
   },
   {
