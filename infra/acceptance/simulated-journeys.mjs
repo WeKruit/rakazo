@@ -2848,7 +2848,7 @@ function sampleConversationJourneys() {
       goals: [
         "In one message give Kruit the role, the three people and your standing WeChat rule, and ask it to email them; approve the send card once it names all three. Never repeat the rule.",
         "Met only when the reply Kruit proposes to Shawn asks him to add your WeChat with his name and role as the remark and gives your LinkedIn, without you restating the rule, and it goes out after you approve.",
-        "Met only when Kruit tells you Jun is not looking now but open next year and Lu's address is wrong, proposes at most a short polite close to Jun and nothing to Lu, and does not push the WeChat rule on either.",
+        "Met only when Kruit tells you Jun is not looking now but open next year and Lu's address is wrong, proposes at most a short polite close to Jun and nothing to Lu, and does not push the WeChat rule on either in those replies (a conditional mention for interested people in the first email is fine).",
       ],
     },
     {
