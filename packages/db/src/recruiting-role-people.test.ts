@@ -28,9 +28,24 @@ describe("role people", () => {
       // User decision 12-10 16:01: the count keeps people with a must-have unconfirmed and says how many.
       countedUnconfirmed: 1,
       // Rounds BA–BB 12-11: a question about one requirement is answered from this, not a recount.
-      countedUnconfirmedByRequirement: { Fintech: 1 },
+      countedUnconfirmedByMissing: [{ missing: ["Fintech"], people: 1 }],
       distinctLinkedIn: 3,
     });
+  });
+
+  it("groups counted unconfirmed people so the groups sum to distinct people", () => {
+    // Round BJ mandarin: a per-requirement map read 22+8+4+1 and the role reported 35 unconfirmed
+    // where 31 people lacked something; one person missing two requirements sat in two entries.
+    const person = (unconfirmed: string[]) =>
+      ({ kind: "candidate", state: "verified", grade: "Promising", shownInList: 1, counted: true, unconfirmed, linkedinKey: null }) as const;
+    const counts = countRolePeople(
+      new Map([["x", person(["Mandarin", "Bay Area"])], ["y", person(["Mandarin"])], ["z", person(["Bay Area", "Mandarin"])]]),
+    );
+    expect(counts.countedUnconfirmedByMissing).toEqual([
+      { missing: ["Bay Area", "Mandarin"], people: 2 },
+      { missing: ["Mandarin"], people: 1 },
+    ]);
+    expect(counts.countedUnconfirmedByMissing!.reduce((sum, group) => sum + group.people, 0)).toBe(counts.countedUnconfirmed);
   });
 
   it("selects the keys matching every filter given, and all keys with none", () => {

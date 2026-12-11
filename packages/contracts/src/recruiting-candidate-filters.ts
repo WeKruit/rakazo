@@ -60,11 +60,14 @@ export const RolePeopleCountsSchema = z.strictObject({
    */
   countedUnconfirmed: z.number().int().nonnegative(),
   /**
-   * Per current hard requirement, how many counted people the evidence leaves it unconfirmed for,
-   * so a question about one requirement is answered from data (rounds BA–BB 12-11: agents counted
-   * names themselves and reported 9 or 39 where the records held 6 and 35).
+   * The countedUnconfirmed people in groups by the exact set of current hard requirements each
+   * leaves unconfirmed, every person in one group, so any sum over groups is a count of distinct
+   * people (rounds BA–BB 12-11: agents counted names themselves; round BJ: a per-requirement map
+   * summed to 35 where 31 people lacked something, one person missing two).
    */
-  countedUnconfirmedByRequirement: z.record(z.string(), z.number().int().positive()).optional(),
+  countedUnconfirmedByMissing: z
+    .array(z.strictObject({ missing: z.array(z.string()).min(1), people: z.number().int().positive() }))
+    .optional(),
   /** Distinct LinkedIn profiles among the saved rows. */
   distinctLinkedIn: z.number().int().nonnegative(),
 });
