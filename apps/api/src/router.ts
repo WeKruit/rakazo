@@ -409,6 +409,7 @@ import {
   listThreadBackgroundTasks,
   reactToThreadMessage,
   isRecruitingThreadTarget,
+  resolveGroupTargets,
   resolveThreadTarget,
   sendThreadMessage,
   setThreadUnreadState,
@@ -4326,11 +4327,21 @@ export function createRouter(deps: RouterDeps) {
             },
           ]),
         );
+        // Every role's conversation check in one read; a group it left out is checked on its own.
+        const checked = resolveGroupTargets(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.id),
+        ).catch(() => new Map<string, never>());
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
         const targetOf = (group: { id: string }) => {
           let target = targets.get(group.id);
           if (!target) {
-            target = resolveThreadTarget(deps.prisma, actor, { groupId: group.id });
+            target = checked.then(
+              (known) =>
+                known.get(group.id) ??
+                resolveThreadTarget(deps.prisma, actor, { groupId: group.id }),
+            );
             targets.set(group.id, target);
           }
           return target;
