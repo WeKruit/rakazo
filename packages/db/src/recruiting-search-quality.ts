@@ -147,6 +147,8 @@ async function verdictFacets(
 export type RecruiterSeenPerson = {
   /** The calibration round that showed this person. */
   round?: number;
+  /** The person's number in that round's chat list, as the recruiter saw it (lists number from 1). */
+  number?: number;
   /** Returned before the latest round was recorded, so a later round may not show them. */
   seenBeforeLatestRound: boolean;
   /** The recruiter's latest verdict on this person for this role. */
@@ -184,9 +186,9 @@ export async function readRecruiterSeen(
   );
   if (!keys.length) return { latestRound: null, people };
   for (const round of [...rounds].reverse())
-    for (const key of round.candidateKeys) {
+    for (const [index, key] of round.candidateKeys.entries()) {
       const person = people.get(key);
-      if (person && person.round === undefined) person.round = round.round;
+      if (person && person.round === undefined) Object.assign(person, { round: round.round, number: index + 1 });
     }
   if (latest) {
     const pages = await prisma.recruitingCandidateOccurrence.findMany({
