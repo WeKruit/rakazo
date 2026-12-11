@@ -319,6 +319,52 @@ function zRecipients(value: unknown): string[] {
     : [];
 }
 
+type CrmIdentity = { organizationId: string; candidateId: string };
+type SavedCrmContacts = Map<string, Prisma.RecruitingCrmContactGetPayload<object>>;
+const crmContactKey = (sourceId: string, identity: CrmIdentity) =>
+  JSON.stringify([sourceId, identity.organizationId, identity.candidateId]);
+
+/** The CRM person a mail row names: the mirror's identity, else the saved DTO's (identity only). */
+function crmIdentityOf(
+  email: Pick<Email, "sourceId" | "crm">,
+  existing: unknown,
+  crmIdentity?: CrmIdentity,
+) {
+  const supplied = existing ? RecruitingRoleCandidateSchema.parse(existing) : null;
+  return (
+    crmIdentity ?? email.crm ?? (supplied?.crm?.serverId === email.sourceId ? supplied.crm : null)
+  );
+}
+
+/** One read for every CRM person on a page instead of one lookup per row. */
+async function savedCrmContacts(
+  tx: Tx,
+  actor: Actor,
+  people: { sourceId: string; identity: CrmIdentity }[],
+): Promise<SavedCrmContacts> {
+  if (!people.length) return new Map();
+  const contacts = await tx.recruitingCrmContact.findMany({
+    where: {
+      ...owned(actor),
+      archivedAt: null,
+      OR: people.map(({ sourceId, identity }) => ({
+        mcpServerId: sourceId,
+        organizationId: identity.organizationId,
+        crmCandidateId: identity.candidateId,
+      })),
+    },
+  });
+  return new Map(
+    contacts.map((contact) => [
+      crmContactKey(contact.mcpServerId, {
+        organizationId: contact.organizationId,
+        candidateId: contact.crmCandidateId,
+      }),
+      contact,
+    ]),
+  );
+}
+
 /** Reuse saved role rows and owned lookup profiles; never fetch a provider to decorate a card. */
 async function savedPerson(
   tx: Tx,
@@ -326,22 +372,24 @@ async function savedPerson(
   roleId: string,
   email: Pick<Email, "sourceId" | "candidateKey" | "crm">,
   existing: unknown,
-  crmIdentity?: { organizationId: string; candidateId: string },
+  crmIdentity?: CrmIdentity,
+  crmContacts?: SavedCrmContacts,
 ): Promise<RecruitingRoleCandidate | null> {
   const supplied = existing ? RecruitingRoleCandidateSchema.parse(existing) : null;
   // Saved DTOs establish identity, never the current grade or role revision.
-  const identity =
-    crmIdentity ?? email.crm ?? (supplied?.crm?.serverId === email.sourceId ? supplied.crm : null);
+  const identity = crmIdentityOf(email, existing, crmIdentity);
   if (identity) {
-    const contact = await tx.recruitingCrmContact.findFirst({
-      where: {
-        ...owned(actor),
-        mcpServerId: email.sourceId,
-        organizationId: identity.organizationId,
-        crmCandidateId: identity.candidateId,
-        archivedAt: null,
-      },
-    });
+    const contact = crmContacts
+      ? (crmContacts.get(crmContactKey(email.sourceId, identity)) ?? null)
+      : await tx.recruitingCrmContact.findFirst({
+          where: {
+            ...owned(actor),
+            mcpServerId: email.sourceId,
+            organizationId: identity.organizationId,
+            crmCandidateId: identity.candidateId,
+            archivedAt: null,
+          },
+        });
     if (!contact) return null;
     const profile = RecruitingCrmProfileSchema.safeParse(contact.profile);
     return RecruitingRoleCandidateSchema.parse({
@@ -656,18 +704,18 @@ export async function readGlobalRecruitingInbox(
     const summary = await inboxSummary(tx, actor, baseline.initializedAt);
     const page = rows.slice(0, input.limit);
     const last = page.at(-1);
+    const emails = page.map((row) => emailSchema.parse(row.display_email ?? row.email));
+    const crmPeople = page.flatMap((row, index) => {
+      const identity = row.conversation_id ? null : crmIdentityOf(emails[index]!, row.person);
+      return identity ? [{ sourceId: emails[index]!.sourceId, identity }] : [];
+    });
+    const crmContacts = await savedCrmContacts(tx, actor, crmPeople);
     const people = await Promise.all(
-      page.map((row) =>
+      page.map((row, index) =>
         // A person is saved for a role; mail sent outside one names only its address.
         row.conversation_id
           ? null
-          : savedPerson(
-              tx,
-              actor,
-              row.role_id,
-              emailSchema.parse(row.display_email ?? row.email),
-              row.person,
-            ),
+          : savedPerson(tx, actor, row.role_id, emails[index]!, row.person, undefined, crmContacts),
       ),
     );
     await authorize?.();
@@ -686,7 +734,7 @@ export async function readGlobalRecruitingInbox(
         ...(conversation.botId ? { botId: conversation.botId } : {}),
       })),
       items: page.map((row, index) => {
-        const email = emailSchema.parse(row.display_email ?? row.email);
+        const email = emails[index]!;
         return {
           key: row.view_key,
           roleId: row.role_id,
