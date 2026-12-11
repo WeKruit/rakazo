@@ -174,7 +174,10 @@ import {
   RecruitingContactFacetsOutput,
   UpdateRecruitingContactTagsInput,
 } from "./recruiting-contacts.js";
-import { RecruitingCrmRoleReferenceSchema } from "./recruiting-crm.js";
+import {
+  RecruitingCrmRoleReferenceSchema,
+  RecruitingCrmSyncedRolesSchema,
+} from "./recruiting-crm.js";
 import {
   GlobalRecruitingInboxInputSchema,
   GlobalRecruitingInboxOutputSchema,
@@ -902,6 +905,9 @@ export const appContract = {
     crmData: oc
       .input(z.intersection(threadTarget, RecruitingCrmDataInputSchema))
       .output(RecruitingCrmDataOutputSchema),
+    crmSyncedRoles: oc
+      .input(z.strictObject({ spaceId: Id }))
+      .output(RecruitingCrmSyncedRolesSchema),
     schedulingPlans: oc.input(z.object({ threadId: Id }).safeExtend(listPageFields)).output(
       z.object({
         plans: z.array(RecruitingSchedulingPlanSchema),
