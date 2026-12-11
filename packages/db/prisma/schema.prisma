@@ -1831,6 +1831,7 @@ model TicketComment {
 
 
 model RecruitingRole {
+  interviewRead RecruitingInterviewRead?
   inboxMessages RecruitingInboxMessage[]
   campaigns RecruitingRoleCampaign[]
   crmWorkspaceAttachment RecruitingCrmWorkspaceAttachment?
@@ -2650,4 +2651,37 @@ model RecruitingInboxIndexProgress {
   space Space @relation(fields:[spaceId],references:[id],onDelete:Cascade)
   @@id([userId,spaceId])
   @@map("recruiting_inbox_index_progress")
+}
+
+/// A role's interviews as its last calendar read assembled them; written only when what the
+/// Interview page shows changed (see 20261211130000_interview_events).
+model RecruitingInterviewRead {
+  roleId    String                    @id
+  role      RecruitingRole            @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  userId    String
+  spaceId   String
+  threadId  String
+  status         String
+  digest         String
+  correspondence Json
+  scheduling     Json?
+  checkedAt      DateTime?
+  events    RecruitingInterviewEvent[]
+
+  @@map("recruiting_interview_reads")
+}
+
+/// One interview a role shows, as the page shows it.
+model RecruitingInterviewEvent {
+  roleId  String
+  read    RecruitingInterviewRead @relation(fields: [roleId], references: [roleId], onDelete: Cascade)
+  eventId String
+  userId  String
+  spaceId String
+  start   DateTime
+  event   Json
+
+  @@id([roleId, eventId])
+  @@index([roleId, start], map: "recruiting_interview_events_role_start")
+  @@map("recruiting_interview_events")
 }
