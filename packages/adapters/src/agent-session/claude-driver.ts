@@ -132,6 +132,8 @@ const RECRUITING_IDLE_MS = 10 * 60_000;
  * the model's first step took 3–14 s, and the role's first step came later still).
  */
 const FIRST_LINE_MS = 5_000;
+/** How long a resumed session waits for Claude Code to re-run a turn a restart cut off. */
+const INTERRUPTED_TURN_WAIT_MS = 30_000;
 /** Session value naming the role revision whose context the native session already holds. */
 const ROLE_CONTEXT_VALUE = "roleContext";
 
@@ -315,6 +317,8 @@ async function runClaudeQuery(
   let pumping: Promise<void> | undefined;
   let closing = false;
   let settling = false;
+  /** Claude Code started a turn in this worker (its init frame). */
+  let turnStarted = false;
   let releaseParkedPermission: (() => void) | undefined;
   const close = () => {
     closing = true;
@@ -482,6 +486,28 @@ async function runClaudeQuery(
       await setValue("seen", seen);
       seenWhenConsumed.delete(input.id);
     }
+  }
+  async function inTranscript(items: Input[]) {
+    const candidates = items.filter(
+      (i) => (i.kind === "message" || i.kind === "followUp") && !i.payload.nativePeer,
+    );
+    const entryId = (i: Input) => JSON.stringify(["claude", "", i.id]);
+    if (!candidates.length) return [];
+    const sent = new Set(
+      (
+        await db.sessionEntry.findMany({
+          where: {
+            sessionId: key.sessionId,
+            type: "claude",
+            customType: "",
+            id: { in: candidates.map(entryId) },
+            body: { path: ["type"], equals: "user" },
+          },
+          select: { id: true },
+        })
+      ).map((row) => row.id),
+    );
+    return candidates.filter((i) => sent.has(entryId(i)));
   }
   async function* inputs() {
     while (!closing && !allSignals.aborted) {
@@ -721,6 +747,14 @@ async function runClaudeQuery(
       items.find((i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"));
     let first = nextInput(queued);
     const parked = Boolean(deferred && !first);
+    // Messages an earlier worker already handed to Claude Code are in the transcript; a restart
+    // cut off the last one's turn. Claude Code re-runs that turn itself on resume when its host
+    // sets CLAUDE_CODE_RESUME_INTERRUPTED_TURN (its own hosts do on a worker restart), and drops a
+    // copy re-sent under the same uuid, so the last one is bound to the re-run and none is sent
+    // again (stage 12-11: a preempted worker's role never answered its re-sent message).
+    const handedOver = deferred || owed ? [] : await inTranscript(queued);
+    const interrupted = handedOver.at(-1);
+    for (const earlier of handedOver.slice(0, -1)) await mark(earlier, interrupted!.id);
     let outcomeInputId: string | undefined;
     async function submitCardOutcome(decision: Input, toolCallId: string, answer: ClaudeCardAnswer) {
       const resolution = withdrawn
@@ -1394,11 +1428,24 @@ async function runClaudeQuery(
       lastActivity: () => lastActivity,
       close,
     });
+    if (interrupted) {
+      await start({ id: interrupted.id, input: interrupted, source: await source(interrupted) });
+      submitted.set(interrupted.id, interrupted);
+    }
     client = query({
       prompt: inputs(),
       options: {
         cwd: peer.cwd,
-        env: modelEnvironment(peer),
+        env: {
+          ...modelEnvironment(peer),
+          ...(interrupted
+            ? {
+                CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
+                CLAUDE_CODE_RESUME_REASON: "container_recreated",
+                CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS: String(RUN_WALL_CLOCK_LIMIT_MS),
+              }
+            : {}),
+        },
         title: peer.title,
         model: RECRUITING_CLAUDE_MODEL,
         ...(effort ? { effort } : {}),
@@ -1826,6 +1873,7 @@ async function runClaudeQuery(
         if (m.type === "system" && m.subtype === "compact_boundary")
           await setValue(ROLE_CONTEXT_VALUE, null);
         if (m.type === "system" && m.subtype === "init") {
+          turnStarted = true;
           getLogger().info("recruiting.sdk.ready", {
             sessionId: key.sessionId,
             servers: m.mcp_servers,
@@ -2182,6 +2230,24 @@ async function runClaudeQuery(
     await client.initializationResult();
     if (!pid) throw new Error("Claude did not start its recruiting process.");
     await peer.started(pid);
+    // Claude Code starts the re-run at once. When it starts no turn, the earlier turn had ended
+    // and only its delivery record was lost: end the run as such (deadlock timeout).
+    if (interrupted)
+      setTimeout(() => {
+        const current = run;
+        if (turnStarted || settling || closing || current?.input?.id !== interrupted.id) return;
+        settling = true;
+        const id = current.id;
+        void finish(
+          new Error("This message's turn ended in an earlier worker before its result was recorded; it was not run again."),
+        )
+          .then(() => mark(interrupted, id))
+          .then(() => {
+            settling = false;
+            pump();
+          })
+          .catch(fail);
+      }, INTERRUPTED_TURN_WAIT_MS).unref?.();
     if (
       owed &&
       !deferred &&

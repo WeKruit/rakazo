@@ -140,6 +140,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     botMcpServer: { findMany: async () => state.get("connectorAssignments") ?? [] },
     sessionEntry: {
       findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
+      findMany: async () => state.get("transcriptInputs") ?? [],
     },
     sessionInput: { findFirst: async () => null },
     run: {
@@ -238,6 +239,27 @@ it("starts a new run for an input whose earlier run already ended", async () => 
   const [runId] = native.post.mock.calls[0]!;
   expect(runId).not.toBe(human.id);
   expect(native.finish.mock.calls[0]?.[0]).toBe(runId);
+});
+
+it("binds a message an earlier worker handed to Claude Code to its re-run, not a re-sent copy", async () => {
+  // Stage 12-11: a preempted worker had handed the message over mid-turn; the next worker sent it
+  // again under the same uuid, Claude Code dropped the copy, and the role never answered.
+  const state = new Map<string, unknown>([
+    ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
+  ]);
+  await worker(
+    [human],
+    async function* () {
+      yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
+      yield { type: "assistant", uuid: "public", user_message_uuid: human.id, message: { content: [{ type: "text", text: "Picked up again." }] } };
+      yield { ...success(human.id), result: "Picked up again." };
+    },
+    state,
+  );
+  expect(native.query.mock.lastCall![0].options.env).toMatchObject({ CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1" });
+  expect(native.capturedInput).not.toHaveBeenCalled();
+  expect(native.post.mock.calls).toEqual([[human.id, "Picked up again.", "public"]]);
+  expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
 });
 
 it("keeps a plain send cancellation on the answered card and replies to the next user request", async () => {
