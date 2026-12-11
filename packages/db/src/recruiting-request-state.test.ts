@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 const facts = vi.hoisted(() => ({ value: undefined as unknown }));
 vi.mock("./recruiting-request-progress.js", () => ({
   roleRequestFacts: vi.fn(async () => new Map([["role", facts.value]])),
+  supersededSearch: vi.fn(async () => "search-before-change"),
+}));
+vi.mock("./recruiting-assessments.js", () => ({
+  shownPeopleNeedingRecheck: vi.fn(async () => ["shown"]),
 }));
 import { roleRequestState } from "./recruiting-request-state.js";
 
@@ -54,6 +58,10 @@ describe("roleRequestState", () => {
         { name: "Bo", shownInList: null },
       ],
       pending: [{ name: "Cy", unconfirmed: ["Remote, US"] }],
+      // Round AM change-mid: the role waited for a search started before a must-have was added,
+      // and people saved after the change were never re-checked.
+      runningSearchForEarlierRequirements: true,
+      shownNeedingRecheck: ["shown"],
     });
     expect(state?.counted).toHaveLength(state!.verified);
   });

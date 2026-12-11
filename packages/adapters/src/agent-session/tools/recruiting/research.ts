@@ -140,7 +140,7 @@ async function repaired(
     );
     if (fresh.shownBefore && !fresh.keys.length)
       return {
-        notRecorded: `Not recorded: all ${fresh.shownBefore} were already shown to the recruiter in an earlier round, so nothing was listed again.`,
+        notRecorded: `Not recorded: all ${fresh.shownBefore} were already shown to the recruiter, in ${fresh.shownIn.map(({ round, at }) => `round ${round} (posted ${at})`).join(", ")}, so nothing was listed again.`,
       };
     const groups =
       args.groupOf && typeof args.groupOf === "object"
@@ -230,7 +230,9 @@ function roundOutcome(value: unknown): ToolOutput {
   return {
     ...receipt,
     status: "published",
-    chatDelivery: "The recruiter can already see this round’s roster, evidence, progress and CSV in this conversation. This completes the list request. End here unless they still need a separate answer.",
+    // Facts only (round AN scarce: "End here" ended the turn with "do you want me to continue?"
+    // while the request was open and nothing searched; what to do next is the skills' call).
+    chatDelivery: "The recruiter can already see this round’s roster, evidence, progress and CSV in this conversation.",
   } as ToolOutput;
 }
 

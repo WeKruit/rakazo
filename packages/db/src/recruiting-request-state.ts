@@ -2,7 +2,8 @@ import type { Actor } from "@rakazo/contracts";
 import { verifiedRequestCount } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import type { RoleRequestFacts } from "./recruiting-request-progress.js";
-import { roleRequestFacts } from "./recruiting-request-progress.js";
+import { shownPeopleNeedingRecheck } from "./recruiting-assessments.js";
+import { roleRequestFacts, supersededSearch } from "./recruiting-request-progress.js";
 
 type StateDb = Pick<PrismaClient, "$queryRaw" | "user" | "recruitingCandidateOccurrence">;
 
@@ -54,6 +55,16 @@ export async function roleRequestState(
     grade: facts.grades.get(key) ?? null,
     shownInList: facts.shownInList.get(key) ?? null,
   });
+  const searching = facts.searching || Boolean(progress.activeSearchRunId);
+  // Round AM change-mid: with only `searching`, the role waited for a search started before a
+  // must-have was added (the gate lets the search for the current requirements start), and people
+  // that search saved afterwards were never re-checked because only the save listed who needs it.
+  const [superseded, recheck] = await Promise.all([
+    searching && progress.requestId
+      ? supersededSearch(db, { ...actor, roleId }, progress.requestId)
+      : undefined,
+    shownPeopleNeedingRecheck(db, roleId),
+  ]);
   const { counted, notShown } = requestPeople(facts);
   const pending = keys.filter((key) => facts.candidates.get(key)?.state === "pending");
   return {
@@ -64,7 +75,9 @@ export async function roleRequestState(
     verified: verifiedRequestCount(progress),
     remaining: progress.remaining,
     stopped: progress.stopped,
-    searching: facts.searching || Boolean(progress.activeSearchRunId),
+    searching,
+    ...(superseded ? { runningSearchForEarlierRequirements: true } : {}),
+    ...(recheck.length ? { shownNeedingRecheck: recheck } : {}),
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
     verifiedNotShownInChat: notShown.map(person),

@@ -173,12 +173,22 @@ describe("withoutShownBefore", () => {
   it("drops people an earlier round showed and keeps the rest in order", async () => {
     const prisma = {
       recruitingCalibrationRound: {
-        findMany: async () => [{ candidateKeys: ["a", "x"] }, { candidateKeys: ["c"] }],
+        findMany: async () => [
+          { candidateKeys: ["a", "x"], round: 2, createdAt: new Date("2026-12-11T03:31:00Z") },
+          { candidateKeys: ["c"], round: 5, createdAt: new Date("2026-12-11T03:32:01Z") },
+        ],
       },
     };
     await expect(
       withoutShownBefore(prisma as never, "role", ["a", "b", "c", "d", "b"]),
-    ).resolves.toEqual({ keys: ["b", "d"], shownBefore: 3 });
+    ).resolves.toEqual({
+      keys: ["b", "d"],
+      shownBefore: 3,
+      shownIn: [
+        { round: 2, at: "2026-12-11T03:31:00.000Z" },
+        { round: 5, at: "2026-12-11T03:32:01.000Z" },
+      ],
+    });
   });
 });
 

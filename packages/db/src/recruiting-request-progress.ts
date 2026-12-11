@@ -754,7 +754,7 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
 }
 
 /** The in-flight search's slot key when it was started for older hard requirements. */
-async function supersededSearch(db: ReadDb, scope: Scope, requestId: string) {
+export async function supersededSearch(db: ReadDb, scope: Scope, requestId: string) {
   const [active] = await db.$queryRaw<{ key: string; revision: number | null }[]>(Prisma.sql`
     SELECT q."activeSearchKey" AS key,
       COALESCE(e.result#>>'{recruitingSearchBinding,requirementsRevision}',

@@ -534,3 +534,13 @@ test("chat list repeats count a LinkedIn profile listed in two messages of one c
     { chat: "Kruit", distinctLinkedIn: 1, inMoreThanOneMessage: 0 },
   ]);
 });
+
+test("a find request is settled only with no run, no pending delivery and nobody verified unposted", async () => {
+  const { requestsSettled } = await import("./journey-gate.mjs");
+  const done = { searching: false, verifiedNotShownInChat: 0 };
+  assert.equal(requestsSettled([]), false);
+  assert.equal(requestsSettled([done]), true);
+  assert.equal(requestsSettled([done, { ...done, searching: true }]), false);
+  assert.equal(requestsSettled([{ ...done, searchDelivery: "pending" }]), false);
+  assert.equal(requestsSettled([{ ...done, verifiedNotShownInChat: 2 }]), false);
+});

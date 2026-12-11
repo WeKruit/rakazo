@@ -32,6 +32,7 @@ import type { McpOAuthBroker } from "../../mcp-oauth.js";
 import type { CrmMembershipReads, PhaseTimer, RecruitingThreadTarget } from "../../recruiting-reads.js";
 import {
   authenticated,
+  accountCorrespondenceReads,
   getRecruitingCorrespondence,
   getRecruitingCrmData,
   getRecruitingRoleCampaign,
@@ -289,6 +290,7 @@ export async function readRecruitingAccountView(
       ),
     ]);
     const crmMemberships: CrmMembershipReads = new Map();
+    const shared = accountCorrespondenceReads();
     const readItem = async (
       row: (typeof page)[number],
     ): Promise<RecruitingAccountViewOutput["items"][number]> => {
@@ -504,6 +506,7 @@ export async function readRecruitingAccountView(
           deps.oauth,
           {
             workspace,
+            shared,
             // The inbox shows its newest mail first and pages the rest.
             limit: input.view === "inbox" ? 50 : 200,
             ...(input.itemCursor && (input.view === "inbox" || input.view === "interview")
