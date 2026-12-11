@@ -330,7 +330,10 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(wakeSessions).toHaveBeenCalledTimes(1);
   });
 
-  it("posts people found after the target is met in the role's chat itself, once", async () => {
+  // Round AZ 12-11: a role waiting on the recruiter's card had 35 such people reach the chat only
+  // after the answer; a run paused on a card posts them as they are saved.
+  for (const cardWaiting of [false, true])
+  it(`posts people found after the target is met in the role's chat itself, once${cardWaiting ? ", while a card waits" : ""}`, async () => {
     // User decision 12-10 17:09 (card): rounds AA–AD kept such people in Results only, because the
     // role chose not to post past the number asked; the system posts them now.
     const group = await prisma.chatGroup.create({
@@ -363,11 +366,11 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     const { hardCriteria, revision } = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
     const server = await prisma.mcpServer.create({
       data: {
-        spaceId, userId, name: "Exa beyond", slug: `exa-beyond-${suffix}`, transport: "streamable_http",
+        spaceId, userId, name: "Exa beyond", slug: `exa-beyond-${cardWaiting}-${suffix}`, transport: "streamable_http",
         endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
       },
     });
-    const creationKey = `deep-beyond-${suffix}`;
+    const creationKey = `deep-beyond-${cardWaiting}-${suffix}`;
     const creation = await prisma.externalEffect.create({
       data: {
         spaceId, runId: run.id, kind: "people-search__agent_run", idempotencyKey: creationKey,
@@ -401,8 +404,11 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       judge: { resolve: async () => ({ criteria }) },
       fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test",
     };
-    // The role's turn has ended by the time the search's people are saved.
-    await prisma.run.update({ where: { id: run.id }, data: { status: "completed", completedAt: new Date() } });
+    // The role's turn has ended by the time the search's people are saved, or waits on a card.
+    await prisma.run.update({
+      where: { id: run.id },
+      data: cardWaiting ? { status: "waiting_input" } : { status: "completed", completedAt: new Date() },
+    });
     await runQuickPeopleSearch(deps, { threadId: thread.id, botId, creationEffectId: creation.id });
 
     const rounds = await prisma.recruitingCalibrationRound.findMany({ where: { roleId } });
@@ -412,10 +418,14 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(listed).toHaveLength(1);
     expect(JSON.stringify(listed[0]!.blocks)).toContain(rounds[0]!.effectId);
     expect(await recruiting.roleRequestState(prisma, scope, roleId)).toMatchObject({ verifiedNotShownInChat: [] });
-    // Posted under a run of its own, settled at once, so the role's next turn can open.
+    // Posted under a run of its own, settled at once, so the role's next turn can open; or under
+    // the run waiting on the card, which keeps waiting.
     const posting = await prisma.run.findUniqueOrThrow({ where: { id: listed[0]!.runId! } });
-    expect(posting).toMatchObject({ trigger: "recruiting_research", status: "completed" });
-    expect(posting.id).not.toBe(run.id);
+    if (cardWaiting) expect(posting).toMatchObject({ id: run.id, status: "waiting_input" });
+    else {
+      expect(posting).toMatchObject({ trigger: "recruiting_research", status: "completed" });
+      expect(posting.id).not.toBe(run.id);
+    }
 
     // Nobody is left to post: a later call (a turn ending) posts nothing.
     await postPeopleBeyondTarget({ prisma }, { userId, spaceId, threadId: thread.id, botId });
