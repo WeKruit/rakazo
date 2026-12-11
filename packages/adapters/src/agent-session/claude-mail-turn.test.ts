@@ -212,6 +212,7 @@ afterEach(() => {
 
 it.each([
   ["the recruiter's own message", { ...human, messageId: "recruiter-message" }, true],
+  ["a request Kruit forwarded", { ...human, messageId: "role-copy", payload: { text: "Hello", forwarded: true } }, false],
   ["a hand-off or notice", human, false],
 ])("on %s, shows what a recruiting turn writes as it works only then, and its answer once", async (_case, input, showsWork) => {
   const update = "已找到 4 人，继续找剩下的 46 人。";

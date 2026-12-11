@@ -192,7 +192,7 @@ it("gives every recruiter message Kruit forwards to a role as the recruiter's ow
   expect(submitConversationInput).toHaveBeenCalledWith(
     expect.anything(),
     { spaceId: "space", userId: "recruiter", threadId: "role-thread", botId: "bot" },
-    { kind: "message", trigger: "user", messageId: "copied-words", payload: { text: "handoff" } },
+    { kind: "message", trigger: "user", messageId: "copied-words", payload: { text: "handoff", forwarded: true } },
   );
   expect(f.wake).toHaveBeenCalledWith("role-session");
   // A repeated send of the same message is the delivery already made.
