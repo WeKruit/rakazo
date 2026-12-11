@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { RecruitingRequestProgress, RecruitingRoleCandidate } from "@rakazo/contracts";
 import type { RefObject } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { verifiedRequestCount } from "@rakazo/contracts";
 import { Shimmer } from "../../components/ai/primitives";
 import type { RecruitingChangedPerson } from "../../lib/recruiting-changes";
 import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
@@ -38,7 +37,6 @@ export function LiveSearchTable({
   refreshSignal?: number;
 }) {
   const { t } = useLingui();
-  const verified = progress ? verifiedRequestCount(progress) : 0;
   const read = useKeyedRead(
     `live-search:${threadId}`,
     // The open conversation's own read: it goes ahead of queued background reads (round AB 12-10:
@@ -49,7 +47,10 @@ export function LiveSearchTable({
         { context: { readPriority: "page" } },
       ),
     {},
-    [refreshSignal, verified, progress?.sourceProgress?.sources],
+    // Saved people and their grades reach the table on the stream; the list is re-read only on the
+    // conversation's refresh (round AP 12-10: re-reading on every count or source change ran
+    // roleCandidates every 1-3 s per open role chat while it streamed).
+    refreshSignal,
   );
   // Round AF 12-10: at six plays the table's first read waited ~15 s for a browser read slot, and
   // until it returned the role was unknown, so every streamed person waited with it.
