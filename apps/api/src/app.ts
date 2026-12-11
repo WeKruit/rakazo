@@ -880,13 +880,19 @@ export async function createApp(
         signal: c.req.raw.signal,
         // Same user in the same space, so leaving the space also ends a stream.
         // A database failure rejects this check; only a missing membership is unauthorized.
-        // A long read checks this before each step; checks within a second share one lookup.
-        stillAuthorized: recentlyChecked(async () => {
-          const current = await sessionActor(c.req.raw);
-          return Boolean(
-            actor && current?.userId === actor.userId && current.spaceId === actor.spaceId,
-          );
-        }),
+        // A long read checks this before each step; checks within a second share one lookup, and
+        // the sign-in above counts as the first.
+        stillAuthorized: recentlyChecked(
+          async () => {
+            const current = await sessionActor(c.req.raw);
+            return Boolean(
+              actor && current?.userId === actor.userId && current.spaceId === actor.spaceId,
+            );
+          },
+          undefined,
+          undefined,
+          Boolean(actor),
+        ),
       },
     });
     if (matched) return c.newResponse(response.body, response);
@@ -1326,8 +1332,12 @@ export function recentlyChecked(
   check: () => Promise<boolean>,
   ms = 1_000,
   now: () => number = Date.now,
+  /** The request was signed in just now: that lookup is the window's first check. */
+  checkedNow = false,
 ): () => Promise<boolean> {
-  let last: { at: number; result: Promise<boolean> } | undefined;
+  let last: { at: number; result: Promise<boolean> } | undefined = checkedNow
+    ? { at: now(), result: Promise.resolve(true) }
+    : undefined;
   return () => {
     if (last && now() - last.at < ms) return last.result;
     const result = check();
