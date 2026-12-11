@@ -1329,7 +1329,7 @@ async function runClaudeQuery(
             : []),
           ...(endpoint.recruiting
             ? [
-                "The recruiter sees the text you write as you work, then your final answer. When a request needs tools, start with one short sentence saying what you understood and what you will do. While working, write a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call tools without commentary. Do not repeat facts or questions the recruiter already has. Keep your next tool choice and private coordination inside the SDK.",
+                "Every sentence you write outside a tool call appears in the recruiter's chat at once, exactly as written; keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.",
               ]
             : []),
           ...(endpoint.recruiting ? [
