@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { Group } from "@rakazo/contracts";
+import type { Group, RecruitingCrmSyncedRoles } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -19,7 +19,9 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 const crmData = vi.fn();
-const crmSyncedRoles = vi.fn(async () => ({ items: [] }));
+const crmSyncedRoles = vi.fn(
+  async (_input: unknown): Promise<RecruitingCrmSyncedRoles> => ({ items: [] }),
+);
 vi.mock("../../lib/rpc", () => ({
   rpc: {
     recruiting: {
