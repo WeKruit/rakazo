@@ -73,6 +73,26 @@ describe("recruitingRoundListText", () => {
     expect(text).toContain("> partly: Spark or Flink; not stated: Mandarin");
     expect(text).not.toContain("Meets");
     expect(text).not.toContain("4 years and 11 months");
+    // Sample conversation 12-11: a pending person's line in a Chinese chat was the server's English
+    // diagnostic ("The search reported insufficient evidence for …"), not the verdicts.
+    const chinese = await recruitingRoundListText(prisma, {
+      threadId: "thread-1",
+      spaceId: "space-1",
+      roleId: "role-1",
+      candidateKeys: ["linkedin:/in/zy"],
+      chinese: true,
+      qualifications: new Map([
+        [
+          "linkedin:/in/zy",
+          {
+            state: "pending",
+            reason: "The search reported insufficient evidence for “Mandarin”.",
+          },
+        ],
+      ]),
+    });
+    expect(chinese).toContain("> 部分符合：Spark or Flink；资料未写：Mandarin");
+    expect(chinese).not.toContain("The search reported");
   });
 
   it("links each name to the LinkedIn profile its key names", async () => {

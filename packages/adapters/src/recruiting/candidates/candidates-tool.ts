@@ -785,7 +785,7 @@ export async function executeRecruitingCandidatesTool(
               gradeReason: item.ranking?.source === "exa" ? item.ranking.reason : null,
               gradeSourceEffectId: item.ranking?.providerEffectId ?? null,
               ...(item.qualification ? { qualification: item.qualification.state } : {}),
-              ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
+              ...(person?.round !== undefined ? { shownInRound: person.round, numberInRound: person.number } : {}),
               ...(person?.verdict ? { recruiterVerdict: person.verdict } : {}),
             };
           }),
@@ -849,7 +849,7 @@ export async function executeRecruitingCandidatesTool(
           return {
             ...item,
             ...(roleCandidateProfile ? { roleCandidateProfile } : {}),
-            ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
+            ...(person?.round !== undefined ? { shownInRound: person.round, numberInRound: person.number } : {}),
             // A later round may not show people a round showed. Said in words, so a person only
             // found (who a later round may show) is never called a repeat of a round.
             // Staging 11-15: "shown in round 2" on round 2's own people read as repeats.
