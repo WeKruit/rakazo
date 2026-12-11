@@ -5558,6 +5558,10 @@ msgstr "正在思考…"
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
 msgstr "此 Bot 运行在这台电脑上，而不是 Linux 桌面。Shell 和文件使用你的主目录。"
 
+#: src/components/MailReplyAskContent.tsx
+msgid "This email has instructions aimed at the assistant. None were followed:"
+msgstr "这封邮件里有给助手的指令，都没有执行："
+
 #: src/components/ArtifactFileCard.tsx
 msgid "This file is not valid UTF-8 text."
 msgstr "这个文件不是有效的 UTF-8 文本。"

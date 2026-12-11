@@ -36,7 +36,7 @@ export function candidateMailIntakeFixture({
     const resolve = notes({
       ...original,
       operation: "resolve_mail_materials",
-      suppliedCategories: [],
+      suppliedCategories: [], instructionsToAssistant: null,
       ...(clarification
         ? { outcome: "needs_clarification", reason: clarification.question }
         : { outcome: "archived" }),
@@ -70,7 +70,7 @@ export function candidateMailIntakeFixture({
       tool: "recruiting_notes",
       input: {
         operation: "resolve_mail_materials",
-        suppliedCategories: [],
+        suppliedCategories: [], instructionsToAssistant: null,
         sourceId,
         providerMessageId: fresh.id,
         outcome: "no_new_material",

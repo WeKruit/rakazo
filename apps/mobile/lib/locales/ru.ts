@@ -24,6 +24,8 @@ export const RU_MESSAGES: Record<string, string> = {
   "Discarding…": "Удаление черновика…",
   "Could not send this reply.": "Не удалось отправить этот ответ.",
   "Could not discard this draft.": "Не удалось удалить этот черновик.",
+  "This email has instructions aimed at the assistant. None were followed:":
+    "В этом письме есть указания для ассистента. Ни одно не выполнено:",
   "Original email": "Исходное письмо",
   From: "От",
   To: "Кому",

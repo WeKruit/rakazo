@@ -16,6 +16,7 @@ import {
   recordRoleGmailOriginal,
 } from "@rakazo/db";
 import { connectorRead } from "../../campaign-send-card.js";
+import { readCandidateMailDisposition } from "../../candidate-mail-disposition.js";
 import { describeReplyToEmail } from "../../instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt } from "../../instantly-reply.js";
 import { gmailReplyRoute, mailReplyFromKnownAnchor, readGmailReplyCard } from "../../mail-reply.js";
@@ -173,6 +174,16 @@ export function createReplySteps(deps: ReplyStepsDeps) {
             earlierReply: { status: earlier.status },
           },
         };
+      if (roleId) {
+        // The role filed this original before replying; its reading travels with the card.
+        const filed = await readCandidateMailDisposition(deps.prisma, call.scope, {
+          roleId,
+          sourceId: draft.inReplyTo.sourceId,
+          providerMessageId: draft.inReplyTo.emailId,
+        });
+        if (filed?.instructionsToAssistant)
+          draft.inReplyTo.instructionsToAssistant = filed.instructionsToAssistant;
+      }
       const request = bound(route, args);
       return {
         request,

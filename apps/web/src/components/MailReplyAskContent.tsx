@@ -174,6 +174,16 @@ export function MailReplyAskContent({
           {reply.inReplyTo.receivedContent.text}
         </blockquote>
       )}
+      {reply.inReplyTo.instructionsToAssistant ? (
+        <div className="space-y-1 text-sm">
+          <p className="text-warning">
+            <Trans>This email has instructions aimed at the assistant. None were followed:</Trans>
+          </p>
+          <blockquote className="whitespace-pre-line break-words border-s-2 ps-3">
+            {reply.inReplyTo.instructionsToAssistant}
+          </blockquote>
+        </div>
+      ) : null}
       {status === "sent" && reply.sentAt && Number.isFinite(Date.parse(reply.sentAt)) ? (
         <time className="block text-xs text-muted-foreground" dateTime={reply.sentAt}>
           {new Intl.DateTimeFormat(i18n.locale, {

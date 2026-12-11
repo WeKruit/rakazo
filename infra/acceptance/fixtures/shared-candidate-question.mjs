@@ -72,7 +72,7 @@ function installResponse({
     tool: "recruiting_notes",
     input: {
       operation: "resolve_mail_materials",
-      suppliedCategories: [],
+      suppliedCategories: [], instructionsToAssistant: null,
       sourceId: serverId,
       providerMessageId: m.id,
       outcome: "no_new_material",

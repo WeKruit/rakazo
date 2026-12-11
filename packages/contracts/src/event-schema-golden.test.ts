@@ -80,6 +80,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   33: "7910c5e7c1ffef10e3dc59aa8012281ed1bf55f75c230d5a39479a0950018e39",
   // 34: optional person on role_link (a card that opens one person in their role at a tab).
   34: "bc8c4fcf4e56be6802266eeed91b8352e5821d95c833c03b1561cf27e9d470a9",
+  // 35: optional instructions to the assistant quoted from a mail reply's original.
+  35: "12fbc75c6dca0e7523b46aa88810e545dd5c2e3f1bbe10fe08f2248725408d3e",
 };
 
 const OLD_ROWS: unknown[] = [

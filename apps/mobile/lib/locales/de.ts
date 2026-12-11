@@ -24,6 +24,8 @@ export const DE_MESSAGES: Record<string, string> = {
   "Discarding…": "Wird verworfen…",
   "Could not send this reply.": "Diese Antwort konnte nicht gesendet werden.",
   "Could not discard this draft.": "Dieser Entwurf konnte nicht verworfen werden.",
+  "This email has instructions aimed at the assistant. None were followed:":
+    "Diese E-Mail enthält Anweisungen an den Assistenten. Keine wurde befolgt:",
   "Original email": "Ursprüngliche E-Mail",
   From: "Von",
   To: "An",
