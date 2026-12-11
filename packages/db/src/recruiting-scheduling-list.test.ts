@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
+import type { RoleFence } from "./recruiting-role-fences.js";
+import { failedRoleFences, fenceThreadRole } from "./recruiting-role-fences.js";
 import type * as Scope from "./scope.js";
 
 vi.mock("./recruiting.js", () => ({
@@ -91,9 +93,54 @@ describe("listRecruitingSchedulingPlans", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           id: "thread",
-          activeRecruitingRole: { id: "role", revision: 2, archivedAt: null },
+          activeRecruitingRoleId: "role",
+          activeRecruitingRole: { archivedAt: null, revision: 2 },
         }),
       }),
     );
+  });
+  it("checks an account read's deferred fences in one read and names each failed conversation", async () => {
+    const role = (id: string, extra = {}) => ({
+      activeRecruitingRole: {
+        id,
+        revision: 2,
+        crmBindingEffectId: "binding",
+        archivedAt: null,
+        ...extra,
+      },
+    });
+    const findMany = vi.fn(async () => [
+      { id: "kept", ...role("a") },
+      { id: "switched", ...role("other") },
+      { id: "revised", ...role("c", { revision: 3 }) },
+      { id: "rebound", ...role("d", { crmBindingEffectId: "new" }) },
+      { id: "archived", ...role("e", { archivedAt: new Date() }) },
+    ]);
+    const fences: RoleFence[] = [];
+    const prisma = { thread: { findFirst: vi.fn(), findMany } } as unknown as PrismaClient;
+    const actor = { userId: "user", spaceId: "space" };
+    for (const [threadId, roleId] of [
+      ["kept", "a"],
+      ["switched", "b"],
+      ["revised", "c"],
+      ["rebound", "d"],
+      ["archived", "e"],
+      ["missing", "f"],
+    ] as const)
+      await fenceThreadRole(
+        prisma,
+        actor,
+        { threadId, roleId, revision: 2, crmBindingEffectId: "binding" },
+        fences,
+      );
+    expect(prisma.thread.findFirst).not.toHaveBeenCalled();
+    expect([...(await failedRoleFences(prisma, actor, fences))].sort()).toEqual([
+      "archived",
+      "missing",
+      "rebound",
+      "revised",
+      "switched",
+    ]);
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 });

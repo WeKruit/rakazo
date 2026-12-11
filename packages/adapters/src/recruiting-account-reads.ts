@@ -1,5 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, RoleFence } from "@rakazo/db";
 import { listRecruitingSchedulingPlans } from "@rakazo/db";
 
 export async function accountMcpServers(prisma: PrismaClient, actor: Actor) {
@@ -31,6 +31,8 @@ export type AccountCorrespondenceReads = {
   signIn: Map<string, Promise<"none" | "connected" | "reconnect">>;
   /** Each conversation's interview plans, read once though the role page and its calendar both need them. */
   plans: Map<string, ReturnType<typeof listRecruitingSchedulingPlans>>;
+  /** Set by an account read over many roles: their end-of-read fences, checked once at its end. */
+  fences?: RoleFence[];
 };
 
 export function accountCorrespondenceReads(): AccountCorrespondenceReads {
@@ -45,7 +47,10 @@ export function accountSchedulingPlans(
 ) {
   let plans = shared.plans.get(input.threadId);
   if (!plans) {
-    plans = listRecruitingSchedulingPlans(prisma, actor, input);
+    plans = listRecruitingSchedulingPlans(prisma, actor, {
+      ...input,
+      ...(shared.fences ? { fences: shared.fences } : {}),
+    });
     plans.catch(() => undefined);
     shared.plans.set(input.threadId, plans);
   }

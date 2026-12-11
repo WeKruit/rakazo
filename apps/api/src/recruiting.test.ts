@@ -773,7 +773,7 @@ describe("saved recruiting correspondence", () => {
           spaceId: actor.spaceId,
           userId: actor.userId,
           activeRecruitingRoleId: "role",
-          activeRecruitingRole: { crmBindingEffectId: "binding" },
+          activeRecruitingRole: { archivedAt: null, crmBindingEffectId: "binding" },
         },
         select: { id: true },
       });
@@ -960,7 +960,7 @@ describe("saved recruiting correspondence", () => {
         userId: actor.userId,
         spaceId: actor.spaceId,
         activeRecruitingRoleId: "role",
-        activeRecruitingRole: { crmBindingEffectId: "binding" },
+        activeRecruitingRole: { archivedAt: null, crmBindingEffectId: "binding" },
       },
       select: { id: true },
     });
@@ -1282,6 +1282,7 @@ describe("saved recruiting correspondence", () => {
         spaceId: "space",
         userId: "owner",
         activeRecruitingRoleId: "role",
+        activeRecruitingRole: { archivedAt: null },
       },
       select: { id: true },
     });

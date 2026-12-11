@@ -64,7 +64,7 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, RoleFence, ThreadEvents } from "@rakazo/db";
 import * as recruiting from "@rakazo/db";
 import {
   AccountPlanLimitError,
@@ -957,6 +957,7 @@ async function recruitingReplyOutcomes(
     revision: number;
     assignments: { botId: string; allowAllTools: boolean; allowedTools: unknown }[];
   }[],
+  fences?: RoleFence[],
 ) {
   const tool = "native_instantly_reply_to_email";
   const grants = (source: (typeof sources)[number], botId: string) =>
@@ -1093,7 +1094,7 @@ async function recruitingReplyOutcomes(
     if (!current || current.revision !== operation.revision || !grants(current, operation.botId))
       throw new IsolationError();
   }
-  await recruiting.assertThreadRole(prisma, actor, { threadId: target.threadId, roleId });
+  await recruiting.fenceThreadRole(prisma, actor, { threadId: target.threadId, roleId }, fences);
   return { operations, partial: effects.length > 100 };
 }
 
@@ -1540,6 +1541,7 @@ export async function getRecruitingCorrespondence(
           target,
           workspace.role.id,
           sourceRows,
+          shared.fences,
         );
         output.operations = outcomes.operations;
         output.partial ||= outcomes.partial;
@@ -2510,19 +2512,16 @@ export async function getRecruitingCorrespondence(
               ? "empty"
               : "not_checked";
     // A late role switch cannot carry a previous role's saved mail into the new workspace.
-    const current = await prisma.thread.findFirst({
-      where: {
-        id: target.threadId,
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        activeRecruitingRoleId: workspace.role.id,
-        ...(crmBinding
-          ? { activeRecruitingRole: { crmBindingEffectId: crmBinding.bindingEffectId } }
-          : {}),
+    await recruiting.fenceThreadRole(
+      prisma,
+      actor,
+      {
+        threadId: target.threadId,
+        roleId: workspace.role.id,
+        ...(crmBinding ? { crmBindingEffectId: crmBinding.bindingEffectId } : {}),
       },
-      select: { id: true },
-    });
-    if (!current) throw new IsolationError();
+      shared.fences,
+    );
     return finish();
   });
 }
