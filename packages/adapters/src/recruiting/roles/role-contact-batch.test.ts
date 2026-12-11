@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const list = vi.fn();
 vi.mock("@rakazo/db", () => ({ listRecruitingCandidates: list }));
+vi.mock("../candidates/post-beyond-target.js", () => ({ postPeopleBeyondTarget: vi.fn() }));
 
 const { nextRoleContactBatch } = await import("./role-contact-batch.js");
 

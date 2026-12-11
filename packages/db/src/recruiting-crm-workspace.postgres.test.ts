@@ -10,6 +10,7 @@ import {
   openVerifiedRecruitingCrmWorkspace,
   recruitingCrmConversationId,
 } from "./recruiting.js";
+import { getRecruitingWorkspaces } from "./recruiting-workspaces.js";
 
 const suite = process.env.VERIFY_DATABASE ? describe.sequential : describe.skip;
 suite("verified legacy CRM workspace", () => {
@@ -87,6 +88,10 @@ suite("verified legacy CRM workspace", () => {
     expect(await prisma.externalEffect.count({ where: { spaceId } })).toBe(0);
     const workspace = await getRecruitingWorkspace(prisma, actor, { threadId: a.threadId });
     expect(workspace?.crmTarget?.bindingEffectId).toBeNull();
+    // A CRM-linked role read among many gives the same answer as read alone.
+    expect(
+      (await getRecruitingWorkspaces(prisma, actor, [a.threadId])).get(a.threadId),
+    ).toEqual(workspace);
     expect(await getRecruitingWorkspaceCrmTarget(prisma, actor, { threadId: a.threadId })).toEqual(
       target,
     );

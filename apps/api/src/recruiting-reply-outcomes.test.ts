@@ -70,6 +70,9 @@ function fixture() {
   const client = {
     mcpServer: { findMany: vi.fn(async () => [structuredClone(source)]) },
     externalEffect: { findMany: vi.fn(async () => [structuredClone(effect)]) },
+    thread: {
+      findFirst: vi.fn(async (): Promise<{ id: string } | null> => ({ id: target.threadId })),
+    },
   };
   return {
     source,
@@ -153,14 +156,9 @@ describe("separate saved reply outcomes", () => {
       if (boundary === "revision") after.revision++;
       if (boundary === "disabled") after.enabled = false;
       f.client.mcpServer.findMany.mockResolvedValueOnce([f.source]).mockResolvedValue([after]);
-      if (boundary === "role")
-        vi.mocked(getRecruitingWorkspace)
-          .mockResolvedValueOnce({ role: { id: "role" } } as never)
-          .mockResolvedValue({ role: { id: "other" } } as never);
+      if (boundary === "role") f.client.thread.findFirst.mockResolvedValue(null);
       if (boundary === "membership")
-        vi.mocked(getRecruitingWorkspace)
-          .mockResolvedValueOnce({ role: { id: "role" } } as never)
-          .mockRejectedValue(new Error("Membership revoked"));
+        f.client.thread.findFirst.mockRejectedValue(new Error("Membership revoked"));
       await expect(f.read()).rejects.toThrow();
     },
   );

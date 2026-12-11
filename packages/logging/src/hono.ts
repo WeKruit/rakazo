@@ -1,8 +1,10 @@
 import type { MiddlewareHandler } from "hono";
+import { getLogContext } from "./context.js";
 import { correlationBindings, establishRequestCorrelation } from "./correlation.js";
 import { formatTraceparent } from "./ids.js";
-import { startStatementTally, takeStatementTally } from "./jobs.js";
+import { startStatementTally, statementCount, takeStatementTally } from "./jobs.js";
 import { getLogger } from "./logger.js";
+import { statementBudgetBindings } from "./read-rules.js";
 import type { Logger } from "./types.js";
 
 export function requestLogging(logger?: Logger): MiddlewareHandler {
@@ -34,6 +36,10 @@ export function requestLogging(logger?: Logger): MiddlewareHandler {
           "http.route": matchedRoute(c.req.path, c.req.routePath),
           "http.status": status,
           "http.duration_ms": Math.round(performance.now() - started),
+          ...statementBudgetBindings(
+            getLogContext()["rpc.procedure"],
+            statementCount(correlation.requestId),
+          ),
           ...takeStatementTally(correlation.requestId),
         });
       }
