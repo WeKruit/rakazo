@@ -9,6 +9,7 @@ import {
   RecruitingDiscoveryDeferred,
   readRecruitingAssessments,
   roleDiscoveryGate,
+  roleRequestState,
   saveRecruiterSuppliedContact,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
@@ -225,10 +226,24 @@ async function shownRound(
   };
 }
 
-function roundOutcome(value: unknown): ToolOutput {
+function roundOutcome(
+  value: unknown,
+  request?: {
+    target: number | null;
+    verified: number;
+    remaining: number | null;
+    searching: boolean;
+    stopped: boolean;
+  } | null,
+): ToolOutput {
   const { candidateKeys: _keys, ...receipt } = value as Record<string, unknown>;
+  const open = request && !request.stopped && !request.searching && (request.remaining ?? 0) > 0;
   return {
     ...receipt,
+    ...(request ? { requestAfterList: request } : {}),
+    ...(open
+      ? { requestAuthorized: "The recruiter asked for this request's target, which authorizes sourcing until it is met; it is not met and no search is running." }
+      : {}),
     status: "published",
     // Facts only (round AN scarce: "End here" ended the turn with "do you want me to continue?"
     // while the request was open and nothing searched; what to do next is the skills' call).
@@ -498,7 +513,23 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           await deps.events
             .notify(turn.run.threadId, postedSeq)
             .catch((error) => getLogger().error("round list realtime notification", error));
-          return roundOutcome(output);
+          // The request as the list leaves it (round AN scarce, AP backend: a search ended while
+          // the first ten filled, and the role asked "shall I continue?" before the open request's
+          // continuation notice arrived seconds later).
+          const roleId = turn.thread.activeRecruitingRoleId;
+          const state = roleId
+            ? await roleRequestState(deps.prisma, turn.run, roleId).catch(() => null)
+            : null;
+          return roundOutcome(
+            output,
+            state && {
+              target: state.target,
+              verified: state.verified,
+              remaining: state.remaining,
+              searching: state.searching,
+              stopped: state.stopped,
+            },
+          );
         }
         // The save's effect names its people; a fresh and a replayed call read them alike.
         return input.operation === "save_search"
