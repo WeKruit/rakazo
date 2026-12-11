@@ -39,6 +39,7 @@ import { getLogger } from "@rakazo/logging";
 import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { postPeopleBeyondTarget } from "../recruiting/candidates/post-beyond-target.js";
+import { recheckShownPeople } from "../recruiting/candidates/recheck-shown.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
@@ -698,6 +699,12 @@ async function runClaudeQuery(
         await postPeopleBeyondTarget(
           { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
           key,
+        );
+      // Shown people whose findings predate the current hard requirements are re-checked by the
+      // system, not the role (user card 12-11 12:52), after any search the turn started.
+      if (roleAgent)
+        await recheckShownPeople(db, key, (candidateKeys) =>
+          tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
         );
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};

@@ -263,6 +263,16 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       data: { roleId, round: 1, candidateKeys: [unchecked, key], effectId: `round-carried-${suffix}` },
     });
     expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key]);
+    // User card 12-11: the system starts each shown person's recheck once per requirements revision.
+    const scope = { ...actor, roleId };
+    expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual([key]);
+    const creationKey = `recheck-started-${suffix}`;
+    await prisma.externalEffect.create({ data: {
+      spaceId, runId: f.run.id, kind: "mcp", idempotencyKey: creationKey, request: {}, status: "executing",
+      result: { pendingRecruitingSearch: { binding: { roleId, requirementsRevision: 4, candidateKeys: [key], creationKey } } },
+    }});
+    expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual([]);
+    expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key]);
     await recruiting.saveExaAssessment(prisma, roleId, key, 4, {
       creationKey: `rechecked-${suffix}`, runId: "agent_run_rechecked", sourceEffectId: "effect-rechecked",
       createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],

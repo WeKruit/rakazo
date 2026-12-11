@@ -342,6 +342,7 @@ export function createClaudeToolServer(
     toolId: string,
     args: Record<string, unknown>,
     run: ClaudeToolRun,
+    system = false,
   ) {
     const t = toolMap.get(name)!;
     const scope: ToolScope = await config.toolContext();
@@ -390,6 +391,11 @@ export function createClaudeToolServer(
       context,
     ));
     const isError = toolResultError(result) !== undefined;
+    // A call the system makes under the turn is no step of the model's: nothing is shown for it.
+    if (system) {
+      if (isError) throw new Error(String(toolResultError(result)));
+      return result;
+    }
     const afterAt = Date.now();
     const patch = await config.afterTool(
       {
@@ -769,6 +775,12 @@ export function createClaudeToolServer(
   return {
     server,
     before,
+    /** Runs one of the session's own tools for the system under the active turn (recheck-shown.ts). */
+    async system(storedName: string, args: Record<string, unknown>) {
+      const t = [...toolMap.values()].find((tool) => config.storedToolName(tool.name) === storedName);
+      if (!t) throw new Error(`${storedName} is not assigned to this session.`);
+      return invoke(t.name, `system-${randomUUID()}`, args, await active(), true);
+    },
     async resumePermission(
       toolName: string,
       args: Record<string, unknown>,

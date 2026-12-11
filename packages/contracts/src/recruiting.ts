@@ -145,6 +145,12 @@ export const RecruitingCriterionExpressionSchema: z.ZodType<RecruitingCriterionE
     ]),
 );
 
+/**
+ * P5's count rule for one requirement, from the recruiter's words (user card 12-11 12:52): set when
+ * the recruiter said people count only once it is confirmed. When to set it is in the instructions.
+ */
+const ConfirmationRequired = z.literal(true).optional();
+
 const VerificationMethod = z
   .enum(["profile", "spoken_language"])
   .optional()
@@ -157,6 +163,7 @@ export const RecruitingCriterionSchema = z
     id: RecruitingId,
     priority: z.enum(["hard", "preferred"]),
     verificationMethod: VerificationMethod,
+    confirmationRequired: ConfirmationRequired,
     expression: RecruitingCriterionExpressionSchema,
     sourceRefs: z.array(RecruitingSourceRefSchema).min(1).readonly(),
     definitionQuestions: Questions,
@@ -780,6 +787,7 @@ const RecruitingAgentCriterionSchema = z.union([
     priority: z.enum(["hard", "preferred"]),
     statement: Text,
     verificationMethod: VerificationMethod,
+    confirmationRequired: ConfirmationRequired,
     employmentRule: RecruitingEmploymentRuleSchema.optional(),
     sourceRefs: SourceRefs.optional(),
     definitionQuestions: Questions.optional(),
