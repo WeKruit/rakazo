@@ -40,13 +40,15 @@ export function subscribeRecruitingChanges(listener: Listener) {
  * table from the frame itself, so the reads that count or list them refresh on a slower beat, and
  * account pages (contacts, mail, CRM) that do not show search results do not refresh for them
  * (round AL 12-10: every such write re-read every open page each second, ~600 statements/s at six
- * searches, and opening a role chat took 12-17 s).
+ * searches, and opening a role chat took 12-17 s). A search also saves each found person's full
+ * profile (round AR: recruiting_saved_profiles was the busiest table outside this list).
  */
 export const STREAMED_SEARCH_TABLES: ReadonlySet<string> = new Set([
   "recruiting_candidates",
   "recruiting_candidate_occurrences",
   "recruiting_candidate_pages",
   "recruiting_assessments",
+  "recruiting_saved_profiles",
   "external_effects",
   "memory_documents",
 ]);

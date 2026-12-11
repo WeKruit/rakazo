@@ -2785,6 +2785,14 @@ describe("sidebar signal", () => {
     await appendEvent(f.prisma, { ...started, type: "thread.progress" }, f.fanout);
     expect(f.fanout.published).toHaveLength(3);
     expect(f.fanout.published[2]?.[0]).toBe("thread:thread-1");
+    // The recruiting tables' trigger signals the role; the thread event only reaches the thread.
+    await appendEvent(
+      f.prisma,
+      { ...started, type: "recruiting.changed", payload: { roleId: "role-1" } },
+      f.fanout,
+    );
+    expect(f.fanout.published).toHaveLength(4);
+    expect(f.fanout.published[3]?.[0]).toBe("thread:thread-1");
   });
 
   it("wakes the owning user's follower and never another user's in the same space", async () => {

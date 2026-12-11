@@ -2031,7 +2031,9 @@ export const SIDEBAR_EVENT_TYPES: ReadonlySet<ProductEvent["type"]> = new Set<Pr
     "bot.updated",
     "bot.archived",
     "bot.deleted",
-    "recruiting.changed",
+    // A thread's recruiting.changed is not listed: the recruiting tables' own trigger already
+    // signals the role whose rows changed (followSidebar), so a bot hint here only re-read the
+    // whole roster once more per search tick.
   ],
 );
 

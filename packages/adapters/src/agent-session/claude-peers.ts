@@ -429,11 +429,6 @@ export async function openClaudePeer(scope: PeerScope) {
       source: RecruiterSource,
     ) {
       if (!home || !source?.messageId) return undefined;
-      const body = await this.sourceFor(
-        opened.address,
-        "Kruit opened this role from the recruiter's request below. It is your assignment.",
-        source,
-      );
       const copied = await prisma.message.findFirst({
         where: {
           threadId: opened.threadId,
@@ -444,6 +439,30 @@ export async function openClaudePeer(scope: PeerScope) {
         select: { id: true },
       });
       if (!copied) return undefined;
+      // The first people come from the recruiter's own words while the role starts on them; the
+      // search goes first, ahead of the role's hand-off (solo AR 12-11: it was queued ~2 s after the
+      // role opened, behind the hand-off's reads and writes).
+      const roleId = opened.address.startsWith("role-") ? opened.address.slice("role-".length) : "";
+      const query = source.words?.trim();
+      if (roleId && query)
+        await scope.jobs
+          ?.enqueue(
+            recruitingOpeningSearchJob({
+              threadId: opened.threadId,
+              botId,
+              roleId,
+              messageId: copied.id,
+              query: query.slice(0, 4_000),
+            }),
+          )
+          .catch((error: unknown) =>
+            getLogger().warn("recruiting.opening_search.not_scheduled", { error: String(error) }),
+          );
+      const body = await this.sourceFor(
+        opened.address,
+        "Kruit opened this role from the recruiter's request below. It is your assignment.",
+        source,
+      );
       const { sessionId, inputId, link } = await prisma.$transaction(async (tx) => {
         const submitted = await submitConversationInput(
           tx,
@@ -463,23 +482,6 @@ export async function openClaudePeer(scope: PeerScope) {
       });
       if (link) await scope.notify?.(link.threadId, link.seq);
       await scope.wake(sessionId);
-      // The first people come from the recruiter's own words while the role starts on them.
-      const roleId = opened.address.startsWith("role-") ? opened.address.slice("role-".length) : "";
-      const query = source.words?.trim();
-      if (roleId && query)
-        await scope.jobs
-          ?.enqueue(
-            recruitingOpeningSearchJob({
-              threadId: opened.threadId,
-              botId,
-              roleId,
-              messageId: copied.id,
-              query: query.slice(0, 4_000),
-            }),
-          )
-          .catch((error: unknown) =>
-            getLogger().warn("recruiting.opening_search.not_scheduled", { error: String(error) }),
-          );
       return inputId;
     },
     async recordOpeningReceipt(

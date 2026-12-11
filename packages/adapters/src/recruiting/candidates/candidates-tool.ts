@@ -149,7 +149,12 @@ export function resultsMark(person: {
 }
 
 /** People per numbered page of a candidate list read. */
-const PAGE_SIZE = 10;
+/**
+ * Full rows (profile report, grade reason, findings) run ~5,400 characters each; past about
+ * 50,000 characters the agent gets a saved-file notice instead of the result (round AR PM: 20 rows
+ * = 107,699 characters and the role could not name the people). Brief rows page 200 at a time.
+ */
+const FULL_ROWS_PER_PAGE = 6;
 
 /** The fields of a listed person that say what the recruiter already saw of them. */
 export type RecruiterListItem = {
@@ -708,8 +713,8 @@ export async function executeRecruitingCandidatesTool(
       } = input;
       const listRoleId = roleId ?? namedRoleId;
       if (brief) query.limit ??= 200;
+      else query.limit = Math.min(query.limit ?? FULL_ROWS_PER_PAGE, FULL_ROWS_PER_PAGE);
       if (page !== undefined && query.cursor === undefined) {
-        query.limit ??= PAGE_SIZE;
         Object.assign(query, { offset: (page - 1) * query.limit });
       }
       if (!listRoleId) {
