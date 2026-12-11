@@ -47,6 +47,8 @@ export async function roleInterviews(
   saved: SavedRoleInterviews | undefined,
   read: () => Promise<RoleInterviewRead>,
   background: () => Promise<RoleInterviewRead>,
+  /** False when `read` is a narrower read than the saved one: it is answered, and saving waits for `background`. */
+  saveRead = true,
 ): Promise<RoleInterviewRead> {
   const key = `${actor.spaceId}:${actor.userId}:${role.roleId}`;
   const save = (fresh: RoleInterviewRead) =>
@@ -56,6 +58,10 @@ export async function roleInterviews(
         error: error instanceof Error ? error.name : "unknown",
       });
       return false;
+    });
+  const refresh = () =>
+    void slot(async () => save(await background())).catch(() => {
+      // A failed calendar read keeps the saved one; the next page load after the interval tries again.
     });
   if (lastRead.size > 10_000) lastRead.clear();
   if (refusedAt.size > 10_000) refusedAt.clear();
@@ -76,15 +82,14 @@ export async function roleInterviews(
       throw error;
     }
     refusedAt.delete(key);
-    void save(fresh);
+    if (saveRead) void save(fresh);
+    else refresh();
     return fresh;
   }
   const last = lastRead.get(key) ?? 0;
   if (Date.now() - last >= INTERVIEW_REFRESH_MS) {
     lastRead.set(key, Date.now());
-    void slot(async () => save(await background())).catch(() => {
-      // A failed calendar read keeps the saved one; the next page load after the interval tries again.
-    });
+    refresh();
   }
   return { correspondence: saved.correspondence, scheduling: saved.scheduling };
 }
