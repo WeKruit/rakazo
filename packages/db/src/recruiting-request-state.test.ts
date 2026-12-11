@@ -30,6 +30,7 @@ describe("roleRequestState", () => {
       shownInList: new Map([["shown", 2], ["waiting", null], ["open", 1], ["out", 1], ["extra", null]]),
       grades: new Map([["shown", "Strong"], ["waiting", "Promising"]]),
       openRequirements: new Map([["open", ["Remote, US"]]]),
+      awaitingLanguageChecks: 0,
     };
     const db = {
       recruitingCandidateOccurrence: {
@@ -49,6 +50,8 @@ describe("roleRequestState", () => {
       searching: true,
       chatLists: 2,
       pendingCount: 1,
+      // Round AR mandarin: the role waited at 35/40 for 21 pending people no check was working on.
+      pendingAwaitingChecks: 0,
       verifiedNotShownInChat: [
         { name: "Bo", candidateKey: "waiting", grade: "Promising", shownInList: null },
         { candidateKey: "extra", shownInList: null },

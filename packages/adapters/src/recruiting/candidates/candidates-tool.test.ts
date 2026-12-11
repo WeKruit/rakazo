@@ -237,7 +237,7 @@ describe("native saved candidate reads", () => {
     await executeRecruitingCandidatesTool(f.deps, trusted, { operation: "list" }, context);
     expect(db.roleId).toHaveBeenCalledWith(f.deps.prisma, actor, { threadId: "thread" });
     expect(db.workspace).not.toHaveBeenCalled();
-    expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "role" });
+    expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "role", limit: 6 });
   });
 
   describe("evidence subset", () => {
@@ -433,6 +433,17 @@ describe("native saved candidate reads", () => {
       { operation: "list", roleId: "named", brief: true }, context);
     expect(result).toMatchObject({ originalRoleReport });
     expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "named", limit: 200 }, undefined, true);
+  });
+
+  // Round AR PM: a 20-row full list came to 107,699 characters, over the model's tool-result limit,
+  // so the role saw only a saved-file notice and could not name the people it was asked to post.
+  it("pages full rows a few at a time so a list fits in one tool result", async () => {
+    const f = fixture();
+    db.roleId.mockResolvedValueOnce(null);
+    db.candidates.mockResolvedValueOnce({ roleId: "named", roleRevisionId: "rev", items: [], total: 0, nextCursor: null });
+    await executeRecruitingCandidatesTool(f.deps, trusted,
+      { operation: "list", roleId: "named", state: "ineligible", limit: 20 }, context);
+    expect(db.candidates.mock.calls[0]![2]).toMatchObject({ roleId: "named", limit: 6 });
   });
 
   // ref-12: Kruit described another role's criteria from memory and named a replaced comparison.
@@ -1336,7 +1347,7 @@ describe("native cross-role recruiting reads", () => {
       { operation: "list", roleId: "selected" },
       context,
     );
-    expect(db.candidates).toHaveBeenLastCalledWith(f.deps.prisma, actor, { roleId: "current" });
+    expect(db.candidates).toHaveBeenLastCalledWith(f.deps.prisma, actor, { roleId: "current", limit: 6 });
   });
 
   it("turns a numbered page into an offset of whole pages", async () => {
@@ -1350,8 +1361,8 @@ describe("native cross-role recruiting reads", () => {
     );
     expect(db.candidates).toHaveBeenLastCalledWith(f.deps.prisma, actor, {
       roleId: "selected",
-      limit: 10,
-      offset: 20,
+      limit: 6,
+      offset: 12,
     });
   });
 

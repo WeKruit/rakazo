@@ -82,6 +82,9 @@ export async function roleRequestState(
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
     verifiedNotShownInChat: notShown.map(person),
     pendingCount: pending.length,
+    // How many of them a running evidence check can still decide; the rest change only on a new
+    // search, a re-check or the recruiter's word.
+    pendingAwaitingChecks: facts.awaitingLanguageChecks,
     ...(detail === "detailed"
       ? {
           counted: counted.map((key) => {
