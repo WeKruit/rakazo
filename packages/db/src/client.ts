@@ -246,7 +246,14 @@ function sampleCaller(): string | undefined {
 }
 
 /** Frames that sit under every query and would hide the code that asked for it. */
-const WRAPPER_FRAMES = ["db/src/client.ts", "adapters/src/secrets/secret-persistence.ts"];
+// The actor client's own frames name its transaction plumbing, not the read: past them a statement
+// is named by its verb and table (Prisma's engine drops the caller's async stack).
+const WRAPPER_FRAMES = [
+  "db/src/client.ts",
+  "db/src/actor-db.ts",
+  "db/src/actor-read-batch.ts",
+  "adapters/src/secrets/secret-persistence.ts",
+];
 
 /** The first app source line on the current (async) stack outside the query wrappers. */
 function callerFrame(): string | undefined {
