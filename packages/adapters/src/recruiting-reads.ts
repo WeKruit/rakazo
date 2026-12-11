@@ -1108,10 +1108,7 @@ async function recruitingReplyOutcomes(
     if (!current || current.revision !== operation.revision || !grants(current, operation.botId))
       throw new IsolationError();
   }
-  const current = await recruiting.getRecruitingWorkspace(prisma, actor, {
-    threadId: target.threadId,
-  });
-  if (current?.role.id !== roleId) throw new IsolationError();
+  await recruiting.assertThreadRole(prisma, actor, { threadId: target.threadId, roleId });
   return { operations, partial: effects.length > 100 };
 }
 
