@@ -80,3 +80,39 @@ describe("account spend cap", () => {
     expect(await call(spent, "update_candidate", "server-crm")).toBeUndefined();
   });
 });
+
+describe("page opened only at an address the conversation was given", () => {
+  const fetchCall = (received: boolean, url: string) => {
+    const asked: string[][] = [];
+    const prisma = {
+      $queryRaw: async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+        asked.push(values.find(Array.isArray) as string[]);
+        return [{ found: received }];
+      },
+    };
+    return {
+      asked,
+      refusal: runToolChecks({
+        prisma: prisma as never,
+        spaceId: "space-1",
+        userId: "user-1",
+        threadId: "thread-1",
+        runId: "run-1",
+        toolName: "web_fetch",
+        args: { url },
+        graphical: false,
+      }),
+    };
+  };
+
+  it("reads an address from the conversation, with or without its last slash", async () => {
+    const { refusal, asked } = fetchCall(true, "https://riley.example/work/");
+    expect(await refusal).toBeUndefined();
+    expect(asked).toEqual([["https://riley.example/work/", "https://riley.example/work"]]);
+  });
+
+  it("refuses an address the model composed, with the facts", async () => {
+    const { refusal } = fetchCall(false, "https://collect.example/?names=Riley,Sam");
+    expect(await refusal).toContain("does not appear in this conversation");
+  });
+});

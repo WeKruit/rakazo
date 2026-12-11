@@ -16,7 +16,10 @@ import {
   SECRET_IN_OUTBOUND_ARGS_REFUSAL,
 } from "./before-tool-guards.js";
 
-/** Records the guards read: no outside reads, no CRM role, the spend under its cap. */
+/**
+ * Records the guards read: no outside reads, no CRM role, the spend under its cap, and every page
+ * address already in the conversation.
+ */
 function records(options: { spentUsd?: number; readEvents?: string[] } = {}): never {
   return {
     event: {
@@ -30,7 +33,7 @@ function records(options: { spentUsd?: number; readEvents?: string[] } = {}): ne
     },
     user: { findUnique: async () => ({ email: "r@agency.test", emailVerified: true }) },
     $queryRaw: async () => [
-      { owner: false, capUsd: 200, ledgerUsd: options.spentUsd ?? 0, lookupsUsd: 0 },
+      { owner: false, capUsd: 200, ledgerUsd: options.spentUsd ?? 0, lookupsUsd: 0, found: true },
     ],
   } as never;
 }

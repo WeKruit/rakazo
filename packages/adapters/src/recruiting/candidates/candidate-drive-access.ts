@@ -6,42 +6,18 @@ import type {
   RecruitingToolDeps,
   RecruitingTurn,
 } from "../../agent-session/tools/recruiting/turn.js";
-import { safeName } from "../../email-attachments.js";
+import { bytesMatch, SAVED_TYPES, safeName } from "../../email-attachments.js";
 import { receivedPart, storeReceivedMailFile } from "../../received-mail-file.js";
+import { driveFileReference, readPublicGoogleFile } from "../../web/google-public-file.js";
 import { fetchSafeWebBytes } from "../../web/web-ssrf.js";
+
+export { driveFileReference };
 export const DRIVE_FILE_ACCESS = "native_drive_file_access";
 export const driveToolkit = (value: string) =>
   ["googledrive", "google-drive", "google_drive"].includes(value.toLowerCase());
 type DriveCheck = NonNullable<
   Extract<ArchivedMailMaterial["source"], { kind: "url" }>["driveAccess"]
 >;
-export function driveFileReference(link: string) {
-  const url = URL.parse(link);
-  if (
-    !url ||
-    url.protocol !== "https:" ||
-    url.port ||
-    url.username ||
-    url.password ||
-    !["drive.google.com", "docs.google.com"].includes(url.hostname)
-  )
-    return;
-  const [, resource, action, value, marker, nestedId] = url.pathname.split("/");
-  let id: string | null | undefined;
-  if (url.hostname === "drive.google.com") {
-    if (url.pathname === "/open") id = url.searchParams.get("id");
-    else if (resource === "file" && action === "d") id = value;
-  } else if (
-    resource &&
-    ["document", "spreadsheets", "presentation", "drawings"].includes(resource)
-  ) {
-    if (action === "d") id = value;
-    else if (action === "u" && value && /^\d+$/.test(value) && marker === "d") id = nestedId;
-  }
-  if (!id || !/^[-\w]{1,256}$/.test(id)) return;
-  const key = url.searchParams.get("resourcekey");
-  return { fileId: id, ...(key && /^[-\w]{1,256}$/.test(key) ? { resourceKey: key } : {}) };
-}
 export function driveReadResult(status: number, data: unknown, id: string): DriveCheck["status"] {
   const payload = data as {
     id?: unknown;
@@ -81,7 +57,51 @@ export async function readDriveAccess(
       (c) => c.connectorId === "composio" && driveToolkit(c.externalId) && c.providerRef,
     ) ?? [];
   const checkedAt = new Date().toISOString();
-  if (!connector || sources.length !== 1) return { status: "unverified", checkedAt };
+  const owner = {
+    userId: turn.actor.userId,
+    spaceId: turn.actor.spaceId,
+    botId: turn.run.botId,
+    groupId: turn.thread.groupId,
+    runId: turn.run.id,
+    sourceId: material.sourceId,
+  };
+  const target = turn.thread.groupId ? { groupId: turn.thread.groupId } : { botId: turn.run.botId };
+  // Without the recruiter's own Drive, the link is read as anyone who has it can read it.
+  if (!connector || sources.length !== 1) {
+    const read = await readPublicGoogleFile(link, { signal: context.signal });
+    if (!read) return { status: "unverified", checkedAt };
+    const checked: DriveCheck = { status: read.status, checkedAt, via: "public_link" };
+    if (read.status !== "download_permitted" || !deps.artifacts) return checked;
+    const { file } = read;
+    const name = safeName(file.name);
+    if (!name || !SAVED_TYPES.has(file.mimeType) || !bytesMatch(file.mimeType, file.bytes))
+      return { status: "unverified", checkedAt, via: "public_link" };
+    const hash = createHash("sha256").update(file.bytes).digest("hex");
+    const original = {
+      ...receivedPart(owner, material.providerMessageId, `drive:${ref.fileId}:${hash}`),
+      kind: "drive_copy",
+      fileId: ref.fileId,
+    };
+    const stored = await storeReceivedMailFile(
+      { prisma: deps.prisma, artifacts: deps.artifacts },
+      owner,
+      original,
+      { name, mimeType: file.mimeType },
+      file.bytes,
+      context.signal,
+    );
+    if (!stored) return { ...checked, copyRemoved: true };
+    checked.savedCopy = {
+      artifactId: stored.id,
+      name: stored.name,
+      mimeType: stored.mimeType,
+      size: stored.size,
+      sha256: hash,
+      target,
+      format: file.format,
+    };
+    return checked;
+  }
   const connection = sources[0]!;
   try {
     for await (const event of connector.execute(
@@ -103,18 +123,11 @@ export async function readDriveAccess(
         const checked: DriveCheck = {
           status: driveReadResult(result.status, result.data, ref.fileId),
           checkedAt,
+          via: "connected_drive",
         };
         if (result.copy && deps.artifacts) {
           const bytes = Buffer.from(result.copy.base64, "base64"),
             hash = createHash("sha256").update(bytes).digest("hex");
-          const owner = {
-            userId: turn.actor.userId,
-            spaceId: turn.actor.spaceId,
-            botId: turn.run.botId,
-            groupId: turn.thread.groupId,
-            runId: turn.run.id,
-            sourceId: material.sourceId,
-          };
           const original = {
             ...receivedPart(owner, material.providerMessageId, "drive:" + ref.fileId + ":" + hash),
             kind: "drive_copy",
@@ -136,9 +149,7 @@ export async function readDriveAccess(
             mimeType: file.mimeType,
             size: file.size,
             sha256: hash,
-            target: turn.thread.groupId
-              ? { groupId: turn.thread.groupId }
-              : { botId: turn.run.botId },
+            target,
             format: result.copy.format,
           };
         }
