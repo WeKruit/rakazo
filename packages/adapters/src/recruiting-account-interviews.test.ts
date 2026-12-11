@@ -39,4 +39,26 @@ describe("roleInterviews", () => {
     await expect(run()).resolves.toBe(fresh);
     expect(read).toHaveBeenCalledTimes(3);
   });
+
+  it("answers a narrower first read and saves the full one from the background", async () => {
+    const { saveRoleInterviews } = await import("@rakazo/db");
+    const role = { roleId: "home-role", threadId: "thread" };
+    const narrow = { correspondence: { events: [], narrow: true }, scheduling: undefined } as never;
+    const read = vi.fn(async () => narrow);
+    const background = vi.fn(async () => fresh);
+    await expect(
+      roleInterviews(prisma, actor, role, undefined, read, background, false),
+    ).resolves.toBe(narrow);
+    await vi.waitFor(() =>
+      expect(saveRoleInterviews).toHaveBeenCalledWith(prisma, actor, {
+        ...role,
+        ...(fresh as object),
+      }),
+    );
+    expect(saveRoleInterviews).not.toHaveBeenCalledWith(
+      prisma,
+      actor,
+      expect.objectContaining(narrow),
+    );
+  });
 });

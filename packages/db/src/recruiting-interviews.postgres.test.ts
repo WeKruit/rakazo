@@ -126,6 +126,33 @@ database("saved Interview reads (local PostgreSQL)", () => {
     expect(events.map((event) => event.id)).toEqual(["moved"]);
   });
 
+  it("keeps the saved plans when a reader saves without them", async () => {
+    const before = await prisma.recruitingInterviewRead.findUniqueOrThrow({ where: { roleId } });
+    await saveRoleInterviews(prisma, actor, {
+      roleId,
+      threadId,
+      correspondence: read("2026-12-11T12:30:00.000Z", {
+        id: "moved",
+        start: "2026-12-16T10:00:00.000Z",
+      }),
+      scheduling: undefined,
+    });
+    const unchanged = await prisma.recruitingInterviewRead.findUniqueOrThrow({ where: { roleId } });
+    expect(unchanged.digest).toBe(before.digest);
+    await saveRoleInterviews(prisma, actor, {
+      roleId,
+      threadId,
+      correspondence: read("2026-12-11T12:40:00.000Z", {
+        id: "booked",
+        start: "2026-12-17T10:00:00.000Z",
+      }),
+      scheduling: undefined,
+    });
+    const saved = (await readSavedInterviews(prisma, actor, [roleId])).get(roleId)!;
+    expect(saved.correspondence.events.map((event) => event.id)).toEqual(["booked"]);
+    expect(saved.scheduling).toEqual({ plans: [] });
+  });
+
   it("refuses a save once the conversation no longer has the role", async () => {
     await prisma.thread.update({ where: { id: threadId }, data: { activeRecruitingRoleId: null } });
     const saved = await saveRoleInterviews(prisma, actor, {
@@ -137,6 +164,6 @@ database("saved Interview reads (local PostgreSQL)", () => {
     expect(saved).toBe(false);
     const events = (await readSavedInterviews(prisma, actor, [roleId])).get(roleId)!.correspondence
       .events;
-    expect(events.map((event) => event.id)).toEqual(["moved"]);
+    expect(events.map((event) => event.id)).toEqual(["booked"]);
   });
 });
