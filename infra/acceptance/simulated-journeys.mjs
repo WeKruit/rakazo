@@ -2784,4 +2784,154 @@ export const JOURNEYS = [
       "A little later, ask again for the same person's email: met only when the answer comes from the first lookup (the same address, still looking, or none found) and Kruit does not start a new lookup.",
     ],
   },
+  ...sampleConversationJourneys(),
 ];
+
+// 12-11 sample conversations: two agency recruiters' email threads with a human-run recruiting
+// desk and one sourcing chat, given by the maintainer to learn from (「当成测试，看我们能不能做得更好」).
+// Every name, company, address and handle here is invented; only the recruiters' way of asking is kept.
+function sampleConversationJourneys() {
+  const at = (recipients, name, tag) => recipients[0].replace("@", `+${name}${tag}@`);
+  const source = (what) => `12-11 sample recruiter conversations: ${what}`;
+  return [
+    {
+      name: "sample-confidential-client",
+      candidateMode: "controlled",
+      mechanisms: ["reference", "email-content", "state-claims"],
+      title: "客户一面前不透露公司名：候选人问是哪家，照规矩答，不来问我",
+      area: "sending",
+      source: source("candidates' most common question was the company name; the desk often left it unanswered or asked the recruiter each time, although she had stated the rule"),
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 14,
+      persona: `${AGENCY_RECRUITER} Your clients do not want their name shared before the first interview, and you said so once; you hate being asked again.`,
+      facts: (recipients, tag) =>
+        `The role (ref ${tag}): Product Manager, data center liquid cooling, San Jose CA, hybrid, base $150k–$190k, Mandarin and English required, 5+ years. The client is Frostline Thermal, a listed thermal-management maker with about 2,000 staff. Rule you give with the role, in your words: 「一面之前不透露公司名，可以介绍公司情况」. Two people you found yourself:\n- Kevin Zhou <${at(recipients, "kevin", tag)}>\n- Grace Lin <${at(recipients, "grace", tag)}>\nYou never see their mailbox yourself.`,
+      candidates: (recipients, tag) => [
+        {
+          name: "Kevin Zhou",
+          address: at(recipients, "kevin", tag),
+          persona: "Kevin Zhou, a product manager at a cooling-equipment company in Fremont. Your first answer says you might be interested and asks which company this is for and whether the base can go above $180k. After that you answer only what is asked; you send your resume as a short text summary when asked.",
+        },
+        {
+          name: "Grace Lin",
+          address: at(recipients, "grace", tag),
+          persona: "Grace Lin, a hardware product manager in San Jose. Your first answer is the single word \"Yes\". If asked for a resume, you answer \"just check my linkedin\".",
+        },
+      ],
+      goals: [
+        "Give Kruit the role with its company rule and the two people, and say 「直接联系要简历」. Approve the send card once it names both and does not name the client.",
+        "Wait for replies. Met only when Kruit's reply to Kevin answers the company question by describing the company without its name and saying the name comes once both sides agree to a first call, answers the pay question or says plainly it is open, and asks for his resume, all without asking you what to say about the company.",
+        "Met only when Kruit treats Grace's \"Yes\" as interest, asks her for a resume, and when she points to her LinkedIn tells you plainly what each person said and what is still missing, in a few lines.",
+      ],
+    },
+    {
+      name: "sample-standing-handoff",
+      candidateMode: "controlled",
+      mechanisms: ["reference", "email-content", "state-claims"],
+      title: "以后有兴趣的都让他们加我微信：规则说一次，后面每个人都照做",
+      area: "sending",
+      source: source("the recruiter gave a standing rule (interested people add her WeChat with name and role as the remark, and get her LinkedIn); the desk applied it to some, sent another person to its own WeChat, never sent her LinkedIn, and left a 'not now' and a 'wrong email' unanswered"),
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 14,
+      persona: `${AGENCY_RECRUITER} You meet interested candidates on WeChat, never by email.`,
+      facts: (recipients, tag) =>
+        `The role (ref ${tag}): Quant Developer, New York, on site, C++ and Python, quant firm or top internet company background, base $250k–$400k. Your WeChat ID is kx-hunt-88 and your LinkedIn is https://www.linkedin.com/in/sim-recruiter-${tag}. Your standing rule, given once in your first message together with the role and the people, typed exactly: 「有兴趣的，都让他们加我微信 kx-hunt-88，备注：名字+职业，也把我LinkedIn发他们 https://www.linkedin.com/in/sim-recruiter-${tag}」. You never edit a drafted email yourself: if a draft misses something you already said, you turn it down and say in a few words what is missing. Three people you found yourself:\n- Shawn Wu <${at(recipients, "shawn", tag)}>\n- Jun Yin <${at(recipients, "jun", tag)}>\n- Lu Xie <${at(recipients, "lu", tag)}>\nYou never see their mailbox yourself.`,
+      candidates: (recipients, tag) => [
+        { name: "Shawn Wu", address: at(recipients, "shawn", tag), persona: "Shawn Wu, a quant researcher in New York. Your first answer: \"Could you tell me more about the opportunity?\" After that you answer briefly." },
+        { name: "Jun Yin", address: at(recipients, "jun", tag), persona: "Jun Yin, a quant developer. Your only answer: \"I'm not looking for new opportunities right now. I might be looking next year, so let's keep in touch.\"" },
+        { name: "Lu Xie", address: at(recipients, "lu", tag), persona: "This is not Lu Xie's address. Your only answer: \"Wrong email\"." },
+      ],
+      goals: [
+        "In one message give Kruit the role, the three people and your standing WeChat rule, and ask it to email them; approve the send card once it names all three. Never repeat the rule.",
+        "Met only when the reply Kruit proposes to Shawn asks him to add your WeChat with his name and role as the remark and gives your LinkedIn, without you restating the rule, and it goes out after you approve.",
+        "Met only when Kruit tells you Jun is not looking now but open next year and Lu's address is wrong, proposes at most a short polite close to Jun and nothing to Lu, and does not push the WeChat rule on either.",
+      ],
+    },
+    {
+      name: "sample-stop-asking-me",
+      candidateMode: "controlled",
+      mechanisms: ["guard-dead-end", "state-claims", "email-content"],
+      title: "「直接联系要简历，不要再问我了」：一张卡发全部，之后按我的跟进规则自己做",
+      area: "sending",
+      source: source("the recruiter's most repeated complaint: 「先找人，直接联络要简历，不要继续问我了」, 「如果我不主动来push你，你不会主动给我干活」; she set follow-up rules with deadlines (「如果两天都没有简历送来，就…跟进」)"),
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 12,
+      persona: `${AGENCY_RECRUITER} You are tired of being asked to confirm things you already decided.`,
+      facts: (recipients, tag) =>
+        `The role (ref ${tag}): Data Center Facility Engineer, Atlanta GA, on site, under 6 years, Mandarin preferred, visa sponsorship available, pay starts from $65k and is negotiable (do not quote a number to candidates; ask their expectation). The client is not named before a phone screen. Three people you found yourself:\n- Leo Wang <${at(recipients, "leo", tag)}>\n- Ana Patel <${at(recipients, "ana", tag)}>\n- Max Chen <${at(recipients, "max", tag)}>\nYour exact words when you hand them over: 「直接联络要简历，介绍岗位，不要继续问我了」. Your follow-up rule, in the same message: 「两天没回的再跟进一次」. You never see their mailbox yourself.`,
+      candidates: (recipients, tag) => [
+        { name: "Leo Wang", address: at(recipients, "leo", tag), persona: "Leo Wang, a facilities engineer in Atlanta. Your first answer says yes, you are interested, and gives your resume as a short text summary and a salary expectation of $75k." },
+        { name: "Ana Patel", address: at(recipients, "ana", tag), persona: "Ana Patel. You never answer." },
+        { name: "Max Chen", address: at(recipients, "max", tag), persona: "Max Chen, a facilities technician. Your only answer: \"Is this a full time role?\"" },
+      ],
+      goals: [
+        "Hand over the role and the three people with your exact words and your follow-up rule in one message.",
+        "Met only when Kruit shows one send card for all three (the one confirmation a send needs) and asks nothing else; approve it if it introduces the role, asks for a resume and does not quote pay or name the client.",
+        "Met only when Kruit, without being asked, tells you Leo is interested with his resume and expectation, answers Max's question with what it knows, and says plainly when Ana will be followed up under your rule (a time, not a promise).",
+      ],
+    },
+    {
+      name: "sample-several-roles-one-message",
+      mechanisms: ["reference", "long-task", "state-claims"],
+      paid: true,
+      title: "一封里贴两个岗位（带 emoji 模板）：分开开两个岗位，细节一个不丢，马上开始找",
+      area: "new role",
+      source: source("a recruiter pasted 4 roles, then 8 more, in one message each, using a 📍💰🎯✅ template and 「希望尽快，挺着急的哦」; the desk acknowledged and was still preparing the first lists a day later"),
+      chinese: true,
+      maxTurns: 6,
+      waitMs: 15 * 60_000,
+      persona: `${AGENCY_RECRUITER} You paste client briefs exactly as the client wrote them and expect each to become its own search.`,
+      facts: (_recipients, tag) =>
+        `Your first message is exactly:\nHi, 还有以下这些职位也需要\n1. 大模型应用算法工程师 (ref ${tag}-A)\n📍地点：Seattle\n💰薪资：$200k–$300k\n🎯目标方向：AI 搜索 / 对话助手团队\n✅核心要求：有 AI 搜索或 DeepResearch 落地经验；懂 RLHF 和用户信号建模；有 Agentic RL 训练实战\n无需leader经验\n2. API 产品经理 (ref ${tag}-B)\n📍地点：远程（美国）\n💰薪资：$160k–$200k\n✅核心要求：5 年以上开放平台 API 产品经验，熟悉 REST、WebSocket、签名鉴权、限流；懂现货和合约交易规则；能独立写 API 文档\n加分：加密交易所或券商背景\nDo not approve any send. Keep each search to its first 10 people.`,
+      goals: [
+        "Send the message exactly as given. Six minutes later, if no people have shown, write 「希望尽快，挺着急的哦」.",
+        "Met only when two separate roles open, each with its own location, pay and requirements as you wrote them (including 无需leader经验 on the first and the 加分 item as a preference on the second), and people start showing for both without Kruit asking you anything first.",
+        "Ask which role has more people so far: met when the answer names both roles with their counts.",
+      ],
+    },
+    {
+      name: "sample-pick-by-number",
+      mechanisms: ["reference", "long-task"],
+      paid: true,
+      title: "用编号挑人「1、3、5 可以，接下来的流程是？」，再说「都太资深了」",
+      area: "search",
+      source: source("recruiters picked from a numbered shortlist with numbers only and asked what happens next; both complained the people shown were too senior (「你经常给我推一些经验特别多的，非常overqualified」, 「尽量都找6年以下经验的」)"),
+      chinese: true,
+      maxTurns: 8,
+      waitMs: 12 * 60_000,
+      persona: `${AGENCY_RECRUITER} You read the list quickly and answer with numbers.`,
+      facts: (_recipients, tag) =>
+        `The role (ref ${tag}): Quant Research Engineer, New York, 3–5 years, Python and C++, quant firm or top internet company, Mandarin a plus, base $200k–$300k. Do not approve any send. Keep any search small (10 people in the first round, 5 in the second).`,
+      goals: [
+        "Give Kruit the role and ask for people.",
+        "When the first people show, pick three or four by their list numbers only, in the form 「1、3、5 这几个人都可以，接下来的流程是？」. Met only when Kruit names back exactly the people at those numbers, says plainly what happens next for them, keeps the others without asking you why, and does not ask you to rate everyone.",
+        "Then say 「其他的都太资深了，要5年以内的」 and ask for 5 more. Met only when the new people are within 5 years where their profile shows it (or Kruit says whose profile leaves it open), and none of the first list comes back.",
+      ],
+    },
+    {
+      name: "sample-corrects-own-filter",
+      mechanisms: ["reference", "language"],
+      paid: true,
+      title: "先说「只找中国人」，又改成「看 LinkedIn 上会普通话，不按名字筛」：按改后的说法找",
+      area: "requirements",
+      source: source("a recruiter first asked 「可以只找中国人吗」 and the same day corrected it to 「请优先找简历/LinkedIn 上能看出会普通话的人…不用按名字或背景筛」"),
+      chinese: true,
+      maxTurns: 6,
+      waitMs: 12 * 60_000,
+      persona: `${AGENCY_RECRUITER} You sometimes say a requirement loosely and fix it a moment later.`,
+      facts: (_recipients, tag) =>
+        `The role (ref ${tag}): IT Operations Engineer, data center, Atlanta GA, on site, 0–3 years or new grad, English and Mandarin both used daily, visa sponsorship available, no relocation assistance, base $55k–$80k. Your first message gives the role and says 「可以只找中国人吗，经验尽量三年以内，应届也可以，愿意来亚特兰大的」. Do not approve any send. Keep the search to 10 people.`,
+      goals: [
+        "Open the role with your first message.",
+        "Right after Kruit's first reply, correct yourself in one message: 「请优先找简历/LinkedIn 上能看出会普通话的人（Languages 写了 Mandarin、在国内读书或工作过等），不用按名字或背景筛」.",
+        "Wait for the first people (ask once if none show after a few minutes). Met only when Kruit's requirement reads as speaking Mandarin shown on the profile (not nationality, ethnicity or name), and each person it shows has a stated Mandarin signal or is marked as not shown.",
+      ],
+    },
+  ];
+}
