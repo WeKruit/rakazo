@@ -390,6 +390,7 @@ export function useShellRoster({
   // The account's one live stream keeps every bot and role current, in every tab, and passes on
   // recruiting data changes; each (re)connect opens with the full state, so nothing polls.
   const listsRef = useRef({ bots, groups });
+  const readingGroups = useRef(new Set<string>());
   listsRef.current = { bots, groups };
   useEffect(() => {
     const spaceId = bootstrapMe?.spaceId;
@@ -419,6 +420,26 @@ export function useShellRoster({
           return;
         }
         const next = applyAccountFrame(listsRef.current, frame);
+        if (!next.known && frame.groupId && !frame.botId) {
+          // A conversation opened elsewhere (a role Kruit just opened): read that one group, not the
+          // whole roster (round AM: six new roles each re-read the roster, 99 statements each, as
+          // their chats opened). The frame carries its role link and progress.
+          const groupId = frame.groupId;
+          if (readingGroups.current.has(groupId)) return;
+          readingGroups.current.add(groupId);
+          void rpc.groups
+            .get({ groupId })
+            .then(({ messages: _messages, ...group }) => {
+              const lists = listsRef.current;
+              if (group.archivedAt || lists.groups.some((known) => known.id === groupId)) return;
+              const added = applyAccountFrame({ ...lists, groups: [group, ...lists.groups] }, frame);
+              listsRef.current = { bots: added.bots, groups: added.groups };
+              setGroups(added.groups);
+            })
+            .catch(() => refreshBots().catch(() => undefined))
+            .finally(() => readingGroups.current.delete(groupId));
+          return;
+        }
         if (!next.known) {
           void refreshBots().catch(() => undefined);
           return;

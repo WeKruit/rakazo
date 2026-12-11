@@ -1452,6 +1452,26 @@ it("re-reads the role list and inbox once when the stream recovers from an outag
   expect(text()).toContain("Existing role · Client");
 });
 
+it("adds a conversation opened elsewhere from its own read, not the whole roster", async () => {
+  const view = await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+  });
+  const known = view.navigation.current.groups[0]!;
+  vi.mocked(rpc.groups.get).mockResolvedValueOnce({
+    ...known,
+    id: "group-new-role",
+    name: "Staff Data Engineer",
+    messages: [],
+  } as never);
+  const rosterReads = shellApi.listSpaces.mock.calls.length;
+  // Round AM: six roles Kruit opened each re-read the roster as their chats opened.
+  await sendAccountFrame({ groupId: "group-new-role", name: "Staff Data Engineer", roleId: "role-new" });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Staff Data Engineer"));
+  expect(rpc.groups.get).toHaveBeenCalledWith({ groupId: "group-new-role" });
+  expect(shellApi.listSpaces.mock.calls.length).toBe(rosterReads);
+});
+
 it("re-reads the sidebar's CRM roles only when CRM rows change", async () => {
   const source = { serverId: "crm-source", serverRevision: 2, name: "CRM", status: "ready" };
   shellApi.recruiting.crmData.mockImplementation(async (input: { operation: string }) =>
