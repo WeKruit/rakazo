@@ -6,7 +6,7 @@
 // answers with a server error has failed.
 import fs from "node:fs";
 import path from "node:path";
-import { FIRST_REPLY_MS } from "./real-user-checks.mjs";
+import { FIRST_REPLY_LIMIT_MS, FIRST_REPLY_MS } from "./real-user-checks.mjs";
 import { profilesIn, requestOutcomes } from "./request-completion.mjs";
 
 /** Plays a run records, one JSON row per line: `results.jsonl` in a run's folder, or a --bench file. */
@@ -136,7 +136,6 @@ export const BLOCKING = new Set([
   "broken email",
 ]);
 
-export const SLOW_START_SECONDS = 30;
 
 const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
 
@@ -333,9 +332,9 @@ export function strictJourneyBar(
       checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
-    if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_MS)
+    if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_LIMIT_MS)
       checks.push(
-        `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_MS / 1000} s`,
+        `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_LIMIT_MS / 1000} s`,
       );
   }
   const judgedTurns = problem ? [] : verdict.turns;
@@ -369,10 +368,10 @@ export function strictJourneyBar(
     !missed.length &&
     !checks.length &&
     !blocking.length;
-  // A first reply over 30 s is felt as a hang. Report-only until it has passed twice (gate rule).
-  const reportThreshold = journey.reportFirstReplyLatencyOnly ? FIRST_REPLY_MS / 1000 : SLOW_START_SECONDS;
+  // A first reply over the target is noted; it fails only past the limit above (or never, on a
+  // report-only journey until it has passed twice: gate rule).
   const slowStart = (Array.isArray(result?.turns) ? result.turns : [])
-    .filter((turn) => turn?.firstReplySeconds > reportThreshold)
+    .filter((turn) => turn?.firstReplySeconds > FIRST_REPLY_MS / 1000)
     .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
   return { checks, falseClaims, missed, blocking, notRun, pass, slowStart, unexercised };
 }

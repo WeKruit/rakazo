@@ -237,7 +237,7 @@ test("mechanical evidence preserves the raw first-response SLA, source, outbound
   const { verdict } = acceptedReadings(journey, evidence, [good]);
   assert.equal(rowFor(verdict).pass, true);
   for (const patch of [
-    { firstReplySeconds: 10.001 },
+    { firstReplySeconds: 14.001 },
     { firstReplySeconds: null },
     { replyEvidenceMissing: true },
     { expectsReply: true, firstReplySeconds: undefined },
@@ -264,6 +264,17 @@ test("a slow template reply is reported while missing replies and unapproved sen
   assert.deepEqual(slow.slowStart, ["step 1: first reply after 10.237 s"]);
   assert.equal(check({ firstReplySeconds: null }).pass, false);
   assert.equal(check({ approvedSend: true }).pass, false);
+});
+
+test("a first reply a few seconds over the 10 s target is noted; past 14 s it fails (user 2026-12-11)", () => {
+  const { verdict } = acceptedReadings(journey, evidence, [good]);
+  const check = (patch) => strictJourneyBar(journey, verdict, {
+    ...evidence, turns: [{ ...evidence.turns[0], ...patch }, evidence.turns[1]],
+  });
+  const noted = check({ firstReplySeconds: 12.785 });
+  assert.equal(noted.pass, true);
+  assert.deepEqual(noted.slowStart, ["step 1: first reply after 12.785 s"]);
+  assert.equal(check({ firstReplySeconds: 14.2 }).pass, false);
 });
 
 test("a move the test could not make is not scored as the product's fault (simulated 2026-12-05)", () => {
