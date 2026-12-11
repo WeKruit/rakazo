@@ -526,6 +526,76 @@ suite("stored global Inbox projection", () => {
       expect(retained.searchText).not.toContain("Older obsolete body");
     }
   });
+  it("names each CRM row's saved person from one read, matching source, organization and candidate", async () => {
+    const server = await prisma.mcpServer.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        slug: `inbox-crm-${suffix}`,
+        name: "Synthetic CRM",
+        transport: "http",
+      },
+    });
+    const id = (n: number) => `00000000-0000-4000-8000-00000000010${n}`;
+    const [orgA, orgB, saved, archived, missing] = [id(1), id(2), id(3), id(4), id(5)];
+    const scope = { spaceId: actor.spaceId, userId: actor.userId, mcpServerId: server.id };
+    const contact = (
+      organizationId: string,
+      crmCandidateId: string,
+      name: string,
+      archivedAt?: Date,
+    ) =>
+      prisma.recruitingCrmContact.create({
+        data: {
+          ...scope,
+          organizationId,
+          crmCandidateId,
+          name,
+          contactStatus: "unknown",
+          outreachStatus: "unknown",
+          clientLabel: "Client",
+          roleLabel: "Role",
+          syncedAt: new Date(),
+          ...(archivedAt ? { archivedAt } : {}),
+        },
+      });
+    await contact(orgA, saved, "Saved person");
+    await contact(orgB, saved, "Other organization person");
+    await contact(orgA, archived, "Archived person", new Date());
+    const crm = (organizationId: string, candidateId: string) => ({
+      organizationId,
+      serverRevision: 1,
+      crmRoleId: "00000000-0000-4000-8000-000000000109",
+      candidateId,
+      threadId: `crm-${organizationId}-${candidateId}`,
+      direction: "received" as const,
+    });
+    const rows = [
+      ["crm-saved", server.id, crm(orgA, saved)],
+      ["crm-other-org", server.id, crm(orgB, saved)],
+      ["crm-archived", server.id, crm(orgA, archived)],
+      ["crm-missing", server.id, crm(orgA, missing)],
+      ["crm-other-source", "other-source", crm(orgA, saved)],
+    ] as const;
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      observedAt: new Date("2026-10-06T00:00:00Z"),
+      emails: rows.map(([id, sourceId, identity]) =>
+        message(id, { sourceId, crm: identity, body: `crmPersonNeedle ${id}` }),
+      ),
+    });
+    const page = await read({ query: "crmPersonNeedle" });
+    const named = Object.fromEntries(
+      page.items.map((row) => [row.email.providerMessageId, row.person?.name ?? null]),
+    );
+    expect(named).toEqual({
+      "crm-saved": "Saved person",
+      "crm-other-org": "Other organization person",
+      "crm-archived": null,
+      "crm-missing": null,
+      "crm-other-source": null,
+    });
+  });
   it("keeps equal campaign/message IDs in different sources and organizations separate", async () => {
     const base = message("collision", {
       campaignId: "same-campaign",
