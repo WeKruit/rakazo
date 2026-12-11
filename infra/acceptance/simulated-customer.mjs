@@ -1497,7 +1497,14 @@ async function play(journey, label, owner, mailbox, out) {
               typeof answer === "string" &&
               (await ui.answerTyped(typeof value === "string" ? value : answer, card.messageId));
           if (!pressed) problems.push(`could not use "${action?.label ?? "Answer"}" on the selected card`);
-          else if (!(await answered(rpc, card))) {
+          // As a say move is timed from Send, a card move is timed from the moment its answer left
+          // the page, not from before the chat was opened (round BH: ~7 s of opening and clicking).
+          const sent = pressed && (await ui.actionsSince(at)).find((r) => r.cardId === card.messageId);
+          if (sent) {
+            at = sent.requestedAt;
+            turn.at = new Date(at).toISOString();
+          }
+          if (pressed && !(await answered(rpc, card))) {
             pressed = false;
             problems.push("the selected card remained pending after the browser submitted the answer");
           }
@@ -1514,6 +1521,8 @@ async function play(journey, label, owner, mailbox, out) {
         }
         if (!pressed)
           try {
+            at = Date.now();
+            turn.at = new Date(at).toISOString();
             await rpc("threads/answer", {
               groupId: card.groupId,
               runId: card.runId,
