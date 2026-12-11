@@ -18,7 +18,6 @@ const native = vi.hoisted(() => ({
   capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
-  progress: vi.fn(async () => undefined),
   unresolved: vi.fn(),
   title: "role-one",
 }));
@@ -88,7 +87,6 @@ vi.mock("./run-projection.js", () => ({
     endTool: vi.fn(),
     finishRun: native.finish,
     postText: native.post,
-    postProgress: native.progress,
   }),
 }));
 vi.mock("./session-driver.js", async (load) => ({
@@ -212,15 +210,29 @@ afterEach(() => {
   native.title = "role-one";
 });
 
-it("only projects the final answer of a recruiting SDK turn", async () => {
+it.each([
+  ["the recruiter's own message", { ...human, messageId: "recruiter-message" }, true],
+  ["a request Kruit forwarded", { ...human, messageId: "role-copy", payload: { text: "Hello", forwarded: true } }, false],
+  ["a hand-off or notice", human, false],
+])("on %s, shows what a recruiting turn writes as it works only then, and its answer once", async (_case, input, showsWork) => {
+  const update = "已找到 4 人，继续找剩下的 46 人。";
   const answer = "已核实 4 人，还差 46 人。";
-  await worker([human], async function* (_stop, next) {
+  await worker([input], async function* (_stop, next) {
     const id = await next();
-    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: "Next I need to read the remaining records." }] } };
+    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: update }] } };
     yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: answer }] } };
     yield { ...success(id), result: answer };
   });
-  expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
+  // The final answer is published under the SDK message that wrote it (one row per message).
+  expect(native.post.mock.calls).toEqual([
+    ...(showsWork
+      ? [
+          [input.id, update, "interim"],
+          [input.id, answer, "public"],
+        ]
+      : []),
+    [input.id, answer, "public"],
+  ]);
 });
 
 it("starts a new run for an input whose earlier run already ended", async () => {
