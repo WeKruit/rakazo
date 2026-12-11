@@ -205,6 +205,10 @@ msgstr "{value} minutes"
 msgid "A bit of everything"
 msgstr "A bit of everything"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "A copy was saved."
+msgstr "A copy was saved."
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "A draft creation request could not be confirmed. Review the saved sequences before starting another copy."
 msgstr "A draft creation request could not be confirmed. Review the saved sequences before starting another copy."
@@ -1478,26 +1482,6 @@ msgstr "Connected {0}."
 msgid "Connected and using {0}."
 msgstr "Connected and using {0}."
 
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive can see the file’s details."
-msgstr "Connected Drive can see the file’s details."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive could not find or access this file."
-msgstr "Connected Drive could not find or access this file."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permits download. No copy was saved."
-msgstr "Connected Drive permits download. No copy was saved."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permitted this saved copy."
-msgstr "Connected Drive permitted this saved copy."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive was denied access."
-msgstr "Connected Drive was denied access."
-
 #: src/pages/shell/message-cards.tsx
 msgid "Connected. Its tools are available from your next message."
 msgstr "Connected. Its tools are available from your next message."
@@ -2402,6 +2386,10 @@ msgstr "Done"
 #: src/pages/Artifacts.tsx
 msgid "Download"
 msgstr "Download"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Download allowed. No copy was saved."
+msgstr "Download allowed. No copy was saved."
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Download as markdown"
@@ -4348,6 +4336,10 @@ msgstr "Only recorded slots after this notice are proposed. Availability is rech
 msgid "Only run when"
 msgstr "Only run when"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Only the file’s details are visible."
+msgstr "Only the file’s details are visible."
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Only the start of this email is shown."
 msgstr "Only the start of this email is shown."
@@ -4424,6 +4416,10 @@ msgstr "Opened"
 #: src/pages/Onboarding.tsx
 msgid "Opening chat…"
 msgstr "Opening chat…"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Opening it needs permission."
+msgstr "Opening it needs permission."
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Opens this role’s records. The destination is not filtered to this metric’s exact candidates."
@@ -6463,6 +6459,10 @@ msgstr "Test run"
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "The calendar connection changed. These saved records may be out of date."
 msgstr "The calendar connection changed. These saved records may be out of date."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "The file could not be found or is private."
+msgstr "The file could not be found or is private."
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "The last check failed"

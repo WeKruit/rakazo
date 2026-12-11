@@ -6,6 +6,7 @@ import { QueuedMessageError, updateQueuedMessage } from "./queued-messages.js";
 import type { SessionLease } from "./conversation-session.js";
 import {
   acquireSessionLease,
+  conversationReceivedText,
   ensureConversationSession,
   markSessionInputDelivered,
   pendingSessionInputs,
@@ -310,5 +311,67 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     await prisma.thread.delete({ where: { id: cascadeThreadId } });
     await expect(prisma.conversationSession.count({ where: { id } })).resolves.toBe(0);
     await expect(prisma.sessionInput.count({ where: { sessionId: id } })).resolves.toBe(0);
+  });
+  it("finds text the agents were given, never text they wrote themselves", async () => {
+    const ownThread = await newThread();
+    const { id } = await ensureConversationSession(prisma, {
+      spaceId,
+      userId,
+      threadId: ownThread,
+      botId: "bot-received",
+    });
+    const entry = (seq: number, type: string, body: object) => ({
+      sessionId: id,
+      id: `entry-${seq}`,
+      seq,
+      timestamp: BigInt(seq),
+      type,
+      body,
+    });
+    await prisma.sessionEntry.createMany({
+      data: [
+        entry(1, "claude", {
+          type: "user",
+          message: { role: "user", content: "My portfolio: https://riley.example/work?a=1&b=2" },
+        }),
+        entry(2, "claude", {
+          type: "user",
+          message: {
+            role: "user",
+            content: [{ type: "tool_result", content: "Résumé https://cv.example/riley.pdf" }],
+          },
+        }),
+        entry(3, "claude", {
+          type: "assistant",
+          message: { role: "assistant", content: "Reading https://written-by-model.example/x" },
+        }),
+        entry(4, "message", {
+          type: "message",
+          message: {
+            role: "toolResult",
+            content: [{ type: "text", text: "https://pi.example/p" }],
+          },
+        }),
+        entry(5, "message", {
+          type: "message",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "https://pi-own.example/" }],
+          },
+        }),
+      ],
+    });
+    const received = (text: string, threadId = ownThread) =>
+      conversationReceivedText(prisma, { spaceId, threadId }, [text]);
+    await expect(received("https://riley.example/work?a=1&b=2")).resolves.toBe(true);
+    await expect(received("https://cv.example/riley.pdf")).resolves.toBe(true);
+    await expect(received("https://pi.example/p")).resolves.toBe(true);
+    await expect(received("https://written-by-model.example/x")).resolves.toBe(false);
+    await expect(received("https://pi-own.example/")).resolves.toBe(false);
+    await expect(received("https://riley.example/work?a=1&b=2&leak=names")).resolves.toBe(false);
+    await expect(received("https://riley.example/work?a=1&b=2", threadId)).resolves.toBe(false);
+    await expect(
+      conversationReceivedText(prisma, { spaceId, threadId: ownThread }, []),
+    ).resolves.toBe(false);
   });
 });
