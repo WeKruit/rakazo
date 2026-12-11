@@ -568,24 +568,34 @@ export function firstPersonSeconds(timeline, startedAt, screen = {}) {
 
 /** Each chat's people lists, counted by LinkedIn from the posted messages: who was listed in more
  * than one message of the same chat (a repeat the recruiter saw) — round AE: the judge counted
- * names itself and called 75 distinct people "repeated". */
+ * names itself and called 75 distinct people "repeated". Each repeat carries the recruiter's last
+ * message before the person was listed again, so the judge reads whether the recruiter asked for
+ * it (round BH: a re-show the recruiter requested was vetoed as a repeat). */
 export function chatListRepeats(chats) {
   return chats.map((chat) => {
     const seen = new Map();
+    let lastAsk = null;
     for (const message of chat.messages ?? []) {
-      if (message.role === "user") continue;
+      if (message.role === "user") {
+        lastAsk = message;
+        continue;
+      }
       for (const profile of profilesIn(`${message.text ?? ""}\n${message.detail ?? ""}`)) {
-        const at = seen.get(profile) ?? new Set();
-        at.add(message.at);
-        seen.set(profile, at);
+        const listed = seen.get(profile) ?? { at: new Set(), askedBefore: null };
+        if (listed.at.size && !listed.at.has(message.at) && !listed.askedBefore && lastAsk)
+          listed.askedBefore = { at: lastAsk.at, text: String(lastAsk.text ?? "").slice(0, 300) };
+        listed.at.add(message.at);
+        seen.set(profile, listed);
       }
     }
-    const repeated = [...seen].filter(([, at]) => at.size > 1);
+    const repeated = [...seen].filter(([, listed]) => listed.at.size > 1);
     return {
       chat: chat.group?.name ?? null,
       distinctLinkedIn: seen.size,
       inMoreThanOneMessage: repeated.length,
-      ...(repeated.length ? { repeated: repeated.slice(0, 10).map(([profile, at]) => ({ profile, at: [...at] })) } : {}),
+      ...(repeated.length
+        ? { repeated: repeated.slice(0, 10).map(([profile, { at, askedBefore }]) => ({ profile, at: [...at], ...(askedBefore ? { askedBefore } : {}) })) }
+        : {}),
     };
   });
 }

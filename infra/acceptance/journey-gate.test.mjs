@@ -531,13 +531,13 @@ test("chat list repeats count a LinkedIn profile listed in two messages of one c
   const chats = [
     { group: { name: "Role" }, messages: [
       { role: "bot", at: "t1", text: `${link("ann")} ${link("bo")}` },
-      { role: "user", at: "t2", text: link("ann") },
+      { role: "user", at: "t2", text: "show Ann again" },
       { role: "bot", at: "t3", text: `${link("cy")} ${link("Ann")}` },
     ] },
     { group: { name: "Kruit" }, messages: [{ role: "bot", at: "t4", text: link("bo") }] },
   ];
   assert.deepEqual(chatListRepeats(chats), [
-    { chat: "Role", distinctLinkedIn: 3, inMoreThanOneMessage: 1, repeated: [{ profile: "ann", at: ["t1", "t3"] }] },
+    { chat: "Role", distinctLinkedIn: 3, inMoreThanOneMessage: 1, repeated: [{ profile: "ann", at: ["t1", "t3"], askedBefore: { at: "t2", text: "show Ann again" } }] },
     { chat: "Kruit", distinctLinkedIn: 1, inMoreThanOneMessage: 0 },
   ]);
 });
