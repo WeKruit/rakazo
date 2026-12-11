@@ -514,8 +514,15 @@ test("first person seconds come from measured server state, the first visible on
     { readAt: "2026-12-10T09:00:50Z", roles: [{ saved: 10, shownInChat: 10 }] },
   ];
   assert.deepEqual(firstPersonSeconds(timeline, "2026-12-10T09:00:00Z", { chatTable: "2026-12-10T09:00:15Z" }), {
-    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38, screenChatTable: 15, screenResults: null,
+    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38, screenChatTable: 15, screenResults: null, screenResultsOpenToRow: null,
   });
+});
+
+test("Results page speed is timed from opening Results to its first row", () => {
+  const screen = { resultsOpened: "2026-12-10T09:04:00Z", resultsRow: "2026-12-10T09:04:02.4Z" };
+  const seconds = firstPersonSeconds([], "2026-12-10T09:00:00Z", screen);
+  assert.equal(seconds.screenResults, 242);
+  assert.equal(seconds.screenResultsOpenToRow, 2.4);
 });
 
 test("chat list repeats count a LinkedIn profile listed in two messages of one chat", async () => {
