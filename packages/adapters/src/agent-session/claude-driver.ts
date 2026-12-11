@@ -222,6 +222,9 @@ function modelEnvironment(peer: Peer) {
     CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
+    // Claude Code's tuned `auto` window for 1M models (code.claude.com/docs/en/model-config,
+    // "Compaction near 400K"); the bundled 2.1.332 predates it and resumed sessions run to 1M.
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000",
   };
   if (!env.ANTHROPIC_API_KEY)
     throw new Error("The recruiting runtime needs its configured Anthropic credential.");
