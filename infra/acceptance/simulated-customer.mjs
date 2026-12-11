@@ -77,6 +77,7 @@ import {
   actionReplyTimes,
   activeGroupsOf,
   changeOrTimeout,
+  followAccount,
   client,
   groupsOf,
   InfraError,
@@ -452,22 +453,25 @@ function watchRoleStates(rpc, since, { firstPerson = false } = {}) {
     return state;
   };
   const shown = () => timeline.some((entry) => entry.roles.some((role) => role.shownInChat > 0));
+  // The account stream wakes the watcher on a role frame or recruiting change, as the page is
+  // woken; no short timer (round AP: a 3 s timer was a large share of stage reads).
+  followAccount(rpc);
   const watching = (async () => {
     while (running) {
-      // Until the first person is in the chat, look every few seconds and list the chats afresh,
-      // so the new role is read from its first moment (round Y: the first read came at 39 s,
-      // after the opening people were saved at 12–16 s).
+      // Until the first person is in the chat, every role or recruiting change is measured, so the
+      // new role is read from its first moment (round Y: the first read came at 39 s, after the
+      // opening people were saved at 12–16 s).
       const early = firstPerson && !shown() && Date.now() - since < 5 * 60_000;
-      await changeOrTimeout(rpc, early ? 3_000 : 30_000);
+      const changed = await changeOrTimeout(rpc, 30_000);
       if (!running) break;
       const written = [];
-      for (const group of await activeGroupsOf(rpc, early ? { refresh: true } : undefined).catch(() => []))
+      for (const group of await activeGroupsOf(rpc).catch(() => []))
         for (const message of await messagesOf(rpc, group.id).catch(() => []))
           if (message.role === "bot" && !message.internal && Date.parse(message.createdAt) >= since && !seen.has(message.id)) {
             seen.add(message.id);
             written.push(message.id);
           }
-      if (written.length || early) await measure(written.length ? { after: written } : {});
+      if (written.length || (early && changed)) await measure(written.length ? { after: written } : {});
     }
   })();
   return {
