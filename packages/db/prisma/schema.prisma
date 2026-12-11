@@ -2315,6 +2315,8 @@ model RecruitingSavedProfile {
   fetchedAt DateTime
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  /// Generated from profile.email (lowercased, trimmed) for mail counts; never written.
+  email Unsupported("text")?
 
   @@unique([spaceId, ownerUserId, personKey])
   @@map("recruiting_saved_profiles")
@@ -2676,6 +2678,8 @@ model RecruitingInboxMessage {
   searchText String @map("search_text")
   email Json
   person Json?
+  /// Generated from direction + email (sender if received, recipients if sent); never written.
+  addresses Unsupported("text[]")?
   @@unique([userId, spaceId, receiptId, receiptOrdinal])
   @@index([userId, spaceId, roleId, messageAt, id])
   @@index([userId, spaceId, threadId, messageAt, id], map: "recruiting_inbox_messages_conversation_page")
