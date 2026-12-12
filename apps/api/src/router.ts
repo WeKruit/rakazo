@@ -252,6 +252,7 @@ import {
   readRecruitingRoleOutreach,
   readSavedInterviews,
   readSavedRoleInterest,
+  readSentPeople,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -4199,6 +4200,9 @@ export function createRouter(deps: RouterDeps) {
           context.actor,
           input,
         ),
+      ),
+      sentPeople: authed.recruiting.sentPeople.handler(({ context, input }) =>
+        readSentPeople(deps.prisma, context.actor, input),
       ),
       contacts: {
         list: authed.recruiting.contacts.list.handler(({ context, input }) =>

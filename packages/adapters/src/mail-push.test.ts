@@ -124,7 +124,9 @@ describe("Instantly reply push", () => {
   it("queues the campaign conversations and only their verified account mailbox", async () => {
     const prisma = {
       $queryRaw: vi.fn(async () => []),
-      recruitingRoleCampaign: { findMany: vi.fn(async () => [{ roleId: "role-1" }]) },
+      recruitingRoleCampaign: {
+        findMany: vi.fn(async () => [{ id: "rc-1", roleId: "role-1", userId: "u", spaceId: "s" }]),
+      },
       thread: { findMany: vi.fn().mockResolvedValueOnce([{ userId: "u", spaceId: "s" }]).mockResolvedValueOnce([
         { id: "account-thread", userId: "u", spaceId: "s", groupId: recruitingGlobalGroupId({ userId: "u", spaceId: "s" }) },
       ]) },
@@ -146,6 +148,7 @@ describe("Instantly reply push", () => {
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([
       { threadId: "one-off-thread" },
       { threadId: "role-thread" },
+      { userId: "u", spaceId: "s", roleCampaignId: "rc-1" },
       { threadId: "account-thread" },
     ]);
     expect(
@@ -154,7 +157,7 @@ describe("Instantly reply push", () => {
         { event_type: "email_sent", campaign_id: "c-1" },
       ),
     ).toBe(0);
-    expect(jobs.enqueue).toHaveBeenCalledTimes(3);
+    expect(jobs.enqueue).toHaveBeenCalledTimes(4);
   });
 });
 
