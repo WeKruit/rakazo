@@ -189,7 +189,7 @@ it("keeps service event counts off the candidate card", async () => {
   };
   await mount(value);
   expect(container!.textContent).toContain("3 shortlisted candidates");
-  expect(container!.textContent).not.toContain("Source updates received: 37");
+  expect(container!.textContent).not.toContain("37 profiles read");
 });
 
 it("keeps the shortlist count visible when search status is unavailable", async () => {

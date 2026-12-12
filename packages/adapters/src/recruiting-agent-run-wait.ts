@@ -210,7 +210,9 @@ async function observeSearchProgress(
       AND (e.result -> 'recruitingSearchPreview') IS NOT DISTINCT FROM ${saved ? JSON.stringify(saved) : null}::jsonb`;
   if (
     changed &&
-    (next.sources !== (previous?.sources ?? 0) || (next.started && !previous?.started))
+    (next.sources !== (previous?.sources ?? 0) ||
+      (next.steps ?? 0) !== (previous?.steps ?? 0) ||
+      (next.started && !previous?.started))
   ) {
     return appendEvent(prisma, {
       spaceId: thread.spaceId,
