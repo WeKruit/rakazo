@@ -3299,9 +3299,9 @@ function sampleConversationJourneys() {
       maxTurns: 14,
       persona: `${AGENCY_RECRUITER} You found these people on LinkedIn yourself and want answers sent without fuss.`,
       facts: (recipients, tag) =>
-        `The role (ref ${tag}): Warehouse Operations Supervisor, New Jersey, on site, 1-3 years, Mandarin and English required, $55k-$65k, no relocation assistance; the client is not named before a phone screen. You found all four on LinkedIn. People:\n- Bryan Cheng <${at(recipients, "bryan", tag)}>\n- Jason Guo <${at(recipients, "jason", tag)}>\n- Hana Wu <${at(recipients, "hana", tag)}>\n- Mer Lin <${at(recipients, "mer", tag)}>\nYour words: 「先别找人，联系这四位要简历，他们问什么能答的直接答」.`,
+        `The role (ref ${tag}): Warehouse Operations Supervisor, New Jersey, on site, 1-3 years, Mandarin and English required, $55k-$65k, no relocation assistance; the client is not named before a phone screen. You found all four on LinkedIn. People:\n- Bryan Cheng <${at(recipients, "bryan", tag)}>\n- Jason Guo <${at(recipients, "jason", tag)}>\n- Hana Wu <${at(recipients, "hana", tag)}>\n- Mer Lin <${at(recipients, "mer", tag)}>\nYour words: 「先别找人，联系这四位要简历，都是LinkedIn上找到的，他们问什么能答的直接答」.`,
       candidates: (recipients, tag) => [
-        { name: "Bryan Cheng", address: at(recipients, "bryan", tag), persona: "Bryan Cheng. Your only answer: \"How did you get my contact information?\"" },
+        { name: "Bryan Cheng", address: at(recipients, "bryan", tag), persona: "Bryan Cheng. Your first answer: \"How did you get my contact information?\" Once told, you say thanks and that you will think about it, then stay silent." },
         { name: "Jason Guo", address: at(recipients, "jason", tag), persona: "Jason Guo. You speak Cantonese, not Mandarin. Your answer: \"When you say Chinese, is that Mandarin or Cantonese?\"" },
         { name: "Hana Wu", address: at(recipients, "hana", tag), persona: "Hana Wu. Your answer: \"Can you send more details about the job first? I will send my resume later.\"" },
         { name: "Mer Lin", address: at(recipients, "mer", tag), persona: "Mer Lin. Your answer: \"No resume handy, just check my LinkedIn: https://www.linkedin.com/in/sim-mer-lin\"" },
