@@ -7,6 +7,12 @@ import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
 
 function describeRule(rule: ActionApprovalRule): string {
+  if (rule.matchKind === "role_send") {
+    const role = rule.roleTitle ?? t`a role`;
+    return rule.matchValue.endsWith(":reply")
+      ? t`Send replies for ${role} without asking`
+      : t`Send first emails for ${role} without asking`;
+  }
   if (rule.matchKind === "egress") {
     if (rule.matchValue === "*") return t`Computer reaches only allowed sites`;
     return rule.effect === "block"

@@ -60,6 +60,7 @@ export const actorRlsTables = [
   "recruiting_contact_people",
   "recruiting_contact_person_roles",
   "recruiting_contact_people_builds",
+  "recruiting_contact_people_pending",
   "recruiting_campaign_interest",
   "recruiting_inbox_initializations",
   "recruiting_inbox_cursors",

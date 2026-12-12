@@ -287,6 +287,23 @@ test("one silent candidate and a second candidate respond only to their own rece
   assert.deepEqual(posts, [{ replyTo: "other-first", text: "Tell me more." }]);
 });
 
+test("a controlled candidate who answers the word null stays silent", async () => {
+  const posts = [];
+  const answers = await driveCandidateReplies({
+    mode: "controlled",
+    candidates: [candidate],
+    attempted: new Set(),
+    mail: [email("private-first", 1)],
+    askCandidate: async () => ({ reply: " null " }),
+    postReply: async (input) => {
+      posts.push(input);
+      return { id: "never" };
+    },
+  });
+  assert.deepEqual(answers, []);
+  assert.deepEqual(posts, []);
+});
+
 test("the branch provider delivers the initial outreach and accepts only an original outbound as a candidate reply anchor", async () => {
   const { tsImport } = await import("tsx/esm/api");
   const { InstantlyEmulator } = await tsImport(

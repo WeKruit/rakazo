@@ -493,22 +493,22 @@ export function instantlyRest(
     const campaign = /^\/campaigns\/([^/]+)\/activate$/.exec(path);
     if (campaign) {
       const settings = await dispatch("GET", `/campaigns/${campaign[1]}`);
-      if (settings.id !== campaign[1]) throw new Error("Cannot verify campaign settings.");
+      if (settings.id !== campaign[1]) throw new Error("Cannot verify the sending settings.");
       checkDeliveryCopies(settings);
       await readCampaignPeople(async paging => {
         const page = await dispatch("POST", "/leads/list", { campaign: campaign[1], ...paging });
-        if (!Array.isArray(page.items)) throw new Error("Cannot verify campaign recipients.");
+        if (!Array.isArray(page.items)) throw new Error("Cannot verify the recipients.");
         requireInternalRecipients(page.items.map(row => row?.email));
         return page;
       });
     } else if (path === "/leads/add") {
       const payload = body as { campaign_id?: string; leads?: { email?: unknown }[] };
       const leads = payload?.leads;
-      if (!Array.isArray(leads)) throw new Error("Cannot verify campaign recipients.");
+      if (!Array.isArray(leads)) throw new Error("Cannot verify the recipients.");
       requireInternalRecipients(leads.map(row => row?.email));
-      if (!payload.campaign_id) throw new Error("Cannot verify campaign settings.");
+      if (!payload.campaign_id) throw new Error("Cannot verify the sending settings.");
       const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
-      if (settings.id !== payload.campaign_id) throw new Error("Cannot verify campaign settings.");
+      if (settings.id !== payload.campaign_id) throw new Error("Cannot verify the sending settings.");
       checkDeliveryCopies(settings);
     } else if (path === "/dfy-email-account-orders") {
       // The shared stage shares production's workspace and its card: it only asks for quotes.
@@ -1634,10 +1634,10 @@ function planSendNow(campaign: Record<string, unknown> | undefined, leads: Perso
   const queued = leads.filter((lead) => !lead.contacted);
   if (campaign?.status !== ACTIVE)
     return {
-      refusal: "This campaign is not sending, so nobody is queued in it; nothing was sent.",
+      refusal: "This role is not sending, so nobody is waiting to be emailed; nothing was sent.",
     };
   if (!queued.length)
-    return { refusal: "Everyone in this campaign has already been emailed; nothing was sent." };
+    return { refusal: "Everyone this role sends to has already been emailed; nothing was sent." };
   const window = nextSendWindow(campaign);
   return (!window || window.now) && emailGap(campaign) <= FASTEST_GAP
     ? {
@@ -1676,7 +1676,7 @@ function planRecipients(
   }
   if (unmatched.length)
     return {
-      refusal: `Not in this campaign, or more than one person matches: ${unmatched.join(", ")}. Nothing was sent.`,
+      refusal: `Not among the people this role emails, or more than one person matches: ${unmatched.join(", ")}. Nothing was sent.`,
     };
   // Resuming emails only people with a step left: not those a one-email campaign already emailed.
   const single = stepCount(campaign) <= 1;
@@ -1691,9 +1691,9 @@ function planRecipients(
     const queued = sending.filter((person) => !person.contacted);
     return {
       refusal: [
-        emailed.length ? `Already emailed by this campaign: ${label(emailed)}.` : "",
+        emailed.length ? `Already emailed from this role: ${label(emailed)}.` : "",
         queued.length
-          ? `Already in this sending campaign and waiting to be emailed: ${label(queued)}. ${queuedWhen(campaign, queued)} Nothing failed. send_now sends everyone queued one a minute instead of one every ten.`
+          ? `Already waiting to be emailed from this role: ${label(queued)}. ${queuedWhen(campaign, queued)} Nothing failed. send_now sends everyone queued one a minute instead of one every ten.`
           : "",
         "Nobody new was added, so nothing else was sent.",
       ]
@@ -1709,7 +1709,7 @@ function planRecipients(
     return { send: "activate", recipients: chosen, remove: others };
   return others.length
     ? {
-        refusal: `This campaign has already run; resuming it would also email ${label(emailed.length ? emailed : others)}, so nothing was sent.`,
+        refusal: `This role's emails have already gone out; sending again would also email ${label(emailed.length ? emailed : others)}, so nothing was sent.`,
       }
     : { send: "activate", recipients: chosen, remove: [] };
 }
@@ -2581,7 +2581,7 @@ async function saveOwnEmail(
       `No ${missingFields(own, unnamed[0]!).join(" or ")} is known for ${label(unnamed)}; pass each of them as "Full Name <email>" with the name the recruiter gave, or write their email out in full without it, then save again.`,
     );
   if (binding.created !== true)
-    throw new Error(askAbout(who, "this role's campaign was set up outside this product"));
+    throw new Error(askAbout(who, "this role's emails were set up outside this product"));
   const templated = isTemplated(campaign);
   if (!templated && (campaign.status !== DRAFT || leads.some((lead) => lead.contacted)))
     throw new Error(
@@ -3026,7 +3026,7 @@ async function readCampaignPeople(
       if (typeof next !== "string" || cursors.has(next))
         throw new Error("The mail service returned an invalid campaign lead cursor.");
       if (!allowPartial && people.size >= 1_000)
-        throw new Error("This campaign has more than 1,000 people; nothing was sent.");
+        throw new Error("This role emails more than 1,000 people; nothing was sent.");
       cursors.add(next);
       after = next;
     } while (after);
@@ -3125,7 +3125,7 @@ async function sendCampaign(
       campaign = await rest("GET", `/campaigns/${campaignId}`);
       senders = Array.isArray(campaign.email_list) ? campaign.email_list : [];
       if (senders.length !== 1 || senders[0] !== bound.binding.eaccount)
-        throw new Error("The confirmed sending address was not saved on this campaign.");
+        throw new Error("The confirmed sending address was not saved for this role.");
     }
     if (!senders.length || senders.some((email) => typeof email !== "string"))
       throw new Error("Choose this account's confirmed sending address before sending.");
@@ -3138,7 +3138,7 @@ async function sendCampaign(
       "Nothing was sent: this campaign has no sending mailbox, so the mail service would hold it.",
     );
   if (!firstEmail(campaign))
-    throw new Error("Nothing was sent: this campaign has no email saved yet.");
+    throw new Error("Nothing was sent: this role has no email saved yet.");
   const leads = await allLeads(rest, campaignId);
   const templated = isTemplated(campaign);
   campaign = { ...campaign, sendingToday: await sendingToday(rest, campaign.email_list) };
@@ -3175,7 +3175,7 @@ async function sendCampaign(
     });
     if (elsewhere.size)
       throw new Error(
-        `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's campaigns, which is sending or has sent.`,
+        `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's roles, which is sending or has sent.`,
       );
   }
   // The approved card showed each lead's saved email: the mail service holds exactly that first.
@@ -3479,7 +3479,7 @@ async function sentFromAnotherCampaign(
   if (!elsewhere.size) return {};
   return {
     sentFrom: Object.fromEntries(elsewhere),
-    state: `This campaign is an unsent draft, not the send: ${[...elsewhere].map(([email, name]) => `${email} is emailed from "${name}"`).join("; ")}.`,
+    state: `This role's email is an unsent draft, not the send: ${[...elsewhere].map(([email, name]) => `${email} is emailed from "${name}"`).join("; ")}.`,
   };
 }
 
@@ -4150,7 +4150,7 @@ export async function runInstantlyWrite(
               ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }),
             )
           ).campaignId;
-        if (!campaignId) throw new Error("Choose a campaign for this role before sending.");
+        if (!campaignId) throw new Error("This role has no email set up for sending yet.");
         // Verify ownership with the same scoped read used by the actual send before registering any callback.
         await rest("GET", `/campaigns/${campaignId}`);
         await owned.enableReplyPush(campaignId);

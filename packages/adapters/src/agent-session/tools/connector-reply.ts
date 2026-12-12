@@ -236,6 +236,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
             earlierReply: { status: earlier.status },
           },
         };
+      if (taken.instructions) draft.inReplyTo.instructionsToAssistant = taken.instructions;
       const request = bound(route, args);
       return {
         request,

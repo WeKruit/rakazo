@@ -637,3 +637,12 @@ test("the measured role state carries the per-requirement lacking counts the age
   assert.deepEqual(state.notCountingByGrade, { partial: 3 });
   assert.equal("notCountingLacking" in state, false);
 });
+
+test("a play whose page calls one server call more than the budget a minute fails (gap board K7)", () => {
+  const { verdict } = acceptedReadings(journey, evidence, [good]);
+  const rpcCalls = (calls) => ({ since: "2026-12-12T00:00:00Z", until: "2026-12-12T00:10:00Z", byCall: { "recruiting/calibrationRound": calls } });
+  assert.equal(strictJourneyBar(journey, verdict, { ...evidence, rpcCalls: rpcCalls(100) }).pass, true);
+  const storm = strictJourneyBar(journey, verdict, { ...evidence, rpcCalls: rpcCalls(205) });
+  assert.equal(storm.pass, false);
+  assert.match(storm.checks.join(" "), /calibrationRound 205 times, 20.5 a minute/);
+});

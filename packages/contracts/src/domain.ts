@@ -841,8 +841,10 @@ export type ConnectionCatalogItem = z.infer<typeof ConnectionCatalogItemSchema>;
 export const ActionApprovalRuleSchema = z.object({
   id: Id,
   effect: z.enum(["always_allow", "require_approval", "block", "hide"]),
-  matchKind: z.enum(["tool", "connector", "category", "egress"]),
+  matchKind: z.enum(["tool", "connector", "category", "egress", "role_send"]),
   matchValue: z.string(),
+  /** A role_send rule's role, as the recruiter sees it. */
+  roleTitle: z.string().nullable().optional(),
   createdAt: z.string(),
 });
 export type ActionApprovalRule = z.infer<typeof ActionApprovalRuleSchema>;

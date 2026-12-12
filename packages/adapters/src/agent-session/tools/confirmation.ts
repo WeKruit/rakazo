@@ -14,6 +14,7 @@ import {
 } from "../../send-confirmation.js";
 import type { ConfirmationDecision, SendConfirmation, ToolCall } from "./contract.js";
 import type { Ledger } from "./effects.js";
+import { standingSendRule } from "./standing-send-approval.js";
 import { effectKey, storedOutcome } from "./effects.js";
 
 // Send confirmation for the runner (plan step 5, workstream C), over R1's send-confirmation.ts.
@@ -22,7 +23,7 @@ import { effectKey, storedOutcome } from "./effects.js";
 // interruption runs on resume, as that call), Claude Code permission prompts, Pi `before_tool`
 // (harness/hooks.js). One card per send request, confirmed once (P17); "Send now" is one card.
 
-type Store = Pick<PrismaClient, "$transaction" | "externalEffect" | "message">;
+type Store = Pick<PrismaClient, "$transaction" | "externalEffect" | "message" | "actionApprovalRule">;
 
 export interface SendConfirmationDeps {
   prisma: Store;
@@ -32,6 +33,14 @@ export interface SendConfirmationDeps {
 }
 
 const QUEUED = "queued_for_individual_approval";
+
+/** The card's "don't ask again" choice for this role and kind of email (AskCard translates it). */
+export const STANDING_SEND_LABEL = "Send, and don't ask again for this role";
+/** The title of a send made under that choice, kept in the role chat (AskCard translates it). */
+export const STANDING_SENT_TITLE = "Sent without asking, as you chose for this role";
+
+const isObject = (value: unknown): value is Record<string, JsonValue> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 /** The placeholder a paused send call returns; session-host.ts replaces it with the answer. */
 function queuedDecision(effectId: string): ConfirmationDecision {
@@ -116,6 +125,23 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
         throw new Error(`The ${toolName} outcome could not be verified.`);
       }
 
+      // The recruiter chose, on an earlier card, to let this role send this kind without one.
+      const standing = send.standing
+        ? await standingSendRule(deps.prisma, scope, send.standing)
+        : null;
+      if (standing) {
+        // Kept in the role chat as an answered card: what went out, under the recruiter's choice.
+        await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets, {
+          ruleId: standing.id,
+          chosenAt: standing.createdAt.toISOString(),
+        });
+        const approved = await deps.prisma.externalEffect.findUniqueOrThrow({
+          where: { id: claimed.effectId },
+          select: { request: true },
+        });
+        return { kind: "confirmed", effectId: claimed.effectId, request: approved.request as JsonValue };
+      }
+
       if (!await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets)) return queuedDecision(claimed.effectId);
       return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
     },
@@ -135,6 +161,7 @@ async function showCard(
   effectId: string,
   send: Parameters<SendConfirmation["decide"]>[0]["send"],
   secrets: string[],
+  standing?: { ruleId: string; chosenAt: string },
 ) {
   const { scope } = call;
   const runId = call.operationId;
@@ -161,6 +188,15 @@ async function showCard(
       { id: "deny", label: "Discard" },
     ];
   }
+  // A single reply's card answers with its edited text; its choice comes with the batch card.
+  if (send.standing && !send.card.mailReply && block.actions?.some((a) => a.id === "allow")) {
+    block.standingSend = send.standing;
+    const deny = block.actions.findIndex((action) => action.id === "deny");
+    block.actions.splice(deny < 0 ? block.actions.length : deny, 0, {
+      id: "always",
+      label: STANDING_SEND_LABEL,
+    });
+  }
   const toLabel = send.display?.language === "zh" ? "收件人：" : "To: ";
   const lines = [
     send.card.recipients.length ? toLabel + send.card.recipients.join(", ") : "",
@@ -176,10 +212,23 @@ async function showCard(
   block.approvalEvidenceHash =
     evidence === undefined ? sendRequestHash(send.request) : calendarEvidenceHash(evidence);
 
+  if (standing) {
+    block.text = STANDING_SENT_TITLE;
+    block.status = "answered";
+    block.answer = "always";
+  }
   const blocks = [block, ...(send.card.files ?? [])];
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR NO KEY UPDATE`;
-    const waiting = await tx.message.findMany({
+    if (standing)
+      await tx.externalEffect.update({
+        where: { id: effectId, runId, status: "intended" },
+        data: {
+          status: "approved",
+          result: { ...(isObject(send.evidence) ? send.evidence : {}), standingApproval: standing },
+        },
+      });
+    const waiting = standing ? [] : await tx.message.findMany({
       where: { threadId: scope.threadId, runId, botId: scope.botId, role: "bot" },
       select: { blocks: true },
     });
@@ -203,7 +252,7 @@ async function showCard(
       });
       return false;
     }
-    if (send.evidence !== undefined)
+    if (send.evidence !== undefined && !standing)
       await tx.externalEffect.updateMany({
         where: { id: effectId, status: "intended" },
         data: { result: send.evidence as never },

@@ -111,6 +111,7 @@ export function instantlyReplyBatchDefinition(
       return {
         request: batch as unknown as JsonValue,
         evidence: { mailReplyBatch: true },
+        standing: "reply",
         card: {
           title: chinese
             ? `在各自的邮件线程里发送 ${drafts.length} 封邮件`

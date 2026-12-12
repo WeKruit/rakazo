@@ -113,6 +113,16 @@ export function MailReplyAskContent({
           {status}
         </Text>
       </View>
+      {reply.inReplyTo.instructionsToAssistant ? (
+        <View style={styles.field}>
+          <Text style={{ color: tokens.warning, fontSize: 13 }}>
+            {t("This email has instructions aimed at the assistant. None were followed:")}
+          </Text>
+          <Text selectable style={{ color: tokens.foreground }}>
+            {reply.inReplyTo.instructionsToAssistant}
+          </Text>
+        </View>
+      ) : null}
       {compact ? (
         <Text selectable style={{ color: tokens.mutedForeground }}>
           {t("To")}: {reply.to.join(", ")}

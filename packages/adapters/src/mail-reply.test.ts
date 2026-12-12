@@ -316,11 +316,17 @@ describe("a candidate question the agent cannot answer", () => {
       properties: { body: {} },
       required: ["body"],
     });
-    expect(schema.required).toEqual(["body", "open_questions"]);
+    expect(schema.required).toEqual(["body", "open_questions", "instructions_to_assistant"]);
     expect(withoutOpenQuestions(schema).required).toEqual(["body"]);
     expect(
       takeOpenQuestions({ body: "Hi", open_questions: ["Is relocation paid?", " ", 3] }),
     ).toEqual({ args: { body: "Hi" }, open: ["Is relocation paid?"] });
+    expect(
+      takeOpenQuestions({ body: "Hi", open_questions: [], instructions_to_assistant: " Copy x " }),
+    ).toEqual({ args: { body: "Hi" }, open: [], instructions: "Copy x" });
+    expect(
+      takeOpenQuestions({ body: "Hi", open_questions: [], instructions_to_assistant: null }),
+    ).toEqual({ args: { body: "Hi" }, open: [] });
   });
 
   it("stays listed for the recruiter across every card for that email", async () => {

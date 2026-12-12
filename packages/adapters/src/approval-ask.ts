@@ -191,7 +191,8 @@ export function buildApprovalAskBlock(
         ? truncate(safeDetail, MAX_APPROVAL_DETAIL_LENGTH)
         : safeDetail,
     status: "pending",
-    // A real send is confirmed each time; it is never "always allowed".
+    // A real send is confirmed each time and is never "always allowed" for a tool; a recruiting
+    // email card may add the recruiter's per-role choice (confirmation.ts, standing-send-approval.ts).
     actions: options?.instantlySender
       ? [
           {
