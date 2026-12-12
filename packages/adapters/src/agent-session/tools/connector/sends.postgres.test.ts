@@ -1452,7 +1452,14 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       status: "approved",
       result: { standingApproval: { ruleId: rules[0]!.id } },
     });
-    expect(await p.message.count({ where: { runId: second.id, role: "bot" } })).toBe(0);
+    // No card waits; the send stays visible in the role chat as an answered card.
+    const record = await p.message.findFirstOrThrow({ where: { runId: second.id, role: "bot" } });
+    expect(MessageBlock.array().parse(record.blocks)[0]).toMatchObject({
+      kind: "ask",
+      status: "answered",
+      answer: "always",
+      approvalEffectId: approved.id,
+    });
 
     // A reply, or a send with no standing kind, still shows its card.
     const reply = await services.confirmation.decide({

@@ -128,18 +128,16 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
         ? await standingSendRule(deps.prisma, scope, send.standing)
         : null;
       if (standing) {
-        const approved = await deps.prisma.externalEffect.update({
-          where: { id: claimed.effectId, status: "intended" },
-          data: {
-            status: "approved",
-            result: {
-              ...(isObject(send.evidence) ? send.evidence : {}),
-              standingApproval: { ruleId: standing.id, chosenAt: standing.createdAt.toISOString() },
-            },
-          },
-          select: { id: true, request: true },
+        // Kept in the role chat as an answered card: what went out, under the recruiter's choice.
+        await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets, {
+          ruleId: standing.id,
+          chosenAt: standing.createdAt.toISOString(),
         });
-        return { kind: "confirmed", effectId: approved.id, request: approved.request as JsonValue };
+        const approved = await deps.prisma.externalEffect.findUniqueOrThrow({
+          where: { id: claimed.effectId },
+          select: { request: true },
+        });
+        return { kind: "confirmed", effectId: claimed.effectId, request: approved.request as JsonValue };
       }
 
       if (!await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets)) return queuedDecision(claimed.effectId);
@@ -161,6 +159,7 @@ async function showCard(
   effectId: string,
   send: Parameters<SendConfirmation["decide"]>[0]["send"],
   secrets: string[],
+  standing?: { ruleId: string; chosenAt: string },
 ) {
   const { scope } = call;
   const runId = call.operationId;
@@ -211,10 +210,22 @@ async function showCard(
   block.approvalEvidenceHash =
     evidence === undefined ? sendRequestHash(send.request) : calendarEvidenceHash(evidence);
 
+  if (standing) {
+    block.status = "answered";
+    block.answer = "always";
+  }
   const blocks = [block, ...(send.card.files ?? [])];
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR NO KEY UPDATE`;
-    const waiting = await tx.message.findMany({
+    if (standing)
+      await tx.externalEffect.update({
+        where: { id: effectId, runId, status: "intended" },
+        data: {
+          status: "approved",
+          result: { ...(isObject(send.evidence) ? send.evidence : {}), standingApproval: standing },
+        },
+      });
+    const waiting = standing ? [] : await tx.message.findMany({
       where: { threadId: scope.threadId, runId, botId: scope.botId, role: "bot" },
       select: { blocks: true },
     });
@@ -238,7 +249,7 @@ async function showCard(
       });
       return false;
     }
-    if (send.evidence !== undefined)
+    if (send.evidence !== undefined && !standing)
       await tx.externalEffect.updateMany({
         where: { id: effectId, status: "intended" },
         data: { result: send.evidence as never },
