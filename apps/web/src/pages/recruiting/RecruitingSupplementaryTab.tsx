@@ -103,7 +103,7 @@ export function RecruitingSupplementaryTab({
                       </summary>
                       <dl className="break-all text-xs">
                         <dt>
-                          <Trans>Provider task</Trans>
+                          <Trans>Search task</Trans>
                         </dt>
                         <dd>{observation.providerTaskId}</dd>
                         <dt>

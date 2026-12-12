@@ -80,6 +80,14 @@ export const RolePeopleCountsSchema = z.strictObject({
    * told the recruiter 82 people "do not meet the requirements" when their language was unconfirmed).
    */
   notCountingByGrade: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  /**
+   * For each current hard requirement, how many distinct counted (countedLacking) or not-counting
+   * (notCountingLacking) people leave it unconfirmed. One person lacking two requirements is in
+   * both entries, so these never sum to a total; the totals are countedUnconfirmed and notCounting
+   * (rounds BO, BS, BT 12-12: agents derived "N lack X" from the groups and got it wrong).
+   */
+  countedLacking: z.record(z.string(), z.number().int().positive()).optional(),
+  notCountingLacking: z.record(z.string(), z.number().int().positive()).optional(),
   notCountingByMissing: z
     .array(z.strictObject({ missing: z.array(z.string()).min(1), people: z.number().int().positive() }))
     .optional(),

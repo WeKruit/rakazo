@@ -121,6 +121,7 @@ import {
   projectRecruitingCandidateReport,
   RecruitingPlaybookValidationError,
   recruitingCalibrationIdentity,
+  recruitingLinkedinPersonKey,
   validateRecruitingBrief,
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
@@ -4259,6 +4260,10 @@ export function candidateIndexQuery(
         fields.map(([column]) =>
           column === "name"
             ? Prisma.sql`COALESCE(profile."name"->>'value', c."contactName") AS name`
+            : column === "linkedinUrl"
+              // A person the recruiter saved by link alone is keyed by that profile.
+              ? Prisma.sql`COALESCE(profile."linkedinUrl"->>'value', CASE WHEN starts_with(c."candidateKey", 'linkedin:/in/')
+                THEN 'https://www.linkedin.com' || substr(c."candidateKey", 10) END) AS "linkedinUrl"`
             : column === "evidenceUrls"
               ? Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->'value' AS ${Prisma.raw(`"${column}"`)}`
               : Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->>'value' AS ${Prisma.raw(`"${column}"`)}`,
@@ -7536,7 +7541,11 @@ export async function saveRecruiterSuppliedContact(
       throw new Error(
         "sourceMessageId must be a recruiter message in this role conversation (or its local copy of a forwarded one).",
       );
-    const email = input.email.toLowerCase();
+    const email = input.email?.toLowerCase();
+    // The LinkedIn profile is the person's identity across roles (P7), so a link alone saves them.
+    const linkedin = input.linkedinUrl === undefined ? undefined : recruitingLinkedinPersonKey(input.linkedinUrl);
+    if (linkedin === null) throw new Error("linkedinUrl must be a LinkedIn profile link (linkedin.com/in/...).");
+    if (!email && !linkedin) throw new Error("Give the person's email, LinkedIn profile link, or both.");
     const named =
       input.candidateKey &&
       (await tx.recruitingCandidate.findUnique({
@@ -7549,19 +7558,25 @@ export async function saveRecruiterSuppliedContact(
     const matches = await tx.recruitingCandidate.findMany({
       where: {
         roleId: role.id,
-        OR: [{ contactEmail: exact }, { occurrences: { some: { email: exact } } }],
+        OR: [
+          ...(email ? [{ contactEmail: exact }, { occurrences: { some: { email: exact } } }] : []),
+          ...(linkedin ? [{ candidateKey: linkedin }] : []),
+        ],
       },
       select: { candidateKey: true },
       take: 3,
     });
-    let candidateKey = named ? named.candidateKey : (matches[0]?.candidateKey ?? `contact:${email}`);
+    let candidateKey = named
+      ? named.candidateKey
+      : (matches.find((match) => match.candidateKey === linkedin) ?? matches[0])?.candidateKey ??
+        linkedin ?? `contact:${email}`;
     if (named) {
       // An address already filed under someone else in this role is an identity question.
       if (matches.some((match) => match.candidateKey !== named.candidateKey))
         throw new Error(
           "This address is already saved for another person in this role. Resolve their identity before saving.",
         );
-    } else if (matches.length > 1) {
+    } else if (email && matches.length > 1) {
       const alias = (await readRoleMailContacts(tx, actor, role.id)).find(
         (item) => item.key === `contact:${email}` && item.sources.length === 1,
       );
@@ -7577,9 +7592,12 @@ export async function saveRecruiterSuppliedContact(
     await tx.recruitingCandidate.upsert({
       where: { roleId_candidateKey: { roleId: role.id, candidateKey } },
       create: { roleId: role.id, candidateKey, contactName: input.name, contactEmail: email },
-      update: { ...(input.name ? { contactName: input.name } : {}), contactEmail: email },
+      update: { ...(input.name ? { contactName: input.name } : {}), ...(email ? { contactEmail: email } : {}) },
     });
-    const result = { roleId: role.id, candidateKey, email, sourceMessageId: source.id };
+    const result = {
+      roleId: role.id, candidateKey, ...(email ? { email } : {}), sourceMessageId: source.id,
+      ...(linkedin ? { linkedinUrl: `https://www.linkedin.com${linkedin.slice("linkedin:".length)}` } : {}),
+    };
     await tx.externalEffect.update({
       where: { id: effectId },
       data: { status: "completed", result },

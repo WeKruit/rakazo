@@ -113,7 +113,7 @@ export function SequenceRuns({
   };
   return (
     <section
-      aria-label={t`Sequence contacts`}
+      aria-label={t`People emailed`}
       className="min-w-0 overflow-hidden rounded-xl border bg-card"
     >
       <div className="flex flex-wrap items-center gap-2 border-b p-3">
@@ -125,16 +125,16 @@ export function SequenceRuns({
           />
           <Input
             className="ps-9"
-            aria-label={t`Search sequence runs`}
+            aria-label={t`Search people emailed`}
             name="sequence-run-search"
             autoComplete="off"
-            placeholder={t`Search sequence runs…`}
+            placeholder={t`Search people emailed…`}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
         <NativeSelect
-          aria-label={t`Sequence status filter`}
+          aria-label={t`Sending status filter`}
           value={filter}
           onChange={(event) => onFilter(event.target.value as SequenceRunFilter)}
         >
@@ -181,7 +181,7 @@ export function SequenceRuns({
             <tr>
               <th scope="col" className="w-10 p-3">
                 <Checkbox
-                  aria-label={t`Select loaded sequence contacts`}
+                  aria-label={t`Select loaded people`}
                   checked={allSelected}
                   indeterminate={!allSelected && someSelected}
                   onCheckedChange={(checked) =>
@@ -336,7 +336,7 @@ export function SequenceRuns({
                     <Button
                       size="icon-sm"
                       variant="ghost"
-                      aria-label={t`Export ${person?.name ?? lead.name ?? lead.email}'s sequence record`}
+                      aria-label={t`Export ${person?.name ?? lead.name ?? lead.email}'s email record`}
                       onClick={() => exportRows(new Set([lead.email]))}
                     >
                       <Download size={14} aria-hidden />
@@ -353,33 +353,22 @@ export function SequenceRuns({
           {campaign.leads.length ? (
             <Trans>No contacts match these filters.</Trans>
           ) : (
-            <Trans>No contacts were returned for this sequence.</Trans>
+            <Trans>No one has been emailed yet.</Trans>
           )}
         </p>
       ) : null}
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-xs text-muted-foreground">
         <span>
           {campaign.leadsComplete
-            ? t`${campaign.leads.length} sequence contacts`
+            ? t`${campaign.leads.length} people emailed`
             : t`${campaign.leads.length} contacts loaded · coverage incomplete`}
         </span>
         {onLoadMore ? (
           <Button size="sm" variant="outline" disabled={loadingMore} onClick={onLoadMore}>
-            {loadingMore ? t`Loading…` : t`Load more sequence contacts`}
+            {loadingMore ? t`Loading…` : t`Load more people`}
           </Button>
         ) : null}
       </footer>
-      <details className="border-t px-4 py-3 text-xs text-muted-foreground">
-        <summary className="cursor-pointer">
-          <Trans>Available record details</Trans>
-        </summary>
-        <p className="mt-2 leading-relaxed">
-          <Trans>
-            Step progress, enrollment author and re-enrollment are not available here. These rows
-            show saved sequence contacts, not a complete execution history.
-          </Trans>
-        </p>
-      </details>
     </section>
   );
 }

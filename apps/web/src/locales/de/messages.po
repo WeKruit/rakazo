@@ -214,11 +214,7 @@ msgid "A copy was saved."
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "A draft creation request could not be confirmed. Review the saved sequences before starting another copy."
-msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "a role"
+msgid "A draft request could not be confirmed. Check the saved emails before asking for another draft."
 msgstr ""
 
 #: src/pages/recruiting/InterviewTab.tsx
@@ -835,10 +831,6 @@ msgstr ""
 msgid "Browse MCP servers"
 msgstr ""
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Build from scratch"
-msgstr ""
-
 #: src/pages/KnowledgeSection.tsx
 msgid "Built-in"
 msgstr "Integriert"
@@ -870,20 +862,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Calendar start date"
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
-#: src/pages/recruiting/SequenceTab.tsx
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Campaign"
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Campaign details unavailable"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Campaign not synced"
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -1115,6 +1093,10 @@ msgstr ""
 msgid "Checking…"
 msgstr ""
 
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Choose a batch of emails to see who got them."
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Choose a candidate"
 msgstr ""
@@ -1123,20 +1105,16 @@ msgstr ""
 msgid "Choose a role to see its outreach."
 msgstr ""
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Choose a saved sequence"
-msgstr ""
-
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Choose day"
 msgstr ""
 
-#: src/pages/recruiting/CandidateFeedback.tsx
-msgid "Choose feedback"
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Choose emails"
 msgstr ""
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Choose how to prepare a draft for this role. Creating a draft does not add recipients or send email."
+#: src/pages/recruiting/CandidateFeedback.tsx
+msgid "Choose feedback"
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -1165,10 +1143,6 @@ msgstr ""
 msgid "Clearing…"
 msgstr "Wird geleert…"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clicked"
-msgstr ""
-
 #: src/pages/BotContextMenu.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Client"
@@ -1181,30 +1155,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Clock change; see source times"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone a sequence"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone draft"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone existing sequence"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone sequence"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Cloning…"
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
@@ -1353,10 +1303,6 @@ msgid "Confirm"
 msgstr ""
 
 #: src/components/AskCard.tsx
-msgid "Confirm adding candidates to the campaign"
-msgstr ""
-
-#: src/components/AskCard.tsx
 msgid "Confirm and send"
 msgstr ""
 
@@ -1367,6 +1313,10 @@ msgstr ""
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Löschen bestätigen"
+
+#: src/components/AskCard.tsx
+msgid "Confirm emailing these candidates"
+msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Confirm forwarding email"
@@ -1518,10 +1468,6 @@ msgstr ""
 msgid "Contact"
 msgstr "Kontakt"
 
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Contact campaign associations"
-msgstr ""
-
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Contact details"
 msgstr ""
@@ -1573,10 +1519,6 @@ msgstr ""
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Copied"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Copies email steps and settings into a new draft. Contacts and history stay with the original sequence."
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -1804,7 +1746,7 @@ msgid "Could not load model settings"
 msgstr "Modelleinstellungen konnten nicht geladen werden"
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Could not load more sequence contacts. Try again."
+msgid "Could not load more people. Try again."
 msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
@@ -1897,15 +1839,12 @@ msgid "Could not read the candidate’s submitted materials."
 msgstr "Die eingereichten Unterlagen konnten nicht gelesen werden."
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Could not read this campaign."
-msgstr ""
-
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Could not read this sequence."
+msgid "Could not read these emails."
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Could not read this sequence. Try refreshing."
+msgid "Could not read these emails. Try refreshing."
 msgstr ""
 
 #: src/pages/shell/message-cards.tsx
@@ -2016,10 +1955,6 @@ msgstr "Aktualisierung fehlgeschlagen"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Could not update this task. Try again."
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Could not verify the cloned draft. Refresh the sequence list before trying again."
 msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
@@ -2177,6 +2112,10 @@ msgstr "Dunkel"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Date only; time not supplied"
+msgstr ""
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Date range"
 msgstr ""
 
 #: src/pages/RoutineSchedule.tsx
@@ -2417,11 +2356,15 @@ msgid "Draft a reply to this email."
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Draft an email sequence from this role's saved brief. Show all steps for review; do not add recipients or send."
+msgid "Draft emails"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Draft in role chat"
+msgstr ""
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Draft outreach emails for this role from its saved brief. Show every email for review; do not add recipients or send."
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -2506,8 +2449,21 @@ msgstr ""
 msgid "Email 1"
 msgstr ""
 
+#: src/pages/recruiting/SequenceTab.tsx
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Email batch"
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Email content"
+msgstr ""
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Email details"
+msgstr ""
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "Email details unavailable"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -2568,9 +2524,26 @@ msgstr ""
 msgid "Emails"
 msgstr ""
 
+#: src/pages/recruiting/CrmHistory.tsx
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Emails for this role"
+msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Emails in order"
+msgstr ""
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Emails shown"
+msgstr ""
+
 #. placeholder {0}: setup.sendingAddress
 #: src/pages/recruiting/SetupChecklist.tsx
 msgid "Emails to candidates go out from {0}"
+msgstr ""
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "Emails to this contact"
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
@@ -2869,10 +2842,6 @@ msgstr "Gateway-ID"
 #: src/pages/SettingsOverlay.tsx
 msgid "General"
 msgstr "Allgemein"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Generate from this role"
-msgstr ""
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Get notified when this Bot finishes or needs input"
@@ -3395,6 +3364,10 @@ msgstr "Aktivität wird geladen…"
 msgid "Loading candidate records…"
 msgstr ""
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Loading emails…"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Loading integrations…"
 msgstr "Integrationen werden geladen…"
@@ -3413,10 +3386,6 @@ msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Loading saved results…"
-msgstr ""
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Loading sequence…"
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -3500,6 +3469,10 @@ msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Mailbox not recorded"
+msgstr ""
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "Main"
 msgstr ""
 
 #: src/components/ComputerUpdateProgress.tsx
@@ -3808,14 +3781,6 @@ msgstr ""
 msgid "New section"
 msgstr "Neuer Abschnitt"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "New sequence"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "New sequence name"
-msgstr ""
-
 #: src/pages/KnowledgeSection.tsx
 msgid "New skill"
 msgstr "Neuer Skill"
@@ -3836,14 +3801,6 @@ msgstr ""
 
 #: src/pages/RoutineList.tsx
 msgid "Next {next}"
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Next campaigns"
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Next contact campaigns"
 msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
@@ -3899,10 +3856,6 @@ msgstr ""
 msgid "No client"
 msgstr ""
 
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "No contact campaign associations were returned."
-msgstr ""
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No contacts for this role yet."
 msgstr ""
@@ -3916,7 +3869,15 @@ msgid "No email materials are filed for this candidate in this role."
 msgstr "Für diese Person sind in dieser Position keine E-Mail-Unterlagen abgelegt."
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "No email sequences yet."
+msgid "No emails match your search."
+msgstr ""
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "No emails sent for this role."
+msgstr ""
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "No emails sent to this contact."
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -3970,10 +3931,6 @@ msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "No job description is saved for this role. Add a JD or link when starting recruiting."
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "No loaded sequences match your search."
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -4132,10 +4089,6 @@ msgid "No skills yet"
 msgstr "Noch keine Skills"
 
 #: src/pages/recruiting/CrmHistory.tsx
-msgid "No stored campaign associations were returned for this role."
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
 msgid "No stored messages were returned for this contact."
 msgstr ""
 
@@ -4236,6 +4189,10 @@ msgstr "Nicht gesendet"
 
 #: src/components/AskCard.tsx
 msgid "Not sent yet"
+msgstr ""
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Not synced"
 msgstr ""
 
 #: src/pages/recruiting/DetailPanel.tsx
@@ -4728,11 +4685,6 @@ msgstr ""
 msgid "Preferred contact"
 msgstr "Bevorzugter Kontakt"
 
-#. placeholder {0}: live?.name
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show the exact recipients and saved emails before any send. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
-msgstr ""
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare drafts"
 msgstr ""
@@ -4742,12 +4694,17 @@ msgid "Prepare interview brief"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
+msgid "Prepare personalized first email drafts and follow-up emails for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send or schedule anything."
 msgstr ""
 
 #. placeholder {0}: person.name
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
+msgstr ""
+
+#. placeholder {0}: live?.name
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Prepare to send the saved emails \"{0}\" in this role to more people. Show the exact recipients and emails before any send. If these emails cannot be identified uniquely, ask me which ones. Do not use other emails."
 msgstr ""
 
 #: src/components/LiveWork.tsx
@@ -4767,16 +4724,8 @@ msgstr ""
 msgid "Previous"
 msgstr ""
 
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Previous campaigns"
-msgstr ""
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Previous companies"
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Previous contact campaigns"
 msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
@@ -4785,10 +4734,6 @@ msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Previously processing"
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Primary pipeline campaign"
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4843,18 +4788,6 @@ msgstr ""
 #: src/pages/Onboarding.tsx
 msgid "Provider"
 msgstr "Anbieter"
-
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "Provider status"
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Provider status code"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Provider task"
-msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -5428,11 +5361,6 @@ msgstr ""
 msgid "Role brief"
 msgstr ""
 
-#: src/pages/recruiting/CrmHistory.tsx
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Role campaigns"
-msgstr ""
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Role contact status"
 msgstr ""
@@ -5632,6 +5560,10 @@ msgid "Saved email"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
+msgid "Saved email file"
+msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Saved emails"
 msgstr ""
 
@@ -5670,10 +5602,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Saved role summary"
-msgstr ""
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Saved sequence file"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -5792,7 +5720,7 @@ msgid "Search activity"
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Search and sorting cover loaded sequences"
+msgid "Search and sorting cover loaded emails"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
@@ -5817,6 +5745,14 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
+msgstr ""
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Search emails"
+msgstr ""
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Search emails…"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
@@ -5852,12 +5788,12 @@ msgstr ""
 msgid "Search runs"
 msgstr ""
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Search sequences"
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Search status"
 msgstr ""
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Search sequences…"
+#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
+msgid "Search task"
 msgstr ""
 
 #. placeholder {0}: filters.query.trim()
@@ -5890,18 +5826,6 @@ msgstr ""
 msgid "Select a contact to read their stored messages."
 msgstr ""
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Select a saved sequence to view its contacts."
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Select a sequence"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Select a sequence to view its metrics and contacts."
-msgstr ""
-
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Selected recipient unavailable"
 msgstr ""
@@ -5909,10 +5833,6 @@ msgstr ""
 #: src/pages/SkillAssignments.tsx
 msgid "Selected roles"
 msgstr "Ausgewählte Stellen"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Selected sequence"
-msgstr ""
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Selection basis"
@@ -5930,20 +5850,12 @@ msgstr ""
 msgid "Send feedback"
 msgstr ""
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Send first emails for {role} without asking"
-msgstr ""
-
 #: src/components/AskCard.tsx
 msgid "Send invitation"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send on day"
-msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Send replies for {role} without asking"
 msgstr ""
 
 #: src/pages/recruiting/CandidateFeedback.tsx
@@ -5957,10 +5869,6 @@ msgstr "Versand unbestätigt"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "Mit Enter senden"
-
-#: src/components/AskCard.tsx
-msgid "Send, and don't ask again for this role"
-msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Sender unavailable"
@@ -6007,47 +5915,12 @@ msgstr ""
 msgid "Sent at"
 msgstr ""
 
-#: src/components/AskCard.tsx
-msgid "Sent without asking, as you chose for this role"
-msgstr ""
-
-#: src/components/AskCard.tsx
-msgid "Sent; this role won't ask again"
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Sent emails"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Sentry alert"
-msgstr ""
-
-#: src/pages/recruiting/AccountRecruitingView.tsx
-#: src/pages/recruiting/SequenceTab.tsx
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Sequence"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sequence date range"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sequence details"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sequence name"
-msgstr ""
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Sequence steps"
-msgstr ""
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Sequence steps and delivery status are not included in these stored campaign associations."
-msgstr ""
-
-#: src/pages/recruiting/DetailPanel.tsx
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sequences"
 msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
@@ -6095,10 +5968,6 @@ msgstr ""
 #: src/pages/KnowledgeSection.tsx
 msgid "Shared skills"
 msgstr "Geteilte Skills"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sharing is not reported"
-msgstr ""
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Sharing permitted"
@@ -6525,6 +6394,10 @@ msgstr ""
 msgid "These are requested participant timezones, not verified calendar-host identity. Availability is rechecked before booking."
 msgstr ""
 
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "These emails are not saved for this role."
+msgstr ""
+
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "These replies are not linked to a specific calendar event."
 msgstr ""
@@ -6584,10 +6457,6 @@ msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "This result cannot be displayed yet"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "This sequence is not saved for this role."
 msgstr ""
 
 #: src/pages/shell/message-cards.tsx
@@ -6893,16 +6762,16 @@ msgstr "Chat anzeigen"
 msgid "View details"
 msgstr ""
 
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "View emails"
+msgstr ""
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "View messages"
 msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "View role records"
-msgstr ""
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "View sequence"
 msgstr ""
 
 #: src/pages/SettingsOverlay.tsx
@@ -7078,4 +6947,28 @@ msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
+msgstr ""
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "a role"
+msgstr ""
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send first emails for {role} without asking"
+msgstr ""
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send replies for {role} without asking"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Send, and don't ask again for this role"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Sent without asking, as you chose for this role"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Sent; this role won't ask again"
 msgstr ""

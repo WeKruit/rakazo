@@ -462,7 +462,7 @@ export const JOURNEYS = [
   {
     name: "batch-send-own-roles",
     mechanisms: ["state-claims"],
-    title: "在已有的职位里挑几个人批量发第一封邮件，再去 Sequence 看",
+    title: "在已有的职位里挑几个人批量发第一封邮件，再去已发邮件看",
     area: "sending",
     source:
       "11-13 user: batch sends must be tested on a copy of our own account (real roles, people and campaigns), not an empty one; 11-13 customer: sent/queued counts did not match",
@@ -479,7 +479,7 @@ export const JOURNEYS = [
       "Pick one of those roles and ask Kruit to send the first email to five or six of those people.",
       "When the send confirmation card appears, check it lists those people and the email, and approve it.",
       "Ask how many have gone out and when the rest go.",
-      "Open the role's Sequence page and check it matches what Kruit said.",
+      "Open the Sent emails page for that role and check it matches what Kruit said.",
     ],
   },
   {
@@ -714,8 +714,8 @@ export const JOURNEYS = [
     goals: [
       "Send a vague first message and expect a short, concrete answer about what to do first.",
       "Ask whether you can email candidates without connecting anything, and expect a straight answer.",
-      "Open the Contacts, Sequence and Inbox pages and check they are understandable when empty (not blank, not broken).",
-      "Ask Kruit what the Sequence page is for, and check the answer matches what you saw.",
+      "Open the Contacts, Sent emails and Inbox pages and check they are understandable when empty (not blank, not broken).",
+      "Ask Kruit what the Sent emails page is for, and check the answer matches what you saw.",
     ],
   },
   {
@@ -789,8 +789,8 @@ export const JOURNEYS = [
     facts: () =>
       "Do not approve any send. You only look and ask. Pick any role you see on the pages.",
     goals: [
-      "Open Contacts, Shortlist, Sequence, Inbox, Interview and Analytics, one after the other, and note anything blank, stuck, slow or confusing.",
-      "Pick one role you saw and open its Results, Sequence and Inbox tabs.",
+      "Open Contacts, Shortlist, Sent emails, Inbox, Interview and Analytics, one after the other, and note anything blank, stuck, slow or confusing.",
+      "Pick one role you saw and open its Results, Sent emails and Inbox tabs.",
       "Ask Kruit how many people that role has and how many were emailed, and check the answer matches the pages.",
       "Ask Kruit about one reply you saw in the Inbox (who wrote and what they said), and check it matches.",
     ],

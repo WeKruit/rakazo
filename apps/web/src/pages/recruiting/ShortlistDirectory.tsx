@@ -179,7 +179,7 @@ export function ShortlistDirectory({
             disabled={!onAskChat || !candidateFresh}
             onClick={() => setEnroll(true)}
           >
-            <Trans>Add to sequence</Trans>
+            <Trans>Email them</Trans>
           </Button>
           <Button
             size="sm"

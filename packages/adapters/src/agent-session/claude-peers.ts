@@ -427,6 +427,8 @@ export async function openClaudePeer(scope: PeerScope) {
     async deliverOpening(
       opened: { address: string; threadId: string; groupId: string },
       source: RecruiterSource,
+      // Kruit's reading of the recruiter's words: false when they said not to look for people yet.
+      opening: { searchNow?: boolean } = {},
     ) {
       if (!home || !source?.messageId) return undefined;
       const copied = await prisma.message.findFirst({
@@ -444,7 +446,7 @@ export async function openClaudePeer(scope: PeerScope) {
       // role opened, behind the hand-off's reads and writes).
       const roleId = opened.address.startsWith("role-") ? opened.address.slice("role-".length) : "";
       const query = source.words?.trim();
-      if (roleId && query)
+      if (roleId && query && opening.searchNow !== false)
         await scope.jobs
           ?.enqueue(
             recruitingOpeningSearchJob({
