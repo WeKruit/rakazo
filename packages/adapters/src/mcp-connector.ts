@@ -112,6 +112,7 @@ import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
+import { armOutreachSync } from "./outreach-people-sync.js";
 import {
   FULLENRICH_MCP,
   INSTANTLY_MCP,
@@ -2286,6 +2287,14 @@ export class McpConnector implements ConnectorProvider {
             getLogger().warn("mail_push.instantly.draft_subscription_failed", { campaignId: id }),
           );
       }
+      await armOutreachSync(
+        { prisma: this.prisma, jobs: this.options.jobs },
+        context,
+        credential.server.id,
+        call.route!.toolName,
+        call.args,
+        result,
+      );
       if (call.route!.toolName === "native_instantly_get_email") await assertScope();
       if (emailScope && call.route!.toolName === "native_instantly_get_email") {
         const email = readInstantlyEmail(result);
@@ -2396,6 +2405,7 @@ export class McpConnector implements ConnectorProvider {
             : `The email service's ${call.route!.toolName} failed.${detail}`,
         // Once a write was sent, the provider may have done it: its outcome is unknown.
         ...(wrote && writeOutcomeUnknown(error) ? { outcome: "uncertain" as const } : {}),
+        ...(error instanceof InstantlyRestError ? { status: error.status } : {}),
       };
     } finally {
       await safeFetch.close().catch(() => undefined);

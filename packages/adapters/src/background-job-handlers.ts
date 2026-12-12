@@ -44,6 +44,7 @@ import {
   pauseRoutineAfterRepeatedFailures,
   skipRoutineWithoutNewActivity,
 } from "./routine-precondition.js";
+import { syncOutreachPeople } from "./outreach-people-sync.js";
 import { waitForSendingMailbox } from "./sending-mailbox-wait.js";
 import { stageDeliveryRestricted } from "./stage-delivery.js";
 import { expireTaughtSkillTeaching } from "./teaching-session.js";
@@ -228,6 +229,16 @@ export function createBackgroundJobHandlers(deps: {
           prisma: deps.prisma,
           jobs: deps.jobs,
           events: deps.events,
+          ...(deps.connector ? { connector: deps.connector } : {}),
+        },
+        payload,
+      );
+    },
+    "recruiting_outreach.sync": async (payload) => {
+      await syncOutreachPeople(
+        {
+          prisma: deps.prisma,
+          jobs: deps.jobs,
           ...(deps.connector ? { connector: deps.connector } : {}),
         },
         payload,

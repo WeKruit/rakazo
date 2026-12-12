@@ -2,7 +2,7 @@ import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { checkOperatorAlerts } from "./operator-alerts.js";
+import { checkOperatorAlerts, OPERATOR_ALERT_RULES } from "./operator-alerts.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -99,5 +99,36 @@ describePostgres("operator alerts (PostgreSQL)", () => {
     expect(
       await prisma.operatorAlert.findUnique({ where: { key: "site_not_ready" } }),
     ).toMatchObject({ firingSince: new Date(start + 8 * MINUTE) });
+  });
+  it("names a write that waits on another transaction's lock and the transaction left open", async () => {
+    const rule = (key: string) => OPERATOR_ALERT_RULES.find((candidate) => candidate.key === key)!;
+    await prisma.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS alert_lock_probe (id int PRIMARY KEY)");
+    const holder = await db.pool.connect();
+    const waiter = await db.pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("INSERT INTO alert_lock_probe VALUES (1)");
+      const waiting = waiter.query("INSERT INTO alert_lock_probe VALUES (1) ON CONFLICT DO NOTHING");
+      await vi.waitFor(async () => {
+        const [row] = await prisma.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`;
+        expect(row?.n).toBeGreaterThan(0);
+      });
+      const soon = { prisma, now: new Date() };
+      const later = { prisma, now: new Date(Date.now() + 2 * MINUTE) };
+      expect(await rule("lock_waits").check(soon)).toBeNull();
+      expect(await rule("lock_waits").check(later)).toMatch(/^1 statement has waited .* on a lock held by: INSERT INTO alert_lock_probe/);
+      expect(await rule("idle_transactions").check(soon)).toBeNull();
+      expect(await rule("idle_transactions").check(later)).toMatch(/^1 transaction has stayed open/);
+      await holder.query("ROLLBACK");
+      await waiting;
+      expect(await rule("lock_waits").check(later)).toBeNull();
+      expect(await rule("idle_transactions").check(later)).toBeNull();
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+      waiter.release();
+      await prisma.$executeRawUnsafe("DROP TABLE IF EXISTS alert_lock_probe");
+    }
   });
 });

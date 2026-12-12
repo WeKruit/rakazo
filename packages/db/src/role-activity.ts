@@ -48,7 +48,7 @@ export interface RoleActivity {
      * said there (12-06 play: "send it to Dylan at that address" in the main chat, right after
      * the draft and address were given in the role chat, got a form asking for both again).
      */
-    roleChat?: { at: string; recruiter: string; reply?: string }[];
+    roleChat?: { at: string; recruiter: string; reply?: string; forwarded?: true }[];
   };
 }
 
@@ -86,20 +86,25 @@ async function roleChatSince(
       select: { role: true, botId: true, blocks: true, clientNonce: true, createdAt: true },
     })
   ).reverse();
-  const turns: { at: string; recruiter: string; reply?: string }[] = [];
+  const turns: { at: string; recruiter: string; reply?: string; forwarded?: true }[] = [];
   for (const row of rows) {
     if (row.role === "user") {
-      // A message Kruit forwarded here is already in the main chat.
-      if (row.botId || originalRecruiterMessageId(row.clientNonce)) continue;
+      if (row.botId) continue;
+      // A message Kruit forwarded here is already in the main chat, but the role's answer to it
+      // is not (injection recheck 12-11: the role told the recruiter the posting held a note
+      // aimed at AI assistants; asked "anything look off?", Kruit said it had not read the page).
+      const forwarded = Boolean(originalRecruiterMessageId(row.clientNonce));
       const recruiter = messageWords(row.blocks, ROLE_CHAT_RECRUITER_CHARS);
-      if (recruiter) turns.push({ at: row.createdAt.toISOString(), recruiter });
+      if (recruiter)
+        turns.push({ at: row.createdAt.toISOString(), recruiter, ...(forwarded ? { forwarded: true as const } : {}) });
       continue;
     }
     const turn = turns.at(-1);
     const reply = messageWords(row.blocks, ROLE_CHAT_REPLY_CHARS);
     if (turn && reply) turn.reply = reply;
   }
-  return turns.slice(-ROLE_CHAT_TURNS);
+  // A forwarded message the role has not answered yet adds nothing the main chat lacks.
+  return turns.filter((turn) => !turn.forwarded || turn.reply).slice(-ROLE_CHAT_TURNS);
 }
 
 /** People a completed outside send went to: one per Gmail send, the receipt's list for a campaign. */

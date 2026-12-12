@@ -66,6 +66,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     effectiveCrmSelection,
     openRecruitingView,
     recruitingViewHref,
+    openAccountView,
+    accountViewHref,
     transcriptArtifactTarget,
     openCrmRole,
     startNewRole,
@@ -182,8 +184,10 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             groupId={roleGroup ?? undefined}
             query={query}
             view={recruitingWorkspaceView}
-            onView={openRecruitingView}
-            viewHref={recruitingViewHref}
+            onView={openAccountView}
+            viewHref={accountViewHref}
+            onRoleView={openRecruitingView}
+            roleViewHref={recruitingViewHref}
             kruitHref={kruitHref}
             inboxUnread={
               inboxSummary.failed

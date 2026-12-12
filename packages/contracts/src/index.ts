@@ -22,6 +22,7 @@ export * from "./recruiting.js";
 export * from "./recruiting-account.js";
 export * from "./recruiting-analytics.js";
 export * from "./recruiting-contacts.js";
+export * from "./recruiting-sent-people.js";
 export * from "./recruiting-crm.js";
 export * from "./recruiting-exa.js";
 export * from "./recruiting-global-inbox.js";

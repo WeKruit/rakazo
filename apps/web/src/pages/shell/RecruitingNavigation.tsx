@@ -13,7 +13,7 @@ import {
   Send,
   Users,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { ListPager } from "../../components/ListPager";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { groupIsWorking } from "../../lib/bot-run-status";
@@ -102,6 +102,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   onPrefetchRole,
   onGlobalChat,
   viewHref,
+  onRoleView,
+  roleViewHref,
   kruitHref,
   kruitCurrent,
   kruitDisabled,
@@ -115,7 +117,11 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   /** The role list has not arrived yet. */
   loading?: boolean;
   onGlobalChat?: () => void;
+  /** The top destinations: always every role. */
   viewHref: (view: RecruitingWorkspaceView) => string;
+  /** The open role's own pages, listed under it; defaults to the top destinations. */
+  onRoleView?: (view: RecruitingWorkspaceView) => void;
+  roleViewHref?: (view: RecruitingWorkspaceView) => string;
   kruitHref?: string;
   kruitCurrent?: boolean;
   kruitDisabled?: boolean;
@@ -335,6 +341,12 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     { view: "inbox", label: t`Inbox`, Icon: Inbox },
     { view: "interview", label: t`Interview`, Icon: CalendarDays },
   ] as const;
+  // A role is open: the top destinations still mean every role, so only its own links are current.
+  const inRole = Boolean(groupId || crmSelection);
+  const matches = (target: RecruitingWorkspaceView, current: RecruitingWorkspaceView) =>
+    current === target ||
+    (target === "contacts" && ["shortlist", "results"].includes(current)) ||
+    (target === "sequence" && current === "analytics");
   // Kruit and "All roles" each mark a different kind of page, so only one is ever current.
   const workspaceView = [
     "roles",
@@ -422,13 +434,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
           <Button
             key={target}
             variant="ghost"
-            aria-current={
-              view === target ||
-              (target === "contacts" && view === "shortlist") ||
-              (target === "sequence" && view === "analytics")
-                ? "page"
-                : undefined
-            }
+            aria-current={!inRole && matches(target, view) ? "page" : undefined}
             role="link"
             aria-label={label}
             title={label}
@@ -568,109 +574,146 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
             <Trans>All roles</Trans>
           </Button>
           {visibleGroups.map((group) => (
-            <div key={group.id} className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                className="hire-role-button h-auto min-h-9 min-w-0 flex-1 justify-start gap-3 rounded-lg px-2.5 py-1.5 text-start text-sm font-normal disabled:opacity-100"
-                aria-current={group.id === groupId ? "page" : undefined}
-                aria-busy={creating(group) || undefined}
-                disabled={creating(group)}
-                onMouseEnter={() => onPrefetchRole?.(group.id)}
-                onFocus={() => onPrefetchRole?.(group.id)}
-                onClick={() => {
-                  const role = routableCrmRoles.find(
-                    (role) =>
-                      group.crmRoleReference?.sourceId === role.selection.serverId &&
-                      group.crmRoleReference.organizationId === role.selection.organizationId &&
-                      group.crmRoleReference.crmRoleId === role.crmRoleId,
-                  );
-                  if (role) onOpenCrmRole?.(role.selection, group.id);
-                  else onOpenRole(group.id);
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  onRoleMenu(group.id, event.currentTarget, { x: event.clientX, y: event.clientY });
-                }}
-              >
-                {creating(group) || waitsOnUser(group) ? (
+            <Fragment key={group.id}>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  className="hire-role-button h-auto min-h-9 min-w-0 flex-1 justify-start gap-3 rounded-lg px-2.5 py-1.5 text-start text-sm font-normal disabled:opacity-100"
+                  aria-current={group.id === groupId ? "page" : undefined}
+                  aria-busy={creating(group) || undefined}
+                  disabled={creating(group)}
+                  onMouseEnter={() => onPrefetchRole?.(group.id)}
+                  onFocus={() => onPrefetchRole?.(group.id)}
+                  onClick={() => {
+                    const role = routableCrmRoles.find(
+                      (role) =>
+                        group.crmRoleReference?.sourceId === role.selection.serverId &&
+                        group.crmRoleReference.organizationId === role.selection.organizationId &&
+                        group.crmRoleReference.crmRoleId === role.crmRoleId,
+                    );
+                    if (role) onOpenCrmRole?.(role.selection, group.id);
+                    else onOpenRole(group.id);
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    onRoleMenu(group.id, event.currentTarget, {
+                      x: event.clientX,
+                      y: event.clientY,
+                    });
+                  }}
+                >
+                  {creating(group) || waitsOnUser(group) ? (
+                    <span
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full bg-warning",
+                        creating(group) && "animate-pulse",
+                      )}
+                      title={
+                        creating(group)
+                          ? t`Creating role…`
+                          : group.attention === "approval"
+                            ? t`Needs confirmation`
+                            : t`Needs input`
+                      }
+                    >
+                      <span className="sr-only">
+                        {creating(group)
+                          ? t`Creating role…`
+                          : group.attention === "approval"
+                            ? t`Needs confirmation`
+                            : t`Needs input`}
+                      </span>
+                    </span>
+                  ) : groupIsWorking(group) ? (
+                    <span
+                      data-testid="role-working"
+                      className="size-1.5 shrink-0 animate-pulse rounded-full bg-muted-foreground"
+                      title={t`Working…`}
+                    >
+                      <span className="sr-only">{t`Working…`}</span>
+                    </span>
+                  ) : null}
                   <span
                     className={cn(
-                      "size-1.5 shrink-0 rounded-full bg-warning",
-                      creating(group) && "animate-pulse",
+                      "min-w-0 flex-1 overflow-hidden",
+                      (waitsOnUser(group) || group.unread) && "font-semibold",
                     )}
-                    title={
-                      creating(group)
-                        ? t`Creating role…`
-                        : group.attention === "approval"
-                          ? t`Needs confirmation`
-                          : t`Needs input`
-                    }
+                    dir="auto"
+                    title={group.name}
                   >
-                    <span className="sr-only">
-                      {creating(group)
-                        ? t`Creating role…`
-                        : group.attention === "approval"
-                          ? t`Needs confirmation`
-                          : t`Needs input`}
-                    </span>
+                    <span className="hire-role-name block">{group.name}</span>
+                    {clientOf(group) ? (
+                      <span className="block truncate text-xs font-normal text-muted-foreground">
+                        {clientOf(group)}
+                      </span>
+                    ) : null}
+                    {activityOf(group)}
+                    {(titleCounts.get(group.name.trim().toLocaleLowerCase()) ?? 0) > 1 ? (
+                      <time
+                        dateTime={group.createdAt}
+                        className="ms-1 text-xs font-normal text-muted-foreground"
+                      >
+                        {new Date(group.createdAt).toLocaleString(i18n.locale, {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}
+                      </time>
+                    ) : null}
                   </span>
-                ) : groupIsWorking(group) ? (
-                  <span
-                    data-testid="role-working"
-                    className="size-1.5 shrink-0 animate-pulse rounded-full bg-muted-foreground"
-                    title={t`Working…`}
-                  >
-                    <span className="sr-only">{t`Working…`}</span>
-                  </span>
-                ) : null}
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 overflow-hidden",
-                    (waitsOnUser(group) || group.unread) && "font-semibold",
-                  )}
-                  dir="auto"
-                  title={group.name}
+                  {waitsOnUser(group) ? null : group.unread ? (
+                    <span
+                      className="size-1.5 shrink-0 rounded-full bg-link"
+                      role="img"
+                      aria-label={t`Unread`}
+                    />
+                  ) : null}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={creating(group)}
+                  aria-label={t`Actions for ${group.name}`}
+                  onClick={(event) => {
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    onRoleMenu(group.id, event.currentTarget, { x: bounds.left, y: bounds.bottom });
+                  }}
                 >
-                  <span className="hire-role-name block">{group.name}</span>
-                  {clientOf(group) ? (
-                    <span className="block truncate text-xs font-normal text-muted-foreground">
-                      {clientOf(group)}
-                    </span>
-                  ) : null}
-                  {activityOf(group)}
-                  {(titleCounts.get(group.name.trim().toLocaleLowerCase()) ?? 0) > 1 ? (
-                    <time
-                      dateTime={group.createdAt}
-                      className="ms-1 text-xs font-normal text-muted-foreground"
-                    >
-                      {new Date(group.createdAt).toLocaleString(i18n.locale, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })}
-                    </time>
-                  ) : null}
-                </span>
-                {waitsOnUser(group) ? null : group.unread ? (
-                  <span
-                    className="size-1.5 shrink-0 rounded-full bg-link"
-                    role="img"
-                    aria-label={t`Unread`}
-                  />
-                ) : null}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                disabled={creating(group)}
-                aria-label={t`Actions for ${group.name}`}
-                onClick={(event) => {
-                  const bounds = event.currentTarget.getBoundingClientRect();
-                  onRoleMenu(group.id, event.currentTarget, { x: bounds.left, y: bounds.bottom });
-                }}
-              >
-                <MoreHorizontal size={15} aria-hidden="true" />
-              </Button>
-            </div>
+                  <MoreHorizontal size={15} aria-hidden="true" />
+                </Button>
+              </div>
+              {group.id === groupId ? (
+                // The open role's own pages, nested under it (Linear's team pages; NN/g local navigation).
+                <ul aria-label={group.name} className="hire-role-pages">
+                  {destinations.map(({ view: target, label, Icon }) => {
+                    const roleTarget = target === "contacts" ? "results" : target;
+                    return (
+                      <li key={target}>
+                        <a
+                          href={(roleViewHref ?? viewHref)(roleTarget)}
+                          aria-current={matches(target, view) ? "page" : undefined}
+                          className="hire-role-page"
+                          onClick={(event) => {
+                            if (
+                              event.button !== 0 ||
+                              event.metaKey ||
+                              event.ctrlKey ||
+                              event.shiftKey ||
+                              event.altKey
+                            )
+                              return;
+                            event.preventDefault();
+                            (onRoleView ?? onView)(roleTarget);
+                          }}
+                        >
+                          <Icon size={15} aria-hidden="true" />
+                          {label}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </Fragment>
           ))}
           {shownCrmRoles.map((role) => (
             <div key={JSON.stringify(role.selection)} className="flex items-center gap-1">

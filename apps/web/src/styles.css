@@ -299,6 +299,36 @@ body,
 [data-product-view="recruiting"] .hire-role-heading {
   color: color-mix(in oklab, var(--foreground) 68%, transparent);
 }
+/* The open role's own pages, indented under it so they read as that role's, not every role's. */
+[data-product-view="recruiting"] .hire-role-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 18px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--border);
+}
+[data-product-view="recruiting"] .hire-role-page {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: color-mix(in oklab, var(--foreground) 80%, transparent);
+  font-size: 13px;
+}
+[data-product-view="recruiting"] .hire-role-page:hover {
+  background: var(--sidebar-accent);
+}
+[data-product-view="recruiting"] .hire-role-page:focus-visible {
+  outline: 2px solid var(--ring);
+}
+[data-product-view="recruiting"] .hire-role-page[aria-current="page"] {
+  background: color-mix(in oklab, var(--foreground) 9%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+}
 /* A role's name wraps to a second line before it is cut, so similar names stay distinguishable. */
 [data-product-view="recruiting"] .hire-role-name {
   display: -webkit-box;
