@@ -44,6 +44,19 @@ const isAgentBehaviour = (path) =>
 export const PRODUCT_CODE = /^(?:packages|apps)\/.+\.(?:[cm]?[jt]sx?)$/;
 const MIGRATION_FILE = /^packages\/db\/prisma\/migrations\/[^/]+\/migration\.sql$/;
 const LIFTS_TIMEOUT = /^\s*set\s+statement_timeout\s*=\s*0\s*;/im;
+const ACTOR_POLICY = /create\s+policy\s+"?rakazo_actor_isolation"?\s+on\s+(?:public\.)?"?(\w+)"?/gi;
+
+export function actorPolicyTables(sql) {
+  return [...new Set([...sql.matchAll(ACTOR_POLICY)].map((match) => match[1].toLowerCase()))];
+}
+
+export function grantsActor(sql, table) {
+  const grant = new RegExp(
+    `grant\\s+[^;]*\\bon\\s+(?:table\\s+)?[^;]*\\b"?${table}"?\\b[^;]*\\bto\\s+rakazo_actor\\b`,
+    "i",
+  );
+  return grant.test(sql);
+}
 const TEST_CODE = /\.test\.[cm]?[jt]sx?$|\/e2e\/|^packages\/testkit\//;
 /**
  * A read of a tool result's or request's JSON fields in SQL (`result->>'…'`, `args->'…'`): state
@@ -144,6 +157,22 @@ export function evaluate({ files, body, isReferenced }) {
         `${file.path} has no "SET statement_timeout = 0;". Start every migration with it, so a ` +
           "long statement is never cancelled halfway through a release.",
       );
+    }
+  }
+
+  // Production's actor role holds only what migrations grant it (staging and tests grant it every
+  // table), so a policy the actor reads or writes through needs its grant in the same migration.
+  for (const file of files) {
+    if (file.status !== "A" || !MIGRATION_FILE.test(file.path)) continue;
+    for (const table of actorPolicyTables(file.text ?? "")) {
+      if (!grantsActor(file.text ?? "", table)) {
+        fail(
+          "actor-grant",
+          `${file.path} gives ${table} the actor isolation policy but no "GRANT ... ON ${table} TO ` +
+            'rakazo_actor". Production\'s actor role has only migration grants; without it every ' +
+            "read or write through the policy is refused there (and passes on staging).",
+        );
+      }
     }
   }
 
