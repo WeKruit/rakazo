@@ -10,7 +10,12 @@ import {
   openVerifiedRecruitingCrmWorkspace,
   recruitingCrmConversationId,
 } from "./recruiting.js";
-import { readSyncedCrmRoles } from "./recruiting-crm-sync.js";
+import {
+  listSyncedRecruitingCrmRoleCampaigns,
+  listSyncedRecruitingCrmScopeRoles,
+  readSyncedCrmRoles,
+  readSyncedRecruitingCrmRole,
+} from "./recruiting-crm-sync.js";
 import { getRecruitingWorkspaces } from "./recruiting-workspaces.js";
 
 const suite = process.env.VERIFY_DATABASE ? describe.sequential : describe.skip;
@@ -354,5 +359,119 @@ suite("verified legacy CRM workspace", () => {
         },
       ],
     });
+  });
+  it("reads one synced CRM role and pages its campaigns for the owner only", async () => {
+    const mcpServerId = `campaigns-${id}`;
+    await prisma.mcpServer.create({
+      data: {
+        id: mcpServerId,
+        userId,
+        spaceId,
+        name: mcpServerId,
+        slug: mcpServerId,
+        endpoint: "https://campaigns.example.test/mcp",
+        transport: "streamable_http",
+        enabled: true,
+      },
+    });
+    const scope = { mcpServerId, organizationId: target.organizationId };
+    const roleId = "00000000-0000-4000-8000-0000000000e1";
+    const syncedAt = new Date("2026-12-11T00:00:00.000Z");
+    const owner = { userId, spaceId, mcpServerId, organizationId: target.organizationId };
+    await prisma.recruitingCrmRole.createMany({
+      data: [
+        {
+          ...owner,
+          crmRoleId: roleId,
+          clientId: target.crmClientId,
+          clientLabel: "Client",
+          roleLabel: "Live",
+          syncedAt,
+        },
+        {
+          ...owner,
+          crmRoleId: "00000000-0000-4000-8000-0000000000e2",
+          clientId: target.crmClientId,
+          clientLabel: "Client",
+          roleLabel: "Gone",
+          syncedAt,
+          archivedAt: syncedAt,
+        },
+      ],
+    });
+    const campaign = (n: number, created: string | null, archivedAt: Date | null = null) => ({
+      ...owner,
+      crmCampaignId: `c${n}`,
+      name: `Campaign ${n}`,
+      status: n,
+      crmRoleId: roleId,
+      campaignCreatedAt: created ? new Date(created) : null,
+      mirrorSyncedAt: syncedAt,
+      syncedAt,
+      archivedAt,
+    });
+    await prisma.recruitingCrmCampaign.createMany({
+      data: [
+        campaign(1, "2026-12-01T00:00:00.000Z"),
+        campaign(2, "2026-12-03T00:00:00.000Z"),
+        campaign(3, null),
+        campaign(4, "2026-12-04T00:00:00.000Z", syncedAt),
+      ],
+    });
+    const stranger = { ...actor, userId: `stranger-${id}` };
+
+    expect(await readSyncedRecruitingCrmRole(prisma, actor, scope, roleId)).toEqual({
+      crmRoleId: roleId,
+      clientId: target.crmClientId,
+      clientLabel: "Client",
+      roleLabel: "Live",
+      summary: null,
+    });
+    expect(await readSyncedRecruitingCrmRole(prisma, stranger, scope, roleId)).toBeNull();
+    expect(await listSyncedRecruitingCrmScopeRoles(prisma, actor, scope)).toEqual([
+      { crmRoleId: roleId, clientId: target.crmClientId, clientLabel: "Client", roleLabel: "Live", summary: null },
+    ]);
+    expect(await listSyncedRecruitingCrmScopeRoles(prisma, stranger, scope)).toBeNull();
+    expect(
+      await readSyncedRecruitingCrmRole(
+        prisma,
+        actor,
+        scope,
+        "00000000-0000-4000-8000-0000000000e2",
+      ),
+    ).toBeNull();
+
+    const first = await listSyncedRecruitingCrmRoleCampaigns(prisma, actor, scope, roleId, {
+      offset: 0,
+      limit: 2,
+    });
+    expect(first?.items.map((item) => item.id)).toEqual(["c2", "c1"]);
+    expect(first?.nextOffset).toBe(2);
+    const second = await listSyncedRecruitingCrmRoleCampaigns(prisma, actor, scope, roleId, {
+      offset: 2,
+      limit: 2,
+    });
+    expect(second).toEqual({
+      items: [{ id: "c3", name: "Campaign 3", status: 3, syncedAt: syncedAt.toISOString() }],
+      nextOffset: null,
+    });
+    expect(
+      await listSyncedRecruitingCrmRoleCampaigns(prisma, stranger, scope, roleId, {
+        offset: 0,
+        limit: 2,
+      }),
+    ).toBeNull();
+    expect(
+      await listSyncedRecruitingCrmRoleCampaigns(
+        prisma,
+        actor,
+        scope,
+        "00000000-0000-4000-8000-0000000000e2",
+        {
+          offset: 0,
+          limit: 2,
+        },
+      ),
+    ).toBeNull();
   });
 });

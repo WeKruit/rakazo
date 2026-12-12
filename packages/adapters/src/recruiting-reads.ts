@@ -3429,6 +3429,28 @@ export async function getRecruitingCrmData(
         });
       }
 
+      // The sync saves each role's campaigns; the live view is read only when the copy does not
+      // hold the role yet.
+      await sourceFence(server, "get_crm_role");
+      const stored = await recruiting.listSyncedRecruitingCrmRoleCampaigns(
+        deps.prisma,
+        actor,
+        { mcpServerId: server.id, organizationId: input.organizationId },
+        input.crmRoleId,
+        { offset, limit },
+      );
+      if (stored) {
+        invalidateFences();
+        await sourceFence(server, "get_crm_role");
+        return finish({
+          operation: input.operation,
+          scope: "stored_role_campaigns",
+          crmRoleId: input.crmRoleId,
+          items: stored.items,
+          offset,
+          nextOffset: stored.nextOffset,
+        });
+      }
       const page = parse(
         RecruitingCrmRoleCampaignsReadSchema,
         await read(server, "get_crm_role", {
@@ -3463,8 +3485,22 @@ export async function getRecruitingCrmData(
         nextOffset: page.next_offset,
       });
     }
-    if (input.operation === "roles")
+    if (input.operation === "roles") {
+      if (options?.source === "projection") {
+        // A page lists the roles the CRM sync saved; the sync itself reads them live.
+        await sourceFence(server, "list_crm_roles");
+        const stored = await recruiting.listSyncedRecruitingCrmScopeRoles(deps.prisma, actor, {
+          mcpServerId: server.id,
+          organizationId: input.organizationId,
+        });
+        if (stored) {
+          invalidateFences();
+          await sourceFence(server, "list_crm_roles");
+          return finish({ operation: input.operation, items: stored });
+        }
+      }
       return finish({ operation: input.operation, items: await roles() });
+    }
     if (input.operation === "roleMail") {
       const offset = pageOffset(input);
       const limit = input.limit ?? 25;
@@ -3693,7 +3729,18 @@ export async function getRecruitingCrmData(
     if (input.operation === "candidates") {
       const trim = (text: string) => text.replace(/^ +| +$/g, "");
       let selectedRole = null;
-      if (input.crmRoleId) {
+      if (input.crmRoleId && options?.source === "projection") {
+        // The stored contacts are linked by CRM role id, and the sync saved that role with them;
+        // reading it live again would only re-check the copy against the CRM it came from.
+        await sourceFence(server, "list_crm_candidates");
+        selectedRole = await recruiting.readSyncedRecruitingCrmRole(
+          deps.prisma,
+          actor,
+          { mcpServerId: server.id, organizationId: input.organizationId },
+          input.crmRoleId,
+        );
+        if (!selectedRole) throw unavailable({ check: "consistency", at: 12 });
+      } else if (input.crmRoleId) {
         const [choices, row] = await Promise.all([
           roles(),
           read(server, "get_crm_role", {
@@ -3701,25 +3748,21 @@ export async function getRecruitingCrmData(
             p_role: input.crmRoleId,
           }).then((value) => parse(RecruitingCrmRoleReadSchema, value)),
         ]);
-        // Stored contacts are linked by CRM role ID. Only the live candidate endpoint
-        // selects by client and role labels, so only that read requires unique labels.
-        const byId = options?.source === "projection";
-        const matches = choices.filter((role) =>
-          byId
-            ? role.crmRoleId === input.crmRoleId
-            : trim(role.clientLabel) === trim(row.client_label) &&
-              trim(role.roleLabel) === trim(row.role_label),
+        // The live candidate endpoint selects by client and role labels, so the labels must
+        // name exactly this role.
+        const matches = choices.filter(
+          (role) =>
+            trim(role.clientLabel) === trim(row.client_label) &&
+            trim(role.roleLabel) === trim(row.role_label),
         );
         if (
-          (!byId && (!trim(row.client_label) || !trim(row.role_label))) ||
+          !trim(row.client_label) ||
+          !trim(row.role_label) ||
           row.role_spec_id !== input.crmRoleId ||
           matches.length !== 1 ||
           matches[0]!.crmRoleId !== input.crmRoleId ||
           matches[0]!.clientId !== row.client_id
         ) {
-          // An unlisted or inconsistent binding cannot contribute stored contacts.
-          // Calendar results from other authorized sources keep their own coverage.
-          if (byId) throw unavailable({ check: "consistency", at: 12 });
           throw new ORPCError("CONFLICT", {
             message: "This CRM role could not be matched unambiguously. Refresh the roles.",
           });

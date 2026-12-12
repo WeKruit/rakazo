@@ -294,6 +294,74 @@ export function syncRecruitingCrmMessages(
   });
 }
 
+/**
+ * One synced CRM role in the shape the CRM browse reads return, or null when the copy does not
+ * hold it (unknown coverage). Authorized caller must fence its live connection first.
+ */
+export async function readSyncedRecruitingCrmRole(
+  prisma: PrismaClient,
+  actor: Actor,
+  scope: CrmSyncScope,
+  crmRoleId: string,
+) {
+  return prisma.recruitingCrmRole.findFirst({
+    where: { ...owned(actor, scope), crmRoleId, archivedAt: null },
+    select: { crmRoleId: true, clientId: true, clientLabel: true, roleLabel: true, summary: true },
+  });
+}
+
+/**
+ * One CRM organization's synced roles, or null when the copy holds none (never synced).
+ * Authorized caller must fence its live connection first.
+ */
+export async function listSyncedRecruitingCrmScopeRoles(
+  prisma: PrismaClient,
+  actor: Actor,
+  scope: CrmSyncScope,
+) {
+  const rows = await prisma.recruitingCrmRole.findMany({
+    where: { ...owned(actor, scope), archivedAt: null },
+    select: { crmRoleId: true, clientId: true, clientLabel: true, roleLabel: true, summary: true },
+    orderBy: [{ clientLabel: "asc" }, { roleLabel: "asc" }, { crmRoleId: "asc" }],
+  });
+  return rows.length ? rows : null;
+}
+
+/**
+ * A page of one synced CRM role's campaigns, or null when the copy does not hold the role.
+ * Authorized caller must fence its live connection first.
+ */
+export async function listSyncedRecruitingCrmRoleCampaigns(
+  prisma: PrismaClient,
+  actor: Actor,
+  scope: CrmSyncScope,
+  crmRoleId: string,
+  page: { offset: number; limit: number },
+) {
+  const owner = owned(actor, scope);
+  const role = await prisma.recruitingCrmRole.findFirst({
+    where: { ...owner, crmRoleId, archivedAt: null },
+    select: { id: true },
+  });
+  if (!role) return null;
+  const rows = await prisma.recruitingCrmCampaign.findMany({
+    where: { ...owner, crmRoleId, archivedAt: null },
+    select: { crmCampaignId: true, name: true, status: true, syncedAt: true },
+    orderBy: [{ campaignCreatedAt: { sort: "desc", nulls: "last" } }, { crmCampaignId: "asc" }],
+    skip: page.offset,
+    take: page.limit + 1,
+  });
+  return {
+    items: rows.slice(0, page.limit).map((row) => ({
+      id: row.crmCampaignId,
+      name: row.name,
+      status: row.status,
+      syncedAt: row.syncedAt.toISOString(),
+    })),
+    nextOffset: rows.length > page.limit ? page.offset + page.limit : null,
+  };
+}
+
 /** Authorized caller must fence its live connection/revision before reading this scoped projection. */
 export async function listSyncedRecruitingCrmRoleContacts(
   prisma: PrismaClient,

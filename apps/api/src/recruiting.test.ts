@@ -40,6 +40,9 @@ vi.mock("@rakazo/db", async (importOriginal) => {
     getRecruitingWorkspaceCrmTarget: vi.fn(),
     listRecruitingRoleCandidateIdentities: vi.fn(),
     listSyncedRecruitingCrmRoleContacts: vi.fn(),
+    readSyncedRecruitingCrmRole: vi.fn(),
+    listSyncedRecruitingCrmRoleCampaigns: vi.fn(async () => null),
+    listSyncedRecruitingCrmScopeRoles: vi.fn(async () => null),
     getRecruitingCrmTarget: vi.fn(),
     getRecruitingCrmCandidateSyncs: vi.fn(),
     readRoleMailWork: vi.fn(async () => []),
@@ -4100,6 +4103,15 @@ describe("live CRM browser reads", () => {
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
     };
     const reauthorize = vi.fn(async () => target);
+    vi.mocked(db.readSyncedRecruitingCrmRole).mockResolvedValue({
+      crmRoleId: roleId,
+      clientId,
+      clientLabel: "Actual client",
+      roleLabel: "Actual role",
+      summary: null,
+    });
+    vi.mocked(db.listSyncedRecruitingCrmRoleCampaigns).mockResolvedValue(null);
+    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValue(null);
     const deps = {
       prisma: mockPrisma as unknown as PrismaClient,
       connectors: { execute },
@@ -4431,16 +4443,67 @@ describe("live CRM browser reads", () => {
       { mcpServerId: "crm", organizationId: org },
       roleId,
     );
-    expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).not.toContain(
-      "list_crm_candidates",
+    const tools = f.execute.mock.calls.map(([call]) => call.route?.toolName);
+    expect(tools).not.toContain("list_crm_candidates");
+    // The role comes from the synced copy too; only the membership check reads the CRM.
+    expect(tools).toEqual(["list_crm_memberships"]);
+    expect(result).toMatchObject({ selectedRole: { crmRoleId: roleId, clientId } });
+  });
+  it("lists a page's CRM roles from the synced copy; the sync and an unsynced scope read live", async () => {
+    const f = browserFixture();
+    const synced = [
+      { crmRoleId: roleId, clientId, clientLabel: "Actual client", roleLabel: "Actual role", summary: null },
+    ];
+    const input = {
+      operation: "roles" as const,
+      serverId: "crm",
+      serverRevision: 3,
+      organizationId: org,
+    };
+    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValueOnce(synced);
+    const page = await api.getRecruitingCrmData(f.deps, actor, target, input, { source: "projection" });
+    expect(page).toMatchObject({ operation: "roles", items: synced });
+    expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toEqual(["list_crm_memberships"]);
+    f.execute.mockClear();
+    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValueOnce(null);
+    await api.getRecruitingCrmData(f.deps, actor, target, input, { source: "projection" });
+    expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toContain("list_crm_roles");
+    f.execute.mockClear();
+    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockClear();
+    await api.getRecruitingCrmData(f.deps, actor, target, input);
+    expect(db.listSyncedRecruitingCrmScopeRoles).not.toHaveBeenCalled();
+    expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toContain("list_crm_roles");
+  });
+  it("pages a role's campaigns from the synced copy without reading the CRM role", async () => {
+    const f = browserFixture();
+    const items = [
+      { id: "campaign-a", name: "Outreach", status: 1, syncedAt: "2026-12-12T00:00:00.000Z" },
+    ];
+    vi.mocked(db.listSyncedRecruitingCrmRoleCampaigns).mockResolvedValue({ items, nextOffset: 25 });
+    const result = await api.getRecruitingCrmData(f.deps, actor, target, {
+      operation: "roleCampaigns",
+      serverId: "crm",
+      serverRevision: 3,
+      organizationId: org,
+      crmRoleId: roleId,
+    });
+    expect(result).toMatchObject({ scope: "stored_role_campaigns", items, offset: 0, nextOffset: 25 });
+    expect(db.listSyncedRecruitingCrmRoleCampaigns).toHaveBeenLastCalledWith(
+      f.deps.prisma,
+      actor,
+      { mcpServerId: "crm", organizationId: org },
+      roleId,
+      { offset: 0, limit: 25 },
     );
+    expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toEqual([
+      "list_crm_memberships",
+    ]);
   });
   it.each([
     "exact",
     "same-label",
-    "unlisted-role",
-    "wrong-client",
-    "wrong-role",
+    "unsynced-role",
+    "unsynced-role-partial-plans",
   ])("scopes calendar interview contacts by CRM role identity: %s", async (identity) => {
     const f = browserFixture();
     vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockClear();
@@ -4459,10 +4522,9 @@ describe("live CRM browser reads", () => {
           crmRoleId: roleId,
         }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
-    } else if (identity === "unlisted-role") directory[0]!.roles = [];
-    else if (identity === "wrong-client") directory[0]!.client_id = candidateId;
-    else if (identity === "wrong-role")
-      (f.results.get_crm_role as { role_spec_id: string }).role_spec_id = candidateId;
+    } else if (identity.startsWith("unsynced-role"))
+      // The synced copy is the role's identity for stored contacts; without it they don't count.
+      vi.mocked(db.readSyncedRecruitingCrmRole).mockResolvedValue(null);
     const savedInterview = {
       id: "saved-role-interview",
       kind: "event" as const,
@@ -4537,7 +4599,7 @@ describe("live CRM browser reads", () => {
     });
     const plans = vi
       .spyOn(db, "listRecruitingSchedulingPlans")
-      .mockResolvedValue({ plans: [], slots: [], partial: identity === "wrong-client" });
+      .mockResolvedValue({ plans: [], slots: [], partial: identity === "unsynced-role-partial-plans" });
     const execute = vi.fn(async function* (call: ConnectorCall, context: AdapterContext) {
       if (call.route?.resourceId !== calendar.id) {
         yield* f.execute(call, context);
@@ -4588,7 +4650,9 @@ describe("live CRM browser reads", () => {
       } else {
         expect(result.partial).toBe(true);
         expect(result.incompleteInterviewSources).toEqual(
-          identity === "wrong-client" ? ["role_contacts", "interview_records"] : ["role_contacts"],
+          identity === "unsynced-role-partial-plans"
+            ? ["role_contacts", "interview_records"]
+            : ["role_contacts"],
         );
         expect(result.events).toEqual([savedInterview]);
         expect(db.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
