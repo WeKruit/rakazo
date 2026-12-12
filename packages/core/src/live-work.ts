@@ -120,6 +120,7 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   schedule_list: "routine",
   schedule_update: "routine",
   schedule_cancel: "routine",
+  approval_rules: "memory",
 };
 
 /**
