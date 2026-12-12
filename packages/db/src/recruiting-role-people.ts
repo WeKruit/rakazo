@@ -21,6 +21,8 @@ export type RolePerson = {
   stageTestContact?: string;
   /** Null for a contact the recruiter added: it is not judged against the requirements. */
   state: "verified" | "pending" | "ineligible" | null;
+  /** Why an ineligible person does not qualify, as their qualification records it. */
+  ineligibleBecause?: string;
   grade: string | null;
   /** The role chat's first list that showed the person; null while not shown. */
   shownInList: number | null;
@@ -89,28 +91,34 @@ export async function readRolePeople(
   const roleFacts = facts.get(roleId);
   const counted = new Set(roleFacts ? requestPeople(roleFacts).counted : []);
   return new Map(
-    rows.map((row) => [
-      row.candidateKey,
-      {
-        kind: contact(row) ? "contact" : "candidate",
-        ...(contact(row) && row.stageFixture ? { stageTestContact: row.stageFixture } : {}),
-        state: contact(row)
-          ? null
-          : currentCandidateQualification(
-              row.consideration,
-              actor,
-              row.recruiterVerdict,
-              evidenceByKey.get(row.candidateKey),
-              hardCriteria,
-              row.reviewerGrade,
-            ).state,
-        grade: row.reviewerGrade,
-        shownInList: firstList.get(row.candidateKey) ?? null,
-        counted: counted.has(row.candidateKey),
-        unconfirmed: contact(row) ? [] : unconfirmedRequirements(evidenceByKey.get(row.candidateKey), hardCriteria),
-        linkedinKey: row.linkedinUrl ? recruitingLinkedinPersonKey(row.linkedinUrl) : null,
-      } satisfies RolePerson,
-    ]),
+    rows.map((row) => {
+      const qualification = contact(row)
+        ? null
+        : currentCandidateQualification(
+            row.consideration,
+            actor,
+            row.recruiterVerdict,
+            evidenceByKey.get(row.candidateKey),
+            hardCriteria,
+            row.reviewerGrade,
+          );
+      return [
+        row.candidateKey,
+        {
+          kind: contact(row) ? "contact" : "candidate",
+          ...(contact(row) && row.stageFixture ? { stageTestContact: row.stageFixture } : {}),
+          state: qualification?.state ?? null,
+          // Round BD PM: asked about the people left out of the chat, the role could name and explain
+          // the pending ones but not the ineligible ones, whose reason was only on Results.
+          ...(qualification?.state === "ineligible" ? { ineligibleBecause: qualification.reason } : {}),
+          grade: row.reviewerGrade,
+          shownInList: firstList.get(row.candidateKey) ?? null,
+          counted: counted.has(row.candidateKey),
+          unconfirmed: contact(row) ? [] : unconfirmedRequirements(evidenceByKey.get(row.candidateKey), hardCriteria),
+          linkedinKey: row.linkedinUrl ? recruitingLinkedinPersonKey(row.linkedinUrl) : null,
+        } satisfies RolePerson,
+      ] as const;
+    }),
   );
 }
 
@@ -119,31 +127,40 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     total: people.size,
     candidates: 0,
     contacts: 0,
-    verified: 0,
-    pending: 0,
+    qualifying: 0,
+    notCounting: 0,
     ineligible: 0,
-    verifiedByGrade: {},
+    qualifyingByGrade: {},
     shownInChat: 0,
-    verifiedNotShownInChat: 0,
+    qualifyingNotShownInChat: 0,
     countedForRequest: 0,
     countedUnconfirmed: 0,
     distinctLinkedIn: 0,
   };
   const linkedin = new Set<string>();
+  const byMissing = new Map<string, { missing: string[]; people: number }>();
   for (const person of people.values()) {
     counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
-    if (person.state) counts[person.state] += 1;
+    if (person.state) counts[person.state === "verified" ? "qualifying" : person.state === "pending" ? "notCounting" : person.state] += 1;
     if (person.state === "verified") {
       const grade = person.grade ?? "ungraded";
-      counts.verifiedByGrade[grade] = (counts.verifiedByGrade[grade] ?? 0) + 1;
-      if (person.shownInList === null) counts.verifiedNotShownInChat += 1;
+      counts.qualifyingByGrade[grade] = (counts.qualifyingByGrade[grade] ?? 0) + 1;
+      if (person.shownInList === null) counts.qualifyingNotShownInChat += 1;
     }
     if (person.shownInList !== null) counts.shownInChat += 1;
     if (person.counted) counts.countedForRequest += 1;
     if (person.counted && person.unconfirmed.length) counts.countedUnconfirmed += 1;
+    if (person.counted && person.unconfirmed.length) {
+      const missing = [...person.unconfirmed].sort();
+      const group = byMissing.get(JSON.stringify(missing)) ?? { missing, people: 0 };
+      group.people += 1;
+      byMissing.set(JSON.stringify(missing), group);
+    }
     if (person.linkedinKey) linkedin.add(person.linkedinKey);
   }
   counts.distinctLinkedIn = linkedin.size;
+  if (byMissing.size)
+    counts.countedUnconfirmedByMissing = [...byMissing.values()].sort((a, b) => b.people - a.people);
   const stageTestContacts = [...people.values()].flatMap((person) =>
     person.stageTestContact ? [person.stageTestContact] : [],
   );

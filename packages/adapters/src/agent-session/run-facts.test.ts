@@ -395,7 +395,6 @@ describe("run facts", () => {
           waitingOnRecruiter: true,
           since: {
             at: "2026-11-29T22:10:00Z",
-            verifiedPresented: 4,
             emailsSent: 3,
             repliesReceived: 1,
           },
@@ -434,7 +433,6 @@ describe("run facts", () => {
           waitingOnRecruiter: false,
           since: {
             at: "2026-11-29T22:10:00Z",
-            verifiedPresented: 0,
             emailsSent: 0,
             repliesReceived: 0,
           },
@@ -454,7 +452,7 @@ describe("run facts", () => {
       '- "Analyst": asked for 5 on its current request; no active people-search run is recorded.',
     );
     expect(text).toContain(
-      '- "Staff Engineer": asked for 20 on its current request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
+      '- "Staff Engineer": asked for 20 on its current request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 3 emails sent, 1 candidate reply received.',
     );
     expect(text).toContain(
       '- "Designer": asked for 5 on its current request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no new activity recorded for this role.',
@@ -510,10 +508,10 @@ describe("run facts", () => {
 
   it("starts a notice run with the role's state read then, and a person's run without it", async () => {
     const reads: string[] = [];
-    const roleState = async () => (reads.push("state"), { target: 40, verified: 15, remaining: 25 });
+    const roleState = async () => (reads.push("state"), { target: 40, counted: 15, remaining: 25 });
     const notice = { ...fakeDeps({ inputs: [{ ...person("a"), kind: "followUp" }] }), roleState };
     const facts = await loadRunFacts(notice, scope, prompt("a"), new AbortController().signal);
-    expect(runFactsText(facts)).toContain('{"target":40,"verified":15,"remaining":25}');
+    expect(runFactsText(facts)).toContain('{"target":40,"counted":15,"remaining":25}');
     const typed = { ...fakeDeps({ inputs: [person("a")] }), roleState };
     expect((await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal)).roleState).toBeUndefined();
     expect(reads).toEqual(["state"]);

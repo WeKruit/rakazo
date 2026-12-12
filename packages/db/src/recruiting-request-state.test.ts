@@ -30,6 +30,8 @@ describe("roleRequestState", () => {
       shownInList: new Map([["shown", 2], ["waiting", null], ["open", 1], ["out", 1], ["extra", null]]),
       grades: new Map([["shown", "Strong"], ["waiting", "Promising"]]),
       openRequirements: new Map([["open", ["Remote, US"]]]),
+      // Round BG mandarin: the count was already confirmed-only, but no read said so.
+      countedOnlyOnceConfirmed: ["Fluent Mandarin"],
       awaitingLanguageChecks: 0,
     };
     const db = {
@@ -45,28 +47,29 @@ describe("roleRequestState", () => {
     expect(state).toMatchObject({
       requestId: "r",
       target: 3,
-      verified: 2,
+      counted: 2,
       remaining: 1,
       searching: true,
       chatLists: 2,
-      pendingCount: 1,
+      notCounting: 1,
       // Round AR mandarin: the role waited at 35/40 for 21 pending people no check was working on.
-      pendingAwaitingChecks: 0,
-      verifiedNotShownInChat: [
+      notCountingAwaitingChecks: 0,
+      qualifyingNotShownInChat: [
         { name: "Bo", candidateKey: "waiting", grade: "Promising", shownInList: null },
         { candidateKey: "extra", shownInList: null },
       ],
-      counted: [
+      countedPeople: [
         { name: "Ada", shownInList: 2 },
         { name: "Bo", shownInList: null },
       ],
-      pending: [{ name: "Cy", unconfirmed: ["Remote, US"] }],
+      notCountingPeople: [{ name: "Cy", unconfirmed: ["Remote, US"] }],
       // Round AM change-mid: the role waited for a search started before a must-have was added,
       // and people saved after the change were never re-checked.
       runningSearchForEarlierRequirements: true,
       shownNeedingRecheck: ["shown"],
+      countedOnlyOnceConfirmed: ["Fluent Mandarin"],
     });
-    expect(state?.counted).toHaveLength(state!.verified);
+    expect(state?.countedPeople).toHaveLength(state!.counted);
   });
 
   it("does not read a stopped request as searching while its run is being cancelled", async () => {
@@ -81,11 +84,13 @@ describe("roleRequestState", () => {
       shownInList: new Map(),
       grades: new Map(),
       openRequirements: new Map(),
+      countedOnlyOnceConfirmed: [],
       awaitingLanguageChecks: 0,
     };
     const db = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) } };
     const state = await roleRequestState(db as never, { userId: "u", spaceId: "s" }, "role");
     expect(state).toMatchObject({ stopped: true, searching: false });
     expect(state).not.toHaveProperty("runningSearchForEarlierRequirements");
+    expect(state).not.toHaveProperty("countedOnlyOnceConfirmed");
   });
 });

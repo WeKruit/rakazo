@@ -40,7 +40,6 @@ export interface RoleActivity {
   /** Changes since `since`, when it was given. */
   since?: {
     at: string;
-    verifiedPresented: number;
     emailsSent: number;
     repliesReceived: number;
     /**
@@ -134,7 +133,6 @@ async function sinceFacts(
   actor: Pick<Actor, "spaceId" | "userId">,
   role: { roleId: string; threadId: string },
   since: Date,
-  verifiedPresented: number,
   withRoleChat: boolean,
 ): Promise<NonNullable<RoleActivity["since"]>> {
   const [sends, [replies]] = await Promise.all([
@@ -184,7 +182,6 @@ async function sinceFacts(
   const roleChat = withRoleChat ? await roleChatSince(prisma, role.threadId, since) : [];
   return {
     at: since.toISOString(),
-    verifiedPresented,
     emailsSent: sends.reduce((sum, send) => sum + sentTo(send.kind, send.request, send.result, sentMessages), 0),
     repliesReceived: replies!.count,
     ...(roleChat.length ? { roleChat } : {}),
@@ -238,7 +235,6 @@ export async function readRoleActivity(
       prisma,
       actor,
       threads.flatMap((thread) => thread.activeRecruitingRole?.id ?? []),
-      input.since,
     ),
   ]);
   return Promise.all(
@@ -278,7 +274,6 @@ export async function readRoleActivity(
                     actor,
                     { roleId: role.id, threadId: thread.id },
                     input.since,
-                    facts.verifiedPresentedSince,
                     thread.id !== input.threadId,
                   ),
                 }

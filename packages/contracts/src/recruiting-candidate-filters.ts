@@ -40,13 +40,24 @@ export const RolePeopleCountsSchema = z.strictObject({
   contacts: z.number().int().nonnegative(),
   /** Of the contacts, the names of the shared stage's test contacts the product adds to every role (P17). */
   stageTestContacts: z.array(z.string()).min(1).optional(),
-  verified: z.number().int().nonnegative(),
-  pending: z.number().int().nonnegative(),
+  /**
+   * People who count toward a find-N request under the one count rule (P5): a confirmed current
+   * must-have, or Strong/Promising with none contradicted. Not "verified": countedUnconfirmed of
+   * them may lack confirmation (round BI 12-11: a field named verified was reported as 已核实).
+   */
+  qualifying: z.number().int().nonnegative(),
+  /**
+   * Saved candidates who do not count: a lower grade, or a hard requirement the recruiter wants
+   * confirmed is unconfirmed. Not "pending": only a running check changes them on its own, and
+   * agents reported a field named pending as people "still being verified" when none were (rounds
+   * BA, BM, BQ 12-11/12).
+   */
+  notCounting: z.number().int().nonnegative(),
   ineligible: z.number().int().nonnegative(),
-  /** Verified candidates by the search's first grade; "ungraded" when the search gave none. */
-  verifiedByGrade: z.record(z.string(), z.number().int().nonnegative()),
+  /** Qualifying candidates by the search's first grade; "ungraded" when the search gave none. */
+  qualifyingByGrade: z.record(z.string(), z.number().int().nonnegative()),
   shownInChat: z.number().int().nonnegative(),
-  verifiedNotShownInChat: z.number().int().nonnegative(),
+  qualifyingNotShownInChat: z.number().int().nonnegative(),
   countedForRequest: z.number().int().nonnegative(),
   /**
    * Counted people with a current hard requirement the evidence leaves unconfirmed: they count
@@ -54,6 +65,15 @@ export const RolePeopleCountsSchema = z.strictObject({
    * 12-10 16:01: the count stays, the role says how many of it are unconfirmed).
    */
   countedUnconfirmed: z.number().int().nonnegative(),
+  /**
+   * The countedUnconfirmed people in groups by the exact set of current hard requirements each
+   * leaves unconfirmed, every person in one group, so any sum over groups is a count of distinct
+   * people (rounds BA–BB 12-11: agents counted names themselves; round BJ: a per-requirement map
+   * summed to 35 where 31 people lacked something, one person missing two).
+   */
+  countedUnconfirmedByMissing: z
+    .array(z.strictObject({ missing: z.array(z.string()).min(1), people: z.number().int().positive() }))
+    .optional(),
   /** Distinct LinkedIn profiles among the saved rows. */
   distinctLinkedIn: z.number().int().nonnegative(),
 });
