@@ -32,6 +32,8 @@ describe("role people", () => {
       // Round BR 12-12: with only a total, Kruit said people with a requirement unconfirmed "do not meet" it.
       notCountingByGrade: { Partial: 1 },
       notCountingByMissing: [{ missing: ["Fintech"], people: 1 }],
+      countedLacking: { Fintech: 1 },
+      notCountingLacking: { Fintech: 1 },
       distinctLinkedIn: 3,
     });
   });
@@ -49,6 +51,8 @@ describe("role people", () => {
       { missing: ["Mandarin"], people: 1 },
     ]);
     expect(counts.countedUnconfirmedByMissing!.reduce((sum, group) => sum + group.people, 0)).toBe(counts.countedUnconfirmed);
+    // Rounds BO–BT 12-12: "how many lack Mandarin" was derived from the groups and came out wrong.
+    expect(counts.countedLacking).toEqual({ "Bay Area": 2, Mandarin: 3 });
   });
 
   it("selects the keys matching every filter given, and all keys with none", () => {
