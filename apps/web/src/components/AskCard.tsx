@@ -117,6 +117,7 @@ function approvalTitle(text: string): string {
   const titles: Record<string, string> = {
     "Confirm sending the first email": t`Confirm sending the first email`,
     "Confirm reply": t`Confirm reply`,
+    "Sent without asking, as you chose for this role": t`Sent without asking, as you chose for this role`,
     "Create this sending address?": t`Create this sending address?`,
     "Use this sending address?": t`Use this sending address?`,
     "Confirm requirements": t`Confirm requirements`,

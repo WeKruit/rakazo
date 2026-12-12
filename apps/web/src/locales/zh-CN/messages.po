@@ -6011,6 +6011,10 @@ msgid "Sent at"
 msgstr "发送时间"
 
 #: src/components/AskCard.tsx
+msgid "Sent without asking, as you chose for this role"
+msgstr "已直接发送（你选过这个职位不再询问）"
+
+#: src/components/AskCard.tsx
 msgid "Sent; this role won't ask again"
 msgstr "已发送，这个职位以后不再询问"
 

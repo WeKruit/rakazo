@@ -6008,6 +6008,10 @@ msgid "Sent at"
 msgstr ""
 
 #: src/components/AskCard.tsx
+msgid "Sent without asking, as you chose for this role"
+msgstr ""
+
+#: src/components/AskCard.tsx
 msgid "Sent; this role won't ask again"
 msgstr ""
 

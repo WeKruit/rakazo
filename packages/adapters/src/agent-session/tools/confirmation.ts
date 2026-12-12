@@ -36,6 +36,8 @@ const QUEUED = "queued_for_individual_approval";
 
 /** The card's "don't ask again" choice for this role and kind of email (AskCard translates it). */
 export const STANDING_SEND_LABEL = "Send, and don't ask again for this role";
+/** The title of a send made under that choice, kept in the role chat (AskCard translates it). */
+export const STANDING_SENT_TITLE = "Sent without asking, as you chose for this role";
 
 const isObject = (value: unknown): value is Record<string, JsonValue> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -211,6 +213,7 @@ async function showCard(
     evidence === undefined ? sendRequestHash(send.request) : calendarEvidenceHash(evidence);
 
   if (standing) {
+    block.text = STANDING_SENT_TITLE;
     block.status = "answered";
     block.answer = "always";
   }
