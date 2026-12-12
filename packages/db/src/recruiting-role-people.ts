@@ -68,7 +68,8 @@ export async function readRolePeople(
       }[]
     >(Prisma.sql`${index} SELECT "candidateKey", origin, consideration, "recruiterVerdict",
       "reviewerGrade", "linkedinUrl", EXISTS (SELECT 1 FROM recruiting_candidates c WHERE c."roleId" = ${roleId}
-        AND c."candidateKey" = base."candidateKey" AND c."contactEmail" IS NOT NULL AND NOT EXISTS (
+        AND c."candidateKey" = base."candidateKey" AND (c."contactEmail" IS NOT NULL
+          OR starts_with(c."candidateKey", 'linkedin:')) AND NOT EXISTS (
           SELECT 1 FROM recruiting_candidate_occurrences o
           WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey")) AS unsourced,
       (SELECT COALESCE(c."contactName", c."contactEmail") FROM recruiting_candidates c
@@ -82,8 +83,8 @@ export async function readRolePeople(
       WHERE c."roleId" = ${roleId} GROUP BY p.key`),
     roleRequestFacts(db, actor, [roleId]),
   ]);
-  // A saved address no search ever returned is a contact (a recruiter-saved contact or a stage
-  // test contact), never a candidate (P22; round X 12-10 counted the stage contacts as candidates).
+  // A saved address or profile link no search ever returned is a contact (a recruiter-saved person
+  // or a stage test contact), never a candidate (P22; round X 12-10 counted the stage contacts as candidates).
   const contact = (row: (typeof rows)[number]) => Boolean(row.origin) || row.unsourced;
   const candidates = rows.filter((row) => !contact(row)).map((row) => row.candidateKey);
   const { evidenceByKey, hardCriteria } = await readRecruitingAssessmentPage(db, roleId, candidates);
