@@ -74,6 +74,15 @@ export const RolePeopleCountsSchema = z.strictObject({
   countedUnconfirmedByMissing: z
     .array(z.strictObject({ missing: z.array(z.string()).min(1), people: z.number().int().positive() }))
     .optional(),
+  /**
+   * Why the notCounting people do not count: by the search's first grade, and in disjoint groups by
+   * the current hard requirements each leaves unconfirmed (round BR 12-12: with only a total, Kruit
+   * told the recruiter 82 people "do not meet the requirements" when their language was unconfirmed).
+   */
+  notCountingByGrade: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  notCountingByMissing: z
+    .array(z.strictObject({ missing: z.array(z.string()).min(1), people: z.number().int().positive() }))
+    .optional(),
   /** Distinct LinkedIn profiles among the saved rows. */
   distinctLinkedIn: z.number().int().nonnegative(),
 });
