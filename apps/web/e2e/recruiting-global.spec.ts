@@ -85,7 +85,7 @@ for (const width of [1440, 390]) {
       ).toHaveCount(0);
       await expect(main.getByText(row, { exact: false }).first()).toBeVisible();
       if (view === "sequence")
-        await expect(main.getByText("Sent (all time): 3", { exact: true })).toBeVisible();
+        await expect(main.getByRole("region", { name: "People emailed" })).toBeVisible();
       await captureScreenshot(page, testInfo, `role-${view}-${width}`);
       await picker.selectOption("fixture-role-two");
       await expect(page).toHaveURL(/role=fixture-role-two/);

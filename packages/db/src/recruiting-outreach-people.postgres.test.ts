@@ -119,6 +119,8 @@ describePostgres("outreach people (PostgreSQL)", () => {
       }),
     ]);
     expect(page.nextOffset).toBe(1);
+    // Counts cover everyone the read matches, not only the page shown.
+    expect(page.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
     const next = await db.readSentPeople(prisma, actor, { roleId, offset: 1, limit: 5 });
     expect(next.items).toEqual([
       expect.objectContaining({
