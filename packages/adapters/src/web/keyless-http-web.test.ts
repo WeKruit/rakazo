@@ -167,6 +167,67 @@ describe("keyless HTTP web provider", () => {
     expect(reads).toEqual(["https://www.linkedin.com/in/example"]);
   });
 
+  it("reads a profile or listing page through the page reader, its own text as the fallback", async () => {
+    const listing = `<html><head><title>Example</title></head><body><nav>Block user</nav><ul><li>repo-a</li></ul></body></html>`;
+    const page: typeof fetch = async () =>
+      new Response(listing, { headers: { "content-type": "text/html" } });
+    const reads: string[] = [];
+    const reader = new KeylessHttpWebProvider({
+      fetch: page,
+      resolveHostname: publicResolver,
+      pageReader: async (url) => {
+        reads.push(url);
+        return { url, title: "Example Person", text: "# Example Person\n- Public repos: 13" };
+      },
+    });
+    const read = await reader.fetch({ url: "https://github.com/example" }, ctx);
+    expect(read.text).toContain("Public repos: 13");
+    const failing = new KeylessHttpWebProvider({
+      fetch: page,
+      resolveHostname: publicResolver,
+      pageReader: async () => {
+        throw new Error("reader down");
+      },
+    });
+    expect((await failing.fetch({ url: "https://github.com/example" }, ctx)).text).toContain(
+      "repo-a",
+    );
+    expect(reads).toEqual(["https://github.com/example"]);
+  });
+
+  it("reads a Google Docs link as its shared text export, and says when it is not shared", async () => {
+    const asked: string[] = [];
+    const google =
+      (status: number, location?: string): typeof fetch =>
+      async (input) => {
+        const url = String(input);
+        asked.push(url);
+        if (url.startsWith("https://accounts.google.com/"))
+          return new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } });
+        if (location) return new Response("", { status: 302, headers: { location } });
+        return status === 200
+          ? new Response("Riley Example\nStaff engineer", {
+              headers: { "content-type": "text/plain; charset=utf-8" },
+            })
+          : new Response("", { status });
+      };
+    const doc = "https://docs.google.com/document/d/abc123/edit?usp=sharing";
+    const shared = new KeylessHttpWebProvider({
+      fetch: google(200),
+      resolveHostname: publicResolver,
+    });
+    expect((await shared.fetch({ url: doc }, ctx)).text).toContain("Staff engineer");
+    expect(asked).toEqual(["https://docs.google.com/document/d/abc123/export?format=txt"]);
+    for (const answer of [
+      google(401),
+      google(404),
+      google(302, "https://accounts.google.com/ServiceLogin?continue=x"),
+    ]) {
+      const closed = new KeylessHttpWebProvider({ fetch: answer, resolveHostname: publicResolver });
+      await expect(closed.fetch({ url: doc }, ctx)).rejects.toThrow("without signing in");
+    }
+  });
+
   it("parses the page reader's answer and its errors", () => {
     const ok = `event: message\ndata: ${JSON.stringify({ result: { content: [{ type: "text", text: "# Example Person\nURL: https://www.linkedin.com/in/example/\n\nStaff engineer" }] } })}`;
     expect(readerPage(ok, "https://www.linkedin.com/in/example")).toMatchObject({
