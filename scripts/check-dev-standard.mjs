@@ -42,6 +42,14 @@ const isAgentBehaviour = (path) =>
  * text is how code starts deciding what someone meant.
  */
 export const PRODUCT_CODE = /^(?:packages|apps)\/.+\.(?:[cm]?[jt]sx?)$/;
+/**
+ * Code that talks to the database, scripts and probes included: the app reaches Postgres through
+ * a transaction pooler, where a session-level SET stays on a shared server connection and changes
+ * other requests (12-10: a probe's SET default_transaction_read_only failed ~1,200 app writes).
+ */
+const DB_CLIENT_CODE = /^(?:(?:packages|apps)\/.+\.[cm]?[jt]sx?|(?:scripts|infra)\/.+\.(?:[cm]?[jt]sx?|py|sh))$/;
+const SESSION_SET =
+  /\bSET\s+(?:SESSION\s+)?(?:default_transaction_\w+|transaction_read_only|statement_timeout|lock_timeout|idle_in_transaction_session_timeout|search_path|session_authorization|work_mem|plan_cache_mode|jit|synchronous_commit|session_replication_role|enable_\w+|"?[a-z_]+\.[a-z_]+"?)\s*(?:=|TO\b)|\bset_config\s*\([^)]*,\s*false\s*\)/i;
 const MIGRATION_FILE = /^packages\/db\/prisma\/migrations\/[^/]+\/migration\.sql$/;
 const LIFTS_TIMEOUT = /^\s*set\s+statement_timeout\s*=\s*0\s*;/im;
 const ACTOR_POLICY = /create\s+policy\s+"?rakazo_actor_isolation"?\s+on\s+(?:public\.)?"?(\w+)"?/gi;
@@ -204,6 +212,19 @@ export function evaluate({ files, body, isReferenced }) {
     }
   }
 
+  for (const file of files) {
+    if (!DB_CLIENT_CODE.test(file.path) || TEST_CODE.test(file.path)) continue;
+    const line = (file.addedLines ?? []).find((added) => SESSION_SET.test(added));
+    if (line) {
+      fail(
+        "pooled-session-set",
+        `${file.path} sets a session-level database setting (${line.trim().slice(0, 80)}). Through ` +
+          "the transaction pooler it stays on a shared connection and changes other requests. Use " +
+          "SET LOCAL, set_config(..., true) or BEGIN READ ONLY inside a transaction.",
+      );
+    }
+  }
+
   const agentText = files.filter((file) => isAgentBehaviour(file.path));
   if (agentText.length > 0 && body !== undefined && !carriesRun(body)) {
     fail(
@@ -256,7 +277,7 @@ function changedFiles(base, head) {
       baseLines = git("show", `${mergeBase}:${path}`).split("\n").length - 1;
     }
     const addedLines =
-      status === "D" || !PRODUCT_CODE.test(path)
+      status === "D" || !DB_CLIENT_CODE.test(path)
         ? []
         : git("diff", "-U0", "--no-renames", `${base}...${head}`, "--", path)
             .split("\n")

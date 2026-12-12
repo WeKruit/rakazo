@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
-import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
+import { outreachSyncJob, recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, userConnectionAt } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -100,6 +100,15 @@ export async function receiveInstantlyPush(
   // The workspace is shared between deployments: a campaign this one did not set up is not its own.
   const threads = await checkinThreadsForCampaign(deps.prisma, event.campaign_id);
   for (const threadId of threads) await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
+  // The reply also changes that person's row on the Sent emails page.
+  const roleCampaigns = await deps.prisma.recruitingRoleCampaign.findMany({
+    where: { campaignId: event.campaign_id },
+    select: { id: true, userId: true, spaceId: true },
+  });
+  for (const row of roleCampaigns)
+    await deps.jobs.enqueue(
+      outreachSyncJob({ userId: row.userId, spaceId: row.spaceId, roleCampaignId: row.id }),
+    );
   // Only owners established by this deployment's campaign can admit an account-mailbox scan.
   const owners = threads.length ? await deps.prisma.thread.findMany({
     where: { id: { in: threads } }, select: { userId: true, spaceId: true }, distinct: ["userId", "spaceId"],

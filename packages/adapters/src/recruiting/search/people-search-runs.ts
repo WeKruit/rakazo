@@ -162,6 +162,8 @@ export interface PeopleSearchPreview {
   cursor: string;
   eventIds: string[];
   sources: number;
+  /** The search's own working steps (search_trace events); some runs send no sources at all. */
+  steps?: number;
   started: boolean;
 }
 
@@ -204,6 +206,7 @@ export async function readPeopleSearchEvents(
   const previousSize = seen.size;
   let cursor: string | null = null;
   let sources = previous?.sources ?? 0;
+  let steps = previous?.steps ?? 0;
   let started = previous?.started ?? false;
   try {
     while (seen.size - previousSize < 100) {
@@ -213,6 +216,7 @@ export async function readPeopleSearchEvents(
       seen.add(value.id);
       cursor = value.id;
       if (value.event === "agent_run.source.added") sources++;
+      if (value.event === "agent_run.search_trace") steps++;
       if (value.event === "agent_run.started") started = true;
     }
   } catch (error) {
@@ -220,5 +224,5 @@ export async function readPeopleSearchEvents(
   } finally {
     await reader.cancel().catch(() => {});
   }
-  return cursor ? { cursor, eventIds: [...seen], sources, started } : null;
+  return cursor ? { cursor, eventIds: [...seen], sources, steps, started } : null;
 }
