@@ -305,25 +305,44 @@ export async function resolveThreadTarget(
       bot,
     };
   }
-  if (input.groupId) {
-    const group = await groupRepos.getGroupTarget(actor, input.groupId);
-    if (!group.thread) throw new IsolationError();
-    const members = group.members.map((member) => ({
-      botId: member.bot.id,
-      name: member.bot.name,
-      color: member.bot.color,
-      status: member.bot.runs[0]?.status ?? "idle",
-    }));
-    return {
-      kind: "group",
-      groupId: group.id,
-      threadId: group.thread.id,
-      groupName: group.name,
-      members,
-      memberBotIds: members.map((member) => member.botId),
-    };
-  }
+  if (input.groupId)
+    return groupThreadTarget(await groupRepos.getGroupTarget(actor, input.groupId));
   throw new IsolationError();
+}
+
+type GroupTargetRow = Awaited<ReturnType<ReturnType<typeof createGroupRepos>["getGroupTarget"]>>;
+
+function groupThreadTarget(group: GroupTargetRow): ThreadTarget {
+  if (!group.thread) throw new IsolationError();
+  const members = group.members.map((member) => ({
+    botId: member.bot.id,
+    name: member.bot.name,
+    color: member.bot.color,
+    status: member.bot.runs[0]?.status ?? "idle",
+  }));
+  return {
+    kind: "group",
+    groupId: group.id,
+    threadId: group.thread.id,
+    groupName: group.name,
+    members,
+    memberBotIds: members.map((member) => member.botId),
+  };
+}
+
+/**
+ * resolveThreadTarget for many groups in one read. A group it would refuse is left out, so the
+ * caller's single check gives that group its own error.
+ */
+export async function resolveGroupTargets(
+  prisma: PrismaClient,
+  actor: Actor,
+  groupIds: readonly string[],
+): Promise<Map<string, ThreadTarget>> {
+  const groups = await createGroupRepos(prisma).getGroupTargets(actor, groupIds);
+  const targets = new Map<string, ThreadTarget>();
+  for (const [id, group] of groups) if (group.thread) targets.set(id, groupThreadTarget(group));
+  return targets;
 }
 
 export async function threadHead(prisma: PrismaClient, target: ThreadTarget) {
