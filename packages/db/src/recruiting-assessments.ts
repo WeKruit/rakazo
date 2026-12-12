@@ -579,11 +579,23 @@ export async function shownPeopleToRecheck(
   db: Db,
   scope: { roleId: string; spaceId: string; userId: string },
 ): Promise<string[]> {
+  return (await shownPeopleRecheck(db, scope)).notStarted;
+}
+
+/**
+ * The shown people needing a recheck, by where their recheck under the current hard requirements
+ * stands: not started, running, or finished without current evidence for them (the provider could
+ * not verify them; round CP 12-12: Kruit told the recruiter four finished rechecks were "not done").
+ */
+export async function shownPeopleRecheck(
+  db: Db,
+  scope: { roleId: string; spaceId: string; userId: string },
+): Promise<{ notStarted: string[]; running: string[]; finishedWithoutResult: string[] }> {
   const keys = await shownPeopleNeedingRecheck(db, scope.roleId);
-  if (!keys.length) return [];
+  if (!keys.length) return { notStarted: [], running: [], finishedWithoutResult: [] };
   const { revision } = await roleHardRequirementsSnapshot(db, scope);
-  const named = await db.$queryRaw<{ key: string }[]>(Prisma.sql`
-    SELECT DISTINCT k.key FROM external_effects e
+  const named = await db.$queryRaw<{ key: string; running: boolean }[]>(Prisma.sql`
+    SELECT k.key, bool_or(e.status='executing') AS running FROM external_effects e
     JOIN runs r ON r.id=e."runId" AND r."userId"=${scope.userId}
     CROSS JOIN LATERAL (SELECT COALESCE(e.result->'recruitingSearchBinding',
       e.result #> '{pendingRecruitingSearch,binding}') AS b) bound
@@ -592,9 +604,15 @@ export async function shownPeopleToRecheck(
         ELSE '[]'::jsonb END) AS k(key)
     WHERE e."spaceId"=${scope.spaceId} AND bound.b->>'roleId'=${scope.roleId}
       AND bound.b->>'requirementsRevision'=${String(revision)}
-      AND k.key = ANY(${keys}::text[])`);
-  const done = new Set(named.map((row) => row.key));
-  return keys.filter((key) => !done.has(key));
+      AND k.key = ANY(${keys}::text[])
+    GROUP BY k.key`);
+  const running = new Set(named.filter((row) => row.running).map((row) => row.key));
+  const started = new Set(named.map((row) => row.key));
+  return {
+    notStarted: keys.filter((key) => !started.has(key)),
+    running: keys.filter((key) => running.has(key)),
+    finishedWithoutResult: keys.filter((key) => started.has(key) && !running.has(key)),
+  };
 }
 
 export type RecruitingAssessmentWrite = PersonAssessment & { candidateKey: string };
