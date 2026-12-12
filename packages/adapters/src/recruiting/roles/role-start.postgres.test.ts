@@ -133,6 +133,13 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         materialMessageId = await selectEarlierRoleMaterial(p,key,retry.id,undefined,"Data Engineer",{} as never);
         expect(materialMessageId).toBe(original.id);
         expect(await selectEarlierRoleMaterial(p,{...key,threadId:teamThreadId},retry.id,original.id,"Data Engineer",{} as never)).toBeUndefined();
+        // Sample play 12-12: "mark Daniel not a fit in Junior" reached Junior without the link the
+        // recruiter gave earlier in text; Kruit names that message and it travels along.
+        const linkGiven = await createThreadMessage(p,{threadId:id,role:"user",blocks:[{kind:"text",text:"Daniel Kim https://www.linkedin.com/in/sim-daniel"}]});
+        const notFit = await createThreadMessage(p,{threadId:id,role:"user",blocks:[{kind:"text",text:"Mark Daniel not a fit here: too senior"}]});
+        review.mockResolvedValue({text:linkGiven.id,uuid:randomUUID()});
+        expect(await selectEarlierRoleMaterial(p,key,notFit.id,linkGiven.id,"Junior",{} as never)).toBe(linkGiven.id);
+        expect(await selectEarlierRoleMaterial(p,key,notFit.id,undefined,"Junior",{} as never)).toBeUndefined();
         review.mockResolvedValue({text:"NONE",uuid:randomUUID()});
         expect(await selectEarlierRoleMaterial(p,key,retry.id,undefined,"Different assignment",{} as never)).toBeUndefined();
       } finally { review.mockRestore(); }
