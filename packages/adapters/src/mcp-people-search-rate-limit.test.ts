@@ -7,7 +7,7 @@ import {
   PATH_REFUSAL_NOTE,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
 } from "./mcp-connector.js";
-import { platformToolFailure } from "./platform-tool-text.js";
+import { peopleSearchRunFailure, platformToolFailure } from "./platform-tool-text.js";
 import { PROVIDER_LIMIT_FIRST_PAUSE_MS, providerLimitMessage } from "./provider-limit.js";
 
 const success = { content: [{ type: "text", text: '{"results":[]}' }] };
@@ -122,6 +122,22 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+describe("people search run refusals", () => {
+  // Round BL 12-11: a continuation named a run still in progress and the model read only HTTP 400.
+  it("names the provider's error code, not its prose", () => {
+    const refused = {
+      status: 400,
+      error: { error: { type: "INVALID_REQUEST", code: "PREVIOUS_RUN_NOT_COMPLETED", message: "Run run_1 is still running" } },
+    };
+    expect(peopleSearchRunFailure(refused)).toBe(
+      "The people search returned HTTP 400 (PREVIOUS_RUN_NOT_COMPLETED).",
+    );
+    expect(peopleSearchRunFailure({ status: 502, error: "Bad gateway" })).toBe(
+      "The people search returned HTTP 502.",
+    );
+  });
 });
 
 describe("people search rate limits", () => {

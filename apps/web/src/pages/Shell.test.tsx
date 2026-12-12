@@ -4639,7 +4639,7 @@ it("shows the ongoing role search charge and hold from Results in the open conve
     },
   });
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent)
-    .toContain("2 shortlisted candidates");
+    .toContain("0 of 10 found");
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent).not.toContain("USD");
 });
 
@@ -6286,10 +6286,8 @@ it("shows ordinary users the turn's work in plain words and folds it once the re
     event(64, "agent.tool.called", { name: "mcp__autumn__research", executionId: "e2" }),
   ]);
   expect(status()?.textContent).toContain("Searching candidates…");
-  expect(container!.querySelector('[data-testid="live-work"]')?.textContent).toContain(
-    "Reviewing the role",
-  );
-  expect(container!.querySelector('[data-testid="live-work"]')?.textContent).toMatch(/\d:\d\d/);
+  // One plain working line while it runs: no step list or clock (decision 2026-12-11).
+  expect(container!.querySelector('[data-testid="live-work"]')?.textContent).not.toMatch(/\d:\d\d/);
   expect(container!.textContent).not.toMatch(/autumn|Recruiting role|mcp/i);
   await apply([
     event(65, "agent.tool.completed", { name: "mcp__autumn__research", executionId: "e2" }),

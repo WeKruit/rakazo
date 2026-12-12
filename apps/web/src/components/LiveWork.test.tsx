@@ -68,7 +68,7 @@ function render(session: WorkSession | null, live: boolean) {
   act(() => root.render(<LiveWork session={session} live={live} label="Working…" />));
 }
 
-it("shows plain-language steps, the step in flight and a clock from the run's start", () => {
+it("shows one plain line for the step in flight, without a step list or clock", () => {
   const session = observeWorkSession(
     null,
     { runs: [{ id: "r1", status: "running", startedAt: at(0) }], messages: [liveRow] },
@@ -76,14 +76,11 @@ it("shows plain-language steps, the step in flight and a clock from the run's st
   );
   render(session, true);
   const text = container.textContent ?? "";
-  expect(text).toContain("Reviewing the role");
-  expect(text).toContain("Searching candidates");
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "Searching candidates…",
   );
-  expect(text).toContain("0:42");
-  act(() => vi.advanceTimersByTime(30_000));
-  expect(container.textContent).toContain("1:12");
+  expect(text).not.toContain("Reviewing the role");
+  expect(text).not.toContain("0:42");
   // Ordinary users never see tool names, connection names or progress free text.
   expect(text).not.toMatch(/mcp|autumn|recruiting_role|get_rows|private/i);
 });
@@ -95,7 +92,6 @@ it("follows a recruiter who writes Chinese even when the app is in English", () 
     at(42),
   );
   act(() => root.render(<LiveWork session={session} live label="Working…" chinese />));
-  expect(container.textContent).toContain("查看岗位");
   expect(container.querySelector('[role="status"]')?.textContent).toContain("搜索候选人…");
 });
 

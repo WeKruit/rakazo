@@ -135,6 +135,7 @@ export {
 } from "./platform-mcp-credential.js";
 
 import {
+  peopleSearchRunFailure,
   platformToolFailure,
   remotePlatformToolDescription,
   withoutProviderText,
@@ -1902,7 +1903,7 @@ export class McpConnector implements ConnectorProvider {
                 type: "text",
                 text:
                   platformAgentRun && typeof mcpObject(result)?.status === "number"
-                    ? `The people search returned HTTP ${mcpObject(result)?.status}.`
+                    ? peopleSearchRunFailure(mcpObject(result))
                     : platformToolFailure(platform, mcpErrorText(result)),
               },
             ],

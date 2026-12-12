@@ -145,10 +145,11 @@ export async function readRoleState(
   // Pending is role-wide, as Results and the people facet count it: the request's own pending list
   // left out people saved by earlier requests (round AS backend: 4 named, Results held 7).
   const pendingKeys = [...people].flatMap(([key, p]) => (p.kind === "candidate" && p.state === "pending" ? [key] : []));
-  const base = { ...state, people: countRolePeople(people), pendingCount: pendingKeys.length };
-  if (detail !== "detailed" || !state.pending) return base;
-  const known = new Map(state.pending.map((entry) => [entry.candidateKey, entry]));
-  const missing = pendingKeys.filter((key) => !known.has(key));
+  const base = { ...state, people: countRolePeople(people), notCounting: pendingKeys.length };
+  if (detail !== "detailed" || !state.notCountingPeople) return base;
+  const known = new Map(state.notCountingPeople.map((entry) => [entry.candidateKey, entry]));
+  const ineligibleKeys = [...people].flatMap(([key, p]) => (p.kind === "candidate" && p.state === "ineligible" ? [key] : []));
+  const missing = [...pendingKeys.filter((key) => !known.has(key)), ...ineligibleKeys];
   const names = missing.length
     ? new Map(
         (
@@ -170,5 +171,11 @@ export async function readRoleState(
       unconfirmed: [...p.unconfirmed],
     };
   });
-  return { ...base, pending };
+  const ineligible = ineligibleKeys.map((key) => ({
+    name: names.get(key) ?? null,
+    candidateKey: key,
+    grade: people.get(key)!.grade,
+    because: people.get(key)!.ineligibleBecause ?? null,
+  }));
+  return { ...base, notCountingPeople: pending, ...(ineligible.length ? { ineligible } : {}) };
 }
