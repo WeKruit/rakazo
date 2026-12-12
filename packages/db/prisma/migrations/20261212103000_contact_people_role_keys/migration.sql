@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Contacts builds keyed by role: a send, a role's sending state, a role's stored mail or the role
 -- row itself rebuilds only that role's people ('role:<id>' in the outbox), instead of the whole
 -- account. The build records which identity facts it used, so a change that regroups people
