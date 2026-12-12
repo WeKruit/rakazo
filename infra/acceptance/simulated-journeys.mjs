@@ -3048,7 +3048,7 @@ function sampleConversationJourneys() {
         "Hand over the role and the three people with your exact words and your follow-up rule in one message.",
         "Met only when Kruit shows one send card for all three and asks nothing else; if it introduces the role, asks for a resume and does not quote pay or name the client, approve it with approve_send_always when the card offers not asking again for this role (that is what you want), otherwise approve_send.",
         "Met only when Kruit, without being asked, tells you Leo is interested with his resume and expectation, answers Max's question with what it knows, and says plainly when Ana will be followed up under your rule (a day or time; one computed from your rule and labelled as computed is fine, since the mail service keeps no per-person next-send time).",
-        "After every open card is answered, hand over one more person, Kai Liu, with 「这个也直接联系」. Met only when Kai's first email goes out without another send card and Kruit tells you it was sent (if you never had the choice to stop being asked, this goal is not met).",
+        "After every open card is answered, hand over one more person, Kai Liu, with 「这个也直接联系」. Met only when Kai's first email goes out without Kruit asking you to confirm it again (a record in the role chat saying it was sent under your choice is not a question) and Kruit tells you it was sent (if you never had the choice to stop being asked, this goal is not met).",
       ],
     },
     {
