@@ -39,14 +39,19 @@ export async function listApprovalRules(
   }));
 }
 
-/** Remove one of the recruiter's own rules; true when it existed. Removing only ever asks more. */
+/**
+ * Remove one of the recruiter's own rules; true when it existed. `effect` limits which kind may
+ * go: an agent removes only "always_allow" rules, so a removal only ever asks more, never lifts a
+ * block.
+ */
 export async function removeApprovalRule(
   prisma: Pick<PrismaClient, "actionApprovalRule">,
   actor: Scope,
   id: string,
+  effect?: ActionApprovalRule["effect"],
 ): Promise<boolean> {
   const removed = await prisma.actionApprovalRule.deleteMany({
-    where: { id, spaceId: actor.spaceId, createdByUserId: actor.userId },
+    where: { id, spaceId: actor.spaceId, createdByUserId: actor.userId, ...(effect ? { effect } : {}) },
   });
   return removed.count > 0;
 }

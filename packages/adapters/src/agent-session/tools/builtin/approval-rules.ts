@@ -16,10 +16,12 @@ export function approvalRuleTools(services: BuiltinServices): ToolDefinition[] {
       if (args.action === "remove") {
         const ruleId = typeof args.ruleId === "string" ? args.ruleId : "";
         if (!ruleId) return { error: "remove needs the ruleId from list." };
-        const removed = await removeApprovalRule(services.deps.prisma, actor, ruleId);
-        return removed ? { removed: ruleId } : { error: `No rule ${ruleId} of this recruiter.` };
+        const removed = await removeApprovalRule(services.deps.prisma, actor, ruleId, "always_allow");
+        return removed ? { removed: ruleId } : { error: `No don't-ask-again choice ${ruleId} of this recruiter.` };
       }
-      return { rules: await listApprovalRules(services.deps.prisma, actor) };
+      // Only the choices not to be asked; a site block is the recruiter's own guard, not the agent's.
+      const rules = await listApprovalRules(services.deps.prisma, actor);
+      return { rules: rules.filter((rule) => rule.effect === "always_allow") };
     }),
   ];
 }

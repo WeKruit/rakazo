@@ -1474,7 +1474,11 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     // The recruiter takes it back in chat: only their own rule goes, and the card returns.
     expect(await listApprovalRules(p, scope)).toEqual([expect.objectContaining({ id: rules[0]!.id, matchKind: "role_send" })]);
     expect(await removeApprovalRule(p, { spaceId: scope.spaceId, userId: "someone-else" }, rules[0]!.id)).toBe(false);
-    expect(await removeApprovalRule(p, scope, rules[0]!.id)).toBe(true);
+    const siteBlock = await p.actionApprovalRule.create({
+      data: { spaceId: scope.spaceId, createdByUserId: scope.userId, effect: "block", matchKind: "egress", matchValue: "example.test" },
+    });
+    expect(await removeApprovalRule(p, scope, siteBlock.id, "always_allow")).toBe(false);
+    expect(await removeApprovalRule(p, scope, rules[0]!.id, "always_allow")).toBe(true);
     const third = await run();
     const again = await services.confirmation.decide({ call: call(services, third.id), toolName: "send", send: firstEmail });
     expect(again.kind).toBe("card");
