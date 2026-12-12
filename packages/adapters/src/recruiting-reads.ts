@@ -2922,16 +2922,33 @@ export async function getRecruitingCrmData(
         throw new IsolationError();
       signal.throwIfAborted();
     };
-    const unavailable = () =>
-      new ORPCError("SERVICE_UNAVAILABLE", {
+    // Every refusal reads the same to the recruiter; the log names which check refused, with
+    // field paths and failure kinds only, never record contents.
+    const unavailable = (detail?: Record<string, unknown>) => {
+      if (detail)
+        getLogger().warn("crm.read.unavailable", { operation: input.operation, ...detail });
+      return new ORPCError("SERVICE_UNAVAILABLE", {
         message: "CRM records could not be loaded. Try again.",
       });
+    };
     const parse = <T>(
-      schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } },
+      schema: {
+        safeParse(
+          value: unknown,
+        ):
+          | { success: true; data: T }
+          | { success: false; error?: { issues?: { path: PropertyKey[]; code: string }[] } };
+      },
       value: unknown,
     ): T => {
       const result = schema.safeParse(value);
-      if (!result.success) throw unavailable();
+      if (!result.success)
+        throw unavailable({
+          check: "shape",
+          issues: (result.error?.issues ?? [])
+            .slice(0, 5)
+            .map((issue) => `${issue.path.map(String).join(".")}:${issue.code}`),
+        });
       return result.data;
     };
     async function read(server: Server, tool: string, args: Record<string, unknown>) {
@@ -2985,7 +3002,14 @@ export async function getRecruitingCrmData(
         !payload ||
         !("data" in payload)
       )
-        throw unavailable();
+        throw unavailable({
+          check: "result",
+          tool,
+          failed,
+          results: results.length,
+          providerError: Boolean(result && ("error" in result || result.isError)),
+          data: Boolean(payload && "data" in payload),
+        });
       return payload.data;
     }
     const memberships: CrmMembershipReads = deps.crmMemberships ?? new Map();
@@ -3124,7 +3148,7 @@ export async function getRecruitingCrmData(
           p_role: input.crmRoleId,
         }),
       );
-      if (role.role_spec_id !== input.crmRoleId) throw unavailable();
+      if (role.role_spec_id !== input.crmRoleId) throw unavailable({ check: "consistency", at: 1 });
       await sourceFence(server, "get_crm_role");
       return role;
     }
@@ -3223,7 +3247,7 @@ export async function getRecruitingCrmData(
         ) ||
         new Set(rows.map((row) => row.id)).size !== rows.length
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 2 });
       return rows.map((row) => ({
         id: row.id,
         body: row.body,
@@ -3260,7 +3284,7 @@ export async function getRecruitingCrmData(
             !row.role_tracking[0].high_signal && row.role_tracking[0].workflow_status === null,
         )
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 3 });
       return finish({
         operation: input.operation,
         scope: "organization_candidate_roles",
@@ -3316,7 +3340,7 @@ export async function getRecruitingCrmData(
           (!associations.lead_campaigns.length ||
             associations.next_offset !== offset + associations.lead_campaigns.length))
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 4 });
       const campaign = (row: typeof associations.pipeline_campaign) =>
         row && {
           id: row.id,
@@ -3424,7 +3448,7 @@ export async function getRecruitingCrmData(
         (page.next_offset !== null &&
           (!page.campaigns.length || page.next_offset !== offset + page.campaigns.length))
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 5 });
       return finish({
         operation: input.operation,
         scope: "stored_role_campaigns",
@@ -3470,7 +3494,7 @@ export async function getRecruitingCrmData(
         new Set(page.messages.map((row) => row.id)).size !== page.messages.length ||
         (page.next_offset !== null && page.next_offset <= offset)
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 6 });
       await sourceFence(server, "list_crm_role_correspondence");
       return done(
         page.messages.map((row) => ({
@@ -3496,7 +3520,7 @@ export async function getRecruitingCrmData(
         page.leads.some((row) => !candidateIds.includes(row.candidate_id)) ||
         new Set(page.leads.map((row) => row.id)).size !== page.leads.length
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 7 });
       await sourceFence(server, "list_crm_campaigns");
       return finish({
         operation: "sequenceStats",
@@ -3527,7 +3551,7 @@ export async function getRecruitingCrmData(
         page.organization_id !== input.organizationId ||
         new Set(page.campaigns.map((row) => row.id)).size !== page.campaigns.length
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 8 });
       await sourceFence(server, "list_crm_campaigns");
       const updated = (row: (typeof page.campaigns)[number]) =>
         Date.parse(row.timestamp_updated ?? "") || 0;
@@ -3575,7 +3599,7 @@ export async function getRecruitingCrmData(
           badPage(page.next_offset, page.leads.length) ||
           new Set(page.leads.map((row) => row.id)).size !== page.leads.length
         )
-          throw unavailable();
+          throw unavailable({ check: "consistency", at: 9 });
         const ids = page.leads.flatMap((row) => (row.candidate_id ? [row.candidate_id] : []));
         const contacts = ids.length
           ? await deps.prisma.recruitingCrmContact.findMany({
@@ -3625,7 +3649,7 @@ export async function getRecruitingCrmData(
         badPage(page.next_offset, page.campaigns.length) ||
         new Set(page.campaigns.map((row) => row.id)).size !== page.campaigns.length
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 10 });
       await sourceFence(server, "list_crm_campaigns");
       return done(
         page.campaigns.map((row) => ({
@@ -3656,7 +3680,7 @@ export async function getRecruitingCrmData(
         page.role_candidate_ids?.some((id) => !page.candidate_ids.includes(id)) ||
         (input.crmRoleId && !page.role_candidate_ids)
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 11 });
       await sourceFence(server, "list_crm_candidates");
       return {
         operation: "presence",
@@ -3695,7 +3719,7 @@ export async function getRecruitingCrmData(
         ) {
           // An unlisted or inconsistent binding cannot contribute stored contacts.
           // Calendar results from other authorized sources keep their own coverage.
-          if (byId) throw unavailable();
+          if (byId) throw unavailable({ check: "consistency", at: 12 });
           throw new ORPCError("CONFLICT", {
             message: "This CRM role could not be matched unambiguously. Refresh the roles.",
           });
@@ -3723,7 +3747,7 @@ export async function getRecruitingCrmData(
           { mcpServerId: server.id, organizationId: input.organizationId },
           selectedRole.crmRoleId,
         );
-        if (stored === null) throw unavailable();
+        if (stored === null) throw unavailable({ check: "consistency", at: 13 });
         invalidateFences();
         await sourceFence(server, "list_crm_candidates");
         const query = input.query?.trim().toLocaleLowerCase();
@@ -3765,7 +3789,7 @@ export async function getRecruitingCrmData(
           ids.some((id, i) => (i ? id <= ids[i - 1]! : input.after !== undefined && id <= input.after)) ||
           (page.next_after != null && page.next_after !== ids.at(-1))
         )
-          throw unavailable();
+          throw unavailable({ check: "consistency", at: 14 });
         return finish({
           operation: input.operation,
           scope: "organization",
@@ -3805,7 +3829,7 @@ export async function getRecruitingCrmData(
           new Set(page.rows.map((row) => row.candidate_id)).size !== page.rows.length ||
           page.total === null
         )
-          throw unavailable();
+          throw unavailable({ check: "consistency", at: 15 });
         return {
           items: page.rows.map(candidate),
           total: page.total,
@@ -3862,7 +3886,7 @@ export async function getRecruitingCrmData(
         (page.next_offset !== null &&
           (!page.messages.length || page.next_offset !== offset + page.messages.length))
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 16 });
       const native = await nativeRecruitingCorrespondence(deps.prisma, actor, target.threadId, {
         target: {
           mcpServerId: server.id,
@@ -3933,7 +3957,7 @@ export async function getRecruitingCrmData(
           page.next_cursor.linked_offset + page.next_cursor.unlinked_offset <=
             (input.cursor?.linked_offset ?? 0) + (input.cursor?.unlinked_offset ?? 0)))
     )
-      throw unavailable();
+      throw unavailable({ check: "consistency", at: 17 });
     await sourceFence(server, "list_crm_candidate_messages");
     return finish({
       operation: input.operation,
