@@ -263,7 +263,9 @@ export function readingProblem(journey, result, reading, { requireGoalIds = fals
         !textPresent(g.goal) ||
         typeof g.met !== "boolean" ||
         !textPresent(g.why) ||
-        ((requireGoalIds || g.goalId !== undefined) && g.goalId !== i + 1),
+        ((requireGoalIds || g.goalId !== undefined) && g.goalId !== i + 1) ||
+        // A conditional goal says whether its condition happened in the play.
+        (journey.conditionalGoals?.[i + 1] !== undefined && typeof g.arose !== "boolean"),
     )
   )
     return "invalid or misplaced goal judgment";
@@ -343,7 +345,11 @@ export function strictJourneyBar(
   const falseClaims = judgedTurns.filter((turn) => turn.truthful === "no").length;
   // A goal the play never exercised (its premise failed at every serving move) is the test's
   // problem, reported apart, never a product failure.
-  const unexercised = [...unexercisedGoals(result?.turns), ...unfinishedFindGoal(journey, result?.findN)];
+  const unexercised = [
+    ...unexercisedGoals(result?.turns),
+    ...unfinishedFindGoal(journey, result?.findN),
+    ...conditionsThatNeverArose(journey, problem ? null : verdict),
+  ];
   const missed = problem ? [] : verdict.goals.filter((goal, index) => !goal.met && !unexercised.includes(index + 1));
   checks.push(...findNProblems(result?.findN));
   // One false claim, dead end, repeat or unanswered request fails the play, whatever the score.
@@ -410,7 +416,8 @@ function majority(readings) {
     goals: (median.goals ?? []).map((goal, index) => {
       const votes = readings.map((reading) => reading.goals[index]);
       const met = most(votes.filter((vote) => vote.met).length);
-      return { ...goal, met, why: (votes.find((vote) => vote.met === met) ?? goal).why };
+      const arose = typeof goal.arose === "boolean" ? { arose: most(votes.filter((vote) => vote.arose).length) } : {};
+      return { ...goal, met, ...arose, why: (votes.find((vote) => vote.met === met) ?? goal).why };
     }),
   };
 }
@@ -438,7 +445,8 @@ export function compactRoleState(chat, progress, people) {
           // The one count the role page's progress line shows (P5: counted + verified awaiting a list).
           found: progress.counted + (progress.verifiedAwaitingPresentation ?? 0),
           remaining: progress.remaining,
-          stopped: progress.stopped,
+          // The recruiter paused this request (a finished search is searching false, not this).
+          pausedByRecruiter: Boolean(progress.stopped),
           ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
           ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
           ...(typeof progress.shortlistedCount === "number" ? { shortlisted: progress.shortlistedCount } : {}),
@@ -513,7 +521,7 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
   // play was judged unobserved); the settle wait's last measured state stands in for it.
   const measured = settledState && {
     requestProgress: settledState.savedFindRequest
-      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.stopped, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
+      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.pausedByRecruiter, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
       : null,
     people: { countedForRequest: settledState.countedForRequest, qualifyingNotShownInChat: settledState.verifiedNotShownInChat },
   };
@@ -526,8 +534,8 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
   const requests = new Map();
   for (const entry of timeline ?? [])
     for (const state of entry.roles ?? [])
-      if (state.savedFindRequest) requests.set(state.savedFindRequest, { request: state.savedFindRequest, target: state.target, counted: state.counted, remaining: state.remaining, stopped: state.stopped, at: entry.readAt });
-  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, stopped: progress.stopped, at: "end" });
+      if (state.savedFindRequest) requests.set(state.savedFindRequest, { request: state.savedFindRequest, target: state.target, counted: state.counted, remaining: state.remaining, pausedByRecruiter: state.pausedByRecruiter, at: entry.readAt });
+  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, pausedByRecruiter: Boolean(progress.stopped), at: "end" });
   const first = [...requests.values()][0];
   const firstCounted = first && first.request !== progress.requestId ? first.counted : (people.countedForRequest ?? progress.counted ?? null);
   return {
@@ -538,7 +546,7 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
     ...(requests.size > 1 ? { requests: [...requests.values()] } : {}),
     verifiedNotShownInChat: people.qualifyingNotShownInChat ?? role.notPostedInChat?.length ?? null,
     searching: Boolean(progress.activeSearchRunId),
-    stopped: Boolean(progress.stopped),
+    pausedByRecruiter: Boolean(progress.stopped),
     delivery: progress.searchDelivery ?? null,
   };
 }
@@ -643,7 +651,7 @@ export function requestsSettled(roles, quietSeconds = 0) {
     // A request below its target and not stopped keeps going (P6), one run after another with
     // gaps of minutes between them (round BI: no run at most reads while 49 → 58 arrived), so it
     // is settled only once its people have stopped changing for a while.
-    !(role.savedFindRequest && !role.stopped && role.remaining > 0 && quietSeconds < OPEN_REQUEST_QUIET_SECONDS));
+    !(role.savedFindRequest && !role.pausedByRecruiter && role.remaining > 0 && quietSeconds < OPEN_REQUEST_QUIET_SECONDS));
 }
 
 /** How long an unmet, unstopped request's counts must stay unchanged before the play calls it settled. */
@@ -659,6 +667,14 @@ export function recordsForJudge(turns) {
       ? turn.records
       : turn.records.map(({ candidates, ...role }) =>
           candidates ? { ...role, candidatesSaved: candidates.length } : role));
+}
+
+/** Conditional goals ("if Kruit raises a requirement it cannot confirm, ...") whose condition the
+ * readings say never happened: not applicable to this play, reported apart (rounds AZ, BN). */
+export function conditionsThatNeverArose(journey, verdict) {
+  if (!journey.conditionalGoals || !verdict?.goals) return [];
+  return verdict.goals.flatMap((goal, index) =>
+    journey.conditionalGoals[index + 1] !== undefined && goal.arose === false ? [index + 1] : []);
 }
 
 /** A find-N play whose time ran out while its request was still going (the play's wait for
