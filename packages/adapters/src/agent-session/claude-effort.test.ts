@@ -23,23 +23,23 @@ describe("Claude recruiting effort", () => {
   it("reads the latest choice on each user run and retains the product's default", async () => {
     const deps = settings(null, true);
     const read = vi.mocked(deps.prisma.thread.findUnique);
-    await expect(recruitingClaudeEffort(deps, key, "user")).resolves.toBe("low");
+    await expect(recruitingClaudeEffort(deps, key)).resolves.toBe("low");
     read.mockResolvedValue({ effortMode: "deep" } as never);
-    await expect(recruitingClaudeEffort(deps, key, "user")).resolves.toBe("high");
+    await expect(recruitingClaudeEffort(deps, key)).resolves.toBe("high");
     expect(read).toHaveBeenCalledTimes(2);
     expect(deps.isAccountOperator).toHaveBeenCalledOnce();
     expect(deps.prisma.spaceModelPreference.findFirst).not.toHaveBeenCalled();
   });
 
   it("does not use a stored deep choice for a recruiter lacking the picker", async () => {
-    await expect(recruitingClaudeEffort(settings("deep", false), key, "user")).resolves.toBe("low");
+    await expect(recruitingClaudeEffort(settings("deep", false), key)).resolves.toBe("low");
   });
 
   it("keeps a configured Sonnet setting for balanced and clears to the native default when unset", async () => {
     const deps = settings("balanced", true);
     const read = vi.mocked(deps.prisma.spaceModelPreference.findFirst);
     read.mockResolvedValueOnce({ thinkingLevel: "medium" } as never);
-    await expect(recruitingClaudeEffort(deps, key, "user")).resolves.toBe("medium");
+    await expect(recruitingClaudeEffort(deps, key)).resolves.toBe("medium");
     expect(read).toHaveBeenCalledWith({
       where: {
         userId: key.userId,
@@ -50,9 +50,9 @@ describe("Claude recruiting effort", () => {
       orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
       select: { thinkingLevel: true },
     });
-    await expect(recruitingClaudeEffort(deps, key, "user")).resolves.toBeUndefined();
+    await expect(recruitingClaudeEffort(deps, key)).resolves.toBeUndefined();
     read.mockRejectedValueOnce(new Error("Scoped preference unavailable"));
-    await expect(recruitingClaudeEffort(deps, key, "user")).resolves.toBeUndefined();
+    await expect(recruitingClaudeEffort(deps, key)).resolves.toBeUndefined();
   });
 
   it("applies an explicit bot level only for this model and lets authorized deep take precedence", async () => {
@@ -61,22 +61,10 @@ describe("Claude recruiting effort", () => {
       modelId: RECRUITING_CLAUDE_MODEL,
       thinkingLevel: "xhigh",
     };
-    await expect(recruitingClaudeEffort(settings(null, false, bot), key, "user")).resolves.toBe(
-      "xhigh",
-    );
-    await expect(recruitingClaudeEffort(settings("deep", true, bot), key, "user")).resolves.toBe(
-      "high",
-    );
+    await expect(recruitingClaudeEffort(settings(null, false, bot), key)).resolves.toBe("xhigh");
+    await expect(recruitingClaudeEffort(settings("deep", true, bot), key)).resolves.toBe("high");
     await expect(
-      recruitingClaudeEffort(settings(null, false, { ...bot, modelId: "other" }), key, "user"),
+      recruitingClaudeEffort(settings(null, false, { ...bot, modelId: "other" }), key),
     ).resolves.toBeUndefined();
-  });
-
-  it("does not give a background or peer run the recruiter's chat choice", async () => {
-    const deps = settings("deep", true);
-    for (const trigger of ["routine", "recruiting_checkin", "bot_message"]) {
-      await expect(recruitingClaudeEffort(deps, key, trigger)).resolves.toBeUndefined();
-    }
-    expect(deps.prisma.thread.findUnique).not.toHaveBeenCalled();
   });
 });

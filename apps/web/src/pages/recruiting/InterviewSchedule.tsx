@@ -99,7 +99,7 @@ export function InterviewSchedule({
             {end ? `–${clock.format(end)}` : ""} {zoneName(start)}
           </span>
         </time>
-        <div className="min-w-0 flex-1 space-y-1 text-sm">
+        <div className="min-w-48 flex-1 space-y-1 text-sm">
           <p className="break-words font-medium">{event.title || t`Interview`}</p>
           {event.role ? (
             <p className="break-words text-xs text-muted-foreground">{event.role}</p>

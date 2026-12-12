@@ -381,9 +381,11 @@ async function main() {
             replyTo?: string;
             text?: string;
             newSubject?: string;
+            autoReply?: boolean;
           };
           try {
             const received = thirdParties.instantly.receive({
+              ...(body.autoReply === true ? { autoReply: true } : {}),
               replyTo: String(body.replyTo ?? ""),
               text: String(body.text ?? ""),
               newSubject: typeof body.newSubject === "string" ? body.newSubject.trim() : undefined,

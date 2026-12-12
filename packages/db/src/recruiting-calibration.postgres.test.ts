@@ -685,6 +685,17 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     expect(
       await recruiting.readRecruiterVerdicts(prisma, actor, { roleId, candidateKeys: ["first-1"] }),
     ).toEqual(new Map([["first-1", "good_example"]]));
+    // A recruiter who takes their word back leaves the person with no verdict (pause play 12-12:
+    // "撤回排除" had no way to land, the person stayed turned down).
+    await recruiting.recordRecruitingVerdict(prisma, actor, {
+      roleId,
+      candidateKeys: ["first-1"],
+      fit: "withdrawn",
+      messageId: null,
+    });
+    expect(
+      await recruiting.readRecruiterVerdicts(prisma, actor, { roleId, candidateKeys: ["first-1"] }),
+    ).toEqual(new Map());
     await expect(
       recruiting.readRecruitingSearchQuality(
         prisma,

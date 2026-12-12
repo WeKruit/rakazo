@@ -154,13 +154,17 @@ async function readThreadEffort(deps: EffortDeps, key: SessionKey) {
   return { mode: resolveEffortMode(chat?.effortMode, mayChoose, botChosen), agent };
 }
 
-/** Only user turns use the chat picker. Balanced keeps the selected Sonnet model's own level. */
+/**
+ * Every run of a conversation, the recruiter's turns and the search notices, peer hand-offs and
+ * check-ins that wake it, uses that conversation's effort. Anthropic's effort guidance keeps
+ * low for simple, high-volume agent steps (fewer, consolidated tool calls); measured 12-12 on
+ * four replayed big-find plays, background runs at the conversation's level cost 28% less LLM
+ * spend at the same scores. Balanced keeps the selected Sonnet model's own level.
+ */
 export async function recruitingClaudeEffort(
   deps: EffortDeps,
   key: SessionKey,
-  trigger: string,
 ): Promise<EffortLevel | undefined> {
-  if (trigger !== "user") return undefined;
   const { mode, agent } = await readThreadEffort(deps, key);
   if (mode !== "balanced") return mode === "deep" ? "high" : "low";
   let level =

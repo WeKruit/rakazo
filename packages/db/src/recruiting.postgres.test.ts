@@ -3698,6 +3698,10 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     });
     expect(page.total).toBe(4);
     expect(page.items).toHaveLength(2);
+    // The roles table reads the same total for many roles at once.
+    expect(
+      (await recruiting.countRoleResults(prisma, actor, [f.role.role.id])).get(f.role.role.id),
+    ).toBe(4);
     expect(page.counts).toEqual({
       sourceRows: 6,
       candidates: 4,

@@ -481,7 +481,7 @@ async function driveControlledCandidateReplies({
     attempted.add(key);
     // The model sometimes writes silence as the string "null" (12-11 sample-stop-asking-me).
     if (typeof reply !== "string" || !reply.trim() || reply.trim().toLowerCase() === "null") continue;
-    const input = { replyTo: original.id, text: reply };
+    const input = { replyTo: original.id, text: reply, ...(candidate.autoReply ? { autoReply: true } : {}) };
     if (newTopic && typeof subject === "string" && subject.trim())
       input.newSubject = subject.trim();
     const received = await postReply(input);

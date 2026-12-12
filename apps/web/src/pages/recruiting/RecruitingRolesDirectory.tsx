@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Group, RecruitingAccountViewOutput } from "@rakazo/contracts";
-import { Button, buttonVariants, Input, Tabs } from "@rakazo/ui-web";
+import { Button, buttonVariants, Input, Skeleton, Tabs } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight, PanelLeftOpen, Search } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useState } from "react";
@@ -59,7 +59,9 @@ function funnelOf(role: Role, status: RoleStatus | undefined, overview: Overview
   } satisfies Funnel;
 }
 
-const count = (value: number | null) => value ?? "—";
+/** A count, a placeholder while its read is still answering, or a dash when it is unknown. */
+const count = (value: number | null, pending: boolean) =>
+  value ?? (pending ? <Skeleton aria-hidden className="ms-auto h-4 w-6" /> : "—");
 
 /**
  * Every role as a recruiter's job list: its pipeline from found to interviews, what is waiting on
@@ -145,6 +147,7 @@ export function RecruitingRolesDirectory({
     {},
     [refreshSignal, reload],
   );
+  const pending = statuses.loading || overview.loading;
   const statusOf = (roleId: string) =>
     statuses.data?.items.find((item) => item.roleId === roleId)?.status;
   const setParam = (name: string, value: string | null) => {
@@ -272,6 +275,7 @@ export function RecruitingRolesDirectory({
           client={client(selected)}
           funnel={funnelOf(selected, statusOf(selected.id), overview.data)}
           status={statusOf(selected.id)}
+          pending={pending}
           readCache={readCache}
           readCacheScope={readCacheScope}
           refreshSignal={refreshSignal + reload}
@@ -360,7 +364,7 @@ export function RecruitingRolesDirectory({
                           ["found", "shortlisted", "contacted", "replied", "interviews"] as const
                         ).map((stage) => (
                           <td key={stage} className="px-3 py-3 text-end tabular-nums">
-                            {count(funnel[stage])}
+                            {count(funnel[stage], pending)}
                           </td>
                         ))}
                         <td className="max-w-64 px-3 py-3">
@@ -368,14 +372,20 @@ export function RecruitingRolesDirectory({
                             <span className="line-clamp-2 break-words" dir="auto">
                               {status.waitingOnYou.text}
                             </span>
+                          ) : statuses.loading ? (
+                            <Skeleton aria-hidden className="h-4 w-32" />
                           ) : (
-                            <span className="text-muted-foreground">
-                              {statuses.loading ? "…" : "—"}
-                            </span>
+                            <span className="text-muted-foreground">—</span>
                           )}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">
-                          {status?.lastActivityAt ? formatRelativeTime(status.lastActivityAt) : "—"}
+                          {status?.lastActivityAt ? (
+                            formatRelativeTime(status.lastActivityAt)
+                          ) : statuses.loading ? (
+                            <Skeleton aria-hidden className="h-4 w-16" />
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="px-2 py-3">
                           {href ? (
@@ -545,6 +555,7 @@ function RoleRecord({
   client,
   funnel,
   status,
+  pending,
   readCache,
   readCacheScope,
   refreshSignal,
@@ -556,6 +567,7 @@ function RoleRecord({
   client?: string;
   funnel: Funnel;
   status?: RoleStatus;
+  pending: boolean;
   readCache?: RecruitingReadCache;
   readCacheScope?: string;
   refreshSignal: number;
@@ -633,7 +645,11 @@ function RoleRecord({
             <dt className="text-xs text-muted-foreground">{stage.label}</dt>
             <dd className="text-lg font-semibold tabular-nums">
               {/* Counts up as the numbers land from the row they grew out of. */}
-              <CountUp value={funnel[stage.key]} delay={240} />
+              {funnel[stage.key] === null && pending ? (
+                <Skeleton aria-hidden className="mt-1 h-5 w-8" />
+              ) : (
+                <CountUp value={funnel[stage.key]} delay={240} />
+              )}
             </dd>
           </div>
         ))}

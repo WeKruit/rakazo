@@ -896,6 +896,8 @@ export async function mockRecruitingApp(
         unread: !!input.unread,
       });
       value = { ok: true };
+    } else if (method === "recruiting/crmSyncedRoles") {
+      value = { items: [] };
     } else if (method === "recruiting/sentPeople") {
       const role = accountRolesData()[0];
       const people = [
@@ -923,9 +925,11 @@ export async function mockRecruitingApp(
             ...person,
             roleId: role?.id ?? null,
             roleTitle: role?.title ?? null,
+            roleArchived: false,
             observedAt: "2026-12-12T09:00:00.000Z",
           })),
         nextOffset: null,
+        counts: { emailed: 1, waiting: 1, replied: 1 },
       };
     } else if (method === "recruiting/accountView") {
       const roles = accountRolesData().slice(0, 1);

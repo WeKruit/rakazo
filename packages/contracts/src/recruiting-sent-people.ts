@@ -7,6 +7,8 @@ export const SentPersonSchema = z.strictObject({
   name: z.string().nullable(),
   roleId: z.string().nullable(),
   roleTitle: z.string().nullable(),
+  /** The role is archived: its chat is closed until the role is restored. */
+  roleArchived: z.boolean(),
   status: z.enum(["waiting", "sent", "replied", "paused", "stopped", "bounced", "unsubscribed"]),
   lastSentAt: z.string().nullable(),
   lastReplyAt: z.string().nullable(),
@@ -24,4 +26,10 @@ export const ListSentPeopleInput = z.strictObject({
 export const ListSentPeopleOutput = z.strictObject({
   items: z.array(SentPersonSchema),
   nextOffset: z.number().int().nullable(),
+  /** Over every person the read matches, not only this page. */
+  counts: z.strictObject({
+    emailed: z.number().int().nonnegative(),
+    waiting: z.number().int().nonnegative(),
+    replied: z.number().int().nonnegative(),
+  }),
 });
