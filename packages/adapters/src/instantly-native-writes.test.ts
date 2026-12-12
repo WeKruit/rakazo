@@ -999,12 +999,12 @@ describe("nextSendWindow", () => {
     expect(nextSendWindow(chicago, new Date("2026-11-13T04:32:00Z"))).toEqual({
       now: false,
       at: "2026-11-13T15:00:00.000Z",
-      local: "Fri 09:00 America/Chicago",
+      local: "Fri Nov 13 09:00 America/Chicago",
     });
     // Friday after hours waits for Monday.
     expect(nextSendWindow(chicago, new Date("2026-11-14T00:00:00Z"))).toMatchObject({
       at: "2026-11-16T15:00:00.000Z",
-      local: "Mon 09:00 America/Chicago",
+      local: "Mon Nov 16 09:00 America/Chicago",
     });
   });
 
@@ -1048,7 +1048,7 @@ describe("nextSendWindow", () => {
   it("names Pacific hours in Pacific time and is null without a readable schedule", () => {
     const pacific = weekdays("America/Boise", "10:00", "18:00", "Weekdays (Pacific)");
     expect(nextSendWindow(pacific, new Date("2026-11-13T06:30:00Z"))).toMatchObject({
-      local: "Fri 09:00 Pacific time",
+      local: "Fri Nov 13 09:00 Pacific time",
     });
     expect(nextSendWindow({}, new Date())).toBeNull();
     expect(nextSendWindow(weekdays("Not/AZone"), new Date())).toBeNull();
@@ -1077,14 +1077,14 @@ describe("the send card's time", () => {
     try {
       const none = await describeCampaignActivation(read, "c-1", null, { leads: {} });
       expect(none.schedule).toBe(
-        "Fri 09:00 America/Chicago (Weekdays 09:00-17:00 America/Chicago)",
+        "Fri Nov 13 09:00 America/Chicago (Weekdays 09:00-17:00 America/Chicago)",
       );
       const chosen = await describeCampaignActivation(read, "c-1", null, {
         leads: {},
         sendHours: "weekdays_9_to_5",
       });
       expect(chosen.schedule).toBe(
-        "Fri 09:00 America/Chicago (Weekdays 09:00-17:00 America/Chicago)",
+        "Fri Nov 13 09:00 America/Chicago (Weekdays 09:00-17:00 America/Chicago)",
       );
       const now = await describeCampaignActivation(
         async (tool) =>
@@ -1109,7 +1109,7 @@ describe("the send card's time", () => {
       );
       // The send-now card lists only who is still waiting, and when they would have gone out.
       expect(now.recipients.map((r) => r.email)).toEqual(["ada@x.test"]);
-      expect(now.schedule).toBe("Now, instead of Fri 09:00 America/Chicago");
+      expect(now.schedule).toBe("Now, instead of Fri Nov 13 09:00 America/Chicago");
     } finally {
       vi.useRealTimers();
     }

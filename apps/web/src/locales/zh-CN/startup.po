@@ -2410,6 +2410,10 @@ msgstr "前往邮件 {0}"
 msgid "Go to page"
 msgstr "跳到第几页"
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Going out now"
+msgstr "正在发出"
+
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Good example"
 msgstr "好的例子"
@@ -2687,6 +2691,10 @@ msgstr "最近活动"
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Last contacted"
 msgstr "最近联系"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Last email"
+msgstr "上一封"
 
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Last replied"
@@ -3129,6 +3137,10 @@ msgstr "新岗位"
 msgid "Next"
 msgstr "下一步"
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Next email"
+msgstr "下一封"
+
 #: src/components/ListPager.tsx
 msgid "Next page"
 msgstr "下一页"
@@ -3261,6 +3273,10 @@ msgstr "此期间没有观测记录"
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "No observed reply"
 msgstr "未观测到回复"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "No one emailed yet."
+msgstr "还没有给任何人发过邮件。"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "No one has been emailed yet."
@@ -3800,6 +3816,10 @@ msgstr "按已保存身份去重后的人数。"
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Period"
 msgstr "期间"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Person"
+msgstr "人选"
 
 #: src/lib/message-text.ts
 #: src/pages/shell/chat-context.tsx
@@ -5837,6 +5857,11 @@ msgstr "更新待确认。请刷新查看。"
 #: src/components/SoftwareUpdateSection.tsx
 msgid "Updated"
 msgstr "已更新"
+
+#. placeholder {0}: when(person.observedAt)
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Updated {0}"
+msgstr "更新于 {0}"
 
 #: src/pages/Legal.tsx
 msgid "Updated {UPDATED}"

@@ -733,6 +733,8 @@ export interface BackgroundJobPayloads {
   "recruiting_inbox.project": { effectId: string } | { observation: RecruitingInboxObservation };
   /** Place the mailbox orders an account paid for and assign it the delivered mailboxes. */
   "mailbox.order": { userId: string };
+  /** Read a role campaign's people from the mail service into the Sent emails observation. */
+  "recruiting_outreach.sync": { userId: string; spaceId: string; roleCampaignId: string };
   /** After a conversation goes quiet, make sure the person's newest message got a reply. */
   "thread.reply_check": { threadId: string };
   /** Deliver a run notification whose first push failed; the queue retries with backoff. */

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   readContactLookups,
   type SavedContactLookups,
@@ -590,6 +591,23 @@ export async function buildRecruitingContactPeople(prisma: PrismaClient, actor: 
   );
 }
 
+/** A role-keyed build bigger than this rebuilds the whole account instead (one statement). */
+const ROLE_KEYED_LIMIT = 20_000;
+
+function identityDigest(context: Awaited<ReturnType<typeof contactContext>>) {
+  const sorted = (values: Iterable<string>) => [...values].sort();
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        Object.entries(context.receiptKeys).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        sorted(context.claimedPersonKeys),
+        sorted(context.named.map((contact) => JSON.stringify([contact.key, sorted(contact.sources)]))),
+        sorted(context.boundRoles.map((role) => `${role.storedRoleId}:${role.roleId}`)),
+      ]),
+    )
+    .digest("hex");
+}
+
 const CONTACT_COLUMN_LIST = ["name_key", "name", "title", "company", "location", "linkedin_url",
   "email", "skills", "status", "role_ids", "roles", "note_key", "shortlisted", "added_at",
   "last_contacted", "last_replied"];
@@ -614,10 +632,29 @@ export async function buildRecruitingContactPeopleInTransaction(
     DELETE FROM recruiting_contact_people_pending
     WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}
     RETURNING person_key`;
-  const keys = pending.map((row) => row.person_key);
-  const whole = keys.length === 0 || keys.includes("*");
+  const owner = Prisma.sql`user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+  const queued = pending.map((row) => row.person_key);
   const lookups = await readContactLookups(tx, actor, { emailsOnly: true });
   const context = await contactContext(tx, actor, lookups);
+  // Who is one person (receipts, claimed keys, mail contacts) decides every row's key; when it
+  // changed since the last build, rows can move between keys, so the whole account is rebuilt.
+  const identity = identityDigest(context);
+  const [last] = await tx.$queryRaw<{ identity_digest: string | null }[]>`
+    SELECT identity_digest FROM recruiting_contact_people_builds WHERE ${owner}`;
+  let whole = queued.length === 0 || queued.includes("*") || last?.identity_digest !== identity;
+  const keys = queued.filter((key) => !key.startsWith("role:"));
+  const roleIds = queued.filter((key) => key.startsWith("role:")).map((key) => key.slice(5));
+  if (!whole && roleIds.length) {
+    // A role's people: its candidates now, and everyone the last build placed in the role.
+    const people = await tx.$queryRaw<{ key: string }[]>`
+      SELECT "candidateKey" AS key FROM recruiting_candidates WHERE "roleId" IN (${Prisma.join(roleIds)})
+      UNION SELECT person_key FROM recruiting_contact_people
+        WHERE ${owner} AND role_ids && ${roleIds}::text[]
+      UNION SELECT person_key FROM recruiting_contact_person_roles
+        WHERE ${owner} AND role_id IN (${Prisma.join(roleIds)})`;
+    for (const { key } of people) if (!keys.includes(key)) keys.push(key);
+    if (keys.length > ROLE_KEYED_LIMIT) whole = true;
+  }
   // A mail-only contact and the candidate it was matched to are rebuilt together.
   for (let grew = !whole; grew; ) {
     grew = false;
@@ -639,7 +676,6 @@ export async function buildRecruitingContactPeopleInTransaction(
     roleActivity: true,
     ...(whole ? {} : { keys }),
   });
-  const owner = Prisma.sql`user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
   await tx.$executeRaw`DELETE FROM recruiting_contact_person_roles WHERE ${owner}
     ${whole ? Prisma.empty : Prisma.sql`AND person_key IN (${Prisma.join(keys)})`}`;
   if (!whole)
@@ -682,9 +718,11 @@ export async function buildRecruitingContactPeopleInTransaction(
   const [total] = await tx.$queryRaw<{ people: bigint }[]>`
     SELECT count(*) AS people FROM recruiting_contact_people WHERE ${owner}`;
   const count = Number(total?.people ?? 0);
-  await tx.$executeRaw`INSERT INTO recruiting_contact_people_builds (user_id, space_id, built_at, people)
-    VALUES (${actor.userId}, ${actor.spaceId}, now(), ${count})
-    ON CONFLICT (user_id, space_id) DO UPDATE SET built_at = excluded.built_at, people = excluded.people`;
+  await tx.$executeRaw`INSERT INTO recruiting_contact_people_builds
+      (user_id, space_id, built_at, people, identity_digest)
+    VALUES (${actor.userId}, ${actor.spaceId}, now(), ${count}, ${identity})
+    ON CONFLICT (user_id, space_id) DO UPDATE SET built_at = excluded.built_at,
+      people = excluded.people, identity_digest = excluded.identity_digest`;
   return { people: count };
 }
 

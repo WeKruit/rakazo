@@ -194,6 +194,7 @@ import {
   RecruitingSchedulingPlanSchema,
   RecruitingSchedulingSlotSchema,
 } from "./recruiting-scheduling.js";
+import { ListSentPeopleInput, ListSentPeopleOutput } from "./recruiting-sent-people.js";
 import {
   CandidateContactInputSchema,
   CandidateContactOutputSchema,
@@ -891,6 +892,7 @@ export const appContract = {
     accountView: oc
       .input(RecruitingAccountViewInputSchema)
       .output(RecruitingAccountViewOutputSchema),
+    sentPeople: oc.input(ListSentPeopleInput).output(ListSentPeopleOutput),
     contacts: {
       list: oc.input(ListRecruitingContactsInput).output(ListRecruitingContactsOutput),
       facets: oc.input(z.strictObject({})).output(RecruitingContactFacetsOutput),

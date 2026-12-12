@@ -3485,8 +3485,22 @@ export async function getRecruitingCrmData(
         nextOffset: page.next_offset,
       });
     }
-    if (input.operation === "roles")
+    if (input.operation === "roles") {
+      if (options?.source === "projection") {
+        // A page lists the roles the CRM sync saved; the sync itself reads them live.
+        await sourceFence(server, "list_crm_roles");
+        const stored = await recruiting.listSyncedRecruitingCrmScopeRoles(deps.prisma, actor, {
+          mcpServerId: server.id,
+          organizationId: input.organizationId,
+        });
+        if (stored) {
+          invalidateFences();
+          await sourceFence(server, "list_crm_roles");
+          return finish({ operation: input.operation, items: stored });
+        }
+      }
       return finish({ operation: input.operation, items: await roles() });
+    }
     if (input.operation === "roleMail") {
       const offset = pageOffset(input);
       const limit = input.limit ?? 25;
