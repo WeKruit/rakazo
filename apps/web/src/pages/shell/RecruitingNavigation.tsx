@@ -135,6 +135,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     scope: string;
     cache: RecruitingReadCache;
     refreshSignal?: number;
+    /** The account's space: its synced CRM roles show until the live read answers. */
+    spaceId?: string;
   };
   crmSelection?: CrmBrowseSelection;
   onOpenCrmRole?: (selection: CrmBrowseSelection, groupId?: string) => void;
@@ -214,13 +216,32 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     crmContext ? { cache: crmContext.cache, key: `${crmContext.scope}:crm:roles` } : {},
     [crmContext?.refreshSignal, crmRetry],
   );
+  // The last finished CRM sync answers from the database at once; it is display only, so it is
+  // never routable and gives way to the live list (which also re-checks CRM access).
+  const syncedRead = useKeyedRead<CrmRole[]>(
+    crmContext?.spaceId ? `${crmContext.scope}:crm:synced-roles` : null,
+    async (signal) =>
+      (
+        await rpc.recruiting.crmSyncedRoles({ spaceId: crmContext!.spaceId! }, { signal })
+      ).items.map(
+        ({ serverId, serverRevision, organizationId, organizationName, syncedAt: _, ...role }) => ({
+          ...role,
+          selection: { serverId, serverRevision, organizationId, crmRoleId: role.crmRoleId },
+          organizationName: organizationName ?? "",
+        }),
+      ),
+    crmContext ? { cache: crmContext.cache, key: `${crmContext.scope}:crm:synced-roles` } : {},
+    [crmContext?.refreshSignal],
+  );
   // Another conversation's list for the same account shows until this one's first answer.
   const lastCrm = useRef<{ key: string; roles: CrmRole[] }>(undefined);
   if (crmRead.data && !crmRead.saved) lastCrm.current = { key: crmKey, roles: crmRead.data.roles };
   const previousCrm =
     !crmRead.data && !crmRead.failed && lastCrm.current && sameAccount(lastCrm.current.key, crmKey)
       ? lastCrm.current.roles
-      : undefined;
+      : !crmRead.data && !crmRead.failed && syncedRead.data?.length
+        ? syncedRead.data
+        : undefined;
   const currentCrm = crmContext
     ? {
         roles: crmRead.data?.roles ?? previousCrm ?? [],
