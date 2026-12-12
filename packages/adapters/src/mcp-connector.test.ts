@@ -5872,7 +5872,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           queued: true,
           firstEmailAt: "2026-11-13T15:00:00.000Z",
-          state: expect.stringContaining("first email goes out Fri 09:00 America/Chicago"),
+          state: expect.stringContaining("first email goes out Fri Nov 13 09:00 America/Chicago"),
         });
       } finally {
         vi.useRealTimers();
@@ -5891,7 +5891,7 @@ describe("local native Instantly campaign and lead tools", () => {
         const read = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
         expect(read).toMatchObject({
           notEmailedYet: ["abe@x.test"],
-          firstEmailGoesOut: "Fri 09:00 America/Chicago",
+          firstEmailGoesOut: "Fri Nov 13 09:00 America/Chicago",
           state: expect.stringContaining("waiting for the sending hours"),
         });
         expect(read.emailed).toHaveLength(f.state.campaignLeads.length - 1);

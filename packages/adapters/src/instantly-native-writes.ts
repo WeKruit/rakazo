@@ -1126,10 +1126,12 @@ function nextOpening(first: Record<string, unknown>, now: Date): SendWindow | nu
       const pacific = first?.name === PACIFIC_WEEKDAYS || first?.name === PACIFIC_CUSTOM;
       const shownFrom = pacific ? from - 60 : from;
       const time = `${String(Math.floor(shownFrom / 60)).padStart(2, "0")}:${String(shownFrom % 60).padStart(2, "0")}`;
+      // The date as well as the weekday: "Sun" alone left a recruiter unsure it meant tomorrow.
+      const date = start.toLocaleDateString("en-US", { timeZone: zone, month: "short", day: "numeric" });
       return {
         now: false,
         at: start.toISOString(),
-        local: `${WEEKDAYS[day]} ${time} ${pacific ? "Pacific time" : zone}`,
+        local: `${WEEKDAYS[day]} ${date} ${time} ${pacific ? "Pacific time" : zone}`,
       };
     }
   }
