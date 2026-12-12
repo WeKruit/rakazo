@@ -121,7 +121,7 @@ function approvalTitle(text: string): string {
     "Approve calibration": t`Approve calibration`,
     "Confirm sending email": t`Confirm sending email`,
     "Confirm forwarding email": t`Confirm forwarding email`,
-    "Confirm adding candidates to the campaign": t`Confirm adding candidates to the campaign`,
+    "Confirm emailing these candidates": t`Confirm emailing these candidates`,
     "Confirm interview booking": t`Confirm interview booking`,
     "Confirm interview change": t`Confirm interview change`,
     "Confirm interview cancellation": t`Confirm interview cancellation`,

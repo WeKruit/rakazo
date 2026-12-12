@@ -68,14 +68,14 @@ for (const width of [1440, 390]) {
       await expect(main).toBeVisible();
       await expect(main.getByText(row, { exact: false }).first()).toBeVisible();
       const picker = main.getByRole("combobox", {
-        name: view === "sequence" ? "Sequence role filter" : "Role",
+        name: view === "sequence" ? "Role filter" : "Role",
         exact: true,
       });
       await expect(picker).toHaveValue("all");
       if (view === "sequence") {
         const campaign = main.getByRole("row").filter({ hasText: "Platform outreach" });
-        await expect(campaign.getByRole("cell").nth(3)).toHaveText("2");
-        await expect(campaign.getByRole("cell").nth(5)).toHaveText("1");
+        await expect(campaign.getByRole("cell").nth(2)).toHaveText("2");
+        await expect(campaign.getByRole("cell").nth(3)).toHaveText("1");
       }
       await captureScreenshot(page, testInfo, `global-${view}-${width}`);
       await picker.selectOption(appRoleId);

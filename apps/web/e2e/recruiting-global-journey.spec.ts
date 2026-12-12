@@ -180,7 +180,7 @@ test("fresh ordinary chat creates two product roles and all global pages share t
         view === "routines"
           ? "Routine conversation"
           : view === "sequence"
-            ? "Sequence role filter"
+            ? "Role filter"
             : "Role",
       exact: true,
     });
@@ -235,7 +235,7 @@ test("fresh ordinary chat creates two product roles and all global pages share t
     .getByRole("link", { name: "Fixture Engineer sequence", exact: true })
     .click();
   await expect(page).toHaveURL(new RegExp(`/app/g/${engineer.groupId}.*view=sequence.*campaign=`));
-  const nativeSequence = page.getByRole("region", { name: "Sequence", exact: true });
+  const nativeSequence = page.getByRole("region", { name: "Emails", exact: true });
   for (const [label, count] of [
     ["Opened", "3"],
     ["Replied", "1"],

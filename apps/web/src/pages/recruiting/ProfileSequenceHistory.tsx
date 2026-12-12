@@ -50,13 +50,13 @@ export function ProfileSequenceHistory({
   if (!data || !records.length)
     return read.failed ? (
       <RetryNotice onRetry={() => setReload((value) => value + 1)}>
-        <Trans>Could not load saved sequences</Trans>
+        <Trans>Could not load emails sent to this person</Trans>
       </RetryNotice>
     ) : null;
   return (
-    <section aria-label={t`Saved sequences`} className="space-y-3 border-t py-4">
+    <section aria-label={t`Emails sent`} className="space-y-3 border-t py-4">
       <h3 className="font-semibold">
-        <Trans>Sequences</Trans>
+        <Trans>Emails sent</Trans>
       </h3>
       <ul className="space-y-2">
         {records.map((record) => (
@@ -74,7 +74,7 @@ export function ProfileSequenceHistory({
                 variant="ghost"
                 onClick={() =>
                   onAskChat(
-                    t`Review ${name}'s saved status in sequence ${record.name} for this role. I want to mark this person as replied; verify the exact saved enrollment before changing it.`,
+                    t`Mark ${name} as replied to the emails "${record.name}" for this role. Check the saved send record before changing it.`,
                   )
                 }
               >
@@ -96,7 +96,7 @@ export function ProfileSequenceHistory({
           disabled={read.loading}
           onClick={() => setPage({ candidateId, offset: campaigns.nextOffset! })}
         >
-          <Trans>More sequences</Trans>
+          <Trans>More</Trans>
         </Button>
       ) : null}
       {offset > 0 ? (

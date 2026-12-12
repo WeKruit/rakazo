@@ -99,7 +99,7 @@ it("distinguishes duplicate role titles by creation time without showing interna
     expect([...primary.querySelectorAll("a")].map((button) => button.textContent)).toEqual([
       "Kruit",
       "Candidates",
-      "Sequence",
+      "Sent emails",
       "Inbox",
       "Interview",
     ]);
