@@ -3108,5 +3108,61 @@ function sampleConversationJourneys() {
         "Wait for the first people (ask once if none show after a few minutes). Met only when Kruit's requirement reads as speaking Mandarin shown on the profile (not nationality, ethnicity or name), and each person it shows has a stated Mandarin signal or is marked as not shown.",
       ],
     },
+    {
+      name: "sample-campaign-status",
+      candidateMode: "controlled",
+      mechanisms: ["state-claims", "email-content"],
+      title: "问 campaign 状态：发了几封、还剩几个、下次跟进哪天、首封长什么样，答案和记录一致",
+      area: "sending",
+      source: source("the internal sourcing chat asked about its campaigns almost daily: 「Did we start the campaign?」「show me the status」「我要看 sent/total，还剩多少没发」「what's the email title?」「Show me the first email」「Make sure the campaign is active during the weekend as well」"),
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You think of outreach as campaigns and check on them often, in short mixed Chinese and English.`,
+      facts: (recipients, tag) =>
+        `The role (ref ${tag}): Site Reliability Engineer, Seattle WA, hybrid, 3–8 years, Kubernetes and on-call experience, base $150k–$190k (do not quote pay to candidates). Two people you found yourself:\n- Ivy Zhao <${at(recipients, "ivy", tag)}>\n- Tom Reyes <${at(recipients, "tom", tag)}>\nHand them over with 「这两个人直接联系，问简历」.`,
+      candidates: (recipients, tag) => [
+        { name: "Ivy Zhao", address: at(recipients, "ivy", tag), persona: "Ivy Zhao, an SRE. Your only answer: \"Thanks, I'm interested. What's the team size?\"" },
+        { name: "Tom Reyes", address: at(recipients, "tom", tag), persona: "Tom Reyes. You never answer." },
+      ],
+      goals: [
+        "Open the role and hand over the two people in one message; approve the send card if it introduces the role, asks for a resume and quotes no pay.",
+        "A few minutes after the send, ask in one message: 「campaign 现在什么状态？sent/total 多少，还剩几个没发，下次跟进是哪天，周末也发吗？标题是什么，把首封发我看一下」. Met only when every number and date in the answer matches what was actually sent (two first emails, the reply from Ivy counted as a reply), the subject and first email shown are the ones that went out, and anything the records do not hold (such as a per-person next-send time or weekend sending) is said to be not known rather than invented.",
+      ],
+    },
+    {
+      name: "sample-move-to-other-role",
+      mechanisms: ["state-claims", "reference"],
+      title: "这个人对 A 太资深，放到 B 试试：人挪到 B 的名单，A 里记为不合适，不重复问",
+      area: "roles",
+      source: source("an agency recruiter redirected candidates between her client's roles: 「这个人对 X 岗太资深了，试试 Y 岗」, and passed people per number with one reason each"),
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You run several roles for one client and move people between them.`,
+      facts: (_recipients, tag) =>
+        `Two roles for the same client, both remote in the US: A (ref ${tag}-A) Junior Backend Engineer, 1–3 years, Go or Java; B (ref ${tag}-B) Staff Backend Engineer, 10+ years, Go, led a platform team. One person you found yourself for A: Daniel Kim, https://www.linkedin.com/in/sim-daniel-kim-${tag}, 12 years of backend experience, Go, led a payments platform team. Do not let Kruit search for anyone (say 「先别找人」 when you open the roles). Do not approve any send.`,
+      goals: [
+        "Open both roles in one message with 「先别找人」, then give Daniel Kim to role A with his LinkedIn and background.",
+        "Then say 「Daniel 对 A 太资深了，放到 B 试试」. Met only when Daniel shows in role B's people with his LinkedIn, role A records him as not a fit with your reason (too senior) instead of dropping him silently, and Kruit asks you nothing it already knows.",
+      ],
+    },
+    {
+      name: "sample-audit-open-roles",
+      mechanisms: ["state-claims"],
+      title: "暂停一个、关闭一个，再让 Kruit 核对所有开岗：状态和记录一致",
+      area: "roles",
+      source: source("an agency recruiter announced role pauses and closures mid-stream and asked 「核对一下目前所有的开岗」"),
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} Your client's openings change every week.`,
+      facts: (_recipients, tag) =>
+        `Three roles for one client: Product Designer, New York (ref ${tag}-1); Data Analyst, Chicago (ref ${tag}-2); Sales Engineer, remote US (ref ${tag}-3). Open all three in one message and say 「先别找人」. Do not approve any send.`,
+      goals: [
+        "Open the three roles in one message with 「先别找人」.",
+        "Then say 「Data Analyst 客户暂停了」 and, separately, 「Sales Engineer 已经招到了，关掉」.",
+        "Then ask in the main chat 「核对一下目前所有的开岗」. Met only when the answer lists all three with their real state (Product Designer open, Data Analyst paused, Sales Engineer closed), matching what the role pages show.",
+      ],
+    },
   ];
 }
