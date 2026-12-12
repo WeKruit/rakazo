@@ -91,9 +91,11 @@ async function fixture() {
     ),
   };
   const wake = vi.fn<(_: string) => Promise<void>>(async () => {});
+  const jobs = { enqueue: vi.fn(async () => undefined) };
   const open = (threadId: string, userId = actor.userId) =>
     openClaudePeer({
       ...actor,
+      jobs: jobs as never,
       userId,
       botId: "bot",
       threadId,
@@ -102,7 +104,7 @@ async function fixture() {
       wake,
       prisma: prisma as unknown as PrismaClient,
     });
-  return { open, wake, role, message, prisma, earlierInput };
+  return { open, wake, jobs, role, message, prisma, earlierInput };
 }
 
 it("delivers role updates with source evidence and without appending the private ledger", async () => {
@@ -313,6 +315,18 @@ it("binds a supervisor receipt to its verified source, exact body and receiving 
   await expect(recordSupervisorInput(tx, "session-A", authentic, verify)).rejects.toThrow(
     "conflicts",
   );
+});
+
+// Sample play 12-12: "先别找人" opened two roles and each still got 8 people from the opening search.
+it("starts the opening search only when Kruit says the recruiter wants people now", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread");
+  f.prisma.message.findFirst.mockResolvedValue({ id: "copied-words" });
+  const opened = { address: "role-pl", threadId: "role-thread", groupId: "role-group" };
+  await lead.deliverOpening(opened, { messageId: "some-message", words: "开两个岗位，先别找人" }, { searchNow: false });
+  expect(f.jobs.enqueue).not.toHaveBeenCalled();
+  await lead.deliverOpening(opened, { messageId: "some-message", words: "找15人" });
+  expect(f.jobs.enqueue).toHaveBeenCalledTimes(1);
 });
 
 it("hands a newly opened role the recruiter's original request at once (round G 12-09)", async () => {

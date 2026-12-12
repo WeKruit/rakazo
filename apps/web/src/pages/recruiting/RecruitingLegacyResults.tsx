@@ -247,7 +247,7 @@ export function RecruitingLegacyResults({
                         ...(candidateTableDetails ? [t`Criteria`] : []),
                         ...(candidateTableDetails ? [t`Research round`, t`Feedback`] : []),
                         ...(showCrm ? [t`Pipeline`] : []),
-                        ...(candidateTableDetails ? [t`Provider status`] : []),
+                        ...(candidateTableDetails ? [t`Search status`] : []),
                         ...(presentation !== "workspace" ? [t`Discoveries`] : []),
                         t`Shortlist`,
                       ].map((label) => (

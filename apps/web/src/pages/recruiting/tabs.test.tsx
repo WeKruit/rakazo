@@ -326,7 +326,7 @@ it("shows only exact role campaign associations and withholds unscoped messages"
   expect(view.textContent).toContain("Staff outreach");
   expect(view.querySelector("tbody td")?.textContent).toBe("1");
   expect(
-    view.querySelector('section[aria-label="Role campaigns"] tbody')?.textContent,
+    view.querySelector('section[aria-label="Emails for this role"] tbody')?.textContent,
   ).not.toContain("Active");
   expect(view.textContent).toContain("Replied · 1");
   const ada = [...view.querySelectorAll("button")].find((button) =>
@@ -337,7 +337,7 @@ it("shows only exact role campaign associations and withholds unscoped messages"
   expect(view.textContent).toContain("Exact role association");
   expect(view.textContent).not.toContain("Other role association");
   expect(view.textContent).not.toContain("Other client association");
-  expect(view.textContent).not.toContain("Campaign not synced");
+  expect(view.textContent).not.toContain("Sequence not synced");
   expect(view.textContent).not.toContain("Hi Ada");
   expect(view.textContent).toContain("No emails sent yet.");
   const sendActivity = view.querySelector('[aria-label="Recorded send activity"]')!;
@@ -420,14 +420,14 @@ it("keeps loaded sequence contacts through a live refresh and revalidates them i
   const view = await mount(tab(0));
   const more = () =>
     [...view.querySelectorAll("button")].find(
-      (button) => button.textContent === "Load more sequence contacts",
+      (button) => button.textContent === "Load more people",
     );
   await act(async () => more()!.click());
   await settle();
-  expect(view.textContent).toContain("2 sequence contacts");
+  expect(view.textContent).toContain("2 people emailed");
   await view.rerender(tab(1));
   await settle();
-  expect(view.textContent).toContain("2 sequence contacts");
+  expect(view.textContent).toContain("2 people emailed");
   expect(more()).toBeUndefined();
   expect(roleCampaign.mock.calls.filter(([input]) => input.leadCursor)).toHaveLength(2);
 });
@@ -503,8 +503,8 @@ it("selects an exact campaign from its actual loaded page and resets on role cha
   );
   const view = await mount(<SequenceTab {...props} crmTarget={target} />);
   expect(roleCampaign).toHaveBeenLastCalledWith({ groupId: "group-1" });
-  expect(view.textContent).not.toContain("Could not read this campaign.");
-  const selector = () => view.querySelector<HTMLSelectElement>('select[aria-label="Campaign"]')!;
+  expect(view.textContent).not.toContain("Could not read this sequence.");
+  const selector = () => view.querySelector<HTMLSelectElement>('select[aria-label="Email batch"]')!;
   expect(selector().value).toBe("");
   await act(async () => {
     selector().value = "first-campaign";
@@ -522,7 +522,7 @@ it("selects an exact campaign from its actual loaded page and resets on role cha
     [...view.querySelectorAll("dl > div")].map((node) => node.textContent).join(" "),
   ).toContain("Active1");
   const loadMore = view.querySelector<HTMLButtonElement>(
-    '[aria-label="Role campaigns"] footer button',
+    '[aria-label="Emails for this role"] footer button',
   )!;
   await act(async () => loadMore.click());
   await settle();

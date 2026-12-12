@@ -223,6 +223,33 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     ).id;
   });
 
+  // Sample conversation 12-12: "这是理想人选" + a LinkedIn link, or "这个人放到 B 试试", could not
+  // be saved without an address, so a "too senior" note on that person had nowhere to go.
+  it("saves a recruiter-supplied person by LinkedIn link alone, then their address on the same record", async () => {
+    const sourceMessageId = await liveRun("这个人放到这个岗位试试 https://www.linkedin.com/in/Mei-Chen-42/");
+    const save = async (input: { name?: string; email?: string; linkedinUrl?: string; candidateKey?: string }) => {
+      const request = { operation: "save_contact" as const, sourceMessageId, ...input };
+      const effect = await prisma.externalEffect.create({
+        data: { spaceId, runId, kind: "recruiting_research", idempotencyKey: crypto.randomUUID(), status: "executing", request },
+      });
+      return recruiting.saveRecruiterSuppliedContact(prisma, actor, runId, effect.id, request);
+    };
+    const linked = await save({ name: "Mei Chen", linkedinUrl: "linkedin.com/in/mei-chen-42" });
+    expect(linked).toMatchObject({ candidateKey: "linkedin:/in/mei-chen-42", linkedinUrl: "https://www.linkedin.com/in/mei-chen-42" });
+    expect(await save({ linkedinUrl: "https://www.linkedin.com/in/Mei-Chen-42/" })).toMatchObject({ candidateKey: linked.candidateKey });
+    await expect(save({ linkedinUrl: "https://example.test/in/mei" })).rejects.toThrow("LinkedIn profile");
+    expect(await save({ email: "mei@example.test", candidateKey: linked.candidateKey })).toMatchObject({
+      candidateKey: linked.candidateKey, email: "mei@example.test",
+    });
+    const results = await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 20 });
+    expect(results.items.find((row) => row.candidateKey === linked.candidateKey)).toMatchObject({
+      name: "Mei Chen", email: "mei@example.test", linkedinUrl: "https://www.linkedin.com/in/mei-chen-42",
+    });
+    const people = await recruiting.readRolePeople(prisma, actor, roleId);
+    expect(people.get(linked.candidateKey)?.kind).toBe("contact");
+    await prisma.recruitingCandidate.deleteMany({ where: { roleId, candidateKey: linked.candidateKey } });
+  });
+
   it("saves a recruiter-supplied contact once in role Results and account Contacts without an email or search", async () => {
     const sourceMessageId = await liveRun(
       "Adam Yang <adam@example.test> is the selected candidate. Noah Liu <noah@example.test> is a separate referral. Save both.",

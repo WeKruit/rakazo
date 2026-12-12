@@ -210,7 +210,7 @@ export function SequenceEditor({
   };
   return (
     <section
-      aria-label={t`Sequence draft`}
+      aria-label={t`Email draft`}
       className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-background"
       onKeyDown={(event) => {
         if (event.key === "Escape" && onDone && !confirmExit) {
@@ -222,10 +222,10 @@ export function SequenceEditor({
       <header className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 sm:flex-1">
           <p className="text-xs text-muted-foreground">
-            <Trans>Sequence editor</Trans>
+            <Trans>Edit emails</Trans>
           </p>
           <h2 className="truncate text-lg font-semibold leading-snug" title={draft?.name}>
-            {draft?.name || t`New sequence`}
+            {draft?.name || t`New emails`}
           </h2>
           <p className="text-xs text-muted-foreground">
             <Trans>Draft changes do not send email.</Trans>
@@ -264,7 +264,7 @@ export function SequenceEditor({
       </header>
       {error ? (
         <p role="alert" className="p-4 text-sm text-destructive">
-          <Trans>Could not load or save this sequence. Reopen it to try again.</Trans>
+          <Trans>Could not load or save these emails. Reopen them to try again.</Trans>
         </p>
       ) : null}
       {busy && !draft ? (
@@ -301,7 +301,7 @@ export function SequenceEditor({
               <div className="flex flex-1 flex-col gap-4 px-4 pb-4">
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   <Trans>
-                    Ask the assistant to draft this sequence or rewrite the email you have open.
+                    Ask the assistant to draft these emails or rewrite the one you have open.
                   </Trans>
                 </p>
                 <form
@@ -310,7 +310,7 @@ export function SequenceEditor({
                     event.preventDefault();
                     if (!composer.trim() || !onAskAgent || busy) return;
                     onAskAgent(
-                      t`For sequence "${draft?.name ?? data?.campaign?.name ?? "New sequence"}" in this role, email ${activeStep + 1}, subject "${draft?.steps[activeStep]?.subject ?? ""}", body: ${draft?.steps[activeStep]?.body ?? ""}. Request: ${composer.trim()}. Prepare draft changes only; do not send or activate. If the saved sequence cannot be identified uniquely, ask me to select it.`,
+                      t`For the saved emails "${draft?.name ?? data?.campaign?.name ?? ""}" in this role, email ${activeStep + 1}, subject "${draft?.steps[activeStep]?.subject ?? ""}", body: ${draft?.steps[activeStep]?.body ?? ""}. Request: ${composer.trim()}. Prepare draft changes only; do not send or schedule. If these emails cannot be identified uniquely, ask me which ones.`,
                     );
                     setComposer("");
                   }}
@@ -356,7 +356,7 @@ export function SequenceEditor({
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">
                   <Trans>
-                    This sequence is available for review only. Its saved draft is not linked to
+                    These emails are available for review only. Their saved draft is not linked to
                     this role.
                   </Trans>
                 </p>
@@ -386,8 +386,7 @@ export function SequenceEditor({
                 {!editable ? (
                   <p className="mb-4 text-sm text-muted-foreground">
                     <Trans>
-                      This sequence is read-only. Sending changes require review in the
-                      conversation.
+                      These emails are read-only. Ask in the conversation to change what gets sent.
                     </Trans>
                   </p>
                 ) : null}
@@ -397,7 +396,7 @@ export function SequenceEditor({
                 >
                   <label htmlFor={`${formId}-name`} className="space-y-1 text-xs">
                     <span>
-                      <Trans>Sequence name</Trans>
+                      <Trans>Name</Trans>
                     </span>
                     <Input
                       id={`${formId}-name`}
@@ -546,7 +545,7 @@ export function SequenceEditor({
                             </label>
                           </fieldset>
                           <p className="border-t px-3 py-2 text-muted-foreground">
-                            <Trans>Delivery hours and timezone apply to the whole sequence.</Trans>
+                            <Trans>Sending hours and time zone apply to every email here.</Trans>
                           </p>
                         </details>
                         <div
@@ -725,7 +724,7 @@ export function SequenceEditor({
             title={dirty ? t`Save the draft before reviewing a send` : undefined}
             onClick={() =>
               onAskAgent(
-                t`Review the saved sequence "${data.campaign!.name}" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence.`,
+                t`Review the saved emails "${data.campaign!.name}" in this role and prepare the send confirmation with the exact emails and recipients. If these emails cannot be identified uniquely, ask me which ones. Do not use other emails.`,
               )
             }
           >
@@ -740,7 +739,7 @@ export function SequenceEditor({
               <Trans>Discard unsaved changes?</Trans>
             </AlertDialogTitle>
             <AlertDialogDescription>
-              <Trans>Your saved sequence will stay unchanged.</Trans>
+              <Trans>Your saved emails stay unchanged.</Trans>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

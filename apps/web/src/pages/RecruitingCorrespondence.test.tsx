@@ -955,7 +955,7 @@ it("keeps canonical mailbox, campaign and recorded thread selections exact in th
   await choose("Conversation", 1);
   expect(conversation().textContent).toContain("Body unknown-thread-one");
   expect(conversation().textContent).not.toContain("Body unknown-thread-two");
-  await choose("Campaign", 1);
+  await choose("Email batch", 1);
   expect(selection).toHaveBeenLastCalledWith(
     expect.objectContaining({ emailId: "other-campaign", campaignId: "campaign-two" }),
   );

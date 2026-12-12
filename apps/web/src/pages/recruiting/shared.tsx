@@ -10,6 +10,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Shimmer } from "../../components/ai/primitives";
+import { ARRIVAL_CLASS, STAGGER_MS } from "../../lib/motion";
 import { retryTransientRead } from "../../lib/read-retry";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import {
@@ -624,16 +625,13 @@ export function TabHeader({ title, children }: { title: ReactNode; children?: Re
 }
 
 /** Fades in rows that join a list after it first rendered, one after another in list order. */
-const ARRIVAL_CLASS =
-  "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 fill-mode-backwards";
-
 export function useArrivals(keys: readonly string[] | undefined) {
   const seen = useRef<Set<string> | null>(null);
   const delays = new Map<string, number>();
   if (seen.current && keys) {
     let next = 0;
     for (const key of keys)
-      if (!seen.current.has(key)) delays.set(key, Math.min(next++ * 80, 2000));
+      if (!seen.current.has(key)) delays.set(key, Math.min(next++ * STAGGER_MS, 2000));
   }
   useEffect(() => {
     if (keys) seen.current = new Set([...(seen.current ?? []), ...keys]);
