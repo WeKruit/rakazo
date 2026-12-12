@@ -1697,11 +1697,13 @@ async function play(journey, label, owner, mailbox, out) {
             return panelCardDelivered(turn, card.recipients, mail, provider, drafts);
           } }),
           answer: candidatesAnswer,
-          limitMs: 5 * 60_000,
+          // A mailbox sends one campaign email about every 10 minutes (the service's email_gap),
+          // so a person added after others waits up to that long.
+          limitMs: 12 * 60_000,
         });
         turn.observedDelivery = delivery.delivered;
         turn.candidateMail = [...(turn.candidateMail ?? []), ...delivery.answers];
-        if (!delivery.delivered) turn.deliveryCheck = "The mailbox observer could not verify the approved delivery within five minutes.";
+        if (!delivery.delivered) turn.deliveryCheck = "The mailbox observer could not verify the approved delivery within twelve minutes.";
         // Finish this real exchange, including the recruiter's readback, within the existing play.
         // An actor's explicit done still ends it. Only new correspondence opens the time window.
         if (journey.checkInterestReply && (delivery.answers.length || (card?.mailReply && delivery.delivered)))
