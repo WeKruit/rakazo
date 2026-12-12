@@ -952,7 +952,7 @@ export function AllContacts({
                             <div className="flex min-w-0 items-center gap-1">
                               {person.email ? (
                                 <span
-                                  className="inline-flex min-w-0 items-center gap-1 text-muted-foreground"
+                                  className="inline-flex min-w-32 items-center gap-1 text-muted-foreground"
                                   title={person.email}
                                 >
                                   <ProfileMailIcon className="size-4 shrink-0" />
