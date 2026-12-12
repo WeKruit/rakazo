@@ -141,6 +141,8 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
   const byMissing = new Map<string, { missing: string[]; people: number }>();
   const notCountingByMissing = new Map<string, { missing: string[]; people: number }>();
   const notCountingByGrade: Record<string, number> = {};
+  const countedLacking: Record<string, number> = {};
+  const notCountingLacking: Record<string, number> = {};
   for (const person of people.values()) {
     counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
     if (person.state) counts[person.state === "verified" ? "qualifying" : person.state === "pending" ? "notCounting" : person.state] += 1;
@@ -157,6 +159,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
       const group = byMissing.get(JSON.stringify(missing)) ?? { missing, people: 0 };
       group.people += 1;
       byMissing.set(JSON.stringify(missing), group);
+      for (const requirement of new Set(missing)) countedLacking[requirement] = (countedLacking[requirement] ?? 0) + 1;
     }
     if (person.state === "pending" && person.kind === "candidate") {
       const grade = person.grade ?? "ungraded";
@@ -166,11 +169,15 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
         const group = notCountingByMissing.get(JSON.stringify(missing)) ?? { missing, people: 0 };
         group.people += 1;
         notCountingByMissing.set(JSON.stringify(missing), group);
+        for (const requirement of new Set(missing))
+          notCountingLacking[requirement] = (notCountingLacking[requirement] ?? 0) + 1;
       }
     }
     if (person.linkedinKey) linkedin.add(person.linkedinKey);
   }
   if (Object.keys(notCountingByGrade).length) counts.notCountingByGrade = notCountingByGrade;
+  if (Object.keys(countedLacking).length) counts.countedLacking = countedLacking;
+  if (Object.keys(notCountingLacking).length) counts.notCountingLacking = notCountingLacking;
   if (notCountingByMissing.size)
     counts.notCountingByMissing = [...notCountingByMissing.values()].sort((a, b) => b.people - a.people);
   counts.distinctLinkedIn = linkedin.size;
