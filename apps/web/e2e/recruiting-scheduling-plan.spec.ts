@@ -166,8 +166,14 @@ test("multiple recorded times customize a draft and keep every external action u
   await form.getByRole("button", { name: "Draft in role chat", exact: true }).click();
   await expect(page.locator('textarea[name="chat-message"]')).toHaveValue(/Bring the design doc/);
   await expect(page.locator('textarea[name="chat-message"]')).toHaveValue(/panel@example.test/);
-  expect(
-    fixture.calls.some((call) => /saveSchedulingPlan|threads\/send|create_event/.test(call.method)),
-  ).toBe(false);
-  expect(fixture.unknown).toEqual([]);
+  // The page hands the draft request to the role agent (#2124); the fixture leaves that send
+  // unanswered, so the request lands in the composer as above. The request itself forbids
+  // sending or booking, no plan is saved and nothing reaches the calendar.
+  expect(fixture.calls.some((call) => /saveSchedulingPlan|create_event/.test(call.method))).toBe(
+    false,
+  );
+  const handOff = fixture.calls.filter((call) => call.method === "threads/send");
+  expect(handOff).toHaveLength(1);
+  expect(String(handOff[0]!.input.text)).toContain("Do not send, book or create calendar events.");
+  expect(fixture.unknown).toEqual(["threads/send"]);
 });
