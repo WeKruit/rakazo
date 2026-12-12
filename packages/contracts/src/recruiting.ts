@@ -1847,6 +1847,8 @@ export const RecruitingRoleCampaignSchema = z.strictObject({
       eaccount: z.string().nullable(),
       status: z.number().int().nullable(),
       stopOnReply: z.boolean().nullable(),
+      /** false: an automatic answer (out of office) leaves the person's follow-ups going. */
+      stopOnAutoReply: z.boolean().nullable().optional(),
       createdAt: IsoDate.nullable().optional(),
       observedDetails: RecruitingCampaignDetailsSchema.optional(),
     })

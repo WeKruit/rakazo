@@ -886,6 +886,7 @@ export async function getRecruitingRoleCampaign(
             : eaccount,
         status: integer(campaign.status),
         stopOnReply: typeof campaign.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
+        ...(typeof campaign.stop_on_auto_reply === "boolean" ? { stopOnAutoReply: campaign.stop_on_auto_reply } : {}),
         observedDetails: campaignObservedDetails(campaign),
       },
       leads: (Array.isArray(leads?.items) ? leads.items : []).flatMap((value) => {
