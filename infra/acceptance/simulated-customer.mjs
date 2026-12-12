@@ -684,7 +684,7 @@ Use "stop" only when a goal tells you to press Stop: name the role chat in "chat
 const UI_RULES = `${SIMULATOR_RULES}
 For a form, use "fields" as a JSON object containing the values you choose for its named fields. Use true/false for switches, numbers for numeric fields, and a list for multiple choices. If you only know part of the answer, say that part in chat.
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
-- {"action": "look", "page": "home" | "contacts" | "shortlist" | "sequence" | "inbox" | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
+- {"action": "look", "page": "home" | "contacts" | "shortlist" | "sequence" (the Sent emails page) | "inbox" | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
 - {"action": "click", "text": "<the exact name of a button or link on your screen>"} presses it.
 Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Press an approval card's buttons (a send's included) only with approve_send / deny_send.`;
 

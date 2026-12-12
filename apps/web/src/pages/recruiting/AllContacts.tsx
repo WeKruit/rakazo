@@ -668,7 +668,7 @@ export function AllContacts({
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuItem disabled={!people.length} onClick={() => setEnroll(true)}>
-              <Trans>Add to sequence</Trans>
+              <Trans>Email them</Trans>
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!people.length} onClick={() => setDialog("activity")}>
               <Trans>Log activity</Trans>
@@ -687,7 +687,7 @@ export function AllContacts({
             <Trans>{people.length} selected</Trans>
           </span>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setEnroll(true)}>
-            <Trans>Add to sequence</Trans>
+            <Trans>Email them</Trans>
           </Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog("tag")}>
             <Trans>Add tag</Trans>

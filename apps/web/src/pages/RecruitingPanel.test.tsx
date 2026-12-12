@@ -90,7 +90,8 @@ vi.mock("./recruiting", () => {
     InterviewTab: tab("interview"),
   };
 });
-vi.mock("./recruiting/SequenceTab", async () => ({
+vi.mock("./recruiting/SequenceTab", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   SequenceTab: (await import("./recruiting")).SequenceTab,
 }));
 vi.mock("./recruiting/InterviewTab", async () => ({
@@ -1134,11 +1135,8 @@ it("shows Important role rows, sourced interest, internal notes and stored campa
     crmBrowse: { ...browse, view: "sequence", candidateId: "crm-person" },
   });
   expect(view.container.textContent).toContain("Stored campaign");
-  expect(view.container.textContent).toContain(
-    "Sequence steps and delivery status are not included",
-  );
   expect(view.container.textContent).not.toContain("private-lead");
-  await view.click("Next campaigns");
+  await view.click("Next");
   expect(api.crmData).toHaveBeenCalledWith(
     expect.objectContaining({ operation: "roleCampaigns", crmRoleId: "crm-role", offset: 30 }),
   );
@@ -7645,7 +7643,7 @@ it("shows the search's criterion states, evidence, source round and saved decisi
     "Criteria",
     "Research round",
     "Feedback",
-    "Provider status",
+    "Search status",
     "Shortlist",
   ]);
   const rows = [...view.container.querySelectorAll("tbody tr")];

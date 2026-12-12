@@ -7,11 +7,6 @@ import type {
 import {
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -20,16 +15,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@rakazo/ui-web";
-import {
-  ArrowDownWideNarrow,
-  ArrowLeft,
-  Copy,
-  Ellipsis,
-  FileText,
-  Plus,
-  Search,
-  Sparkles,
-} from "lucide-react";
+import { ArrowDownWideNarrow, ArrowLeft, Ellipsis, Plus, Search } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { rememberRecruitingSequenceRead } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
@@ -42,7 +28,6 @@ import { SequenceEditor } from "./SequenceEditor";
 import { SequenceOverview } from "./SequenceOverview";
 import type { SequenceRunFilter } from "./SequenceRuns";
 import { SequenceRuns } from "./SequenceRuns";
-import { clearSequenceDraftNonce, sequenceDraftNonce } from "./sequenceDraftNonce";
 import type { RecruitingTabProps } from "./shared";
 import {
   CrmGate,
@@ -194,7 +179,7 @@ export function RoleCampaignCard(props: CampaignScope) {
       </div>
       {read.data?.status === "unavailable" ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          <Trans>Could not read this campaign.</Trans>
+          <Trans>Could not read these emails.</Trans>
         </p>
       ) : null}
       {campaign.stopOnReply === false ? (
@@ -224,7 +209,6 @@ export function SequenceTab(
     onSendChat?: (message: string) => void;
     onViewAnalytics?: (roleId?: string) => void;
     requestedCampaign?: { id: string; serverId?: string };
-    composeNew?: boolean;
   },
 ) {
   const { t } = useLingui();
@@ -260,16 +244,6 @@ export function SequenceTab(
   const [candidateId, setCandidateId] = useState<string>();
   const [page, setPage] = useState<"overview" | "detail">("overview");
   const [editing, setEditing] = useState<{ serverId: string; campaignId?: string }>();
-  const [newOpen, setNewOpen] = useState(false);
-  const [cloneSource, setCloneSource] = useState<{
-    id: string;
-    name: string;
-    nonceScope: string;
-    clientNonce: string;
-  }>();
-  const [cloneName, setCloneName] = useState("");
-  const [cloneBusy, setCloneBusy] = useState(false);
-  const [cloneFailed, setCloneFailed] = useState(false);
   const [period, setPeriod] = useState<"all" | "30" | "90">("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"name" | "synced">("name");
@@ -297,8 +271,6 @@ export function SequenceTab(
     setCandidateId(undefined);
     setPage("overview");
     setEditing(undefined);
-    setNewOpen(false);
-    setCloneSource(undefined);
     setSearch("");
     setRunFilter("all");
   }, [campaignScope]);
@@ -379,23 +351,12 @@ export function SequenceTab(
           bounced: savedRows.some((row) => row.status !== null)
             ? savedRows.filter((row) => row.status === -1).length
             : null,
-          clicked: null,
         }
       : undefined;
   const draftServerId =
     roleCampaign.data?.status === "unavailable" && !roleCampaign.data.selectionRequired
       ? undefined
       : roleCampaign.data?.serverId;
-  const openedCompose = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!props.composeNew) {
-      openedCompose.current = undefined;
-      return;
-    }
-    if (!draftServerId || roleCampaign.loading || openedCompose.current === props.roleId) return;
-    openedCompose.current = props.roleId;
-    setNewOpen(true);
-  }, [props.composeNew, props.roleId, draftServerId, roleCampaign.loading]);
   const nativeDrafts = useKeyedRead<RecruitingSequenceOutput>(
     draftServerId && (groupId || botId)
       ? JSON.stringify([campaignScope, draftServerId, selectedCampaignId])
@@ -491,47 +452,6 @@ export function SequenceTab(
     setPage("detail");
     setRunFilter("all");
   };
-  const startClone = (id: string, name: string) => {
-    const nonceScope = JSON.stringify([props.roleId, draftServerId, "clone", id]);
-    setCloneSource({ id, name, nonceScope, clientNonce: sequenceDraftNonce(nonceScope) });
-    setCloneName(`${name.slice(0, 190)} (copy)`);
-    setCloneFailed(false);
-    setNewOpen(false);
-  };
-  const clone = async () => {
-    if (!cloneSource || !cloneName.trim() || !draftServerId || cloneBusy) return;
-    const scope = runScope;
-    setCloneBusy(true);
-    setCloneFailed(false);
-    try {
-      const result = await executeDraft({
-        operation: "clone",
-        roleId: props.roleId,
-        serverId: draftServerId,
-        campaignId: cloneSource.id,
-        name: cloneName.trim(),
-        clientNonce: cloneSource.clientNonce,
-      });
-      if (runScopeRef.current !== scope) return;
-      if (!result.campaign) throw new Error("No cloned sequence returned");
-      clearSequenceDraftNonce(cloneSource.nonceScope, cloneSource.clientNonce);
-      setCloneSource(undefined);
-      setChosenCampaign({
-        scope: campaignScope,
-        campaignId: result.campaign.id,
-        serverId: draftServerId,
-      });
-      setEditing({ serverId: draftServerId, campaignId: result.campaign.id });
-      setPage("detail");
-    } catch {
-      if (runScopeRef.current === scope) setCloneFailed(true);
-    } finally {
-      if (runScopeRef.current === scope) {
-        setCloneBusy(false);
-        setReload((value) => value + 1);
-      }
-    }
-  };
   const openEditor = (campaignId?: string) => {
     const serverId = draftServerId;
     if (serverId) setEditing({ serverId, ...(campaignId ? { campaignId } : {}) });
@@ -556,7 +476,7 @@ export function SequenceTab(
     );
   const analyticsHref = `/app?view=analytics&role=${encodeURIComponent(props.roleId)}`;
   return (
-    <section aria-label={t`Sequence`} className="min-w-0 space-y-5">
+    <section aria-label={t`Emails`} className="min-w-0 space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           {page === "detail" ? (
@@ -566,11 +486,11 @@ export function SequenceTab(
               onClick={() => setPage("overview")}
             >
               <ArrowLeft size={12} aria-hidden />
-              <Trans>Sequences</Trans>
+              <Trans>Emails</Trans>
             </Button>
           ) : (
             <p className="mb-1 text-xs text-muted-foreground">
-              <Trans>Sequences</Trans>
+              <Trans>Emails</Trans>
             </p>
           )}
           <h2
@@ -580,7 +500,7 @@ export function SequenceTab(
             {page === "detail"
               ? live || savedCampaign
                 ? campaignName((live ?? savedCampaign)!.name)
-                : t`Sequence details`
+                : t`Email details`
               : t`Overview`}
           </h2>
           {ready?.roleLabel ? (
@@ -589,7 +509,7 @@ export function SequenceTab(
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <NativeSelect
-            aria-label={t`Sequence date range`}
+            aria-label={t`Date range`}
             value={period}
             onChange={(event) => setPeriod(event.target.value as typeof period)}
           >
@@ -608,11 +528,15 @@ export function SequenceTab(
           )}
           {page === "overview" ? (
             <Button
-              onClick={() => setNewOpen(true)}
-              disabled={!draftServerId || Boolean(nativeDrafts.data?.unconfirmedDrafts)}
+              onClick={() =>
+                props.onAskChat?.(
+                  t`Draft outreach emails for this role from its saved brief. Show every email for review; do not add recipients or send.`,
+                )
+              }
+              disabled={!props.onAskChat}
             >
               <Plus size={14} aria-hidden />
-              <Trans>New sequence</Trans>
+              <Trans>Draft emails</Trans>
             </Button>
           ) : (
             <>
@@ -621,14 +545,14 @@ export function SequenceTab(
                 disabled={!live || !draftServerId}
                 onClick={() => openEditor(live?.id)}
               >
-                <Trans>View sequence</Trans>
+                <Trans>View emails</Trans>
               </Button>
               {props.onAskChat ? (
                 <Button
                   disabled={!live}
                   onClick={() =>
                     props.onAskChat?.(
-                      t`Prepare adding contacts to the saved sequence "${live?.name}" in this role. Show the exact recipients and saved emails before any send. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence.`,
+                      t`Prepare to send the saved emails "${live?.name}" in this role to more people. Show the exact recipients and emails before any send. If these emails cannot be identified uniquely, ask me which ones. Do not use other emails.`,
                     )
                   }
                 >
@@ -644,15 +568,15 @@ export function SequenceTab(
       {nativeDrafts.data?.unconfirmedDrafts ? (
         <p role="alert" className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
           <Trans>
-            A draft creation request could not be confirmed. Review the saved sequences before
-            starting another copy.
+            A draft request could not be confirmed. Check the saved emails before asking for another
+            draft.
           </Trans>
         </p>
       ) : null}
       {roleCampaign.loading ? <TabLoading /> : null}
       {roleCampaign.failed ? (
         <TabNotice alert>
-          <Trans>Could not read this sequence. Try refreshing.</Trans>
+          <Trans>Could not read these emails. Try refreshing.</Trans>
         </TabNotice>
       ) : null}
       <SendQueue
@@ -722,10 +646,10 @@ export function SequenceTab(
       {currentRows.length || nativeDrafts.data?.campaigns?.length ? (
         <label className="flex max-w-sm items-center gap-3 text-xs">
           <span className="shrink-0">
-            <Trans>Selected sequence</Trans>
+            <Trans>Emails shown</Trans>
           </span>
           <select
-            aria-label={t`Campaign`}
+            aria-label={t`Email batch`}
             className="min-w-0 flex-1 rounded-md border bg-background p-2 text-foreground"
             value={selection?.campaignId ?? live?.id ?? ""}
             onChange={(event) => {
@@ -743,7 +667,7 @@ export function SequenceTab(
               );
             }}
           >
-            <option value="">{t`Select a sequence`}</option>
+            <option value="">{t`Choose emails`}</option>
             {sequenceRows.map((row) => (
               <option
                 key={row.id}
@@ -762,7 +686,7 @@ export function SequenceTab(
       ) : null}
       {roleCampaign.data?.selectionRequired ? (
         <TabNotice>
-          <Trans>Select a sequence to view its metrics and contacts.</Trans>
+          <Trans>Choose a batch of emails to see who got them.</Trans>
         </TabNotice>
       ) : null}
       <SequenceOverview
@@ -788,7 +712,7 @@ export function SequenceTab(
       />
       {page === "overview" ? (
         <section
-          aria-label={t`Role campaigns`}
+          aria-label={t`Emails for this role`}
           className="min-w-0 overflow-hidden rounded-xl border bg-card"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3">
@@ -803,8 +727,8 @@ export function SequenceTab(
                   className="ps-9"
                   name="sequence-search"
                   autoComplete="off"
-                  aria-label={t`Search sequences`}
-                  placeholder={t`Search sequences…`}
+                  aria-label={t`Search emails`}
+                  placeholder={t`Search emails…`}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
@@ -822,21 +746,18 @@ export function SequenceTab(
                       className="inline-flex items-center gap-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                       onClick={() => setSort("name")}
                     >
-                      <Trans>Sequence name</Trans>
+                      <Trans>Emails</Trans>
                       <ArrowDownWideNarrow size={12} aria-hidden />
                     </button>
                   </th>
                   {[
                     t`Status`,
-                    t`Privacy`,
                     t`Total`,
                     t`Active`,
                     t`Opened`,
-                    t`Clicked`,
                     t`Replied`,
                     t`Interested`,
                     t`Bounced`,
-                    t`Created`,
                   ].map((label) => (
                     <th key={label} scope="col" className="px-3 py-3 text-right font-medium">
                       {label}
@@ -905,12 +826,6 @@ export function SequenceTab(
                           ? (statusLabel(instantly.campaign, live.status) ?? "—")
                           : campaignStatus(row.status)}
                       </td>
-                      <td
-                        className="px-3 text-right text-xs text-muted-foreground"
-                        title={t`Sharing is not reported`}
-                      >
-                        —
-                      </td>
                       <td className="px-3 text-right text-xs tabular-nums">
                         {shown(leadCount, !complete)}
                       </td>
@@ -920,7 +835,6 @@ export function SequenceTab(
                       <td className="px-3 text-right text-xs tabular-nums">
                         {shown(observed?.stats?.opened ?? null)}
                       </td>
-                      <td className="px-3 text-right text-xs">—</td>
                       <td className="px-3 text-right text-xs tabular-nums">
                         {shown(observed?.stats?.replied ?? null)}
                       </td>
@@ -930,7 +844,6 @@ export function SequenceTab(
                       <td className="px-3 text-right text-xs tabular-nums">
                         {shown(bounced, !complete)}
                       </td>
-                      <td className="px-3 text-right text-xs text-muted-foreground">—</td>
                       <td className="whitespace-nowrap px-3 text-right text-xs text-muted-foreground">
                         {row.syncedAt ? formatDate(row.syncedAt) : "—"}
                       </td>
@@ -957,12 +870,6 @@ export function SequenceTab(
                             >
                               <Trans>Edit</Trans>
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              disabled={!draftServerId}
-                              onClick={() => startClone(row.id, campaignName(row.name))}
-                            >
-                              <Trans>Clone</Trans>
-                            </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </td>
@@ -974,12 +881,12 @@ export function SequenceTab(
           </div>
           {!sequenceRows.length && !campaigns.loading ? (
             <p className="p-8 text-center text-sm text-muted-foreground">
-              {search ? t`No loaded sequences match your search.` : t`No email sequences yet.`}
+              {search ? t`No emails match your search.` : t`No emails yet.`}
             </p>
           ) : null}
           <footer className="flex flex-wrap items-center justify-between gap-3 border-t p-3 text-xs text-muted-foreground">
             <span>
-              {campaigns.hasMore ? <Trans>Search and sorting cover loaded sequences</Trans> : null}
+              {campaigns.hasMore ? <Trans>Search and sorting cover loaded emails</Trans> : null}
             </span>
             <LoadMore pages={campaigns} />
           </footer>
@@ -1031,13 +938,13 @@ export function SequenceTab(
         </section>
       ) : savedSelection && savedRead.failed ? (
         <TabNotice alert>
-          <Trans>Could not read this sequence. Try refreshing.</Trans>
+          <Trans>Could not read these emails. Try refreshing.</Trans>
         </TabNotice>
       ) : savedSelection && savedRead.loading ? (
         <TabLoading />
       ) : savedSelection && savedRead.data && !savedCampaign ? (
         <TabNotice>
-          <Trans>This sequence is not saved for this role.</Trans>
+          <Trans>These emails are not saved for this role.</Trans>
         </TabNotice>
       ) : campaign?.status === "ready" && campaign.campaign ? (
         <>
@@ -1159,13 +1066,13 @@ export function SequenceTab(
           />
           {roleCampaign.moreFailed ? (
             <TabNotice alert>
-              <Trans>Could not load more sequence contacts. Try again.</Trans>
+              <Trans>Could not load more people. Try again.</Trans>
             </TabNotice>
           ) : null}
         </>
       ) : roleCampaign.loading ? null : (
         <TabNotice>
-          <Trans>Select a saved sequence to view its contacts.</Trans>
+          <Trans>Choose a batch of emails to see who got them.</Trans>
         </TabNotice>
       )}
       {campaigns.loading || people.loading ? <TabLoading /> : null}
@@ -1174,129 +1081,6 @@ export function SequenceTab(
           <Trans>Could not load candidate records. Try refreshing.</Trans>
         </TabNotice>
       ) : null}
-      <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              <Trans>New sequence</Trans>
-            </DialogTitle>
-            <DialogDescription>
-              <Trans>
-                Choose how to prepare a draft for this role. Creating a draft does not add
-                recipients or send email.
-              </Trans>
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <Button
-              className="h-auto w-full justify-start whitespace-normal py-4 text-left"
-              variant="outline"
-              disabled={!props.onAskChat}
-              onClick={() => {
-                setNewOpen(false);
-                props.onAskChat?.(
-                  t`Draft an email sequence from this role's saved brief. Show all steps for review; do not add recipients or send.`,
-                );
-              }}
-            >
-              <Sparkles size={18} aria-hidden />
-              <span>
-                <Trans>Generate from this role</Trans>
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  {ready?.roleLabel ?? t`Current role`}
-                </span>
-              </span>
-            </Button>
-            <Button
-              className="h-auto w-full justify-start py-4"
-              variant="outline"
-              disabled={!draftServerId}
-              onClick={() => {
-                setNewOpen(false);
-                openEditor();
-              }}
-            >
-              <FileText size={18} aria-hidden />
-              <Trans>Build from scratch</Trans>
-            </Button>
-            <div className="space-y-2">
-              <p className="flex items-center gap-2 text-sm font-medium">
-                <Copy size={16} aria-hidden />
-                <Trans>Clone existing sequence</Trans>
-              </p>
-              <NativeSelect
-                aria-label={t`Clone a sequence`}
-                value=""
-                disabled={!sequenceRows.length || !draftServerId}
-                onChange={(event) => {
-                  const row = sequenceRows.find((item) => item.id === event.target.value);
-                  if (row) startClone(row.id, campaignName(row.name));
-                }}
-              >
-                <NativeSelectOption value="">{t`Choose a saved sequence`}</NativeSelectOption>
-                {sequenceRows.map((row) => (
-                  <NativeSelectOption key={row.id} value={row.id}>
-                    {campaignName(row.name)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={Boolean(cloneSource)}
-        onOpenChange={(open) => {
-          if (!open && !cloneBusy) setCloneSource(undefined);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              <Trans>Clone sequence</Trans>
-            </DialogTitle>
-            <DialogDescription>
-              <Trans>
-                Copies email steps and settings into a new draft. Contacts and history stay with the
-                original sequence.
-              </Trans>
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void clone();
-            }}
-          >
-            <label className="block space-y-1 text-sm">
-              <span>
-                <Trans>New sequence name</Trans>
-              </span>
-              <input
-                className="w-full rounded-md border bg-background p-2 text-foreground"
-                name="clone-name"
-                required
-                maxLength={200}
-                autoComplete="off"
-                value={cloneName}
-                disabled={cloneBusy}
-                onChange={(event) => setCloneName(event.target.value)}
-              />
-            </label>
-            {cloneFailed ? (
-              <p role="alert" className="text-sm text-destructive">
-                <Trans>
-                  Could not verify the cloned draft. Refresh the sequence list before trying again.
-                </Trans>
-              </p>
-            ) : null}
-            <Button type="submit" disabled={cloneBusy || !cloneName.trim()}>
-              {cloneBusy ? t`Cloning…` : t`Clone draft`}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
       {people.data && page === "overview" ? (
         <details className="mt-6 rounded-xl border p-4">
           <summary className="cursor-pointer text-sm font-medium">
@@ -1385,9 +1169,7 @@ export function SequenceTab(
                       {roleLeadCampaigns.map((lead) => (
                         <li key={lead.leadId}>
                           <Badge variant="secondary">
-                            {lead.campaign?.name
-                              ? campaignName(lead.campaign.name)
-                              : t`Campaign not synced`}
+                            {lead.campaign?.name ? campaignName(lead.campaign.name) : t`Not synced`}
                             {lead.campaign ? ` · ${campaignStatus(lead.campaign.status)}` : ""}
                           </Badge>
                         </li>

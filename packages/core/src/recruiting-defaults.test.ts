@@ -124,8 +124,8 @@ describe("screenLanguage", () => {
     expect(screenLanguage("zh-CN")).toBe("zh");
     expect(screenLanguage("ko")).toBe("en");
     expect(screenLanguage(undefined)).toBeUndefined();
-    expect(screenNote("en")).not.toContain("邮件序列");
-    expect(screenNote("zh")).toContain("邮件序列");
+    expect(screenNote("en")).not.toContain("已发邮件");
+    expect(screenNote("zh")).toContain("已发邮件");
   });
 });
 

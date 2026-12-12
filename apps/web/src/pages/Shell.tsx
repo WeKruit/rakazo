@@ -603,7 +603,7 @@ export function ShellPage() {
         <main className="rk-scroll min-h-0 min-w-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto w-full max-w-[1440px] p-4 md:p-8">
             <Button variant="ghost" onClick={() => model.openRecruitingView("sequence")}>
-              <Trans>Back to sequences</Trans>
+              <Trans>Back to sent emails</Trans>
             </Button>
             {model.groupId &&
             !accountParams.has("role") &&
