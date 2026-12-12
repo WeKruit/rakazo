@@ -45,7 +45,9 @@ export function productMailSql(
       SELECT c.* FROM recruiting_role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
       WHERE c."spaceId" = ${actor.spaceId} AND c."userId" = ${actor.userId}
     ),
-    candidate_addresses AS (
+    -- Both sides of product_mail_events are built once: the planner guesses one row for each and
+    -- otherwise re-reads every mail source per address (40 s+ for a 222 x 2,824 join on stage).
+    candidate_addresses AS MATERIALIZED (
       SELECT "roleId", email, min(person) AS person FROM (
         SELECT c."roleId", lower(btrim(l.value->>'email')) AS email, l.key AS person
         FROM role_campaigns c CROSS JOIN LATERAL jsonb_each(
@@ -84,7 +86,7 @@ export function productMailSql(
       JOIN runs op ON op.id = g."runId" AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
       WHERE g.payload->'sent' = 'true'::jsonb AND nullif(g.payload->>'messageId', '') IS NOT NULL
     ),
-    observed_mail AS (
+    observed_mail AS MATERIALIZED (
       SELECT m.role_id, a.email, m.direction, m.message_at AS at
       FROM recruiting_inbox_messages m JOIN mail_roles r ON r.id = m.role_id
       CROSS JOIN LATERAL unnest(m.addresses) a(email)

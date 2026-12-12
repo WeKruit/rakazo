@@ -42,6 +42,7 @@ vi.mock("@rakazo/db", async (importOriginal) => {
     listSyncedRecruitingCrmRoleContacts: vi.fn(),
     readSyncedRecruitingCrmRole: vi.fn(),
     listSyncedRecruitingCrmRoleCampaigns: vi.fn(async () => null),
+    listSyncedRecruitingCrmScopeRoles: vi.fn(async () => null),
     getRecruitingCrmTarget: vi.fn(),
     getRecruitingCrmCandidateSyncs: vi.fn(),
     readRoleMailWork: vi.fn(async () => []),
@@ -4110,6 +4111,7 @@ describe("live CRM browser reads", () => {
       summary: null,
     });
     vi.mocked(db.listSyncedRecruitingCrmRoleCampaigns).mockResolvedValue(null);
+    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValue(null);
     const deps = {
       prisma: mockPrisma as unknown as PrismaClient,
       connectors: { execute },
@@ -4446,6 +4448,31 @@ describe("live CRM browser reads", () => {
     // The role comes from the synced copy too; only the membership check reads the CRM.
     expect(tools).toEqual(["list_crm_memberships"]);
     expect(result).toMatchObject({ selectedRole: { crmRoleId: roleId, clientId } });
+  });
+  it("lists a page's CRM roles from the synced copy; the sync and an unsynced scope read live", async () => {
+    const f = browserFixture();
+    const synced = [
+      { crmRoleId: roleId, clientId, clientLabel: "Actual client", roleLabel: "Actual role", summary: null },
+    ];
+    const input = {
+      operation: "roles" as const,
+      serverId: "crm",
+      serverRevision: 3,
+      organizationId: org,
+    };
+    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValueOnce(synced);
+    const page = await api.getRecruitingCrmData(f.deps, actor, target, input, { source: "projection" });
+    expect(page).toMatchObject({ operation: "roles", items: synced });
+    expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toEqual(["list_crm_memberships"]);
+    f.execute.mockClear();
+    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValueOnce(null);
+    await api.getRecruitingCrmData(f.deps, actor, target, input, { source: "projection" });
+    expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toContain("list_crm_roles");
+    f.execute.mockClear();
+    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockClear();
+    await api.getRecruitingCrmData(f.deps, actor, target, input);
+    expect(db.listSyncedRecruitingCrmScopeRoles).not.toHaveBeenCalled();
+    expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toContain("list_crm_roles");
   });
   it("pages a role's campaigns from the synced copy without reading the CRM role", async () => {
     const f = browserFixture();

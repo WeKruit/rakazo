@@ -2410,6 +2410,10 @@ msgstr ""
 msgid "Go to page"
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Going out now"
+msgstr ""
+
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Good example"
 msgstr ""
@@ -2686,6 +2690,10 @@ msgstr ""
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Last contacted"
+msgstr ""
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Last email"
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
@@ -3129,6 +3137,10 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Next email"
+msgstr ""
+
 #: src/components/ListPager.tsx
 msgid "Next page"
 msgstr ""
@@ -3260,6 +3272,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "No observed reply"
+msgstr ""
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "No one emailed yet."
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -3799,6 +3815,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Period"
+msgstr ""
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Person"
 msgstr ""
 
 #: src/lib/message-text.ts
@@ -5180,8 +5200,14 @@ msgstr ""
 
 #. placeholder {0}: progress.sourceProgress.sources
 #: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Source updates received: {0}"
-msgstr "수신한 출처 업데이트: {0}건"
+msgid "Searching, {0} profiles read"
+msgstr "검색 중, 프로필 {0}개 확인"
+
+#. placeholder {0}: progress.sourceProgress.steps
+#. placeholder {1}: progress.sourceProgress.sources
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Searching, step {0}, {1} profiles read"
+msgstr "검색 {0}단계, 프로필 {1}개 확인"
 
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Sources"
@@ -5837,6 +5863,11 @@ msgstr ""
 #: src/components/SoftwareUpdateSection.tsx
 msgid "Updated"
 msgstr "업데이트됨"
+
+#. placeholder {0}: when(person.observedAt)
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Updated {0}"
+msgstr ""
 
 #: src/pages/Legal.tsx
 msgid "Updated {UPDATED}"

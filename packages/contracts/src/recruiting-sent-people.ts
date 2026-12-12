@@ -1,0 +1,27 @@
+import { z } from "zod";
+
+/** One person a role emails or is about to, as the mail service last reported them. */
+export const SentPersonSchema = z.strictObject({
+  email: z.string(),
+  /** The person's name as Contacts knows it. */
+  name: z.string().nullable(),
+  roleId: z.string().nullable(),
+  roleTitle: z.string().nullable(),
+  status: z.enum(["waiting", "sent", "replied", "paused", "stopped", "bounced", "unsubscribed"]),
+  lastSentAt: z.string().nullable(),
+  lastReplyAt: z.string().nullable(),
+  nextAt: z.string().nullable(),
+  /** When the mail service last reported this person. */
+  observedAt: z.string(),
+});
+export type SentPerson = z.infer<typeof SentPersonSchema>;
+
+export const ListSentPeopleInput = z.strictObject({
+  roleId: z.string().min(1).optional(),
+  offset: z.number().int().min(0).max(100_000).default(0),
+  limit: z.number().int().min(1).max(100).default(50),
+});
+export const ListSentPeopleOutput = z.strictObject({
+  items: z.array(SentPersonSchema),
+  nextOffset: z.number().int().nullable(),
+});

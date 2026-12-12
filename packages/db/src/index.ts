@@ -76,6 +76,7 @@ export { convertInterviewTime } from "./scheduling-clock.js";
 export * from "./recruiting-search-budget.js";
 export * from "./recruiting-search-quality.js";
 export * from "./recruiting-campaign-interest.js";
+export * from "./recruiting-outreach-people.js";
 export * from "./recruiting-sequences.js";
 export {
   nextTerminalDeliveryKey,

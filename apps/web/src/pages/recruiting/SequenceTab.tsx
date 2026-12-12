@@ -25,6 +25,7 @@ import { PersonAvatar } from "./ProfileImage";
 import { SavedRecipientEmails } from "./SavedRecipientEmails";
 import { SendQueue } from "./SendQueue";
 import { SequenceEditor } from "./SequenceEditor";
+import { SentPeople } from "./SentPeople";
 import { SequenceOverview } from "./SequenceOverview";
 import type { SequenceRunFilter } from "./SequenceRuns";
 import { SequenceRuns } from "./SequenceRuns";
@@ -710,6 +711,13 @@ export function SequenceTab(
             ))
         }
       />
+      {page === "overview" ? (
+        <SentPeople
+          spaceId={props.spaceId}
+          roleId={props.roleId}
+          refreshSignal={(props.refreshSignal ?? 0) + reload}
+        />
+      ) : null}
       {page === "overview" ? (
         <section
           aria-label={t`Emails for this role`}

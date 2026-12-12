@@ -1509,6 +1509,7 @@ model McpServer {
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingRoleCampaigns RecruitingRoleCampaign[]
   recruitingCampaignInterest RecruitingCampaignInterest[]
+  recruitingOutreachPeople RecruitingOutreachPerson[]
   recruitingSendingMailboxes RecruitingSendingMailbox[]
   recruitingCrmLeads RecruitingCrmLead[]
   recruitingCrmRoles RecruitingCrmRole[]
@@ -1837,6 +1838,7 @@ model RecruitingRole {
   inboxMessages RecruitingInboxMessage[]
   campaigns RecruitingRoleCampaign[]
   campaignInterest RecruitingCampaignInterest[]
+  outreachPeople RecruitingOutreachPerson[]
   crmWorkspaceAttachment RecruitingCrmWorkspaceAttachment?
   crmBindingEffectId String? @unique
   crmBindingEffect ExternalEffect? @relation("RecruitingCrmBinding", fields: [crmBindingEffectId], references: [id], onDelete: NoAction)
@@ -2537,6 +2539,31 @@ model RecruitingCampaignInterest {
 
   @@id([roleId, mcpServerId, campaignId])
   @@map("recruiting_campaign_interest")
+}
+
+/// What the mail service knows about one person a role campaign emails (status, last sent, last
+/// reply, next sending time when waiting). Written by the background lead read and send receipts;
+/// the Sent emails page reads it instead of the mail service.
+model RecruitingOutreachPerson {
+  userId String
+  spaceId String
+  mcpServerId String
+  mcpServer McpServer @relation(fields: [mcpServerId], references: [id], onDelete: Cascade)
+  campaignId String
+  email String
+  roleId String?
+  role RecruitingRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  /// waiting, sent, replied, paused, stopped, bounced or unsubscribed.
+  status String
+  queuedAt DateTime?
+  lastSentAt DateTime?
+  lastReplyAt DateTime?
+  nextAt DateTime?
+  observedAt DateTime
+
+  @@id([userId, spaceId, mcpServerId, campaignId, email])
+  @@index([userId, spaceId, roleId], map: "recruiting_outreach_people_role_idx")
+  @@map("recruiting_outreach_people")
 }
 
 /// A sending address this account confirmed (or adopted) for outreach. The receipt of setting it

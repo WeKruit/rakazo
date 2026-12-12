@@ -58,8 +58,8 @@ for (const locale of ["en", "zh-CN"] as const) {
 }
 
 for (const [locale, searching, updates] of [
-  ["en", "Search in progress", "Source updates received: 3"],
-  ["zh-CN", "搜索进行中", "已收到 3 条来源更新"],
+  ["en", "Search in progress", "Searching, 3 profiles read"],
+  ["zh-CN", "搜索进行中", "搜索中，已查看 3 份资料"],
 ] as const) {
   for (const [sources, label] of [
     [0, searching],

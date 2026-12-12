@@ -37,8 +37,19 @@ async function expectKeyedBuildMatchesWhole(prisma: PrismaClient, actor: Actor, 
   await queue("*");
   await buildRecruitingContactPeople(prisma, actor);
   const whole = await rows();
-  await prisma.$executeRaw`DELETE FROM recruiting_contact_people
-    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId} AND person_key IN (${Prisma.join(keys)})`;
+  const people = keys.filter((key) => !key.startsWith("role:"));
+  const roles = keys.filter((key) => key.startsWith("role:")).map((key) => key.slice(5));
+  if (people.length)
+    await prisma.$executeRaw`DELETE FROM recruiting_contact_people
+      WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId} AND person_key IN (${Prisma.join(people)})`;
+  if (roles.length) {
+    // A role's rows go stale rather than missing: the role's people are found from them too.
+    await prisma.$executeRaw`UPDATE recruiting_contact_people
+      SET last_contacted = NULL, last_replied = NULL, status = 'stale'
+      WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId} AND role_ids && ${roles}::text[]`;
+    await prisma.$executeRaw`DELETE FROM recruiting_contact_person_roles
+      WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId} AND role_id IN (${Prisma.join(roles)})`;
+  }
   for (const key of keys) await queue(key);
   await buildRecruitingContactPeople(prisma, actor);
   expect(await rows()).toEqual(whole);
@@ -408,7 +419,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
 
   it("rebuilds only the people a change touched, to the same rows a whole-account build writes", async () => {
     const pending = () => prisma.$queryRaw<{ person_key: string }[]>`
-      SELECT person_key FROM recruiting_contact_people_pending
+      SELECT DISTINCT person_key FROM recruiting_contact_people_pending
       WHERE user_id = ${userId} AND space_id = ${spaceId} ORDER BY person_key`;
     await buildRecruitingContactPeople(prisma, actor);
     // A sync pass re-confirming CRM rows changes nothing: no rebuild is recorded.
@@ -435,6 +446,40 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       });
       await buildRecruitingContactPeople(prisma, actor);
     }
+  });
+
+  it("records a changed person without waiting for a build or writer that holds the same person", async () => {
+    const record = (key: string) =>
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
+        await tx.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${userId}, ${spaceId}, false, ${key})`;
+      });
+    await record("waiting-person");
+    // A build that took the record and has not committed, and a writer that recorded the same
+    // person and has not committed, both leave a new record free to commit at once.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let taken!: () => void;
+    const tookRows = new Promise<void>((resolve) => {
+      taken = resolve;
+    });
+    const build = prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`DELETE FROM recruiting_contact_people_pending
+        WHERE user_id = ${userId} AND space_id = ${spaceId}`;
+      await tx.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${userId}, ${spaceId}, false, ${"waiting-person"})`;
+      taken();
+      await held;
+    });
+    await tookRows;
+    try {
+      await expect(record("waiting-person")).resolves.toBeUndefined();
+    } finally {
+      release();
+      await build;
+    }
+    await buildRecruitingContactPeople(prisma, actor);
   });
 
   it("shows a CRM contact without a LinkedIn or email identity with its role and mail", async () => {
@@ -960,6 +1005,34 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     expect((await replies()).total).toBe(0);
     expect((await contacts(first, true)).total).toBe(1);
     await expectKeyedBuildMatchesWhole(prisma, actor, ["a", "b", "c"]);
+
+    // A role's new mail and sends rebuild only that role's people.
+    const pending = () => prisma.$queryRaw<{ person_key: string }[]>`
+      SELECT DISTINCT person_key FROM recruiting_contact_people_pending
+      WHERE user_id = ${userId} AND space_id = ${spaceId} ORDER BY person_key`;
+    await prisma.thread.update({ where: { id: `${first}-thread` }, data: { activeRecruitingRoleId: first } });
+    await buildRecruitingContactPeople(prisma, actor);
+    await prisma.recruitingInboxMessage.create({
+      data: { ...incoming, id: `${first}-again`, dedupeKey: "a-reply", messageAt: new Date(at),
+        email: { sender: "a@example.test", recipients: ["recruiter@example.test"] } },
+    });
+    await prisma.externalEffect.create({
+      data: { kind: `mcp__${server.slug}__send_message`, status: "completed", result: send("c@example.test", true),
+        spaceId, runId: `${first}-run`, request: {}, idempotencyKey: `${first}-effect-again` },
+    });
+    expect(await pending()).toEqual([{ person_key: `role:${first}` }]);
+    // Someone outside the role is left as the last build wrote them.
+    const [outside] = await prisma.$queryRaw<{ person_key: string }[]>`
+      UPDATE recruiting_contact_people SET status = 'untouched' WHERE (user_id, space_id, person_key) = (
+        SELECT user_id, space_id, person_key FROM recruiting_contact_people
+        WHERE user_id = ${userId} AND space_id = ${spaceId} AND NOT role_ids && ARRAY[${first}]::text[]
+        ORDER BY person_key LIMIT 1) RETURNING person_key`;
+    await buildRecruitingContactPeople(prisma, actor);
+    const [kept] = await prisma.$queryRaw<{ status: string }[]>`
+      SELECT status FROM recruiting_contact_people
+      WHERE user_id = ${userId} AND space_id = ${spaceId} AND person_key = ${outside!.person_key}`;
+    expect(kept?.status).toBe("untouched");
+    await expectKeyedBuildMatchesWhole(prisma, actor, [`role:${first}`]);
   });
   it("registers three individual contacts in each new shared-stage role without any sourcing credit", async () => {
     const names = ["Adam.ylol", "Admin1", "Noah.Liu"];

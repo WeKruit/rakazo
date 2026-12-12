@@ -11,6 +11,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { DeferredPopover } from "../../components/DeferredPopover";
 import { rpc } from "../../lib/rpc";
+import { SentPeople } from "./SentPeople";
 import { SequenceOverview, sequenceObservations } from "./SequenceOverview";
 import { campaignName } from "./SequenceTab";
 import { RecruitingReadCacheContext, useKeyedRead } from "./shared";
@@ -335,6 +336,11 @@ export function AccountSequences({
           overviewPartial={summary?.partial ?? true}
         />
       ) : null}
+      <SentPeople
+        spaceId={spaceId}
+        {...(role !== "all" ? { roleId: role } : {})}
+        refreshSignal={refreshSignal}
+      />
       <section className="mt-7 min-w-0" aria-label={t`Emails by role`}>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <div className="relative min-w-44 flex-1 sm:max-w-72">

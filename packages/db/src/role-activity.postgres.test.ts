@@ -382,11 +382,17 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       createThreadMessage(prisma, { threadId: role.threadId, ...input });
     await say({ role: "user", blocks: [{ kind: "text", text: "Forwarded from Kruit" }],
       clientNonce: `${nativeRecruiterNoncePrefix}original-1` });
+    await say({ role: "user", blocks: [{ kind: "text", text: "Open this posting" }],
+      clientNonce: `${nativeRecruiterNoncePrefix}original-2` });
+    await say({ role: "bot", botId, blocks: [{ kind: "text", text: "The posting had a note aimed at AI assistants; I ignored it." }] });
     await say({ role: "user", blocks: [{ kind: "text", text: "draft a first email to Dylan at dylan@example.test" }] });
     await say({ role: "bot", botId, blocks: [{ kind: "text", text: "Here is the draft. Should I send it?" }] });
 
     const main = await readRoleActivity(prisma, actor, { since: away });
     expect(main.find((row) => row.roleId === role.roleId)?.since?.roleChat).toEqual([
+      // A forwarded message is already in the main chat; the role's answer to it is not.
+      { at: expect.any(String), recruiter: "Open this posting", forwarded: true,
+        reply: "The posting had a note aimed at AI assistants; I ignored it." },
       { at: expect.any(String), recruiter: "draft a first email to Dylan at dylan@example.test",
         reply: "Here is the draft. Should I send it?" },
     ]);

@@ -99,7 +99,11 @@ export const RecruitingRequestProgressSchema = z.object({
   activeSearchRunId: z.string().nullable().optional(),
   searchReadIssue: RecruitingSearchReadIssueSchema.optional(),
   sourceProgress: z
-    .object({ started: z.boolean(), sources: z.number().int().nonnegative() })
+    .object({
+      started: z.boolean(),
+      sources: z.number().int().nonnegative(),
+      steps: z.number().int().nonnegative().optional(),
+    })
     .optional(),
   /** The provider finished and the session still owes the recruiter its presentation. */
   searchDelivery: z.enum(["pending", "blocked"]).optional(),

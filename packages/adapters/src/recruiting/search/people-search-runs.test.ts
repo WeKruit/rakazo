@@ -114,13 +114,20 @@ describe("native search progress", () => {
           "id: 2\nevent: agent_run.started\ndata: {}\n\n" +
             "id: 3\nevent: agent_run.source.added\ndata: {}\n\n" +
             "id: 3\nevent: agent_run.source.added\ndata: {}\n\n" +
+            "id: 5\nevent: agent_run.search_trace\ndata: {}\n\n" +
             "id: 4\nevent: agent_run.completed\ndata: {}\n\n",
           { headers: { "content-type": "text/event-stream; charset=utf-8" } },
         ),
     );
     const previous = { cursor: "2", eventIds: ["2"], sources: 0, started: false };
     const page = await readPeopleSearchEvents("agent_run_a", previous, { apiKey: "test", fetch });
-    expect(page).toEqual({ cursor: "4", eventIds: ["2", "3", "4"], sources: 1, started: false });
+    expect(page).toEqual({
+      cursor: "4",
+      eventIds: ["2", "3", "5", "4"],
+      sources: 1,
+      steps: 1,
+      started: false,
+    });
     expect(fetch).toHaveBeenCalledWith(
       "https://api.exa.ai/agent/runs/agent_run_a/events",
       expect.objectContaining({
@@ -148,6 +155,7 @@ describe("native search progress", () => {
       cursor: "event-c",
       eventIds: ["event-a", "event-b", "event-c"],
       sources: 3,
+      steps: 0,
       started: true,
     });
     expect(
@@ -162,7 +170,7 @@ describe("native search progress", () => {
     const first = await readPeopleSearchEvents("agent_run_a", null, stream);
     expect(first).toMatchObject({ cursor: ids[99], sources: 100 });
     const second = await readPeopleSearchEvents("agent_run_a", first, stream);
-    expect(second).toEqual({ cursor: ids[102], sources: 103, started: false, eventIds: ids });
+    expect(second).toEqual({ cursor: ids[102], sources: 103, steps: 0, started: false, eventIds: ids });
     expect(await readPeopleSearchEvents("agent_run_a", second, stream)).toBeNull();
   });
 });

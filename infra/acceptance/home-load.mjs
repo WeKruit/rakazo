@@ -228,10 +228,11 @@ try {
       .innerText()
       .catch(() => "");
     const vendor = text.match(VENDORS)?.[0];
-    // The shell can show cached rows or an empty state while the account query fails.
+    // The shell can show cached rows or an empty state while the account query fails. One role,
+    // as the page reads it (role by role): five at once ran ~600 statements and 9 s on prod.
     const account = await context.request.post(`${origin}/rpc/recruiting/accountView`, {
       headers: { origin },
-      data: { json: { view, limit: 5 } },
+      data: { json: { view, limit: 1 } },
       failOnStatusCode: false,
     });
     console.log(`${account.ok() ? "PASS" : "FAIL"} ${view} account query HTTP ${account.status()}`);

@@ -696,18 +696,20 @@ async function runClaudeQuery(
             "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. Use the native receipt privately. In recruiter-visible chat give only the answer or decision still owed.",
           );
       }
-      // The system's own follow-ups run beside the turn's end, not before it: the role's answer
-      // is published when this hook returns (round BW 12-12: a card answer's reply, written at
-      // once, waited 5.5 s here behind two re-check dispatches).
+      // People found after the target are posted by the system, not the role (user card 12-10
+      // 17:09), under this run while it is still open: one read and one save, so it stays before
+      // the turn ends (round CD 12-12: run beside the run's settling, it posted none of 42).
       if (roleAgent)
-        // One at a time, in turn order, so two stops never post the same people twice.
+        await postPeopleBeyondTarget(
+          { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
+          key,
+        );
+      // The paid follow-ups run beside the turn's end, not before it: the role's answer is
+      // published when this hook returns (round BW 12-12: a card answer's reply, written at once,
+      // waited 5.5 s here behind two re-check dispatches).
+      if (roleAgent)
+        // One at a time, in turn order, so two stops never dispatch the same work twice.
         turnEndFollowups = turnEndFollowups.then(async () => {
-          // People found after the target are posted by the system, not the role (user card
-          // 12-10 17:09), under this run while it is open or under its own run after.
-          await postPeopleBeyondTarget(
-            { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
-            key,
-          );
           // Shown people whose findings predate the current hard requirements are re-checked by
           // the system, not the role (user card 12-11 12:52), after any search the turn started.
           await recheckShownPeople(db, key, (candidateKeys) =>

@@ -133,9 +133,9 @@ function roleText(role: RoleActivity, asOf: Date): string {
       : []),
     ...(role.progress.searchDelivery
       ? [
-          role.progress.searchDelivery === "blocked"
-            ? "the provider finished the search; the chat update is paused until the model can resume"
-            : "the provider finished the search; the chat update is pending",
+          // One provider run ending is not the request ending (round CC: Kruit told a recruiter
+          // who had just paused a 50-person request that "the search is finished").
+          `its latest people-search run finished${role.progress.remaining ? " and the request is not yet met" : ""}; the chat update is ${role.progress.searchDelivery === "blocked" ? "paused until the model can resume" : "pending"}`,
         ]
       : []),
     ...(role.progress.unconfirmedSearch
@@ -177,7 +177,9 @@ function roleText(role: RoleActivity, asOf: Date): string {
     const quote = (text: string) => JSON.stringify(text).replace(/</g, "\\u003c");
     for (const turn of role.since.roleChat ?? [])
       lines.push(
-        `  The person wrote in this role's chat at ${minute(turn.at)}: ${quote(turn.recruiter)}${turn.reply ? `\n  The role's latest reply there: ${quote(turn.reply)}` : ""}`,
+        turn.forwarded
+          ? `  The role's latest reply to the message forwarded there at ${minute(turn.at)}: ${quote(turn.reply ?? "")}`
+          : `  The person wrote in this role's chat at ${minute(turn.at)}: ${quote(turn.recruiter)}${turn.reply ? `\n  The role's latest reply there: ${quote(turn.reply)}` : ""}`,
       );
   }
   return lines.join("\n");

@@ -311,6 +311,23 @@ export async function readSyncedRecruitingCrmRole(
 }
 
 /**
+ * One CRM organization's synced roles, or null when the copy holds none (never synced).
+ * Authorized caller must fence its live connection first.
+ */
+export async function listSyncedRecruitingCrmScopeRoles(
+  prisma: PrismaClient,
+  actor: Actor,
+  scope: CrmSyncScope,
+) {
+  const rows = await prisma.recruitingCrmRole.findMany({
+    where: { ...owned(actor, scope), archivedAt: null },
+    select: { crmRoleId: true, clientId: true, clientLabel: true, roleLabel: true, summary: true },
+    orderBy: [{ clientLabel: "asc" }, { roleLabel: "asc" }, { crmRoleId: "asc" }],
+  });
+  return rows.length ? rows : null;
+}
+
+/**
  * A page of one synced CRM role's campaigns, or null when the copy does not hold the role.
  * Authorized caller must fence its live connection first.
  */

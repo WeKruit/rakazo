@@ -9,11 +9,6 @@ const sender: Record<string, Words> = {
   setup_pending: ["still being set up, cannot send yet", "配置中，暂时无法发送"],
   unavailable: ["cannot send right now", "暂时无法发送"],
 };
-const warmup: Record<string, Words> = {
-  active: ["warming up", "正在逐步增加发送量"],
-  starting: ["starting to warm up", "正在开始少量发送"],
-  paused: ["not warming up", "已暂停增加发送量"],
-};
 const campaign: Record<string, Words> = {
   Active: ["active", "已启用"],
   Paused: ["paused; this send resumes it", "目前已暂停，此次确认将恢复发送"],
@@ -63,7 +58,6 @@ export function formatCampaignApproval(
             "邮箱状态",
             text(...(sender[display.senderState.state] ?? unknownState)),
           ),
-          field("Warmup", "发信量", text(...(warmup[display.senderState.warmup] ?? unknownState))),
         ]
       : []),
     text(`To (${count}):`, `收件人（${count}）：`),
@@ -110,7 +104,7 @@ export function formatCampaignApproval(
         : [text("Body: no email content yet", "正文：尚无邮件内容")]),
     ...(display.followUps ? followUps(display.followUps, "") : []),
     ...(statusLabel
-      ? [field("Campaign", "外联状态", text(...statusLabel))]
+      ? [field("Sending", "发送状态", text(...statusLabel))]
       : []),
     "",
     withFollowUps

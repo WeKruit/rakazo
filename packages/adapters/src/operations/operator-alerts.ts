@@ -21,6 +21,16 @@ const PROBE_TIMEOUT_MS = 10_000;
 const RESTART_WINDOW_MS = 15 * 60_000;
 const LONG_QUERY_SECONDS = 120;
 const CONNECTION_SHARE = 0.8;
+/**
+ * A write that waits this long on another transaction's row lock is already failing a recruiter's
+ * action (12-12: a 280 s Contacts build made send writes wait until their 120 s cancel).
+ */
+const LOCK_WAIT_MS = 30_000;
+/** A transaction left open this long holds its locks and snapshot for nothing (12-07 purge). */
+const IDLE_TRANSACTION_MS = 60_000;
+/** A background job other than a conversation drive that runs this long is stuck or pathological. */
+const JOB_RUN_MS = 5 * 60_000;
+const JOB_FAILED_WINDOW_MS = 15 * 60_000;
 const JOB_WAIT_SECONDS = 10 * 60;
 const FAILED_RUN_WINDOW_MS = 15 * 60_000;
 const FAILED_RUN_MIN = 3;
@@ -128,6 +138,89 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
           AND now() - query_start > make_interval(secs => ${LONG_QUERY_SECONDS})`;
       if (!row?.count) return null;
       return `${row.count} queries have run over ${LONG_QUERY_SECONDS} s (longest ${row.longest} s).`;
+    },
+  },
+  {
+    key: "lock_waits",
+    title: "database writes are waiting on locks",
+    holdMs: 0,
+    sendResolved: true,
+    async check(deps) {
+      // pg_locks.waitstart (PostgreSQL 14+) dates each wait; the holder's statement text is the
+      // product's own SQL with bind parameters, never customer data.
+      const since = new Date(deps.now.getTime() - LOCK_WAIT_MS);
+      const [row] = await deps.prisma.$queryRaw<
+        { count: number; longest: number | null; holder: string | null }[]
+      >`
+        SELECT count(*)::int AS count,
+          max(extract(epoch FROM now() - l.waitstart))::int AS longest,
+          (array_agg(left(regexp_replace(h.query, '\s+', ' ', 'g'), 120) ORDER BY l.waitstart))[1] AS holder
+        FROM pg_locks l
+        JOIN pg_stat_activity w ON w.pid = l.pid
+        LEFT JOIN pg_stat_activity h ON h.pid = (pg_blocking_pids(l.pid))[1]
+        WHERE NOT l.granted AND l.waitstart < ${since} AND w.datname = current_database()`;
+      if (!row?.count) return null;
+      return `${row.count} ${row.count === 1 ? "statement has" : "statements have"} waited up to ${row.longest} s on a lock held by: ${row.holder ?? "(not visible)"}`;
+    },
+  },
+  {
+    key: "idle_transactions",
+    title: "database transactions are left open",
+    holdMs: 0,
+    sendResolved: true,
+    async check(deps) {
+      const since = new Date(deps.now.getTime() - IDLE_TRANSACTION_MS);
+      const [row] = await deps.prisma.$queryRaw<{ count: number; longest: number | null }[]>`
+        SELECT count(*)::int AS count,
+          max(extract(epoch FROM now() - xact_start))::int AS longest
+        FROM pg_stat_activity
+        WHERE state IN ('idle in transaction', 'idle in transaction (aborted)')
+          AND datname = current_database() AND pid <> pg_backend_pid() AND state_change < ${since}`;
+      if (!row?.count) return null;
+      return `${row.count} ${row.count === 1 ? "transaction has" : "transactions have"} stayed open without a statement for over ${IDLE_TRANSACTION_MS / 1000} s (oldest began ${row.longest} s ago).`;
+    },
+  },
+  {
+    key: "jobs_running_long",
+    title: "background jobs are running too long",
+    holdMs: 0,
+    sendResolved: true,
+    async check(deps) {
+      if (!deps.jobs) return null;
+      const since = new Date(deps.now.getTime() - JOB_RUN_MS);
+      const { rows } = await deps.jobs.query<{ task: string; count: number; longest: number }>(
+        `select t.identifier as task, count(*)::int as count,
+           max(extract(epoch from now() - j.locked_at))::int as longest
+         from graphile_worker._private_jobs j
+         join graphile_worker._private_tasks t on t.id = j.task_id
+         where j.locked_at < $1 and t.identifier <> 'session.drive'
+         group by 1 order by 3 desc`,
+        [since],
+      );
+      if (!rows.length) return null;
+      return rows.map((row) => `${row.task}: ${row.count} running, longest ${row.longest} s`).join("; ");
+    },
+  },
+  {
+    key: "jobs_failing",
+    title: "background jobs failed every attempt",
+    holdMs: 0,
+    sendResolved: true,
+    sendOnChange: true,
+    async check(deps) {
+      if (!deps.jobs) return null;
+      const since = new Date(deps.now.getTime() - JOB_FAILED_WINDOW_MS);
+      const { rows } = await deps.jobs.query<{ task: string; count: number; error: string }>(
+        `select t.identifier as task, count(*)::int as count,
+           left(min(substring(j.last_error from '\\S[^\\n]*')), 120) as error
+         from graphile_worker._private_jobs j
+         join graphile_worker._private_tasks t on t.id = j.task_id
+         where j.attempts >= j.max_attempts and j.last_error is not null and j.updated_at >= $1
+         group by 1 order by 2 desc`,
+        [since],
+      );
+      if (!rows.length) return null;
+      return rows.map((row) => `${row.task}: ${row.count} (${row.error})`).join("; ");
     },
   },
   {

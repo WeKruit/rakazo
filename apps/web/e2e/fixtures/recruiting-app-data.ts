@@ -896,6 +896,37 @@ export async function mockRecruitingApp(
         unread: !!input.unread,
       });
       value = { ok: true };
+    } else if (method === "recruiting/sentPeople") {
+      const role = accountRolesData()[0];
+      const people = [
+        {
+          email: "ada@example.com",
+          name: "Ada Lovelace",
+          status: "replied",
+          lastSentAt: "2026-12-10T15:00:00.000Z",
+          lastReplyAt: "2026-12-11T09:30:00.000Z",
+          nextAt: null,
+        },
+        {
+          email: "grace@example.com",
+          name: null,
+          status: "waiting",
+          lastSentAt: null,
+          lastReplyAt: null,
+          nextAt: "2026-12-14T15:00:00.000Z",
+        },
+      ];
+      value = {
+        items: people
+          .filter(() => !input.roleId || input.roleId === role?.id)
+          .map((person) => ({
+            ...person,
+            roleId: role?.id ?? null,
+            roleTitle: role?.title ?? null,
+            observedAt: "2026-12-12T09:00:00.000Z",
+          })),
+        nextOffset: null,
+      };
     } else if (method === "recruiting/accountView") {
       const roles = accountRolesData().slice(0, 1);
       const selected = roles.filter((role) => !input.roleId || input.roleId === role.id);

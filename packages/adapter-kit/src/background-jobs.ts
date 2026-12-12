@@ -67,6 +67,11 @@ const payloadSchemas = {
     since: z.iso.datetime({ offset: true }),
   }),
   "mailbox.order": z.object({ userId: z.string().min(1) }),
+  "recruiting_outreach.sync": z.object({
+    userId: z.string().min(1),
+    spaceId: z.string().min(1),
+    roleCampaignId: z.string().min(1),
+  }),
   "thread.reply_check": z.object({ threadId: z.string().min(1) }),
   "notification.retry": z.object({
     runId: z.string().min(1),
@@ -313,6 +318,24 @@ export function sendingMailboxWaitJob(
     replaceKey: `sending_mailbox.wait:${payload.threadId}:${payload.email}`,
     keepExisting: true,
     availableAt,
+  };
+}
+
+/**
+ * One background read of a role campaign's people per campaign. A send or a reply runs it now
+ * (replacing a later pass); the pass that re-arms itself while the campaign sends leaves a waiting
+ * job alone.
+ */
+export function outreachSyncJob(
+  payload: BackgroundJobPayloads["recruiting_outreach.sync"],
+  availableAt?: Date,
+): BackgroundJob {
+  return {
+    name: "recruiting_outreach.sync",
+    payload,
+    replaceKey: `recruiting_outreach.sync:${payload.roleCampaignId}`,
+    keepExisting: availableAt !== undefined,
+    ...(availableAt ? { availableAt } : {}),
   };
 }
 

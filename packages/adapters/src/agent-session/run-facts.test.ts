@@ -445,7 +445,7 @@ describe("run facts", () => {
     ]);
     const text = runFactsText(facts);
     expect(text).toContain(
-      "asked for 3 on its current request; the provider finished the search; the chat update is paused",
+      "asked for 3 on its current request; its latest people-search run finished and the request is not yet met; the chat update is paused",
     );
     expect(text).not.toContain("agent_run_private");
     expect(text).toContain(

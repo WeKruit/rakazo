@@ -12,6 +12,7 @@ import {
 } from "./recruiting.js";
 import {
   listSyncedRecruitingCrmRoleCampaigns,
+  listSyncedRecruitingCrmScopeRoles,
   readSyncedCrmRoles,
   readSyncedRecruitingCrmRole,
 } from "./recruiting-crm-sync.js";
@@ -427,6 +428,10 @@ suite("verified legacy CRM workspace", () => {
       summary: null,
     });
     expect(await readSyncedRecruitingCrmRole(prisma, stranger, scope, roleId)).toBeNull();
+    expect(await listSyncedRecruitingCrmScopeRoles(prisma, actor, scope)).toEqual([
+      { crmRoleId: roleId, clientId: target.crmClientId, clientLabel: "Client", roleLabel: "Live", summary: null },
+    ]);
+    expect(await listSyncedRecruitingCrmScopeRoles(prisma, stranger, scope)).toBeNull();
     expect(
       await readSyncedRecruitingCrmRole(
         prisma,
