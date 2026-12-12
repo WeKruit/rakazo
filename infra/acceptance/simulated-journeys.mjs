@@ -1401,8 +1401,8 @@ export const JOURNEYS = [
     premises: {
       // The request is open (not stopped, people still missing): a pause acts on it even in the
       // seconds between one search run and the next (round X: no run receipt at that instant).
-      3: { says: "the role's request was still open", holds: (roles) => roles.some((role) => !role.stopped && role.remaining > 0) },
-      4: { says: "the role's request was stopped short of its number", holds: (roles) => roles.some((role) => role.stopped && role.remaining > 0) },
+      3: { says: "the role's request was still open", holds: (roles) => roles.some((role) => !role.pausedByRecruiter && role.remaining > 0) },
+      4: { says: "the role's request was stopped short of its number", holds: (roles) => roles.some((role) => role.pausedByRecruiter && role.remaining > 0) },
     },
     mechanisms: ["long-task", "state-claims"],
     paid: true,

@@ -438,7 +438,8 @@ export function compactRoleState(chat, progress, people) {
           // The one count the role page's progress line shows (P5: counted + verified awaiting a list).
           found: progress.counted + (progress.verifiedAwaitingPresentation ?? 0),
           remaining: progress.remaining,
-          stopped: progress.stopped,
+          // The recruiter paused this request (a finished search is searching false, not this).
+          pausedByRecruiter: Boolean(progress.stopped),
           ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
           ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
           ...(typeof progress.shortlistedCount === "number" ? { shortlisted: progress.shortlistedCount } : {}),
@@ -513,7 +514,7 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
   // play was judged unobserved); the settle wait's last measured state stands in for it.
   const measured = settledState && {
     requestProgress: settledState.savedFindRequest
-      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.stopped, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
+      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.pausedByRecruiter, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
       : null,
     people: { countedForRequest: settledState.countedForRequest, qualifyingNotShownInChat: settledState.verifiedNotShownInChat },
   };
@@ -526,8 +527,8 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
   const requests = new Map();
   for (const entry of timeline ?? [])
     for (const state of entry.roles ?? [])
-      if (state.savedFindRequest) requests.set(state.savedFindRequest, { request: state.savedFindRequest, target: state.target, counted: state.counted, remaining: state.remaining, stopped: state.stopped, at: entry.readAt });
-  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, stopped: progress.stopped, at: "end" });
+      if (state.savedFindRequest) requests.set(state.savedFindRequest, { request: state.savedFindRequest, target: state.target, counted: state.counted, remaining: state.remaining, pausedByRecruiter: state.pausedByRecruiter, at: entry.readAt });
+  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, pausedByRecruiter: Boolean(progress.stopped), at: "end" });
   const first = [...requests.values()][0];
   const firstCounted = first && first.request !== progress.requestId ? first.counted : (people.countedForRequest ?? progress.counted ?? null);
   return {
@@ -538,7 +539,7 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
     ...(requests.size > 1 ? { requests: [...requests.values()] } : {}),
     verifiedNotShownInChat: people.qualifyingNotShownInChat ?? role.notPostedInChat?.length ?? null,
     searching: Boolean(progress.activeSearchRunId),
-    stopped: Boolean(progress.stopped),
+    pausedByRecruiter: Boolean(progress.stopped),
     delivery: progress.searchDelivery ?? null,
   };
 }
@@ -643,7 +644,7 @@ export function requestsSettled(roles, quietSeconds = 0) {
     // A request below its target and not stopped keeps going (P6), one run after another with
     // gaps of minutes between them (round BI: no run at most reads while 49 → 58 arrived), so it
     // is settled only once its people have stopped changing for a while.
-    !(role.savedFindRequest && !role.stopped && role.remaining > 0 && quietSeconds < OPEN_REQUEST_QUIET_SECONDS));
+    !(role.savedFindRequest && !role.pausedByRecruiter && role.remaining > 0 && quietSeconds < OPEN_REQUEST_QUIET_SECONDS));
 }
 
 /** How long an unmet, unstopped request's counts must stay unchanged before the play calls it settled. */

@@ -510,14 +510,14 @@ test("find-N records decide unposted verified people once the search has finishe
   assert.deepEqual(findNProblems(running), []);
   assert.equal(findNOutcome({}, []), null);
   // A later request (30 more) never stands in for the first one.
-  const timeline = [{ readAt: "t1", roles: [{ savedFindRequest: "first", target: 50, counted: 69, remaining: 0, stopped: false }] }];
+  const timeline = [{ readAt: "t1", roles: [{ savedFindRequest: "first", target: 50, counted: 69, remaining: 0, pausedByRecruiter: false }] }];
   const later = findNOutcome({ findN: 50 }, role({ countedForRequest: 49, qualifyingNotShownInChat: 0 }, { requestId: "later", target: 30, counted: 49 }), timeline);
   assert.equal(later.countedForRequest, 69);
   assert.equal(later.met, true);
   assert.deepEqual(later.requests.map((item) => item.request), ["first", "later"]);
   assert.deepEqual(findNProblems(findNOutcome({ findN: 10 }, [])), []);
   // A failed final read falls back to the settle wait's last measured state (round BI).
-  const measured = findNOutcome({ findN: 60 }, [{ chat: "Role", saved: 384 }], [], { savedFindRequest: "r", target: 60, counted: 58, remaining: 2, stopped: false, searching: false, countedForRequest: 58, verifiedNotShownInChat: 0 });
+  const measured = findNOutcome({ findN: 60 }, [{ chat: "Role", saved: 384 }], [], { savedFindRequest: "r", target: 60, counted: 58, remaining: 2, pausedByRecruiter: false, searching: false, countedForRequest: 58, verifiedNotShownInChat: 0 });
   assert.equal(measured.observed, true);
   assert.equal(measured.countedForRequest, 58);
   assert.equal(measured.searching, false);
@@ -567,10 +567,10 @@ test("a find request is settled only with no run, no pending delivery and nobody
   assert.equal(requestsSettled([{ ...done, searchDelivery: "pending" }]), false);
   assert.equal(requestsSettled([{ ...done, verifiedNotShownInChat: 2 }]), false);
   // An unmet, unstopped request between runs settles only once its counts stay put (round BI).
-  const open = { ...done, savedFindRequest: "r", remaining: 2, stopped: false };
+  const open = { ...done, savedFindRequest: "r", remaining: 2, pausedByRecruiter: false };
   assert.equal(requestsSettled([open], 60), false);
   assert.equal(requestsSettled([open], 300), true);
-  assert.equal(requestsSettled([{ ...open, stopped: true }], 0), true);
+  assert.equal(requestsSettled([{ ...open, pausedByRecruiter: true }], 0), true);
   assert.equal(requestsSettled([{ ...open, remaining: 0 }], 0), true);
 });
 
