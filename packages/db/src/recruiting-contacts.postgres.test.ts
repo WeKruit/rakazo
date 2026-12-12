@@ -448,6 +448,58 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     }
   });
 
+  it("rebuilds only the person of a CRM contact whose fields or sequence stats changed", async () => {
+    const pending = () => prisma.$queryRaw<{ person_key: string }[]>`
+      SELECT DISTINCT person_key FROM recruiting_contact_people_pending
+      WHERE user_id = ${userId} AND space_id = ${spaceId} ORDER BY person_key`;
+    const rows = () => prisma.$queryRaw<{ person_key: string; status: string | null }[]>`
+      SELECT * FROM recruiting_contact_people
+      WHERE user_id = ${userId} AND space_id = ${spaceId} ORDER BY person_key`;
+    const ada = await prisma.recruitingCrmContact.findFirstOrThrow({
+      where: { userId, spaceId, crmCandidateId: "11111111-1111-4111-8111-111111111111" },
+    });
+    const lead = { userId, spaceId, crmLeadId: "lead-1" };
+    await buildRecruitingContactPeople(prisma, actor);
+    const before = await rows();
+    try {
+      await prisma.recruitingCrmContact.update({ where: { id: ada.id }, data: { stage: "offer" } });
+      await prisma.recruitingCrmLead.updateMany({
+        where: lead,
+        data: { lastContactAt: new Date("2026-11-01T00:00:00Z") },
+      });
+      expect(await pending()).toEqual([{ person_key: `crmc:${ada.id}` }]);
+      // Rows the build leaves stale were not rebuilt.
+      await prisma.$executeRaw`UPDATE recruiting_contact_people SET status = 'stale'
+        WHERE user_id = ${userId} AND space_id = ${spaceId}`;
+      await buildRecruitingContactPeople(prisma, actor);
+      const keyed = await rows();
+      const rebuilt = keyed.filter((row) => row.status !== "stale");
+      expect(rebuilt).toHaveLength(1);
+      await prisma.$executeRaw`INSERT INTO recruiting_contact_people_pending (user_id, space_id, person_key)
+        VALUES (${userId}, ${spaceId}, '*')`;
+      await buildRecruitingContactPeople(prisma, actor);
+      const whole = await rows();
+      expect(whole.find((row) => row.person_key === rebuilt[0]!.person_key)).toEqual(rebuilt[0]);
+      expect(before.find((row) => row.person_key === rebuilt[0]!.person_key)).not.toEqual(rebuilt[0]);
+      // A new identity can join or split people: the account is rebuilt.
+      await prisma.recruitingCrmContact.update({
+        where: { id: ada.id },
+        data: { identityKey: "li:linkedin.com/in/ada-l" },
+      });
+      expect(await pending()).toEqual([{ person_key: "*" }]);
+    } finally {
+      await prisma.recruitingCrmContact.update({
+        where: { id: ada.id },
+        data: { stage: ada.stage, identityKey: ada.identityKey },
+      });
+      await prisma.recruitingCrmLead.updateMany({
+        where: lead,
+        data: { lastContactAt: new Date("2026-10-10T00:00:00Z") },
+      });
+      await buildRecruitingContactPeople(prisma, actor);
+    }
+  });
+
   it("records a changed person without waiting for a build or writer that holds the same person", async () => {
     const record = (key: string) =>
       prisma.$transaction(async (tx) => {
