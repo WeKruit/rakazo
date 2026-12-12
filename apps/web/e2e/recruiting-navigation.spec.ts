@@ -128,7 +128,9 @@ for (const [locale, width] of [
       locale === "en" ? "Connected Drive was denied access." : "关联的云端硬盘无权访问。",
     );
     await expect(material.getByRole("button", { name: /CV\.docx/ })).toHaveCount(0);
-    expect(reads).toContainEqual([crmKey]);
+    // The reopened drawer keeps the person the recruiter opened (selection survives a reload), so
+    // its read still names both of that person's keys; the CRM key is always among them.
+    expect(reads.at(-1)).toContain(crmKey);
     removed = true;
     await page.reload();
     await expect(material).toContainText("Submitted CV.pdf");
@@ -138,6 +140,8 @@ for (const [locale, width] of [
     await panel
       .getByRole("button", { name: locale === "en" ? "Close" : "关闭", exact: true })
       .click();
+    // The closing drawer still covers the list until it is gone.
+    await expect(panel).toBeHidden();
     await open(candidates[1]!.name!);
     await expect(
       panel.getByRole("heading", { name: candidates[1]!.name!, exact: true }),
@@ -442,7 +446,10 @@ test("a search needing more budget keeps the role Results open without showing m
   await page.goto(`/app/g/${appGroupId}?view=results`);
   const pageContent = page.getByRole("main");
   // Recruiters see the credit decision, never dollar amounts.
-  await expect(pageContent.getByText(/You can raise the budget in chat/)).toBeVisible();
+  // At phone width the role chat's copy of the notice is off screen; the page shows its own.
+  await expect(
+    pageContent.getByText(/You can raise the budget in chat/).filter({ visible: true }),
+  ).toBeVisible();
   await expect(pageContent.getByText(/USD|\$\s*\d/)).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await pageContent.getByRole("button", { name: "View Avery Example", exact: true }).first().click();
