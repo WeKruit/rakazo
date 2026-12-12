@@ -472,6 +472,8 @@ export class InstantlyEmulator {
         const window = nextSendWindow(campaign, new Date(next));
         if (window && !window.now) next = Date.parse(window.at);
         if (next > now.getTime()) break;
+        // An idle queue sends a newly added person when they arrive, never before.
+        next = Math.max(next, Date.parse(String(lead.timestamp_created)) || 0);
         const first = firstStep(campaign);
         const at = new Date(next).toISOString();
         this.sent(
