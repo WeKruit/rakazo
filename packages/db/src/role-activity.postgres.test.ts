@@ -20,6 +20,7 @@ import {
 } from "./recruiting-request-progress.js";
 import { createThreadMessage, nativeRecruiterNoncePrefix } from "./messages.js";
 import { readRoleActivity } from "./role-activity.js";
+import { readRecruitingAssessmentPage } from "./recruiting-assessments.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -1244,6 +1245,26 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     ]);
     expect(await roleRequestProgress(prisma, scope)).toMatchObject({ counted: 1 });
     expect(await listed()).toMatchObject({ state: "verified" });
+    // A language check that met the requirement where the search left it unconfirmed reads as met
+    // in the person's report too, the way it counts (CM mandarin 12-12: the report said "not
+    // confirmed" for people the count included, and the role took back a true statement).
+    await qualify(scope.roleId, "a", 3, [
+      {
+        id: "language",
+        statement: "Japanese",
+        verificationMethod: "spoken_language",
+        status: "insufficient",
+        evidence: "Japanese listed; fluency not stated",
+        sourceUrls: ["https://example.test/a"],
+        sources: [{ scope: "finding", url: "https://example.test/a" }],
+        languageCheck: { verdict: "strong" },
+      },
+    ]);
+    expect(await listed()).toMatchObject({ state: "verified" });
+    const { assessments } = await readRecruitingAssessmentPage(prisma, scope.roleId, ["a"]);
+    expect(assessments.get("a")?.criteria).toEqual([
+      expect.objectContaining({ id: "language", status: "confirmed", providerStatus: "insufficient" }),
+    ]);
     await revise(4, []);
     expect(await listed()).toMatchObject({ state: "pending" });
     expect(await roleHardRequirementsSnapshot(prisma, scope)).toEqual({

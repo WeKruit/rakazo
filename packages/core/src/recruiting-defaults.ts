@@ -44,6 +44,7 @@ const RECRUITING_BASE_TOOLS = [
   "schedule_list",
   "schedule_update",
   "schedule_cancel",
+  "approval_rules",
   "delegate_work",
 ] as const;
 
@@ -329,6 +330,7 @@ export function recruitingBotKey(bot: {
 const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   tools: [
     "recruiting_account_spending",
+    "approval_rules",
     "route_candidate_mail",
     "recruiting_candidates",
     "artifact_read",

@@ -2095,6 +2095,10 @@ msgstr ""
 msgid "Email: {0}"
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Emailed"
+msgstr ""
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Emailed: {emailedNames}"
 msgstr ""
@@ -3707,10 +3711,6 @@ msgstr ""
 msgid "Overdue ({0})"
 msgstr ""
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Overview"
-msgstr ""
-
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Owner"
 msgstr ""
@@ -4949,10 +4949,6 @@ msgstr "Отправка…"
 #: src/pages/recruiting/EmailConversation.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Sent"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Sent (all time): {sentTotal}"
 msgstr ""
 
 #: src/components/MailReplyAskContent.tsx

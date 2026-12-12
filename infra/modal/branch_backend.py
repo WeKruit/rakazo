@@ -17,6 +17,8 @@ RAKAZO_PASSWORD from the caller); only the simulated recruiter's model calls use
 --env RAKAZO_LANGUAGE_CHECK_URL=<url> (with --search) gives the judge the deployment's language check.
 --env RAKAZO_SIM_PAGE_HOSTS=<hosts> (with --search) lets the backend read public pages a play links to.
 --env RAKAZO_SIM_SANDBOX=desktop runs the agent's shell commands inside this Sandbox (default: fake).
+--exa-record <file> (with --search) saves one play's paid search answers; --exa-replay <file> plays
+the same journey again from them, so only the model runs live (a call past the recording goes live).
 
 Without simulated-customer args it plays the free journeys that need no mailbox, copied account or
 paid search. Each send play gets a new account whose mailbox is on the emulated mail service. Results land where the simulated customer writes them (--out, else simulated-<time>/).
@@ -50,6 +52,7 @@ SEARCH_HOSTS = ["mcp.exa.ai", "api.exa.ai", "www.linkedin.com", "api.typesafe.ai
 # --search also takes the judge's key, from its own Secret, so found people are checked as on staging.
 JUDGE_SECRET = "wekruit-jev-test"
 WEB_PORT = 5180
+CASSETTE_FILE = "/tmp/exa-cassette.jsonl"
 WEB_ORIGIN_FILE = "/tmp/web-origin"
 PORT = 3110
 DATABASE_URL = "postgresql://rakazo:rakazo@127.0.0.1:5432/rakazo"
@@ -323,6 +326,21 @@ def main(argv):
     runtime = own[own.index("--runtime") + 1] if "--runtime" in own else "pi"
     if runtime not in ("claude", "pi"):
         sys.exit("--runtime requires claude or pi")
+    # --exa-record/--exa-replay <file>: one play's paid search answers are recorded to, or replayed
+    # from, a cassette (infra/acceptance/fixtures/exa-cassette.mjs). Calls are matched by kind and
+    # order within the play, so a cassette holds exactly one play.
+    cassette = next(((flag[6:], Path(own[own.index(flag) + 1]).resolve())
+                     for flag in ("--exa-record", "--exa-replay") if flag in own), None)
+    if cassette:
+        journeys = plays[plays.index("--journeys") + 1].split(",") if "--journeys" in plays else []
+        if runtime != "claude" or not search or len(journeys) != 1 or plays[plays.index("--samples") + 1] != "1":
+            sys.exit("--exa-record/--exa-replay take --runtime claude --search and one journey with --samples 1")
+        if cassette[0] == "replay" and not cassette[1].is_file():
+            sys.exit(f"no cassette at {cassette[1]}")
+        extra.update(RAKAZO_EXA_CASSETTE=cassette[0], RAKAZO_EXA_CASSETTE_FILE=CASSETTE_FILE)
+        if cassette[0] == "record" and journeys[0].startswith("big-find-"):
+            # The approved big-ask set (2026-12-08) is recorded like its staging rounds run: no 25-person test cap.
+            extra["RAKAZO_EXA_BIG_ASK_RECORD"] = "1"
     # Keep any supplied test credential in this one sandbox. A configured test
     # secret can supply the same field without copying it to the local caller.
     claude_key = os.environ.get("ANTHROPIC_API_KEY") if runtime == "claude" else None
@@ -346,6 +364,12 @@ def main(argv):
         timeout=minutes * 60, cpu=2.0, memory=4096,
     )
     try:
+        if cassette and cassette[0] == "replay":
+            upload = sandbox.exec("bash", "-c", f"cat > {CASSETTE_FILE} && chmod 644 {CASSETTE_FILE}")
+            upload.stdin.write(cassette[1].read_bytes())
+            upload.stdin.write_eof()
+            upload.stdin.drain()
+            upload.wait()
         origin = ORIGIN
         if web:
             origin = sandbox.tunnels()[WEB_PORT].url
@@ -392,6 +416,14 @@ def main(argv):
             spend = sandbox.exec("cat", "/tmp/recruiting-sim-actors.usd").stdout.read().strip()
             if spend:
                 (report_dir / "actor-cost-usd.txt").write_text(str(float(spend)))
+        if cassette:
+            answers = sandbox.exec("cat", CASSETTE_FILE).stdout.read()
+            if cassette[0] == "record":
+                cassette[1].parent.mkdir(parents=True, exist_ok=True)
+                cassette[1].write_text(answers)
+            misses = [line for line in log_path.read_text().splitlines() if "exa-cassette" in line]
+            print(f"search cassette {cassette[0]}: {len(answers.splitlines())} answers"
+                  f"{f', last miss {misses[-1]}' if misses else ', no misses'}", flush=True)
         # The test database too (fake accounts only), to read what a play's tools returned.
         dump_path = log_path.with_suffix(".dump")
         dump = sandbox.exec("bash", "-c", f"pg_dump -Fc {DATABASE_URL}", text=False)

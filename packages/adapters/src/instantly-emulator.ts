@@ -354,6 +354,9 @@ export class InstantlyEmulator {
         // A reply sent through the API is a manually sent email (3), not a campaign step (1).
         3,
       );
+      // The service keeps a reply's copies on its email record (cc_address_email_list, bcc_…).
+      for (const field of ["cc_address_email_list", "bcc_address_email_list"] as const)
+        if (typeof body[field] === "string" && body[field]) (reply as Row)[field] = body[field];
       return reply;
     }
     const email = this.emails.find((row) => row.id === id);
@@ -395,7 +398,7 @@ export class InstantlyEmulator {
    * A candidate's answer to an email this service sent them: received mail in the same thread and
    * campaign (or another campaign, as the real service files a reply under the lead's latest one).
    */
-  receive(input: { replyTo: string; text: string; campaignId?: string; newSubject?: string }) {
+  receive(input: { replyTo: string; text: string; campaignId?: string; newSubject?: string; autoReply?: boolean }) {
     const original = this.emails.find((email) => email.id === input.replyTo);
     if (!original || ![1, 3].includes(Number(original.ue_type)))
       throw new Refused(404, "Email not found");
@@ -416,13 +419,17 @@ export class InstantlyEmulator {
       campaign_id: input.campaignId ?? original.campaign_id,
       ue_type: 2,
       is_unread: 1,
+      // The service flags an out-of-office or other automatic answer it detects.
+      ...(input.autoReply ? { is_auto_reply: 1 } : {}),
     };
     this.emails.push(reply);
+    const campaign = this.campaigns.get(String(reply.campaign_id ?? ""));
     for (const lead of this.leads.values())
       if (lead.email === original.lead) {
         lead.email_reply_count = Number(lead.email_reply_count ?? 0) + 1;
-        // stop_on_reply: a person who answered gets no further sequence email.
-        lead.status = 3;
+        // stop_on_reply: a person who answered gets no further sequence email; an automatic
+        // answer stops them only under stop_on_auto_reply.
+        if (!input.autoReply || campaign?.stop_on_auto_reply === true) lead.status = 3;
       }
     for (const hook of this.webhooks)
       if (
@@ -465,6 +472,8 @@ export class InstantlyEmulator {
         const window = nextSendWindow(campaign, new Date(next));
         if (window && !window.now) next = Date.parse(window.at);
         if (next > now.getTime()) break;
+        // An idle queue sends a newly added person when they arrive, never before.
+        next = Math.max(next, Date.parse(String(lead.timestamp_created)) || 0);
         const first = firstStep(campaign);
         const at = new Date(next).toISOString();
         this.sent(

@@ -138,6 +138,19 @@ describe("native saved candidate reads", () => {
     const page = await executeRecruitingCandidatesTool(f.deps, trusted, { operation: "list", roleId: "role" }, context);
     expect(page).toMatchObject({items: [{candidateKey: "candidate-saved", email: "saved@example.test"}]});
   });
+  it("returns full rows too large for one result as their identifying fields", async () => {
+    const f = fixture();
+    const report = "x".repeat(12_000);
+    db.candidates.mockResolvedValueOnce({
+      roleId: "role", total: 6, nextCursor: null,
+      items: Array.from({ length: 6 }, (_, i) => ({ candidateKey: `c${i}`, name: `P${i}`, report })),
+    });
+    const page = (await executeRecruitingCandidatesTool(f.deps, trusted, { operation: "list", roleId: "role" }, context)) as {
+      items: Record<string, unknown>[]; detail?: string };
+    expect(page.items).toEqual(Array.from({ length: 6 }, (_, i) => ({ candidateKey: `c${i}`, name: `P${i}` })));
+    expect(page.detail).toMatch(/identifying fields only/);
+    expect(JSON.stringify(page).length).toBeLessThan(40_000);
+  });
   function sourceFixture() {
     const f = fixture();
     const snapshot = {

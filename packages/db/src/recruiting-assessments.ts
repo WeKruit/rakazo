@@ -785,10 +785,22 @@ export async function readRecruitingAssessmentPage(
       const levels = { confirmed: "strong", insufficient: "silent", contradicted: "opposite" };
       const methods = new Map(current?.hardCriteria.map((criterion) => [criterion.id, criterion]));
       const findings = evidence.hardCriteria.map((f) => {
-        const verificationReason = pendingVerificationReason(methods.get(f.id) ?? f, f);
-        const status = verificationReason ? "insufficient" : f.status;
+        const criterion = methods.get(f.id) ?? f;
+        const verificationReason = pendingVerificationReason(criterion, f);
+        // A spoken-language requirement the language check met is met here as it is in the
+        // count; the search's own word stays in providerStatus.
+        const languageMet =
+          !verificationReason &&
+          f.status !== "contradicted" &&
+          (criterion.verificationMethod === "spoken_language" ||
+            f.verificationMethod === "spoken_language") &&
+          languageCheckMeets(f);
+        const status = verificationReason ? "insufficient" : languageMet ? "confirmed" : f.status;
         return {
           ...f,
+          ...(languageMet && f.status !== "confirmed"
+            ? { providerStatus: f.providerStatus ?? f.status }
+            : {}),
           status,
           level: levels[status],
           ...(verificationReason

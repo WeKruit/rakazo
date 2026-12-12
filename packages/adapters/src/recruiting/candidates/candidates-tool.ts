@@ -236,6 +236,23 @@ function conciseDirectoryRow(person: RecruitingRoleCandidate) {
   };
 }
 
+/**
+ * Full rows that no longer fit one result the model reads come back as their identifying fields:
+ * past that size the SDK hands back a saved-file notice instead (round CI 12-12: six full rows
+ * were 62,204 characters, and the reply to the recruiter was the model's English aside to itself).
+ */
+function fitFullRows<T extends { items: Record<string, unknown>[] }>(page: T): T {
+  const chars = JSON.stringify(page).length;
+  if (chars <= ACCOUNT_PAGE_CHARS) return page;
+  const keep = ["candidateKey", "name", "title", "company", "location", "linkedinUrl", "email",
+    "shortlisted", "ranking", "qualification", "shownInRound", "numberInRound", "alreadySeen", "recruiterVerdict"];
+  return {
+    ...page,
+    items: page.items.map((item) => Object.fromEntries(keep.flatMap((key) => (key in item ? [[key, item[key]]] : [])))),
+    detail: `identifying fields only: full rows for these ${page.items.length} people are ${chars} characters, more than one result holds; name one person with query for their full row`,
+  };
+}
+
 /** Use the role profile's original mail and verified CRM identity for one selected person. */
 async function readRoleProfileResume(
   prisma: PrismaClient,
@@ -837,8 +854,9 @@ export async function executeRecruitingCandidatesTool(
       const scope = result.items.some((item) => "resumeUrl" in item)
         ? { resumeUrlSource: "Saved candidate record. The role profile also displays candidate-submitted materials." }
         : {};
-      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope, ...roleViews };
-      return {
+      if (!anySeen && !seen.latestRound && !roleCandidateProfile)
+        return fitFullRows({ ...result, ...scope, ...roleViews });
+      return fitFullRows({
         ...result,
         ...scope,
         ...roleViews,
@@ -876,7 +894,7 @@ export async function executeRecruitingCandidatesTool(
             ...(person?.verdict ? { recruiterVerdict: person.verdict } : {}),
           };
         }),
-      };
+      });
     }
     if (input.operation === "round") {
       if (!roleId && !input.roleId) {

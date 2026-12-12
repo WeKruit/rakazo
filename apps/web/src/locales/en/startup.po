@@ -2095,6 +2095,10 @@ msgstr "Email verified. Sign in to continue."
 msgid "Email: {0}"
 msgstr "Email: {0}"
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Emailed"
+msgstr "Emailed"
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Emailed: {emailedNames}"
 msgstr "Emailed: {emailedNames}"
@@ -3707,10 +3711,6 @@ msgstr "Overall: {direction}"
 msgid "Overdue ({0})"
 msgstr "Overdue ({0})"
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Overview"
-msgstr "Overview"
-
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Owner"
 msgstr "Owner"
@@ -4950,10 +4950,6 @@ msgstr "Sending…"
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Sent"
 msgstr "Sent"
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Sent (all time): {sentTotal}"
-msgstr "Sent (all time): {sentTotal}"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/EmailConversation.tsx
