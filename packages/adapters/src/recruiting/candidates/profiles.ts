@@ -1307,7 +1307,7 @@ export async function projectRecruitingCandidateProfiles(
       const planned = isRecord(page.effect.result) && page.effect.result.languageCheckRows;
       const before =
         isRecord(planned) && Object.keys(planned).length
-          ? (await roleRequestFacts(tx, scope, [scope.roleId], undefined, "discovery")).get(
+          ? (await roleRequestFacts(tx, scope, [scope.roleId], "discovery")).get(
               scope.roleId,
             )
           : undefined;
@@ -1329,7 +1329,7 @@ export async function projectRecruitingCandidateProfiles(
       // returns: it reaches the role as a follow-up (round N 12-09: two people verified seven
       // seconds after the search's notice were counted and never posted in the chat).
       const after = before
-        ? (await roleRequestFacts(tx, scope, [scope.roleId], undefined, "discovery")).get(scope.roleId)
+        ? (await roleRequestFacts(tx, scope, [scope.roleId], "discovery")).get(scope.roleId)
         : undefined;
       const verifiedNow = after
         ? [...after.qualifiedAwaiting].filter((person) => !before?.qualifiedAwaiting.has(person))

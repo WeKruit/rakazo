@@ -13,6 +13,7 @@ import {
   continueRoleDiscovery,
   roleDiscoveryGate,
   roleHardRequirementsSnapshot,
+  roleRequestFacts,
   roleRequestProgress,
   setRoleSearchTarget,
   stopRoleDiscovery,
@@ -326,10 +327,9 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       progress: { target: 10, counted: 3, remaining: 7 },
       search: null,
       waitingOnRecruiter: false,
-      since: { at: away.toISOString(), verifiedPresented: 1, emailsSent: 4, repliesReceived: 3 },
+      since: { at: away.toISOString(), emailsSent: 4, repliesReceived: 3 },
     });
     expect(all.find((row) => row.roleId === other.roleId)?.since).toMatchObject({
-      verifiedPresented: 0,
       emailsSent: 0,
       repliesReceived: 0,
     });
@@ -612,6 +612,28 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       requestId: request.requestId,
       supersedes: key,
     });
+    // Round BL change-mid: the search for the new requirements took the slot and was refused, the
+    // slot went back to empty, and the earlier run still running blocked the retry as "in flight".
+    await prisma.recruitingSearchRequest.update({
+      where: {
+        roleId_sourceMessageId: { roleId: role.roleId, sourceMessageId: request.requestId! },
+      },
+      data: { activeSearchKey: null },
+    });
+    await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: role.runId,
+        kind: "work_estimate",
+        idempotencyKey: `work_estimate:agent_run_before_change_${role.roleId}`,
+        status: "running",
+        request: {},
+      },
+    });
+    expect((await roleRequestFacts(prisma, actor, [role.roleId])).get(role.roleId)?.searching).toBe(true);
+    const free = await roleDiscoveryGate(prisma, scope);
+    expect(free).toMatchObject({ requestId: request.requestId });
+    expect(free).not.toHaveProperty("supersedes");
   });
 
   it("keeps two equal additional requests distinct, reads rechecks and stops before new discovery", async () => {

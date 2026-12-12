@@ -80,6 +80,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   33: "7910c5e7c1ffef10e3dc59aa8012281ed1bf55f75c230d5a39479a0950018e39",
   // 34: optional person on role_link (a card that opens one person in their role at a tab).
   34: "bc8c4fcf4e56be6802266eeed91b8352e5821d95c833c03b1561cf27e9d470a9",
+  // 35: optional body on an ask block's reviewed emails (the card quotes the email as written).
+  35: "947a2fb6282979a9b294e0955036eba74f0ecef7ccdd7a3532b460ffca699a0f",
 };
 
 const OLD_ROWS: unknown[] = [

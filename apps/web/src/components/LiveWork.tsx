@@ -24,7 +24,7 @@ import { ChevronRight } from "lucide-react";
 import { useContext, useEffect, useId, useState } from "react";
 import { LongSearchChoiceContext } from "../lib/work-estimate";
 import { LoadingState, Shimmer } from "./ai/primitives";
-import { ToolStepElapsed, ToolSteps } from "./ToolActivityDisclosure";
+import { ToolSteps } from "./ToolActivityDisclosure";
 import { LIVE_TOOL_STEP_WINDOW } from "./tool-activity-window";
 
 function useWorkActivityLabels(): Record<WorkActivity, string> {
@@ -289,16 +289,6 @@ function WorkTimeline({
   );
 }
 
-/** Seconds since the turn began; only the clock re-renders. */
-function WorkClock({ session }: { session: WorkSession }) {
-  const now = useNow();
-  return (
-    <span className="font-mono text-[12px] tabular-nums text-muted-foreground">
-      {formatWorkClock(workSessionElapsedMs(session, now))}
-    </span>
-  );
-}
-
 function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -501,23 +491,15 @@ export function LiveWork({
         : label;
     return (
       <div data-testid="live-work" className="space-y-1">
-        {steps.length ? <ToolSteps steps={steps} limit={LIVE_TOOL_STEP_WINDOW} live /> : null}
+        {/* While it works, the agent reports in its own words above; this stays one plain line
+            (user decision 2026-12-11): no step list, counts or ticking clock. */}
         {stages}
-        {/* The status names the step; the ticking clock stays out of announcements. */}
         <LoadingState
           label={headline}
           indicator={
             <span aria-hidden className="flex min-w-0 flex-wrap items-center gap-2">
               <Shimmer>{headline}</Shimmer>
-              {estimate ? (
-                <EstimateClock estimate={estimate} />
-              ) : session ? (
-                session.currentStartedAt ? (
-                  <ToolStepElapsed startedAt={session.currentStartedAt} live />
-                ) : (
-                  <WorkClock session={session} />
-                )
-              ) : null}
+              {estimate ? <EstimateClock estimate={estimate} /> : null}
             </span>
           }
         />
