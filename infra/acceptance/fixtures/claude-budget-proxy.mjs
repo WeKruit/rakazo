@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { exaCassette } from "./exa-cassette.mjs";
 
 // Integer tenths of a microdollar per token. Convert to dollars only for the public ledger.
 const unitsPerDollar = 10_000_000;
@@ -510,6 +511,14 @@ if (import.meta.main) {
     }
     return result;
   };
+  // One play's paid search answers, recorded or replayed (exa-cassette.mjs); a replayed answer
+  // never reaches the provider, so it takes no search allowance.
+  if (process.env.RAKAZO_EXA_CASSETTE)
+    globalThis.fetch = exaCassette({
+      mode: process.env.RAKAZO_EXA_CASSETTE,
+      file: process.env.RAKAZO_EXA_CASSETTE_FILE,
+      upstream: globalThis.fetch,
+    });
   const budget = await startTestModelBudget(
     process.env.ANTHROPIC_API_KEY,
     Number(process.env.RAKAZO_LAUNCH_MODEL_BUDGET_USD),
