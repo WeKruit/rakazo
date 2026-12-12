@@ -103,6 +103,7 @@ export async function readSentPeople(
       name: string | null;
       role_id: string | null;
       role_title: string | null;
+      role_archived: boolean;
       status: OutreachPersonStatus;
       last_sent_at: Date | null;
       last_reply_at: Date | null;
@@ -118,6 +119,12 @@ export async function readSentPeople(
       count(*) FILTER (WHERE status = 'replied') OVER () AS replied
     FROM (
       SELECT DISTINCT ON (o.email, o."roleId") o.email, person.name, o."roleId" AS role_id, r.title AS role_title,
+        -- The same test as an open role: neither the role nor its chat is archived.
+        (r.id IS NOT NULL AND (r."archivedAt" IS NOT NULL OR NOT EXISTS (
+          SELECT 1 FROM threads t LEFT JOIN chat_groups g ON g.id = t."groupId"
+            LEFT JOIN bots b ON b.id = t."botId"
+          WHERE t.id = r."sourceThreadId" AND (g."archivedAt" IS NULL AND g.id IS NOT NULL
+            OR b."archivedAt" IS NULL AND b.id IS NOT NULL)))) AS role_archived,
         o.status, o."lastSentAt" AS last_sent_at, o."lastReplyAt" AS last_reply_at,
         o."nextAt" AS next_at, o."observedAt" AS observed_at
       FROM recruiting_outreach_people o
@@ -149,6 +156,7 @@ export async function readSentPeople(
       name: row.name,
       roleId: row.role_id,
       roleTitle: row.role_title,
+      roleArchived: row.role_archived,
       status: row.status,
       lastSentAt: iso(row.last_sent_at),
       lastReplyAt: iso(row.last_reply_at),

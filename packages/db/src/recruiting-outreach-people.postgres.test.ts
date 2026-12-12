@@ -147,5 +147,10 @@ describePostgres("outreach people (PostgreSQL)", () => {
       limit: 5,
     });
     expect(byAddress.items.map((person) => person.email)).toEqual(["bo@x.test"]);
+    expect(byAddress.items[0]?.roleArchived).toBe(false);
+    // An archived role still lists its people, marked so an agent can offer to restore it.
+    await prisma.recruitingRole.update({ where: { id: roleId }, data: { archivedAt: new Date() } });
+    const archived = await db.readSentPeople(prisma, actor, { roleId, offset: 0, limit: 5 });
+    expect(archived.items.map((person) => person.roleArchived)).toEqual([true, true]);
   });
 });

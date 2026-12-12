@@ -925,6 +925,7 @@ export async function mockRecruitingApp(
             ...person,
             roleId: role?.id ?? null,
             roleTitle: role?.title ?? null,
+            roleArchived: false,
             observedAt: "2026-12-12T09:00:00.000Z",
           })),
         nextOffset: null,
