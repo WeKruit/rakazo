@@ -7,7 +7,7 @@ import type { RecruitingChangedPerson } from "../../lib/recruiting-changes";
 import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import { rpc } from "../../lib/rpc";
 import { roleCandidateProfilePath } from "./roleCandidates";
-import { useKeyedRead } from "./shared";
+import { useArrivals, useKeyedRead } from "./shared";
 
 /** The most recent people a running search brought in, as many as one Results page holds. */
 const ROWS = 50;
@@ -71,10 +71,16 @@ export function LiveSearchTable({
     // one of them (round AC: the three test contacts showed as "Grading" before the request).
     (row) => row.sourced && row.sourced.discovered !== false && (progress || !row.sourced.tier),
   );
+  // Each person who arrives after the table first showed slides in, 60 ms after the one before.
+  const arrival = useArrivals(rows.map((row) => row.key));
   if (!rows.length) return null;
   return (
     <div className="mt-2 max-h-72 overflow-auto rounded-lg border border-border">
-      <table className="w-full text-left text-sm" aria-label={t`People found so far`} data-live-search>
+      <table
+        className="w-full text-left text-sm"
+        aria-label={t`People found so far`}
+        data-live-search
+      >
         <thead className="sticky top-0 bg-card text-muted-foreground">
           <tr>
             <th className="px-3 py-1.5 font-medium">{t`Name`}</th>
@@ -84,30 +90,34 @@ export function LiveSearchTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr
-              key={row.key}
-              className="border-t border-border"
-              data-candidate-key={row.key}
-              // Shown from the stream before the table's own read had the person.
-              data-streamed={"fromStream" in row ? "" : undefined}
-            >
-              <td className="px-3 py-1.5" dir="auto">
-                <a className="underline" href={roleCandidateProfilePath(groupId, row.key)}>
-                  {row.name ?? t`Unnamed candidate`}
-                </a>
-              </td>
-              <td className="px-3 py-1.5 text-muted-foreground" dir="auto">
-                {row.title ?? ""}
-              </td>
-              <td className="px-3 py-1.5 text-muted-foreground" dir="auto">
-                {row.location ?? ""}
-              </td>
-              <td className="px-3 py-1.5">
-                {row.sourced?.tier ?? <Shimmer>{t`Grading`}</Shimmer>}
-              </td>
-            </tr>
-          ))}
+          {rows.map((row) => {
+            const enter = arrival(row.key);
+            return (
+              <tr
+                key={row.key}
+                className={`border-t border-border ${enter.className ?? ""}`}
+                style={enter.style}
+                data-candidate-key={row.key}
+                // Shown from the stream before the table's own read had the person.
+                data-streamed={"fromStream" in row ? "" : undefined}
+              >
+                <td className="px-3 py-1.5" dir="auto">
+                  <a className="underline" href={roleCandidateProfilePath(groupId, row.key)}>
+                    {row.name ?? t`Unnamed candidate`}
+                  </a>
+                </td>
+                <td className="px-3 py-1.5 text-muted-foreground" dir="auto">
+                  {row.title ?? ""}
+                </td>
+                <td className="px-3 py-1.5 text-muted-foreground" dir="auto">
+                  {row.location ?? ""}
+                </td>
+                <td className="px-3 py-1.5">
+                  {row.sourced?.tier ?? <Shimmer>{t`Grading`}</Shimmer>}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -119,7 +129,11 @@ export function LiveSearchTable({
  * (user 12-10: "每存一个后端我们也应该 stream back"): no wait for the whole list's re-read. The
  * stream names the person; this reads just that row under the viewer's own access.
  */
-function useStreamedPeople(threadId: string, groupId: string, roleIdRef: RefObject<string | undefined>) {
+function useStreamedPeople(
+  threadId: string,
+  groupId: string,
+  roleIdRef: RefObject<string | undefined>,
+) {
   const [people, setPeople] = useState<ReadonlyMap<string, RecruitingRoleCandidate>>(new Map());
   useEffect(() => {
     setPeople(new Map());
@@ -208,5 +222,9 @@ function withStreamedFields(
 function newerRow(listed: RecruitingRoleCandidate, streamed: RecruitingRoleCandidate | undefined) {
   if (!streamed) return listed;
   const tier = streamed.sourced?.tier ?? listed.sourced?.tier ?? null;
-  return { ...listed, ...streamed, sourced: streamed.sourced ? { ...streamed.sourced, tier } : listed.sourced };
+  return {
+    ...listed,
+    ...streamed,
+    sourced: streamed.sourced ? { ...streamed.sourced, tier } : listed.sourced,
+  };
 }
