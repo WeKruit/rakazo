@@ -547,7 +547,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       ]),
     );
     const disposition = await run({
-      operation: "resolve_mail_materials", suppliedCategories: [],
+      operation: "resolve_mail_materials", suppliedCategories: [], instructionsToAssistant: null,
       ...anchored,
       outcome: "archived",
       materialReceiptIds: filed.map((m) => m.materialReceiptId),
@@ -1397,7 +1397,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const wake = await deliverOriginals(roleId, [id]);
     await run({
-      operation: "resolve_mail_materials", suppliedCategories: [], sourceId, providerMessageId: id,
+      operation: "resolve_mail_materials", suppliedCategories: [], instructionsToAssistant: null, sourceId, providerMessageId: id,
       outcome: "no_new_material", reason: "The candidate provided a written answer.",
     });
     const result = await roleMailDispositionProgress(prisma, wake.session, wake.inputId);
@@ -1414,7 +1414,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const wake = await deliverOriginals(roleId, [id]);
     await run({
-      operation: "resolve_mail_materials", suppliedCategories: [],
+      operation: "resolve_mail_materials", suppliedCategories: [], instructionsToAssistant: null,
       sourceId,
       providerMessageId: id,
       outcome: "no_new_material",
@@ -1441,7 +1441,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const wake = await deliverOriginals(roleId, [providerMessageId]);
     const [, filed] = await Promise.allSettled([
       run({
-        operation: "resolve_mail_materials", suppliedCategories: [],
+        operation: "resolve_mail_materials", suppliedCategories: [], instructionsToAssistant: null,
         ...original,
         outcome: "no_new_material",
         reason: "Nothing else to retain.",
@@ -1462,7 +1462,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const wake = await deliverOriginals(roleId, [providerMessageId]);
     await run({
-      operation: "resolve_mail_materials", suppliedCategories: [],
+      operation: "resolve_mail_materials", suppliedCategories: [], instructionsToAssistant: null,
       sourceId,
       providerMessageId,
       outcome: "needs_clarification",
@@ -1523,7 +1523,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         sourceId,
         providerMessageId,
         outcome,
-        suppliedCategories: [],
+        suppliedCategories: [], instructionsToAssistant: null,
         ...fields,
       });
     await expect(resolve("no_new_material", { reason: "No new material" })).rejects.toThrow(

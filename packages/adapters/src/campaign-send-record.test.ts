@@ -33,6 +33,6 @@ it("refuses to treat a campaign it cannot read as not sending", async () => {
       { spaceId: "w1", serverId: "s1", campaignId: "mine", emails: ["abe@x.test"] },
     ),
   ).rejects.toThrow(
-    "Nothing was sent: whether abe@x.test already gets a first email from another of this account's campaigns could not be read.",
+    "Nothing was sent: whether abe@x.test already gets a first email from another of this account's roles could not be read.",
   );
 });

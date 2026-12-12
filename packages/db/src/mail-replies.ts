@@ -589,6 +589,7 @@ export async function recruitingSendReceipts(
       updatedAt: Date;
       decision: boolean | null;
       decisionAt: Date | null;
+      standingApproval: { ruleId: string; chosenAt: string } | null;
       requestMessageId: string | null;
       requestMessage: Array<{ kind: string; text?: string }> | null;
       laterMessageId: string | null;
@@ -629,7 +630,9 @@ export async function recruitingSendReceipts(
            e.kind ~ '(^|_)activate_campaign$' AS campaign, direct.gmail AS "gmailBatch",
            e.status, e.request, e.result, e."updatedAt",
            CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'always' THEN true
-             WHEN 'deny' THEN false END AS decision, press."createdAt" AS "decisionAt",
+             WHEN 'deny' THEN false ELSE CASE WHEN e.result ? 'standingApproval' THEN true END
+             END AS decision, press."createdAt" AS "decisionAt",
+           e.result->'standingApproval' AS "standingApproval",
            source.id AS "requestMessageId", source.blocks AS "requestMessage",
            words.id AS "laterMessageId", words.blocks AS "recruiterWords"
     FROM threads t
@@ -692,9 +695,11 @@ export async function recruitingSendReceipts(
         cardStatus: row.cardStatus,
         cardMessageId: row.cardMessageId,
         approved: row.decision,
-        // Only the recruiter answers a send card.
+        // Only the recruiter answers a send card, or chose on an earlier one not to be asked
+        // again for this role and kind of email (standingApproval says when).
         decidedBy: row.decision === null ? null : ("recruiter" as const),
         answeredAt: row.decisionAt,
+        ...(row.standingApproval ? { standingApproval: row.standingApproval } : {}),
         ...(row.questionsWhilePending.length
           ? { questionsWhilePending: row.questionsWhilePending }
           : {}),

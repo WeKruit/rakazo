@@ -667,6 +667,7 @@ async function runClaudeQuery(
       );
     };
     let awaitingBackground = false;
+    let turnEndFollowups: Promise<void> = Promise.resolve();
     const beforeRoleStops = async (event: StopHookInput) => {
       await admittingPeer;
       if (event.agent_id || event.session_id !== endpoint.nativeSessionId) return {};
@@ -695,21 +696,28 @@ async function runClaudeQuery(
             "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. Use the native receipt privately. In recruiter-visible chat give only the answer or decision still owed.",
           );
       }
-      // People found after the target are posted by the system, not the role (user card 12-10
-      // 17:09): a batch saved while this run was busy is posted under it before it settles.
+      // The system's own follow-ups run beside the turn's end, not before it: the role's answer
+      // is published when this hook returns (round BW 12-12: a card answer's reply, written at
+      // once, waited 5.5 s here behind two re-check dispatches).
       if (roleAgent)
-        await postPeopleBeyondTarget(
-          { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
-          key,
+        // One at a time, in turn order, so two stops never post the same people twice.
+        turnEndFollowups = turnEndFollowups.then(async () => {
+          // People found after the target are posted by the system, not the role (user card
+          // 12-10 17:09), under this run while it is open or under its own run after.
+          await postPeopleBeyondTarget(
+            { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
+            key,
+          );
+          // Shown people whose findings predate the current hard requirements are re-checked by
+          // the system, not the role (user card 12-11 12:52), after any search the turn started.
+          await recheckShownPeople(db, key, (candidateKeys) =>
+            tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
+          );
+          // An open find-N request with nothing running gets its continuation notice (P6).
+          await continueOpenRequest(db, key);
+        }).catch((error: unknown) =>
+          getLogger().warn("recruiting.turn_end_followups_failed", { error: String(error) }),
         );
-      // Shown people whose findings predate the current hard requirements are re-checked by the
-      // system, not the role (user card 12-11 12:52), after any search the turn started.
-      if (roleAgent)
-        await recheckShownPeople(db, key, (candidateKeys) =>
-          tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
-        );
-      // An open find-N request with nothing running gets its continuation notice (P6).
-      if (roleAgent) await continueOpenRequest(db, key);
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};
       return { decision: "block" as const, reason: reasons.join(" ") };

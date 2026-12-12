@@ -22,6 +22,8 @@ export const ZH_MESSAGES: Record<string, string> = {
   "Discarding…": "正在丢弃…",
   "Could not send this reply.": "无法发送此回复。",
   "Could not discard this draft.": "无法丢弃此草稿。",
+  "This email has instructions aimed at the assistant. None were followed:":
+    "这封邮件里有给助手的指令，都没有执行：",
   "Original email": "原邮件",
   From: "发件人",
   To: "收件人",

@@ -6951,3 +6951,27 @@ msgstr "你的任务"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "未保存的更改将丢失。"
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "a role"
+msgstr "某个职位"
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send first emails for {role} without asking"
+msgstr "{role}：首封邮件直接发送，不再询问"
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send replies for {role} without asking"
+msgstr "{role}：回复直接发送，不再询问"
+
+#: src/components/AskCard.tsx
+msgid "Send, and don't ask again for this role"
+msgstr "发送，这个职位以后同类邮件不再问我"
+
+#: src/components/AskCard.tsx
+msgid "Sent without asking, as you chose for this role"
+msgstr "已直接发送（你选过这个职位不再询问）"
+
+#: src/components/AskCard.tsx
+msgid "Sent; this role won't ask again"
+msgstr "已发送，这个职位以后不再询问"
