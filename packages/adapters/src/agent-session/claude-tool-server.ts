@@ -305,6 +305,7 @@ export function createClaudeToolServer(
                 type: "object" as const,
                 properties: {
                   priorMaterialMessageId: priorMaterial,
+                  searchNow: { type: "boolean", description: "false when the recruiter said not to look for people yet." },
                   title: {
                     type: "string",
                     description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
@@ -722,7 +723,7 @@ export function createClaudeToolServer(
       const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
       // The original request goes to the role as it opens, so the role starts on it while Kruit
       // answers the recruiter (round G 12-09).
-      const delivered = await peer.deliverOpening(role, source).catch((error: unknown) => {
+      const delivered = await peer.deliverOpening(role, source, { searchNow: item.args.searchNow !== false }).catch((error: unknown) => {
         getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });
         return undefined;
       });
