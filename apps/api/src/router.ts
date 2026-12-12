@@ -233,6 +233,7 @@ import {
   InvalidSpaceNameError,
   IsolationError,
   listRecruitingInbox,
+  readSyncedCrmRoles,
   recruitingOverviewRoster,
   listRoutinesDto,
   lockOwnedGroup,
@@ -4224,6 +4225,14 @@ export function createRouter(deps: RouterDeps) {
           input,
         ),
       ),
+      crmSyncedRoles: authed.recruiting.crmSyncedRoles.handler(async ({ context, input }) => {
+        if (
+          input.spaceId !== context.actor.spaceId ||
+          (context.stillAuthorized && !(await context.stillAuthorized()))
+        )
+          throw new ORPCError("NOT_FOUND");
+        return readSyncedCrmRoles(deps.prisma, context.actor, deps.env.firstPartyMcpUrl);
+      }),
       schedulingPlans: authed.recruiting.schedulingPlans.handler(async ({ context, input }) => {
         return getRecruitingSchedulingPlans(
           deps.prisma,
