@@ -57,6 +57,11 @@ msgstr ""
 msgid "{0} days later"
 msgstr ""
 
+#. placeholder {0}: current.total
+#: src/pages/recruiting/AccountSequences.tsx
+msgid "{0} email batches"
+msgstr ""
+
 #. placeholder {0}: archivedRouteGroup.name
 #: src/pages/shell/ShellConversation.tsx
 msgid "{0} is archived."
@@ -86,6 +91,11 @@ msgstr "{0} MB"
 msgid "{0} people"
 msgstr ""
 
+#. placeholder {0}: campaign.leads.length
+#: src/pages/recruiting/SequenceRuns.tsx
+msgid "{0} people emailed"
+msgstr ""
+
 #. placeholder {0}: people.length
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "{0} people in the complete filtered shortlist."
@@ -113,16 +123,6 @@ msgstr ""
 #. placeholder {0}: people.length
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "{0} selected people"
-msgstr ""
-
-#. placeholder {0}: campaign.leads.length
-#: src/pages/recruiting/SequenceRuns.tsx
-msgid "{0} sequence contacts"
-msgstr ""
-
-#. placeholder {0}: current.total
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "{0} sequences"
 msgstr ""
 
 #. placeholder {0}: candidatePage.total
@@ -431,12 +431,6 @@ msgstr ""
 msgid "Add to routine"
 msgstr "자동 실행에 추가"
 
-#: src/pages/recruiting/AddToSequenceDialog.tsx
-#: src/pages/recruiting/AllContacts.tsx
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Add to sequence"
-msgstr ""
-
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Added"
 msgstr ""
@@ -506,10 +500,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "All rounds"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "All sequences"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
@@ -612,7 +602,7 @@ msgid "Ask Composer"
 msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
-msgid "Ask the assistant to draft this sequence or rewrite the email you have open."
+msgid "Ask the assistant to draft these emails or rewrite the one you have open."
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -625,6 +615,10 @@ msgstr ""
 
 #: src/pages/recruiting/NotesTab.tsx
 msgid "Assistant"
+msgstr ""
+
+#: src/pages/recruiting/AddToSequenceDialog.tsx
+msgid "At a set time"
 msgstr ""
 
 #: src/pages/shell/Composer.tsx
@@ -651,10 +645,6 @@ msgstr ""
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Automations"
-msgstr ""
-
-#: src/pages/recruiting/SequenceRuns.tsx
-msgid "Available record details"
 msgstr ""
 
 #: src/pages/recruiting/AvailabilityRanges.tsx
@@ -710,7 +700,7 @@ msgid "Back to roles"
 msgstr ""
 
 #: src/pages/Shell.tsx
-msgid "Back to sequences"
+msgid "Back to sent emails"
 msgstr ""
 
 #: src/pages/recruiting/TalentInsights.tsx
@@ -996,10 +986,6 @@ msgstr "봇 모양과 색을 고르거나 이미지를 업로드하세요"
 msgid "Choose a new password"
 msgstr "새 비밀번호 선택"
 
-#: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "Choose a start time"
-msgstr ""
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Choose a valid date range."
 msgstr ""
@@ -1008,16 +994,16 @@ msgstr ""
 msgid "Choose file"
 msgstr "파일 선택"
 
+#: src/pages/recruiting/AddToSequenceDialog.tsx
+msgid "Choose saved emails"
+msgstr ""
+
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Choose sender"
 msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Choose the role again."
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Choose the role for this sequence."
 msgstr ""
 
 #: src/pages/recruiting/ContactsTab.tsx
@@ -1036,11 +1022,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Click rate"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-#: src/pages/recruiting/SequenceOverview.tsx
-msgid "Clicked"
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -1437,6 +1418,10 @@ msgstr ""
 msgid "Could not load earlier messages. Try again."
 msgstr "이전 메시지를 불러오지 못했습니다. 다시 시도하세요."
 
+#: src/pages/recruiting/ProfileSequenceHistory.tsx
+msgid "Could not load emails sent to this person"
+msgstr ""
+
 #: src/pages/FeedbackSettingsPanel.tsx
 msgid "Could not load feedback"
 msgstr ""
@@ -1454,7 +1439,7 @@ msgid "Could not load notes."
 msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
-msgid "Could not load or save this sequence. Reopen it to try again."
+msgid "Could not load or save these emails. Reopen them to try again."
 msgstr ""
 
 #: src/pages/RecruitingPanel.tsx
@@ -1477,10 +1462,6 @@ msgstr ""
 msgid "Could not load roles."
 msgstr ""
 
-#: src/pages/recruiting/ProfileSequenceHistory.tsx
-msgid "Could not load saved sequences"
-msgstr ""
-
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "Could not load search results"
 msgstr "검색 결과를 불러올 수 없습니다"
@@ -1499,7 +1480,7 @@ msgid "Could not load the complete shortlist"
 msgstr ""
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "Could not load the saved sequence. Your selection is preserved."
+msgid "Could not load the saved emails. Your selection is kept."
 msgstr ""
 
 #: src/pages/shell/StackedConversation.tsx
@@ -1847,10 +1828,6 @@ msgstr "삭제 코드"
 msgid "Delivery"
 msgstr ""
 
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "Delivery hours and timezone apply to the whole sequence."
-msgstr ""
-
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr ""
@@ -2018,6 +1995,10 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "Edit emails"
+msgstr ""
+
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Education"
@@ -2087,6 +2068,12 @@ msgstr ""
 msgid "Email steps unavailable."
 msgstr ""
 
+#: src/pages/recruiting/AddToSequenceDialog.tsx
+#: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Email them"
+msgstr ""
+
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Email thread or message"
 msgstr ""
@@ -2115,6 +2102,18 @@ msgstr ""
 #: src/pages/recruiting/EmailConversation.tsx
 #: src/pages/recruiting/InboxTab.tsx
 msgid "Emails"
+msgstr ""
+
+#: src/pages/recruiting/AccountSequences.tsx
+msgid "Emails by role"
+msgstr ""
+
+#: src/pages/recruiting/ProfileSequenceHistory.tsx
+msgid "Emails sent"
+msgstr ""
+
+#: src/pages/recruiting/AddToSequenceDialog.tsx
+msgid "Emails to send"
 msgstr ""
 
 #: src/pages/recruiting/CriteriaEditor.tsx
@@ -2188,7 +2187,7 @@ msgstr "내보내기"
 
 #. placeholder {0}: person?.name ?? lead.name ?? lead.email
 #: src/pages/recruiting/SequenceRuns.tsx
-msgid "Export {0}'s sequence record"
+msgid "Export {0}'s email record"
 msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
@@ -2296,7 +2295,7 @@ msgid "Find similar"
 msgstr ""
 
 #: src/pages/shell/useShellRecruiting.ts
-msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
+msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save where it was found and whether the lookup worked, do not invent contact details, and do not send a message."
 msgstr ""
 
 #: src/components/BackgroundTasks.tsx
@@ -2344,13 +2343,13 @@ msgstr ""
 msgid "Follow-up {stepIndex}"
 msgstr ""
 
-#. placeholder {0}: draft?.name ?? data?.campaign?.name ?? "New sequence"
+#. placeholder {0}: draft?.name ?? data?.campaign?.name ?? ""
 #. placeholder {1}: activeStep + 1
 #. placeholder {2}: draft?.steps[activeStep]?.subject ?? ""
 #. placeholder {3}: draft?.steps[activeStep]?.body ?? ""
 #. placeholder {4}: composer.trim()
 #: src/pages/recruiting/SequenceEditor.tsx
-msgid "For sequence \"{0}\" in this role, email {1}, subject \"{2}\", body: {3}. Request: {4}. Prepare draft changes only; do not send or activate. If the saved sequence cannot be identified uniquely, ask me to select it."
+msgid "For the saved emails \"{0}\" in this role, email {1}, subject \"{2}\", body: {3}. Request: {4}. Prepare draft changes only; do not send or schedule. If these emails cannot be identified uniquely, ask me which ones."
 msgstr ""
 
 #: src/pages/Auth.tsx
@@ -2495,7 +2494,7 @@ msgid "How to check"
 msgstr "완료 확인 방법"
 
 #: src/pages/shell/useShellRecruiting.ts
-msgid "I edited the attached email sequence. Keep this as the current unsent draft for this role. Do not send or enroll anyone."
+msgid "I edited the attached emails. Keep them as the current unsent draft for this role. Do not send or schedule anything."
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
@@ -2747,7 +2746,7 @@ msgid "Load more"
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
-msgid "Load more sequence contacts"
+msgid "Load more people"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -2787,7 +2786,7 @@ msgid "Loading roles…"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
-msgid "Loading sequences…"
+msgid "Loading sent emails…"
 msgstr ""
 
 #: src/components/RunTrace.tsx
@@ -2859,6 +2858,11 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Mail results include indexed saved messages."
+msgstr ""
+
+#. placeholder {0}: record.name
+#: src/pages/recruiting/ProfileSequenceHistory.tsx
+msgid "Mark {name} as replied to the emails \"{0}\" for this role. Check the saved send record before changing it."
 msgstr ""
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
@@ -3039,10 +3043,6 @@ msgstr ""
 msgid "More evidence needed"
 msgstr "추가 근거 필요"
 
-#: src/pages/recruiting/ProfileSequenceHistory.tsx
-msgid "More sequences"
-msgstr ""
-
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "Must not"
 msgstr ""
@@ -3112,17 +3112,16 @@ msgstr "확인이 필요합니다"
 msgid "Needs your response"
 msgstr "답변 필요"
 
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "New emails"
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "New password"
 msgstr "새 비밀번호"
 
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "New role"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "New sequence"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
@@ -3189,10 +3188,6 @@ msgstr ""
 msgid "No contacts match."
 msgstr ""
 
-#: src/pages/recruiting/SequenceRuns.tsx
-msgid "No contacts were returned for this sequence."
-msgstr ""
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "No dated CRM messages are available for this scope."
 msgstr ""
@@ -3216,6 +3211,10 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "No emails sent yet."
+msgstr ""
+
+#: src/pages/recruiting/AccountSequences.tsx
+msgid "No emails sent yet. Ask a role to email its candidates."
 msgstr ""
 
 #: src/pages/recruiting/AssessmentCard.tsx
@@ -3243,10 +3242,6 @@ msgstr "이미 종료된 요청입니다"
 msgid "No matching accounts"
 msgstr ""
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "No matching saved contact memberships."
-msgstr ""
-
 #: src/components/StageTranscript.tsx
 msgid "No messages yet."
 msgstr ""
@@ -3265,6 +3260,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "No observed reply"
+msgstr ""
+
+#: src/pages/recruiting/SequenceRuns.tsx
+msgid "No one has been emailed yet."
 msgstr ""
 
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
@@ -3304,16 +3303,16 @@ msgstr ""
 msgid "No roles yet."
 msgstr ""
 
-#: src/pages/recruiting/SequenceOverview.tsx
-msgid "No saved activity metrics are available for these sequences."
-msgstr "이 시퀀스에 저장된 활동 지표가 없습니다."
-
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "No saved data"
 msgstr ""
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "No saved sequences in this scope."
+msgid "No saved emails yet. Ask the role to draft them first."
+msgstr ""
+
+#: src/pages/recruiting/CampaignObservedDetails.tsx
+msgid "No saved emails."
 msgstr ""
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx
@@ -3326,15 +3325,11 @@ msgid "No search grade recorded"
 msgstr "검색에서 기록된 등급 없음"
 
 #: src/pages/recruiting/AccountSequences.tsx
-msgid "No sequences match these filters."
+msgid "No sent emails to this contact."
 msgstr ""
 
-#: src/pages/recruiting/CampaignObservedDetails.tsx
-msgid "No sequences returned."
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "No sequences yet. Create one for a role to get started."
+#: src/pages/recruiting/SequenceOverview.tsx
+msgid "No sent emails yet."
 msgstr ""
 
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -3431,8 +3426,20 @@ msgstr ""
 msgid "Notes"
 msgstr ""
 
+#: src/pages/recruiting/AddToSequenceDialog.tsx
+msgid "Nothing has been sent or scheduled yet."
+msgstr ""
+
+#: src/pages/recruiting/AccountSequences.tsx
+msgid "Nothing matches these filters."
+msgstr ""
+
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Nothing to add"
+msgstr ""
+
+#: src/pages/recruiting/AddToSequenceDialog.tsx
+msgid "Now"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -3473,6 +3480,10 @@ msgstr ""
 
 #: src/pages/shell/ShellOverlays.tsx
 msgid "Only empty spaces can be deleted. Delete its bots and groups first."
+msgstr ""
+
+#: src/pages/recruiting/AccountSequences.tsx
+msgid "Only saved send records are searched."
 msgstr ""
 
 #: src/pages/recruiting/EmailConversation.tsx
@@ -3559,7 +3570,7 @@ msgid "Open the role conversation to see its candidates."
 msgstr ""
 
 #: src/pages/shell/useShellRecruiting.ts
-msgid "Open the saved sequence before editing it."
+msgid "Open the saved emails before editing them."
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
@@ -3770,6 +3781,10 @@ msgstr "일시 중지됨"
 msgid "People"
 msgstr ""
 
+#: src/pages/recruiting/SequenceRuns.tsx
+msgid "People emailed"
+msgstr ""
+
 #: src/pages/recruiting/LiveSearchTable.tsx
 msgid "People found so far"
 msgstr "지금까지 찾은 사람"
@@ -3812,12 +3827,12 @@ msgstr ""
 msgid "Prepare a shortlist PDF I can send to the client for these {0} selected candidates: each person's name, current title and company, location, LinkedIn and two lines on why they fit. Leave out grades, contact details and costs."
 msgstr ""
 
-#. placeholder {0}: people.length
-#. placeholder {1}: choice.name
-#. placeholder {2}: choice.roleTitle
+#. placeholder {0}: choice.name
+#. placeholder {1}: choice.roleTitle
+#. placeholder {2}: people.length
 #. placeholder {3}: saved.eaccount ?? t`Not saved`
 #: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "Prepare adding exactly {0} selected people to the saved sequence {1} in role {2}. Verify this exact saved sequence, sender and current enrollment before changing anything. Sender: {3}. Requested start: {schedule}. Use saved email addresses only; resolve missing addresses with me before enrollment. Show the final recipients, content and schedule in the existing approval flow before any sending."
+msgid "Prepare to send the saved emails \"{0}\" in role {1} to exactly these {2} selected people. Check these exact saved emails, the sender and who already got them before changing anything. Sender: {3}. Requested start: {schedule}. Use saved email addresses only; resolve missing addresses with me first. Show the final recipients, content and time for my confirmation before anything is sent."
 msgstr ""
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
@@ -3857,10 +3872,6 @@ msgstr ""
 
 #: src/components/ListPager.tsx
 msgid "Previous page"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Privacy"
 msgstr ""
 
 #: src/pages/Legal.tsx
@@ -4389,11 +4400,6 @@ msgstr ""
 msgid "Review {count} selected candidates for {0}?"
 msgstr ""
 
-#. placeholder {0}: record.name
-#: src/pages/recruiting/ProfileSequenceHistory.tsx
-msgid "Review {name}'s saved status in sequence {0} for this role. I want to mark this person as replied; verify the exact saved enrollment before changing it."
-msgstr ""
-
 #. placeholder {0}: workspace.role.title
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Review all {count} shortlisted candidates for {0}?"
@@ -4413,7 +4419,7 @@ msgstr "서비스 설정을 확인한 뒤 다시 테스트하세요."
 
 #. placeholder {0}: data.campaign!.name
 #: src/pages/recruiting/SequenceEditor.tsx
-msgid "Review the saved sequence \"{0}\" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
+msgid "Review the saved emails \"{0}\" in this role and prepare the send confirmation with the exact emails and recipients. If these emails cannot be identified uniquely, ask me which ones. Do not use other emails."
 msgstr ""
 
 #. placeholder {0}: round.candidates.length
@@ -4451,7 +4457,7 @@ msgid "Role details"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
-msgid "Role for new sequence"
+msgid "Role filter"
 msgstr ""
 
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -4577,10 +4583,6 @@ msgstr ""
 msgid "Saved contact lookups"
 msgstr ""
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Saved contact membership only; coverage may be incomplete."
-msgstr ""
-
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Saved draft"
 msgstr ""
@@ -4612,14 +4614,6 @@ msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Saved role summary"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Saved sequence updates are still pending. Retry."
-msgstr "저장된 시퀀스 업데이트가 아직 처리 중입니다. 다시 시도하세요."
-
-#: src/pages/recruiting/ProfileSequenceHistory.tsx
-msgid "Saved sequences"
 msgstr ""
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx
@@ -4728,6 +4722,14 @@ msgstr ""
 msgid "Search mail…"
 msgstr ""
 
+#: src/pages/recruiting/SequenceRuns.tsx
+msgid "Search people emailed"
+msgstr ""
+
+#: src/pages/recruiting/SequenceRuns.tsx
+msgid "Search people emailed…"
+msgstr ""
+
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Search receipt unconfirmed"
 msgstr ""
@@ -4746,27 +4748,19 @@ msgid "Search roles or clients"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
-msgid "Search roles, contacts, sequences and saved mail."
+msgid "Search roles, contacts and mail."
 msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Search saved mail"
 msgstr ""
 
-#: src/pages/recruiting/SequenceRuns.tsx
-msgid "Search sequence runs"
-msgstr ""
-
-#: src/pages/recruiting/SequenceRuns.tsx
-msgid "Search sequence runs…"
+#: src/pages/recruiting/AccountSequences.tsx
+msgid "Search sent emails"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
-msgid "Search sequences"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Search sequences…"
+msgid "Search sent emails…"
 msgstr ""
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
@@ -4816,21 +4810,13 @@ msgstr ""
 msgid "Select a mailbox"
 msgstr ""
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Select a role"
-msgstr ""
-
-#: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "Select a saved sequence"
-msgstr ""
-
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Select all on this page"
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
-msgid "Select loaded sequence contacts"
+msgid "Select loaded people"
 msgstr ""
 
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -4906,6 +4892,10 @@ msgstr ""
 msgid "Sender unavailable"
 msgstr ""
 
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "Sending hours and time zone apply to every email here."
+msgstr ""
+
 #. placeholder {0}: waiting.length
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Sending is paused · {0} not emailed yet"
@@ -4917,6 +4907,15 @@ msgstr ""
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 msgid "Sending schedule"
+msgstr ""
+
+#: src/pages/recruiting/SequenceStats.tsx
+msgid "Sending status"
+msgstr ""
+
+#: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/SequenceRuns.tsx
+msgid "Sending status filter"
 msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
@@ -4942,55 +4941,13 @@ msgid "Sent email"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
-#: src/pages/recruiting/AddToSequenceDialog.tsx
+msgid "Sent email updates are still pending. Retry."
+msgstr ""
+
+#: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/RecruitingNavigation.tsx
-msgid "Sequence"
-msgstr ""
-
-#: src/pages/recruiting/SequenceRuns.tsx
-msgid "Sequence contacts"
-msgstr ""
-
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "Sequence draft"
-msgstr ""
-
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "Sequence editor"
-msgstr ""
-
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "Sequence name"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Sequence privacy is not reported"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Sequence role filter"
-msgstr ""
-
-#: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "Sequence start"
-msgstr ""
-
-#: src/pages/recruiting/SequenceStats.tsx
-msgid "Sequence status"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-#: src/pages/recruiting/SequenceRuns.tsx
-msgid "Sequence status filter"
-msgstr ""
-
-#: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "Sequence time zone"
-msgstr ""
-
-#: src/pages/recruiting/ProfileSequenceHistory.tsx
-msgid "Sequences"
+msgid "Sent emails"
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -5195,7 +5152,7 @@ msgid "Some saved contact details could not be displayed."
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
-msgid "Some sequences could not be read. Results are incomplete."
+msgid "Some sent emails could not be read. Results are incomplete."
 msgstr ""
 
 #: src/App.tsx
@@ -5205,7 +5162,7 @@ msgid "Something went wrong. Try again."
 msgstr "문제가 발생했습니다. 다시 시도하세요."
 
 #: src/pages/recruiting/AccountSequences.tsx
-msgid "Sort sequences"
+msgid "Sort"
 msgstr ""
 
 #: src/pages/recruiting/SkillEvidence.tsx
@@ -5292,10 +5249,6 @@ msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Step failed"
-msgstr ""
-
-#: src/pages/recruiting/SequenceRuns.tsx
-msgid "Step progress, enrollment author and re-enrollment are not available here. These rows show saved sequence contacts, not a complete execution history."
 msgstr ""
 
 #: src/components/teach/SkillDraftCard.tsx
@@ -5553,6 +5506,14 @@ msgstr ""
 msgid "The workspace changed. Open the role again."
 msgstr ""
 
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "These emails are available for review only. Their saved draft is not linked to this role."
+msgstr ""
+
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "These emails are read-only. Ask in the conversation to change what gets sent."
+msgstr ""
+
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "These people look good. Find more."
 msgstr ""
@@ -5593,10 +5554,6 @@ msgstr ""
 msgid "This permanently deletes your account and data."
 msgstr "계정과 데이터가 영구적으로 삭제됩니다."
 
-#: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "This preview has not enrolled anyone or sent email."
-msgstr ""
-
 #: src/lib/model-connection-preflight.ts
 msgid "This provider cannot be tested without saving."
 msgstr "이 서비스는 저장하지 않으면 테스트할 수 없습니다."
@@ -5627,14 +5584,6 @@ msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
 msgid "This sending address is not ready to send yet."
-msgstr ""
-
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "This sequence is available for review only. Its saved draft is not linked to this role."
-msgstr ""
-
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "This sequence is read-only. Sending changes require review in the conversation."
 msgstr ""
 
 #. placeholder {0}: formatToolActivityDuration(row.thinkingMs)
@@ -5890,8 +5839,8 @@ msgid "Updated {UPDATED}"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
-msgid "Updating saved sequence records…"
-msgstr "저장된 시퀀스 기록을 업데이트하는 중…"
+msgid "Updating sent emails…"
+msgstr ""
 
 #: src/components/ComputerMaintenanceActions.tsx
 #: src/components/SoftwareUpdateSection.tsx
@@ -5918,10 +5867,6 @@ msgstr "키를 확인하려면 연결을 사용하세요."
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Use Protected input for passwords."
-msgstr ""
-
-#: src/pages/recruiting/AddToSequenceDialog.tsx
-msgid "Use saved schedule"
 msgstr ""
 
 #: src/pages/shell/useShellCreation.ts
@@ -5974,10 +5919,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "View observed replies"
-msgstr ""
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "View sequence"
 msgstr ""
 
 #: src/pages/shell/Composer.tsx
@@ -6074,6 +6015,10 @@ msgstr "완료 후 전달할 결과"
 msgid "What went wrong?"
 msgstr ""
 
+#: src/pages/recruiting/AddToSequenceDialog.tsx
+msgid "When to send"
+msgstr ""
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "When to use"
 msgstr "언제 사용할지"
@@ -6163,5 +6108,5 @@ msgid "Your plan allows {allowed} shortlisted people."
 msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
-msgid "Your saved sequence will stay unchanged."
+msgid "Your saved emails stay unchanged."
 msgstr ""

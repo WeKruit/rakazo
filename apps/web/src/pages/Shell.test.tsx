@@ -3090,9 +3090,9 @@ it("keeps the same role chat widget, draft and native card across direct role pa
   expect(chat.hidden).toBe(false);
   expect(chat.classList.contains("hire-role-chat")).toBe(true);
   type(composer, "Which saved candidates have robotics experience?");
-  for (const label of ["Contacts", "Shortlist", "Sequence", "Inbox", "Interview"]) {
+  for (const label of ["Contacts", "Shortlist", "Sent emails", "Inbox", "Interview"]) {
     await view.navigate(
-      `/app/g/group-1?view=${({ Contacts: "contacts", Shortlist: "shortlist", Sequence: "sequence", Inbox: "inbox", Interview: "interview" } as Record<string, string>)[label]}`,
+      `/app/g/group-1?view=${({ Contacts: "contacts", Shortlist: "shortlist", "Sent emails": "sequence", Inbox: "inbox", Interview: "interview" } as Record<string, string>)[label]}`,
     );
     expect(container!.querySelector('textarea[name="chat-message"]')).toBe(composer);
     expect(composer.value).toBe("Which saved candidates have robotics experience?");
@@ -3717,7 +3717,7 @@ it("opens a normal recruiting role on native candidate results and restores coll
   const labels = [...navigation.querySelectorAll(".hire-nav > :is(button,a)")].map(
     (button) => button.textContent,
   );
-  expect(labels).toEqual(["Kruit", "Candidates", "Sequence", "Inbox", "Interview"]);
+  expect(labels).toEqual(["Kruit", "Candidates", "Sent emails", "Inbox", "Interview"]);
   const card = document.body.querySelector('[data-message-id="pending-main"]');
   await view.click("Collapse navigation");
   expect(
@@ -5735,7 +5735,7 @@ it.each(["normal", "retry", "switch", "missing-source"] as const)(
     if (mode === "missing-source") {
       await act(async () => {
         await expect(save({ ...input, sourceArtifactId: "foreign-file" })).rejects.toThrow(
-          "Open the saved sequence",
+          "Open the saved emails",
         );
       });
       expect(shellApi.createArtifact).not.toHaveBeenCalled();
@@ -6433,7 +6433,7 @@ it("keeps the resolved CRM role context in primary navigation links", async () =
   });
   const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
   expect(nav.querySelector('a[aria-label="Kruit"]')?.getAttribute("href")).toBe("/app/g/recruiting-global-test?view=conversation");
-  for (const label of ["Candidates", "Sequence", "Interview"]) {
+  for (const label of ["Candidates", "Sent emails", "Interview"]) {
     const link = [...nav.querySelectorAll("a")].find((item) => item.textContent?.trim() === label)!;
     const url = new URL(link.href);
     expect(url.pathname).toBe(new URL(view.getPath(), "http://localhost").pathname);
@@ -6455,7 +6455,7 @@ it("opens account Sequence and Interview from an account page, not the bot conve
   const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
   await vi.waitFor(() => {
     for (const [label, view] of [
-      ["Sequence", "sequence"],
+      ["Sent emails", "sequence"],
       ["Interview", "interview"],
     ]) {
       const link = [...nav.querySelectorAll("a")].find(

@@ -331,7 +331,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   }
   const destinations = [
     { view: "contacts", label: t`Candidates`, Icon: Users },
-    { view: "sequence", label: t`Sequence`, Icon: Send },
+    { view: "sequence", label: t`Sent emails`, Icon: Send },
     { view: "inbox", label: t`Inbox`, Icon: Inbox },
     { view: "interview", label: t`Interview`, Icon: CalendarDays },
   ] as const;

@@ -418,7 +418,7 @@ for (const source of ["native", "crm"]) {
     await expect(
       page.getByRole("heading", { name: "Platform follow-up", exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Sequences", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Emails", exact: true })).toBeVisible();
     expect(fixture.unknown).toEqual([]);
   });
 }
@@ -496,7 +496,7 @@ test("collapsed recruiting navigation retains destinations, unread, search and a
   const sidebar = page.getByTestId("bots-sidebar");
   await expect(sidebar).toHaveCSS("width", "64px");
   const nav = sidebar.getByRole("navigation", { name: "Recruiting workspace", exact: true });
-  for (const name of ["Kruit", "Candidates", "Sequence", "Inbox", "Interview"])
+  for (const name of ["Kruit", "Candidates", "Sent emails", "Inbox", "Interview"])
     await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Inbox", exact: true })).toHaveAttribute(
     "aria-description",
@@ -532,7 +532,7 @@ for (const width of [320, 1440]) {
     await expect(nav.getByRole("link")).toHaveText([
       "Kruit",
       "Candidates",
-      "Sequence",
+      "Sent emails",
       "Inbox1+",
       "Interview",
     ]);

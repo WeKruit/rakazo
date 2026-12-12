@@ -463,6 +463,13 @@ export function compactRoleState(chat, progress, people) {
           countedForRequest: people.countedForRequest,
           // Counted people with a current hard requirement still unconfirmed (they count, 12-10 16:01).
           ...(typeof people.countedUnconfirmed === "number" ? { countedUnconfirmed: people.countedUnconfirmed } : {}),
+          // Per hard requirement, the distinct people who leave it unconfirmed, and the groups by
+          // grade and by what they lack: what the agent reads for "N lack X" (rounds BS, BT).
+          ...Object.fromEntries(
+            ["countedLacking", "countedUnconfirmedByMissing", "notCountingLacking", "notCountingByGrade", "notCountingByMissing"]
+              .filter((key) => people[key] !== undefined)
+              .map((key) => [key, people[key]]),
+          ),
           shownInChat: people.shownInChat,
           verifiedNotShownInChat: people.qualifyingNotShownInChat,
         }

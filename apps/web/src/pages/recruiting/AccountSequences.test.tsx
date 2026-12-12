@@ -125,8 +125,8 @@ it("renders one campaign page and its full saved totals before any later page is
       limit: 25,
     });
     expect(host.textContent).toContain("Sequence first");
-    expect(host.textContent).toContain("61 sequences");
-    expect(host.textContent).not.toContain("Loading sequences");
+    expect(host.textContent).toContain("61 email batches");
+    expect(host.textContent).not.toContain("Loading sent emails");
     const opened = [...host.querySelectorAll("dt")].find((item) =>
       item.textContent?.startsWith("Opened"),
     );
@@ -136,7 +136,7 @@ it("renders one campaign page and its full saved totals before any later page is
     );
     expect(read).toHaveBeenCalledTimes(2);
     expect(read.mock.calls[1]![0]).toMatchObject({ limit: 25, cursor: "25" });
-    expect(host.textContent).toContain("Loading sequences");
+    expect(host.textContent).toContain("Loading sent emails");
     release({ ...page("later", null), total: 61 });
     await act(async () => {});
     const second = [...host.querySelectorAll("a")].find(
@@ -169,7 +169,7 @@ it("renders one honest empty overview when there are no retained metrics", async
         </MemoryRouter>,
       ),
     );
-    expect(host.textContent).toContain("No saved activity metrics are available");
+    expect(host.textContent).toContain("No sent emails yet.");
     expect(host.querySelectorAll("dt")).toHaveLength(0);
     expect(host.textContent).not.toContain("Send timing");
     expect(host.textContent).toContain("Sequence first");
@@ -200,16 +200,14 @@ it("sends role/status/sort and contact search to the server and resets the campa
       [...host.querySelectorAll("button")].find((button) => button.textContent === "Next")!.click(),
     );
     expect(read.mock.calls.at(-1)?.[0].cursor).toBe("25");
-    const sort = host.querySelector<HTMLSelectElement>('select[aria-label="Sort sequences"]')!;
+    const sort = host.querySelector<HTMLSelectElement>('select[aria-label="Sort"]')!;
     await act(async () => {
       sort.value = "opened";
       sort.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(read.mock.calls.at(-1)?.[0]).toMatchObject({ sequenceSort: "opened" });
     expect(read.mock.calls.at(-1)?.[0]).not.toHaveProperty("cursor");
-    const scope = host.querySelector<HTMLSelectElement>(
-      'select[aria-label="Sequence role filter"]',
-    )!;
+    const scope = host.querySelector<HTMLSelectElement>('select[aria-label="Role filter"]')!;
     await act(async () => {
       scope.value = "first";
       scope.dispatchEvent(new Event("change", { bubbles: true }));
@@ -365,7 +363,7 @@ it.each(["active-filter", "renamed-search"])(
       );
       if (mode === "active-filter") {
         const status = host.querySelector<HTMLSelectElement>(
-          'select[aria-label="Sequence status filter"]',
+          'select[aria-label="Sending status filter"]',
         )!;
         await act(async () => {
           status.value = "1";
@@ -373,17 +371,17 @@ it.each(["active-filter", "renamed-search"])(
         });
         expect(host.querySelectorAll("tbody tr")).toHaveLength(0);
       } else expect(host.querySelector("tbody tr")?.textContent).toContain("Verified new name");
-      expect(host.textContent).toContain("Updating saved sequence records…");
+      expect(host.textContent).toContain("Updating sent emails…");
       expect(host.textContent).toContain("Verified new name");
-      expect(host.textContent).not.toContain("No sequences match");
-      expect(host.textContent).not.toContain("0 sequences");
-      expect(host.textContent).not.toContain("1 sequences");
+      expect(host.textContent).not.toContain("Nothing matches these filters");
+      expect(host.textContent).not.toContain("0 email batches");
+      expect(host.textContent).not.toContain("1 email batches");
       expect(host.querySelectorAll("dt")).toHaveLength(0);
       acknowledged = true;
       await act(async () => vi.advanceTimersByTimeAsync(1000));
-      expect(host.textContent).not.toContain("Updating saved sequence records");
+      expect(host.textContent).not.toContain("Updating sent emails");
       expect(host.textContent).toContain(
-        mode === "active-filter" ? "No sequences match" : "1 sequences",
+        mode === "active-filter" ? "Nothing matches these filters" : "1 email batches",
       );
     } finally {
       await act(async () => root.unmount());

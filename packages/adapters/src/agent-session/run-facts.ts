@@ -169,8 +169,10 @@ function roleText(role: RoleActivity, asOf: Date): string {
         ? [`${plural(role.since.repliesReceived, "candidate reply", "candidate replies")} received`]
         : []),
     ];
+    // Only mail is tallied here; people found or posted are request_state's (stage play 12-12: a
+    // blanket "no new activity" read as "no people yet" a minute after 15 were posted).
     lines.push(
-      `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "no new activity recorded for this role"}.`,
+      `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "no emails sent and no candidate replies received"}.`,
     );
     const quote = (text: string) => JSON.stringify(text).replace(/</g, "\\u003c");
     for (const turn of role.since.roleChat ?? [])

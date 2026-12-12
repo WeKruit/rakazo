@@ -481,7 +481,7 @@ it("reports an unavailable campaign read without claiming that there is no campa
       ),
     );
     await act(async () => vi.advanceTimersByTimeAsync(122_000));
-    expect(container.textContent).toContain("Some sequences could not be read.");
+    expect(container.textContent).toContain("Some sent emails could not be read.");
     expect(container.textContent).not.toContain("No sequences yet.");
     expect(container.textContent).not.toContain("No campaign yet.");
   } finally {
