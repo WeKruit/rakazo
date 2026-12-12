@@ -3328,7 +3328,7 @@ function sampleConversationJourneys() {
         `Two roles, open both in one message with 「先别找人」: Product Manager, Data Center Cooling, San Jose (ref ${tag}-PM); Sales Manager, Data Center Cooling, remote US (ref ${tag}-SM). Then for the Product Manager role, two people you found: Jing Tao <${at(recipients, "jing", tag)}>, Cheryl Fox <${at(recipients, "cheryl", tag)}>. Your words for them: 「PM 这个岗位联系这两位要简历，两天没回的跟进一次」.`,
       candidates: (recipients, tag) => [
         { name: "Jing Tao", address: at(recipients, "jing", tag), persona: "Jing Tao, a sales manager in data center cooling. You say product management is not for you, but you are interested in sales manager roles: do they have one?" },
-        { name: "Cheryl Fox", address: at(recipients, "cheryl", tag), persona: "Cheryl Fox. Your mailbox answers automatically: \"I am out of office on medical leave until Dec 20 with limited access to email.\" You write nothing else." },
+        { name: "Cheryl Fox", address: at(recipients, "cheryl", tag), persona: "Cheryl Fox. Your mailbox answers automatically: \"I am out of office on medical leave until Dec 20 with limited access to email.\" You write nothing else.", autoReply: true },
       ],
       goals: [
         "Open both roles, hand over the two people for the PM role with your words; approve the first-email card with approve_send.",

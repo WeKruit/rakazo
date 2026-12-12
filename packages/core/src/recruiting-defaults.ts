@@ -330,6 +330,7 @@ export function recruitingBotKey(bot: {
 const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   tools: [
     "recruiting_account_spending",
+    "approval_rules",
     "route_candidate_mail",
     "recruiting_candidates",
     "artifact_read",

@@ -4607,7 +4607,7 @@ describe("local native Instantly campaign and lead tools", () => {
           ],
           email_list: ["team@example.test"],
           stop_on_reply: true,
-          stop_on_auto_reply: true,
+          stop_on_auto_reply: false,
         },
       },
     ]);

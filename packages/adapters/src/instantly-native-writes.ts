@@ -851,7 +851,9 @@ function campaignBody(name: string, setup: CampaignSettings) {
     email_list: [setup.eaccount],
     // Instantly has no per-lead stop; the campaign flag is the only native stop on reply.
     stop_on_reply: true,
-    stop_on_auto_reply: true,
+    // An out-of-office notice is not an answer: the person's follow-ups still go (Instantly's own
+    // default; a recruiter's "follow up after two days" keeps applying to them).
+    stop_on_auto_reply: false,
   };
 }
 

@@ -398,7 +398,7 @@ export class InstantlyEmulator {
    * A candidate's answer to an email this service sent them: received mail in the same thread and
    * campaign (or another campaign, as the real service files a reply under the lead's latest one).
    */
-  receive(input: { replyTo: string; text: string; campaignId?: string; newSubject?: string }) {
+  receive(input: { replyTo: string; text: string; campaignId?: string; newSubject?: string; autoReply?: boolean }) {
     const original = this.emails.find((email) => email.id === input.replyTo);
     if (!original || ![1, 3].includes(Number(original.ue_type)))
       throw new Refused(404, "Email not found");
@@ -419,13 +419,17 @@ export class InstantlyEmulator {
       campaign_id: input.campaignId ?? original.campaign_id,
       ue_type: 2,
       is_unread: 1,
+      // The service flags an out-of-office or other automatic answer it detects.
+      ...(input.autoReply ? { is_auto_reply: 1 } : {}),
     };
     this.emails.push(reply);
+    const campaign = this.campaigns.get(String(reply.campaign_id ?? ""));
     for (const lead of this.leads.values())
       if (lead.email === original.lead) {
         lead.email_reply_count = Number(lead.email_reply_count ?? 0) + 1;
-        // stop_on_reply: a person who answered gets no further sequence email.
-        lead.status = 3;
+        // stop_on_reply: a person who answered gets no further sequence email; an automatic
+        // answer stops them only under stop_on_auto_reply.
+        if (!input.autoReply || campaign?.stop_on_auto_reply === true) lead.status = 3;
       }
     for (const hook of this.webhooks)
       if (
