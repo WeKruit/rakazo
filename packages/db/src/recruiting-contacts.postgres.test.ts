@@ -448,7 +448,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     }
   });
 
-  it("rebuilds only the person of a CRM contact whose fields or sequence stats changed", async () => {
+  it("rebuilds only the people of a CRM contact whose fields, stats, identity or presence changed", async () => {
     const pending = () => prisma.$queryRaw<{ person_key: string }[]>`
       SELECT DISTINCT person_key FROM recruiting_contact_people_pending
       WHERE user_id = ${userId} AND space_id = ${spaceId} ORDER BY person_key`;
@@ -481,12 +481,50 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       const whole = await rows();
       expect(whole.find((row) => row.person_key === rebuilt[0]!.person_key)).toEqual(rebuilt[0]);
       expect(before.find((row) => row.person_key === rebuilt[0]!.person_key)).not.toEqual(rebuilt[0]);
-      // A new identity can join or split people: the account is rebuilt.
+      // A contact added, archived or removed under an identity regroups only that identity's
+      // people: the keyed build writes what a whole build writes, old rows gone.
+      const people = () => prisma.$queryRaw<unknown[]>`
+        SELECT p.*, (SELECT jsonb_agg(r ORDER BY r.role_id) FROM recruiting_contact_person_roles r
+          WHERE r.user_id = p.user_id AND r.space_id = p.space_id AND r.person_key = p.person_key) AS role_rows
+        FROM recruiting_contact_people p WHERE p.user_id = ${userId} AND p.space_id = ${spaceId}
+        ORDER BY p.person_key`;
+      const keyedMatchesWhole = async () => {
+        expect((await pending()).map((row) => row.person_key)).not.toContain("*");
+        await buildRecruitingContactPeople(prisma, actor);
+        const keyedRows = await people();
+        await prisma.$executeRaw`INSERT INTO recruiting_contact_people_pending (user_id, space_id, person_key)
+          VALUES (${userId}, ${spaceId}, '*')`;
+        await buildRecruitingContactPeople(prisma, actor);
+        expect(keyedRows).toEqual(await people());
+      };
+      const twin = await prisma.recruitingCrmContact.create({
+        data: {
+          spaceId,
+          userId,
+          mcpServerId: ada.mcpServerId,
+          organizationId: "org",
+          crmCandidateId: "33333333-3333-4333-8333-333333333333",
+          name: "Ada Twin",
+          identityKey: ada.identityKey,
+          contactStatus: "new",
+          outreachStatus: "",
+          clientLabel: "Client",
+          roleLabel: "Data Lead",
+          syncedAt: new Date(),
+        },
+      });
+      await keyedMatchesWhole();
+      await prisma.recruitingCrmContact.update({ where: { id: twin.id }, data: { archivedAt: new Date() } });
+      await keyedMatchesWhole();
+      await prisma.recruitingCrmContact.update({ where: { id: twin.id }, data: { archivedAt: null } });
+      await keyedMatchesWhole();
+      await prisma.recruitingCrmContact.delete({ where: { id: twin.id } });
+      await keyedMatchesWhole();
       await prisma.recruitingCrmContact.update({
         where: { id: ada.id },
         data: { identityKey: "li:linkedin.com/in/ada-l" },
       });
-      expect(await pending()).toEqual([{ person_key: "*" }]);
+      await keyedMatchesWhole();
     } finally {
       await prisma.recruitingCrmContact.update({
         where: { id: ada.id },
