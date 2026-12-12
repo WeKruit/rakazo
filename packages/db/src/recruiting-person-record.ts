@@ -38,7 +38,8 @@ export async function recordFirstGrades(db: Db, scope: Prisma.Sql): Promise<void
 
 /**
  * Records the recruiter's verdict on these people of the actor's role, replacing an earlier one:
- * the latest word stands. `messageId` is the recruiter's message it came from, when known.
+ * the latest word stands; "withdrawn" (the recruiter took their word back) leaves no verdict.
+ * `messageId` is the recruiter's message it came from, when known.
  */
 export async function recordRecruitingVerdict(
   db: Db,
@@ -46,17 +47,20 @@ export async function recordRecruitingVerdict(
   input: {
     roleId: string;
     candidateKeys: readonly string[];
-    fit: "good_example" | "not_fit";
+    fit: "good_example" | "not_fit" | "withdrawn";
     messageId: string | null;
     at?: Date;
   },
 ): Promise<void> {
   if (!input.candidateKeys.length) return;
-  const verdict = JSON.stringify({
-    fit: input.fit,
-    messageId: input.messageId,
-    at: (input.at ?? new Date()).toISOString(),
-  });
+  const verdict =
+    input.fit === "withdrawn"
+      ? null
+      : JSON.stringify({
+          fit: input.fit,
+          messageId: input.messageId,
+          at: (input.at ?? new Date()).toISOString(),
+        });
   await db.$executeRaw(Prisma.sql`UPDATE "recruiting_candidates" c SET "verdict" = ${verdict}::jsonb
     FROM "recruiting_roles" r
     WHERE r."id" = c."roleId" AND r."id" = ${input.roleId}
