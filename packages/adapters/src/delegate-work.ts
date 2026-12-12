@@ -1,5 +1,5 @@
 import { RECRUITING_GLOBAL_AGENT_NAME, resolveBotAddress } from "@rakazo/core";
-import { type Prisma, roleReferents } from "@rakazo/db";
+import { otherRoleReferents, type Prisma, roleReferents } from "@rakazo/db";
 import { currentJob, type GivenJob, giveJob, MAX_JOB_DEPTH } from "./child-jobs.js";
 import type { ExecutorDeps } from "./executor.js";
 import { delegatedRequestMessage } from "./recruiting/roles/global-role-writes.js";
@@ -127,7 +127,10 @@ async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promis
       ? await roleTarget(ctx, String(args.role_id))
       : { error: "Pass the role's role_id, or new_role." };
   if ("error" in target) return target;
-  const refs = await referents(ctx.deps.prisma, target.roleId, args);
+  const inRole = await referents(ctx.deps.prisma, target.roleId, args);
+  // A person saved in another of the recruiter's roles (moved here from where they answered).
+  const elsewhere = await otherRoleReferents(ctx.deps.prisma, ctx.run, target.roleId, inRole.unknown);
+  const refs = { people: inRole.people, unknown: elsewhere.unknown };
   const given = await giveJob(ctx.deps, ctx.run, {
     child: { threadId: target.threadId, botId: ctx.bot.id, name: `${target.title} team` },
     ...(target.opening ? {} : { recruiterFiles: fileBlocks }),
@@ -141,6 +144,7 @@ async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promis
           round(args),
           target.opening ? [] : files,
           earlier,
+          elsewhere.people,
         ),
       ]
         .filter(Boolean)
