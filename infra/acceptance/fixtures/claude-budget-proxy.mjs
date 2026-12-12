@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { exaCassette } from "./exa-cassette.mjs";
 
 // Integer tenths of a microdollar per token. Convert to dollars only for the public ledger.
 const unitsPerDollar = 10_000_000;
@@ -456,7 +457,9 @@ if (import.meta.main) {
     )
       return Response.json({ message: "Unknown Exa write in this bounded test" }, { status: 403 });
     let admission;
-    if (creating) {
+    // Recording a big-ask play (the 30–60-person test set the maintainer approved 2026-12-08) runs
+    // under the product's own spend limits, as those plays do on staging; its replays then cost nothing.
+    if (creating && process.env.RAKAZO_EXA_BIG_ASK_RECORD !== "1") {
       const body = await exaRequestJson(input, init);
       if (authDb) {
         const { rows } = await authDb.query(
@@ -510,6 +513,14 @@ if (import.meta.main) {
     }
     return result;
   };
+  // One play's paid search answers, recorded or replayed (exa-cassette.mjs); a replayed answer
+  // never reaches the provider, so it takes no search allowance.
+  if (process.env.RAKAZO_EXA_CASSETTE)
+    globalThis.fetch = exaCassette({
+      mode: process.env.RAKAZO_EXA_CASSETTE,
+      file: process.env.RAKAZO_EXA_CASSETTE_FILE,
+      upstream: globalThis.fetch,
+    });
   const budget = await startTestModelBudget(
     process.env.ANTHROPIC_API_KEY,
     Number(process.env.RAKAZO_LAUNCH_MODEL_BUDGET_USD),
