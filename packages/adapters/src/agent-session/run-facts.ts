@@ -177,7 +177,9 @@ function roleText(role: RoleActivity, asOf: Date): string {
     const quote = (text: string) => JSON.stringify(text).replace(/</g, "\\u003c");
     for (const turn of role.since.roleChat ?? [])
       lines.push(
-        `  The person wrote in this role's chat at ${minute(turn.at)}: ${quote(turn.recruiter)}${turn.reply ? `\n  The role's latest reply there: ${quote(turn.reply)}` : ""}`,
+        turn.forwarded
+          ? `  The role's latest reply to the message forwarded there at ${minute(turn.at)}: ${quote(turn.reply ?? "")}`
+          : `  The person wrote in this role's chat at ${minute(turn.at)}: ${quote(turn.recruiter)}${turn.reply ? `\n  The role's latest reply there: ${quote(turn.reply)}` : ""}`,
       );
   }
   return lines.join("\n");
