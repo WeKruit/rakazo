@@ -138,3 +138,75 @@ it("opens the published person's saved profile when the first Contacts page does
   await vi.waitFor(()=>expect(current!.current?.person.name).toBe("Saved off-page person"));
   expect(listCandidates).toHaveBeenCalledWith(expect.objectContaining({roleId:"role-1",query:key}),expect.anything());
 });
+
+async function renderRestored(entries: { pathname: string; search: string; state?: unknown }[]) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  rows.value = [];
+  const seen = {
+    detail: undefined as ReturnType<typeof useRecruitingDetailController> | undefined,
+    location: "",
+  };
+  function Workbench() {
+    const detail = useRecruitingDetailController("group-1");
+    seen.detail = detail;
+    const route = useLocation();
+    seen.location = `${route.pathname}${route.search}`;
+    return (
+      <RecruitingDetailProvider value={detail}>
+        <ContactsTab {...target.role!} />
+      </RecruitingDetailProvider>
+    );
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  };
+  const render = () =>
+    root.render(
+      <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+        <Workbench />
+      </MemoryRouter>,
+    );
+  await act(async () => render());
+  rows.value = [{ key, name: "Synthetic person", sourced: { candidateKey: key }, crm: null }];
+  await act(async () => render());
+  return seen;
+}
+
+it("Close after a reload unwinds every panel entry, not just the restored one", async () => {
+  const role = "/role";
+  const seen = await renderRestored([
+    { pathname: role, search: "?view=contacts" },
+    {
+      pathname: role,
+      search: `?view=contacts&detail=${encodeURIComponent(`contact.sourced:${key}`)}`,
+      state: { detailDepth: 1 },
+    },
+    {
+      pathname: role,
+      search: `?view=contacts&detail=${encodeURIComponent(`notes.sourced:${key}`)}`,
+      state: { detailDepth: 2 },
+    },
+  ]);
+  expect(seen.detail!.current).toMatchObject({ view: "notes" });
+  await act(async () => seen.detail!.close());
+  expect(seen.location).toBe("/role?view=contacts");
+  expect(seen.detail!.current).toBeUndefined();
+});
+
+it("Close on a shared link closes the panel in place instead of leaving the page", async () => {
+  const seen = await renderRestored([
+    { pathname: "/previous", search: "" },
+    {
+      pathname: "/role",
+      search: `?view=contacts&detail=${encodeURIComponent(`contact.sourced:${key}`)}`,
+    },
+  ]);
+  expect(seen.detail!.current).toMatchObject({ view: "contact" });
+  await act(async () => seen.detail!.close());
+  expect(seen.location).toBe("/role?view=contacts");
+  expect(seen.detail!.current).toBeUndefined();
+});

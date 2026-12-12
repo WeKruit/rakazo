@@ -67,7 +67,7 @@ async function checkNarrowProfileNavigation(page: Page, panel: Locator) {
   const rows = navigation.getByTestId("profile-navigation-row");
   await expect(rows).toHaveCount(2);
   const labels = [
-    ["Profile", "Activity", "Emails", "Interview", "Tasks", "Notes"],
+    ["Profile", "Résumé", "Activity", "Emails", "Interview", "Tasks", "Notes"],
     ["Assessment", "Experience", "Education", "Skills", "Research findings"],
   ];
   for (const [index, names] of labels.entries()) {
