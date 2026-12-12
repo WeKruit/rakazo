@@ -660,7 +660,7 @@ export async function buildRecruitingContactPeopleInTransaction(
   const roleIds = queued.filter((key) => key.startsWith("role:")).map((key) => key.slice(5));
   const contactIds = queued.filter((key) => key.startsWith("crmc:")).map((key) => key.slice(5));
   if (!whole && contactIds.length) {
-    // A CRM contact whose identity, address and archive state stayed is still the same person.
+    // A CRM contact whose identity and archive state stayed is still the same person.
     const { hasReceipts, personKey } = crmPersonKey(actor, context, false);
     const people = await tx.$queryRaw<{ key: string }[]>`
       ${hasReceipts ? Prisma.sql`WITH receipt_keys AS MATERIALIZED (
