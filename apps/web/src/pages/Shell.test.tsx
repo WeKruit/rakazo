@@ -6422,6 +6422,20 @@ it("uses the canonical global crew when creating a role from an account page wit
   expect(container?.querySelector('[data-testid="account-recruiting-view"]')).toBeNull();
 });
 
+it("opens no role on Home even when the last role stays in the address", async () => {
+  await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: "/app/g/group-1?view=home",
+    kruitChat: true,
+  });
+  await vi.waitFor(() =>
+    expect(document.querySelector('nav[aria-label="Recruiting workspace"]')).toBeTruthy(),
+  );
+  await act(async () => vi.dynamicImportSettled());
+  expect(document.querySelector(".hire-role-pages")).toBeNull();
+});
+
 it("keeps the top links on every role and the CRM role context in the open role's own links", async () => {
   const query = "crmServer=crm-source&crmRevision=2&crmOrganization=org-1&crmRole=crm-role";
   const view = await renderFeedbackShell("group", undefined, {

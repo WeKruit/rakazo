@@ -2095,6 +2095,10 @@ msgstr "邮箱已验证，请登录。"
 msgid "Email: {0}"
 msgstr "邮箱：{0}"
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Emailed"
+msgstr "已发送"
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Emailed: {emailedNames}"
 msgstr "已发送：{emailedNames}"
@@ -3707,10 +3711,6 @@ msgstr "整体方向：{direction}"
 msgid "Overdue ({0})"
 msgstr "已逾期（{0}）"
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Overview"
-msgstr "概览"
-
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Owner"
 msgstr "所有者"
@@ -4950,10 +4950,6 @@ msgstr "正在发送…"
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Sent"
 msgstr "已发送"
-
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Sent (all time): {sentTotal}"
-msgstr "已发送（累计）：{sentTotal}"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/EmailConversation.tsx

@@ -22,7 +22,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { EMAIL_VARIABLES, unfilledPlaceholder, RECRUITING_DEFAULT_BOTS, RECRUITING_DEFAULT_SKILLS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
+import { readSentPeople, recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
 import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "../agent-skills.js";
 import { pausedApprovalEffectId } from "../approval-effect.js";
 import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
@@ -235,7 +235,7 @@ export function createClaudeToolServer(
             {
               name: "read_send_receipts",
               description:
-                "Read direct Gmail sends, first-contact campaign sends and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Campaign provider results record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards. Calendar invitations and their guests' current responses are not receipts here; recruiting_candidates operation interviews reads them from the calendar.",
+                "Read direct Gmail sends, first-contact campaign sends and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Campaign provider results record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards. Calendar invitations and their guests' current responses are not receipts here; recruiting_candidates operation interviews reads them from the calendar. mailService lists each person emailed as the mail service last reported them (waiting with the next send time, sent, replied, paused, stopped, bounced, unsubscribed; last email, last reply, observedAt) with counts over all of them; it is refreshed after each send, on each reply and every 15 minutes while sending.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -649,8 +649,19 @@ export function createClaudeToolServer(
           before: typeof before === "string" ? before : undefined,
         },
       );
+      const accountScope = account && item.args.scope !== "conversation";
+      // What the mail service last reported per person, the same stored read the Sent emails page
+      // shows: a receipt records the action when it ran, this records what happened since.
+      const mailService = await readSentPeople(db, scope, {
+        ...(typeof roleId === "string" ? { roleId: roleId.trim() } : {}),
+        ...(accountScope ? {} : { threadId: scope.threadId }),
+        ...(typeof recipient === "string" ? { email: recipient.trim() } : {}),
+        offset: 0,
+        limit: 100,
+      });
       return { content: [{ type: "text", text: JSON.stringify({
         ...records,
+        mailService,
         coverage: {
           source: "recruiting_send_receipts", recipient: recipient ?? null,
           role: roleId ?? null,

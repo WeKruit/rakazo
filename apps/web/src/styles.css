@@ -887,6 +887,16 @@ body,
   color: var(--muted-foreground);
   font-size: 13px;
 }
+/* The open role above a role page's title (role › page), like a breadcrumb. */
+[data-product-view="recruiting"] .hire-section-header p.hire-section-context {
+  margin-bottom: 4px;
+  overflow: hidden;
+  color: color-mix(in oklab, var(--foreground) 68%, transparent);
+  font-size: 14px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 [data-product-view="recruiting"] .hire-eyebrow {
   display: block;
   margin-bottom: 13px;

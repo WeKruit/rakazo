@@ -91,6 +91,8 @@ export type Props = {
   onBrowseCandidates?: () => void;
   showDiagnostics?: boolean;
   presentation?: "panel" | "workspace";
+  /** Right under the candidate lists' title: the role's request status or its first-round review. */
+  headerLead?: ReactNode;
   summary?: "brief" | "feedback";
   view?: "results" | "shortlist" | "contacts";
   tab?: RecruitingPanelState["tab"];
