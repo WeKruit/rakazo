@@ -10,7 +10,10 @@ import { getLogger } from "@rakazo/logging";
  * N" keeps going until it is met). Round BA mandarin 12-11: the search's completion woke the role
  * with remaining 9 and nothing running; it posted the last batch, said it would wait for people it
  * misread as being verified, and no later event woke it, so the request stopped at 31 of 40. The
- * notice is keyed by the request's count, so it is sent once per count, never in a loop.
+ * notice is keyed by the request's count and the role's saved people, so it goes out again after a
+ * search saved people who do not count (round BM 12-12: a must-confirm requirement left each
+ * search's people unconfirmed and the count unchanged), and never twice for a search that saved
+ * nobody, so it cannot loop.
  */
 export async function continueOpenRequest(
   prisma: PrismaClient,
@@ -25,11 +28,12 @@ export async function continueOpenRequest(
     if (!roleId) return;
     const progress = await roleRequestProgress(prisma, { ...scope, roleId });
     if (!progress.requestId || !progress.remaining) return;
+    const saved = await prisma.recruitingCandidate.count({ where: { roleId } });
     const sessionId = await prisma.$transaction((tx) =>
       continueRoleDiscovery(
         tx,
         { ...scope, roleId },
-        `turn-ended:${verifiedRequestCount(progress)}`,
+        `turn-ended:${verifiedRequestCount(progress)}:${saved}`,
         progress.requestId!,
         false,
         // Saved verified people not yet shown also leave the request open: the notice goes out even
