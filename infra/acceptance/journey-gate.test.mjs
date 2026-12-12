@@ -629,3 +629,11 @@ test("a reply's state claims are read against every reading while it was written
   // Nothing in the minute before: the last reading before still frames it.
   assert.deepEqual(statesWhileReplying(timeline, "2026-12-12T02:42:50Z").map((e) => e.readAt.slice(14, 19)), ["41:31", "42:56"]);
 });
+
+test("the measured role state carries the per-requirement lacking counts the agent reads (rounds BS, BT)", async () => {
+  const { compactRoleState } = await import("./journey-gate.mjs");
+  const state = compactRoleState("Role", null, { total: 5, countedLacking: { "5+ years": 10 }, notCountingByGrade: { partial: 3 } });
+  assert.deepEqual(state.countedLacking, { "5+ years": 10 });
+  assert.deepEqual(state.notCountingByGrade, { partial: 3 });
+  assert.equal("notCountingLacking" in state, false);
+});
