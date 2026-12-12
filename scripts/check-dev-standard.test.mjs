@@ -39,6 +39,15 @@ describe("development standard", () => {
     expect(rules({ files: [{ ...added(file), text: index }] })).toEqual([]);
   });
 
+  it("asks a migration that adds the actor policy to grant the actor the table", () => {
+    const file = "packages/db/prisma/migrations/20261201000000_x/migration.sql";
+    const policy =
+      "SET statement_timeout = 0;\nCREATE POLICY rakazo_actor_isolation ON message_feedback FOR ALL USING (true);";
+    expect(rules({ files: [{ ...added(file), text: policy }] })).toEqual(["actor-grant"]);
+    const granted = `${policy}\nGRANT SELECT, INSERT, UPDATE, DELETE ON message_feedback TO rakazo_actor;`;
+    expect(rules({ files: [{ ...added(file), text: granted }] })).toEqual([]);
+  });
+
   it("fails a script that does not parse", () => {
     expect(
       rules({
