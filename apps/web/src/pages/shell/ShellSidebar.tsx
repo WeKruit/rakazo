@@ -110,9 +110,16 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             scope: recruitingCacheScope,
             cache: readCache,
             refreshSignal: model.crmRecruitingRefresh,
+            spaceId: bootstrapMe?.spaceId,
           }
         : undefined,
-    [recruitingCacheScope, transcriptArtifactTarget, readCache, model.crmRecruitingRefresh],
+    [
+      recruitingCacheScope,
+      transcriptArtifactTarget,
+      readCache,
+      model.crmRecruitingRefresh,
+      bootstrapMe?.spaceId,
+    ],
   );
   return (
     <aside
