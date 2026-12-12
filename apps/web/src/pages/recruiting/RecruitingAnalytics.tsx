@@ -8,6 +8,7 @@ import type {
 import { Button, Card, CardContent, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ARRIVAL_CLASS } from "../../lib/motion";
 import { AnalyticsPeopleDialog } from "./AnalyticsPeopleDialog";
 import { useKeyedRead } from "./shared";
 
@@ -80,6 +81,8 @@ function TrendChart({
         ))}
         {rows.length > 1 ? (
           <polyline
+            className="rk-draw"
+            pathLength={1}
             points={rows.map((row) => `${x(row.date)},${y(row[metric])}`).join(" ")}
             stroke="currentColor"
             fill="none"
@@ -87,7 +90,16 @@ function TrendChart({
           />
         ) : null}
         {rows.map((row) => (
-          <circle key={row.date} cx={x(row.date)} cy={y(row[metric])} r="3" fill="currentColor">
+          <circle
+            key={row.date}
+            // Each point shows as the line, drawn left to right, reaches it.
+            className={ARRIVAL_CLASS}
+            style={{ animationDelay: `${Math.round(((x(row.date) - 48) / 480) * 900)}ms` }}
+            cx={x(row.date)}
+            cy={y(row[metric])}
+            r="3"
+            fill="currentColor"
+          >
             <title>{`${row.date}: ${row[metric]}`}</title>
           </circle>
         ))}
@@ -358,7 +370,7 @@ export function RecruitingAnalytics({
               </Trans>
             </p>
           </details>
-          <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="rk-stagger grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {[
               [t`Earliest observed contact in period`, data.observedContactedPeople],
               [t`Open rate`, null],
