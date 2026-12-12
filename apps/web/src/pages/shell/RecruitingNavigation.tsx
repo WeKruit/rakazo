@@ -625,12 +625,13 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
                 ) : null}
                 <span
                   className={cn(
-                    "min-w-0 flex-1 truncate",
+                    "min-w-0 flex-1 overflow-hidden",
                     (waitsOnUser(group) || group.unread) && "font-semibold",
                   )}
                   dir="auto"
+                  title={group.name}
                 >
-                  <span className="block truncate">{group.name}</span>
+                  <span className="hire-role-name block">{group.name}</span>
                   {clientOf(group) ? (
                     <span className="block truncate text-xs font-normal text-muted-foreground">
                       {clientOf(group)}
