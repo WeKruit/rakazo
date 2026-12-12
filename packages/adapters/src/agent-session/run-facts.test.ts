@@ -455,7 +455,7 @@ describe("run facts", () => {
       '- "Staff Engineer": asked for 20 on its current request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 3 emails sent, 1 candidate reply received.',
     );
     expect(text).toContain(
-      '- "Designer": asked for 5 on its current request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no new activity recorded for this role.',
+      '- "Designer": asked for 5 on its current request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no emails sent and no candidate replies received.',
     );
   });
 
