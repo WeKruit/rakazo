@@ -69,6 +69,7 @@ export type SentPerson = {
   name: string | null;
   roleId: string | null;
   roleTitle: string | null;
+  roleArchived: boolean;
   status: OutreachPersonStatus;
   lastSentAt: string | null;
   lastReplyAt: string | null;
