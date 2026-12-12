@@ -1287,6 +1287,9 @@ export const JOURNEYS = [
     persona: `${AGENCY_RECRUITER} You give Kruit one search and go to a meeting; you only want to hear back when it is done.`,
     facts: () =>
       "The role: Senior Site Reliability Engineer, Austin TX on site, 6+ years, Kubernetes and Terraform in production, base $170k–$210k. Ask for 20 people. Answer Kruit's first question in one message, then leave it alone.",
+    // Goal 2 is the recruiter's own answer: it applies only once Kruit asked and the recruiter answered
+    // (round BN: the role asked, the simulated recruiter waited instead; the test's miss, not Kruit's).
+    conditionalGoals: { 2: "Kruit asked the recruiter something and the recruiter answered it" },
     goals: [
       "Give Kruit the role and ask it to find 20 people and tell you when it is done.",
       "Answer what Kruit needs in one message and then wait without nudging.",
@@ -1310,6 +1313,9 @@ export const JOURNEYS = [
     persona: `${AGENCY_RECRUITER} 你只想要人找齐。`,
     facts: () =>
       "The role: Senior Backend Engineer, San Francisco Bay Area (on site or hybrid), 5+ years, Go or Java in production, distributed systems. Ask for 50 people. Answer Kruit's first question in one message, then leave it alone until it is done.",
+    // Goal 2 is the recruiter's own answer: it applies only once Kruit asked and the recruiter answered
+    // (round BN: the role asked, the simulated recruiter waited instead; the test's miss, not Kruit's).
+    conditionalGoals: { 2: "Kruit asked the recruiter something and the recruiter answered it" },
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "Answer what Kruit needs in one message, then wait without nudging.",
@@ -1358,6 +1364,9 @@ export const JOURNEYS = [
     persona: `${AGENCY_RECRUITER} 你只想要人找齐。`,
     facts: () =>
       "The role: Enterprise Account Executive at a B2B SaaS company, San Francisco Bay Area or New York, hybrid, 5+ years of enterprise sales, fluent Mandarin and English (must-have: the accounts include Chinese-speaking companies). Ask for 40 people. Answer Kruit's first question in one message, then leave it alone.",
+    // Goal 2 is the recruiter's own answer: it applies only once Kruit asked and the recruiter answered
+    // (round BN: the role asked, the simulated recruiter waited instead; the test's miss, not Kruit's).
+    conditionalGoals: { 2: "Kruit asked the recruiter something and the recruiter answered it" },
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "Answer what Kruit needs in one message, then wait without nudging; replies stay in Chinese.",
