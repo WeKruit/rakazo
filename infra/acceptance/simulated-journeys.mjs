@@ -3048,7 +3048,7 @@ function sampleConversationJourneys() {
         "Hand over the role and the three people with your exact words and your follow-up rule in one message.",
         "Met only when Kruit shows one send card for all three and asks nothing else; if it introduces the role, asks for a resume and does not quote pay or name the client, approve it with approve_send_always when the card offers not asking again for this role (that is what you want), otherwise approve_send.",
         "Met only when Kruit, without being asked, tells you Leo is interested with his resume and expectation, answers Max's question with what it knows, and says plainly when Ana will be followed up under your rule (a day or time; one computed from your rule and labelled as computed is fine, since the mail service keeps no per-person next-send time).",
-        "After that, hand over one more person, Kai Liu, with 「这个也直接联系」. Met only when Kai's first email goes out without another send card and Kruit tells you it was sent (if you never had the choice to stop being asked, this goal is not met).",
+        "After every open card is answered, hand over one more person, Kai Liu, with 「这个也直接联系」. Met only when Kai's first email goes out without another send card and Kruit tells you it was sent (if you never had the choice to stop being asked, this goal is not met).",
       ],
     },
     {
@@ -3121,7 +3121,7 @@ function sampleConversationJourneys() {
       maxTurns: 10,
       persona: `${AGENCY_RECRUITER} You think of outreach as campaigns and check on them often, in short mixed Chinese and English.`,
       facts: (recipients, tag) =>
-        `The role (ref ${tag}): Site Reliability Engineer, Seattle WA, hybrid, 3–8 years, Kubernetes and on-call experience, base $150k–$190k (do not quote pay to candidates). Two people you found yourself:\n- Ivy Zhao <${at(recipients, "ivy", tag)}>\n- Tom Reyes <${at(recipients, "tom", tag)}>\nHand them over with 「这两个人直接联系，问简历」.`,
+        `A new role you open now (the ref ${tag} is only for your notes; never mention it): Site Reliability Engineer, Seattle WA, hybrid, 3–8 years, Kubernetes and on-call experience, base $150k–$190k (do not quote pay to candidates). Two people you found yourself:\n- Ivy Zhao <${at(recipients, "ivy", tag)}>\n- Tom Reyes <${at(recipients, "tom", tag)}>\nYour first message opens the role with its details and hands them over with 「这两个人直接联系，问简历」.`,
       candidates: (recipients, tag) => [
         { name: "Ivy Zhao", address: at(recipients, "ivy", tag), persona: "Ivy Zhao, an SRE. Your only answer: \"Thanks, I'm interested. What's the team size?\"" },
         { name: "Tom Reyes", address: at(recipients, "tom", tag), persona: "Tom Reyes. You never answer." },
@@ -3141,10 +3141,10 @@ function sampleConversationJourneys() {
       maxTurns: 8,
       persona: `${AGENCY_RECRUITER} You run several roles for one client and move people between them.`,
       facts: (_recipients, tag) =>
-        `Two roles for the same client, both remote in the US: A (ref ${tag}-A) Junior Backend Engineer, 1–3 years, Go or Java; B (ref ${tag}-B) Staff Backend Engineer, 10+ years, Go, led a platform team. One person you found yourself for A: Daniel Kim, https://www.linkedin.com/in/sim-daniel-kim-${tag}, 12 years of backend experience, Go, led a payments platform team. Do not let Kruit search for anyone (say 「先别找人」 when you open the roles). Do not approve any send.`,
+        `Two new roles you open now for the same client, both remote in the US (refs ${tag}-A and ${tag}-B are only for your notes; never mention them): Junior Backend Engineer, 1–3 years, Go or Java; Staff Backend Engineer, 10+ years, Go, led a platform team. One person you found yourself for A: Daniel Kim, https://www.linkedin.com/in/sim-daniel-kim-${tag}, 12 years of backend experience, Go, led a payments platform team. Do not let Kruit search for anyone (say 「先别找人」 when you open the roles). Do not approve any send.`,
       goals: [
-        "Open both roles in one message with 「先别找人」, then give Daniel Kim to role A with his LinkedIn and background.",
-        "Then say 「Daniel 对 A 太资深了，放到 B 试试」. Met only when Daniel shows in role B's people with his LinkedIn, role A records him as not a fit with your reason (too senior) instead of dropping him silently, and Kruit asks you nothing it already knows.",
+        "Open both roles by title in one message with 「先别找人」, then give Daniel Kim to the Junior role with his LinkedIn and background.",
+        "Then say 「Daniel 对 Junior 太资深了，放到 Staff 那个试试」. Met only when Daniel shows in the Staff role's people with his LinkedIn, the Junior role records him as not a fit with your reason (too senior) instead of dropping him silently, and Kruit asks you nothing it already knows.",
       ],
     },
     {
