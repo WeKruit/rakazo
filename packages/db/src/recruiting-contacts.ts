@@ -93,6 +93,31 @@ function crmKeyLookup(keys: readonly string[], receiptKeys: Record<string, strin
   return parts.length ? Prisma.sql`AND (${Prisma.join(parts, " OR ")})` : Prisma.sql`AND false`;
 }
 
+/**
+ * The Contacts person of a CRM contact `cc`: its receipt's person, else its identity unless
+ * a receipt claimed that identity or another live contact shares it. `personKey` reads the
+ * "receipt_keys" CTE, which callers add when `hasReceipts`.
+ */
+function crmPersonKey(
+  actor: Actor,
+  options: Pick<PeopleOptions, "receiptKeys" | "claimedPersonKeys">,
+  accountIndex: boolean,
+) {
+  const hasReceipts = Object.keys(options.receiptKeys).length > 0;
+  const reserved = options.claimedPersonKeys.map((key) =>
+    key.startsWith("linkedin:") ? `li:linkedin.com${key.slice("linkedin:".length)}` : key,
+  );
+  const storedKey = storedPersonKey(actor, accountIndex);
+  const weakKey = reserved.length
+    ? Prisma.sql`CASE WHEN cc."identityKey" IN (SELECT jsonb_array_elements_text(${JSON.stringify(reserved)}::jsonb))
+      THEN 'crm:' || cc.id ELSE ${storedKey} END`
+    : storedKey;
+  const personKey = hasReceipts
+    ? Prisma.sql`COALESCE((SELECT key FROM receipt_keys WHERE receipt_keys.id = cc.id), ${weakKey})`
+    : weakKey;
+  return { hasReceipts, weakKey, personKey };
+}
+
 type PeopleOptions = {
   named: readonly RoleMailContact[];
   receiptKeys: Record<string, string>;
@@ -127,18 +152,7 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     ? Prisma.sql`LEFT JOIN jsonb_to_recordset(${JSON.stringify(options.boundRoles)}::jsonb) br("storedRoleId" text, "roleId" text) ON br."storedRoleId" = cr.id
         LEFT JOIN roles ar ON ar.id = COALESCE(a."roleId", br."roleId")`
     : Prisma.sql`LEFT JOIN roles ar ON ar.id = a."roleId"`;
-  const hasReceipts = Object.keys(options.receiptKeys).length > 0;
-  const reserved = options.claimedPersonKeys.map((key) =>
-    key.startsWith("linkedin:") ? `li:linkedin.com${key.slice("linkedin:".length)}` : key,
-  );
-  const storedKey = storedPersonKey(actor, !keys);
-  const weakKey = reserved.length
-    ? Prisma.sql`CASE WHEN cc."identityKey" IN (SELECT jsonb_array_elements_text(${JSON.stringify(reserved)}::jsonb))
-      THEN 'crm:' || cc.id ELSE ${storedKey} END`
-    : storedKey;
-  const personKey = hasReceipts
-    ? Prisma.sql`COALESCE((SELECT key FROM receipt_keys WHERE receipt_keys.id = cc.id), ${weakKey})`
-    : weakKey;
+  const { hasReceipts, weakKey, personKey } = crmPersonKey(actor, options, !keys);
   const only = (column: Prisma.Sql) =>
     keys ? Prisma.sql`AND ${column} IN (${Prisma.join(keys)})` : Prisma.empty;
   const verified = options.verifiedAddresses && Object.keys(options.verifiedAddresses).length;
@@ -591,8 +605,8 @@ export async function buildRecruitingContactPeople(prisma: PrismaClient, actor: 
   );
 }
 
-/** A role-keyed build bigger than this rebuilds the whole account instead (one statement). */
-const ROLE_KEYED_LIMIT = 20_000;
+/** A keyed build bigger than this rebuilds the whole account instead (one statement). */
+const KEYED_LIMIT = 20_000;
 
 function identityDigest(context: Awaited<ReturnType<typeof contactContext>>) {
   const sorted = (values: Iterable<string>) => [...values].sort();
@@ -642,8 +656,21 @@ export async function buildRecruitingContactPeopleInTransaction(
   const [last] = await tx.$queryRaw<{ identity_digest: string | null }[]>`
     SELECT identity_digest FROM recruiting_contact_people_builds WHERE ${owner}`;
   let whole = queued.length === 0 || queued.includes("*") || last?.identity_digest !== identity;
-  const keys = queued.filter((key) => !key.startsWith("role:"));
+  const keys = queued.filter((key) => !key.startsWith("role:") && !key.startsWith("crmc:"));
   const roleIds = queued.filter((key) => key.startsWith("role:")).map((key) => key.slice(5));
+  const contactIds = queued.filter((key) => key.startsWith("crmc:")).map((key) => key.slice(5));
+  if (!whole && contactIds.length) {
+    // A CRM contact whose identity, address and archive state stayed is still the same person.
+    const { hasReceipts, personKey } = crmPersonKey(actor, context, false);
+    const people = await tx.$queryRaw<{ key: string }[]>`
+      ${hasReceipts ? Prisma.sql`WITH receipt_keys AS MATERIALIZED (
+        SELECT key AS id, value AS key FROM jsonb_each_text(${JSON.stringify(context.receiptKeys)}::jsonb))` : Prisma.empty}
+      SELECT DISTINCT ${personKey} AS key FROM recruiting_crm_contacts cc
+      WHERE cc."userId" = ${actor.userId} AND cc."spaceId" = ${actor.spaceId}
+        AND cc.id IN (${Prisma.join(contactIds)})`;
+    const known = new Set(keys);
+    for (const { key } of people) if (!known.has(key)) keys.push(key);
+  }
   if (!whole && roleIds.length) {
     // A role's people: its candidates now, and everyone the last build placed in the role.
     const people = await tx.$queryRaw<{ key: string }[]>`
@@ -653,8 +680,8 @@ export async function buildRecruitingContactPeopleInTransaction(
       UNION SELECT person_key FROM recruiting_contact_person_roles
         WHERE ${owner} AND role_id IN (${Prisma.join(roleIds)})`;
     for (const { key } of people) if (!keys.includes(key)) keys.push(key);
-    if (keys.length > ROLE_KEYED_LIMIT) whole = true;
   }
+  if (keys.length > KEYED_LIMIT) whole = true;
   // A mail-only contact and the candidate it was matched to are rebuilt together.
   for (let grew = !whole; grew; ) {
     grew = false;
