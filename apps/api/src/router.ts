@@ -252,6 +252,7 @@ import {
   readRecruitingRoleOutreach,
   readSavedInterviews,
   readSavedRoleInterest,
+  readSentPeople,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -4200,6 +4201,9 @@ export function createRouter(deps: RouterDeps) {
           input,
         ),
       ),
+      sentPeople: authed.recruiting.sentPeople.handler(({ context, input }) =>
+        readSentPeople(deps.prisma, context.actor, input),
+      ),
       contacts: {
         list: authed.recruiting.contacts.list.handler(({ context, input }) =>
           listRecruitingAccountContacts(deps.prisma, context.actor, input),
@@ -4224,6 +4228,8 @@ export function createRouter(deps: RouterDeps) {
           context.actor,
           await resolveThreadTarget(deps.prisma, context.actor, input),
           input,
+          // A page's role list comes from the CRM sync's copy; only access is checked live.
+          input.operation === "roles" ? { source: "projection" } : undefined,
         ),
       ),
       crmSyncedRoles: authed.recruiting.crmSyncedRoles.handler(async ({ context, input }) => {

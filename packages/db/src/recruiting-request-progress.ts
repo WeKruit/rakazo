@@ -304,6 +304,7 @@ export async function roleRequestFacts(
     activeSearchRunId: string | null;
     searchReadIssue: unknown;
     sourceUpdates: number | null;
+    searchSteps: number | null;
     sourceStarted: boolean | null;
     unconfirmedSearch: boolean;
     searchDelivery: "pending" | "blocked" | null;
@@ -455,6 +456,7 @@ export async function roleRequestFacts(
       CASE WHEN NOT active.result ? 'recruitingTerminalEffectId' THEN active.result#>'{recruitingSearchRead,issue}' END AS "searchReadIssue",
       CASE WHEN jsonb_typeof(active.result#>'{recruitingSearchPreview,eventIds}')='array' THEN
         (active.result#>>'{recruitingSearchPreview,sources}')::integer END AS "sourceUpdates",
+      (active.result#>>'{recruitingSearchPreview,steps}')::integer AS "searchSteps",
       (active.result#>>'{recruitingSearchPreview,started}')::boolean AS "sourceStarted",
       active.status='uncertain' AS "unconfirmedSearch", d.state AS "searchDelivery",
       EXISTS(SELECT 1 FROM observed a WHERE a."roleId"=r.id AND a.saved) AS "resultsSaved",
@@ -504,10 +506,11 @@ export async function roleRequestFacts(
         ...(row.activeSearchRunId &&
         !row.stopped &&
         !row.searchDelivery &&
-        (row.sourceUpdates || row.sourceStarted)
+        (row.sourceUpdates || row.searchSteps || row.sourceStarted)
           ? {
               sourceProgress: {
                 sources: row.sourceUpdates ?? 0,
+                ...(row.searchSteps ? { steps: row.searchSteps } : {}),
                 started: Boolean(row.sourceStarted),
               },
             }
