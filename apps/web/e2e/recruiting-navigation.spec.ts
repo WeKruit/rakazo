@@ -261,7 +261,7 @@ for (const width of [390, 1440]) {
     await expect(candidate).toHaveCount(0);
     fixture.writeResults([], { ...zero, sourceProgress: { started: true, sources: 3 } });
     fixture.announce();
-    const sourcesOnly = "0 shortlisted candidates · Source updates received: 3";
+    const sourcesOnly = "0 shortlisted candidates · Searching, 3 profiles read";
     await expect(resultProgress).toHaveText(sourcesOnly);
     await nav.read(() =>
       expect(firstRole.getByTestId("role-activity")).toHaveText(`Searching… · ${sourcesOnly}`),
