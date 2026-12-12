@@ -474,6 +474,9 @@ function watchRoleStates(rpc, since, { firstPerson = false } = {}) {
       const replying = Date.now() < replyPendingUntil;
       const changed = await changeOrTimeout(rpc, replying ? 3_000 : 30_000);
       if (!running) break;
+      // While a reply is pending, read the state first: listing every chat's messages takes
+      // seconds, and the reading should be as close to the wake as it can be (round BU: 12 s gap).
+      if (replying) await measure({});
       const written = [];
       for (const group of await activeGroupsOf(rpc).catch(() => []))
         for (const message of await messagesOf(rpc, group.id).catch(() => []))
@@ -481,7 +484,7 @@ function watchRoleStates(rpc, since, { firstPerson = false } = {}) {
             seen.add(message.id);
             written.push(message.id);
           }
-      if (written.length || (early && changed) || replying) await measure(written.length ? { after: written } : {});
+      if (written.length || (early && changed)) await measure(written.length ? { after: written } : {});
       if (written.length) replyPendingUntil = 0;
     }
   })();
