@@ -289,6 +289,8 @@ export type ConnectorEvent =
       logIds?: string[];
       /** The provider call was invoked; its side effect may have occurred despite the error. */
       outcome?: "uncertain";
+      /** The provider's HTTP status, when it answered with one. */
+      status?: number;
     };
 
 export interface ConnectorCapabilities {
