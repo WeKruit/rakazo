@@ -58,7 +58,7 @@ export async function classifyExaRequest(input, init) {
     const body = json(await bodyText(input, init));
     const pages = body?.ids ?? body?.urls;
     const key = Array.isArray(pages) ? `:${[...pages].sort().join(" ")}` : "";
-    return { kind: `${path.slice(1)}${path === "/contents" ? key : ""}` };
+    return { kind: `${path.slice(1)}${path === "/contents" ? key : ""}`, pages: path === "/contents" ? pages : undefined };
   }
   return null;
 }
@@ -97,11 +97,20 @@ export function exaCassette({ mode, file, upstream, now = Date.now, log = consol
   const load = () => {
     if (tape) return tape;
     if (!existsSync(file)) throw new Error("The search cassette to replay is missing");
-    tape = { calls: new Map(), polls: new Map(), events: new Map(), cancels: new Map() };
+    tape = { calls: new Map(), polls: new Map(), events: new Map(), cancels: new Map(), pages: new Map() };
     for (const line of readFileSync(file, "utf8").split("\n")) {
       const entry = json(line);
       if (!entry) continue;
       if (entry.type === "call") tape.calls.set(`${entry.kind}#${entry.seq}`, entry);
+      // Page contents are the same whichever batch read them, so they are kept page by page too.
+      if (entry.type === "call" && entry.kind.startsWith("contents") && entry.status === 200) {
+        const body = json(entry.body);
+        for (const result of body?.results ?? [])
+          tape.pages.set(result.url ?? result.id, {
+            result,
+            status: (body.statuses ?? []).find((s) => s.id === result.url || s.id === result.id),
+          });
+      }
       if (entry.type === "poll") (tape.polls.get(entry.runId) ?? tape.polls.set(entry.runId, []).get(entry.runId)).push(entry);
       if (entry.type === "event") {
         const list = tape.events.get(entry.runId) ?? tape.events.set(entry.runId, []).get(entry.runId);
@@ -233,6 +242,15 @@ export function exaCassette({ mode, file, upstream, now = Date.now, log = consol
       return poll ? answer(poll, restamp(poll.body, run)) : miss(what, input, init);
     }
     const entry = recorded.calls.get(`${what.kind}#${next(what.kind)}`);
+    if (!entry && Array.isArray(what.pages) && what.pages.every((page) => recorded.pages.has(page))) {
+      counts.replayed++;
+      const pages = what.pages.map((page) => recorded.pages.get(page));
+      return Response.json({
+        results: pages.map((page) => page.result),
+        statuses: pages.flatMap((page) => (page.status ? [page.status] : [])),
+        costDollars: { total: 0 },
+      });
+    }
     if (!entry) return miss(what, input, init);
     counts.replayed++;
     if (what.rpcId !== undefined) {

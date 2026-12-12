@@ -20,6 +20,8 @@ function provider(clock) {
       return new Response("id: e1\nevent: agent_run.started\ndata: {}\n\n", { headers: { "content-type": "text/event-stream" } });
     if (url.pathname === "/agent/runs/agent_run_1")
       return Response.json(clock.t >= 30_000 ? { id: "agent_run_1", status: "completed", output: { people: [{ name: "A" }] } } : { id: "agent_run_1", status: "running" });
+    if (url.pathname === "/contents")
+      return Response.json({ results: [{ url: "linkedin.com/in/a", summary: "A" }, { url: "linkedin.com/in/b", summary: "B" }], statuses: [{ id: "linkedin.com/in/b", status: "success" }] });
     if (url.pathname === "/search") return Response.json({ results: [{ url: "linkedin.com/in/a" }], costDollars: { total: 0.007 } });
     if (url.hostname === "mcp.exa.ai")
       return Response.json({ jsonrpc: "2.0", id: JSON.parse(init.body).id, result: { content: [{ type: "text", text: "found" }] } });
@@ -41,6 +43,7 @@ test("a recorded play replays its runs, searches and tool calls in order without
     clock.t = 31_000;
     await record(`${RUNS}/agent_run_1`, { method: "GET" });
     await record("https://api.exa.ai/search", post({ query: "SRE Austin" }));
+    await record("https://api.exa.ai/contents", post({ urls: ["linkedin.com/in/a", "linkedin.com/in/b"] }));
     await record("https://mcp.exa.ai/mcp", post({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "web_search_advanced_exa" } }));
 
     const offline = async (input) => {
@@ -59,6 +62,9 @@ test("a recorded play replays its runs, searches and tool calls in order without
     assert.equal((await (await replay("https://api.exa.ai/search", post({ query: "other words" }))).json()).results.length, 1);
     const rpc = await replay("https://mcp.exa.ai/mcp", post({ jsonrpc: "2.0", id: 42, method: "tools/call", params: { name: "web_search_advanced_exa" } }));
     assert.equal((await rpc.json()).id, 42);
+    // Pages read in one batch while recording can be asked for in another batch on replay.
+    const pages = await (await replay("https://api.exa.ai/contents", post({ urls: ["linkedin.com/in/b"] }))).json();
+    assert.equal(pages.results[0].summary, "B");
   } finally {
     await rm(dir, { recursive: true });
   }
