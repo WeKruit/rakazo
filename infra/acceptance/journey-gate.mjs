@@ -456,7 +456,7 @@ export function compactRoleState(chat, progress, people) {
       ? {
           saved: people.total,
           verified: people.qualifying,
-          pending: people.pending,
+          pending: people.notCounting ?? people.pending,
           ineligible: people.ineligible,
           countedForRequest: people.countedForRequest,
           // Counted people with a current hard requirement still unconfirmed (they count, 12-10 16:01).

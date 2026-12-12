@@ -46,7 +46,13 @@ export const RolePeopleCountsSchema = z.strictObject({
    * them may lack confirmation (round BI 12-11: a field named verified was reported as 已核实).
    */
   qualifying: z.number().int().nonnegative(),
-  pending: z.number().int().nonnegative(),
+  /**
+   * Saved candidates who do not count: a lower grade, or a hard requirement the recruiter wants
+   * confirmed is unconfirmed. Not "pending": only a running check changes them on its own, and
+   * agents reported a field named pending as people "still being verified" when none were (rounds
+   * BA, BM, BQ 12-11/12).
+   */
+  notCounting: z.number().int().nonnegative(),
   ineligible: z.number().int().nonnegative(),
   /** Qualifying candidates by the search's first grade; "ungraded" when the search gave none. */
   qualifyingByGrade: z.record(z.string(), z.number().int().nonnegative()),

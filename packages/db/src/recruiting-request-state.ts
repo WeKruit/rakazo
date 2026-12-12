@@ -86,17 +86,17 @@ export async function roleRequestState(
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
     qualifyingNotShownInChat: notShown.map(person),
-    pendingCount: pending.length,
+    notCounting: pending.length,
     // How many of them a running evidence check can still decide; the rest change only on a new
     // search, a re-check or the recruiter's word.
-    pendingAwaitingChecks: facts.awaitingLanguageChecks,
+    notCountingAwaitingChecks: facts.awaitingLanguageChecks,
     ...(detail === "detailed"
       ? {
           countedPeople: counted.map((key) => {
             const unconfirmed = facts.openRequirements.get(key) ?? [];
             return unconfirmed.length ? { ...person(key), unconfirmed } : person(key);
           }),
-          pending: pending.map((key) => ({ ...person(key), unconfirmed: facts.openRequirements.get(key) ?? [] })),
+          notCountingPeople: pending.map((key) => ({ ...person(key), unconfirmed: facts.openRequirements.get(key) ?? [] })),
         }
       : {}),
   };

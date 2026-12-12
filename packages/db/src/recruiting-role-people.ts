@@ -128,7 +128,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     candidates: 0,
     contacts: 0,
     qualifying: 0,
-    pending: 0,
+    notCounting: 0,
     ineligible: 0,
     qualifyingByGrade: {},
     shownInChat: 0,
@@ -141,7 +141,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
   const byMissing = new Map<string, { missing: string[]; people: number }>();
   for (const person of people.values()) {
     counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
-    if (person.state) counts[person.state === "verified" ? "qualifying" : person.state] += 1;
+    if (person.state) counts[person.state === "verified" ? "qualifying" : person.state === "pending" ? "notCounting" : person.state] += 1;
     if (person.state === "verified") {
       const grade = person.grade ?? "ungraded";
       counts.qualifyingByGrade[grade] = (counts.qualifyingByGrade[grade] ?? 0) + 1;

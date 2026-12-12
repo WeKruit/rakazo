@@ -51,9 +51,9 @@ describe("roleRequestState", () => {
       remaining: 1,
       searching: true,
       chatLists: 2,
-      pendingCount: 1,
+      notCounting: 1,
       // Round AR mandarin: the role waited at 35/40 for 21 pending people no check was working on.
-      pendingAwaitingChecks: 0,
+      notCountingAwaitingChecks: 0,
       qualifyingNotShownInChat: [
         { name: "Bo", candidateKey: "waiting", grade: "Promising", shownInList: null },
         { candidateKey: "extra", shownInList: null },
@@ -62,7 +62,7 @@ describe("roleRequestState", () => {
         { name: "Ada", shownInList: 2 },
         { name: "Bo", shownInList: null },
       ],
-      pending: [{ name: "Cy", unconfirmed: ["Remote, US"] }],
+      notCountingPeople: [{ name: "Cy", unconfirmed: ["Remote, US"] }],
       // Round AM change-mid: the role waited for a search started before a must-have was added,
       // and people saved after the change were never re-checked.
       runningSearchForEarlierRequirements: true,
