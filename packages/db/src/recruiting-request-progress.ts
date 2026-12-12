@@ -180,7 +180,8 @@ export type RoleRequestFacts = {
   candidates: Map<string, CandidateQualification>;
   /** Per person not ineligible, the current hard requirements the search left unconfirmed. */
   openRequirements: Map<string, string[]>;
-  verifiedPresentedSince: number;
+  /** Current hard requirements the recruiter said count only once confirmed (confirmationRequired). */
+  countedOnlyOnceConfirmed: string[];
   readyToShow: number;
   awaitingLanguageChecks: number;
   unclaimed: string[];
@@ -208,8 +209,8 @@ function emptyFacts(): RoleRequestFacts {
     progress: { requestId: null, target: null, counted: 0, remaining: null, stopped: false },
     candidates: new Map(),
     openRequirements: new Map(),
+    countedOnlyOnceConfirmed: [],
     hasSavedCandidates: false,
-    verifiedPresentedSince: 0,
     readyToShow: 0,
     awaitingLanguageChecks: 0,
     unclaimed: [],
@@ -282,7 +283,6 @@ export async function roleRequestFacts(
   db: ReadDb & Pick<PrismaClient, "user">,
   actor: Owner,
   roleIds: readonly string[],
-  since?: Date,
   unshown?: readonly string[] | "discovery",
 ) {
   const facts = new Map<string, RoleRequestFacts>();
@@ -531,6 +531,9 @@ export async function roleRequestFacts(
       role.searching = row.searching;
       facts.set(row.roleId, role);
       criteria.set(row.roleId, savedHardCriteria(row.criteria));
+      role.countedOnlyOnceConfirmed = criteria
+        .get(row.roleId)!
+        .flatMap((criterion) => (criterion.confirmationRequired ? [criterion.statement] : []));
     }
     if (!row.candidateKey) continue;
     if (row.priorOwner) {
@@ -571,10 +574,7 @@ export async function roleRequestFacts(
       role.qualifiedAwaiting.add(row.candidateKey);
       role.progress.verifiedAwaitingPresentation = role.qualifiedAwaiting.size;
     }
-    if (row.inRequest && qualification.state === "verified") {
-      role.progress.counted++;
-      if (since && row.firstShownAt && row.firstShownAt > since) role.verifiedPresentedSince++;
-    }
+    if (row.inRequest && qualification.state === "verified") role.progress.counted++;
   }
   for (const { progress, calibrated } of facts.values()) {
     if (progress.target !== null)
@@ -627,7 +627,7 @@ export async function assignQualifiedRequestPeople(
 ) {
   if (Array.isArray(source) && !source.length) return;
   await lockRequestOwners(tx, scope);
-  const facts = (await roleRequestFacts(tx, scope, [scope.roleId], undefined, source)).get(
+  const facts = (await roleRequestFacts(tx, scope, [scope.roleId], source)).get(
     scope.roleId,
   );
   const progress = facts?.progress;
@@ -686,7 +686,7 @@ export function outstandingDiscoveryPlaces(facts: RoleRequestFacts) {
 export class RecruitingDiscoveryDeferred extends Error {}
 
 export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">, scope: Scope) {
-  const facts = (await roleRequestFacts(db, scope, [scope.roleId], undefined, "discovery")).get(
+  const facts = (await roleRequestFacts(db, scope, [scope.roleId], "discovery")).get(
     scope.roleId,
   );
   if (!facts) throw new IsolationError();
@@ -728,8 +728,11 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   // search for the new requirements starts now and takes the slot, while the earlier one runs to
   // its end and its people are saved and re-checked (recruiter 12-10: no waiting on a change;
   // cancelling would return none of its people and still be charged).
+  // Only the search holding the request's slot blocks a new one. With the slot empty, what still
+  // runs is a search the change already superseded (round BL change-mid: the search for the new
+  // requirements took the slot, was refused and freed it, and the retry was told "in flight").
   const supersedes = facts.searching ? await supersededSearch(db, scope, requestId) : undefined;
-  if (facts.searching && supersedes === undefined)
+  if (facts.searching && supersedes === undefined && (await searchSlotHeld(db, scope, requestId)))
     throw new RecruitingDiscoveryDeferred("A search is already in flight. Collect its result before starting another.");
   const sampleOpen = facts.replacementCalibration
     ? RECRUITING_CALIBRATION_ROUND_SIZE
@@ -759,6 +762,13 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   return { requestId, target, counted, remaining, stopped, maxPeople, ...(supersedes ? { supersedes } : {}) };
 }
 
+async function searchSlotHeld(db: ReadDb, scope: Scope, requestId: string) {
+  const [held] = await db.$queryRaw<{ held: boolean }[]>(Prisma.sql`
+    SELECT "activeSearchKey" IS NOT NULL AS held FROM recruiting_search_requests
+    WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId}`);
+  return held?.held ?? false;
+}
+
 /** The in-flight search's slot key when it was started for older hard requirements. */
 export async function supersededSearch(db: ReadDb, scope: Scope, requestId: string) {
   const [active] = await db.$queryRaw<{ key: string; revision: number | null }[]>(Prisma.sql`
@@ -784,7 +794,7 @@ export async function continueRoleDiscovery(
   minimumShortage = 1,
 ) {
   await assignQualifiedRequestPeople(tx, key, "discovery", expectedRequestId);
-  const facts = (await roleRequestFacts(tx, key, [key.roleId], undefined, "discovery")).get(
+  const facts = (await roleRequestFacts(tx, key, [key.roleId], "discovery")).get(
     key.roleId,
   );
   if (

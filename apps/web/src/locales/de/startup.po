@@ -130,6 +130,10 @@ msgstr ""
 #. placeholder {0}: progress.shortlistedCount
 #: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{found} of {target} found"
+msgstr "{found} von {target} gefunden"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "{0} shortlisted candidates"

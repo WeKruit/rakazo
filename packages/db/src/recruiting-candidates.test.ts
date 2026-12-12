@@ -4786,16 +4786,8 @@ describe("native candidate shortlist", () => {
       shortlisted: true,
       revision: 1,
     });
-    expect(createThreadMessageInTransaction).toHaveBeenCalledWith(
-      f.tx,
-      expect.objectContaining({
-        role: "bot",
-        botId: "bot",
-        runId: "run",
-        threadId: "thread",
-        clientNonce: "recruiting-shortlist:save",
-      }),
-    );
+    // The agent reports its own shortlist; no record line is written into the conversation.
+    expect(createThreadMessageInTransaction).not.toHaveBeenCalled();
     expect(f.saveEffect).toMatchObject({ status: "completed", result: saved });
     expect(appendEventInTransaction).toHaveBeenCalledWith(
       f.tx,
@@ -4817,8 +4809,8 @@ describe("native candidate shortlist", () => {
     ).toEqual(saved);
     expect(candidate).toMatchObject({ shortlisted: false, revision: 2 });
     expect(f.tx.recruitingCandidate.updateMany).toHaveBeenCalledTimes(2);
-    expect(createThreadMessageInTransaction).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(createThreadMessageInTransaction).mock.calls[1]![1].role).toBe("user");
+    expect(createThreadMessageInTransaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createThreadMessageInTransaction).mock.calls[0]![1].role).toBe("user");
   });
 
   it.each([

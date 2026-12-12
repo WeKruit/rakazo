@@ -61,7 +61,7 @@ export function productMailSql(
         FROM recruiting_candidate_occurrences o JOIN mail_roles r ON r.id = o."roleId"
         WHERE o.email IS NOT NULL
         UNION ALL
-        SELECT c."roleId", lower(btrim(p.profile->>'email')), c."candidateKey"
+        SELECT c."roleId", p.email, c."candidateKey"
         FROM recruiting_candidates c JOIN mail_roles r ON r.id = c."roleId"
         JOIN recruiting_saved_profiles p ON p."personKey" = c."candidateKey"
           AND p."ownerUserId" = ${actor.userId} AND p."spaceId" = ${actor.spaceId}
@@ -85,13 +85,9 @@ export function productMailSql(
       WHERE g.payload->'sent' = 'true'::jsonb AND nullif(g.payload->>'messageId', '') IS NOT NULL
     ),
     observed_mail AS (
-      SELECT m.role_id, lower(btrim(a.email)) AS email, m.direction, m.message_at AS at
+      SELECT m.role_id, a.email, m.direction, m.message_at AS at
       FROM recruiting_inbox_messages m JOIN mail_roles r ON r.id = m.role_id
-      CROSS JOIN LATERAL jsonb_array_elements_text(
-        CASE WHEN m.direction = 'received' THEN jsonb_build_array(m.email->>'sender')
-          WHEN m.direction = 'sent' AND jsonb_typeof(m.email->'recipients') = 'array'
-            THEN m.email->'recipients' ELSE '[]'::jsonb END
-      ) a(email)
+      CROSS JOIN LATERAL unnest(m.addresses) a(email)
       WHERE m.user_id = ${actor.userId} AND m.space_id = ${actor.spaceId} AND m.message_at IS NOT NULL
       UNION ALL
       SELECT c."roleId", lower(btrim(sent.key)), 'sent',

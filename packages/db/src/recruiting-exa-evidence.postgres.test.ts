@@ -248,7 +248,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       hardCriteria: [finding("experience", "At least seven years", "confirmed"), finding("license", "Arizona license", "insufficient")],
     });
     const state = async () =>
-      (await recruiting.roleRequestFacts(prisma, actor, [roleId], undefined, [key])).get(roleId)!.candidates.get(key)?.state;
+      (await recruiting.roleRequestFacts(prisma, actor, [roleId], [key])).get(roleId)!.candidates.get(key)?.state;
     expect(await state()).toBe("pending");
     await revise(2, [criterion("experience", "At least seven years", "hard"), criterion("license", "Arizona license", "preferred")]);
     expect(await state()).toBe("verified");
@@ -1271,6 +1271,21 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             await check(start + 200_000);
             expect(await wakes()).toHaveLength(2);
             await Promise.all([check(start + 500_000), check(start + 500_000)]);
+            if (failure === "unpublished") {
+              // A delivered notice is not sent again (user decision 12-11); the role's turn end
+              // (continueOpenRequest) continues a request whose saved verified people are unshown.
+              expect(await wakes()).toHaveLength(2);
+              await prisma.$transaction((tx) =>
+                recruiting.continueRoleDiscovery(
+                  tx,
+                  scope,
+                  "turn-ended:0",
+                  f.message.id,
+                  false,
+                  Number.NEGATIVE_INFINITY,
+                ),
+              );
+            }
             const attempts = await wakes();
             expect(attempts).toHaveLength(3);
             const resumed = attempts.at(-1)!;
@@ -2936,7 +2951,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       candidates: keys.length,
       contacts: 1,
       stageTestContacts: ["Test"],
-      verified: 1,
+      qualifying: 1,
       pending: keys.length - 1,
       shownInChat: keys.length,
       countedForRequest: 1,

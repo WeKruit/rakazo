@@ -822,6 +822,37 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       contacted: 0,
       replied: 0,
     });
+    // Addresses also come from the recruiter's saved profile, and a sent message counts each recipient.
+    await prisma.recruitingSavedProfile.create({
+      data: {
+        ownerUserId: userId,
+        spaceId,
+        personKey: "a",
+        provider: "supplied",
+        sourceEffectId: `${second}-profile`,
+        fetchedAt: new Date(),
+        profile: { email: " Saved-A@Example.TEST " },
+      },
+    });
+    await prisma.recruitingInboxMessage.create({
+      data: {
+        ...incoming,
+        id: `${second}-sent`,
+        roleId: second,
+        dedupeKey: "second-sent",
+        direction: "sent",
+        email: {
+          sender: "recruiter@example.test",
+          recipients: [" saved-a@example.test ", "B@example.test"],
+        },
+      },
+    });
+    expect((await readRecruitingRoleOutreach(prisma, actor, [second])).get(second)).toEqual({
+      contacted: 2,
+      replied: 0,
+    });
+    await prisma.recruitingInboxMessage.delete({ where: { id: `${second}-sent` } });
+    await prisma.recruitingSavedProfile.deleteMany({ where: { spaceId, ownerUserId: userId, personKey: "a" } });
     expect(
       (
         await listBuilt(prisma, actor, {
