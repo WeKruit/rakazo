@@ -6,7 +6,7 @@ vi.mock("./recruiting-request-progress.js", () => ({
   supersededSearch: vi.fn(async () => "search-before-change"),
 }));
 vi.mock("./recruiting-assessments.js", () => ({
-  shownPeopleNeedingRecheck: vi.fn(async () => ["shown"]),
+  shownPeopleRecheck: vi.fn(async () => ({ notStarted: ["shown"], running: [], finishedWithoutResult: [] })),
 }));
 import { roleRequestState } from "./recruiting-request-state.js";
 
