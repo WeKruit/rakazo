@@ -38,6 +38,21 @@ describe("recruitingRoundListText", () => {
     expect(text).not.toContain("An older reason");
   });
 
+  it("keeps the search's English reason sentence out of a Chinese list", async () => {
+    // Round BP 12-12: "All four requirements are documented." under people in a Chinese chat.
+    const text = await recruitingRoundListText(
+      {
+        $queryRaw: vi.fn(async () => [{ candidateKey: "p", reason: "All four requirements are documented." }]),
+        recruitingAssessment: { findMany: vi.fn(async () => []) },
+        recruitingCandidateOccurrence: {
+          findMany: vi.fn(async () => [{ candidateKey: "p", name: "P", reason: "All four requirements are documented." }]),
+        },
+      } as never,
+      { threadId: "thread-1", spaceId: "space-1", roleId: "role-1", candidateKeys: ["p"], chinese: true },
+    );
+    expect(text).not.toContain("documented");
+  });
+
   it("describes a judged person by the verdicts, never by the profile's opening words", async () => {
     const prisma = {
       recruitingCandidateOccurrence: {
