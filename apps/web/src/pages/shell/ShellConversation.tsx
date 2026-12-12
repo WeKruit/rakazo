@@ -257,6 +257,12 @@ export function ShellConversation({
     else onAttachmentPick(files);
   };
   const transcriptAskIds = answerableAskIds;
+  const latestRoundId = useMemo(() => {
+    for (let i = transcriptMessages.length - 1; i >= 0; i--)
+      for (const block of transcriptMessages[i]!.blocks)
+        if (block.kind === "text" && block.recruitingRoundList?.roundId) return block.recruitingRoundList.roundId;
+    return undefined;
+  }, [transcriptMessages]);
   // A calibration round's votes go on the open card of the run whose call recorded the round.
   const askKey = inGroup && !emptyCrmChat ? transcriptAskIds.join(",") : "";
   const calibration = useKeyedRead(
@@ -907,7 +913,7 @@ export function ShellConversation({
                   }
                 />
               ) : (
-                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh} : null}>
+                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh,latestRoundId} : null}>
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
