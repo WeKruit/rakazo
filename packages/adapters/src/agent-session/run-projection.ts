@@ -44,7 +44,6 @@ import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
 export { toolResultError } from "./tool-result-error.js";
 
 import { TAKEOVER_RESUME_CHECKPOINTS } from "../takeover-resume.js";
-import { userProgressClientNonce } from "../user-progress.js";
 
 /**
  * Agent output projected into the rows the web app reads: `tasks`, `runs`, `messages`, `events`
@@ -995,7 +994,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     const committed = await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
         // Thread row first, then the run row: the order clearThread and finalizeRun lock in.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR NO KEY UPDATE`;
         const row = await tx.run.findUnique({
           where: { id: event.runId },
           select: { status: true, startedAt: true, trigger: true },
@@ -1089,14 +1088,14 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
 
   return {
     /** A progress line beside the coming answer, kept apart from the run's steps and reply. */
-    async postProgress(runId: string, text: string) {
-      const run = runs.get(runId);
-      if (run)
-        await publishMessage(deps, messageRun(run), "bot", [{ kind: "text", text }], true, userProgressClientNonce(run.id));
-    },
     async postText(runId: string, text: string, sdkMessageId: string, replyToMessageId?: string) {
       const run = runs.get(runId);
       if (run) await postText(run, text, sdkMessageId, replyToMessageId);
+    },
+    /** A run that posts no reply of its own (a role's background turn) leaves no steps row. */
+    dropSteps(runId: string) {
+      const run = runs.get(runId);
+      if (run) run.steps = [];
     },
     async startTool(runId: string, name: string, id: string, args: Record<string, unknown>) {
       const run = runs.get(runId);

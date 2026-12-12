@@ -54,6 +54,7 @@ import {
 } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
+  campaignInterested,
   catalogApprovalDetails,
   INSTANTLY_MCP_ENDPOINT,
   matchRoleCandidateIdentities,
@@ -64,7 +65,7 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, RoleFence, ThreadEvents } from "@rakazo/db";
 import * as recruiting from "@rakazo/db";
 import {
   AccountPlanLimitError,
@@ -73,6 +74,7 @@ import {
   IsolationError,
   projectRecruitingInboxMessages,
   RecruitingConflictError,
+  rememberRecruitingCampaignInterest,
   rememberRecruitingSequenceObservation,
   roleCampaignKey,
   roleRepliesCampaignMailbox,
@@ -95,9 +97,16 @@ import {
   createRecruitingCandidateReportReader,
   lookedUpContacts,
 } from "./recruiting/search/research.js";
+import type { AccountCorrespondenceReads } from "./recruiting-account-reads.js";
+import {
+  accountCorrespondenceReads,
+  accountMcpServers,
+  accountSchedulingPlans,
+} from "./recruiting-account-reads.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import {
   receivedEmailFiles,
+  refreshInboxBehindSavedMail,
   refreshRecruitingCorrespondence,
 } from "./recruiting-live-correspondence.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
@@ -917,6 +926,8 @@ export async function getRecruitingRoleCampaign(
         : {}),
     };
     if (result.campaign) {
+      // Saved only from a read that listed every lead, so Home can count from it without asking.
+      const interested = campaignInterested(result);
       const snapshot = {
         botId: assignment.botId,
         roleId: workspace.role.id,
@@ -930,6 +941,16 @@ export async function getRecruitingRoleCampaign(
       deps.deferSequenceObservation?.(async () => {
         if (deps.stillAuthorized && !(await deps.stillAuthorized())) throw new IsolationError();
         await rememberRecruitingSequenceObservation(deps.prisma, actor, snapshot);
+        if (interested !== null)
+          await rememberRecruitingCampaignInterest(deps.prisma, actor, {
+            roleId: snapshot.roleId,
+            serverId: snapshot.serverId,
+            campaignId: result.campaign!.id,
+            sourceRevision: snapshot.sourceRevision,
+            observedAt,
+            interested,
+            leads: result.leads.length,
+          });
       });
     }
     return result;
@@ -951,6 +972,7 @@ async function recruitingReplyOutcomes(
     revision: number;
     assignments: { botId: string; allowAllTools: boolean; allowedTools: unknown }[];
   }[],
+  fences?: RoleFence[],
 ) {
   const tool = "native_instantly_reply_to_email";
   const grants = (source: (typeof sources)[number], botId: string) =>
@@ -1087,10 +1109,7 @@ async function recruitingReplyOutcomes(
     if (!current || current.revision !== operation.revision || !grants(current, operation.botId))
       throw new IsolationError();
   }
-  const current = await recruiting.getRecruitingWorkspace(prisma, actor, {
-    threadId: target.threadId,
-  });
-  if (current?.role.id !== roleId) throw new IsolationError();
+  await recruiting.fenceThreadRole(prisma, actor, { threadId: target.threadId, roleId }, fences);
   return { operations, partial: effects.length > 100 };
 }
 
@@ -1149,6 +1168,10 @@ export async function getRecruitingCorrespondence(
     allContacts?: boolean;
     /** The workspace this same request just read for the thread, so it is not read again. */
     workspace?: Awaited<ReturnType<typeof recruiting.getRecruitingWorkspace>>;
+    /** Account facts every role of one account read shares (see `accountCorrespondenceReads`). */
+    shared?: AccountCorrespondenceReads;
+    /** The caller shows only the role's interviews (Home): mail outcomes and imported history are not read. */
+    eventsOnly?: boolean;
     savedReceipts?: {
       /** Worker-only exact receipt selection; the canonical owner/thread fences still apply. */
       effectId?: string;
@@ -1175,22 +1198,12 @@ export async function getRecruitingCorrespondence(
         : await recruiting.getRecruitingWorkspace(prisma, actor, { threadId: target.threadId });
     timer?.mark("mailWorkspaceMs");
     const botIds = target.kind === "group" ? target.memberBotIds : [target.botId];
-    const servers = await prisma.mcpServer.findMany({
-      where: { userId: actor.userId, spaceId: actor.spaceId },
-      select: {
-        id: true,
-        name: true,
-        endpoint: true,
-        transport: true,
-        secretId: true,
-        enabled: true,
-        revision: true,
-        assignments: {
-          where: { userId: actor.userId, spaceId: actor.spaceId, botId: { in: botIds } },
-          select: { botId: true, allowAllTools: true, allowedTools: true },
-        },
-      },
-    });
+    const shared = page.shared ?? accountCorrespondenceReads();
+    shared.servers ??= accountMcpServers(prisma, actor);
+    const servers = (await shared.servers).map((server) => ({
+      ...server,
+      assignments: server.assignments.filter((assignment) => botIds.includes(assignment.botId)),
+    }));
     const sourceRows = servers.map((server) => ({
       ...server,
       provider: correspondenceProvider(
@@ -1218,7 +1231,10 @@ export async function getRecruitingCorrespondence(
           let signInExpired = false;
           if (source.enabled && source.secretId && oauth) {
             try {
-              const status = await oauth.statusFor(source, actor);
+              const key = `${source.id}:${source.revision}:${source.secretId}`;
+              const signIn = shared.signIn.get(key) ?? oauth.statusFor(source, actor);
+              shared.signIn.set(key, signIn);
+              const status = await signIn;
               if (source.provider?.kind === "crm") identityConnected = status === "connected";
               else signInExpired = status === "reconnect";
             } catch (error) {
@@ -1305,7 +1321,7 @@ export async function getRecruitingCorrespondence(
           "contacts",
           productIdentity,
           oauth,
-          { allContacts: true, workspace },
+          { allContacts: true, workspace, shared },
           crmReads,
         );
         savedContacts.catch(() => undefined);
@@ -1339,20 +1355,43 @@ export async function getRecruitingCorrespondence(
         output.contacts.push(...(await savedContacts).contacts);
       }
       timer?.mark("mailInterviewContactsMs");
-      if (workspace && crmReads)
-        await refreshRecruitingCorrespondence(
-          { prisma, ...crmReads },
-          actor,
-          {
-            threadId: target.threadId,
-            roleId: workspace.role.id,
-            view,
-            contactEmails,
-            pageEnd: Number(page.cursor ?? 0) + Math.min(200, Math.max(1, page.limit ?? 50)),
-          },
-          sourceRows,
-          output,
-        );
+      if (workspace && crmReads) {
+        const scope = {
+          threadId: target.threadId,
+          roleId: workspace.role.id,
+          view,
+          contactEmails,
+          pageEnd: Number(page.cursor ?? 0) + Math.min(200, Math.max(1, page.limit ?? 50)),
+          ...(view === "interview"
+            ? {
+                plans: accountSchedulingPlans(shared, prisma, actor, {
+                  threadId: target.threadId,
+                  workspace,
+                }),
+              }
+            : {}),
+        };
+        if (view === "inbox")
+          await refreshInboxBehindSavedMail(
+            (live, signal) =>
+              refreshRecruitingCorrespondence(
+                { prisma, ...crmReads, signal },
+                actor,
+                scope,
+                sourceRows,
+                live,
+              ),
+            output,
+          );
+        else
+          await refreshRecruitingCorrespondence(
+            { prisma, ...crmReads },
+            actor,
+            scope,
+            sourceRows,
+            output,
+          );
+      }
       timer?.mark("mailRefreshMs");
       let assertNativeCurrent: (() => Promise<void>) | null = null;
       if (workspace && view === "inbox" && !page.savedReceipts) {
@@ -1525,20 +1564,21 @@ export async function getRecruitingCorrespondence(
       }
       timer?.mark("mailInboxMs");
       await assertNativeCurrent?.();
-      if (workspace && view === "interview") {
+      if (workspace && view === "interview" && !page.eventsOnly) {
         const outcomes = await recruitingReplyOutcomes(
           prisma,
           actor,
           target,
           workspace.role.id,
           sourceRows,
+          shared.fences,
         );
         output.operations = outcomes.operations;
         output.partial ||= outcomes.partial;
       }
       timer?.mark("mailOutcomesMs");
       const imported =
-        workspace && !page.savedReceipts
+        workspace && !page.savedReceipts && !page.eventsOnly
           ? await recruiting.readRecruitingImportedCorrespondence(prisma, actor, {
               threadId: target.threadId,
               roleId: workspace.role.id,
@@ -2502,19 +2542,16 @@ export async function getRecruitingCorrespondence(
               ? "empty"
               : "not_checked";
     // A late role switch cannot carry a previous role's saved mail into the new workspace.
-    const current = await prisma.thread.findFirst({
-      where: {
-        id: target.threadId,
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        activeRecruitingRoleId: workspace.role.id,
-        ...(crmBinding
-          ? { activeRecruitingRole: { crmBindingEffectId: crmBinding.bindingEffectId } }
-          : {}),
+    await recruiting.fenceThreadRole(
+      prisma,
+      actor,
+      {
+        threadId: target.threadId,
+        roleId: workspace.role.id,
+        ...(crmBinding ? { crmBindingEffectId: crmBinding.bindingEffectId } : {}),
       },
-      select: { id: true },
-    });
-    if (!current) throw new IsolationError();
+      shared.fences,
+    );
     return finish();
   });
 }
@@ -2885,16 +2922,33 @@ export async function getRecruitingCrmData(
         throw new IsolationError();
       signal.throwIfAborted();
     };
-    const unavailable = () =>
-      new ORPCError("SERVICE_UNAVAILABLE", {
+    // Every refusal reads the same to the recruiter; the log names which check refused, with
+    // field paths and failure kinds only, never record contents.
+    const unavailable = (detail?: Record<string, unknown>) => {
+      if (detail)
+        getLogger().warn("crm.read.unavailable", { operation: input.operation, ...detail });
+      return new ORPCError("SERVICE_UNAVAILABLE", {
         message: "CRM records could not be loaded. Try again.",
       });
+    };
     const parse = <T>(
-      schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } },
+      schema: {
+        safeParse(
+          value: unknown,
+        ):
+          | { success: true; data: T }
+          | { success: false; error?: { issues?: { path: PropertyKey[]; code: string }[] } };
+      },
       value: unknown,
     ): T => {
       const result = schema.safeParse(value);
-      if (!result.success) throw unavailable();
+      if (!result.success)
+        throw unavailable({
+          check: "shape",
+          issues: (result.error?.issues ?? [])
+            .slice(0, 5)
+            .map((issue) => `${issue.path.map(String).join(".")}:${issue.code}`),
+        });
       return result.data;
     };
     async function read(server: Server, tool: string, args: Record<string, unknown>) {
@@ -2948,7 +3002,14 @@ export async function getRecruitingCrmData(
         !payload ||
         !("data" in payload)
       )
-        throw unavailable();
+        throw unavailable({
+          check: "result",
+          tool,
+          failed,
+          results: results.length,
+          providerError: Boolean(result && ("error" in result || result.isError)),
+          data: Boolean(payload && "data" in payload),
+        });
       return payload.data;
     }
     const memberships: CrmMembershipReads = deps.crmMemberships ?? new Map();
@@ -3087,7 +3148,7 @@ export async function getRecruitingCrmData(
           p_role: input.crmRoleId,
         }),
       );
-      if (role.role_spec_id !== input.crmRoleId) throw unavailable();
+      if (role.role_spec_id !== input.crmRoleId) throw unavailable({ check: "consistency", at: 1 });
       await sourceFence(server, "get_crm_role");
       return role;
     }
@@ -3186,7 +3247,7 @@ export async function getRecruitingCrmData(
         ) ||
         new Set(rows.map((row) => row.id)).size !== rows.length
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 2 });
       return rows.map((row) => ({
         id: row.id,
         body: row.body,
@@ -3223,7 +3284,7 @@ export async function getRecruitingCrmData(
             !row.role_tracking[0].high_signal && row.role_tracking[0].workflow_status === null,
         )
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 3 });
       return finish({
         operation: input.operation,
         scope: "organization_candidate_roles",
@@ -3279,7 +3340,7 @@ export async function getRecruitingCrmData(
           (!associations.lead_campaigns.length ||
             associations.next_offset !== offset + associations.lead_campaigns.length))
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 4 });
       const campaign = (row: typeof associations.pipeline_campaign) =>
         row && {
           id: row.id,
@@ -3387,7 +3448,7 @@ export async function getRecruitingCrmData(
         (page.next_offset !== null &&
           (!page.campaigns.length || page.next_offset !== offset + page.campaigns.length))
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 5 });
       return finish({
         operation: input.operation,
         scope: "stored_role_campaigns",
@@ -3433,7 +3494,7 @@ export async function getRecruitingCrmData(
         new Set(page.messages.map((row) => row.id)).size !== page.messages.length ||
         (page.next_offset !== null && page.next_offset <= offset)
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 6 });
       await sourceFence(server, "list_crm_role_correspondence");
       return done(
         page.messages.map((row) => ({
@@ -3459,7 +3520,7 @@ export async function getRecruitingCrmData(
         page.leads.some((row) => !candidateIds.includes(row.candidate_id)) ||
         new Set(page.leads.map((row) => row.id)).size !== page.leads.length
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 7 });
       await sourceFence(server, "list_crm_campaigns");
       return finish({
         operation: "sequenceStats",
@@ -3490,7 +3551,7 @@ export async function getRecruitingCrmData(
         page.organization_id !== input.organizationId ||
         new Set(page.campaigns.map((row) => row.id)).size !== page.campaigns.length
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 8 });
       await sourceFence(server, "list_crm_campaigns");
       const updated = (row: (typeof page.campaigns)[number]) =>
         Date.parse(row.timestamp_updated ?? "") || 0;
@@ -3538,7 +3599,7 @@ export async function getRecruitingCrmData(
           badPage(page.next_offset, page.leads.length) ||
           new Set(page.leads.map((row) => row.id)).size !== page.leads.length
         )
-          throw unavailable();
+          throw unavailable({ check: "consistency", at: 9 });
         const ids = page.leads.flatMap((row) => (row.candidate_id ? [row.candidate_id] : []));
         const contacts = ids.length
           ? await deps.prisma.recruitingCrmContact.findMany({
@@ -3588,7 +3649,7 @@ export async function getRecruitingCrmData(
         badPage(page.next_offset, page.campaigns.length) ||
         new Set(page.campaigns.map((row) => row.id)).size !== page.campaigns.length
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 10 });
       await sourceFence(server, "list_crm_campaigns");
       return done(
         page.campaigns.map((row) => ({
@@ -3619,7 +3680,7 @@ export async function getRecruitingCrmData(
         page.role_candidate_ids?.some((id) => !page.candidate_ids.includes(id)) ||
         (input.crmRoleId && !page.role_candidate_ids)
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 11 });
       await sourceFence(server, "list_crm_candidates");
       return {
         operation: "presence",
@@ -3658,7 +3719,7 @@ export async function getRecruitingCrmData(
         ) {
           // An unlisted or inconsistent binding cannot contribute stored contacts.
           // Calendar results from other authorized sources keep their own coverage.
-          if (byId) throw unavailable();
+          if (byId) throw unavailable({ check: "consistency", at: 12 });
           throw new ORPCError("CONFLICT", {
             message: "This CRM role could not be matched unambiguously. Refresh the roles.",
           });
@@ -3686,7 +3747,7 @@ export async function getRecruitingCrmData(
           { mcpServerId: server.id, organizationId: input.organizationId },
           selectedRole.crmRoleId,
         );
-        if (stored === null) throw unavailable();
+        if (stored === null) throw unavailable({ check: "consistency", at: 13 });
         invalidateFences();
         await sourceFence(server, "list_crm_candidates");
         const query = input.query?.trim().toLocaleLowerCase();
@@ -3728,7 +3789,7 @@ export async function getRecruitingCrmData(
           ids.some((id, i) => (i ? id <= ids[i - 1]! : input.after !== undefined && id <= input.after)) ||
           (page.next_after != null && page.next_after !== ids.at(-1))
         )
-          throw unavailable();
+          throw unavailable({ check: "consistency", at: 14 });
         return finish({
           operation: input.operation,
           scope: "organization",
@@ -3768,7 +3829,7 @@ export async function getRecruitingCrmData(
           new Set(page.rows.map((row) => row.candidate_id)).size !== page.rows.length ||
           page.total === null
         )
-          throw unavailable();
+          throw unavailable({ check: "consistency", at: 15 });
         return {
           items: page.rows.map(candidate),
           total: page.total,
@@ -3825,7 +3886,7 @@ export async function getRecruitingCrmData(
         (page.next_offset !== null &&
           (!page.messages.length || page.next_offset !== offset + page.messages.length))
       )
-        throw unavailable();
+        throw unavailable({ check: "consistency", at: 16 });
       const native = await nativeRecruitingCorrespondence(deps.prisma, actor, target.threadId, {
         target: {
           mcpServerId: server.id,
@@ -3896,7 +3957,7 @@ export async function getRecruitingCrmData(
           page.next_cursor.linked_offset + page.next_cursor.unlinked_offset <=
             (input.cursor?.linked_offset ?? 0) + (input.cursor?.unlinked_offset ?? 0)))
     )
-      throw unavailable();
+      throw unavailable({ check: "consistency", at: 17 });
     await sourceFence(server, "list_crm_candidate_messages");
     return finish({
       operation: input.operation,
@@ -3919,6 +3980,7 @@ type RoleCandidatesInput = {
   query?: string | undefined;
   shortlistedOnly?: boolean | undefined;
   shortlistedSince?: string | undefined;
+  candidateKeys?: string[] | undefined;
 };
 type RoleCandidatesSourcedPage = Pick<
   ListRecruitingCandidatesOutput,
@@ -4001,8 +4063,11 @@ export async function mergeRoleCandidates(
   const crmOffset = position.o ?? 0;
   const needle = input.query?.trim().replace(/\s+/g, " ").toLowerCase();
   // ponytail: the CRM phase still reads one search row for totals, counts and the CRM binding.
-  const sourced = await sources.sourced(position.a, sourcedPhase ? limit : 1);
-  const crm = sourced.crmTarget
+  const keyed = input.candidateKeys;
+  const sourced = keyed
+    ? await sources.sourced(undefined, keyed.length, keyed)
+    : await sources.sourced(position.a, sourcedPhase ? limit : 1);
+  const crm = sourced.crmTarget && !keyed
     ? await sources.crm(sourced.crmTarget.target, crmOffset)
     : ({ status: "not_bound" } as const);
   const crmComplete =
@@ -4098,6 +4163,7 @@ export async function mergeRoleCandidates(
       sourced: {
         candidateKey: candidate.candidateKey,
         ...(candidate.origin ? { origin: candidate.origin } : {}),
+        ...(typeof candidate.discoveryCount === "number" ? { discovered: candidate.discoveryCount > 0 } : {}),
         qualification: candidate.qualification,
         ranking: candidate.ranking,
         savedProfile: candidate.savedProfile ?? null,
@@ -4123,7 +4189,7 @@ export async function mergeRoleCandidates(
     });
   };
   if (sourcedPhase) sourced.items.forEach(addSourced);
-  if (sourcedPhase && sourced.nextCursor)
+  if (sourcedPhase && sourced.nextCursor && !keyed)
     nextCursor = roleCandidatesCursor.write(scope, { a: sourced.nextCursor });
   else {
     const shown = position.k ?? 0;
@@ -4250,7 +4316,7 @@ export async function getRecruitingRoleCandidates(
   const sort = input.sort ?? "ranking";
   let contactRead: ReturnType<typeof lookedUpContacts> | undefined;
   const lookups = () => (contactRead ??= lookedUpContacts(deps.prisma, actor));
-  return mergeRoleCandidates(input, {
+  const merged = await mergeRoleCandidates(input, {
     sourced: (cursor, limit, exactKeys) =>
       timed(
         "candidatesSavedMs",
@@ -4300,6 +4366,7 @@ export async function getRecruitingRoleCandidates(
       ),
     crm: (binding, offset) => timed("candidatesCrmMs", readCrm(binding, offset)),
   });
+  return { ...merged, roleId };
   async function readCrm(
     binding: RecruitingCrmTarget,
     offset: number,
@@ -4836,3 +4903,5 @@ export {
   readCandidateMailMaterials,
   readRoleResumeHolders,
 } from "./candidate-mail-materials.js";
+export type { AccountCorrespondenceReads } from "./recruiting-account-reads.js";
+export { accountCorrespondenceReads, accountSchedulingPlans } from "./recruiting-account-reads.js";

@@ -38,6 +38,7 @@ import type {
 } from "@rakazo/adapters";
 import {
   accountSendingAddress,
+  recruitingRoundCsv,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
   applyTeachingDesktopInput,
@@ -122,6 +123,7 @@ import {
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
   revokeScreenControl,
+  roleInterviews,
   routineOptionError,
   sanitizeComposioError,
   savePushToken,
@@ -231,6 +233,7 @@ import {
   InvalidSpaceNameError,
   IsolationError,
   listRecruitingInbox,
+  readSyncedCrmRoles,
   recruitingOverviewRoster,
   listRoutinesDto,
   lockOwnedGroup,
@@ -246,6 +249,8 @@ import {
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
   readRecruitingRoleOutreach,
+  readSavedInterviews,
+  readSavedRoleInterest,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -337,6 +342,7 @@ import { prewarmTeamComputer } from "./prewarm.js";
 import { prepareConversation } from "./conversation-prepare.js";
 import {
   approveRecruitingCalibrationRound,
+  accountCorrespondenceReads,
   archiveRecruitingRole,
   bindRecruitingRole,
   createRecruitingCandidateNote,
@@ -406,6 +412,7 @@ import {
   listThreadBackgroundTasks,
   reactToThreadMessage,
   isRecruitingThreadTarget,
+  resolveGroupTargets,
   resolveThreadTarget,
   sendThreadMessage,
   setThreadUnreadState,
@@ -433,6 +440,8 @@ const COMPUTER_COMMAND_HISTORY_EVENTS = 200;
 const THREAD_MESSAGE_PAGE_SIZE = 100;
 /** Silence longer than this on a thread stream is indistinguishable from a dead socket. */
 export const HEARTBEAT_MS = 20_000;
+/** A role's roster row is read again at most this often while its changes stream in. */
+export const ROSTER_REREAD_MS = 1_000;
 /** A thread stream re-checks its session at least this often while it delivers. */
 export const SESSION_RECHECK_MS = 10_000;
 const EXPORT_MESSAGE_PAGE_SIZE = 500;
@@ -1191,12 +1200,15 @@ export function createRouter(deps: RouterDeps) {
         // is tens of rows, and bot.updatedAt does not move on run or unread changes.
         const follow = deps.events.followSidebar(context.actor, context.signal);
         const known = new Map<string, string>();
-        const changed = async (rolesOnly = false): Promise<SidebarBotState[]> => {
+        // A recruiting change names its role, so only that role's row is read again: a search
+        // writes about once a second, and re-reading every role per write is most of a busy
+        // account's database time.
+        const changed = async (roleIds?: string[]): Promise<SidebarBotState[]> => {
           const frames: SidebarBotState[] = [];
           const updatedAt = new Date().toISOString();
           const [bots, groups] = await Promise.all([
-            rolesOnly ? [] : repos.listBots(context.actor),
-            groupRepos.listGroups(context.actor, { limit: 200 }),
+            roleIds ? [] : repos.listBots(context.actor),
+            groupRepos.listGroups(context.actor, roleIds ? { roleIds } : { limit: 200 }),
           ]);
           for (const frame of [
             ...bots.map((bot) => sidebarBotState(bot, updatedAt)),
@@ -1213,6 +1225,22 @@ export function createRouter(deps: RouterDeps) {
         let pending:
           | Promise<IteratorResult<Awaited<ReturnType<typeof follow.next>>["value"]>>
           | undefined;
+        // Roster rows are re-read beside the hints, never in front of them: a change frame
+        // (which may carry the saved person) goes out the moment it arrives, and the roles it
+        // names are read together at most once a second, the way a debounced invalidation does.
+        const dueRoles = new Set<string>();
+        let dueAll = false;
+        let roster: Promise<SidebarBotState[]> | undefined;
+        let rosterAt = Number.NEGATIVE_INFINITY;
+        const startRoster = () => {
+          if (roster || (!dueAll && dueRoles.size === 0)) return;
+          if (!dueAll && Date.now() - rosterAt < ROSTER_REREAD_MS) return;
+          const roleIds = dueAll ? undefined : [...dueRoles];
+          dueAll = false;
+          dueRoles.clear();
+          rosterAt = Date.now();
+          roster = changed(roleIds);
+        };
         let authorizedAt = Date.now();
         const assertStillAuthorized = async () => {
           if (!context.stillAuthorized || Date.now() - authorizedAt < SESSION_RECHECK_MS) return;
@@ -1222,30 +1250,46 @@ export function createRouter(deps: RouterDeps) {
         try {
           while (!context.signal?.aborted) {
             pending ??= follow.next();
+            startRoster();
+            const waiting = !roster && dueRoles.size > 0;
             let timer: ReturnType<typeof setTimeout> | undefined;
             const next = await Promise.race([
-              pending,
-              new Promise<"silent">((resolve) => {
-                timer = setTimeout(() => resolve("silent"), HEARTBEAT_MS);
+              pending.then((result) => ({ hint: result })),
+              ...(roster ? [roster.then((frames) => ({ frames }))] : []),
+              new Promise<"silent" | "due">((resolve) => {
+                timer = waiting
+                  ? setTimeout(() => resolve("due"), rosterAt + ROSTER_REREAD_MS - Date.now())
+                  : setTimeout(() => resolve("silent"), HEARTBEAT_MS);
               }),
             ]).finally(() => clearTimeout(timer));
             await assertStillAuthorized();
+            if (next === "due") continue;
             if (next === "silent") {
               yield { updatedAt: new Date().toISOString() };
               continue;
             }
-            pending = undefined;
-            if (next.done) return;
-            const hint = next.value;
-            if (hint && !hint.botId && hint.type === "recruiting.changed") {
-              yield {
-                recruiting: { roleId: hint.roleId ?? null },
-                updatedAt: new Date().toISOString(),
-              };
-              if (hint.roleId) for (const frame of await changed(true)) yield frame;
+            if ("frames" in next) {
+              roster = undefined;
+              for (const frame of next.frames) yield frame;
               continue;
             }
-            for (const frame of await changed()) yield frame;
+            pending = undefined;
+            if (next.hint.done) return;
+            const hint = next.hint.value;
+            if (hint && !hint.botId && hint.type === "recruiting.changed") {
+              yield {
+                recruiting: {
+                  roleId: hint.roleId ?? null,
+                  table: hint.table ?? null,
+                  candidateKey: hint.candidateKey ?? null,
+                  person: hint.person ?? null,
+                },
+                updatedAt: new Date().toISOString(),
+              };
+              if (hint.roleId) dueRoles.add(hint.roleId);
+              continue;
+            }
+            dueAll = true;
           }
         } finally {
           void follow.return(undefined).catch(() => {});
@@ -4181,6 +4225,14 @@ export function createRouter(deps: RouterDeps) {
           input,
         ),
       ),
+      crmSyncedRoles: authed.recruiting.crmSyncedRoles.handler(async ({ context, input }) => {
+        if (
+          input.spaceId !== context.actor.spaceId ||
+          (context.stillAuthorized && !(await context.stillAuthorized()))
+        )
+          throw new ORPCError("NOT_FOUND");
+        return readSyncedCrmRoles(deps.prisma, context.actor, deps.env.firstPartyMcpUrl);
+      }),
       schedulingPlans: authed.recruiting.schedulingPlans.handler(async ({ context, input }) => {
         return getRecruitingSchedulingPlans(
           deps.prisma,
@@ -4252,7 +4304,7 @@ export function createRouter(deps: RouterDeps) {
         readRecruitingView(deps, context.actor, input, context.stillAuthorized),
       ),
       listCandidates: authed.recruiting.listCandidates.handler(({ context, input }) =>
-        listRecruitingCandidates(deps, context.actor, input),
+        listRecruitingCandidates(deps, context.actor, input, { people: true }),
       ),
       workEstimate: authed.recruiting.workEstimate.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
@@ -4271,23 +4323,50 @@ export function createRouter(deps: RouterDeps) {
           groups.map((group) => group.roleId),
         );
         const byGroup = new Map(groups.map((group) => [group.id, group.roleId]));
+        const interest = await readSavedRoleInterest(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.roleId),
+        );
+        // Every role's saved Interview read in one statement.
+        // A failed read leaves every role to its live read.
+        const savedInterviews = readSavedInterviews(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.roleId),
+        ).catch(() => new Map<string, never>());
         const byRole = new Map(
           groups.map((group) => [
             group.roleId,
-            { shortlist: group.shortlist, ...outreach.get(group.roleId)! },
+            {
+              shortlist: group.shortlist,
+              ...outreach.get(group.roleId)!,
+              interest: interest.get(group.roleId) ?? null,
+            },
           ]),
         );
+        // Every role's conversation check in one read; a group it left out is checked on its own.
+        const checked = resolveGroupTargets(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.id),
+        ).catch(() => new Map<string, never>());
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
         const targetOf = (group: { id: string }) => {
           let target = targets.get(group.id);
           if (!target) {
-            target = resolveThreadTarget(deps.prisma, actor, { groupId: group.id });
+            target = checked.then(
+              (known) =>
+                known.get(group.id) ??
+                resolveThreadTarget(deps.prisma, actor, { groupId: group.id }),
+            );
             targets.set(group.id, target);
           }
           return target;
         };
         const crmMemberships: CrmMembershipReads = new Map();
         const crmRoleLists: CrmRoleListReads = new Map();
+        const shared = accountCorrespondenceReads();
         const readDeps = async (group: { id: string }, signal: AbortSignal) => ({
           prisma: deps.prisma,
           crmMemberships,
@@ -4307,20 +4386,56 @@ export function createRouter(deps: RouterDeps) {
             saved: async (roleId) => byRole.get(roleId)!,
             campaign: async (group, signal) => {
               const { target, artifacts: _, ...read } = await readDeps(group, signal);
-              return getRecruitingRoleCampaign(read, actor, target, {});
-            },
-            calendar: async (group, signal) => {
-              const { target, prisma, artifacts: _, ...read } = await readDeps(group, signal);
-              return getRecruitingCorrespondence(
-                prisma,
+              // Saves what it reads, so the next Home answers from the saved number.
+              return getRecruitingRoleCampaign(
+                { ...read, deferSequenceObservation: deps.deferSequenceObservation },
                 actor,
                 target,
-                "interview",
-                undefined,
-                mcpOAuth,
                 {},
-                read,
               );
+            },
+            // The role's saved Interview read (the Interview page's table) when there is one,
+            // read again in the background when old. A role never saved answers from the narrower
+            // events-only read and is saved by a full read in the background. Home reads no
+            // plans, so its saves keep the saved ones.
+            calendar: async (group, signal) => {
+              const { target, prisma, artifacts: _, ...read } = await readDeps(group, signal);
+              const roleId = byGroup.get(group.id)!;
+              const interviews = await roleInterviews(
+                prisma,
+                actor,
+                { roleId, threadId: target.threadId },
+                (await savedInterviews).get(roleId),
+                async () => ({
+                  correspondence: await getRecruitingCorrespondence(
+                    prisma,
+                    actor,
+                    target,
+                    "interview",
+                    undefined,
+                    mcpOAuth,
+                    { shared, eventsOnly: true },
+                    read,
+                  ),
+                  scheduling: undefined,
+                }),
+                async () => ({
+                  // The Interview page's full read and page size, so this save matches its own.
+                  correspondence: await getRecruitingCorrespondence(
+                    prisma,
+                    actor,
+                    target,
+                    "interview",
+                    undefined,
+                    mcpOAuth,
+                    { limit: 200 },
+                    { ...read, signal: undefined },
+                  ),
+                  scheduling: undefined,
+                }),
+                false,
+              );
+              return interviews.correspondence;
             },
           },
           context.signal ?? new AbortController().signal,
@@ -4378,7 +4493,7 @@ export function createRouter(deps: RouterDeps) {
         const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
-        const edit = requirementsEdit(before, saved);
+        const edit = await requirementsEdit(deps.prisma, before, saved);
         await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
         return saved;
       }),
@@ -4388,7 +4503,7 @@ export function createRouter(deps: RouterDeps) {
           const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
           const saved = await restorePreviousRecruitingCriteria(deps.prisma, context.actor, input);
           await notifyRecruitingChange(deps, context.actor, input.threadId);
-          const edit = requirementsEdit(before, saved);
+          const edit = await requirementsEdit(deps.prisma, before, saved);
           await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
           return saved;
         },
@@ -4464,6 +4579,12 @@ export function createRouter(deps: RouterDeps) {
       },
       calibrationRound: authed.recruiting.calibrationRound.handler(async ({ context, input }) =>
         readRecruitingCalibrationRound(deps.prisma, context.actor, {
+          roundId: input.roundId,
+          threadId: (await resolveThreadTarget(deps.prisma, context.actor, input)).threadId,
+        }),
+      ),
+      roundCsv: authed.recruiting.roundCsv.handler(async ({ context, input }) =>
+        recruitingRoundCsv(deps.prisma, context.actor, {
           roundId: input.roundId,
           threadId: (await resolveThreadTarget(deps.prisma, context.actor, input)).threadId,
         }),

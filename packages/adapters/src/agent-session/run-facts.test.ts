@@ -395,7 +395,6 @@ describe("run facts", () => {
           waitingOnRecruiter: true,
           since: {
             at: "2026-11-29T22:10:00Z",
-            verifiedPresented: 4,
             emailsSent: 3,
             repliesReceived: 1,
           },
@@ -434,7 +433,6 @@ describe("run facts", () => {
           waitingOnRecruiter: false,
           since: {
             at: "2026-11-29T22:10:00Z",
-            verifiedPresented: 0,
             emailsSent: 0,
             repliesReceived: 0,
           },
@@ -447,17 +445,17 @@ describe("run facts", () => {
     ]);
     const text = runFactsText(facts);
     expect(text).toContain(
-      "1 / 3 verified in Results for this request; the provider finished the search; the chat update is paused",
+      "asked for 3 on its current request; the provider finished the search; the chat update is paused",
     );
     expect(text).not.toContain("agent_run_private");
     expect(text).toContain(
-      '- "Analyst": 0 / 5 verified in Results for this request; no active people-search run is recorded.',
+      '- "Analyst": asked for 5 on its current request; no active people-search run is recorded.',
     );
     expect(text).toContain(
-      '- "Staff Engineer": 12 / 20 verified in Results for this request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
+      '- "Staff Engineer": asked for 20 on its current request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 3 emails sent, 1 candidate reply received.',
     );
     expect(text).toContain(
-      '- "Designer": 0 / 5 verified in Results for this request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no new activity recorded for this role.',
+      '- "Designer": asked for 5 on its current request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no new activity recorded for this role.',
     );
   });
 
@@ -490,7 +488,7 @@ describe("run facts", () => {
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
     const text = runFactsText(facts, new Date("2026-11-30T10:22:05Z"));
-    expect(text).toContain("3 / 5 verified in Results for this request");
+    expect(text).toContain("asked for 5 on its current request");
     expect(text).toContain("recruiting_candidates operation subset and show:true");
     expect(text).not.toContain("cumulative maximum USD 4 for this request");
     expect(text).not.toContain("confirmed search fees USD 0.025, reserved USD 1");
@@ -506,6 +504,17 @@ describe("run facts", () => {
     const first = fakeDeps({ inputs: [person("a")] });
     await loadRunFacts(first, scope, prompt("a"), new AbortController().signal);
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
+  });
+
+  it("starts a notice run with the role's state read then, and a person's run without it", async () => {
+    const reads: string[] = [];
+    const roleState = async () => (reads.push("state"), { target: 40, counted: 15, remaining: 25 });
+    const notice = { ...fakeDeps({ inputs: [{ ...person("a"), kind: "followUp" }] }), roleState };
+    const facts = await loadRunFacts(notice, scope, prompt("a"), new AbortController().signal);
+    expect(runFactsText(facts)).toContain('{"target":40,"counted":15,"remaining":25}');
+    const typed = { ...fakeDeps({ inputs: [person("a")] }), roleState };
+    expect((await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal)).roleState).toBeUndefined();
+    expect(reads).toEqual(["state"]);
   });
 
   it("keeps a verified empty role directory distinct from a failed or unrequested read", async () => {

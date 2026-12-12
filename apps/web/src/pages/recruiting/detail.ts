@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import type { ProfileCriterionRevision } from "./profile";
 import type { RecruitingTabProps } from "./shared";
 
@@ -136,13 +136,26 @@ export function useRecruitingDetail() {
 }
 
 /**
+ * How many panel entries sit on top of the page in this history entry. Kept in the entry's own
+ * history state, which survives a reload, so Close still knows how far to unwind after one.
+ */
+function entryDepth(state: unknown) {
+  const depth = (state as { detailDepth?: unknown } | null)?.detailDepth;
+  return typeof depth === "number" && depth > 0 ? depth : 0;
+}
+
+/**
  * Detail panel state. Each open pushes one history entry carrying `?detail=`; Back and browser
- * Back pop it, Close unwinds every entry this panel pushed. Focus returns to the opener on close.
- * `resetKey` (the conversation) clears the stack when the page underneath changes.
+ * Back pop it, Close unwinds every entry the panel pushed (counted in history state, so a reload
+ * keeps the count) and closes a shared link's panel in place. Focus returns to the opener on
+ * close. `resetKey` (the conversation) clears the stack when the page underneath changes.
  */
 export function useRecruitingDetailController(resetKey?: string): RecruitingDetailController {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const depthRef = useRef(0);
+  depthRef.current = entryDepth(location.state);
   const [stack, setStack] = useState<RecruitingDetailTarget[]>([]);
   const stackRef = useRef(stack);
   stackRef.current = stack;
@@ -181,7 +194,7 @@ export function useRecruitingDetailController(resetKey?: string): RecruitingDeta
         next.set(DETAIL_PARAM, detailKey(top));
         return next;
       },
-      { replace: true },
+      { replace: true, state: { detailDepth: depthRef.current } },
     );
   }, [stack]);
 
@@ -231,11 +244,14 @@ export function useRecruitingDetailController(resetKey?: string): RecruitingDeta
       const next = [...current, target];
       stackRef.current = next;
       setStack(next);
-      setSearchParams((previous) => {
-        const params = new URLSearchParams(previous);
-        params.set(DETAIL_PARAM, detailKey(target));
-        return params;
-      });
+      setSearchParams(
+        (previous) => {
+          const params = new URLSearchParams(previous);
+          params.set(DETAIL_PARAM, detailKey(target));
+          return params;
+        },
+        { state: { detailDepth: depthRef.current + 1 } },
+      );
     },
     [setSearchParams],
   );
@@ -252,7 +268,7 @@ export function useRecruitingDetailController(resetKey?: string): RecruitingDeta
           params.set(DETAIL_PARAM, detailKey(target));
           return params;
         },
-        { replace: true },
+        { replace: true, state: { detailDepth: depthRef.current } },
       );
     },
     [setSearchParams],
@@ -267,9 +283,22 @@ export function useRecruitingDetailController(resetKey?: string): RecruitingDeta
   }, []);
   const back = useCallback(() => navigate(-1), [navigate]);
   const close = useCallback(() => {
-    const depth = stackRef.current.length;
-    if (depth) navigate(-depth);
-  }, [navigate]);
+    if (!stackRef.current.length) return;
+    const depth = depthRef.current;
+    if (depth) {
+      navigate(-depth);
+      return;
+    }
+    // Opened from a link: no panel entry was pushed here, so close without leaving the page.
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete(DETAIL_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [navigate, setSearchParams]);
 
   const empty = stack.length === 0;
   useEffect(() => {

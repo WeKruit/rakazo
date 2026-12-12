@@ -14,7 +14,6 @@ import {
   readRecruitingSearchQuality,
   readRecruitingVerdictPatterns,
 } from "@rakazo/db";
-import { requestCounts } from "../search/round-check.js";
 
 /**
  * The role a conversation works on, as data the agent reads: the role and its revision, where
@@ -33,17 +32,11 @@ export async function recruitingRoleContext(
 ) {
   const { workspace } = scope;
   const deps = { prisma };
-  // Always reauthorize saved source material, including the trusted-workspace fast path.
-  // It and the feedback below are independent reads, so they share one wait.
-  const [people, crmSourceMaterial, recent, quality, patterns] = await Promise.all([
-    // Where the request for people stands, as data, so a turn that starts from a recruiter's
-    // message knows who is already found and graded before it chooses to search (branch play
-    // 11-26: 27 graded people waited unshown while a teammate ran four minutes of new searches).
-    requestCounts(deps.prisma, {
-      roleId: workspace.role.id,
-      userId: scope.userId,
-      spaceId: scope.spaceId,
-    }),
+  // The request's count and the people behind it are not part of this context: they move within
+  // a revision and come from one live read, recruiting_candidates request_state (user decision
+  // 2026-12-09). Saved source material is always reauthorized, including the trusted-workspace
+  // fast path; it and the feedback below are independent reads, so they share one wait.
+  const [crmSourceMaterial, recent, quality, patterns] = await Promise.all([
     // A CRM link that no longer checks out (a reconnected or disabled CRM) leaves its material
     // out instead of failing the turn; CRM tools verify the link again when they run.
     getRecruitingWorkspaceCrmSourceMaterial(deps.prisma, actor, {
@@ -58,13 +51,12 @@ export async function recruitingRoleContext(
     readRecruitingVerdictPatterns(deps.prisma, actor, { roleId: workspace.role.id }),
   ]);
   const roleText = [
-    "The current recruiting role follows as data; this version replaces earlier snapshots and earlier assistant text. brief.searchFilters narrow or hint the search only; changing them needs a new role revision.",
+    "The current recruiting role follows as data; this version replaces earlier snapshots and earlier assistant text. The request's count and people are in recruiting_candidates request_state. brief.searchFilters narrow or hint the search only; changing them needs a new role revision.",
     "<recruiting_role>",
     JSON.stringify(
       {
         role: workspace.role,
         revision: workspace.revision,
-        people,
         derivedClarifications: workspace.revision.brief
           ? recruitingBriefClarifications(workspace.revision.brief)
           : null,

@@ -32,6 +32,10 @@ it("binds a confirmed handoff to the authenticated original that opened its deci
   expect(selectRecruiterSource(other, active, "other-role-request")).toBe(other);
   expect(selectRecruiterSource(other, active, "unrelated")).toBeUndefined();
   expect(selectRecruiterSource(other, active)).toBeUndefined();
+  // A recruiter message that steered a turn begun by a role's report is that turn's source.
+  const steered = { messageId: "make-az-nice-to-have" };
+  expect(selectRecruiterSource(undefined, new Map([[steered.messageId, steered]]))).toBe(steered);
+  expect(selectRecruiterSource(undefined, undefined)).toBeUndefined();
 });
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -54,6 +58,7 @@ async function fixture() {
     clientNonce: null,
     blocks: [{ kind: "text", text: "  原话\n  第二行  " }],
   };
+  const earlierInput = vi.fn(async (): Promise<{ id: string; sessionId: string } | null> => null);
   const prisma = {
     $queryRaw: vi.fn<(sql: Prisma.Sql) => Promise<unknown[]>>().mockResolvedValue([]),
     bot: { findFirst: vi.fn(async () => ({ name: "Kruit", spawnKey: "recruiting:owner:main" })) },
@@ -81,6 +86,7 @@ async function fixture() {
       fn({
         $queryRaw: vi.fn(async () => []),
         message: { findUnique: vi.fn(async () => ({ id: "local-source" })) },
+        sessionInput: { findFirst: earlierInput },
       }),
     ),
   };
@@ -96,7 +102,7 @@ async function fixture() {
       wake,
       prisma: prisma as unknown as PrismaClient,
     });
-  return { open, wake, role, message, prisma };
+  return { open, wake, role, message, prisma, earlierInput };
 }
 
 it("delivers role updates with source evidence and without appending the private ledger", async () => {
@@ -161,31 +167,47 @@ it("wakes the chosen idle role and authenticates the OS process in the same acco
   expect((await stat(lead.runtimeDir)).mode & 0o777).toBe(0o700);
   await lead.closed();
 });
-it("gives Kruit's forward to a role waiting on its card as the recruiter's typed answer", async () => {
+it("gives every recruiter message Kruit forwards to a role as the recruiter's own message, like the opening (round J 12-09)", async () => {
   const f = await fixture();
   const lead = await f.open("lead-thread");
-  const run = { count: vi.fn(async () => 0) };
-  Object.assign(f.prisma, { run });
   const source = { messageId: "recruiter-words" };
-  // Not waiting: the native send goes ahead.
-  expect(await lead.deliverBesideCard("role-pl", "handoff", source)).toBe(false);
+  vi.mocked(submitConversationInput).mockClear();
+  // No copy of the recruiter's words in the role: nothing is delivered this way.
+  f.prisma.message.findFirst.mockResolvedValueOnce(null as never);
+  expect(await lead.deliverRecruiterMessage("role-pl", "handoff", source)).toBeUndefined();
   expect(submitConversationInput).not.toHaveBeenCalled();
-  // Waiting on a card: the role's copy of the recruiter's words is its typed message.
-  run.count.mockResolvedValueOnce(1);
+  // Working or idle (no card waiting): the role's copy of the recruiter's words is its input, so
+  // the role's turn acts for that message, as for the opening request.
   f.prisma.message.findFirst.mockResolvedValueOnce({ id: "copied-words" });
-  expect(await lead.deliverBesideCard("role-pl", "handoff", source)).toBe(true);
-  expect(run.count).toHaveBeenLastCalledWith({
-    where: { threadId: "role-thread", botId: "bot", status: "waiting_input" },
+  expect(await lead.deliverRecruiterMessage("role-pl", "handoff", source)).toBe("in");
+  expect(f.prisma.message.findFirst).toHaveBeenLastCalledWith({
+    where: {
+      threadId: "role-thread",
+      clientNonce: expect.stringContaining("recruiter-words"),
+      role: "user",
+      botId: null,
+    },
+    select: { id: true },
   });
   expect(submitConversationInput).toHaveBeenCalledWith(
     expect.anything(),
     { spaceId: "space", userId: "recruiter", threadId: "role-thread", botId: "bot" },
-    { kind: "message", trigger: "user", messageId: "copied-words", payload: { text: "handoff" } },
+    { kind: "message", trigger: "user", messageId: "copied-words", payload: { text: "handoff", forwarded: true } },
   );
   expect(f.wake).toHaveBeenCalledWith("role-session");
+  // A repeated send of the same message is the delivery already made.
+  vi.mocked(submitConversationInput).mockClear();
+  f.prisma.message.findFirst.mockResolvedValueOnce({ id: "copied-words" });
+  f.earlierInput.mockResolvedValueOnce({ id: "in", sessionId: "role-session" });
+  expect(await lead.deliverRecruiterMessage("role-pl", "handoff", source)).toBe("in");
+  expect(f.earlierInput).toHaveBeenLastCalledWith({
+    where: { messageId: "copied-words", session: { threadId: "role-thread", botId: "bot" } },
+    select: { id: true, sessionId: true },
+  });
+  expect(submitConversationInput).not.toHaveBeenCalled();
   // A role conversation never forwards this way.
   const role = await f.open("role-thread");
-  expect(await role.deliverBesideCard("kruit", "handoff", source)).toBe(false);
+  expect(await role.deliverRecruiterMessage("kruit", "handoff", source)).toBeUndefined();
 });
 
 it("relays the actual recruiter's cross-role audit request from the sending role", async () => {
@@ -291,4 +313,21 @@ it("binds a supervisor receipt to its verified source, exact body and receiving 
   await expect(recordSupervisorInput(tx, "session-A", authentic, verify)).rejects.toThrow(
     "conflicts",
   );
+});
+
+it("hands a newly opened role the recruiter's original request at once (round G 12-09)", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread");
+  f.prisma.message.findFirst.mockResolvedValue({ id: "copied-words" });
+  vi.mocked(submitConversationInput).mockClear();
+  const delivered = await lead.deliverOpening(
+    { address: "role-pl", threadId: "role-thread", groupId: "role-group" },
+    { messageId: "some-message" },
+  );
+  expect(delivered).toBe("in");
+  const [, scope, input] = vi.mocked(submitConversationInput).mock.calls[0] ?? [];
+  expect(scope).toEqual({ spaceId: "space", userId: "recruiter", threadId: "role-thread", botId: "bot" });
+  expect(input).toMatchObject({ kind: "message", trigger: "user", messageId: "copied-words" });
+  expect((input as { payload: { text: string } }).payload.text).toContain("原话");
+  expect(f.wake).toHaveBeenCalledWith("role-session");
 });

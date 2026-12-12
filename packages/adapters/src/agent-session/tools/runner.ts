@@ -92,6 +92,8 @@ export function createSessionRunner(
         replies: createReplySteps({
           prisma: deps.prisma,
           connector: deps.connector,
+          ...(deps.artifacts ? { artifacts: deps.artifacts } : {}),
+          ...(deps.fileLinks ? { fileLinks: deps.fileLinks } : {}),
           context: adapterContext,
         }),
         beforeRead: async (call, tool, args) =>

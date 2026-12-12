@@ -1,6 +1,13 @@
 import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
 import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
-import { listRecruitingCandidates, readRoleCrmDecisionPeople } from "@rakazo/db";
+import {
+  countRolePeople,
+  listRecruitingCandidates,
+  readRoleCrmDecisionPeople,
+  readRolePeople,
+  roleRequestState,
+  selectRolePeople,
+} from "@rakazo/db";
 import { bestLookedUpEmail, lookedUpContacts } from "../search/research.js";
 import { linkedinPersonKey } from "./profiles.js";
 
@@ -36,6 +43,8 @@ export type RecruitingCandidatePageOptions = {
   /** Directory reads join their own live CRM page; brief reads return no email fields. */
   contacts?: "brief" | "directory";
   lookups?: () => Promise<SavedContactLookups>;
+  /** Return the role-wide people counts (the Results page and the agents' people reads). */
+  people?: boolean;
 };
 
 export async function readRecruitingCandidatePage(
@@ -44,11 +53,27 @@ export async function readRecruitingCandidatePage(
   input: Parameters<typeof listRecruitingCandidates>[2],
   options: RecruitingCandidatePageOptions = {},
 ) {
-  const page = options.contacts === "brief"
-    ? await listRecruitingCandidates(prisma, actor, input, options.exactKeys, true)
-    : options.exactKeys
-      ? await listRecruitingCandidates(prisma, actor, input, options.exactKeys)
-      : await listRecruitingCandidates(prisma, actor, input);
+  // Every saved person's one state: the filters narrow by it and every read carries its counts
+  // over the whole role, so no reader counts names itself (plan 2026-12-10-one-people-query).
+  const list = (keys: readonly string[] | undefined) =>
+    options.contacts === "brief"
+      ? listRecruitingCandidates(prisma, actor, input, keys, true)
+      : keys
+        ? listRecruitingCandidates(prisma, actor, input, keys)
+        : listRecruitingCandidates(prisma, actor, input);
+  const filters = selectRolePeople(new Map(), input) !== null;
+  // Without a filter the page does not wait for the people state: both reads run at once. Account
+  // views that page through roles (interviews, inbox, directory) read no counts (stage 12-10: a
+  // people read per role per page made the interviews first view 9 s).
+  const [rolePeople, unfiltered] = await Promise.all([
+    filters || options.people ? readRolePeople(prisma, actor, input.roleId) : undefined,
+    filters ? undefined : list(options.exactKeys),
+  ]);
+  const filtered = rolePeople ? selectRolePeople(rolePeople, input) : null;
+  const listed = unfiltered ?? await list(
+    filtered && options.exactKeys ? filtered.filter((key) => options.exactKeys!.includes(key)) : filtered ?? options.exactKeys,
+  );
+  const page = rolePeople ? { ...listed, people: countRolePeople(rolePeople) } : listed;
   const storedTarget = options.contacts === undefined ? page.crmTarget?.target : undefined;
   const keys = page.items.map((person) => person.candidateKey);
   const crmKeys = storedTarget ? keys : keys.filter((key) => key.startsWith("crm-contact:"));
@@ -100,4 +125,57 @@ export async function readRecruitingCandidatePage(
     }
   }
   return page;
+}
+
+/**
+ * The role's request state with its people counts: what request_state returns and what a notice
+ * run starts with (user decision 12-10), read from the request facts and the one people query.
+ */
+export async function readRoleState(
+  db: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  roleId: string,
+  detail: "concise" | "detailed" = "concise",
+) {
+  const [state, people] = await Promise.all([
+    roleRequestState(db, actor, roleId, detail),
+    readRolePeople(db, actor, roleId),
+  ]);
+  if (!state) return null;
+  // Pending is role-wide, as Results and the people facet count it: the request's own pending list
+  // left out people saved by earlier requests (round AS backend: 4 named, Results held 7).
+  const pendingKeys = [...people].flatMap(([key, p]) => (p.kind === "candidate" && p.state === "pending" ? [key] : []));
+  const base = { ...state, people: countRolePeople(people), notCounting: pendingKeys.length };
+  if (detail !== "detailed" || !state.notCountingPeople) return base;
+  const known = new Map(state.notCountingPeople.map((entry) => [entry.candidateKey, entry]));
+  const ineligibleKeys = [...people].flatMap(([key, p]) => (p.kind === "candidate" && p.state === "ineligible" ? [key] : []));
+  const missing = [...pendingKeys.filter((key) => !known.has(key)), ...ineligibleKeys];
+  const names = missing.length
+    ? new Map(
+        (
+          await db.recruitingCandidateOccurrence.findMany({
+            where: { roleId, candidateKey: { in: missing }, name: { not: null } },
+            distinct: ["candidateKey"],
+            select: { candidateKey: true, name: true },
+          })
+        ).map((row) => [row.candidateKey, row.name]),
+      )
+    : new Map<string, string | null>();
+  const pending = pendingKeys.map((key) => {
+    const p = people.get(key)!;
+    return known.get(key) ?? {
+      name: names.get(key) ?? null,
+      candidateKey: key,
+      grade: p.grade,
+      shownInList: p.shownInList,
+      unconfirmed: [...p.unconfirmed],
+    };
+  });
+  const ineligible = ineligibleKeys.map((key) => ({
+    name: names.get(key) ?? null,
+    candidateKey: key,
+    grade: people.get(key)!.grade,
+    because: people.get(key)!.ineligibleBecause ?? null,
+  }));
+  return { ...base, notCountingPeople: pending, ...(ineligible.length ? { ineligible } : {}) };
 }

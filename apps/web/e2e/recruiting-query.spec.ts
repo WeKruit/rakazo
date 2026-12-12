@@ -45,6 +45,6 @@ test("measures role RPC duplication while retaining live binding validation", as
   expect(fixture.unknown).toEqual([]);
   if (!process.env.RECRUITING_QUERY_BASELINE) {
     expect(duplicateRequests).toBe(0);
-    expect(reads).toHaveLength(8);
+    expect(reads).toHaveLength(10);
   }
 });

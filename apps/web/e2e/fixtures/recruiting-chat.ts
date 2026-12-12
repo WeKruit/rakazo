@@ -360,11 +360,10 @@ export async function recruitingChatFixture(
       case "recruiting/listFeedback":
         if (feedbackState === "loading") await feedbackReady;
         if (feedbackState === "error")
+          // A 5xx is retried for about two minutes (read-retry.ts); a 4xx is the answer.
           return route.fulfill({
-            status: 500,
-            json: {
-              json: { code: "INTERNAL_SERVER_ERROR", message: "Synthetic feedback failure" },
-            },
+            status: 400,
+            json: { json: { code: "BAD_REQUEST", message: "Synthetic feedback failure" } },
           });
         return reply({
           feedback:
@@ -398,6 +397,10 @@ export async function recruitingChatFixture(
         return reply({ operation: "memberships", sources: [] });
       case "voice/status":
         return reply(null);
+      case "threads/prepare":
+        return reply({ ok: true });
+      case "recruiting/notes/resumeHolders":
+        return reply({ candidateKeys: [] });
       case "messaging/status":
         return reply({ enabled: false, providers: [] });
       case "bots/listArchived":

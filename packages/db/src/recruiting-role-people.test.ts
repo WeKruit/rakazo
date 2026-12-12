@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { countRolePeople, selectRolePeople } from "./recruiting-role-people.js";
+
+const people = new Map([
+  ["a", { kind: "candidate", state: "verified", grade: "Strong", shownInList: 1, counted: true, unconfirmed: [], linkedinKey: "a" }],
+  ["b", { kind: "candidate", state: "verified", grade: "Promising", shownInList: null, counted: true, unconfirmed: ["Fintech"], linkedinKey: "b" }],
+  ["c", { kind: "candidate", state: "verified", grade: null, shownInList: 2, counted: false, unconfirmed: [], linkedinKey: "c" }],
+  ["d", { kind: "candidate", state: "pending", grade: "Partial", shownInList: 2, counted: false, unconfirmed: ["Fintech"], linkedinKey: "b" }],
+  ["e", { kind: "candidate", state: "ineligible", grade: "Strong", shownInList: null, counted: false, unconfirmed: [], linkedinKey: null }],
+  ["f", { kind: "contact", state: null, grade: null, shownInList: null, counted: false, unconfirmed: [], linkedinKey: null }],
+] as const);
+
+describe("role people", () => {
+  it("counts every saved row by kind, state, grade, chat and request from one per-person state", () => {
+    // Round Q 12-10: the role counted 28 Strong names as 27, Kruit could not say how many distinct
+    // people the chat had shown, and nobody could name the contacts in the Results total.
+    expect(countRolePeople(people)).toEqual({
+      total: 6,
+      candidates: 5,
+      contacts: 1,
+      qualifying: 3,
+      notCounting: 1,
+      ineligible: 1,
+      qualifyingByGrade: { Strong: 1, Promising: 1, ungraded: 1 },
+      shownInChat: 3,
+      qualifyingNotShownInChat: 1,
+      countedForRequest: 2,
+      // User decision 12-10 16:01: the count keeps people with a must-have unconfirmed and says how many.
+      countedUnconfirmed: 1,
+      // Rounds BA–BB 12-11: a question about one requirement is answered from this, not a recount.
+      countedUnconfirmedByMissing: [{ missing: ["Fintech"], people: 1 }],
+      // Round BR 12-12: with only a total, Kruit said people with a requirement unconfirmed "do not meet" it.
+      notCountingByGrade: { Partial: 1 },
+      notCountingByMissing: [{ missing: ["Fintech"], people: 1 }],
+      distinctLinkedIn: 3,
+    });
+  });
+
+  it("groups counted unconfirmed people so the groups sum to distinct people", () => {
+    // Round BJ mandarin: a per-requirement map read 22+8+4+1 and the role reported 35 unconfirmed
+    // where 31 people lacked something; one person missing two requirements sat in two entries.
+    const person = (unconfirmed: string[]) =>
+      ({ kind: "candidate", state: "verified", grade: "Promising", shownInList: 1, counted: true, unconfirmed, linkedinKey: null }) as const;
+    const counts = countRolePeople(
+      new Map([["x", person(["Mandarin", "Bay Area"])], ["y", person(["Mandarin"])], ["z", person(["Bay Area", "Mandarin"])]]),
+    );
+    expect(counts.countedUnconfirmedByMissing).toEqual([
+      { missing: ["Bay Area", "Mandarin"], people: 2 },
+      { missing: ["Mandarin"], people: 1 },
+    ]);
+    expect(counts.countedUnconfirmedByMissing!.reduce((sum, group) => sum + group.people, 0)).toBe(counts.countedUnconfirmed);
+  });
+
+  it("selects the keys matching every filter given, and all keys with none", () => {
+    expect(selectRolePeople(people, {})).toBeNull();
+    expect(selectRolePeople(people, { state: "verified", shownInChat: false })).toEqual(["b"]);
+    expect(selectRolePeople(people, { kind: "contact" })).toEqual(["f"]);
+    expect(selectRolePeople(people, { counted: true, shownInChat: true })).toEqual(["a"]);
+  });
+});

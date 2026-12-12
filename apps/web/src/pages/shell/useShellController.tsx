@@ -604,6 +604,9 @@ export function useShellController(visit: string | null) {
   } = shellComputer;
 
   const {
+    accountRecruitingRefresh,
+    crmRecruitingRefresh,
+    inboxRecruitingRefresh,
     recruitingOutage,
     reconnectNeedsRecruitingRead,
     refreshRecruitingReads,
@@ -680,6 +683,7 @@ export function useShellController(visit: string | null) {
     refreshBots,
     markBotReadIfVisible,
     activeGroup,
+    rosterLoaded: initialBotsLoaded,
     manuallyUnread,
     readVisibleGroups,
     setGroups,
@@ -937,9 +941,11 @@ export function useShellController(visit: string | null) {
   const botsForMentionsRef = useRef(bots);
   botsForMentionsRef.current = bots;
 
+  // Routines and connectors are offered only in the developer view's composer, so the
+  // recruiting view doesn't read them: they were a read per bot in every page open's first burst.
   useEffect(() => {
     const bots = botsForMentionsRef.current;
-    if (!initialBotsLoaded || bots.length === 0) {
+    if (!showToolActivity || !initialBotsLoaded || bots.length === 0) {
       setMentionRoutines([]);
       setMentionConnectors([]);
       return;
@@ -1000,7 +1006,7 @@ export function useShellController(visit: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [initialBotsLoaded, mentionBotsKey]);
+  }, [initialBotsLoaded, mentionBotsKey, showToolActivity]);
 
   useLayoutEffect(() => {
     if (initialBotsLoaded) {
@@ -1372,6 +1378,9 @@ export function useShellController(visit: string | null) {
     panel,
     setPanelState,
     recruitingRefresh,
+    accountRecruitingRefresh,
+    crmRecruitingRefresh,
+    inboxRecruitingRefresh,
     setRecruitingRefresh,
     roleChatOpen,
     setRoleChatOpen,

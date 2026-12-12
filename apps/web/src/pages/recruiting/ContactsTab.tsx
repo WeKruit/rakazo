@@ -188,8 +188,10 @@ export function ContactsTab(
     else if (row.sourced) sourced?.openEvidence(row.sourced, trigger);
   };
   const resumeHolders = useKeyedRead(
-    JSON.stringify(["resume-holders", props.roleId, props.refreshSignal]),
+    JSON.stringify(["resume-holders", props.roleId]),
     () => rpc.recruiting.notes.resumeHolders({ roleId: props.roleId }),
+    {},
+    props.refreshSignal,
   );
   const holders = new Set(resumeHolders.data?.candidateKeys);
   const resume = detail && holders.size
@@ -238,8 +240,13 @@ export function ContactsTab(
   const toolbar = (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-auto text-xs text-muted-foreground">
       {total !== null ? (
-        <p className="whitespace-nowrap">
-          <Plural value={total} _1="# candidate" other="# candidates" />
+        <p
+          className="whitespace-nowrap"
+          data-count="people"
+          data-count-value={total}
+          data-count-scope={filter || !(sourced?.includeCrm ?? true) || sourced?.unscoredThreadId ? "filtered" : "role"}
+        >
+          <Plural value={total} _1="# person" other="# people" />
         </p>
       ) : null}
       {total !== null && total > rows.length && rows.length ? (

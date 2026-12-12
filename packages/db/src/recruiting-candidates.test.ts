@@ -1064,7 +1064,7 @@ describe("candidate listing and shortlist boundaries", () => {
     // deadlocks between role writes and live runs).
     const locks = f.tx.$queryRaw.mock.calls.map(([query]) => (query as { sql: string }).sql);
     const roleLock = locks.findIndex((sql) =>
-      /^SELECT "id" FROM "recruiting_roles".*FOR UPDATE$/s.test(sql),
+      /^SELECT "id" FROM "recruiting_roles".*FOR NO KEY UPDATE$/s.test(sql),
     );
     expect(roleLock).toBeGreaterThan(0);
     expect(locks[roleLock - 1]).toMatch(/^SELECT "id" FROM "threads".*FOR NO KEY UPDATE$/s);
@@ -4786,16 +4786,8 @@ describe("native candidate shortlist", () => {
       shortlisted: true,
       revision: 1,
     });
-    expect(createThreadMessageInTransaction).toHaveBeenCalledWith(
-      f.tx,
-      expect.objectContaining({
-        role: "bot",
-        botId: "bot",
-        runId: "run",
-        threadId: "thread",
-        clientNonce: "recruiting-shortlist:save",
-      }),
-    );
+    // The agent reports its own shortlist; no record line is written into the conversation.
+    expect(createThreadMessageInTransaction).not.toHaveBeenCalled();
     expect(f.saveEffect).toMatchObject({ status: "completed", result: saved });
     expect(appendEventInTransaction).toHaveBeenCalledWith(
       f.tx,
@@ -4817,8 +4809,8 @@ describe("native candidate shortlist", () => {
     ).toEqual(saved);
     expect(candidate).toMatchObject({ shortlisted: false, revision: 2 });
     expect(f.tx.recruitingCandidate.updateMany).toHaveBeenCalledTimes(2);
-    expect(createThreadMessageInTransaction).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(createThreadMessageInTransaction).mock.calls[1]![1].role).toBe("user");
+    expect(createThreadMessageInTransaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createThreadMessageInTransaction).mock.calls[0]![1].role).toBe("user");
   });
 
   it.each([
@@ -5783,7 +5775,7 @@ describe("people search candidate save", () => {
       hash: createHash("sha256").update(bytes).digest("hex"),
     });
     f.tx.$queryRaw.mockImplementation(async (query: unknown) =>
-      (query as { sql: string }).sql.includes('AS "providerEffectId"')
+      (query as { sql: string }).sql.includes("recruiting_candidate_exa_grades")
         ? [
             {
               candidateKey: "linkedin:/in/example",

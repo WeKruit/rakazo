@@ -1,17 +1,15 @@
-import { createHash } from "node:crypto";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
-import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
-import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus, verifiedRequestCount } from "@rakazo/contracts";
-import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+import { recruitingAgentRunWaitJob, recruitingQuickSearchJob } from "@rakazo/adapter-kit";
+import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus } from "@rakazo/contracts";
+import { isBackgroundRunTrigger } from "@rakazo/core";
+import type { PlannedCalibrationRound, Prisma } from "@rakazo/db";
 import {
-  createResearchArtifact,
   RecruitingCalibrationRoundError,
   RecruitingDiscoveryDeferred,
   readRecruitingAssessments,
   roleDiscoveryGate,
-  roleRequestFacts,
+  roleRequestState,
   saveRecruiterSuppliedContact,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
@@ -22,7 +20,6 @@ import { ExaRunBinding } from "../../../recruiting/search/exa-evidence.js";
 import { mcpObject, searchThatFoundNobody } from "../../../recruiting/search/research.js";
 import {
   requestCounts,
-  roundCountLine,
   searchRowForAgent,
   withoutShownBefore,
 } from "../../../recruiting/search/round-check.js";
@@ -81,10 +78,6 @@ const REVISIONED_RESEARCH_OPERATIONS: ReadonlySet<string> = new Set(
     return "expectedRoleRevision" in shape && typeof operation === "string" ? [operation] : [];
   })(RecruitingResearchToolInputSchema as unknown as SchemaNode),
 );
-
-/** A refused save, never a reason to ask for the JD again, as a thrown error. */
-const SAVE_REFUSED =
-  "Not saved: the server refused this save just now. The JD, its file and the people your searches found are still available.";
 
 const actorOf = (turn: RecruitingTurn) => ({
   actor: turn.actor,
@@ -148,7 +141,7 @@ async function repaired(
     );
     if (fresh.shownBefore && !fresh.keys.length)
       return {
-        notRecorded: `Not recorded: all ${fresh.shownBefore} were already shown to the recruiter in an earlier round, so nothing was listed again.`,
+        notRecorded: `Not recorded: all ${fresh.shownBefore} were already shown to the recruiter, in ${fresh.shownIn.map(({ round, at }) => `round ${round} (posted ${at})`).join(", ")}, so nothing was listed again.`,
       };
     const groups =
       args.groupOf && typeof args.groupOf === "object"
@@ -173,38 +166,24 @@ async function repaired(
   return args;
 }
 
-/** Post the numbered list within the same transaction as the round and ledger receipt. */
-async function shownRound(
-  tx: Prisma.TransactionClient,
+/** The round's list text, built before the round's rows are locked. The spreadsheet is built
+ * from the same records when the recruiter downloads it (recruitingRoundCsv). */
+async function preparedRound(
+  deps: RecruitingToolDeps,
   turn: RecruitingTurn,
-  effectId: string,
   input: { groupOf?: Record<string, string> },
-  round: {
-    roleId: string;
-    candidateKeys: string[];
-    roleTitle: string;
-    round: number;
-    calibrationSample: boolean;
-  },
+  round: PlannedCalibrationRound,
   chinese: boolean,
-  artifacts: ArtifactStore,
-  rememberStorageKey: (key: string) => void,
 ) {
-  const roleId = round.roleId;
-  const keys = round.candidateKeys;
-  const role = { roleId, userId: turn.run.userId, spaceId: turn.run.spaceId };
-  const facts = (await roleRequestFacts(tx, role, [roleId], undefined, keys)).get(roleId);
-  if (!facts) throw new Error("The current role request could not be read.");
-  const counts = facts.progress;
-  const delivery = await recruitingRoundDelivery(tx, {
+  const delivery = await recruitingRoundDelivery(deps.prisma, {
     roleTitle: round.roleTitle,
     round: round.round,
     chinese,
-    qualifications: facts.candidates,
+    qualifications: round.qualifications,
     threadId: turn.run.threadId,
     spaceId: turn.run.spaceId,
-    roleId,
-    candidateKeys: keys,
+    roleId: round.roleId,
+    candidateKeys: round.candidateKeys,
     groupOf: Object.fromEntries(
       Object.entries(input.groupOf ?? {}).map(([key, value]) => [
         savedCandidateKeyForm(key),
@@ -212,53 +191,63 @@ async function shownRound(
       ]),
     ),
   });
-  const countLine = roundCountLine(counts, chinese);
-  const bytes = Buffer.from(delivery.csv, "utf8");
-  const name = `${round.calibrationSample ? "calibration" : "candidates"}-round-${round.round}.csv`;
-  const mimeType = "text/csv";
-  const stored = await artifacts.put({ name, mimeType, bytes }, turn.context);
-  rememberStorageKey(stored.id);
-  const row = await createResearchArtifact(tx, turn.actor, turn.run, turn.thread, {
-    name,
-    mimeType,
-    size: bytes.byteLength,
-    hash: createHash("sha256").update(bytes).digest("hex"),
-    storageKey: stored.id,
-    clientNonce: `calibration-csv:${effectId}`,
-  });
-  const attachment = messageBlockForArtifact(row);
-  const text = [delivery.text, countLine].filter(Boolean).join("\n\n");
+  return { text: delivery.text };
+}
+
+/** Post the numbered list within the same transaction as the round and ledger receipt. */
+async function shownRound(
+  tx: Prisma.TransactionClient,
+  turn: RecruitingTurn,
+  effectId: string,
+  round: PlannedCalibrationRound,
+  prepared: Awaited<ReturnType<typeof preparedRound>>,
+) {
+  // No count under the list or in the receipt: the role's count is request_state's alone (a count
+  // written into the chat or a receipt went stale as later checks landed, and agents read it back
+  // over the live count; big-ask plays 12-08: 45 vs 81).
   const posted = await persistMessageInTransaction(
     tx,
     turn.run,
     "bot",
-    [{ kind: "text", text, recruitingRoundList: { roundId: effectId } }, attachment],
+    [{ kind: "text", text: prepared.text, recruitingRoundList: { roundId: effectId } }],
     turn.run.trigger === "bot_message" ? false : undefined,
     `recruiting-round-list:${effectId}`,
   );
   return {
     eventSeq: posted.eventSeq,
     receipt: {
-      ...counts,
-      verifiedInResults: verifiedRequestCount(counts),
-      ...(counts.remaining ? { stillMissing: counts.remaining } : {}),
       shownToRecruiter: {
         messageId: posted.message.id,
         threadId: turn.run.threadId,
-        roleId,
-        listed: keys.length,
-        artifactId: attachment.artifactId,
+        roleId: round.roleId,
+        listed: round.candidateKeys.length,
       },
     },
   };
 }
 
-function roundOutcome(value: unknown): ToolOutput {
+function roundOutcome(
+  value: unknown,
+  request?: {
+    target: number | null;
+    counted: number;
+    remaining: number | null;
+    searching: boolean;
+    stopped: boolean;
+  } | null,
+): ToolOutput {
   const { candidateKeys: _keys, ...receipt } = value as Record<string, unknown>;
+  const open = request && !request.stopped && !request.searching && (request.remaining ?? 0) > 0;
   return {
     ...receipt,
+    ...(request ? { requestAfterList: request } : {}),
+    ...(open
+      ? { requestAuthorized: "The recruiter asked for this request's target, which authorizes sourcing until it is met; it is not met and no search is running." }
+      : {}),
     status: "published",
-    chatDelivery: "The recruiter can already see this round’s roster, evidence, progress and CSV in this conversation. This completes the list request. End here unless they still need a separate answer.",
+    // Facts only (round AN scarce: "End here" ended the turn with "do you want me to continue?"
+    // while the request was open and nothing searched; what to do next is the skills' call).
+    chatDelivery: "The recruiter can already see this round’s roster, evidence, progress and CSV in this conversation.",
   } as ToolOutput;
 }
 
@@ -303,39 +292,16 @@ async function replayRound(
         array_contains: [{ kind: "text", recruitingRoundList: { roundId: stored.id } }],
       },
     },
-    select: { id: true, blocks: true },
+    select: { id: true },
   });
   if (!message) throw new Error("This recorded round has no visible list in this role chat.");
-  const file = Array.isArray(message.blocks)
-    ? message.blocks.find(
-        (block) =>
-          block &&
-          typeof block === "object" &&
-          !Array.isArray(block) &&
-          block.kind === "file" &&
-          block.mimeType === "text/csv",
-      )
-    : undefined;
-  const artifactId =
-    file && typeof file === "object" && !Array.isArray(file) && typeof file.artifactId === "string"
-      ? file.artifactId
-      : undefined;
-  const current = await requestCounts(deps.prisma, {
-    roleId: result.roleId,
-    userId: turn.run.userId,
-    spaceId: turn.run.spaceId,
-  });
   return roundOutcome({
     ...result,
-    ...current,
-    verifiedInResults: verifiedRequestCount(current),
-    stillMissing: current.remaining ?? undefined,
     shownToRecruiter: {
       messageId: message.id,
       threadId: turn.run.threadId,
       roleId: result.roleId,
       listed: result.candidateKeys.length,
-      ...(artifactId ? { artifactId } : {}),
     },
   });
 }
@@ -485,7 +451,6 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
               if (isBackgroundRunTrigger(turn.run.trigger))
                 throw new Error("This operation requires a visible role conversation.");
               const chinese = (input.replyLanguage ?? await turnLanguage(deps, turn)) === "zh";
-              let storageKey: string | undefined;
               return (await saveRecruitingCalibrationRound(
                 deps.prisma,
                 research.actor,
@@ -495,20 +460,10 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                   effectRequest: effect.request,
                 },
                 input,
-                async (tx, round) => {
+                (round) => preparedRound(deps, turn, input, round, chinese),
+                async (tx, round, prepared) => {
                   try {
-                    const posted = await shownRound(
-                      tx,
-                      turn,
-                      effect.effectId,
-                      input,
-                      round,
-                      chinese,
-                      artifacts,
-                      (key) => {
-                        storageKey = key;
-                      },
-                    );
+                    const posted = await shownRound(tx, turn, effect.effectId, round, prepared);
                     postedSeq = posted.eventSeq;
                     return posted.receipt;
                   } catch (error) {
@@ -518,27 +473,17 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                     );
                   }
                 },
-              ).catch(async (error) => {
-                if (storageKey) {
-                  // A lost commit acknowledgement may still own the file. Delete bytes only
-                  // after the database confirms that the round did not retain them.
-                  const saved = await deps.prisma.artifact
-                    .count({ where: { spaceId: turn.run.spaceId, storageKey } })
-                    .catch(() => null);
-                  if (saved === 0)
-                    await artifacts.remove(storageKey, turn.context).catch(() => undefined);
-                }
-                throw error;
-              })) as ToolOutput;
+              )) as ToolOutput;
             }
             if (input.operation === "save_search")
               return (await saveRecruitingPeopleSearch(
                 {
                   prisma: deps.prisma,
                   artifacts,
+                  jobs: deps.jobs,
                   observedPage: async (id, binding) => {
                     const page = await observedRecruitingResults(
-                      { prisma: deps.prisma, artifacts },
+                      { prisma: deps.prisma, artifacts, jobs: deps.jobs },
                       id,
                       turn.run,
                     );
@@ -568,7 +513,23 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           await deps.events
             .notify(turn.run.threadId, postedSeq)
             .catch((error) => getLogger().error("round list realtime notification", error));
-          return roundOutcome(output);
+          // The request as the list leaves it (round AN scarce, AP backend: a search ended while
+          // the first ten filled, and the role asked "shall I continue?" before the open request's
+          // continuation notice arrived seconds later).
+          const roleId = turn.thread.activeRecruitingRoleId;
+          const state = roleId
+            ? await roleRequestState(deps.prisma, turn.run, roleId).catch(() => null)
+            : null;
+          return roundOutcome(
+            output,
+            state && {
+              target: state.target,
+              counted: state.counted,
+              remaining: state.remaining,
+              searching: state.searching,
+              stopped: state.stopped,
+            },
+          );
         }
         // The save's effect names its people; a fresh and a replayed call read them alike.
         return input.operation === "save_search"
@@ -588,10 +549,9 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           error instanceof RecruitingCalibrationRoundError
         )
           throw new Error(error.message);
-        if (error instanceof Error && error.name === "IsolationError") {
-          recruitingToolError(NAME, call, raw.operation, error);
-          throw new Error(SAVE_REFUSED);
-        }
+        // A refusal states its own reason, as every recruiting tool's does (round J 12-09: a
+        // generic "the server refused this save" hid "needs the recruiter's own message" and
+        // the role repeated the wording to the recruiter).
         throw recruitingToolError(NAME, call, raw.operation, error);
       }
     },
@@ -645,6 +605,19 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
     const binding = ExaRunBinding.safeParse(
       (returned as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
     ).data;
+    // A started discovery gets the quick people search beside it (quick-search.ts).
+    if (working && binding?.requestId && !binding.candidateKeys.length)
+      await deps.jobs
+        ?.enqueue(
+          recruitingQuickSearchJob({
+            threadId: call.scope.threadId,
+            botId: call.scope.botId,
+            creationEffectId: searchEffectId,
+          }),
+        )
+        .catch((error) =>
+          getLogger().warn("quick people search not scheduled", { error: String(error) }),
+        );
     const status = mcpObject(returned)?.status;
     if (
       binding &&
@@ -686,7 +659,7 @@ async function saveAsItReturns(
     const turn = await loadTurn(deps, call);
     const roleId = turn.thread.activeRecruitingRoleId;
     if (!roleId) return null;
-    const services = { prisma: deps.prisma, artifacts: deps.artifacts };
+    const services = { prisma: deps.prisma, artifacts: deps.artifacts, jobs: deps.jobs };
     const bound = ExaRunBinding.safeParse(
       (returned as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
     );

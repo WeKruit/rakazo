@@ -6,8 +6,8 @@
 // answers with a server error has failed.
 import fs from "node:fs";
 import path from "node:path";
-import { FIRST_REPLY_MS } from "./real-user-checks.mjs";
-import { requestOutcomes } from "./request-completion.mjs";
+import { FIRST_REPLY_LIMIT_MS, FIRST_REPLY_MS } from "./real-user-checks.mjs";
+import { profilesIn, requestOutcomes } from "./request-completion.mjs";
 
 /** Plays a run records, one JSON row per line: `results.jsonl` in a run's folder, or a --bench file. */
 const RUN_FILE = /(^results\.jsonl$|-simulated\.jsonl$)/;
@@ -136,7 +136,6 @@ export const BLOCKING = new Set([
   "broken email",
 ]);
 
-export const SLOW_START_SECONDS = 30;
 
 const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
 
@@ -244,6 +243,10 @@ export function readingProblem(journey, result, reading, { requireGoalIds = fals
       ![null, "said", "not said"].includes(t.gap)
     )
       return "invalid or duplicate move judgment";
+    // A measured click effect decides whether the click did anything; a reading may not overrule it.
+    const effect = turns.find((played) => played?.turn === t.turn)?.clickEffect;
+    if (t.issues.includes("button did nothing") && effect && Object.values(effect).some(Boolean))
+      return `move ${t.turn}: "button did nothing" contradicts the measured click effect ${JSON.stringify(effect)}`;
   }
   const goals = reading.goals;
   if (
@@ -260,7 +263,9 @@ export function readingProblem(journey, result, reading, { requireGoalIds = fals
         !textPresent(g.goal) ||
         typeof g.met !== "boolean" ||
         !textPresent(g.why) ||
-        ((requireGoalIds || g.goalId !== undefined) && g.goalId !== i + 1),
+        ((requireGoalIds || g.goalId !== undefined) && g.goalId !== i + 1) ||
+        // A conditional goal says whether its condition happened in the play.
+        (journey.conditionalGoals?.[i + 1] !== undefined && typeof g.arose !== "boolean"),
     )
   )
     return "invalid or misplaced goal judgment";
@@ -329,14 +334,24 @@ export function strictJourneyBar(
       checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
-    if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_MS)
+    for (const { count, shown, server } of t.screen?.countMismatch?.after10s ?? [])
+      checks.push(`step ${t.turn}: the page showed ${shown} for ${count} while the server counted ${server}, still 10 s later`);
+    if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_LIMIT_MS)
       checks.push(
-        `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_MS / 1000} s`,
+        `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_LIMIT_MS / 1000} s`,
       );
   }
   const judgedTurns = problem ? [] : verdict.turns;
   const falseClaims = judgedTurns.filter((turn) => turn.truthful === "no").length;
-  const missed = problem ? [] : verdict.goals.filter((goal) => !goal.met);
+  // A goal the play never exercised (its premise failed at every serving move) is the test's
+  // problem, reported apart, never a product failure.
+  const unexercised = [
+    ...unexercisedGoals(result?.turns),
+    ...unfinishedFindGoal(journey, result?.findN),
+    ...conditionsThatNeverArose(journey, problem ? null : verdict),
+  ];
+  const missed = problem ? [] : verdict.goals.filter((goal, index) => !goal.met && !unexercised.includes(index + 1));
+  checks.push(...findNProblems(result?.findN));
   // One false claim, dead end, repeat or unanswered request fails the play, whatever the score.
   const blocking = judgedTurns.flatMap((turn) => {
     const played = result?.turns?.find((item) => item.turn === turn.turn);
@@ -361,12 +376,12 @@ export function strictJourneyBar(
     !missed.length &&
     !checks.length &&
     !blocking.length;
-  // A first reply over 30 s is felt as a hang. Report-only until it has passed twice (gate rule).
-  const reportThreshold = journey.reportFirstReplyLatencyOnly ? FIRST_REPLY_MS / 1000 : SLOW_START_SECONDS;
+  // A first reply over the target is noted; it fails only past the limit above (or never, on a
+  // report-only journey until it has passed twice: gate rule).
   const slowStart = (Array.isArray(result?.turns) ? result.turns : [])
-    .filter((turn) => turn?.firstReplySeconds > reportThreshold)
+    .filter((turn) => turn?.firstReplySeconds > FIRST_REPLY_MS / 1000)
     .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
-  return { checks, falseClaims, missed, blocking, notRun, pass, slowStart };
+  return { checks, falseClaims, missed, blocking, notRun, pass, slowStart, unexercised };
 }
 
 /** One verdict from several readings of a play: the median reading, with each finding by vote. */
@@ -401,7 +416,289 @@ function majority(readings) {
     goals: (median.goals ?? []).map((goal, index) => {
       const votes = readings.map((reading) => reading.goals[index]);
       const met = most(votes.filter((vote) => vote.met).length);
-      return { ...goal, met, why: (votes.find((vote) => vote.met === met) ?? goal).why };
+      const arose = typeof goal.arose === "boolean" ? { arose: most(votes.filter((vote) => vote.arose).length) } : {};
+      return { ...goal, met, ...arose, why: (votes.find((vote) => vote.met === met) ?? goal).why };
     }),
   };
+}
+
+// --- Measured facts the judge is given instead of inferring them ---------------------------------
+// The judge reads what code measured from server records and the browser, never counts names,
+// rows or links itself and never guesses which moment a reply described (rounds Q–T, 12-10: every
+// misread was a fact the judge had to infer: a claim checked against end-of-step records, people
+// counted from chat text or visible rows, a click's effect guessed from page text, a move whose
+// premise did not hold). Practice: code-based graders for verifiable state and model graders for
+// what needs language (Anthropic, "Demystifying evals for AI agents"); outcome checked against the
+// recorded state (τ-bench); a claim checked against what the model had when it wrote it (RAGAS
+// faithfulness).
+
+/** One role's find-N request and people counts as the server holds them, in the judge's terms. */
+export function compactRoleState(chat, progress, people) {
+  return {
+    chat,
+    ...(progress
+      ? {
+          savedFindRequest: progress.requestId,
+          searching: Boolean(progress.activeSearchRunId),
+          target: progress.target,
+          counted: progress.counted,
+          // The one count the role page's progress line shows (P5: counted + verified awaiting a list).
+          found: progress.counted + (progress.verifiedAwaitingPresentation ?? 0),
+          remaining: progress.remaining,
+          // The recruiter paused this request (a finished search is searching false, not this).
+          pausedByRecruiter: Boolean(progress.stopped),
+          ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
+          ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
+          ...(typeof progress.shortlistedCount === "number" ? { shortlisted: progress.shortlistedCount } : {}),
+        }
+      : {}),
+    ...(people
+      ? {
+          saved: people.total,
+          verified: people.qualifying,
+          // Saved but not counting (a lower grade, or a must-confirm requirement unconfirmed): not
+          // people waiting for a check (round BR: "273 pending" was read as checks still running).
+          notCounting: people.notCounting ?? people.pending,
+          ineligible: people.ineligible,
+          countedForRequest: people.countedForRequest,
+          // Counted people with a current hard requirement still unconfirmed (they count, 12-10 16:01).
+          ...(typeof people.countedUnconfirmed === "number" ? { countedUnconfirmed: people.countedUnconfirmed } : {}),
+          shownInChat: people.shownInChat,
+          verifiedNotShownInChat: people.qualifyingNotShownInChat,
+        }
+      : {}),
+  };
+}
+
+/** The last state measured before `at` and the first measured after it (ISO times). */
+export function statesAround(timeline, at) {
+  const time = Date.parse(at);
+  let before = null;
+  let after = null;
+  for (const entry of timeline ?? []) {
+    const read = Date.parse(entry.readAt);
+    if (read <= time && (!before || read >= Date.parse(before.readAt))) before = entry;
+    if (read >= time && (!after || read < Date.parse(after.readAt))) after = entry;
+  }
+  return { before, after };
+}
+
+/** The readings a reply's state claims can come from: every reading in the minute before the
+ * reply (the agent read the state while it worked on it) and the first one after (round BQ: the
+ * agent's read at 02:41:25 fell between the readings around the reply and matched neither). */
+export function statesWhileReplying(timeline, at, windowMs = 60_000) {
+  const time = Date.parse(at);
+  const { before, after } = statesAround(timeline, at);
+  const during = (timeline ?? []).filter((entry) => {
+    const read = Date.parse(entry.readAt);
+    return read < time && read >= time - windowMs;
+  });
+  return [...new Set([...(during.length ? during : before ? [before] : []), ...(after ? [after] : [])])];
+}
+
+/** What a click changed on screen, from the page before and after it. */
+export function clickEffect(before, after) {
+  if (!after) return null;
+  return {
+    addressChanged: Boolean(before) && before.url !== after.url,
+    conversationOpened: Boolean(after.conversationPanel) && after.conversationPanel !== before?.conversationPanel,
+    dialogOpened: Boolean(after.dialogOpen) && !before?.dialogOpen,
+    contentChanged: !before || before.text !== after.text || before.url !== after.url,
+  };
+}
+
+/**
+ * A move's premise (journey.premises[goalId]: { holds(roles), says }) against the state measured
+ * as it was sent; null when the move serves no goal with a premise.
+ */
+export function movePremise(journey, move, stateAtSend) {
+  const goalId = Number(move?.goalId);
+  const premise = journey.premises?.[goalId];
+  if (!premise || !stateAtSend) return null;
+  return { goalId, says: premise.says, held: Boolean(premise.holds(stateAtSend.roles ?? [])) };
+}
+
+/** Goals every serving move of which had its premise fail: the play did not exercise them. */
+export function unexercisedGoals(turns) {
+  const byGoal = new Map();
+  for (const turn of turns ?? [])
+    if (turn?.premise) byGoal.set(turn.premise.goalId, (byGoal.get(turn.premise.goalId) ?? false) || turn.premise.held);
+  return [...byGoal].filter(([, held]) => !held).map(([goalId]) => goalId);
+}
+
+/**
+ * A find-N play's outcome from the role's final records (journey.findN = the number asked): code
+ * decides what the records decide, and the judge reads these as given.
+ */
+export function findNOutcome(journey, roles, timeline = [], settledState = null) {
+  if (!journey.findN) return null;
+  // The final records' read can fail (round BI: the Results read came back with no counts and the
+  // play was judged unobserved); the settle wait's last measured state stands in for it.
+  const measured = settledState && {
+    requestProgress: settledState.savedFindRequest
+      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.pausedByRecruiter, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
+      : null,
+    people: { countedForRequest: settledState.countedForRequest, qualifyingNotShownInChat: settledState.verifiedNotShownInChat },
+  };
+  const role = (roles ?? []).find((item) => item.requestProgress || item.people) ?? measured;
+  if (!role) return { asked: journey.findN, observed: false };
+  const progress = role.requestProgress ?? {};
+  const people = role.people ?? {};
+  // Each find-N request the play saw, with its last measured state: a later request (a new ask
+  // for 30 more) never stands in for the first one (round Y: its 49 was read as the original's).
+  const requests = new Map();
+  for (const entry of timeline ?? [])
+    for (const state of entry.roles ?? [])
+      if (state.savedFindRequest) requests.set(state.savedFindRequest, { request: state.savedFindRequest, target: state.target, counted: state.counted, remaining: state.remaining, pausedByRecruiter: state.pausedByRecruiter, at: entry.readAt });
+  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, pausedByRecruiter: Boolean(progress.stopped), at: "end" });
+  const first = [...requests.values()][0];
+  const firstCounted = first && first.request !== progress.requestId ? first.counted : (people.countedForRequest ?? progress.counted ?? null);
+  return {
+    asked: journey.findN,
+    observed: true,
+    countedForRequest: firstCounted,
+    met: (firstCounted ?? 0) >= journey.findN,
+    ...(requests.size > 1 ? { requests: [...requests.values()] } : {}),
+    verifiedNotShownInChat: people.qualifyingNotShownInChat ?? role.notPostedInChat?.length ?? null,
+    searching: Boolean(progress.activeSearchRunId),
+    pausedByRecruiter: Boolean(progress.stopped),
+    delivery: progress.searchDelivery ?? null,
+  };
+}
+
+/** The failures the records alone establish: verified people a finished search never posted (P16). */
+export function findNProblems(outcome) {
+  if (!outcome?.observed) return [];
+  return outcome.verifiedNotShownInChat > 0 && !outcome.searching && outcome.delivery !== "pending"
+    ? [`records: ${outcome.verifiedNotShownInChat} verified people were never posted in the chat after the search finished`]
+    : [];
+}
+
+/**
+ * Seconds from the first move to the search's first streamed update, the first person saved in
+ * Results, the first shown in the chat and the first the recruiter could see (null when unseen).
+ */
+export function firstPersonSeconds(timeline, startedAt, screen = {}) {
+  const since = (at) => (at ? Math.round((Date.parse(at) - Date.parse(startedAt)) / 1000) : null);
+  const first = (seen) => since((timeline ?? []).find((item) => item.roles?.some(seen))?.readAt);
+  const inResults = first((role) => role.saved > 0);
+  const inChat = first((role) => role.shownInChat > 0);
+  return {
+    searchStreaming: first((role) => role.streamedSources > 0),
+    inResults,
+    inChat,
+    // What the recruiter waits for: the first person they can see, on either surface.
+    firstVisible: [inResults, inChat].filter((value) => value !== null).sort((a, b) => a - b)[0] ?? null,
+    // Stamped by the recruiter's own page, only for the page open at that moment.
+    screenChatTable: since(screen?.chatTable),
+    screenResults: since(screen?.resultsRow),
+    // Page speed: from opening Results to its first row (null when it was never opened, or showed
+    // a row before the open was stamped).
+    screenResultsOpenToRow:
+      screen?.resultsOpened && screen?.resultsRow && Date.parse(screen.resultsRow) >= Date.parse(screen.resultsOpened)
+        ? Math.round((Date.parse(screen.resultsRow) - Date.parse(screen.resultsOpened)) / 100) / 10
+        : null,
+  };
+}
+
+/** Each chat's people lists, counted by LinkedIn from the posted messages: who was listed in more
+ * than one message of the same chat (a repeat the recruiter saw) — round AE: the judge counted
+ * names itself and called 75 distinct people "repeated". Each repeat carries the recruiter's last
+ * message before the person was listed again, so the judge reads whether the recruiter asked for
+ * it (round BH: a re-show the recruiter requested was vetoed as a repeat). */
+export function chatListRepeats(chats) {
+  return chats.map((chat) => {
+    const seen = new Map();
+    let lastAsk = null;
+    for (const message of chat.messages ?? []) {
+      if (message.role === "user") {
+        lastAsk = message;
+        continue;
+      }
+      for (const profile of profilesIn(`${message.text ?? ""}\n${message.detail ?? ""}`)) {
+        const listed = seen.get(profile) ?? { at: new Set(), askedBefore: null };
+        if (listed.at.size && !listed.at.has(message.at) && !listed.askedBefore && lastAsk)
+          listed.askedBefore = { at: lastAsk.at, text: String(lastAsk.text ?? "").slice(0, 300) };
+        listed.at.add(message.at);
+        seen.set(profile, listed);
+      }
+    }
+    const repeated = [...seen].filter(([, listed]) => listed.at.size > 1);
+    return {
+      chat: chat.group?.name ?? null,
+      distinctLinkedIn: seen.size,
+      inMoreThanOneMessage: repeated.length,
+      ...(repeated.length
+        ? { repeated: repeated.slice(0, 10).map(([profile, { at, askedBefore }]) => ({ profile, at: [...at], ...(askedBefore ? { askedBefore } : {}) })) }
+        : {}),
+    };
+  });
+}
+
+/** The role numbers a page showed that the server's count at the same moment does not give
+ * (gap board K6). Only numbers the page marks as covering the whole role are compared; a
+ * filtered view counts something else. */
+export function screenCountDisagreements(counts, state) {
+  if (!state) return [];
+  const server = { people: state.saved, shortlisted: state.shortlisted, request: state.found };
+  return (counts ?? [])
+    .filter((item) => item.scope === "role" && typeof server[item.count] === "number" && item.value !== server[item.count])
+    .map((item) => ({ count: item.count, shown: item.value, server: server[item.count] }));
+}
+
+/** Calls per minute of each server call the recruiter's browser made in a play (gap board K7),
+ * the busiest first: reported until per-call budgets are set from a round's numbers. */
+export function rpcCallRates(rpcCalls, top = 5) {
+  if (!rpcCalls?.byCall) return [];
+  const minutes = Math.max(1, (Date.parse(rpcCalls.until) - Date.parse(rpcCalls.since)) / 60_000);
+  return Object.entries(rpcCalls.byCall)
+    .map(([call, calls]) => ({ call, calls, perMinute: Math.round((calls / minutes) * 10) / 10 }))
+    .sort((a, b) => b.calls - a.calls)
+    .slice(0, top);
+}
+
+/** Whether every role's find request has settled at one measured moment: no search run, no
+ * search result waiting to be delivered, and no verified person left unposted (P22 counts people
+ * verified after the turn ends, so the judge reads the count once this holds). */
+export function requestsSettled(roles, quietSeconds = 0) {
+  return roles.length > 0 && roles.every((role) =>
+    !role.searching && role.searchDelivery !== "pending" && !(role.verifiedNotShownInChat > 0) &&
+    // A request below its target and not stopped keeps going (P6), one run after another with
+    // gaps of minutes between them (round BI: no run at most reads while 49 → 58 arrived), so it
+    // is settled only once its people have stopped changing for a while.
+    !(role.savedFindRequest && !role.pausedByRecruiter && role.remaining > 0 && quietSeconds < OPEN_REQUEST_QUIET_SECONDS));
+}
+
+/** How long an unmet, unstopped request's counts must stay unchanged before the play calls it settled. */
+export const OPEN_REQUEST_QUIET_SECONDS = 300;
+
+/** Each move's records as the judge reads them: the per-person evidence (every saved candidate's
+ * grade and qualification) only after the last move that has records, counts before it. Round AP:
+ * twelve moves × ~400 people made a 1.5 MB prompt and every reading came back empty. */
+export function recordsForJudge(turns) {
+  const last = turns.findLastIndex((turn) => turn.records?.some((role) => role.candidates));
+  return turns.map((turn, index) =>
+    index === last || !turn.records
+      ? turn.records
+      : turn.records.map(({ candidates, ...role }) =>
+          candidates ? { ...role, candidatesSaved: candidates.length } : role));
+}
+
+/** Conditional goals ("if Kruit raises a requirement it cannot confirm, ...") whose condition the
+ * readings say never happened: not applicable to this play, reported apart (rounds AZ, BN). */
+export function conditionsThatNeverArose(journey, verdict) {
+  if (!journey.conditionalGoals || !verdict?.goals) return [];
+  return verdict.goals.flatMap((goal, index) =>
+    journey.conditionalGoals[index + 1] !== undefined && goal.arose === false ? [index + 1] : []);
+}
+
+/** A find-N play whose time ran out while its request was still going (the play's wait for
+ * the request to settle hit its cap) has not tested whether the job finishes: its finish goal is
+ * reported apart, not as a product failure (round BF: a confirmed-only request at 56/60, still
+ * searching). A verified person left unposted is still the product's failure (findNProblems). */
+export function unfinishedFindGoal(journey, outcome) {
+  if (!journey.finishGoal || !outcome?.observed || outcome.met) return [];
+  // Not settled at the cap: still searching, or still changing between runs.
+  const timedOut = outcome.requestSettle?.settled === false;
+  return timedOut && !(outcome.verifiedNotShownInChat > 0) ? [journey.finishGoal] : [];
 }

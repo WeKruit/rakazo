@@ -26,7 +26,7 @@ vi.mock("../../lib/rpc", () => ({
 }));
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
-  Plural: ({ value }: { value: number }) => `${value} candidates`,
+  Plural: ({ value, other }: { value: number; other: string }) => other.replace("#", String(value)),
   useLingui: () => ({
     t: (parts: TemplateStringsArray, ...values: unknown[]) =>
       parts.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
@@ -392,6 +392,46 @@ it.each([
   },
 );
 
+it("keeps loaded sequence contacts through a live refresh and revalidates them in place", async () => {
+  roleCampaign.mockImplementation(async (input: { leadCursor?: string }) => ({
+    status: "ready",
+    serverId: "source",
+    leadsComplete: true,
+    campaign: { id: "c", name: "Campaign", status: 1 },
+    leads: [
+      input.leadCursor
+        ? { email: "ben@example.com", status: 1, interestStatus: null }
+        : { email: "ada@example.com", status: 1, interestStatus: null },
+    ],
+    nextLeadCursor: input.leadCursor ? null : "next-leads",
+  }));
+  crmData.mockImplementation(async ({ operation }: { operation: string }) =>
+    operation === "candidates"
+      ? candidatesPage
+      : { operation, source, checkedAt, items: [], offset: 0, nextOffset: null },
+  );
+  const tab = (refreshSignal: number) => (
+    <SequenceTab
+      {...props}
+      refreshSignal={refreshSignal}
+      requestedCampaign={{ id: "c", serverId: "source" }}
+    />
+  );
+  const view = await mount(tab(0));
+  const more = () =>
+    [...view.querySelectorAll("button")].find(
+      (button) => button.textContent === "Load more sequence contacts",
+    );
+  await act(async () => more()!.click());
+  await settle();
+  expect(view.textContent).toContain("2 sequence contacts");
+  await view.rerender(tab(1));
+  await settle();
+  expect(view.textContent).toContain("2 sequence contacts");
+  expect(more()).toBeUndefined();
+  expect(roleCampaign.mock.calls.filter(([input]) => input.leadCursor)).toHaveLength(2);
+});
+
 it("selects an exact campaign from its actual loaded page and resets on role changes", async () => {
   const selectionRequired = {
     status: "unavailable",
@@ -530,9 +570,11 @@ it("selects an exact campaign from its actual loaded page and resets on role cha
   await view.rerender(<SequenceTab {...props} crmTarget={target} />);
   expect(selector().value).toBe("");
   expect(roleCampaign).toHaveBeenLastCalledWith({ groupId: "group-1" });
+  // Back on the first role, the pages it loaded come back and are revalidated in place under
+  // the same list (the shared paged read): the appended page is read once more, not dropped.
   expect(
     crmData.mock.calls.filter(([input]) => input.operation === "roleCampaigns" && input.cursor),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
 });
 
 const roleMailPage = (supported: boolean, items: unknown[] = []) => ({
@@ -1375,7 +1417,7 @@ it("renders each source as it loads, with skeleton rows only while one is still 
   expect(rows[0]).toContain("Screening");
   expect(rows[1]).toContain("Ben");
   expect(view.querySelector('[role="status"]')).toBeNull();
-  expect(view.textContent).toContain("2 candidates");
+  expect(view.textContent).toContain("2 people");
 });
 
 it("shows a failed source as a compact Retry that re-reads only that source", async () => {

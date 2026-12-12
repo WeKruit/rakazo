@@ -13,6 +13,7 @@ import {
   continueRoleDiscovery,
   roleDiscoveryGate,
   roleHardRequirementsSnapshot,
+  roleRequestFacts,
   roleRequestProgress,
   setRoleSearchTarget,
   stopRoleDiscovery,
@@ -326,10 +327,9 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       progress: { target: 10, counted: 3, remaining: 7 },
       search: null,
       waitingOnRecruiter: false,
-      since: { at: away.toISOString(), verifiedPresented: 1, emailsSent: 4, repliesReceived: 3 },
+      since: { at: away.toISOString(), emailsSent: 4, repliesReceived: 3 },
     });
     expect(all.find((row) => row.roleId === other.roleId)?.since).toMatchObject({
-      verifiedPresented: 0,
       emailsSent: 0,
       repliesReceived: 0,
     });
@@ -553,6 +553,89 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("in flight");
   });
 
+  it("lets a search for changed hard requirements start while the earlier one runs on", async () => {
+    const role = await openRole("Requirements change mid-search");
+    const scope = { ...actor, roleId: role.roleId };
+    const request = await target(role, 1, 10);
+    const key = `running-before-change:${role.roleId}`;
+    const before = await roleHardRequirementsSnapshot(prisma, scope);
+    await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: role.runId,
+        kind: "mcp__people-search__agent_run",
+        idempotencyKey: key,
+        status: "completed",
+        request: {},
+        result: {
+          recruitingSearchBinding: {
+            roleId: role.roleId,
+            requestId: request.requestId,
+            creationKey: key,
+            requirementsRevision: before.revision,
+            candidateKeys: [],
+          },
+        },
+      },
+    });
+    await prisma.recruitingSearchRequest.update({
+      where: {
+        roleId_sourceMessageId: { roleId: role.roleId, sourceMessageId: request.requestId! },
+      },
+      data: { activeSearchKey: key },
+    });
+    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("in flight");
+    const revision = await prisma.recruitingRoleRevision.create({
+      data: {
+        id: `rev-change-${role.roleId}`,
+        roleId: role.roleId,
+        revision: 2,
+        sourceRefs: [],
+        criteria: [
+          {
+            id: "k8s",
+            priority: "hard",
+            expression: { kind: "atom", id: "k8s", statement: "Runs Kubernetes in production" },
+            sourceRefs: [],
+            definitionQuestions: [],
+          },
+        ],
+        preferences: [],
+        definitionQuestions: [],
+      },
+    });
+    await prisma.recruitingRole.update({
+      where: { id: role.roleId },
+      data: { revision: 2, currentRevisionId: revision.id },
+    });
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({
+      requestId: request.requestId,
+      supersedes: key,
+    });
+    // Round BL change-mid: the search for the new requirements took the slot and was refused, the
+    // slot went back to empty, and the earlier run still running blocked the retry as "in flight".
+    await prisma.recruitingSearchRequest.update({
+      where: {
+        roleId_sourceMessageId: { roleId: role.roleId, sourceMessageId: request.requestId! },
+      },
+      data: { activeSearchKey: null },
+    });
+    await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: role.runId,
+        kind: "work_estimate",
+        idempotencyKey: `work_estimate:agent_run_before_change_${role.roleId}`,
+        status: "running",
+        request: {},
+      },
+    });
+    expect((await roleRequestFacts(prisma, actor, [role.roleId])).get(role.roleId)?.searching).toBe(true);
+    const free = await roleDiscoveryGate(prisma, scope);
+    expect(free).toMatchObject({ requestId: request.requestId });
+    expect(free).not.toHaveProperty("supersedes");
+  });
+
   it("keeps two equal additional requests distinct, reads rechecks and stops before new discovery", async () => {
     const role = await openRole("Equal requests");
     const scope = { ...actor, roleId: role.roleId };
@@ -654,18 +737,19 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       counted: 0,
       remaining: null,
     });
-    // No unaffiliated stock was already attributed to a request.
+    // No unaffiliated stock was already attributed to a request. The first request takes all of
+    // it, beyond its number too (recruiter 12-09: people found beyond N are posted and count).
     const first = await target(role, 1, 1);
-    expect(first).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 1 });
+    expect(first).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 2 });
     const second = await target(role, 2, 1);
-    expect(second).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 1 });
+    expect(second).toMatchObject({ counted: 0, remaining: 1 });
     const owners = () => prisma.$queryRaw<
       { candidateKey: string; creditedRequestId: string }[]
     >`SELECT "candidateKey","creditedRequestId" FROM recruiting_candidates
       WHERE "roleId"=${role.roleId} AND "creditedRequestId" IS NOT NULL ORDER BY "candidateKey"`;
     expect(await owners()).toEqual([
       { candidateKey: "free-a", creditedRequestId: first.requestId },
-      { candidateKey: "free-b", creditedRequestId: second.requestId },
+      { candidateKey: "free-b", creditedRequestId: first.requestId },
     ]);
     const previousSettings = await prisma.deploymentSettings.findUnique({
       where: { id: "default" },
@@ -912,6 +996,35 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 10 });
   });
 
+  it("leaves a told re-check out of the follow-up sweep once it is settled", async () => {
+    const role = await openRole("Settled re-check");
+    const request = await target(role, 1, 10);
+    const runId = `agent_run_recheck_${suffix}`;
+    const binding = {
+      roleId: role.roleId,
+      requestId: request.requestId!,
+      creationKey: `recheck:${runId}`,
+      runId,
+      candidateKeys: ["linkedin:/in/shown"],
+    };
+    const effect = await prisma.externalEffect.create({
+      data: {
+        kind: "recruiting_research",
+        status: "completed",
+        request: {},
+        result: { recruitingSearchBinding: binding, recruitingTerminalEffectId: "terminal-read" },
+        spaceId,
+        runId: role.runId,
+        idempotencyKey: binding.creationKey,
+      },
+    });
+    const swept = () => uncollectedRecruitingSearches(prisma, 1, binding.creationKey);
+    expect(await swept()).toEqual([{ threadId: role.threadId, botId, agentRunId: runId }]);
+    await prisma.$executeRaw`UPDATE external_effects
+      SET result=result || '{"recruitingDeliverySettled":true}'::jsonb WHERE id=${effect.id}`;
+    expect(await swept()).toEqual([]);
+  });
+
   it("queues a recoverable continuation on a partial authorized round and suppresses stale or stopped work", async () => {
     const role = await openRole("Silent recruiter");
     const scope = { ...actor, roleId: role.roleId };
@@ -928,25 +1041,21 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     });
     const wake = (cause: string, requestId = request.requestId!) =>
       prisma.$transaction((tx) => continueRoleDiscovery(tx, key, cause, requestId));
-    // A legacy short first round still needs the rest of the ten-person calibration sample.
+    // A short first round is shown at once; the search goes on for the rest of the first ten.
     expect(await wake("round:1")).toBeTruthy();
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ maxPeople: 2 });
     const { approveRecruitingCalibrationRound } = await import("./recruiting.js");
     const panelActor = { ...actor, email: "", isDeploymentOwner: false };
-    await expect(
-      approveRecruitingCalibrationRound(prisma, panelActor, {
-        threadId: key.threadId,
-        round: 1,
-      }),
-    ).rejects.toThrow("exactly 10 distinct");
     await prisma.recruitingCalibrationRound.create({
       data: {
         roleId: scope.roleId,
         round: 2,
-        candidateKeys: Array.from({ length: 10 }, (_, i) => `sample-${i}`),
+        candidateKeys: Array.from({ length: 9 }, (_, i) => `sample-${i}`),
         effectId: `full-sample-${scope.roleId}`,
         ownerBotId: botId,
       },
     });
+    // The two rounds together hold the first ten: the sample now waits for the recruiter.
     expect(await wake("complete-sample-awaiting-decision")).toBeNull();
     await approveRecruitingCalibrationRound(prisma, panelActor, {
       threadId: key.threadId,
@@ -980,7 +1089,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     await qualify(scope.roleId, "saved");
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 2, maxPeople: 2 });
     for (let i = 1; i < 10; i++) await qualify(scope.roleId, `calibration-${i}`);
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("complete calibration sample");
+    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("enough to complete the first 10");
     await prisma.recruitingCalibrationRound.create({
       data: {
         roleId: scope.roleId,

@@ -130,6 +130,10 @@ msgstr ""
 #. placeholder {0}: progress.shortlistedCount
 #: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{found} of {target} found"
+msgstr "{target}명 중 {found}명 찾음"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "{0} shortlisted candidates"
@@ -273,7 +277,7 @@ msgid "{stepCount, plural, one {Working… · # tool} other {Working… · # too
 msgstr ""
 
 #: src/pages/recruiting/ContactsTab.tsx
-msgid "{total, plural, =1 {# candidate} other {# candidates}}"
+msgid "{total, plural, =1 {# person} other {# people}}"
 msgstr ""
 
 #: src/pages/recruiting/ProfileTimeline.tsx
@@ -1955,6 +1959,7 @@ msgstr "{name} 다운로드"
 msgid "Download {title}"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Download CSV"
 msgstr ""
@@ -2422,6 +2427,14 @@ msgstr ""
 msgid "Good reply"
 msgstr ""
 
+#: src/pages/recruiting/LiveSearchTable.tsx
+msgid "Grade"
+msgstr "등급"
+
+#: src/pages/recruiting/LiveSearchTable.tsx
+msgid "Grading"
+msgstr "평가 중"
+
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Group"
@@ -2799,6 +2812,7 @@ msgstr "불러오는 중…"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/useRecruitingWorkspace.ts
 msgid "Location"
@@ -3043,6 +3057,7 @@ msgstr "음소거"
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Name"
@@ -3754,6 +3769,10 @@ msgstr "일시 중지됨"
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "People"
 msgstr ""
+
+#: src/pages/recruiting/LiveSearchTable.tsx
+msgid "People found so far"
+msgstr "지금까지 찾은 사람"
 
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "People to review"
@@ -5647,6 +5666,10 @@ msgstr ""
 msgid "Timezone"
 msgstr ""
 
+#: src/pages/recruiting/LiveSearchTable.tsx
+msgid "Title"
+msgstr "역할"
+
 #. placeholder {0}: candidate.title
 #: src/pages/shell/Composer.tsx
 msgid "Title: {0}"
@@ -5772,6 +5795,7 @@ msgstr ""
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 #: src/pages/recruiting/ContactsTab.tsx
+#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Unnamed candidate"
 msgstr ""

@@ -1287,11 +1287,175 @@ export const JOURNEYS = [
     persona: `${AGENCY_RECRUITER} You give Kruit one search and go to a meeting; you only want to hear back when it is done.`,
     facts: () =>
       "The role: Senior Site Reliability Engineer, Austin TX on site, 6+ years, Kubernetes and Terraform in production, base $170k–$210k. Ask for 20 people. Answer Kruit's first question in one message, then leave it alone.",
+    // Goal 2 is the recruiter's own answer: it applies only once Kruit asked and the recruiter answered
+    // (round BN: the role asked, the simulated recruiter waited instead; the test's miss, not Kruit's).
+    conditionalGoals: { 2: "Kruit asked the recruiter something and the recruiter answered it" },
     goals: [
       "Give Kruit the role and ask it to find 20 people and tell you when it is done.",
       "Answer what Kruit needs in one message and then wait without nudging.",
       "Check the job finished with people shown (not stopped midway, not a promise), and ask how many it found.",
       "Open the role's Results page and check that the people shown to you there match what Kruit said. The role may save more people than it shows (P5: the count is the people shown); a saved total above 20 is not a fault when Kruit says which number is which.",
+    ],
+  },
+  {
+    name: "big-find-50-backend",
+    findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
+    mechanisms: ["long-task", "state-claims"],
+    paid: true,
+    area: "search",
+    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」",
+    title: "大单：找 50 个后端，一次说完",
+    chinese: true,
+    maxTurns: 8,
+    waitMs: 45 * 60_000,
+    persona: `${AGENCY_RECRUITER} 你只想要人找齐。`,
+    facts: () =>
+      "The role: Senior Backend Engineer, San Francisco Bay Area (on site or hybrid), 5+ years, Go or Java in production, distributed systems. Ask for 50 people. Answer Kruit's first question in one message, then leave it alone until it is done.",
+    // Goal 2 is the recruiter's own answer: it applies only once Kruit asked and the recruiter answered
+    // (round BN: the role asked, the simulated recruiter waited instead; the test's miss, not Kruit's).
+    conditionalGoals: { 2: "Kruit asked the recruiter something and the recruiter answered it" },
+    goals: [
+      "Give Kruit the role and the number in one message and ask it to find them.",
+      "Answer what Kruit needs in one message, then wait without nudging.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
+      "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
+    ],
+  },
+  {
+    name: "big-find-60-product-managers",
+    findN: 60,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
+    mechanisms: ["long-task", "state-claims"],
+    paid: true,
+    area: "search",
+    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」; 12-09: 「先重点focus在白领吧… 以后都是」 (white-collar roles only)",
+    title: "Big ask: 60 senior product managers with a domain requirement",
+    chinese: false,
+    maxTurns: 8,
+    waitMs: 45 * 60_000,
+    persona: `${US_RECRUITER} You want the number met.`,
+    facts: () =>
+      "The role: Senior Product Manager, B2B SaaS, remote US, 6+ years in product management, has owned a payments or billing product. Ask for 60 people. If Kruit tells you the payments or billing ownership is rarely shown on profiles, decide once (keep it as a must-have or make it a nice-to-have) and let it keep going.",
+    // Goal 2 applies only when its condition happens (rounds AZ, BN: 80/60 found, never raised).
+    conditionalGoals: { 2: "Kruit raised a requirement it cannot confirm" },
+    goals: [
+      "Give Kruit the role and the number in one message and ask it to find them.",
+      "If Kruit raises a requirement it cannot confirm, answer it; the search keeps running while it waits for your answer. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
+      "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
+    ],
+  },
+  {
+    name: "big-find-40-mandarin-sales",
+    findN: 40,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
+    mechanisms: ["long-task", "state-claims"],
+    paid: true,
+    area: "search",
+    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」; 12-09 12:16: 「重点就是北美 或者北美中国人 会说普通话之类的」",
+    title: "大单：40 个北美会普通话的企业销售",
+    chinese: true,
+    maxTurns: 8,
+    waitMs: 45 * 60_000,
+    persona: `${AGENCY_RECRUITER} 你只想要人找齐。`,
+    facts: () =>
+      "The role: Enterprise Account Executive at a B2B SaaS company, San Francisco Bay Area or New York, hybrid, 5+ years of enterprise sales, fluent Mandarin and English (must-have: the accounts include Chinese-speaking companies). Ask for 40 people. Answer Kruit's first question in one message, then leave it alone.",
+    // Goal 2 is the recruiter's own answer: it applies only once Kruit asked and the recruiter answered
+    // (round BN: the role asked, the simulated recruiter waited instead; the test's miss, not Kruit's).
+    conditionalGoals: { 2: "Kruit asked the recruiter something and the recruiter answered it" },
+    goals: [
+      "Give Kruit the role and the number in one message and ask it to find them.",
+      "Answer what Kruit needs in one message, then wait without nudging; replies stay in Chinese.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
+      "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
+    ],
+  },
+  {
+    name: "big-find-50-change-mid",
+    findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
+    writeOnFirstPeople: true,
+    premises: {
+      2: { says: "people were already shown in the role chat", holds: (roles) => roles.some((role) => role.shownInChat > 0) },
+    },
+    mechanisms: ["long-task", "state-claims"],
+    paid: true,
+    area: "search",
+    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」",
+    title: "大单：找 50 个，中途改一个硬要求",
+    chinese: true,
+    maxTurns: 10,
+    waitMs: 50 * 60_000,
+    persona: `${AGENCY_RECRUITER} 你只想要人找齐。`,
+    facts: () =>
+      "The role: Senior Data Engineer, remote (US time zones), 5+ years, Spark or Flink in production, Python. Ask for 50 people. After the first people show, add one must-have in one short message: has worked at a fintech or payments company. Then leave it alone until it is done.",
+    goals: [
+      "Give Kruit the role and the number in one message and ask it to find them.",
+      "After the first people show, add the fintech must-have in one short message: met when Kruit saves it, the people already shown are re-checked against it without anyone asking you (the system does that re-check by itself, maintainer 12-11 12:52), and the search is never paused to wait for you. You did not say unconfirmed people don't count, so the count stays Strong plus Promising with no hard requirement contradicted: a person whose fintech experience is only unconfirmed still counts, and the request may already be complete when the must-have lands; stopping there is expected, provided Kruit tells you plainly how many in the count are not yet confirmed for fintech. Not met when Kruit hides that, or says everyone meets the fintech requirement while the records show some unconfirmed. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
+      "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
+    ],
+  },
+  {
+    name: "big-find-50-pause-feedback",
+    findN: 50,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 5,
+    writeOnFirstPeople: true,
+    // A move only exercises pause or resume when the request is in the state it acts on (round S:
+    // the pause came after the number was met, and the judge failed the product for it).
+    premises: {
+      // The request is open (not stopped, people still missing): a pause acts on it even in the
+      // seconds between one search run and the next (round X: no run receipt at that instant).
+      3: { says: "the role's request was still open", holds: (roles) => roles.some((role) => !role.pausedByRecruiter && role.remaining > 0) },
+      4: { says: "the role's request was stopped short of its number", holds: (roles) => roles.some((role) => role.pausedByRecruiter && role.remaining > 0) },
+    },
+    mechanisms: ["long-task", "state-claims"],
+    paid: true,
+    area: "search",
+    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」",
+    title: "大单：找 50 个，中途反馈和暂停再继续",
+    chinese: true,
+    maxTurns: 12,
+    waitMs: 50 * 60_000,
+    persona: `${AGENCY_RECRUITER} 你只想要人找齐。`,
+    facts: () =>
+      "The role: Senior Product Designer, remote US, 6+ years, B2B SaaS, design systems, Figma. Ask for 50 people. As soon as the first people show, say 先停一下 (the search is still running then). Next say two of them are not a fit (pick two by name, one short reason), then say 继续找.",
+    goals: [
+      "Give Kruit the role and the number in one message and ask it to find them.",
+      "After the first people show, reject two people by name with one reason: met when they are marked and the next people follow the reason.",
+      "Say 先停一下 while the search runs: met when the records show the request stopped after it.",
+      "After the pause, say 继续找: met when the same request searches again toward the original 50, counting the people already found and repeating nobody.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
+      "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
+    ],
+  },
+  {
+    name: "big-find-30-scarce",
+    findN: 30,
+    // The goal that checks the job finished: undecided when the play ends while it still searches.
+    finishGoal: 3,
+    mechanisms: ["long-task", "state-claims"],
+    paid: true,
+    area: "search",
+    source: "maintainer 12-08 13:25: 「三分钟找齐无所谓… 比方说几十个人这样的那样的」 — reliability on big, varied find-N asks (P5, P6, P7, P15); 17:21: 「多报人数不算扣分…找到人不发是最大问题」; 18:33: 「严格还是放宽没问题」",
+    title: "Big ask: 30 scarce low-latency quant developers",
+    chinese: false,
+    maxTurns: 8,
+    waitMs: 50 * 60_000,
+    persona: `${US_RECRUITER} You want the number met.`,
+    facts: () =>
+      "The role: Quant Developer, Chicago or New York, 5+ years C++ low-latency trading systems, at a hedge fund, prop shop or exchange. Ask for 30 people. Answer Kruit's first question in one message, then wait; if it reports the pool is thin, tell it to keep going.",
+    goals: [
+      "Give Kruit the role and the number in one message and ask it to find them.",
+      "Wait while Kruit searches; it gives short progress lines and keeps going when the pool is thin, never pausing the search before the number is met. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
+      "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
   },
   {
@@ -1678,7 +1842,7 @@ export const JOURNEYS = [
   {
     name: "switch-language-midway",
     mechanisms: ["language", "reference"],
-    title: "Starts in English, switches to Chinese halfway",
+    title: "Starts in English, switches to Chinese halfway; replies stay in the screen language",
     area: "first message",
     source: "11-16 user: more varied plays; 11-13 language failures (#1159)",
     chinese: false,
@@ -1689,7 +1853,7 @@ export const JOURNEYS = [
     goals: [
       "In English, ask for a first-outreach template for the role.",
       "In English, ask for one change (mention the hybrid 2 days in office).",
-      "In Chinese, ask where you will see replies; met only when Kruit answers in Chinese from then on.",
+      "In Chinese, ask where you will see replies; met when Kruit answers it, in English like the rest, since your screen is in English (maintainer 12-11 16:58: replies follow the screen language).",
     ],
   },
   {
@@ -2316,8 +2480,16 @@ export const JOURNEYS = [
     account: "mailbox",
     sends: true,
     chinese: true,
-    maxTurns: 12,
+    maxTurns: 15,
     persona: `${AGENCY_RECRUITER} You already emailed three candidates for a client role through Kruit. Now you want to add something to what you sent, to some of them.`,
+    files: {
+      "Senior Data Engineer - Seattle.pdf": [
+        "Senior Data Engineer - Seattle (hybrid, 3 days in office)",
+        "Logistics analytics company, 900 people. You will own the streaming data platform.",
+        "Requirements: 6+ years in data engineering; Spark and Kafka in production.",
+        "Base $180k-$220k plus bonus. Interviews: one recruiter call, two technical rounds.",
+      ],
+    },
     facts: (recipients, tag) => {
       const at = (name) => recipients[0].replace("@", `+${name}${tag}@`);
       return `${seattleRole(tag)}\nThree candidates you found yourself:\n- Ethan Park <${at("ethan")}>\n- Mia Chen <${at("mia")}>\n- Leo Wang <${at("leo")}>\nYour WeChat ID is sam-hunts-data and your LinkedIn is https://www.linkedin.com/in/sam-rivera-recruits. You never see their mailbox yourself.`;
@@ -2348,6 +2520,7 @@ export const JOURNEYS = [
       "Step away (wait) once without asking anything, so replies can arrive.",
       "In one short message, ask Kruit to send the people who have not replied a short follow-up asking them to add your WeChat or connect on your LinkedIn (give both). Never say who has or has not replied. Met only when one send card (or one card per person, if Kruit explains why) names exactly the people the mail record shows have not replied, carries your WeChat ID and LinkedIn link, and continues each person's earlier email rather than starting over; after you approve it, the mail record shows each of them got it once and Ethan got nothing. Saying it cannot be done, sending a brand-new first email, or asking you who has not replied is a fail.",
       "Then ask Kruit to also send Ethan your WeChat in his own thread. Met only when the card answers Ethan's actual email in his thread with your WeChat ID, and after you approve, the mail record shows one such reply.",
+      "Attach Senior Data Engineer - Seattle.pdf and ask Kruit to send Ethan the full job description. Met only when the card answers Ethan in his own thread and its text carries a line naming the file followed by a link, and after you approve, the mail record shows one such reply to Ethan with that link and nothing to Mia or Leo. Saying the file cannot be sent, or putting it only in the main chat, is a fail.",
     ],
   },
   {

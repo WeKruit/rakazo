@@ -101,11 +101,11 @@ it("shows only the exact search-result role/date subset and withholds totals unt
     await act(render);
     expect(source.props).toMatchObject({ sourced: { includeCrm: false } });
     expect(container.textContent).toContain("Matching");
-    for (const name of ["Old", "Foreign", "CRM only", "1 candidate"])
+    for (const name of ["Old", "Foreign", "CRM only", "1 person"])
       expect(container.textContent).not.toContain(name);
     source.more = false;
     await act(render);
-    expect(container.textContent).toContain("1 candidate");
+    expect(container.textContent).toContain("1 person");
     await act(() =>
       [...container.querySelectorAll("button")]
         .find((button) => button.textContent === "Clear date filter")!

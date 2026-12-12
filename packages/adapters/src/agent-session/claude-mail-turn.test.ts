@@ -18,9 +18,10 @@ const native = vi.hoisted(() => ({
   capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
-  progress: vi.fn(async () => undefined),
+  dropSteps: vi.fn(),
   unresolved: vi.fn(),
   title: "role-one",
+  applyFlagSettings: vi.fn(async () => {}),
 }));
 vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
 vi.mock("@rakazo/db", async (load) => ({
@@ -88,7 +89,7 @@ vi.mock("./run-projection.js", () => ({
     endTool: vi.fn(),
     finishRun: native.finish,
     postText: native.post,
-    postProgress: native.progress,
+    dropSteps: native.dropSteps,
   }),
 }));
 vi.mock("./session-driver.js", async (load) => ({
@@ -140,9 +141,15 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     botMcpServer: { findMany: async () => state.get("connectorAssignments") ?? [] },
     sessionEntry: {
       findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
+      findMany: async () => state.get("transcriptInputs") ?? [],
     },
     sessionInput: { findFirst: async () => null },
-    run: { count: async () => 0, findFirst: async () => null },
+    run: {
+      count: async () => 0,
+      findFirst: async () => null,
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        (state.get("runRows") as Record<string, { status: string }> | undefined)?.[where.id] ?? null,
+    },
     message: { findMany: async () => [{ blocks: [{ kind: "ask", toolCallId: "ask" }] }] },
     conversationSession: {
       updateMany: async () => ({ count: 1 }),
@@ -184,6 +191,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     return {
       [Symbol.asyncIterator]: () => stream[Symbol.asyncIterator](),
       initializationResult: vi.fn(),
+      applyFlagSettings: native.applyFlagSettings,
       close: vi.fn(),
     };
   });
@@ -206,15 +214,106 @@ afterEach(() => {
   native.title = "role-one";
 });
 
-it("only projects the final answer of a recruiting SDK turn", async () => {
+it.each([
+  ["the recruiter's own message", { ...human, messageId: "recruiter-message" }, true],
+  ["the recruiter's own message in Kruit's main chat", { ...human, messageId: "kruit-message" }, false, "kruit"],
+  ["a request Kruit forwarded", { ...human, messageId: "role-copy", payload: { text: "Hello", forwarded: true } }, false],
+  ["a hand-off or notice", human, false],
+])("on %s, shows what a recruiting turn writes as it works only then, and its answer once", async (_case, input, showsWork, title?: string) => {
+  if (title) native.title = title;
+  const update = "已找到 4 人，继续找剩下的 46 人。";
   const answer = "已核实 4 人，还差 46 人。";
-  await worker([human], async function* (_stop, next) {
+  await worker([input], async function* (_stop, next) {
     const id = await next();
-    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: "Next I need to read the remaining records." }] } };
+    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: update }] } };
     yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: answer }] } };
     yield { ...success(id), result: answer };
   });
-  expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
+  // The final answer is published under the SDK message that wrote it (one row per message).
+  expect(native.post.mock.calls).toEqual([
+    ...(showsWork
+      ? [
+          [input.id, update, "interim"],
+          [input.id, answer, "public"],
+        ]
+      : []),
+    [input.id, answer, "public"],
+  ]);
+});
+
+// Rounds AQ–BE: every search event woke the role and each wake posted a fresh reply that restated
+// the question the recruiter had not answered yet (five times in four minutes).
+it("posts nothing from a role turn a background job started; a recruiter turn still answers", async () => {
+  const notice = {
+    id: "notice",
+    kind: "followUp",
+    trigger: "recruiting_research",
+    payload: { internal: true, wakeKey: "recruiting-request:role:req:turn-ended:3", text: "Search done" },
+  };
+  await worker([notice], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "Still waiting for your answer." }] } };
+    yield { ...success(id), result: "Still waiting for your answer." };
+  });
+  expect(native.post).not.toHaveBeenCalled();
+  // Round BF: without a reply its tool steps stood alone as an empty-looking message.
+  expect(native.dropSteps).toHaveBeenCalled();
+});
+
+it("starts a new run for an input whose earlier run already ended", async () => {
+  // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
+  // reopened the failed run under the input's id; every later write was refused.
+  const state = new Map<string, unknown>([["runRows", { [human.id]: { status: "failed" } }]]);
+  await worker(
+    [human],
+    async function* (_stop, next) {
+      const id = await next();
+      yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "On it." }] } };
+      yield { ...success(id), result: "On it." };
+    },
+    state,
+  );
+  const [runId] = native.post.mock.calls[0]!;
+  expect(runId).not.toBe(human.id);
+  expect(native.finish.mock.calls[0]?.[0]).toBe(runId);
+});
+
+it("binds a message an earlier worker handed to Claude Code to its re-run, not a re-sent copy", async () => {
+  // Stage 12-11: a preempted worker had handed the message over mid-turn; the next worker sent it
+  // again under the same uuid, Claude Code dropped the copy, and the role never answered.
+  const state = new Map<string, unknown>([
+    ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
+  ]);
+  await worker(
+    [human],
+    async function* () {
+      yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
+      yield { type: "assistant", uuid: "public", user_message_uuid: human.id, message: { content: [{ type: "text", text: "Picked up again." }] } };
+      yield { ...success(human.id), result: "Picked up again." };
+    },
+    state,
+  );
+  expect(native.query.mock.lastCall![0].options.env).toMatchObject({ CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1" });
+  expect(native.capturedInput).not.toHaveBeenCalled();
+  expect(native.post.mock.calls).toEqual([[human.id, "Picked up again.", "public"]]);
+  expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
+});
+
+it("settles the interrupted message when a folded message takes over the re-run's echo", async () => {
+  // Big-AY pause play 12-11: the recruiter's stop was folded into the re-run and its result
+  // named only the stop; the interrupted notice stayed open and the next run waited forever.
+  const state = new Map<string, unknown>([
+    ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
+  ]);
+  await worker(
+    [human],
+    async function* () {
+      yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
+      yield { ...success("folded-stop"), resume_reason: "container_recreated" };
+    },
+    state,
+  );
+  expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
 });
 
 it("keeps a plain send cancellation on the answered card and replies to the next user request", async () => {
@@ -476,8 +575,9 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
     async function* (_stop, next) {
       await next();
       const config = native.query.mock.calls.at(-1)![0].options;
-      expect(config.systemPrompt).toContain("in the language of their original message");
       expect(config.systemPrompt).toContain("screen language (Chinese)");
+      // Claude Code's own response-language setting carries the screen language too.
+      expect(config.settings).toEqual({ language: "Simplified Chinese" });
       const toolName = "mcp__recruiting__mail__reply_to_email";
       // The SDK invokes all matching PreToolUse hooks together.
       const hooks = config.hooks.PreToolUse
