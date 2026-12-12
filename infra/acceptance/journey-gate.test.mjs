@@ -620,3 +620,12 @@ test("a conditional goal whose condition never arose is not applicable, not miss
   assert.deepEqual(conditionsThatNeverArose(journey, { goals: [{ met: true }, { met: false, arose: true }] }), []);
   assert.deepEqual(conditionsThatNeverArose({}, verdict), []);
 });
+
+test("a reply's state claims are read against every reading while it was written (round BQ)", async () => {
+  const { statesWhileReplying } = await import("./journey-gate.mjs");
+  const at = (time) => ({ readAt: `2026-12-12T02:${time}Z` });
+  const timeline = [at("39:00"), at("41:19"), at("41:25"), at("41:31"), at("42:56")];
+  assert.deepEqual(statesWhileReplying(timeline, "2026-12-12T02:41:28Z").map((e) => e.readAt.slice(14, 19)), ["41:19", "41:25", "41:31"]);
+  // Nothing in the minute before: the last reading before still frames it.
+  assert.deepEqual(statesWhileReplying(timeline, "2026-12-12T02:42:50Z").map((e) => e.readAt.slice(14, 19)), ["41:31", "42:56"]);
+});

@@ -481,6 +481,19 @@ export function statesAround(timeline, at) {
   return { before, after };
 }
 
+/** The readings a reply's state claims can come from: every reading in the minute before the
+ * reply (the agent read the state while it worked on it) and the first one after (round BQ: the
+ * agent's read at 02:41:25 fell between the readings around the reply and matched neither). */
+export function statesWhileReplying(timeline, at, windowMs = 60_000) {
+  const time = Date.parse(at);
+  const { before, after } = statesAround(timeline, at);
+  const during = (timeline ?? []).filter((entry) => {
+    const read = Date.parse(entry.readAt);
+    return read < time && read >= time - windowMs;
+  });
+  return [...new Set([...(during.length ? during : before ? [before] : []), ...(after ? [after] : [])])];
+}
+
 /** What a click changed on screen, from the page before and after it. */
 export function clickEffect(before, after) {
   if (!after) return null;
