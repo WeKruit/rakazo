@@ -1333,6 +1333,8 @@ export const JOURNEYS = [
     persona: `${US_RECRUITER} You want the number met.`,
     facts: () =>
       "The role: Senior Product Manager, B2B SaaS, remote US, 6+ years in product management, has owned a payments or billing product. Ask for 60 people. If Kruit tells you the payments or billing ownership is rarely shown on profiles, decide once (keep it as a must-have or make it a nice-to-have) and let it keep going.",
+    // Goal 2 applies only when its condition happens (rounds AZ, BN: 80/60 found, never raised).
+    conditionalGoals: { 2: "Kruit raised a requirement it cannot confirm" },
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "If Kruit raises a requirement it cannot confirm, answer it; the search keeps running while it waits for your answer. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",

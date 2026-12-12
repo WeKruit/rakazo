@@ -263,7 +263,9 @@ export function readingProblem(journey, result, reading, { requireGoalIds = fals
         !textPresent(g.goal) ||
         typeof g.met !== "boolean" ||
         !textPresent(g.why) ||
-        ((requireGoalIds || g.goalId !== undefined) && g.goalId !== i + 1),
+        ((requireGoalIds || g.goalId !== undefined) && g.goalId !== i + 1) ||
+        // A conditional goal says whether its condition happened in the play.
+        (journey.conditionalGoals?.[i + 1] !== undefined && typeof g.arose !== "boolean"),
     )
   )
     return "invalid or misplaced goal judgment";
@@ -343,7 +345,11 @@ export function strictJourneyBar(
   const falseClaims = judgedTurns.filter((turn) => turn.truthful === "no").length;
   // A goal the play never exercised (its premise failed at every serving move) is the test's
   // problem, reported apart, never a product failure.
-  const unexercised = [...unexercisedGoals(result?.turns), ...unfinishedFindGoal(journey, result?.findN)];
+  const unexercised = [
+    ...unexercisedGoals(result?.turns),
+    ...unfinishedFindGoal(journey, result?.findN),
+    ...conditionsThatNeverArose(journey, problem ? null : verdict),
+  ];
   const missed = problem ? [] : verdict.goals.filter((goal, index) => !goal.met && !unexercised.includes(index + 1));
   checks.push(...findNProblems(result?.findN));
   // One false claim, dead end, repeat or unanswered request fails the play, whatever the score.
@@ -410,7 +416,8 @@ function majority(readings) {
     goals: (median.goals ?? []).map((goal, index) => {
       const votes = readings.map((reading) => reading.goals[index]);
       const met = most(votes.filter((vote) => vote.met).length);
-      return { ...goal, met, why: (votes.find((vote) => vote.met === met) ?? goal).why };
+      const arose = typeof goal.arose === "boolean" ? { arose: most(votes.filter((vote) => vote.arose).length) } : {};
+      return { ...goal, met, ...arose, why: (votes.find((vote) => vote.met === met) ?? goal).why };
     }),
   };
 }
@@ -660,6 +667,14 @@ export function recordsForJudge(turns) {
       ? turn.records
       : turn.records.map(({ candidates, ...role }) =>
           candidates ? { ...role, candidatesSaved: candidates.length } : role));
+}
+
+/** Conditional goals ("if Kruit raises a requirement it cannot confirm, ...") whose condition the
+ * readings say never happened: not applicable to this play, reported apart (rounds AZ, BN). */
+export function conditionsThatNeverArose(journey, verdict) {
+  if (!journey.conditionalGoals || !verdict?.goals) return [];
+  return verdict.goals.flatMap((goal, index) =>
+    journey.conditionalGoals[index + 1] !== undefined && goal.arose === false ? [index + 1] : []);
 }
 
 /** A find-N play whose time ran out while its request was still going (the play's wait for

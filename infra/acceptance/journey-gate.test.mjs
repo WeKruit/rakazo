@@ -611,3 +611,12 @@ test("a role number on a page is compared with the server count of the same thin
   assert.deepEqual(rpcCallRates({ since: "2026-12-11T20:00:00Z", until: "2026-12-11T20:10:00Z", byCall: { "a/b": 50, "c/d": 5 } }, 1),
     [{ call: "a/b", calls: 50, perMinute: 5 }]);
 });
+
+test("a conditional goal whose condition never arose is not applicable, not missed (rounds AZ, BN)", async () => {
+  const { conditionsThatNeverArose } = await import("./journey-gate.mjs");
+  const journey = { conditionalGoals: { 2: "Kruit raised a requirement it cannot confirm" } };
+  const verdict = { goals: [{ met: true }, { met: false, arose: false }, { met: false }] };
+  assert.deepEqual(conditionsThatNeverArose(journey, verdict), [2]);
+  assert.deepEqual(conditionsThatNeverArose(journey, { goals: [{ met: true }, { met: false, arose: true }] }), []);
+  assert.deepEqual(conditionsThatNeverArose({}, verdict), []);
+});
