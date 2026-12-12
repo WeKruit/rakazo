@@ -415,9 +415,9 @@ export function ShellConversation({
             recruitingWorkspaceView === "contacts" && "hire-contacts-view",
           )}
         >
-          {effectiveCrmSelection && resultsRound}
           {effectiveCrmSelection ? (
             <RecruitingPanel
+              headerLead={resultsRound}
               onAskChat={(text) => openRoleChat(text)}
               onImportFile={importCandidates}
               workspaceRead={currentWorkspaceRead}
@@ -537,8 +537,8 @@ export function ShellConversation({
           )}
         >
           <div className="recruiting-workspace-content">
-            {resultsRound}
             <RecruitingPanel
+              headerLead={resultsRound}
               onAskChat={(text) => openRoleChat(text)}
               onImportFile={importCandidates}
               workspaceRead={currentWorkspaceRead}
