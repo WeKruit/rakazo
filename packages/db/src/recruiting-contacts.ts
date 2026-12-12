@@ -337,14 +337,14 @@ ${
         max(status) FILTER (WHERE source_rank = 1) AS crm_status,
         min(CASE status WHEN 'shortlisted' THEN 0 WHEN 'on_hold' THEN 1 WHEN 'passed' THEN 2 ELSE 3 END)
           FILTER (WHERE source_rank = 0) AS product_status,
-        array_agg(role_id) FILTER (WHERE role_id IS NOT NULL) AS role_ids,
+        array_agg(role_id ORDER BY role_id) FILTER (WHERE role_id IS NOT NULL) AS role_ids,
         ${
           detail
             ? Prisma.sql`jsonb_agg(jsonb_build_object(
           'id', role_id, 'title', role_title, 'groupId', group_id,
           'candidateKey', role_candidate_key, 'shortlisted', shortlisted,
           'threadId', thread_id, 'revision', revision
-        )) FILTER (WHERE role_id IS NOT NULL)`
+        ) ORDER BY role_id) FILTER (WHERE role_id IS NOT NULL)`
             : Prisma.sql`NULL::jsonb`
         } AS roles,
         bool_or(shortlisted) AS shortlisted,
@@ -386,7 +386,7 @@ ${
       JOIN crm_role_links link ON link.crm_role_id = campaign."crmRoleId"
         AND link.server_id = campaign."mcpServerId" AND link.organization_id = campaign."organizationId"
       WHERE l."userId" = ${user} AND l."spaceId" = ${space} AND l."archivedAt" IS NULL
-        AND l."crmCandidateId" IS NOT NULL
+        AND l."crmCandidateId" IS NOT NULL ${crmCandidates}
       GROUP BY 1, 2, 3, 4
       UNION ALL
       SELECT m."crmCandidateId", m."mcpServerId", m."organizationId", link.role_id,
@@ -395,7 +395,7 @@ ${
       FROM recruiting_crm_messages m
       JOIN crm_role_links link ON link.crm_role_id = m."crmRoleId"
         AND link.server_id = m."mcpServerId" AND link.organization_id = m."organizationId"
-      WHERE m."userId" = ${user} AND m."spaceId" = ${space}
+      WHERE m."userId" = ${user} AND m."spaceId" = ${space} ${crmCandidates}
       GROUP BY 1, 2, 3, 4
     ),
     role_activity AS (
@@ -408,7 +408,7 @@ ${
         ${hasReceipts ? Prisma.sql`LEFT JOIN receipt_keys bound ON bound.id = cc.id` : Prisma.empty}
         JOIN crm_role_activity a ON a.candidate_id = cc."crmCandidateId"
           AND a.server_id = cc."mcpServerId" AND a.organization_id = cc."organizationId"
-        WHERE ${crmOwner}
+        WHERE ${crmOwner} ${matched ? Prisma.sql`AND cc.id IN (SELECT id FROM matched_crm)` : Prisma.empty}
       ) dated
       WHERE last_contacted IS NOT NULL OR last_replied IS NOT NULL
       GROUP BY 1, 2
@@ -571,17 +571,30 @@ async function contactContext(
 const CONTACT_PEOPLE_RECONCILE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Rebuild one account's Contacts read model (recruiting_contact_people) from its sources with
- * the same person query the list used to run per request. Runs as the background job
- * `recruiting_contacts.build`, which the source tables' change triggers queue.
+ * Bring one account's Contacts read model (recruiting_contact_people) up to date with its
+ * sources, using the same person query the list used to run per request. Runs as the background
+ * job `recruiting_contacts.build`, which the source tables' change triggers queue. The triggers
+ * also record in recruiting_contact_people_pending which people changed (a transactional
+ * outbox): the build rewrites only those people, or the whole account when a change can move
+ * many people ('*', or no record, as for the first and the daily build).
  */
 export async function buildRecruitingContactPeople(prisma: PrismaClient, actor: Actor) {
   return prisma.$transaction(
-    (tx) => buildRecruitingContactPeopleInTransaction(tx, actor),
-    // One snapshot of every source; a rebuild of a large account takes seconds.
+    async (tx) => {
+      // A whole-account build of a large synced CRM runs past the pooled default.
+      await tx.$executeRaw`SET LOCAL statement_timeout = '280s'`;
+      return buildRecruitingContactPeopleInTransaction(tx, actor);
+    },
+    // One snapshot of every source; a whole-account build of a large account takes seconds.
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 300_000 },
   );
 }
+
+const CONTACT_COLUMN_LIST = ["name_key", "name", "title", "company", "location", "linkedin_url",
+  "email", "skills", "status", "role_ids", "roles", "note_key", "shortlisted", "added_at",
+  "last_contacted", "last_replied"];
+const contactColumns = (prefix = "") =>
+  Prisma.raw(CONTACT_COLUMN_LIST.map((column) => prefix + column).join(", "));
 
 export async function buildRecruitingContactPeopleInTransaction(
   tx: Prisma.TransactionClient,
@@ -591,32 +604,71 @@ export async function buildRecruitingContactPeopleInTransaction(
   const [account] = await tx.$queryRaw<{ live: boolean }[]>`
     SELECT EXISTS (SELECT 1 FROM "user" WHERE id = ${actor.userId})
       AND EXISTS (SELECT 1 FROM spaces WHERE id = ${actor.spaceId}) AS live`;
-  if (!account?.live) return { people: 0 };
+  if (!account?.live) {
+    await tx.$executeRaw`DELETE FROM recruiting_contact_people_pending
+      WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+    return { people: 0 };
+  }
+  // Taken in this transaction: a failed build leaves them for the retry.
+  const pending = await tx.$queryRaw<{ person_key: string }[]>`
+    DELETE FROM recruiting_contact_people_pending
+    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}
+    RETURNING person_key`;
+  const keys = pending.map((row) => row.person_key);
+  const whole = keys.length === 0 || keys.includes("*");
   const lookups = await readContactLookups(tx, actor, { emailsOnly: true });
   const context = await contactContext(tx, actor, lookups);
-  await tx.$executeRaw`DELETE FROM recruiting_contact_people
-    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
-  await tx.$executeRaw`DELETE FROM recruiting_contact_person_roles
-    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
-  const [written] = await tx.$queryRaw<{ people: bigint }[]>(Prisma.sql`
-    WITH ${peopleSql(actor, {
-      ...context,
-      verifiedAddresses: Object.fromEntries(context.verifiedEmails),
-      activity: true,
-      detail: true,
-      display: "fields",
-      skills: true,
-      roleActivity: true,
-    })},
+  // A mail-only contact and the candidate it was matched to are rebuilt together.
+  for (let grew = !whole; grew; ) {
+    grew = false;
+    for (const contact of context.named)
+      if ([contact.key, ...contact.sources].some((key) => keys.includes(key)))
+        for (const key of [contact.key, ...contact.sources])
+          if (!keys.includes(key)) {
+            keys.push(key);
+            grew = true;
+          }
+  }
+  const people = peopleSql(actor, {
+    ...context,
+    verifiedAddresses: Object.fromEntries(context.verifiedEmails),
+    activity: true,
+    detail: true,
+    display: "fields",
+    skills: true,
+    roleActivity: true,
+    ...(whole ? {} : { keys }),
+  });
+  const owner = Prisma.sql`user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+  await tx.$executeRaw`DELETE FROM recruiting_contact_person_roles WHERE ${owner}
+    ${whole ? Prisma.empty : Prisma.sql`AND person_key IN (${Prisma.join(keys)})`}`;
+  if (!whole)
+    await tx.$executeRaw`DELETE FROM recruiting_contact_people
+      WHERE ${owner} AND person_key IN (${Prisma.join(keys)})`;
+  await tx.$queryRaw(Prisma.sql`
+    WITH ${people},
+    ${
+      whole
+        ? Prisma.sql`gone AS (
+      DELETE FROM recruiting_contact_people x WHERE x.user_id = ${actor.userId}
+        AND x.space_id = ${actor.spaceId}
+        AND NOT EXISTS (SELECT 1 FROM people p WHERE p.person_key = x.person_key)
+      RETURNING 1
+    ),`
+        : Prisma.empty
+    }
     written_people AS (
-      INSERT INTO recruiting_contact_people (user_id, space_id, person_key, name_key, name, title,
-        company, location, linkedin_url, email, skills, status, role_ids, roles, note_key,
-        shortlisted, added_at, last_contacted, last_replied)
+      INSERT INTO recruiting_contact_people AS x (user_id, space_id, person_key, ${contactColumns()})
       SELECT ${actor.userId}, ${actor.spaceId}, p.person_key, NULLIF(${NAME_KEY}, ''), p.name,
         p.title, p.company, p.location, p.linkedin_url, p.email, p.skills, p.status,
         COALESCE(p.role_ids, ARRAY[]::text[]), COALESCE(p.roles, '[]'::jsonb), p.note_key,
         COALESCE(p.shortlisted, false), p.added_at, p.last_contacted, p.last_replied
       FROM people p
+      -- Only rows that differ are written: most of a large account is unchanged, and
+      -- rewriting every row on each build was much of its cost.
+      ON CONFLICT (user_id, space_id, person_key) DO UPDATE
+        SET (${contactColumns()}) = ROW(${contactColumns("excluded.")})
+        WHERE (${contactColumns("x.")}) IS DISTINCT FROM (${contactColumns("excluded.")})
       RETURNING 1
     ),
     written_roles AS (
@@ -626,12 +678,14 @@ export async function buildRecruitingContactPeopleInTransaction(
       FROM role_activity
       RETURNING 1
     )
-    SELECT (SELECT count(*) FROM written_people) AS people, (SELECT count(*) FROM written_roles) AS roles`);
-  const people = Number(written?.people ?? 0);
+    SELECT (SELECT count(*) FROM written_people) AS people`);
+  const [total] = await tx.$queryRaw<{ people: bigint }[]>`
+    SELECT count(*) AS people FROM recruiting_contact_people WHERE ${owner}`;
+  const count = Number(total?.people ?? 0);
   await tx.$executeRaw`INSERT INTO recruiting_contact_people_builds (user_id, space_id, built_at, people)
-    VALUES (${actor.userId}, ${actor.spaceId}, now(), ${people})
+    VALUES (${actor.userId}, ${actor.spaceId}, now(), ${count})
     ON CONFLICT (user_id, space_id) DO UPDATE SET built_at = excluded.built_at, people = excluded.people`;
-  return { people };
+  return { people: count };
 }
 
 export async function listRecruitingContactsInTransaction(

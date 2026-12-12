@@ -185,13 +185,13 @@ async function activationCard(
     (repeats.size && args.resend !== true ? repeatedSendRefusal(repeats) : undefined) ??
     display.refusal ??
     (display.firstEmail === null
-      ? "Nothing was sent: this campaign has no email saved yet."
+      ? "Nothing was sent: this role has no email saved yet."
       : undefined) ??
     (emailsShown.some((email) => email && unfilledPlaceholder(`${email.subject}\n${email.body}`))
       ? PLACEHOLDER_NOTE
       : undefined) ??
     (display.recipientCount === 0
-      ? "Nothing was sent: this campaign has no recipients yet."
+      ? "Nothing was sent: this role has no recipients yet."
       : undefined);
   if (refusal) throw new Error(refusal);
   const card = sendCard(display, args.send_now === true);
@@ -266,7 +266,7 @@ export async function activationCardChanged(
       target.mailbox !== display.mailbox ||
       target.status !== display.status)
   )
-    return "Nothing was sent: the campaign, sender, connection or campaign status changed after approval.";
+    return "Nothing was sent: the role's email, sender, connection or sending status changed after approval.";
   if (display.refusal) return display.refusal;
   return campaignSendCardHash(sendCard(display, input.args.send_now === true)) === saved
     ? undefined

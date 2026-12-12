@@ -82,6 +82,10 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   34: "bc8c4fcf4e56be6802266eeed91b8352e5821d95c833c03b1561cf27e9d470a9",
   // 35: optional body on an ask block's reviewed emails (the card quotes the email as written).
   35: "947a2fb6282979a9b294e0955036eba74f0ecef7ccdd7a3532b460ffca699a0f",
+  // 36: optional instructions to the assistant quoted from a mail reply's original.
+  36: "c4bc1a0434c86852ce995a93d6aaddf2988a8128790b7c625802b696df050ad8",
+  // 37: optional standingSend on ask blocks (the recruiter's per-role don't-ask-again choice on a send card).
+  37: "a7e8522720bb57285fa9f7fa3a0794607cacec625e52809274b4453edb1710f3",
 };
 
 const OLD_ROWS: unknown[] = [

@@ -1226,6 +1226,56 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       ).receipts,
     ).toEqual([]);
   });
+  it("keeps a send made under the recruiter's don't-ask-again choice approved after the provider's result replaces the effect's", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { threadId, userId, spaceId } = identity;
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, { threadId, title: "Standing send receipt" }),
+    );
+    const rule = await prisma.actionApprovalRule.create({
+      data: { spaceId, createdByUserId: userId, effect: "always_allow", matchKind: "role_send", matchValue: `${threadId}:first_email` },
+    });
+    const recipient = "standing@example.test";
+    await prisma.message.update({
+      where: { id: f.message.id },
+      data: {
+        blocks: [
+          {
+            kind: "ask",
+            text: "Sent without asking, as you chose for this role",
+            toolCallId: "toolu_standing_send",
+            approvalEffectId: f.effect.id,
+            standingSend: "first_email",
+            status: "answered",
+            answer: "always",
+            actions: [
+              { id: "allow", label: "Send" },
+              { id: "always", label: "Send, and don't ask again for this role" },
+              { id: "deny", label: "Cancel" },
+            ],
+          },
+        ],
+      },
+    });
+    const provider = { campaignId: randomUUID(), recipients: [recipient], delivery: "queued" };
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        kind: "instantly__instantly__activate_campaign",
+        request: {},
+        status: "completed",
+        result: { structuredContent: { result: provider } },
+      },
+    });
+    const { receipts } = await recruitingSendReceipts(prisma, { userId, spaceId }, { roleId: role.id, recipient });
+    expect(receipts[0]).toMatchObject({
+      effectId: f.effect.id,
+      approved: true,
+      decidedBy: "recruiter",
+      standingApproval: { ruleId: rule.id },
+    });
+    await prisma.actionApprovalRule.delete({ where: { id: rule.id } });
+  });
   it("opens only the exact original from a historical Gmail card in this role and mailbox", async () => {
     const f = await fixture(false, identity.botId, randomUUID());
     const { userId, spaceId, threadId } = identity;
