@@ -208,7 +208,7 @@ export function createClaudeToolServer(
       result?: CallToolResult;
     }
   >();
-  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier uploaded brief, use read_history to find its original recruiter message. Supply that message ID here so its exact attachments accompany the current instruction." };
+  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier recruiter message (an uploaded brief, or a person's link or details), use read_history to find it. Supply that message ID here so it accompanies the current instruction." };
   const withMaterial = async (run: ClaudeToolRun, current: {messageId:string; originalRequestId?:string|null}, earlier:unknown, target:string) => {
     if (current.originalRequestId && earlier === undefined) return current;
     if (earlier !== undefined && typeof earlier !== "string") throw new Error("Invalid material message ID.");
