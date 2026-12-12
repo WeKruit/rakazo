@@ -1472,6 +1472,32 @@ it("adds a conversation opened elsewhere from its own read, not the whole roster
   expect(shellApi.listSpaces.mock.calls.length).toBe(rosterReads);
 });
 
+it("keeps a new conversation's frames that arrive while its own read is in flight", async () => {
+  const view = await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+  });
+  const known = view.navigation.current.groups[0]!;
+  let answer!: (group: unknown) => void;
+  vi.mocked(rpc.groups.get).mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }) as never,
+  );
+  // Round CM: a new role's header stayed at 9 found while the server had already sent 14, then
+  // 29. The frames after the first one, sent while the role's own read ran, were lost.
+  const role = { groupId: "group-new-role", roleId: "role-new" };
+  await sendAccountFrame({ ...role, name: "Draft role" });
+  await sendAccountFrame({ ...role, name: "Staff Data Engineer" });
+  await act(async () => {
+    answer({ ...known, id: "group-new-role", name: "Data role", messages: [] });
+    await Promise.resolve();
+  });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Staff Data Engineer"));
+  expect(document.body.textContent).not.toContain("Draft role");
+  expect(rpc.groups.get).toHaveBeenCalledTimes(1);
+});
+
 it("re-reads the sidebar's CRM roles only when CRM rows change", async () => {
   const source = { serverId: "crm-source", serverRevision: 2, name: "CRM", status: "ready" };
   shellApi.recruiting.crmData.mockImplementation(async (input: { operation: string }) =>
