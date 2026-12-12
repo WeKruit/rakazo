@@ -5766,7 +5766,7 @@ describe("local native Instantly campaign and lead tools", () => {
       f.state.campaign.status = 1;
       const events = await f.run("activate_campaign", { recipients: ["abe@x.test"] });
       expect((events[0] as { message: string }).message).toMatch(
-        /Already in this sending campaign and waiting to be emailed: .*Nothing failed\. .*send_now/,
+        /Already waiting to be emailed from this role: .*Nothing failed\. .*send_now/,
       );
       expect(sends(f)).toEqual([]);
     });
@@ -5792,8 +5792,8 @@ describe("local native Instantly campaign and lead tools", () => {
         recipients: ["abe@x.test", f.state.campaignLeads[1]!.email],
       });
       const message = (events[0] as { message: string }).message;
-      expect(message).toMatch(/Already emailed by this campaign: /);
-      expect(message).toMatch(/Already in this sending campaign and waiting to be emailed: Abe/);
+      expect(message).toMatch(/Already emailed from this role: /);
+      expect(message).toMatch(/Already waiting to be emailed from this role: Abe/);
       expect(sends(f)).toEqual([]);
     });
 

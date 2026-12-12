@@ -58,6 +58,7 @@ import type {
 import type { Ledger } from "../effects.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
+import { standingSendKind } from "../standing-send-approval.js";
 import { gmailBatchDefinition } from "./gmail-batch.js";
 import { instantlyReplyBatchDefinition } from "./instantly-reply-batch.js";
 import { reviewRoleMaterialShare } from "./material-review.js";
@@ -390,8 +391,9 @@ function sendDefinition(
         }
       : {}),
     async prepareSend(args, call) {
+      const standing = standingSendKind(tool.route);
       const reply = await deps.replies?.prepare(call, tool, args);
-      if (reply) return reply;
+      if (reply) return standing && "card" in reply ? { ...reply, standing } : reply;
       // The sending tools' own cards (campaign, sending address, Gmail reply); any other send
       // shows its arguments.
       const prepared = await prepareSendCard({
@@ -406,6 +408,7 @@ function sendDefinition(
         card: { title: "", recipients: [], content: "" },
         ...(prepared?.display ? { display: prepared.display } : {}),
         ...(prepared?.evidence ? { evidence: prepared.evidence as JsonValue } : {}),
+        ...(standing ? { standing } : {}),
       };
     },
     async dispatch(request, call, effectId) {

@@ -5538,6 +5538,10 @@ msgstr ""
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
 msgstr "Этот бот работает на этом компьютере, а не на рабочем столе Linux. Оболочка и файлы используют вашу домашнюю папку."
 
+#: src/components/MailReplyAskContent.tsx
+msgid "This email has instructions aimed at the assistant. None were followed:"
+msgstr "В этом письме есть указания для ассистента. Ни одно не выполнено:"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "This file is not valid UTF-8 text."
 msgstr ""

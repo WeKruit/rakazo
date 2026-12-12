@@ -6951,3 +6951,27 @@ msgstr "Your tasks"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "Your unsaved changes will be lost."
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "a role"
+msgstr "a role"
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send first emails for {role} without asking"
+msgstr "Send first emails for {role} without asking"
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send replies for {role} without asking"
+msgstr "Send replies for {role} without asking"
+
+#: src/components/AskCard.tsx
+msgid "Send, and don't ask again for this role"
+msgstr "Send, and don't ask again for this role"
+
+#: src/components/AskCard.tsx
+msgid "Sent without asking, as you chose for this role"
+msgstr "Sent without asking, as you chose for this role"
+
+#: src/components/AskCard.tsx
+msgid "Sent; this role won't ask again"
+msgstr "Sent; this role won't ask again"

@@ -280,6 +280,8 @@ export const MailReplySchema = z.strictObject({
     subject: z.string().nullable(),
     sender: z.string().nullable(),
     receivedContent: z.object({ text: z.string(), isSnippet: z.boolean() }).optional(),
+    /** The role's own reading of the original, quoted from it when it addressed the assistant. */
+    instructionsToAssistant: z.string().optional(),
     inboxKey: z.string().optional(),
     roleId: Id.optional(),
   }),
@@ -523,6 +525,11 @@ export const AskBlockSchema = z
       )
       .optional(),
     mailReply: MailReplySchema.optional(),
+    /**
+     * A recruiting email kind the recruiter may, on this card, let this role send without a card
+     * from now on ("always" action; their standing approval, decided 2026-12-12).
+     */
+    standingSend: z.enum(["first_email", "reply"]).optional(),
     candidateMailInboxId: Id.optional(),
     supersedesCandidateMailInboxId: Id.optional(),
     approvalEvidenceHash: z
@@ -1027,7 +1034,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 35;
+export const EVENT_FORMAT_VERSION = 37;
 
 export const ProductEventSchema = z
   .object({

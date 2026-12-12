@@ -6,6 +6,7 @@ import type {
 import type { TSchema } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { MailReply, MessageBlock } from "@rakazo/contracts";
+import type { StandingSendKind } from "@rakazo/core";
 import type { SendCardDisplay } from "../../approval-ask.js";
 
 // The runner's tool contract (plan step 5, maintainer 11-29 16:16): every tool a session offers is
@@ -148,6 +149,11 @@ export interface SendRequest {
    * approval card (allow once, always allow, deny), not a send card.
    */
   ownerRule?: true;
+  /**
+   * A recruiting email kind the recruiter may let this role send without a card from now on
+   * (standing-send-approval.ts); its card offers that choice.
+   */
+  standing?: StandingSendKind;
 }
 
 /** A call that sends nothing (a read, a preparation, a draft kept unsent): its result as is. */

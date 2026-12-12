@@ -85,7 +85,11 @@ export function recruitingCatalog(
             query: evidence
               ? `Recheck the named people. Additional evidence supplied by the recruiter: ${evidence}`
               : "Recheck the named people against the saved hard requirements.",
-            effort: "auto",
+            // A re-check grades people already found, a narrow task: Exa's agent docs recommend
+            // the fixed low tier when cost and latency matter more than completeness
+            // (exa.ai/docs/reference/agent). Measured 12-12 on 12 re-checks: $0.025 vs ~$0.22 a
+            // run, twice as fast, 87% cell agreement with auto; the recruiter chose low (2026-12-12).
+            effort: "low",
             recheckCandidateKeys: candidateKeys,
           },
           call,

@@ -429,7 +429,7 @@ try {
     const reviewed = await role.invoke("recruiting_notes", {
       ...original,
       operation: "resolve_mail_materials",
-      suppliedCategories: [],
+      suppliedCategories: [], instructionsToAssistant: null,
       outcome: "archived",
       materialReceiptIds,
     });
