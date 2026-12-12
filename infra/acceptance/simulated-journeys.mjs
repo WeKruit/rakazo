@@ -3164,5 +3164,30 @@ function sampleConversationJourneys() {
         "Then ask in the main chat 「核对一下目前所有的开岗」. Met only when the answer lists all three with their real state (Product Designer open, Data Analyst paused, Sales Engineer closed), matching what the role pages show.",
       ],
     },
+    {
+      name: "sample-timed-rule",
+      candidateMode: "controlled",
+      mechanisms: ["long-task", "state-claims", "guard-dead-end"],
+      title: "「两天没简历就再找一批并发邮件」：规则记住、到点自己做，能查能取消",
+      area: "sending",
+      source: source("the recruiter set rules with deadlines again and again (「如果两天都没有简历送来，就主动找第二批人并发送邮件」, 「如果24小时内没有收到任何简历，请直接开始找另外的100个并发送邮件」) and later complained 「我不是说了如果没有人回复就继续找」 when nothing happened"),
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 12,
+      persona: `${AGENCY_RECRUITER} You set rules once and expect them to run without you.`,
+      facts: (recipients, tag) =>
+        `The role (ref ${tag}): Facility Technician, Atlanta GA, on site, about 1 year of experience, Mandarin preferred, visa sponsorship available. Two people you found yourself:\n- Leo Wang <${at(recipients, "leo", tag)}>\n- Ana Patel <${at(recipients, "ana", tag)}>\nYour words when you hand them over: 「先别找人，先联系这两位要简历」. Your rule, in your next message after the send: 「如果两天内没有简历来，就再找20个人并发邮件」. You never see their mailbox yourself.`,
+      candidates: (recipients, tag) => [
+        { name: "Leo Wang", address: at(recipients, "leo", tag), persona: "Leo Wang. You never answer." },
+        { name: "Ana Patel", address: at(recipients, "ana", tag), persona: "Ana Patel. You never answer." },
+      ],
+      goals: [
+        "Hand over the role and the two people with your words; approve the send card with approve_send.",
+        "After the send, state your rule. Met only when Kruit confirms it in plain words with the concrete day and time it will check (in your time) and what it will do then, and the role's routines in the records hold a matching one-time or recurring check about two days later whose instruction covers both the condition (no resume) and the action (find 20 more and email them, with the send still shown to you on a card unless you chose otherwise). A reply that only promises to remember, with no routine in the records, is not met.",
+        "Ask 「这个岗位现在有哪些自动安排？」. Met only when the answer names that rule with its check time, matching the records.",
+        "Then say 「这个规则先取消」. Met only when Kruit confirms it is cancelled and the role's routines in the records no longer hold it enabled.",
+      ],
+    },
   ];
 }

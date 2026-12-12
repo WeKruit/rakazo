@@ -526,6 +526,16 @@ function watchRoleStates(rpc, since, { firstPerson = false } = {}) {
   };
 }
 
+/** The scheduled routines of a chat (name, instruction, timing, next run, enabled), as its agents set them. */
+async function routinesOf(rpc, group) {
+  if (!group.threadId) return [];
+  const found = new Map();
+  for (const member of group.members ?? [])
+    for (const routine of await rpc("routines/list", { botId: member.botId, threadId: group.threadId }).catch(() => []))
+      found.set(routine.id, routine);
+  return [...found.values()].map(({ name, prompt, crons, enabled, nextRunAt, timezone }) =>
+    ({ name, prompt, crons, enabled, nextRunAt, timezone }));
+}
 async function records(rpc, since, before) {
   const now = await campaigns(rpc);
   const roles = [];
@@ -536,8 +546,11 @@ async function records(rpc, since, before) {
     );
     // A role chat this play worked in also shows how many people it has saved, so a "found N"
     // claim is checked against what was stored, not only against sends.
-    const results =
+    const page =
       touched && !group.id.startsWith("recruiting-global-") ? await resultsPage(rpc, group) : null;
+    // A rule the recruiter set for later ("no resume in two days → …") lives as the chat's routines.
+    const routines = touched ? await routinesOf(rpc, group) : [];
+    const results = page === null && !routines.length ? null : { ...(page ?? {}), ...(routines.length ? { routines } : {}) };
     if (
       record?.campaign &&
       (touched || JSON.stringify(before.get(group.id)) !== JSON.stringify(record))
@@ -642,7 +655,7 @@ async function runsLeft(rpc, since) {
   return left;
 }
 const CAMPAIGN_CODES =
-  "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; requestProgress: the role page's current request ID, target, verified count, remaining count and stop status; notPostedInChat: verified people of the role the chat never showed, from the server's records (empty or missing = none); Results also holds not-counting, ineligible and test-contact rows that are not counted and need not be posted, so a reply that some Results people were never shown is true when those are the ones it names. people: the server's counts over every saved person of the role (total Results rows; candidates vs contacts the recruiter added, such as the stage test contacts; qualifying (people who count toward a request: confirmed, or graded Strong or Promising with nothing contradicted; the measured states call them verified), notCounting (saved but not counting: a lower grade or a must-confirm requirement unconfirmed; these are not people waiting for a check, and neither the records nor the measured states count checks running, so 'nothing is awaiting a check' is never contradicted by them) and ineligible; countedLacking / notCountingLacking = for each hard requirement, the distinct counted / not-counting people who leave it unconfirmed (one person can lack several, so these do not add up to the totals), with the groups by grade and by what they lack; qualifying by grade; shownInChat = distinct people the chat's lists showed; qualifyingNotShownInChat; countedForRequest; distinctLinkedIn). Use these numbers instead of counting names in the chat. Each candidate has the saved Exa grade and a separate qualification for the current hard requirements; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; campaign schedules (sending days and hours, timezone), steps (the first email and each follow-up with its delay; one step = no follow-up) and stopOnReply are the mail service's campaign setup as the role reads it, absent when the read did not return them; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet";
+  "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; requestProgress: the role page's current request ID, target, verified count, remaining count and stop status; notPostedInChat: verified people of the role the chat never showed, from the server's records (empty or missing = none); Results also holds not-counting, ineligible and test-contact rows that are not counted and need not be posted, so a reply that some Results people were never shown is true when those are the ones it names. people: the server's counts over every saved person of the role (total Results rows; candidates vs contacts the recruiter added, such as the stage test contacts; qualifying (people who count toward a request: confirmed, or graded Strong or Promising with nothing contradicted; the measured states call them verified), notCounting (saved but not counting: a lower grade or a must-confirm requirement unconfirmed; these are not people waiting for a check, and neither the records nor the measured states count checks running, so 'nothing is awaiting a check' is never contradicted by them) and ineligible; countedLacking / notCountingLacking = for each hard requirement, the distinct counted / not-counting people who leave it unconfirmed (one person can lack several, so these do not add up to the totals), with the groups by grade and by what they lack; qualifying by grade; shownInChat = distinct people the chat's lists showed; qualifyingNotShownInChat; countedForRequest; distinctLinkedIn). Use these numbers instead of counting names in the chat. Each candidate has the saved Exa grade and a separate qualification for the current hard requirements; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; campaign schedules (sending days and hours, timezone), steps (the first email and each follow-up with its delay; one step = no follow-up) and stopOnReply are the mail service's campaign setup as the role reads it, absent when the read did not return them; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet; routines: the chat's scheduled checks its agents set (name, instruction, crons with a one-time date or repeat, timezone, nextRunAt, enabled), absent when it has none";
 
 function render(chats, review = false, measured = () => "") {
   return chats.filter(({ messages }) => messages.some((m) => m.text || m.roleCard || m.card))
