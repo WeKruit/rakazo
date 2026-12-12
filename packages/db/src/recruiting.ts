@@ -7815,7 +7815,7 @@ async function planCalibrationRound(
   const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, false, thread);
   if (role.revision !== input.expectedRoleRevision) throw new RecruitingConflictError();
   const facts = (
-    await roleRequestFacts(tx, actor, [role.id], undefined, input.candidateKeys)
+    await roleRequestFacts(tx, actor, [role.id], input.candidateKeys)
   ).get(role.id);
   if (!facts) throw new IsolationError();
   const progress = facts.progress;
@@ -8040,7 +8040,6 @@ export async function readRecruitingCalibrationRound(
       tx,
       actor,
       [role.id],
-      undefined,
       round?.candidates.map((person) => person.candidateKey),
     );
     const current = facts.get(role.id);

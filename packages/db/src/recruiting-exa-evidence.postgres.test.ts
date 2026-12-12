@@ -248,7 +248,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       hardCriteria: [finding("experience", "At least seven years", "confirmed"), finding("license", "Arizona license", "insufficient")],
     });
     const state = async () =>
-      (await recruiting.roleRequestFacts(prisma, actor, [roleId], undefined, [key])).get(roleId)!.candidates.get(key)?.state;
+      (await recruiting.roleRequestFacts(prisma, actor, [roleId], [key])).get(roleId)!.candidates.get(key)?.state;
     expect(await state()).toBe("pending");
     await revise(2, [criterion("experience", "At least seven years", "hard"), criterion("license", "Arizona license", "preferred")]);
     expect(await state()).toBe("verified");
