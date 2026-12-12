@@ -338,6 +338,9 @@ def main(argv):
         if cassette[0] == "replay" and not cassette[1].is_file():
             sys.exit(f"no cassette at {cassette[1]}")
         extra.update(RAKAZO_EXA_CASSETTE=cassette[0], RAKAZO_EXA_CASSETTE_FILE=CASSETTE_FILE)
+        if cassette[0] == "record" and journeys[0].startswith("big-find-"):
+            # The approved big-ask set (2026-12-08) is recorded like its staging rounds run: no 25-person test cap.
+            extra["RAKAZO_EXA_BIG_ASK_RECORD"] = "1"
     # Keep any supplied test credential in this one sandbox. A configured test
     # secret can supply the same field without copying it to the local caller.
     claude_key = os.environ.get("ANTHROPIC_API_KEY") if runtime == "claude" else None

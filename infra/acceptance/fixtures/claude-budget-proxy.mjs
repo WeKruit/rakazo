@@ -457,7 +457,9 @@ if (import.meta.main) {
     )
       return Response.json({ message: "Unknown Exa write in this bounded test" }, { status: 403 });
     let admission;
-    if (creating) {
+    // Recording a big-ask play (the 30–60-person test set the maintainer approved 2026-12-08) runs
+    // under the product's own spend limits, as those plays do on staging; its replays then cost nothing.
+    if (creating && process.env.RAKAZO_EXA_BIG_ASK_RECORD !== "1") {
       const body = await exaRequestJson(input, init);
       if (authDb) {
         const { rows } = await authDb.query(
