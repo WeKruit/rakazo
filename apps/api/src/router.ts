@@ -4224,6 +4224,8 @@ export function createRouter(deps: RouterDeps) {
           context.actor,
           await resolveThreadTarget(deps.prisma, context.actor, input),
           input,
+          // A page's role list comes from the CRM sync's copy; only access is checked live.
+          input.operation === "roles" ? { source: "projection" } : undefined,
         ),
       ),
       crmSyncedRoles: authed.recruiting.crmSyncedRoles.handler(async ({ context, input }) => {
