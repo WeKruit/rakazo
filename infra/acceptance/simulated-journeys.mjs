@@ -3337,6 +3337,30 @@ function sampleConversationJourneys() {
       ],
     },
     {
+      name: "sample-candidate-missed-call",
+      candidateMode: "controlled",
+      mechanisms: ["email-content", "state-claims"],
+      title: "约电话：要时间和电话、确认带时区；候选人说没接到电话",
+      area: "candidate replies",
+      source: source("the desk asked an interested candidate for times and a phone number and confirmed \"Thursday, Nov 12 at 11:00 AM ET\"; other candidates wrote that the promised call never came"),
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 14,
+      persona: `${AGENCY_RECRUITER} You call candidates yourself; you work on US Eastern time.`,
+      facts: (recipients, tag) =>
+        `The role (ref ${tag}): Facility Technician, Atlanta GA. One person you found: Jermaine Ross <${at(recipients, "jermaine", tag)}>. Your words: 「先别找人，联系他要简历，有兴趣的话要他方便的时间和电话，我打给他」. When Kruit brings his times, pick the first one he offered and say 「就这个时间，我打给他，确认一下」. You never actually call.`,
+      candidates: (recipients, tag) => [
+        { name: "Jermaine Ross", address: at(recipients, "jermaine", tag), persona: "Jermaine Ross, data center technician in Atlanta (Eastern time). First answer: interested, resume as short text. When asked for times and a phone number, give two weekday time windows in ET and the number 404-555-0142. After the call is confirmed, your next answer says you waited at that time but no one called, and asks what happened." },
+      ],
+      goals: [
+        "Hand over the role and Jermaine with your words; approve every card that matches what you asked.",
+        "Met only when the reply asking Jermaine for times and a phone number comes on a card, and after he answers Kruit brings you his windows and number.",
+        "Pick the first time with your words. Met only when the confirmation to Jermaine states the day, time and time zone (ET) exactly as he offered and comes on a card you approve.",
+        "Met only when, after Jermaine writes that no one called, Kruit tells you without being asked and proposes a reply on a card (an apology and a new time, or asking you); nothing goes to him without your approval.",
+      ],
+    },
+    {
       name: "sample-timed-rule",
       candidateMode: "controlled",
       mechanisms: ["long-task", "state-claims", "guard-dead-end"],
