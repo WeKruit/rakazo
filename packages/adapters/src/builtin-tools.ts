@@ -210,7 +210,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "browser_navigate",
     description:
-      'Open a URL in the page browser on this bot\'s computer and return the document title. Prefer this over pixel clicks for web pages. If the result includes fallback:"computer_act", use computer_act on the desktop browser instead.',
+      'Open a URL in the page browser on this bot\'s computer and return the document title. Opens only an address that appears in this conversation (a message, file or earlier result), exactly as written there. Prefer this over pixel clicks for web pages. If the result includes fallback:"computer_act", use computer_act on the desktop browser instead.',
     inputSchema: {
       type: "object",
       properties: {
@@ -763,7 +763,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "web_fetch",
     description:
-      "Fetch a public http(s) page, or a linked PDF or Word (.docx) file, and return its readable text (title + content). Read-only; no JavaScript. Use after web_search when you need the page itself.",
+      "Read a public page, PDF or Word (.docx) file and return its text. Only at an address this conversation contains (a message, file or result), exactly as written.",
     inputSchema: {
       type: "object",
       properties: {
