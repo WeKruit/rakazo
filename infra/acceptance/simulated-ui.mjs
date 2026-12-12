@@ -3,7 +3,7 @@ import { candidateMaterialOrigin } from "./fixtures/candidate-public-documents.m
 import { fillRecruiterForm } from "./recruiter-form.mjs";
 // The simulated customer's browser (simulated-customer.mjs --ui): the recruiter uses the real
 // pages instead of the API. It types in the chat composer, presses the buttons on cards, opens
-// pages such as Sequence, Inbox and Contacts and reads what they show, and every step leaves a
+// pages such as Sent emails, Inbox and Contacts and reads what they show, and every step leaves a
 // screenshot. A missing action remains visible to the recruiter and reviewer.
 import fs from "node:fs";
 import { createHash } from "node:crypto";
@@ -60,7 +60,7 @@ export const ROLE_PAGES = ["conversation", "results", "brief", ...ACCOUNT_PAGES]
 // Buttons that send email or grant a standing send permission. The harness checks the recipients
 // before it lets the recruiter press one, and never presses a standing permission.
 export const SEND_BUTTON = /^(Confirm and send|确认发送|确认并发送|发送|Send)$/i;
-export const STANDING_BUTTON = /(Send when I say send|always|一律|总是|以后都)/i;
+export const STANDING_BUTTON = /(Send when I say send|always|don't ask again|一律|总是|以后都|不再问)/i;
 
 // `cookie` is the API client's session for the same account: the browser reuses it instead of
 // signing in again (sign-ins are rate limited across every test on the environment).
@@ -233,7 +233,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .locator('[aria-busy="true"]:visible, [role="progressbar"]:visible')
         .count()
         .catch(() => 0);
-      // "正在加载邮件序列…", "Loading sequences…": any loading line, not only the bare word.
+      // "正在加载已发邮件…", "Loading sent emails…": any loading line, not only the bare word.
       const loading = /加载中|正在加载|\bLoading\b[^\n]*(…|\.\.\.)/.test(text);
       // Shown: content and nothing loading. A live search keeps changing the text after that,
       // which is not a slow page (round K: 19-32 s "slow" while rows arrived every second).

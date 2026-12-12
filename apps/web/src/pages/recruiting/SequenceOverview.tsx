@@ -55,7 +55,7 @@ export function SequenceOverview({
 }: {
   overviewPartial?: boolean;
   overviewCounts?: Record<
-    "contacted" | "active" | "opened" | "clicked" | "replied" | "interested",
+    "contacted" | "active" | "opened" | "replied" | "interested",
     number | null
   > & { bounced?: number | null };
   campaign?: RecruitingRoleCampaign;
@@ -109,7 +109,6 @@ export function SequenceOverview({
       value: allTime && ready ? (campaign.stats?.opened ?? null) : null,
       observed: false,
     },
-    { label: t`Clicked`, value: null, observed: false },
     { label: t`Replied`, value: allTime ? replied : null, observed: false },
     {
       label: t`Interested`,
@@ -133,12 +132,10 @@ export function SequenceOverview({
       : []),
   ];
   if (overviewCounts)
-    (["contacted", "active", "opened", "clicked", "replied", "interested"] as const).forEach(
-      (key, index) => {
-        metrics[index]!.value = allTime ? overviewCounts[key] : null;
-        metrics[index]!.observed = overviewPartial;
-      },
-    );
+    (["contacted", "active", "opened", "replied", "interested"] as const).forEach((key, index) => {
+      metrics[index]!.value = allTime ? overviewCounts[key] : null;
+      metrics[index]!.observed = overviewPartial;
+    });
   const history = datedSends(sendDates ?? [], now, chartPeriod);
   const max = Math.max(1, ...history.map((day) => day.count));
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -158,14 +155,14 @@ export function SequenceOverview({
   )
     return (
       <p role="status" className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-        {t`No saved activity metrics are available for these sequences.`}
+        {t`No sent emails yet.`}
       </p>
     );
 
   return (
     <div className="mb-6 space-y-4">
       <dl
-        className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${detail ? "2xl:grid-cols-7" : "xl:grid-cols-6"}`}
+        className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${detail ? "2xl:grid-cols-6" : "xl:grid-cols-5"}`}
       >
         {metrics.map((metric) => (
           <div key={metric.label} className="relative min-w-0 rounded-lg border bg-muted/20 p-3">

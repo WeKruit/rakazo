@@ -191,7 +191,8 @@ export function buildApprovalAskBlock(
         ? truncate(safeDetail, MAX_APPROVAL_DETAIL_LENGTH)
         : safeDetail,
     status: "pending",
-    // A real send is confirmed each time; it is never "always allowed".
+    // A real send is confirmed each time and is never "always allowed" for a tool; a recruiting
+    // email card may add the recruiter's per-role choice (confirmation.ts, standing-send-approval.ts).
     actions: options?.instantlySender
       ? [
           {
@@ -240,8 +241,8 @@ const OUTBOUND_TITLES: Record<string, string> = {
   gmail_send_message: "Confirm sending email",
   gmail_reply: "Confirm reply",
   gmail_forward: "Confirm forwarding email",
-  create_lead: "Confirm adding candidates to the campaign",
-  add_leads_to_campaign_or_list_bulk: "Confirm adding candidates to the campaign",
+  create_lead: "Confirm emailing these candidates",
+  add_leads_to_campaign_or_list_bulk: "Confirm emailing these candidates",
   googlecalendar_create_event: "Confirm interview booking",
   googlecalendar_quick_add: "Confirm interview booking",
   googlecalendar_events_import: "Confirm interview booking",

@@ -5,19 +5,10 @@ import type {
   RecruitingRoleCampaign,
   RecruitingSequenceOutput,
 } from "@rakazo/contracts";
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  NativeSelect,
-  NativeSelectOption,
-} from "@rakazo/ui-web";
-import { ArrowUpRight, MoreHorizontal, PanelLeftOpen, Plus, Search } from "lucide-react";
+import { Button, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
+import { ArrowUpRight, MoreHorizontal, PanelLeftOpen, Search } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { DeferredPopover } from "../../components/DeferredPopover";
 import { rpc } from "../../lib/rpc";
 import { SequenceOverview, sequenceObservations } from "./SequenceOverview";
@@ -45,25 +36,13 @@ export function sequenceDestination(role: Role, campaign?: RecruitingRoleCampaig
 }
 function rowCount(
   row: Row,
-  kind:
-    | "total"
-    | "contacted"
-    | "active"
-    | "interested"
-    | "bounced"
-    | "opened"
-    | "clicked"
-    | "replied",
+  kind: "total" | "contacted" | "active" | "interested" | "bounced" | "opened" | "replied",
 ) {
   const source = row.campaign;
-  if (kind !== "clicked" && source.observations) return source.observations[kind];
+  if (source.observations) return source.observations[kind];
   if (source.status !== "ready" || !source.campaign) return null;
   if (kind === "contacted") return null;
   if (kind === "opened" || kind === "replied") return source.stats?.[kind] ?? null;
-  if (kind === "clicked")
-    return source.leadsComplete && source.leads.every((lead) => lead.clickCount != null)
-      ? source.leads.filter((lead) => lead.clickCount! > 0).length
-      : null;
   if (kind === "active" || kind === "interested") return sequenceObservations(source)[kind];
   const count =
     kind === "total"
@@ -88,7 +67,6 @@ export function AccountSequences({
   initialQuery?: string;
 }) {
   const { t } = useLingui();
-  const navigate = useNavigate();
   const cache = useContext(RecruitingReadCacheContext);
   const [params, setParams] = useSearchParams();
   const role = params.get("role") ?? "all";
@@ -121,8 +99,6 @@ export function AccountSequences({
   }, [query]);
   const [actions, setActions] = useState<string>();
   const [status, setStatus] = useState("all");
-  const [newOpen, setNewOpen] = useState(false);
-  const [newRole, setNewRole] = useState("");
   const [sort, setSort] = useState<
     | "name"
     | "role"
@@ -331,7 +307,7 @@ export function AccountSequences({
         >
           <PanelLeftOpen size={18} aria-hidden />
         </Button>
-        <h1 className="flex-1 text-2xl font-semibold">{t`Sequence`}</h1>
+        <h1 className="flex-1 text-2xl font-semibold">{t`Sent emails`}</h1>
         <Button
           variant="outline"
           nativeButton={false}
@@ -339,10 +315,6 @@ export function AccountSequences({
         >
           {t`View analytics`}
           <ArrowUpRight size={14} aria-hidden />
-        </Button>
-        <Button onClick={() => setNewOpen(true)}>
-          <Plus size={15} aria-hidden />
-          {t`New sequence`}
         </Button>
       </header>
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -357,14 +329,13 @@ export function AccountSequences({
             contacted: summary?.contacted ?? null,
             active: summary?.active ?? null,
             opened: summary?.opened ?? null,
-            clicked: summary?.clicked ?? null,
             replied: summary?.replied ?? null,
             interested: summary?.interested ?? null,
           }}
           overviewPartial={summary?.partial ?? true}
         />
       ) : null}
-      <section className="mt-7 min-w-0" aria-label={t`All sequences`}>
+      <section className="mt-7 min-w-0" aria-label={t`Emails by role`}>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <div className="relative min-w-44 flex-1 sm:max-w-72">
             <Search
@@ -376,8 +347,8 @@ export function AccountSequences({
               className="ps-9"
               name="sequenceQuery"
               autoComplete="off"
-              aria-label={t`Search sequences`}
-              placeholder={t`Search sequences…`}
+              aria-label={t`Search sent emails`}
+              placeholder={t`Search sent emails…`}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -393,7 +364,7 @@ export function AccountSequences({
             onChange={(event) => setContactQuery(event.target.value)}
           />
           <NativeSelect
-            aria-label={t`Sequence role filter`}
+            aria-label={t`Role filter`}
             value={role}
             onChange={(event) =>
               setParams((previous) => {
@@ -411,7 +382,7 @@ export function AccountSequences({
             ))}
           </NativeSelect>
           <NativeSelect
-            aria-label={t`Sequence status filter`}
+            aria-label={t`Sending status filter`}
             value={status}
             onChange={(event) => setStatus(event.target.value)}
           >
@@ -422,7 +393,7 @@ export function AccountSequences({
             <NativeSelectOption value="3">{t`Completed`}</NativeSelectOption>
           </NativeSelect>
           <NativeSelect
-            aria-label={t`Sort sequences`}
+            aria-label={t`Sort`}
             value={sort}
             onChange={(event) => setSort(event.target.value as typeof sort)}
           >
@@ -439,7 +410,7 @@ export function AccountSequences({
         </div>
         {current?.pending ? (
           <div role="status" className="mb-3 space-y-1 text-sm text-muted-foreground">
-            <p>{t`Updating saved sequence records…`}</p>
+            <p>{t`Updating sent emails…`}</p>
             {current.changes.map((row) => (
               <Link
                 className="block truncate underline"
@@ -459,13 +430,13 @@ export function AccountSequences({
           <p
             role="status"
             className="mb-3 text-xs text-muted-foreground"
-          >{t`Loading sequences…`}</p>
+          >{t`Loading sent emails…`}</p>
         ) : null}
         {failed ? (
           <div role="alert" className="mb-3 flex items-center gap-3 text-sm">
             {current?.pending
-              ? t`Saved sequence updates are still pending. Retry.`
-              : t`Some sequences could not be read. Results are incomplete.`}
+              ? t`Sent email updates are still pending. Retry.`
+              : t`Some sent emails could not be read. Results are incomplete.`}
             <Button
               variant="outline"
               onClick={() => setRetry((value) => value + 1)}
@@ -478,11 +449,9 @@ export function AccountSequences({
               <tr>
                 {[
                   t`Name`,
-                  t`Privacy`,
                   t`Total`,
                   t`Active`,
                   t`Opened`,
-                  t`Clicked`,
                   t`Replied`,
                   t`Interested`,
                   t`Bounced`,
@@ -525,32 +494,18 @@ export function AccountSequences({
                               : t`Status not reported`}
                     </span>
                   </th>
-                  <td
-                    className="px-4 text-muted-foreground"
-                    title={t`Sequence privacy is not reported`}
-                  >
-                    —
-                  </td>
-                  {(
-                    [
-                      "total",
-                      "active",
-                      "opened",
-                      "clicked",
-                      "replied",
-                      "interested",
-                      "bounced",
-                    ] as const
-                  ).map((kind) => (
-                    <td key={kind} className="px-4 tabular-nums">
-                      {count(
-                        rowCount(row, kind),
-                        Boolean(row.campaign.observations) ||
-                          (!row.campaign.leadsComplete &&
-                            ["total", "active", "interested", "bounced"].includes(kind)),
-                      )}
-                    </td>
-                  ))}
+                  {(["total", "active", "opened", "replied", "interested", "bounced"] as const).map(
+                    (kind) => (
+                      <td key={kind} className="px-4 tabular-nums">
+                        {count(
+                          rowCount(row, kind),
+                          Boolean(row.campaign.observations) ||
+                            (!row.campaign.leadsComplete &&
+                              ["total", "active", "interested", "bounced"].includes(kind)),
+                        )}
+                      </td>
+                    ),
+                  )}
                   <td className="px-4 text-muted-foreground">
                     {row.campaign.campaign!.createdAt
                       ? new Date(row.campaign.campaign!.createdAt).toLocaleDateString()
@@ -591,7 +546,7 @@ export function AccountSequences({
                         className="block rounded px-3 py-2 hover:bg-accent"
                         to={sequenceDestination(row.role, row.campaign)}
                         onClick={() => setActions(undefined)}
-                      >{t`View sequence`}</Link>
+                      >{t`Open`}</Link>
                       <Link
                         className="block rounded px-3 py-2 hover:bg-accent"
                         to={`/app?${new URLSearchParams({ view: "analytics", role: row.role.id })}`}
@@ -606,16 +561,16 @@ export function AccountSequences({
           {complete && !failed && !current?.pending && !filtered.length ? (
             <p role="status" className="p-10 text-center text-sm text-muted-foreground">
               {contactSearch
-                ? t`No matching saved contact memberships.`
+                ? t`No sent emails to this contact.`
                 : query || role !== "all" || status !== "all"
-                  ? t`No sequences match these filters.`
-                  : t`No sequences yet. Create one for a role to get started.`}
+                  ? t`Nothing matches these filters.`
+                  : t`No emails sent yet. Ask a role to email its candidates.`}
             </p>
           ) : null}
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-muted-foreground">
-            {current && !current.pending ? t`${current.total} sequences` : null}
+            {current && !current.pending ? t`${current.total} email batches` : null}
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -632,37 +587,10 @@ export function AccountSequences({
         </div>
         {contactSearch ? (
           <p className="mt-3 text-xs text-muted-foreground">
-            {t`Saved contact membership only; coverage may be incomplete.`}
+            {t`Only saved send records are searched.`}
           </p>
         ) : null}
       </section>
-      <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t`New sequence`}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">{t`Choose the role for this sequence.`}</p>
-          <NativeSelect
-            aria-label={t`Role for new sequence`}
-            value={newRole}
-            onChange={(event) => setNewRole(event.target.value)}
-          >
-            <NativeSelectOption value="">{t`Select a role`}</NativeSelectOption>
-            {roles.map((role) => (
-              <NativeSelectOption key={role.id} value={role.id}>
-                {role.title}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <Button
-            disabled={!newRole}
-            onClick={() => {
-              const selected = roles.find((role) => role.id === newRole);
-              if (selected) navigate(`${sequenceDestination(selected)}&compose=new`);
-            }}
-          >{t`Continue`}</Button>
-        </DialogContent>
-      </Dialog>
     </main>
   );
 }

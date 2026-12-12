@@ -471,7 +471,6 @@ export function ShellConversation({
               {recruitingWorkspaceView === "sequence" ? (
                 <>
                   <SequenceTab
-                    composeNew={searchParams.get("compose") === "new"}
                     requestedCampaign={
                       searchParams.get("campaign")
                         ? {
@@ -759,6 +758,7 @@ export function ShellConversation({
                         <Trans>Role conversation</Trans>
                       </p>
                       <h1
+                        data-role-heading
                         className="recruiting-heading min-w-0 truncate text-[20px] leading-snug text-foreground sm:text-[22px]"
                         dir="auto"
                         title={activeGroup?.name ?? activeSnapshot?.groupName}

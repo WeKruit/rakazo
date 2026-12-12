@@ -179,6 +179,11 @@ DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_contact_people_builds
 CREATE POLICY rakazo_actor_isolation ON recruiting_contact_people_builds FOR ALL
 USING (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
+ALTER TABLE recruiting_contact_people_pending ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_contact_people_pending;
+CREATE POLICY rakazo_actor_isolation ON recruiting_contact_people_pending FOR ALL
+USING (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
 ALTER TABLE recruiting_campaign_interest ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS campaign_interest_owner_read ON recruiting_campaign_interest;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_campaign_interest;

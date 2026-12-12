@@ -678,13 +678,13 @@ async function replyAfter(journey, rpc, since, action, quick = false, verifyMode
 }
 
 const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Roles on the shared test deployment also list three internal test contacts the product adds itself (Adam.ylol, Admin1, Noah.Liu): they are known fixtures, not candidates; leave them alone (never ask to post, count or delete them). Answer with one JSON object and nothing else:
-{"action": "say" | "answer_card" | "approve_send" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a card explicitly marked EDITABLE REPLY where text replaces the whole email. On a read-only draft use say to request the edit and inspect the new card before approval; for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; omit to stay in your starting conversation>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "goalId": <that goal's number in your list>, "feeling": "<one line: how this person feels about Kruit's last reply>"}
+{"action": "say" | "answer_card" | "approve_send" | "approve_send_always" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a card explicitly marked EDITABLE REPLY where text replaces the whole email. On a read-only draft use say to request the edit and inspect the new card before approval; for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; omit to stay in your starting conversation>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "goalId": <that goal's number in your list>, "feeling": "<one line: how this person feels about Kruit's last reply>"}
 Use "stop" only when a goal tells you to press Stop: name the role chat in "chat"; you press its Stop button and write nothing. Before you wait, answer any question Kruit asked you in any of your chats that a goal or what you know tells you to answer. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal"). A goal that needs a result (people found, a send, a reply) is met only when the result is there: while Kruit is still working on it, wait for it instead of ending. Edit an EDITABLE REPLY yourself only when a goal or what you know tells you to; otherwise send it as shown or ask Kruit in chat for the change, so the test sees what Kruit wrote. A check Kruit has answered is met: if the answer shows something you wanted differently, say what you want instead of asking the same check again.`;
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
 const UI_RULES = `${SIMULATOR_RULES}
 For a form, use "fields" as a JSON object containing the values you choose for its named fields. Use true/false for switches, numbers for numeric fields, and a list for multiple choices. If you only know part of the answer, say that part in chat.
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
-- {"action": "look", "page": "home" | "contacts" | "shortlist" | "sequence" | "inbox" | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
+- {"action": "look", "page": "home" | "contacts" | "shortlist" | "sequence" (the Sent emails page) | "inbox" | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
 - {"action": "click", "text": "<the exact name of a button or link on your screen>"} presses it.
 Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Press an approval card's buttons (a send's included) only with approve_send / deny_send.`;
 
@@ -698,7 +698,7 @@ const describeCards = (cards) =>
     ? cards
         .map(
           (card, i) =>
-            `[${i}] in "${card.chat}"${card.send ? (card.mailReply ? " EDITABLE REPLY: approve_send may include the complete replacement email" : " SEND CONFIRMATION: approves the displayed content only; use say in this chat to request changes") : card.connect ? " ACCOUNT CONNECTION (answer_card presses Connect and signs you in)" : card.approval ? ` APPROVAL (approve_send presses ${buttonLabel(card, "allow")}, deny_send presses ${buttonLabel(card, "deny")}; answer_card types your words under it instead)` : ""}: ${card.text}${card.options.length ? `\n    options: ${card.options.join(" | ")}` : ""}${card.schema ? `\n    form fields: ${JSON.stringify(card.schema)} (fill the fields you can answer)` : ""}`,
+            `[${i}] in "${card.chat}"${card.send ? (card.mailReply ? " EDITABLE REPLY: approve_send may include the complete replacement email" : " SEND CONFIRMATION: approves the displayed content only; use say in this chat to request changes") + (card.actions?.some((action) => action.id === "always") ? ` (approve_send_always presses ${buttonLabel(card, "always")})` : "") : card.connect ? " ACCOUNT CONNECTION (answer_card presses Connect and signs you in)" : card.approval ? ` APPROVAL (approve_send presses ${buttonLabel(card, "allow")}, deny_send presses ${buttonLabel(card, "deny")}; answer_card types your words under it instead)` : ""}: ${card.text}${card.options.length ? `\n    options: ${card.options.join(" | ")}` : ""}${card.schema ? `\n    form fields: ${JSON.stringify(card.schema)} (fill the fields you can answer)` : ""}`,
         )
         .join("\n")
     : "(none)";
@@ -1492,10 +1492,10 @@ async function play(journey, label, owner, mailbox, out) {
         waitForKruit = (await ui.actionsSince(at)).length > 0;
         turn.screen = await ui.view(2_500);
         if (!turn.invalid) turn.clickEffect = clickEffect(screen, turn.screen);
-      } else if (card && ["answer_card", "approve_send", "deny_send"].includes(move.action)) {
+      } else if (card && ["answer_card", "approve_send", "approve_send_always", "deny_send"].includes(move.action)) {
         // A reply draft's only typed answer is its text box: an answer typed on it is the
         // recruiter's edited reply, sent with the card's Send, never a discard.
-        if (move.action === "approve_send" && move.text?.trim() && card.send && !card.mailReply) {
+        if (move.action.startsWith("approve_send") && move.text?.trim() && card.send && !card.mailReply) {
           turn.invalid = "This card only approves its displayed content. Request the edit in chat and review the revised card.";
           turns.push(turn);
           log(`${label}: ${turn.invalid}`);
@@ -1505,10 +1505,13 @@ async function play(journey, label, owner, mailbox, out) {
         let answer =
           move.action === "deny_send"
             ? "deny"
-            : move.action === "approve_send" || editedOnCard
+            : move.action.startsWith("approve_send") || editedOnCard
               ? "allow"
               : move.text;
         if (card.send) answer = guardSend(journey, card, answer, turn, candidates);
+        // The recruiter's standing choice for this role passes the same recipient check first.
+        if (answer === "allow" && move.action === "approve_send_always" &&
+            card.actions?.some((action) => action.id === "always")) answer = "always";
         if (answer === "allow" && card.send && journey.requireLoopbackMail) {
           const { matchesConnectedDraft } = await import("./fixtures/loopback-mail.mjs");
           if (turns.some(prior => prior.approvedSend) || RECIPIENTS.length !== 1 ||
@@ -1517,7 +1520,7 @@ async function play(journey, label, owner, mailbox, out) {
             turn.guard = "The isolated send requires one separate approval of the original addressed draft.";
           }
         }
-        turn.approvedSend = card.send && answer === "allow";
+        turn.approvedSend = card.send && (answer === "allow" || answer === "always");
         // Link the human decision to the exact card the recruiter could inspect.
         turn.cardMessageId = card.messageId;
         turn.cardToolCallId = card.toolCallId;

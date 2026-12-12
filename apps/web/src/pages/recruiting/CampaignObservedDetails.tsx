@@ -75,7 +75,7 @@ export function CampaignObservedDetails({
           </p>
         ) : details.sequences.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            <Trans>No sequences returned.</Trans>
+            <Trans>No saved emails.</Trans>
           </p>
         ) : (
           <ol className="space-y-5">

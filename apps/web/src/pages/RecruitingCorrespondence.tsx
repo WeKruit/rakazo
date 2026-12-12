@@ -166,7 +166,7 @@ function SequenceEditor({
         </div>
       </div>
       <div className="hire-sequence-layout">
-        <section className="hire-step-list" aria-label={t`Sequence steps`}>
+        <section className="hire-step-list" aria-label={t`Emails in order`}>
           <div className="hire-subheading">
             <strong>
               <Trans>Steps</Trans>
@@ -958,7 +958,7 @@ function SavedCorrespondenceView({
               ) : null}
               {campaigns.size > 1 ? (
                 <NativeSelect
-                  aria-label={t`Campaign`}
+                  aria-label={t`Email batch`}
                   value={campaignKey}
                   onChange={(event) => {
                     setSelectedCampaign(event.target.value);
@@ -968,7 +968,7 @@ function SavedCorrespondenceView({
                 >
                   {[...campaigns].map(([key, email], index) => (
                     <NativeSelectOption key={key} value={key}>
-                      {email.campaignId ? `${t`Campaign`} ${index + 1}` : t`Unknown`}
+                      {email.campaignId ? `${t`Email batch`} ${index + 1}` : t`Unknown`}
                       {` · ${email.sender ?? t`Sender unavailable`} · ${email.subject || t`No subject`}`}
                     </NativeSelectOption>
                   ))}
@@ -1241,7 +1241,7 @@ export function RecruitingCorrespondence({
   const loaded = sequenceRead?.key === readKey ? sequenceRead : null;
   const prepareDrafts = () =>
     onRequest(
-      t`Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign.`,
+      t`Prepare personalized first email drafts and follow-up emails for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send or schedule anything.`,
     );
 
   if (view === "sequence") {
@@ -1252,7 +1252,7 @@ export function RecruitingCorrespondence({
             <Trans>Outreach</Trans>
           </span>
           <h1>
-            <Trans>Sequence</Trans>
+            <Trans>Emails</Trans>
           </h1>
           <p>
             <Trans>Review the outreach files saved in this conversation.</Trans>
@@ -1272,7 +1272,7 @@ export function RecruitingCorrespondence({
         ) : null}
         {files.length > 1 ? (
           <NativeSelect
-            aria-label={t`Saved sequence file`}
+            aria-label={t`Saved email file`}
             value={selected?.artifactId ?? ""}
             onChange={(event) => setSelectedArtifactId(event.target.value)}
           >
@@ -1285,12 +1285,12 @@ export function RecruitingCorrespondence({
         ) : null}
         {loaded?.status === "loading" ? (
           <p role="status" className="text-sm text-muted-foreground">
-            <Trans>Loading sequence…</Trans>
+            <Trans>Loading emails…</Trans>
           </p>
         ) : null}
         {loaded?.status === "failed" ? (
           <p role="alert" className="text-sm text-destructive">
-            <Trans>Could not read this sequence.</Trans>{" "}
+            <Trans>Could not read these emails.</Trans>{" "}
             <button type="button" onClick={() => setRetry((value) => value + 1)}>
               <Trans>Try again</Trans>
             </button>

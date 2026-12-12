@@ -828,7 +828,7 @@ function Home() {
                   }
                 />
                 <NativeActionButton
-                  label={t("Sequence")}
+                  label={t("Sent emails")}
                   prominence="secondary"
                   onPress={() =>
                     router.push({
