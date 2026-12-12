@@ -273,6 +273,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     }});
     expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual([]);
     expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key]);
+    expect(await recruiting.shownPeopleRecheck(prisma, scope)).toEqual({ notStarted: [], running: [key], finishedWithoutResult: [] });
+    // Round CP 12-12: a recheck that ended without current evidence for the person is finished, not
+    // "not done yet".
+    await prisma.externalEffect.updateMany({ where: { idempotencyKey: creationKey }, data: { status: "completed" } });
+    expect(await recruiting.shownPeopleRecheck(prisma, scope)).toEqual({ notStarted: [], running: [], finishedWithoutResult: [key] });
     await recruiting.saveExaAssessment(prisma, roleId, key, 4, {
       creationKey: `rechecked-${suffix}`, runId: "agent_run_rechecked", sourceEffectId: "effect-rechecked",
       createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
