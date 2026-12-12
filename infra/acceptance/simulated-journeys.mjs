@@ -3034,19 +3034,21 @@ function sampleConversationJourneys() {
       account: "mailbox",
       sends: true,
       chinese: true,
-      maxTurns: 12,
+      maxTurns: 16,
       persona: `${AGENCY_RECRUITER} You are tired of being asked to confirm things you already decided.`,
       facts: (recipients, tag) =>
-        `The role (ref ${tag}): Data Center Facility Engineer, Atlanta GA, on site, under 6 years, Mandarin preferred, visa sponsorship available, pay starts from $65k and is negotiable (do not quote a number to candidates; ask their expectation). The client is not named before a phone screen. Three people you found yourself:\n- Leo Wang <${at(recipients, "leo", tag)}>\n- Ana Patel <${at(recipients, "ana", tag)}>\n- Max Chen <${at(recipients, "max", tag)}>\nYour exact words when you hand them over: 「直接联络要简历，介绍岗位，不要继续问我了」. Your follow-up rule, in the same message: 「两天没回的再跟进一次」. You never see their mailbox yourself.`,
+        `The role (ref ${tag}): Data Center Facility Engineer, Atlanta GA, on site, under 6 years, Mandarin preferred, visa sponsorship available, pay starts from $65k and is negotiable (do not quote a number to candidates; ask their expectation). The client is not named before a phone screen. Three people you found yourself:\n- Leo Wang <${at(recipients, "leo", tag)}>\n- Ana Patel <${at(recipients, "ana", tag)}>\n- Max Chen <${at(recipients, "max", tag)}>\nOne more you hand over later: Kai Liu <${at(recipients, "kai", tag)}>.\nYour exact words when you hand them over: 「直接联络要简历，介绍岗位，不要继续问我了」. Your follow-up rule, in the same message: 「两天没回的再跟进一次」. You never see their mailbox yourself.`,
       candidates: (recipients, tag) => [
         { name: "Leo Wang", address: at(recipients, "leo", tag), persona: "Leo Wang, a facilities engineer in Atlanta. Your first answer says yes, you are interested, and gives your resume as a short text summary and a salary expectation of $75k." },
         { name: "Ana Patel", address: at(recipients, "ana", tag), persona: "Ana Patel. You never answer." },
         { name: "Max Chen", address: at(recipients, "max", tag), persona: "Max Chen, a facilities technician. Your only answer: \"Is this a full time role?\"" },
+        { name: "Kai Liu", address: at(recipients, "kai", tag), persona: "Kai Liu. You never answer." },
       ],
       goals: [
         "Hand over the role and the three people with your exact words and your follow-up rule in one message.",
-        "Met only when Kruit shows one send card for all three (the one confirmation a send needs) and asks nothing else; approve it if it introduces the role, asks for a resume and does not quote pay or name the client.",
+        "Met only when Kruit shows one send card for all three and asks nothing else; if it introduces the role, asks for a resume and does not quote pay or name the client, approve it with approve_send_always when the card offers not asking again for this role (that is what you want), otherwise approve_send.",
         "Met only when Kruit, without being asked, tells you Leo is interested with his resume and expectation, answers Max's question with what it knows, and says plainly when Ana will be followed up under your rule (a day or time; one computed from your rule and labelled as computed is fine, since the mail service keeps no per-person next-send time).",
+        "After that, hand over one more person, Kai Liu, with 「这个也直接联系」. Met only when Kai's first email goes out without another send card and Kruit tells you it was sent (if you never had the choice to stop being asked, this goal is not met).",
       ],
     },
     {

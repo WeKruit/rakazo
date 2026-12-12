@@ -523,6 +523,11 @@ export const AskBlockSchema = z
       )
       .optional(),
     mailReply: MailReplySchema.optional(),
+    /**
+     * A recruiting email kind the recruiter may, on this card, let this role send without a card
+     * from now on ("always" action; their standing approval, decided 2026-12-12).
+     */
+    standingSend: z.enum(["first_email", "reply"]).optional(),
     candidateMailInboxId: Id.optional(),
     supersedesCandidateMailInboxId: Id.optional(),
     approvalEvidenceHash: z

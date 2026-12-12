@@ -75,6 +75,8 @@ function formatAnsweredState(
     (label === undefined || label === "Always allow this tool" || label === "Always allow")
   )
     return t`Always allowed`;
+  if (answer === "always" && label === "Send, and don't ask again for this role")
+    return t`Sent; this role won't ask again`;
   if (answer === "deny" && (label === undefined || label === "Deny")) return t`Denied`;
   return t`Answered: ${label === undefined ? selectedAskActionLabel(answer, actions) : approvalActionLabel(answer, label)}`;
 }
@@ -95,6 +97,8 @@ function approvalActionLabel(
   if (id === "allow" && fallback === "Allow once") return t`Allow once`;
   if (id === "always" && (fallback === "Always allow this tool" || fallback === "Always allow"))
     return t`Always allow this tool`;
+  if (id === "always" && fallback === "Send, and don't ask again for this role")
+    return t`Send, and don't ask again for this role`;
   if (id === "deny" && fallback === "Deny") return t`Deny`;
   if (id === "allow" && fallback === "Confirm and send") return t`Confirm and send`;
   if (id === "allow" && fallback === "Send invitation") return t`Send invitation`;

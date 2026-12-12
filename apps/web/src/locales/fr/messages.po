@@ -217,6 +217,10 @@ msgstr ""
 msgid "A draft creation request could not be confirmed. Review the saved sequences before starting another copy."
 msgstr ""
 
+#: src/components/ApprovalRulesSettings.tsx
+msgid "a role"
+msgstr ""
+
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "A saved check failed."
@@ -5926,12 +5930,20 @@ msgstr ""
 msgid "Send feedback"
 msgstr ""
 
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send first emails for {role} without asking"
+msgstr ""
+
 #: src/components/AskCard.tsx
 msgid "Send invitation"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send on day"
+msgstr ""
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send replies for {role} without asking"
 msgstr ""
 
 #: src/pages/recruiting/CandidateFeedback.tsx
@@ -5945,6 +5957,10 @@ msgstr "Envoi non confirmé"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "Envoyer avec Entrée"
+
+#: src/components/AskCard.tsx
+msgid "Send, and don't ask again for this role"
+msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Sender unavailable"
@@ -5989,6 +6005,10 @@ msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Sent at"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Sent; this role won't ask again"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx

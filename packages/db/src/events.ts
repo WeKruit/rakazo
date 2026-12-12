@@ -28,6 +28,8 @@ import {
   isSecretAskBlock,
   isWorkActivity,
   RETIRED_APPROVAL_KINDS,
+  ROLE_SEND_RULE,
+  roleSendRuleValue,
   resolveAskChoice,
   sanitizeJsonValue,
   type WorkActivity,
@@ -1062,23 +1064,22 @@ export async function commitAnswerRunInput(
       },
     });
     if (answerText === "always") {
+      // A send card's "don't ask again" covers this role and this kind of email only.
+      const rule = pendingAsk.standingSend
+        ? {
+            matchKind: ROLE_SEND_RULE,
+            matchValue: roleSendRuleValue(input.threadId, pendingAsk.standingSend),
+          }
+        : { matchKind: "tool", matchValue: approvalEffect!.kind };
+      const key = {
+        spaceId: input.spaceId,
+        createdByUserId: approvalUserId!,
+        effect: "always_allow",
+        ...rule,
+      };
       await tx.actionApprovalRule.upsert({
-        where: {
-          spaceId_createdByUserId_effect_matchKind_matchValue: {
-            spaceId: input.spaceId,
-            createdByUserId: approvalUserId!,
-            effect: "always_allow",
-            matchKind: "tool",
-            matchValue: approvalEffect!.kind,
-          },
-        },
-        create: {
-          spaceId: input.spaceId,
-          createdByUserId: approvalUserId!,
-          effect: "always_allow",
-          matchKind: "tool",
-          matchValue: approvalEffect!.kind,
-        },
+        where: { spaceId_createdByUserId_effect_matchKind_matchValue: key },
+        create: key,
         update: {},
       });
     }

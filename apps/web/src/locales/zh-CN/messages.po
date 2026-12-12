@@ -217,6 +217,10 @@ msgstr "已保存副本。"
 msgid "A draft creation request could not be confirmed. Review the saved sequences before starting another copy."
 msgstr "无法确认草稿创建请求。请先查看已保存的邮件序列，再创建副本。"
 
+#: src/components/ApprovalRulesSettings.tsx
+msgid "a role"
+msgstr "某个职位"
+
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "A saved check failed."
@@ -5929,6 +5933,10 @@ msgstr "发送失败"
 msgid "Send feedback"
 msgstr "发送反馈"
 
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send first emails for {role} without asking"
+msgstr "{role}：首封邮件直接发送，不再询问"
+
 #: src/components/AskCard.tsx
 msgid "Send invitation"
 msgstr "发送邀请"
@@ -5936,6 +5944,10 @@ msgstr "发送邀请"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send on day"
 msgstr "发送日"
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Send replies for {role} without asking"
+msgstr "{role}：回复直接发送，不再询问"
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Send to"
@@ -5948,6 +5960,10 @@ msgstr "发送结果待核实"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "按 Enter 发送"
+
+#: src/components/AskCard.tsx
+msgid "Send, and don't ask again for this role"
+msgstr "发送，这个职位以后同类邮件不再问我"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Sender unavailable"
@@ -5993,6 +6009,10 @@ msgstr "已发送（累计）：{sentTotal}"
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Sent at"
 msgstr "发送时间"
+
+#: src/components/AskCard.tsx
+msgid "Sent; this role won't ask again"
+msgstr "已发送，这个职位以后不再询问"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Sentry alert"

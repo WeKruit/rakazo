@@ -1413,4 +1413,54 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       result: { sent: 1 },
     });
   });
+
+  it("a recruiter's don't-ask-again choice covers this role's same kind of email only", async () => {
+    const effects = createEffectLedger(p);
+    const services: ToolServices = { effects, confirmation: createSendConfirmation({ prisma: p, effects }) };
+    const firstEmail = {
+      request: REQUEST,
+      card: { title: "Confirm sending the first email", recipients: [REQUEST.to], content: REQUEST.body },
+      standing: "first_email" as const,
+    };
+    const first = await run();
+    const asked = await services.confirmation.decide({ call: call(services, first.id), toolName: "send", send: firstEmail });
+    expect(asked.kind).toBe("card");
+    const card = await p.message.findFirstOrThrow({ where: { threadId: scope.threadId, runId: first.id, role: "bot" } });
+    const block = MessageBlock.array().parse(card.blocks)[0]!;
+    expect(block).toMatchObject({ kind: "ask", standingSend: "first_email" });
+    expect(block.kind === "ask" && block.actions?.map((action) => action.id)).toEqual(["allow", "always", "deny"]);
+    expect(
+      await answerRunInput(p, {
+        spaceId: scope.spaceId,
+        threadId: scope.threadId,
+        runId: first.id,
+        messageId: card.id,
+        answeredByUserId: scope.userId,
+        answer: "always",
+      }),
+    ).toBe(true);
+    const rules = await p.actionApprovalRule.findMany({ where: { spaceId: id } });
+    expect(rules).toEqual([
+      expect.objectContaining({ matchKind: "role_send", matchValue: `${scope.threadId}:first_email` }),
+    ]);
+
+    const second = await run();
+    const decided = await services.confirmation.decide({ call: call(services, second.id), toolName: "send", send: firstEmail });
+    expect(decided.kind).toBe("confirmed");
+    const approved = await p.externalEffect.findFirstOrThrow({ where: { runId: second.id } });
+    expect(approved).toMatchObject({
+      status: "approved",
+      result: { standingApproval: { ruleId: rules[0]!.id } },
+    });
+    expect(await p.message.count({ where: { runId: second.id, role: "bot" } })).toBe(0);
+
+    // A reply, or a send with no standing kind, still shows its card.
+    const reply = await services.confirmation.decide({
+      call: call(services, second.id),
+      toolName: "send",
+      send: { ...firstEmail, standing: "reply" },
+    });
+    expect(reply.kind).toBe("card");
+    await p.actionApprovalRule.deleteMany({ where: { spaceId: id } });
+  });
 });
