@@ -17,6 +17,7 @@ describePostgres("outreach people (PostgreSQL)", () => {
   let close: () => Promise<void>;
   let roleId: string;
   let serverId: string;
+  let threadId: string;
 
   beforeAll(async () => {
     const created = createDb(databaseUrl!);
@@ -37,7 +38,7 @@ describePostgres("outreach people (PostgreSQL)", () => {
     const botId = (
       await prisma.bot.create({ data: { spaceId, userId, name: "Sourcer", color: "blue" } })
     ).id;
-    const threadId = (await prisma.thread.create({ data: { spaceId, userId, botId } })).id;
+    threadId = (await prisma.thread.create({ data: { spaceId, userId, botId } })).id;
     const message = await prisma.message.create({
       data: { threadId, seq: 0, role: "user", blocks: [{ kind: "text", text: "Hire" }] },
     });
@@ -63,6 +64,7 @@ describePostgres("outreach people (PostgreSQL)", () => {
       },
     );
     roleId = role.role.id;
+    await prisma.thread.update({ where: { id: threadId }, data: { activeRecruitingRoleId: roleId } });
     serverId = (
       await prisma.mcpServer.create({
         data: {
@@ -135,5 +137,15 @@ describePostgres("outreach people (PostgreSQL)", () => {
       (await db.readSentPeople(prisma, { userId: otherId, spaceId }, { offset: 0, limit: 5 }))
         .items,
     ).toEqual([]);
+    // An agent reads the same rows by its role chat, the role-<id> address or one recipient.
+    const byThread = await db.readSentPeople(prisma, actor, { threadId, offset: 0, limit: 5 });
+    expect(byThread.counts).toEqual(page.counts);
+    const byAddress = await db.readSentPeople(prisma, actor, {
+      roleId: `role-${roleId}`,
+      email: "BO@x.test",
+      offset: 0,
+      limit: 5,
+    });
+    expect(byAddress.items.map((person) => person.email)).toEqual(["bo@x.test"]);
   });
 });
