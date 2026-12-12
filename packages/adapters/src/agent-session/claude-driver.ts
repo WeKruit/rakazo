@@ -512,6 +512,24 @@ async function runClaudeQuery(
     );
     return candidates.filter((i) => sent.has(entryId(i)));
   }
+  /** Whether the transcript holds a finished answer after this input's own entry. */
+  async function answeredInTranscript(i: Input) {
+    const entry = await db.sessionEntry.findFirst({
+      where: { sessionId: key.sessionId, type: "claude", customType: "", id: JSON.stringify(["claude", "", i.id]) },
+      select: { seq: true },
+    });
+    if (!entry) return false;
+    return Boolean(
+      await db.sessionEntry.findFirst({
+        where: {
+          sessionId: key.sessionId,
+          seq: { gt: entry.seq },
+          body: { path: ["message", "stop_reason"], equals: "end_turn" },
+        },
+        select: { seq: true },
+      }),
+    );
+  }
   async function* inputs() {
     while (!closing && !allSignals.aborted) {
       if (!queue.length)
@@ -2172,19 +2190,30 @@ async function runClaudeQuery(
     await client.initializationResult();
     if (!pid) throw new Error("Claude did not start its recruiting process.");
     await peer.started(pid);
-    // Claude Code starts the re-run at once. When it starts no turn, the earlier turn had ended
-    // and only its delivery record was lost: end the run as such (deadlock timeout).
+    // Claude Code starts the re-run at once. When it starts no turn and the transcript shows that
+    // turn's answer, only its delivery record was lost: end the run as such (deadlock timeout).
+    // When the transcript shows the turn was cut before it answered, the message goes to Claude
+    // Code again as a new entry, so it is answered once (stage 12-12: a deploy cut a role's turn
+    // after one tool call, no re-run started, and the recruiter's question went unanswered).
     if (interrupted)
       setTimeout(() => {
         const current = run;
         if (turnStarted || settling || closing || current?.input?.id !== interrupted.id) return;
-        settling = true;
-        const id = current.id;
-        void finish(
-          new Error("This message's turn ended in an earlier worker before its result was recorded; it was not run again."),
-        )
-          .then(() => mark(interrupted, id))
-          .then(() => {
+        void answeredInTranscript(interrupted)
+          .then(async (answered) => {
+            if (turnStarted || settling || closing || run !== current) return;
+            if (!answered) {
+              const uuid = randomUUID();
+              submitted.set(uuid, interrupted);
+              queue.push(claudeUserInput({ ...interrupted, id: uuid }, endpoint.nativeSessionId, []));
+              wake?.();
+              return;
+            }
+            settling = true;
+            await finish(
+              new Error("This message's turn ended in an earlier worker before its result was recorded; it was not run again."),
+            );
+            await mark(interrupted, current.id);
             settling = false;
             pump();
           })

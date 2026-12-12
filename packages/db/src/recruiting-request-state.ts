@@ -2,7 +2,7 @@ import type { Actor } from "@rakazo/contracts";
 import { verifiedRequestCount } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import type { RoleRequestFacts } from "./recruiting-request-progress.js";
-import { shownPeopleNeedingRecheck } from "./recruiting-assessments.js";
+import { shownPeopleRecheck } from "./recruiting-assessments.js";
 import { roleRequestFacts, supersededSearch } from "./recruiting-request-progress.js";
 
 type StateDb = Pick<PrismaClient, "$queryRaw" | "user" | "recruitingCandidateOccurrence">;
@@ -63,7 +63,7 @@ export async function roleRequestState(
     searching && progress.requestId
       ? supersededSearch(db, { ...actor, roleId }, progress.requestId)
       : undefined,
-    shownPeopleNeedingRecheck(db, roleId),
+    shownPeopleRecheck(db, { ...actor, roleId }),
   ]);
   const { counted, notShown } = requestPeople(facts);
   const pending = keys.filter((key) => facts.candidates.get(key)?.state === "pending");
@@ -82,7 +82,12 @@ export async function roleRequestState(
     // already confirmed-only, but no read said so and Kruit told them the rule was not applied yet.
     ...(facts.countedOnlyOnceConfirmed.length ? { countedOnlyOnceConfirmed: facts.countedOnlyOnceConfirmed } : {}),
     ...(superseded ? { runningSearchForEarlierRequirements: true } : {}),
-    ...(recheck.length ? { shownNeedingRecheck: recheck } : {}),
+    ...(recheck.notStarted.length || recheck.running.length
+      ? { shownNeedingRecheck: [...recheck.notStarted, ...recheck.running] }
+      : {}),
+    ...(recheck.finishedWithoutResult.length
+      ? { shownRecheckedWithoutResult: recheck.finishedWithoutResult }
+      : {}),
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
     qualifyingNotShownInChat: notShown.map(person),
