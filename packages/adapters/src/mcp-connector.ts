@@ -2405,6 +2405,7 @@ export class McpConnector implements ConnectorProvider {
             : `The email service's ${call.route!.toolName} failed.${detail}`,
         // Once a write was sent, the provider may have done it: its outcome is unknown.
         ...(wrote && writeOutcomeUnknown(error) ? { outcome: "uncertain" as const } : {}),
+        ...(error instanceof InstantlyRestError ? { status: error.status } : {}),
       };
     } finally {
       await safeFetch.close().catch(() => undefined);

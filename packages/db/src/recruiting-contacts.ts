@@ -633,7 +633,7 @@ export async function buildRecruitingContactPeopleInTransaction(
     WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}
     RETURNING person_key`;
   const owner = Prisma.sql`user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
-  const queued = pending.map((row) => row.person_key);
+  const queued = [...new Set(pending.map((row) => row.person_key))];
   const lookups = await readContactLookups(tx, actor, { emailsOnly: true });
   const context = await contactContext(tx, actor, lookups);
   // Who is one person (receipts, claimed keys, mail contacts) decides every row's key; when it
