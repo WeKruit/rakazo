@@ -312,9 +312,18 @@ function formatRoundList(
     // by the search's own reason for returning them.
     const verdicts = person?.verdicts;
     const qualification = input.qualifications?.get(key);
+    // The source's own words on a requirement come first; the search's reason sentence is English
+    // prose and stands in only on an English screen (round BP 12-12: "All four requirements are
+    // documented." and "partly shown" under people in a Chinese chat).
+    const finding = person?.findings?.find((item) => item.evidence);
+    const quoted = finding && roundPassage(finding.evidence);
     const sourcePassage =
       recordedOrder && !input.brief
-        ? roundPassage(person?.reason ?? person?.findings?.find((item) => item.evidence)?.evidence)
+        ? quoted
+          ? `${finding.statement}: “${quoted}”`
+          : input.chinese
+            ? undefined
+            : roundPassage(person?.reason)
         : undefined;
     // A person not yet verified is described by the verdicts, in the recruiter's language; the
     // qualification's reason is the server's English diagnostic for agents and the spreadsheet
@@ -331,7 +340,9 @@ function formatRoundList(
           ? undefined
           : verdicts
             ? roundVerdictLine(verdicts, !!input.chinese)
-            : roundPassage(person?.reason);
+            : input.chinese
+              ? undefined
+              : roundPassage(person?.reason);
     const passage = [sourcePassage, detail]
       .filter((item, i, all) => item && all.indexOf(item) === i)
       .join(" · ");
