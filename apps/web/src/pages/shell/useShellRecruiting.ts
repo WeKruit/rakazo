@@ -456,6 +456,20 @@ export function useShellRecruiting({
     setMobileSidebarOpen(false);
     setPanel(null);
   }
+  /**
+   * The sidebar's top destinations always cover every role (global navigation); a role's own
+   * pages are its links under the role (local navigation, recruitingViewHref).
+   */
+  function accountViewHref(view: RecruitingWorkspaceView) {
+    return ["contacts", "sequence", "inbox", "interview"].includes(view)
+      ? `/app?${new URLSearchParams({ view, role: "all" })}`
+      : recruitingViewHref(view);
+  }
+  function openAccountView(view: RecruitingWorkspaceView) {
+    navigate(accountViewHref(view));
+    setMobileSidebarOpen(false);
+    setPanel(null);
+  }
   const activeRecruitingTab =
     recruitingTab?.threadId === activeSnapshot?.threadId ? recruitingTab?.tab : undefined;
   const changeRecruitingTab = useCallback(
@@ -1186,6 +1200,8 @@ export function useShellRecruiting({
     workspaceBrief,
     openRecruitingView,
     recruitingViewHref,
+    openAccountView,
+    accountViewHref,
     activeRecruitingTab,
     changeRecruitingTab,
     composerRef,

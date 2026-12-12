@@ -6422,7 +6422,21 @@ it("uses the canonical global crew when creating a role from an account page wit
   expect(container?.querySelector('[data-testid="account-recruiting-view"]')).toBeNull();
 });
 
-it("keeps the resolved CRM role context in primary navigation links", async () => {
+it("opens no role on Home even when the last role stays in the address", async () => {
+  await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: "/app/g/group-1?view=home",
+    kruitChat: true,
+  });
+  await vi.waitFor(() =>
+    expect(document.querySelector('nav[aria-label="Recruiting workspace"]')).toBeTruthy(),
+  );
+  await act(async () => vi.dynamicImportSettled());
+  expect(document.querySelector(".hire-role-pages")).toBeNull();
+});
+
+it("keeps the top links on every role and the CRM role context in the open role's own links", async () => {
   const query = "crmServer=crm-source&crmRevision=2&crmOrganization=org-1&crmRole=crm-role";
   const view = await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,
@@ -6433,17 +6447,33 @@ it("keeps the resolved CRM role context in primary navigation links", async () =
   });
   const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
   expect(nav.querySelector('a[aria-label="Kruit"]')?.getAttribute("href")).toBe("/app/g/recruiting-global-test?view=conversation");
+  const own = await vi.waitFor(() => {
+    const list = document.querySelector<HTMLElement>(".hire-role-pages");
+    expect(list).toBeTruthy();
+    return list!;
+  });
+  for (const [label, target] of [
+    ["Candidates", "contacts"],
+    ["Sent emails", "sequence"],
+    ["Inbox", "inbox"],
+    ["Interview", "interview"],
+  ]) {
+    const top = [...nav.querySelectorAll("a")].find((item) => item.textContent?.trim() === label)!;
+    expect(top.getAttribute("href")).toBe(`/app?view=${target}&role=all`);
+    expect(top.getAttribute("aria-current")).toBeNull();
+  }
   for (const label of ["Candidates", "Sent emails", "Interview"]) {
-    const link = [...nav.querySelectorAll("a")].find((item) => item.textContent?.trim() === label)!;
+    const link = [...own.querySelectorAll("a")].find((item) => item.textContent?.trim() === label)!;
     const url = new URL(link.href);
     expect(url.pathname).toBe(new URL(view.getPath(), "http://localhost").pathname);
     expect(url.searchParams.get("role")).not.toBe("all");
   }
-  // Inbox is one account page; this CRM conversation has no saved role to filter by.
-  const inbox = [...nav.querySelectorAll("a")].find(
-    (item) => item.textContent?.trim() === "Inbox",
-  )!;
-  expect(inbox.getAttribute("href")).toBe("/app?view=inbox&role=all");
+  // The open page is marked on the role's own link.
+  expect(
+    [...own.querySelectorAll("a")]
+      .find((item) => item.textContent?.trim() === "Candidates")
+      ?.getAttribute("aria-current"),
+  ).toBe("page");
 });
 
 it("opens account Sequence and Interview from an account page, not the bot conversation", async () => {
@@ -6466,7 +6496,7 @@ it("opens account Sequence and Interview from an account page, not the bot conve
   });
 });
 
-it("opens the account Inbox filtered to the open role from primary navigation", async () => {
+it("opens the account Inbox for every role from the top link and for the open role from its own link", async () => {
   await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,
     openFeedback: false,
@@ -6474,10 +6504,14 @@ it("opens the account Inbox filtered to the open role from primary navigation", 
   });
   const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
   await vi.waitFor(() => {
-    const inbox = [...nav.querySelectorAll("a")].find(
+    const top = [...nav.querySelectorAll("a")].find(
       (item) => item.textContent?.trim() === "Inbox",
     )!;
-    expect(inbox.getAttribute("href")).toBe("/app?view=inbox&role=internal-role");
+    expect(top.getAttribute("href")).toBe("/app?view=inbox&role=all");
+    const own = [...document.querySelectorAll(".hire-role-pages a")].find(
+      (item) => item.textContent?.trim() === "Inbox",
+    )!;
+    expect(own.getAttribute("href")).toBe("/app?view=inbox&role=internal-role");
   });
 });
 

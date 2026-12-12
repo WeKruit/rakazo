@@ -457,17 +457,20 @@ export function ShellPage() {
       ) : null}
       <ShellSidebar model={model} />
       {showToolActivity ? null : (
-        <KruitDock
-          groups={groups}
-          savedCopy={rosterFromSaved}
-          groupId={model.groupId}
-          chatting={
-            model.recruitingWorkspaceView === "conversation" ||
-            model.workspaceBrief ||
-            (model.roleChatWorkspace && !model.roleChatHidden)
-          }
-          onOpen={(id) => openStacked(id)}
-        />
+        // The open phone navigation covers the page; the dock stays mounted but out of its way.
+        <div className={mobileSidebarOpen ? "hidden" : "contents"}>
+          <KruitDock
+            groups={groups}
+            savedCopy={rosterFromSaved}
+            groupId={model.groupId}
+            chatting={
+              model.recruitingWorkspaceView === "conversation" ||
+              model.workspaceBrief ||
+              (model.roleChatWorkspace && !model.roleChatHidden)
+            }
+            onOpen={(id) => openStacked(id)}
+          />
+        </div>
       )}
       {stackedGroup ? (
         <StackedConversation

@@ -66,6 +66,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     effectiveCrmSelection,
     openRecruitingView,
     recruitingViewHref,
+    openAccountView,
+    accountViewHref,
     transcriptArtifactTarget,
     openCrmRole,
     startNewRole,
@@ -93,11 +95,15 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
   );
   const selectedRole = roleScope.data?.roles.find((role) => role.id === selectedRoleId);
   const global = groups.find((group) => group.id.startsWith("recruiting-global-"));
-  const roleGroup = selectedRoleId
-    ? selectedRole?.groupId
-    : isRoleConversation(activeGroup)
-      ? activeGroup?.id
-      : undefined;
+  // Home, All roles, Tasks and Routines are account pages: the last role stays in the URL but is not open.
+  const accountPage = ["home", "roles", "tasks", "routines"].includes(recruitingWorkspaceView);
+  const roleGroup = accountPage
+    ? undefined
+    : selectedRoleId
+      ? selectedRole?.groupId
+      : isRoleConversation(activeGroup)
+        ? activeGroup?.id
+        : undefined;
   const kruitHref = global ? `/app/g/${global.id}?view=conversation` : undefined;
   const newRoleSource =
     activeGroup ?? groups.find((group) => group.id.startsWith("recruiting-global-"));
@@ -162,7 +168,9 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
               prefetchThread({ groupId: id }, groups.find((group) => group.id === id)?.spaceId)
             }
             crmContext={crmContext}
-            crmSelection={selectedRoleId === "all" ? undefined : effectiveCrmSelection}
+            crmSelection={
+              selectedRoleId === "all" || accountPage ? undefined : effectiveCrmSelection
+            }
             onOpenCrmRole={(selection) =>
               void openCrmRole(
                 selection,
@@ -182,8 +190,10 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             groupId={roleGroup ?? undefined}
             query={query}
             view={recruitingWorkspaceView}
-            onView={openRecruitingView}
-            viewHref={recruitingViewHref}
+            onView={openAccountView}
+            viewHref={accountViewHref}
+            onRoleView={openRecruitingView}
+            roleViewHref={recruitingViewHref}
             kruitHref={kruitHref}
             inboxUnread={
               inboxSummary.failed
