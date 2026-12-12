@@ -1,5 +1,6 @@
 import type { ToolCall, ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { coordinationTools } from "../coordination/index.js";
+import { approvalRuleTools } from "./approval-rules.js";
 import { botAdminTools } from "./bot-admin.js";
 import { cardTools } from "./cards.js";
 import { developerTools } from "./developer.js";
@@ -46,6 +47,7 @@ export function builtinDefinitions(base: BuiltinServices): ToolDefinition[] {
     ...webTools(services),
     ...cardTools(services),
     ...scheduleTools(services),
+    ...approvalRuleTools(services),
     ...viewTools(services),
     ...secretTools(services),
     ...botAdminTools(services),

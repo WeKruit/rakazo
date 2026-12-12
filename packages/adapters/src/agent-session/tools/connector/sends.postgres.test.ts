@@ -22,6 +22,8 @@ import {
   answerRunInput,
   createDb,
   conversationWork,
+  listApprovalRules,
+  removeApprovalRule,
   createThreadMessageInTransaction,
   type PrismaClient,
 } from "@rakazo/db";
@@ -1468,6 +1470,14 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       send: { ...firstEmail, standing: "reply" },
     });
     expect(reply.kind).toBe("card");
+
+    // The recruiter takes it back in chat: only their own rule goes, and the card returns.
+    expect(await listApprovalRules(p, scope)).toEqual([expect.objectContaining({ id: rules[0]!.id, matchKind: "role_send" })]);
+    expect(await removeApprovalRule(p, { spaceId: scope.spaceId, userId: "someone-else" }, rules[0]!.id)).toBe(false);
+    expect(await removeApprovalRule(p, scope, rules[0]!.id)).toBe(true);
+    const third = await run();
+    const again = await services.confirmation.decide({ call: call(services, third.id), toolName: "send", send: firstEmail });
+    expect(again.kind).toBe("card");
     await p.actionApprovalRule.deleteMany({ where: { spaceId: id } });
   });
 });

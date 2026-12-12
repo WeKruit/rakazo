@@ -1063,7 +1063,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "schedule_create",
     description:
-      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Each run of a recurring job sees the replies of its previous runs and reports what changed since them. Repeats: cron. One-shot: runAt or delayMinutes.',
+      'Create a reminder or recurring job for this bot. Each run of a recurring job sees the replies of its previous runs and reports what changed since them. Repeats: cron. One-shot: runAt or delayMinutes.',
     inputSchema: scheduleCreateInputSchema,
   },
   {
@@ -1074,7 +1074,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit, pause or resume one of this bot's existing routines using its exact routineId from schedule_list. In a group, only routines for this group are available. Supply only fields to change: name, prompt, crons, timezone, active or notify. Editing a paused routine leaves it paused unless active:true is explicit. Resume an unarmed, never-run one-shot with active:true and a future ISO runAt; a completed one-shot cannot run again. Keep the same routine and destination; this updates a bot routine, not a calendar event.",
+      "Edit, pause or resume one of this bot's existing routines using its exact routineId from schedule_list. Editing a paused routine leaves it paused unless active:true is explicit. Resume an unarmed, never-run one-shot with active:true and a future ISO runAt; a completed one-shot cannot run again. This updates a bot routine, not a calendar event.",
     inputSchema: z.toJSONSchema(ScheduleUpdateToolInputSchema, { io: "input" }),
     readOnly: false,
   },
@@ -1088,6 +1088,17 @@ export const builtinAgentTools: ConnectorTool[] = [
         name: { type: "string" },
       },
     },
+  },
+  {
+    name: "approval_rules",
+    description:
+      "The recruiter's don't-ask-again choices (made on cards). list them; remove one by ruleId when they take it back.",
+    inputSchema: {
+      type: "object",
+      properties: { action: { enum: ["list", "remove"] }, ruleId: { type: "string" } },
+      required: ["action"],
+    },
+    readOnly: false,
   },
   {
     name: "end_call",

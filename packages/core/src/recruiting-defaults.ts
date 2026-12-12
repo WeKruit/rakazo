@@ -44,6 +44,7 @@ const RECRUITING_BASE_TOOLS = [
   "schedule_list",
   "schedule_update",
   "schedule_cancel",
+  "approval_rules",
   "delegate_work",
 ] as const;
 

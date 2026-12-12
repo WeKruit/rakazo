@@ -196,7 +196,6 @@ import {
   routineIntervalError,
   streamRecruitingOverview,
 } from "@rakazo/core";
-import { approvalRulesForList } from "./approval-rules.js";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   accountPlan,
@@ -233,6 +232,7 @@ import {
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
   IsolationError,
+  listApprovalRules,
   listRecruitingInbox,
   readSyncedCrmRoles,
   recruitingOverviewRoster,
@@ -259,6 +259,7 @@ import {
   recruitingCrmConversationId,
   recruitingPresetId,
   releaseSpaceDeletionClaim,
+  removeApprovalRule,
   renameSpaceForMember,
   renewSpaceDeletionClaim,
   restoreBotUnderComputerQuota,
@@ -6606,18 +6607,9 @@ export function createRouter(deps: RouterDeps) {
       }),
     },
     approvalRules: {
-      list: authed.approvalRules.list.handler(async ({ context, input }) => {
-        const rows = await deps.prisma.actionApprovalRule.findMany({
-          take: 200,
-          skip: input?.offset ?? 0,
-          where: {
-            spaceId: context.actor.spaceId,
-            createdByUserId: context.actor.userId,
-          },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        });
-        return approvalRulesForList(deps.prisma, context.actor.spaceId, rows);
-      }),
+      list: authed.approvalRules.list.handler(async ({ context, input }) =>
+        listApprovalRules(deps.prisma, context.actor, { offset: input?.offset ?? 0 }),
+      ),
       set: authed.approvalRules.set.handler(async ({ context, input }) => {
         if (input.matchKind === "egress") {
           const host = egressHost(input.matchValue);
@@ -6654,13 +6646,7 @@ export function createRouter(deps: RouterDeps) {
         };
       }),
       remove: authed.approvalRules.remove.handler(async ({ context, input }) => {
-        await deps.prisma.actionApprovalRule.deleteMany({
-          where: {
-            id: input.id,
-            spaceId: context.actor.spaceId,
-            createdByUserId: context.actor.userId,
-          },
-        });
+        await removeApprovalRule(deps.prisma, context.actor, input.id);
         return { ok: true as const };
       }),
     },

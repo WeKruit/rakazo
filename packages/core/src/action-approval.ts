@@ -24,6 +24,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "schedule_create",
   "schedule_list",
   "schedule_cancel",
+  "approval_rules",
 ]);
 
 const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
