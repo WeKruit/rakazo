@@ -367,7 +367,7 @@ async function runClaudeQuery(
     if (configureEffort) {
       const [, next] = await Promise.all([
         openingRun,
-        recruitingClaudeEffort({ ...deps.load, prisma: db }, key, r.input?.trigger ?? "bot_message"),
+        recruitingClaudeEffort({ ...deps.load, prisma: db }, key),
       ]);
       if (next !== effort) {
         if (client) await client.applyFlagSettings({ effortLevel: next ?? null });
