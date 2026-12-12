@@ -25,6 +25,7 @@ import type {
 } from "@rakazo/db";
 import {
   confirmedSendRecipients,
+  countRolePeople,
   executeRecruitingRoleMutation,
   getRecruitingWorkspace,
   IsolationError,
@@ -33,6 +34,7 @@ import {
   listRoleCampaigns,
   listRunToolResults,
   readRoleCrmDecisionPeople,
+  readRolePeople,
   recruitingCsvImportReceipt,
   recruitingPeopleSearchReceipt,
   recruitingRoleContactScope,
@@ -358,6 +360,7 @@ export async function executeRecruitingRoleTool(
   RecruitingRoleToolResult & {
     progress?: Awaited<ReturnType<typeof roleRequestProgress>>;
     shownNeedingRecheck?: string[];
+    countedLacking?: Record<string, number>;
   }
 > {
   const input = RecruitingRoleToolInputSchema.parse(untrusted);
@@ -378,10 +381,17 @@ export async function executeRecruitingRoleTool(
     const progress = await roleRequestProgress(prisma, { ...actor, roleId }).catch(() => undefined);
     // Shown people whose findings predate a changed hard requirement (user decision 12-07).
     const recheck = await shownPeopleNeedingRecheck(prisma, roleId).catch(() => []);
+    // How many counted people lack each current hard requirement, the number the recruiter is
+    // owed when a requirement is added mid-search (user decision 12-10). Rounds BX and CG 12-12:
+    // with it only in request_state, the role's reply to "add fintech" named shown people instead.
+    const counts = progress?.requestId
+      ? await readRolePeople(prisma, actor, roleId).then(countRolePeople).catch(() => undefined)
+      : undefined;
     return {
       ...saved,
       ...(progress ? { progress } : {}),
       ...(recheck.length ? { shownNeedingRecheck: recheck } : {}),
+      ...(counts?.countedLacking ? { countedLacking: counts.countedLacking } : {}),
     };
   }
   const run = scoped(
