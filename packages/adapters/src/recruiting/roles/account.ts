@@ -12,6 +12,7 @@ import {
 import { pendingInputAttention } from "@rakazo/core";
 import type { PrismaClient, RoleFence, SavedRoleInterviews } from "@rakazo/db";
 import {
+  countRoleResults,
   countSavedPeopleByExaGrade,
   createGroupRepos,
   createRepos,
@@ -301,6 +302,22 @@ export async function readRecruitingAccountView(
         page.flatMap((row) => (row.sourceThread.groupId ? [row.sourceThread.groupId] : [])),
       ),
     ]);
+    // The roles table's Results total for every role without a CRM binding, in one read; a
+    // CRM-bound role adds the CRM's people to it, so that role still reads its Results in full.
+    const resultTotals =
+      input.view === "roles" && !input.roleDirectoryOnly
+        ? countRoleResults(
+            deps.prisma,
+            actor,
+            page.flatMap((row) => {
+              const saved = workspaces.get(row.sourceThreadId);
+              return saved && !(saved instanceof Error) && saved.role.id === row.id && !saved.crmTarget
+                ? [row.id]
+                : [];
+            }),
+          )
+        : Promise.resolve(new Map<string, number>());
+    resultTotals.catch(() => undefined);
     const crmMemberships: CrmMembershipReads = new Map();
     // Every role's saved Interview read in one statement, before any role is read.
     const savedInterviews =
@@ -392,6 +409,9 @@ export async function readRecruitingAccountView(
         reauthorize: authorize,
       };
       if (input.view === "roles") {
+        const counted = (await resultTotals).get(row.id);
+        if (counted !== undefined)
+          return { roleId: row.id, status: { ...statuses.get(row.id)!, savedPeople: counted } };
         const results = await getRecruitingRoleCandidates(
           reads,
           actor,

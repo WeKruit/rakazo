@@ -67,6 +67,7 @@ export { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
 export * from "./recruiting-request-progress.js";
 export * from "./recruiting-request-state.js";
 export * from "./recruiting-role-people.js";
+export { countRoleResults } from "./recruiting-role-results-count.js";
 export * from "./recruiting-role-delete.js";
 export * from "./recruiting-saved-profiles.js";
 export * from "./recruiting-interviews.js";
