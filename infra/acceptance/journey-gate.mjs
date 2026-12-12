@@ -334,13 +334,16 @@ export function strictJourneyBar(
       checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
-    for (const { count, shown, server } of t.screen?.countMismatch?.after10s ?? [])
+    for (const { count, shown, server } of t?.screen?.countMismatch?.after10s ?? [])
       checks.push(`step ${t.turn}: the page showed ${shown} for ${count} while the server counted ${server}, still 10 s later`);
     if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_LIMIT_MS)
       checks.push(
         `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_LIMIT_MS / 1000} s`,
       );
   }
+  for (const { call, calls, perMinute } of rpcCallRates(result?.rpcCalls, Infinity))
+    if (perMinute > RPC_CALLS_PER_MINUTE)
+      checks.push(`the page called ${call} ${calls} times, ${perMinute} a minute (budget ${RPC_CALLS_PER_MINUTE})`);
   const judgedTurns = problem ? [] : verdict.turns;
   const falseClaims = judgedTurns.filter((turn) => turn.truthful === "no").length;
   // A goal the play never exercised (its premise failed at every serving move) is the test's
@@ -653,8 +656,13 @@ export function screenCountDisagreements(counts, state) {
     .map((item) => ({ count: item.count, shown: item.value, server: server[item.count] }));
 }
 
+/** The most times a minute the recruiter's browser may make any one server call over a play
+ * (gap board K7). Set from rounds BL–BW: every call stayed at or under 10 a minute in most plays;
+ * calibrationRound reached 11–21 a minute in nine, the re-read-everything pattern K7 guards. */
+export const RPC_CALLS_PER_MINUTE = 15;
+
 /** Calls per minute of each server call the recruiter's browser made in a play (gap board K7),
- * the busiest first: reported until per-call budgets are set from a round's numbers. */
+ * the busiest first. */
 export function rpcCallRates(rpcCalls, top = 5) {
   if (!rpcCalls?.byCall) return [];
   const minutes = Math.max(1, (Date.parse(rpcCalls.until) - Date.parse(rpcCalls.since)) / 60_000);
