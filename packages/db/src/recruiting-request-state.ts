@@ -72,22 +72,27 @@ export async function roleRequestState(
     // posted because no read gave the new request's id).
     requestId: progress.requestId,
     target: progress.target,
-    verified: verifiedRequestCount(progress),
+    // Named counted, not verified: the count includes people with a must-have unconfirmed (P5), and
+    // agents reported a field named verified as "N 已核实" (round BI 12-11).
+    counted: verifiedRequestCount(progress),
     remaining: progress.remaining,
     stopped: progress.stopped,
     searching,
+    // Round BG mandarin: after the recruiter said fluency counts only once confirmed, the count was
+    // already confirmed-only, but no read said so and Kruit told them the rule was not applied yet.
+    ...(facts.countedOnlyOnceConfirmed.length ? { countedOnlyOnceConfirmed: facts.countedOnlyOnceConfirmed } : {}),
     ...(superseded ? { runningSearchForEarlierRequirements: true } : {}),
     ...(recheck.length ? { shownNeedingRecheck: recheck } : {}),
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
-    verifiedNotShownInChat: notShown.map(person),
+    qualifyingNotShownInChat: notShown.map(person),
     pendingCount: pending.length,
     // How many of them a running evidence check can still decide; the rest change only on a new
     // search, a re-check or the recruiter's word.
     pendingAwaitingChecks: facts.awaitingLanguageChecks,
     ...(detail === "detailed"
       ? {
-          counted: counted.map((key) => {
+          countedPeople: counted.map((key) => {
             const unconfirmed = facts.openRequirements.get(key) ?? [];
             return unconfirmed.length ? { ...person(key), unconfirmed } : person(key);
           }),

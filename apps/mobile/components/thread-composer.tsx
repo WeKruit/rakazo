@@ -9,12 +9,13 @@ import {
   truncateSlashDescription,
 } from "@rakazo/core";
 import type { Ref } from "react";
-import { useImperativeHandle, useMemo, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useState } from "react";
 import type { ViewStyle } from "react-native";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useI18n } from "../lib/i18n";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native";
 import type { ComposerSnapshot } from "../lib/thread-feedback";
+import { readUnsentInput, writeUnsentInput } from "../lib/unsent-input";
 import { GlassSurface } from "./glass-surface";
 import { NativeActionButton } from "./native-action-button";
 import { NativeSymbol } from "./native-symbol";
@@ -33,6 +34,8 @@ type ThreadComposerProps = {
   replyQuote: string | null;
   attachmentIds: string[];
   botId?: string;
+  /** This conversation's key: what is typed and not sent survives closing the app. */
+  draftKey?: string;
   onCall: boolean;
   working: boolean;
   sending: boolean;
@@ -57,6 +60,7 @@ export function ThreadComposer({
   replyQuote,
   attachmentIds,
   botId,
+  draftKey,
   onCall,
   working,
   sending,
@@ -74,7 +78,8 @@ export function ThreadComposer({
   const tokens = useMobileTokens();
   const colorScheme = useResolvedAppearance();
   const { t } = useI18n();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => readUnsentInput(draftKey && `composer:${draftKey}`));
+  useEffect(() => writeUnsentInput(draftKey && `composer:${draftKey}`, draft), [draftKey, draft]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [slashQuery, setSlashQuery] = useState<string | null>(null);
   const [selectedMentions, setSelectedMentions] = useState<ComposerMention[]>([]);
