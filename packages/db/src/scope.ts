@@ -44,6 +44,8 @@ export async function assertSpaceMembership(
   if (!membership) throw new IsolationError("No personal space");
 }
 
+const SLOW_MEMBERSHIP_MS = 250;
+
 export async function requireMembership(
   prisma: Pick<PrismaClient, "$queryRaw">,
   userId: string,
@@ -75,11 +77,11 @@ export async function requireMembership(
     outcome = "ok";
     return actor;
   } finally {
-    getLogger().info("membership.lookup.timing", {
-      queryMs,
-      totalMs: Math.round(performance.now() - started),
-      outcome,
-    });
+    // Every request does this lookup (two thirds of all log lines on stage); the request log
+    // already carries its time (rpc.auth.duration_ms), so only a slow or failed one is logged.
+    const totalMs = Math.round(performance.now() - started);
+    if (outcome !== "ok" || totalMs >= SLOW_MEMBERSHIP_MS)
+      getLogger().info("membership.lookup.timing", { queryMs, totalMs, outcome });
   }
 }
 

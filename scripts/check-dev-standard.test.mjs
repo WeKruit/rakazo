@@ -140,6 +140,27 @@ describe("development standard", () => {
     ).toEqual([]);
   });
 
+  it("refuses a session-level SET that would stick to a pooled connection", () => {
+    const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
+    const at = (path, line) => rules({ files: [withLines(path, line)] });
+    expect(at("packages/db/src/x.ts", "await tx.$executeRaw`SET default_transaction_read_only = on`;")).toEqual([
+      "pooled-session-set",
+    ]);
+    expect(at("infra/probe.mjs", 'await c.query("SET statement_timeout TO 0");')).toEqual([
+      "pooled-session-set",
+    ]);
+    expect(at("scripts/x.py", "cur.execute(\"SELECT set_config('rakazo.user', $1, false)\")")).toEqual([
+      "pooled-session-set",
+    ]);
+    // Transaction-scoped settings, an UPDATE's SET, shell options and tests pass.
+    expect(at("packages/db/src/x.ts", "SET LOCAL statement_timeout = '280s'")).toEqual([]);
+    expect(at("packages/db/src/x.ts", "await tx.$executeRaw`SET TRANSACTION READ ONLY`;")).toEqual([]);
+    expect(at("packages/db/src/x.ts", "SELECT set_config('rakazo.user', ${id}, true)")).toEqual([]);
+    expect(at("packages/db/src/x.ts", 'UPDATE runs SET "status" = ${status}')).toEqual([]);
+    expect(at("infra/run.sh", "set -eu")).toEqual([]);
+    expect(at("packages/db/src/x.test.ts", "SET statement_timeout = 0")).toEqual([]);
+  });
+
   it("refuses new product code that looks for words in text", () => {
     const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 3, 0), addedLines });
     const file = (line) => withLines("packages/adapters/src/role-start.ts", line);

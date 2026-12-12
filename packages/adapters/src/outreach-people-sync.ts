@@ -119,7 +119,7 @@ export async function syncOutreachPeople(
       },
       context,
     )) {
-      if (event.type === "error") throw new Error(event.message);
+      if (event.type === "error") throw new OutreachReadError(event.message, event.status);
       if (event.type !== "result") continue;
       const content = (event.data as { structuredContent?: { result?: unknown } }).structuredContent
         ?.result;
@@ -127,7 +127,16 @@ export async function syncOutreachPeople(
     }
     return {};
   };
-  const campaign = await read("get_campaign", { campaign_id: row.campaignId });
+  let campaign: Record<string, unknown>;
+  try {
+    campaign = await read("get_campaign", { campaign_id: row.campaignId });
+  } catch (error) {
+    // The mail service no longer has this campaign (a deleted test role, a removed campaign):
+    // there is nothing left to read, and retrying only fails again. Stored people stay.
+    if (error instanceof OutreachReadError && error.status === 404)
+      return skipped("campaign gone");
+    throw error;
+  }
   const leads: Lead[] = [];
   let after: string | undefined;
   for (let page = 0; page < MAX_LEAD_PAGES; page++) {
@@ -153,6 +162,15 @@ export async function syncOutreachPeople(
   const sending = people.some((person) => person.status === "waiting" || person.status === "sent");
   if (campaign.status === ACTIVE && sending)
     await deps.jobs.enqueue(outreachSyncJob(payload, new Date(now.getTime() + OUTREACH_SYNC_MS)));
+}
+
+class OutreachReadError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
 }
 
 /** Writes that change whom a role campaign emails or whether it sends. */

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { outreachPersonFromLead } from "./outreach-people-sync.js";
+import { describe, expect, it, vi } from "vitest";
+import { outreachPersonFromLead, syncOutreachPeople } from "./outreach-people-sync.js";
 
 const weekdays = {
   status: 1,
@@ -64,5 +64,42 @@ describe("outreachPersonFromLead", () => {
         new Date("2026-12-14T16:00:00.000Z"),
       ),
     ).toMatchObject({ status: "waiting", nextAt: null });
+  });
+});
+
+describe("syncOutreachPeople", () => {
+  const payload = { userId: "u1", spaceId: "s1", roleCampaignId: "rc1" };
+  const prisma = {
+    recruitingRoleCampaign: {
+      findFirst: vi.fn(async () => ({ mcpServerId: "m1", campaignId: "c1", roleId: "r1" })),
+    },
+    botMcpServer: {
+      findFirst: vi.fn(async () => ({ botId: "b1", server: { id: "m1", revision: 1 } })),
+    },
+  };
+  const failing = (status?: number) => ({
+    async *execute() {
+      yield { type: "error" as const, message: "read failed", ...(status ? { status } : {}) };
+    },
+  });
+
+  it("stops without retrying when the mail service no longer has the campaign", async () => {
+    const jobs = { enqueue: vi.fn() };
+    await expect(
+      syncOutreachPeople(
+        { prisma: prisma as never, jobs, connector: failing(404) as never },
+        payload,
+      ),
+    ).resolves.toBeUndefined();
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("fails other reads so the job queue retries them", async () => {
+    await expect(
+      syncOutreachPeople(
+        { prisma: prisma as never, jobs: { enqueue: vi.fn() }, connector: failing(500) as never },
+        payload,
+      ),
+    ).rejects.toThrow("read failed");
   });
 });
