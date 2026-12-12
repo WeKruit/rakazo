@@ -86,14 +86,14 @@ it("gives the role's state one pending count and list: every pending person Resu
   ]) as never);
   db.state.mockResolvedValueOnce({
     target: 50,
-    pendingCount: 1,
-    pending: [{ name: "Ann", candidateKey: "in-request", grade: "Uncertain", shownInList: null, unconfirmed: ["Bay Area"] }],
+    notCounting: 1,
+    notCountingPeople: [{ name: "Ann", candidateKey: "in-request", grade: "Uncertain", shownInList: null, unconfirmed: ["Bay Area"] }],
   });
   const names = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => [{ candidateKey: "outside", name: "Bo" }, { candidateKey: "out", name: "Cy" }]) } };
   const state = await readRoleState({ ...prisma, ...names } as never, actor, "role", "detailed");
   expect(state).toMatchObject({
-    pendingCount: 2,
-    pending: [
+    notCounting: 2,
+    notCountingPeople: [
       { name: "Ann", candidateKey: "in-request" },
       { name: "Bo", candidateKey: "outside", grade: "Uncertain", unconfirmed: ["Bay Area"] },
     ],

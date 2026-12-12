@@ -19,7 +19,7 @@ describe("role people", () => {
       candidates: 5,
       contacts: 1,
       qualifying: 3,
-      pending: 1,
+      notCounting: 1,
       ineligible: 1,
       qualifyingByGrade: { Strong: 1, Promising: 1, ungraded: 1 },
       shownInChat: 3,
