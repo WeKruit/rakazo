@@ -1,10 +1,11 @@
 import { multiSelectAskAnswer } from "@rakazo/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, Pressable, Text, TextInput, View } from "react-native";
 import { mobileTokens } from "../lib/appearance";
 import { useI18n } from "../lib/i18n";
 import { native } from "../lib/native";
+import { readUnsentInput, writeUnsentInput } from "../lib/unsent-input";
 import { errorText } from "../lib/user-error";
 import { NativeActionButton } from "./native-action-button";
 import { NativeSwitch } from "./native-switch";
@@ -29,7 +30,10 @@ export function AskActions({
   onAnswer,
   accessibilityActions,
   onAccessibilityAction,
+  draftKey,
 }: {
+  /** This card's own key: a half-typed answer and picked options survive closing the app. */
+  draftKey?: string;
   actions: AskAction[];
   disabled?: boolean;
   allowCustomAnswer?: boolean;
@@ -42,8 +46,27 @@ export function AskActions({
   const { t } = useI18n();
   const tokens = mobileTokens();
   const [pendingAction, setPendingAction] = useState<string | null>(null);
-  const [answer, setAnswer] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
+  const key = draftKey && `card:${draftKey}`;
+  const [started] = useState(() => {
+    try {
+      const saved: unknown = JSON.parse(readUnsentInput(key) || "null");
+      const value = saved as { answer?: unknown; picked?: unknown } | null;
+      return {
+        answer: typeof value?.answer === "string" ? value.answer : "",
+        picked: Array.isArray(value?.picked)
+          ? value.picked.filter((id) => typeof id === "string")
+          : [],
+      };
+    } catch {
+      return { answer: "", picked: [] as string[] };
+    }
+  });
+  const [answer, setAnswer] = useState(started.answer);
+  const [picked, setPicked] = useState<string[]>(started.picked);
+  useEffect(
+    () => writeUnsentInput(key, answer || picked.length ? JSON.stringify({ answer, picked }) : ""),
+    [key, answer, picked],
+  );
   const submitting = pendingAction !== null;
   const typedAnswer = multiple
     ? multiSelectAskAnswer(
@@ -57,6 +80,7 @@ export function AskActions({
     setPendingAction(answer);
     try {
       await onAnswer(answer);
+      writeUnsentInput(key, "");
     } catch (error) {
       Alert.alert(t("Could not submit answer"), errorText(error, t("Please try again.")));
     } finally {

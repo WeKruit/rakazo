@@ -42,7 +42,7 @@ export function useSequenceLabels() {
   return {
     person,
     sequence,
-    status: t`Sequence status`,
+    status: t`Sending status`,
     opened: t`Opened`,
     replied: t`Replied`,
     lastContacted: t`Last contacted`,

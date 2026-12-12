@@ -3,7 +3,7 @@ import { candidateMaterialOrigin } from "./fixtures/candidate-public-documents.m
 import { fillRecruiterForm } from "./recruiter-form.mjs";
 // The simulated customer's browser (simulated-customer.mjs --ui): the recruiter uses the real
 // pages instead of the API. It types in the chat composer, presses the buttons on cards, opens
-// pages such as Sequence, Inbox and Contacts and reads what they show, and every step leaves a
+// pages such as Sent emails, Inbox and Contacts and reads what they show, and every step leaves a
 // screenshot. A missing action remains visible to the recruiter and reviewer.
 import fs from "node:fs";
 import { createHash } from "node:crypto";
@@ -138,13 +138,58 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       globalThis.localStorage.setItem("rakazo.uiLocale", value);
     } catch {}
   }, locale);
+  // When the first person showed on the recruiter's own screen: a row in the chat's live table or
+  // in the Results table, stamped by the page itself (the user's measure of "first person").
+  await context.addInitScript(() => {
+    const marks = {
+      // The role chat's live table is mounted (empty until a person arrives): splits the time to
+      // the first person into "waiting for the screen" and "waiting for the person".
+      chatTableMounted: "[data-live-search-slot]",
+      // The role's own chat table, once the page knows which role it is (round AI 12-10: people
+      // were saved 10 s before the first row showed; this splits navigation, role and person).
+      roleChatTable: "[data-live-search-slot][data-role-known]",
+      chatTableStreamed: "table[data-live-search] tr[data-streamed]",
+      chatTable: "[data-message-id] tr[data-candidate-key], table[data-live-search] tr[data-candidate-key]",
+      resultsRow: "section.candidate-viewport tbody tr, ul[data-candidate-grid] > li",
+    };
+    const check = () => {
+      const seen = JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}");
+      let changed = false;
+      const inRole = location.pathname.includes("/g/role-");
+      // In the role chat: its URL, its own conversation shown, and the live table's slot there.
+      for (const [mark, selector] of [["roleChatOpened", null], ["roleTranscript", '[data-testid="transcript"]'], ["roleSlot", "[data-live-search-slot]"]])
+        if (inRole && !seen[mark] && (!selector || document.querySelector(selector))) {
+          seen[mark] = new Date().toISOString();
+          changed = true;
+        }
+      for (const [mark, selector] of Object.entries(marks))
+        if (!seen[mark] && document.querySelector(selector)) {
+          seen[mark] = new Date().toISOString();
+          changed = true;
+        }
+      // When the recruiter first opened a role's Results, so its first row is timed from the open,
+      // not from the first message (round BD: the sim opened Results minutes after rows existed).
+      if (!seen.resultsOpened && new URLSearchParams(location.search).get("view") === "results") {
+        seen.resultsOpened = new Date().toISOString();
+        changed = true;
+      }
+      if (changed) sessionStorage.setItem("rakazo.firstSeen", JSON.stringify(seen));
+    };
+    new MutationObserver(check).observe(document, { subtree: true, childList: true });
+  });
   let page = await context.newPage();
   // Retain only the exact public receipt for a recruiting action made in this browser.
   const actionReceipts = [];
+  const rpcCalls = new Map();
+  const rpcSince = new Date().toISOString();
   context.on("request", (request) => {
     const requested = new URL(request.url());
     if (requested.origin !== new URL(origin).origin) return;
     const route = requested.pathname;
+    if (route.startsWith("/rpc/")) {
+      const call = route.slice(5);
+      rpcCalls.set(call, (rpcCalls.get(call) ?? 0) + 1);
+    }
     if (!["/rpc/threads/send", "/rpc/threads/answer"].includes(route)) return;
     const input = request.postDataJSON()?.json;
     if (!input?.groupId) return;
@@ -166,14 +211,18 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let openedLink = null;
   let openedDisclosure = null;
   let openedSelect = null;
+  let lastPressAt;
   // The slowest server calls of the last page open, so a slow page shows where its time went.
   let calls = null;
+  // The longest any of the last page open's calls waited in the test browser before being sent.
+  let queuedMs = 0;
 
   // The app keeps a live stream open, so the network is never idle: a page has settled when its
   // text has stopped changing for a second and nothing shows as loading (at most 15 s).
   const settle = async () => {
     let last = "";
     let stableSince = Date.now();
+    let shownAt = null;
     for (const until = Date.now() + 30_000; Date.now() < until; await sleep(300)) {
       const text = await page
         .locator("main")
@@ -184,13 +233,17 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .locator('[aria-busy="true"]:visible, [role="progressbar"]:visible')
         .count()
         .catch(() => 0);
-      // "正在加载邮件序列…", "Loading sequences…": any loading line, not only the bare word.
+      // "正在加载已发邮件…", "Loading sent emails…": any loading line, not only the bare word.
       const loading = /加载中|正在加载|\bLoading\b[^\n]*(…|\.\.\.)/.test(text);
+      // Shown: content and nothing loading. A live search keeps changing the text after that,
+      // which is not a slow page (round K: 19-32 s "slow" while rows arrived every second).
+      if (shownAt === null && !busy && !loading && text.trim().length >= 20) shownAt = Date.now();
       if (text !== last || busy || loading || text.trim().length < 20) {
         last = text;
         stableSince = Date.now();
-      } else if (Date.now() - stableSince >= 1_000) return;
+      } else if (Date.now() - stableSince >= 1_000) return shownAt;
     }
+    return shownAt;
   };
   const open = async (url) => {
     openedLink = null;
@@ -209,21 +262,32 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
             call: kind ? `${path}#${kind}` : path,
             doneMs: Date.now() - at,
             serverMs: Number(response?.headers()["x-envoy-upstream-service-time"]) || null,
+            // Time the call waited in the browser before it was sent: the test browser reaches
+            // the deployment over HTTP/1.1 through the sandbox proxy (6 connections per host,
+            // some held by live streams), which a recruiter's HTTP/2 browser does not wait.
+            queuedMs: Math.max(0, Math.round(request.timing().requestStart)) || 0,
           }))
           .catch(() => null),
       );
     };
     page.on("requestfinished", record);
     await page.goto(`${origin}${url}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await settle();
+    const shownAt = await settle();
     page.off("requestfinished", record);
-    // Time until the page stopped changing, without the second it had to stay still.
-    loadMs = Math.max(0, Date.now() - at - 1_000);
-    calls = (await Promise.all(seen))
-      .filter(Boolean)
+    // Time until the page showed its content with nothing loading.
+    loadMs = shownAt === null ? Date.now() - at : Math.max(0, shownAt - at);
+    const finished = (await Promise.all(seen)).filter(Boolean);
+    queuedMs = finished.length ? Math.max(...finished.map((call) => call.queuedMs)) : 0;
+    calls = finished
       .sort((a, b) => b.doneMs - a.doneMs)
       .slice(0, 8);
   };
+  // The numbers the page shows for a role, by what each counts (the page marks them): measured
+  // against the server's people count at the same moment (gap board K6).
+  const shownCounts = () =>
+    page.locator("[data-count]:visible").evaluateAll((nodes) => nodes.map((node) => ({
+      count: node.dataset.count, scope: node.dataset.countScope ?? null, value: Number(node.dataset.countValue),
+    })).filter((item) => Number.isFinite(item.value))).catch(() => []);
   const activePanel = async () => {
     const layers = [
       page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible, dialog[open]:visible'),
@@ -235,6 +299,14 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       if (await panel.isVisible()) return panel;
     }
     return null;
+  };
+  const conversationBeside = async () => {
+    // Every way a role chat shows beside a page: stacked, docked, and the role workspace's chat
+    // pane beside Results (round X: the pane opened and the click was measured as doing nothing).
+    const beside = page.locator("[data-stacked-conversation-panel]:visible, [data-docked-conversation]:visible, section.hire-role-chat:visible").last();
+    if (!(await beside.isVisible().catch(() => false))) return {};
+    const title = await beside.getAttribute("aria-label").catch(() => null);
+    return { conversationPanel: (title || "a role chat").slice(0, 120) };
   };
   const buttons = async (panel) => {
     const controls = (panel ?? page).locator(panel
@@ -293,14 +365,20 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       throw new Error(`no page called ${name}`);
     },
     /** Types a message in the open chat's composer and sends it; false when there is none. */
-    async say(text, file) {
+    get lastPressAt() { return lastPressAt; },
+    shownCounts,
+    /** Every server call this browser made in the play, by call (gap board K7). */
+    rpcCalls: () => ({ since: rpcSince, byCall: Object.fromEntries([...rpcCalls].sort((a, b) => b[1] - a[1])) }),
+    async say(text, file, typingMs = 0) {
       const surface = await activePanel() ?? page;
       const bar = surface.getByTestId("composer-bar");
       const composer = bar.getByRole("combobox");
       if (!(await composer.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false))) return false;
       if (file) await bar.locator('input[type="file"]').setInputFiles(recruiterFile(file.name, file.lines));
       await composer.fill(text);
+      if (typingMs) await sleep(typingMs);
       const sendButton = bar.getByRole("button", { name: /^(Send|发送)$/ }).last();
+      lastPressAt = Date.now();
       if (!(await press(sendButton))) return false;
       await sleep(1_500);
       // The composer empties once the page has taken the message (it may wait in a queue while
@@ -599,6 +677,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       }
       const seen = {
         url: page.url().replace(origin, ""),
+        takenAt: new Date().toISOString(),
         text: visibleText.length > limit ? `${excerpt}\n[Excerpt truncated]` : visibleText,
         buttons: await buttons(panel),
         fields: await fields(panel),
@@ -609,13 +688,22 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         ...(panel && await panel.evaluate(node => node.matches('[role="dialog"], [role="alertdialog"], dialog[open]'))
           ? { dialogOpen: true } : {}),
         chatComposerVisible: await (panel ?? page).getByTestId("composer-bar").last().isVisible(),
+        // The role chat opens beside Results (docked or stacked panel); the address does not change.
+        ...(await conversationBeside()),
         ...(openedLink ? { openedLink } : {}),
         ...(openedEvent ? { openedEvent } : {}),
-        ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),
+        ...(loadMs === null ? {} : {
+          loadSeconds: Math.round(loadMs / 100) / 10,
+          // What a recruiter's browser would wait: the show time less the test browser's own queue.
+          loadSecondsWithoutTestQueue: Math.round(Math.max(0, loadMs - queuedMs) / 100) / 10,
+        }),
         ...(calls?.length ? { calls } : {}),
       };
+      const counts = await shownCounts();
+      if (counts.length) seen.counts = counts;
       loadMs = null;
       calls = null;
+      queuedMs = 0;
       return seen;
     },
     async shot(label) {
@@ -624,6 +712,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       await page.screenshot({ path: path.join(out, file) }).catch(() => {});
       return file;
     },
+    /** The page's own first-seen stamps (ISO), per mark. */
+    firstSeen: () => page.evaluate(() => JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}")).catch(() => ({})),
     close: () => context.close().catch(() => {}),
   };
 }

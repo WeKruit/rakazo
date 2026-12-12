@@ -511,8 +511,19 @@ export const AskBlockSchema = z
     /** Original model tool call which displayed this card. */
     toolCallId: Id.optional(),
     approvalEffectId: Id.optional(),
-    /** Addressed drafts as reviewed on this card; batch subjects belong to their own recipients. */
-    reviewedEmails: z.array(z.object({ to: z.array(z.string()), subject: z.string().optional() })).optional(),
+    /**
+     * Addressed drafts as reviewed on this card; batch subjects belong to their own recipients.
+     * `body` is the email's text, shown on the card as written (the first few emails only).
+     */
+    reviewedEmails: z
+      .array(
+        z.object({
+          to: z.array(z.string()),
+          subject: z.string().optional(),
+          body: z.string().optional(),
+        }),
+      )
+      .optional(),
     mailReply: MailReplySchema.optional(),
     candidateMailInboxId: Id.optional(),
     supersedesCandidateMailInboxId: Id.optional(),
@@ -1018,7 +1029,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 35;
+export const EVENT_FORMAT_VERSION = 36;
 
 export const ProductEventSchema = z
   .object({

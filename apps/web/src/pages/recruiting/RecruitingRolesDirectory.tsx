@@ -5,6 +5,12 @@ import { ArrowLeft, ArrowUpRight, PanelLeftOpen, Search } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import {
+  CountUp,
+  ROLE_FUNNEL_TRANSITION,
+  ROLE_TITLE_TRANSITION,
+  transitionTo,
+} from "../../lib/motion";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { formatRelativeTime } from "../../lib/relative-time";
 import { rpc } from "../../lib/rpc";
@@ -92,8 +98,10 @@ export function RecruitingRolesDirectory({
   const [pagination, setPagination] = useState({ query: "", page: 0 });
   const closed = params.get("state") === "closed";
   const read = useKeyedRead(
-    spaceId ? JSON.stringify(["roles-directory", spaceId, refreshSignal, reload]) : null,
+    spaceId ? JSON.stringify(["roles-directory", spaceId]) : null,
     () => rpc.recruiting.accountView({ view: "roles", roleDirectoryOnly: true, limit: 1 }),
+    {},
+    [refreshSignal, reload],
   );
   const overview = useOverview(
     groups,
@@ -127,13 +135,15 @@ export function RecruitingRolesDirectory({
     : [...new Set([...visible.map((role) => role.id), ...(selected ? [selected.id] : [])])];
   const statuses = useKeyedRead(
     spaceId && statusIds.length
-      ? JSON.stringify(["roles-status", spaceId, refreshSignal, reload, statusIds])
+      ? JSON.stringify(["roles-status", spaceId, statusIds])
       : null,
     (signal) =>
       rpc.recruiting.accountView(
         { view: "roles", roleIds: statusIds, limit: statusIds.length },
         { signal },
       ),
+    {},
+    [refreshSignal, reload],
   );
   const statusOf = (roleId: string) =>
     statuses.data?.items.find((item) => item.roleId === roleId)?.status;
@@ -145,11 +155,35 @@ export function RecruitingRolesDirectory({
     setParams(next);
   };
   const select = (roleId: string | null) => setParam("detail", roleId);
+  // A role's title and funnel numbers move between its row, its record and its conversation.
+  const recordParts = () =>
+    [
+      [document.querySelector("[data-role-record-title]"), ROLE_TITLE_TRANSITION],
+      [document.querySelector("[data-role-record-funnel]"), ROLE_FUNNEL_TRANSITION],
+    ] as const;
+  const rowParts = (row: Element | null | undefined) =>
+    [
+      [row?.querySelector("[data-role-row-title]"), ROLE_TITLE_TRANSITION],
+      [row, ROLE_FUNNEL_TRANSITION],
+    ] as const;
+  const openRecord = (roleId: string, row: Element | null) =>
+    transitionTo(() => select(roleId), { from: rowParts(row), to: recordParts });
+  const closeRecord = (roleId: string) =>
+    transitionTo(() => select(null), {
+      from: recordParts(),
+      to: () => rowParts(document.querySelector(`[data-role-row="${CSS.escape(roleId)}"]`)),
+    });
   const openConversation = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return;
     event.preventDefault();
-    onNavigate(href);
+    const title = (event.currentTarget.closest("tr") ?? document).querySelector(
+      "[data-role-row-title], [data-role-record-title]",
+    );
+    transitionTo(() => onNavigate(href), {
+      from: [[title, ROLE_TITLE_TRANSITION]],
+      to: () => [[document.querySelector("[data-role-heading]"), ROLE_TITLE_TRANSITION]],
+    });
   };
   const rolesChanged = () => {
     setReload((value) => value + 1);
@@ -241,7 +275,7 @@ export function RecruitingRolesDirectory({
           readCache={readCache}
           readCacheScope={readCacheScope}
           refreshSignal={refreshSignal + reload}
-          onClose={() => select(null)}
+          onClose={() => closeRecord(selected.id)}
           onClosed={() => {
             select(null);
             rolesChanged();
@@ -297,17 +331,20 @@ export function RecruitingRolesDirectory({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody className="rk-stagger divide-y divide-border">
                   {visible.map((role) => {
                     const href = recruitingRoleHref(role);
                     const status = statusOf(role.id);
                     const funnel = funnelOf(role, status, overview.data);
                     return (
-                      <tr key={role.id} className="hover:bg-muted/60">
+                      <tr key={role.id} data-role-row={role.id} className="hover:bg-muted/60">
                         <td className="px-4 py-3">
                           <button
                             type="button"
-                            onClick={() => select(role.id)}
+                            data-role-row-title
+                            onClick={(event) =>
+                              openRecord(role.id, event.currentTarget.closest("tr"))
+                            }
                             className="block w-full min-w-0 break-words text-start font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                             dir="auto"
                           >
@@ -397,13 +434,17 @@ function ClosedRoles({ onRestored }: { onRestored: () => void }) {
   const [reload, setReload] = useState(0);
   const [restoring, setRestoring] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const read = useKeyedRead(JSON.stringify(["closed-roles", page, reload]), () =>
-    rpc.groups.page({
-      archived: true,
-      rolesOnly: true,
-      offset: page * CLOSED_PAGE_SIZE,
-      limit: CLOSED_PAGE_SIZE,
-    }),
+  const read = useKeyedRead(
+    JSON.stringify(["closed-roles", page]),
+    () =>
+      rpc.groups.page({
+        archived: true,
+        rolesOnly: true,
+        offset: page * CLOSED_PAGE_SIZE,
+        limit: CLOSED_PAGE_SIZE,
+      }),
+    {},
+    reload,
   );
   if (read.loading) return <TabLoading />;
   if (read.failed || !read.data)
@@ -534,13 +575,16 @@ function RoleRecord({
     { key: "interviews", label: t`Interviews` },
   ] as const;
   return (
-    <article aria-label={role.title} className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+    <article
+      aria-label={role.title}
+      className="rk-stagger mx-auto flex w-full max-w-4xl flex-col gap-6"
+    >
       <div className="flex flex-wrap items-start gap-2">
         <Button variant="ghost" size="icon-sm" aria-label={t`Back to roles`} onClick={onClose}>
           <ArrowLeft size={16} aria-hidden />
         </Button>
         <div className="min-w-0 flex-1">
-          <h2 className="break-words text-lg font-semibold" dir="auto">
+          <h2 data-role-record-title className="break-words text-lg font-semibold" dir="auto">
             {role.title}
           </h2>
           {client ? <p className="text-sm text-muted-foreground">{client}</p> : null}
@@ -580,11 +624,17 @@ function RoleRecord({
           <Trans>Could not close this role.</Trans>
         </p>
       ) : null}
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-5">
+      <dl
+        data-role-record-funnel
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-5"
+      >
         {stages.map((stage) => (
           <div key={stage.key} className="bg-background px-4 py-3 max-sm:last:col-span-2">
             <dt className="text-xs text-muted-foreground">{stage.label}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{count(funnel[stage.key])}</dd>
+            <dd className="text-lg font-semibold tabular-nums">
+              {/* Counts up as the numbers land from the row they grew out of. */}
+              <CountUp value={funnel[stage.key]} delay={240} />
+            </dd>
           </div>
         ))}
       </dl>

@@ -10,6 +10,8 @@ vi.mock("@rakazo/db", async (original) => ({
   ...db,
   mergeRecruitingProfileFacts: (await original<typeof import("@rakazo/db")>()).mergeRecruitingProfileFacts,
 }));
+// Posting people beyond the target is covered by quick-search.postgres.test.ts.
+vi.mock("./post-beyond-target.js", () => ({ postPeopleBeyondTarget: vi.fn() }));
 
 import {
   executeRecruitingProfilesTool,
@@ -21,6 +23,7 @@ import {
   profileFromLookup,
   RecruitingProfileError,
 } from "./profiles.js";
+import { AGENT_RUN_PEOPLE_SCHEMA } from "../search/research.js";
 
 const ENDPOINT = "https://mcp.coresignal.com/mcp/v2";
 const PLATFORM_SEARCH = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa";
@@ -426,6 +429,41 @@ describe("peopleFromSearch", () => {
         PLATFORM_SEARCH,
       ),
     ).toEqual([]);
+  });
+
+  it("gives every field the people run is asked for a place on the saved row", () => {
+    // A field the run returns but the saved row drops is invisible on Results, in chat lists and
+    // to the agent (round V 12-10: reasons and schools were lost between source and screens).
+    const fields = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties;
+    const person = Object.fromEntries(
+      Object.keys(fields).map((field) => [
+        field,
+        field === "linkedin_url"
+          ? "https://www.linkedin.com/in/field-check"
+          : field === "match_score"
+            ? 77
+            : field === "match_tier"
+              ? "Promising"
+              : field === "hard_criteria"
+                ? [{ id: "req", status: "confirmed", evidence: "marker-hard_criteria", verification_method: "profile" }]
+                : `marker-${field}`,
+      ]),
+    );
+    const body = { id: "agent_run_fields", status: "completed", output: { structured: { people: [person] } } };
+    const [row] = peopleFromSearch({ content: [{ type: "text", text: JSON.stringify(body) }] }, PLATFORM_SEARCH);
+    const saved = JSON.stringify(row);
+    // Fields with their own home, named so none is dropped silently.
+    const storedElsewhere: Record<string, string> = {
+      hard_criteria: "the person's assessment (core recruiting-exa-evidence.ts)",
+    };
+    const missing = Object.keys(fields).filter(
+      (field) =>
+        !storedElsewhere[field] &&
+        !saved.includes(
+          field === "linkedin_url" ? "field-check" : field === "match_score" ? "77" : field === "match_tier" ? "Promising" : `marker-${field}`,
+        ),
+    );
+    expect(missing).toEqual([]);
   });
 
   it("reads people from JSON previews, nested records and markdown tables", () => {

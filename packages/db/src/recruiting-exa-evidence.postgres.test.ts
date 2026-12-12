@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Actor, RecruitingResearchToolInput, RecruitingSourceRef } from "@rakazo/contracts";
-import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
+import { recruitingSearchBriefMarkdown, verifiedRequestCount } from "@rakazo/contracts";
 import { boundDirectApprovalRequest, catalogApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSendConfirmation } from "../../adapters/src/agent-session/tools/confirmation.js";
@@ -33,6 +33,7 @@ import {
 } from "../../adapters/src/recruiting-agent-run-wait.js";
 import { executeRecruitingFeedback } from "../../adapters/src/recruiting-feedback.js";
 import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
+import { recruitingRoundCsv } from "../../adapters/src/turn-end-guard.js";
 import {
   logicalHref,
   mcpFetch,
@@ -247,7 +248,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       hardCriteria: [finding("experience", "At least seven years", "confirmed"), finding("license", "Arizona license", "insufficient")],
     });
     const state = async () =>
-      (await recruiting.roleRequestFacts(prisma, actor, [roleId], undefined, [key])).get(roleId)!.candidates.get(key)?.state;
+      (await recruiting.roleRequestFacts(prisma, actor, [roleId], [key])).get(roleId)!.candidates.get(key)?.state;
     expect(await state()).toBe("pending");
     await revise(2, [criterion("experience", "At least seven years", "hard"), criterion("license", "Arizona license", "preferred")]);
     expect(await state()).toBe("verified");
@@ -261,6 +262,16 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     await prisma.recruitingCalibrationRound.create({
       data: { roleId, round: 1, candidateKeys: [unchecked, key], effectId: `round-carried-${suffix}` },
     });
+    expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key]);
+    // User card 12-11: the system starts each shown person's recheck once per requirements revision.
+    const scope = { ...actor, roleId };
+    expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual([key]);
+    const creationKey = `recheck-started-${suffix}`;
+    await prisma.externalEffect.create({ data: {
+      spaceId, runId: f.run.id, kind: "mcp", idempotencyKey: creationKey, request: {}, status: "executing",
+      result: { pendingRecruitingSearch: { binding: { roleId, requirementsRevision: 4, candidateKeys: [key], creationKey } } },
+    }});
+    expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual([]);
     expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key]);
     await recruiting.saveExaAssessment(prisma, roleId, key, 4, {
       creationKey: `rechecked-${suffix}`, runId: "agent_run_rechecked", sourceEffectId: "effect-rechecked",
@@ -697,16 +708,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         throw new Error("Unexpected search operation");
       });
       const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
-      const deliveredCsv = new Map<string, string>();
       const deps = {
         prisma,
         jobs: { enqueue: vi.fn(async () => {}) },
         events: { wakeSessions: vi.fn(async () => {}) },
-        artifacts: { put: async (file: {mimeType: string; bytes: Uint8Array}) => {
-          const id = crypto.randomUUID();
-          if (file.mimeType === "text/csv") deliveredCsv.set(id, Buffer.from(file.bytes).toString("utf8"));
-          return {id};
-        } } as never,
+        artifacts: { put: async () => ({ id: crypto.randomUUID() }) } as never,
       };
       const check = (now: number) =>
         waitForRecruitingAgentRun(
@@ -776,9 +782,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             ).toMatchObject({
               payload: {
                 internal: true,
-                text: expect.stringContaining(
-                  `0 of ${target} requested people are verified in Results`,
-                ),
+                text: expect.stringContaining("request_state"),
               },
             });
             const retry = Date.parse(progress.searchReadIssue!.retryAt);
@@ -998,7 +1002,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         const id = await acceptWake(f, f.run.id);
         expect((await wakes())[0]!.payload).toMatchObject({
           recruitingSearchCompletion: {
-            added: 2, alreadySaved: 0, addedQualification: { verified: 1, pending: 1 }, roleShortlisted: 0,
+            added: 2, alreadySaved: 0, roleShortlisted: 0,
           },
         });
         if (failure === "fulfilled in Results") {
@@ -1012,9 +1016,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(progress.remaining).toBe(0);
           expect(progress.searchDelivery).toBeUndefined();
           const terminal = (await wakes())[0]!.payload as { text: string };
-          expect(terminal.text).toContain("1 of 1");
-          expect(terminal.text).toContain("Published chat rounds account for 0 of those verified people.");
-          expect(terminal.text).toContain("Results contains 1 verified outside those rounds.");
+          // The count is read live through request_state, not carried in the notice (12-09).
+          expect(terminal.text).toContain("request_state");
           expect(terminal.text).toContain("No more spending today.");
           const sourceRead = await recruiting.listRecruitingCandidateSources(prisma, actor, {
             roleId: scope.roleId,
@@ -1042,9 +1045,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
               ?.fields,
           ).toContainEqual(field);
           expect(terminal.text).not.toContain(providerId);
+          // The earlier round, plus the system's post of the people found once the target was met.
           expect(
             await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } }),
-          ).toBe(1);
+          ).toBe(2);
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
@@ -1062,10 +1066,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         expect(await wakes()).toHaveLength(1);
         await Promise.all([check(start + 180_000), check(start + 180_000)]);
         if (failure === "credit ownership") {
+          // The target was met, so the system already posted the person (user decision 12-10 17:09).
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             requestId: f.message.id,
-            verifiedAwaitingPresentation: 1,
-            counted: 0,
+            verifiedAwaitingPresentation: 0,
+            counted: 1,
             remaining: 0,
           });
           const next = await recruiting.createThreadMessage(prisma, {
@@ -1079,7 +1084,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             requestId: f.message.id,
             remaining: 0,
-            verifiedAwaitingPresentation: 1,
+            verifiedAwaitingPresentation: 0,
           });
           await Promise.all(
             [0, 1].map(() =>
@@ -1138,6 +1143,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
                 effectRequest: raw,
               },
               raw,
+              async () => undefined,
               publish,
             ),
           ).rejects.toThrow("already credited");
@@ -1145,9 +1151,26 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
-        const expected = failure === "blocked" ? 1 : 2;
+        // Once the target is met the system posts the verified people the chat has not shown
+        // (user decision 12-10 17:09), so no wake asks the role to post them.
+        const systemPosts = target === 1;
+        const expected = failure === "blocked" || systemPosts ? 1 : 2;
         expect(await wakes()).toHaveLength(expected);
+        if (systemPosts && failure !== "blocked") {
+          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+            counted: 1,
+            remaining: 0,
+            verifiedAwaitingPresentation: 0,
+          });
+          const posted = await prisma.message.findFirstOrThrow({
+            where: { threadId: f.thread.id, clientNonce: { startsWith: "recruiting-round-list:" } },
+          });
+          expect(JSON.stringify(posted.blocks)).toContain("recruitingRoundList");
+          expect(methods.filter((m) => m === "POST")).toHaveLength(1);
+          return;
+        }
         if (
+          !systemPosts &&
           [
             "recovered",
             "after collection",
@@ -1248,6 +1271,21 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             await check(start + 200_000);
             expect(await wakes()).toHaveLength(2);
             await Promise.all([check(start + 500_000), check(start + 500_000)]);
+            if (failure === "unpublished") {
+              // A delivered notice is not sent again (user decision 12-11); the role's turn end
+              // (continueOpenRequest) continues a request whose saved verified people are unshown.
+              expect(await wakes()).toHaveLength(2);
+              await prisma.$transaction((tx) =>
+                recruiting.continueRoleDiscovery(
+                  tx,
+                  scope,
+                  "turn-ended:0",
+                  f.message.id,
+                  false,
+                  Number.NEGATIVE_INFINITY,
+                ),
+              );
+            }
             const attempts = await wakes();
             expect(attempts).toHaveLength(3);
             const resumed = attempts.at(-1)!;
@@ -1313,13 +1351,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           const message = await prisma.message.findFirstOrThrow({
             where: {threadId: f.thread.id, clientNonce: {startsWith: "recruiting-round-list:"}},
           });
-          const blocks = message.blocks as {kind: string; text?: string; artifactId?: string}[];
-          const file = blocks.find(b=>b.kind==="file");
-          const storedFile = await prisma.artifact.findUniqueOrThrow({where: {id: file!.artifactId!}});
-          const csv = parseCsv(deliveredCsv.get(storedFile.storageKey)!);
+          const blocks = message.blocks as {kind: string; text?: string; recruitingRoundList?: {roundId?: string}}[];
+          // The round's spreadsheet is built when the recruiter downloads it.
+          const roundId = blocks.find(b=>b.recruitingRoundList)?.recruitingRoundList?.roundId;
+          const csv = parseCsv((await recruitingRoundCsv(prisma, actor, {threadId: f.thread.id, roundId: roundId!})).csv);
           const chat = blocks.find(b=>b.kind==="text")!.text!;
           expect(chat).toContain("本轮");
-          expect(chat).toContain("本次请求已核实达标");
+          expect(chat).not.toContain("本次请求已核实达标");
           const members = await prisma.recruitingCandidateOccurrence.findMany({where:{roleId:scope.roleId}});
           for (const person of output.structured.people) {
             expect(members.find(row=>row.linkedinUrl === person.linkedin_url)?.name).toBe(person.name);
@@ -1454,7 +1492,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         await Promise.all([check(start + 900_000), check(start + 900_000)]);
         expect(await wakes()).toHaveLength(expected + 1);
         expect((await wakes()).at(-1)?.payload).toMatchObject({
-          text: expect.stringContaining("1 of 3 verified people"),
+          text: expect.stringContaining("request_state"),
           recruitingTerminalKey: expect.stringContaining(providerId),
           recruitingRequestId: f.message.id,
         });
@@ -2468,7 +2506,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         where: { idempotencyKey: winner.key },
         data: { status: "uncertain" },
       });
-      await expect(create(other, other === 1, "still-uncertain", "low")).rejects.toThrow(/budget/i);
+      await expect(create(other, other === 1, "still-uncertain", "low")).rejects.toBeInstanceOf(recruiting.RecruitingDiscoveryDeferred);
       const bound = { ...winner.binding, runId: providerId };
       await prisma.externalEffect.update({
         where: { idempotencyKey: winner.key },
@@ -2879,6 +2917,46 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         .map((p) => p.candidateKey)
         .sort(),
     ).toEqual(keys.slice(1).sort());
+    // The one people query agrees with the page's own rows and the request (plan 2026-12-10).
+    // A row no search returned, like a stage test contact, is a contact (round X 12-10).
+    await prisma.recruitingCandidate.create({
+      data: { roleId, candidateKey: `stage-contact-${suffix}`, contactName: "Test", contactEmail: "test@example.test" },
+    });
+    // Round AU change-mid: the role called the stage test contacts "contacts you saved earlier".
+    await prisma.recruitingSavedProfile.create({
+      data: {
+        spaceId,
+        ownerUserId: userId,
+        personKey: `stage-contact-${suffix}`,
+        provider: "synthetic_stage_fixture",
+        sourceEffectId: "fixture",
+        profile: {},
+        fetchedAt: new Date(),
+      },
+    });
+    const people = await recruiting.readRolePeople(prisma, actor, roleId);
+    // Every surface's number is the one people query's (data-access standard D5): the Results
+    // list, the request progress Kruit, the roster and the live table read. A surface that shows
+    // a count of this role's people joins this list.
+    const counts = recruiting.countRolePeople(people);
+    expect({
+      resultsTotal: (await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 1 }))
+        .total,
+      requestCounted: verifiedRequestCount(
+        await roleRequestProgress(prisma, { roleId, spaceId, userId }),
+      ),
+    }).toEqual({ resultsTotal: counts.total, requestCounted: counts.countedForRequest });
+    expect(recruiting.countRolePeople(people)).toMatchObject({
+      total: keys.length + 1,
+      candidates: keys.length,
+      contacts: 1,
+      stageTestContacts: ["Test"],
+      qualifying: 1,
+      pending: keys.length - 1,
+      shownInChat: keys.length,
+      countedForRequest: 1,
+    });
+    expect(recruiting.selectRolePeople(people, { state: "verified" })).toEqual([keys[0]]);
     const assessment = await recruiting.readRecruitingAssessments(prisma, roleId, [keys[0]!]);
     expect(assessment.get(keys[0]!)?.criteria).toMatchObject([
       { status: "confirmed", sources: [{ scope: "person" }] },
@@ -2959,6 +3037,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const list = (f: typeof selected) => recruiting.conversationWork(prisma, f.thread.id);
       expect(await list(selected)).toMatchObject({
         roleSearchActive: true,
+        recruitingRoleId: selected.role.role.id,
         turns: [],
         background: [],
       });
@@ -4250,12 +4329,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         where: { id: server.id },
         data: { endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT, revision: { increment: 1 } },
       });
-      expect(await lookup()).toBeUndefined();
+      // The grade was saved when its page completed; rewriting receipts afterwards changes nothing.
+      expect(await lookup()).toEqual(older);
       await tx.externalEffect.update({
         where: { id: imitation.id },
         data: { result: envelope(body, recovered) },
       });
-      expect(await lookup()).toBeUndefined();
+      expect(await lookup()).toEqual(older);
       return imitation.id;
     });
     const fakeSaveKey = `save-unrelated-${suffix}`;
@@ -4266,8 +4346,12 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const savedFake = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
       where: { pageId: fakeSave.id, candidateKey: originalKey },
     });
-    expect(savedFake.shown).not.toHaveProperty("gradeSource");
-    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).has(originalKey)).toBe(false);
+    // The person keeps the grade their first page gave; the unrelated page adds none of its own.
+    expect(savedFake.shown).toMatchObject({ alreadyGraded: true, gradeSourceEffectId: read.id });
+    // A page saved from the unrelated source never becomes the person's grade.
+    const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
+    expect(grades.get(originalKey)).toMatchObject({ providerEffectId: read.id });
+    expect([...grades.values()].filter((g) => g.providerEffectId === fakeId)).toEqual([]);
   });
   it("reserves only the genuine shortage while original language checks settle", async () => {
     const hard = {
@@ -4338,7 +4422,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expect(await next()).toBeNull();
       const reserve = () =>
         recruiting.reserveRecruitingDiscovery(prisma, scope, f.run.id, crypto.randomUUID());
-      const events = { notify: async () => {} };
+      const events = { notify: async () => {}, wakeSessions: vi.fn(async () => {}) };
       const project = (
         language: NonNullable<import("../../adapters/src/recruiting/judge/judge.js").TextJudge["language"]>,
       ) =>
@@ -4370,11 +4454,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         ]);
       });
       await expect(gate()).resolves.toMatchObject({ remaining: 1, maxPeople: 1 });
+      // The person the check verified reaches the role, which has not shown them yet (round N
+      // 12-09: people verified after the search's notice were counted and never posted).
+      expect(await wakes()).toBe(2);
+      expect(events.wakeSessions).toHaveBeenCalledOnce();
       await expect(reserve()).resolves.toMatchObject({ maxPeople: 1 });
       await project(async () => {
         throw Error("completed page checked twice");
       });
-      expect(await wakes()).toBe(1);
+      expect(await wakes()).toBe(2);
     } finally {
       await prisma.spaceMember.deleteMany({ where: { id: spaceMemberId } });
       await prisma.member.deleteMany({ where: { id: memberId } });

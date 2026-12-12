@@ -1,6 +1,7 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type {
   AdapterContext,
+  ArtifactStore,
   ConnectorProvider,
   ConnectorRoute,
   ConnectorTool,
@@ -17,11 +18,14 @@ import {
 } from "@rakazo/db";
 import { connectorRead } from "../../campaign-send-card.js";
 import { readCandidateMailDisposition } from "../../candidate-mail-disposition.js";
+import { FILE_LINK_FIELD, type FileLinks, type LinkedFile, linkRoleFile } from "../../file-link.js";
 import { describeReplyToEmail } from "../../instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt } from "../../instantly-reply.js";
 import { gmailReplyRoute, mailReplyFromKnownAnchor, readGmailReplyCard } from "../../mail-reply.js";
 import { mcpObject } from "../../recruiting/search/research.js";
 import { openQuestionsForEmail, takeOpenQuestions } from "../../reply-open-questions.js";
+import { htmlToPlainText } from "../../web/keyless-http-web.js";
+import { reviewRoleMaterialShare } from "./connector/material-review.js";
 import type { SendOutcome, SendRequest, SettledSend, ToolCall, ToolScope } from "./contract.js";
 
 // A reply to a candidate's email, around the connector send (moved from the executor's
@@ -39,6 +43,9 @@ const GMAIL_THREAD_REPLY = "GMAIL_REPLY_TO_THREAD";
 export interface ReplyStepsDeps {
   prisma: PrismaClient;
   connector: ConnectorProvider;
+  artifacts?: ArtifactStore;
+  /** Signs links to role files sent in a reply (file-link.ts); absent, a file is refused. */
+  fileLinks?: FileLinks;
   context(
     scope: Omit<ToolScope, "roleId"> & { roleId?: string | null },
     call?: ToolCall,
@@ -72,6 +79,25 @@ const bound = (route: ConnectorRoute, args: Record<string, unknown>) =>
     MARKER,
   ) as JsonValue;
 
+/**
+ * The reply's text with one more line at its end, in whichever body field the tool takes. An HTML
+ * version is dropped, so what is sent is the plain text the card shows.
+ */
+function withLine(args: Record<string, unknown>, line: string): Record<string, unknown> {
+  const add = (text: unknown, html: unknown) => {
+    const plain =
+      typeof text === "string" && text.trim() ? text : htmlToPlainText(String(html ?? ""));
+    return plain.trim() ? `${plain.trimEnd()}\n\n${line}` : line;
+  };
+  const { body_html: html, ...rest } = args;
+  const body = object(args.body);
+  if (body) {
+    const { html: bodyHtml, ...text } = body;
+    return { ...rest, body: { ...text, text: add(body.text, bodyHtml) } };
+  }
+  return { ...rest, body_text: add(args.body_text, html) };
+}
+
 export function createReplySteps(deps: ReplyStepsDeps) {
   const roleOf = async (call: ToolCall) =>
     call.scope.roleId ??
@@ -96,8 +122,28 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       const kind = replyKind(tool.route);
       if (!kind || !tool.route?.resourceId) return undefined;
       const context = await deps.context(call.scope, call);
-      const { args, open } = takeOpenQuestions(raw);
+      const taken = takeOpenQuestions(raw);
+      const open = taken.open;
+      let args = taken.args;
       const roleId = await roleOf(call);
+      // A role file goes as a link at the end of the body (file-link.ts): the provider's reply
+      // takes no file, and the card shows the exact text with the link the person will get.
+      let fileLink: LinkedFile | undefined;
+      if (FILE_LINK_FIELD in args) {
+        const { [FILE_LINK_FIELD]: fileId, ...rest } = args;
+        if (kind !== "instantly" || typeof fileId !== "string" || !fileId)
+          throw new Error(
+            `Not sent: ${FILE_LINK_FIELD} names one saved file id. Nothing was sent.`,
+          );
+        const linked = await linkRoleFile(
+          { prisma: deps.prisma, artifacts: deps.artifacts, links: deps.fileLinks },
+          context,
+          call.scope.threadId,
+          fileId,
+        );
+        fileLink = linked.shown;
+        args = withLine(rest, linked.line);
+      }
       let route = tool.route;
       let draft: MailReply;
       let instantlyReply: Awaited<ReturnType<typeof describeReplyToEmail>> | undefined;
@@ -150,6 +196,23 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       }
       if (roleId) draft.inReplyTo.roleId = roleId;
       if (open.length) draft.openQuestions = open;
+      if (fileLink) {
+        // The candidate's sharing decision on this file is checked before a card opens.
+        const refusal = await reviewRoleMaterialShare(
+          deps,
+          call,
+          [
+            {
+              recipients: [...draft.to, ...draft.cc, ...draft.bcc],
+              body: [draft.subject, draft.body].join("\n"),
+              attachmentArtifactId: fileLink.artifactId,
+              attachmentHash: fileLink.hash,
+            },
+          ],
+          "prepare",
+        );
+        if (refusal) throw new Error(refusal);
+      }
       // A candidate's email gets one reply: a re-wake or a retry that answers it again gets the
       // earlier reply's state instead of a second card (findSameMailReply, match "email").
       const earlier = await deps.prisma.$transaction((tx) =>
@@ -197,6 +260,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
         evidence: {
           mailReplyApproval: draft,
           ...(instantlyReply?.original ? { replyAnchor: instantlyReply.original } : {}),
+          ...(fileLink ? { fileLink } : {}),
         } as JsonValue,
       };
     },

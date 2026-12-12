@@ -124,8 +124,8 @@ describe("screenLanguage", () => {
     expect(screenLanguage("zh-CN")).toBe("zh");
     expect(screenLanguage("ko")).toBe("en");
     expect(screenLanguage(undefined)).toBeUndefined();
-    expect(screenNote("en")).not.toContain("邮件序列");
-    expect(screenNote("zh")).toContain("邮件序列");
+    expect(screenNote("en")).not.toContain("已发邮件");
+    expect(screenNote("zh")).toContain("已发邮件");
   });
 });
 
@@ -139,7 +139,7 @@ describe("recruitingAgentScope", () => {
     expect(kruit?.tools).toContain("recruiting_account_spending");
     // Staging-quick memory check, 11-29: a standing preference told here had no tool to be saved.
     expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work", "memory", "request_connection"]));
-    for (const work of ["recruiting_feedback", "recruiting_role", "web_search", "web_fetch", "shell", "write_file"])
+    for (const work of ["recruiting_feedback", "recruiting_role", "stop_work", "web_search", "web_fetch", "shell", "write_file"])
       expect(kruit?.tools).not.toContain(work);
   });
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../lib/query.test-support";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -67,7 +68,9 @@ it("pages saved choices, previews actual steps and preserves cancel without enro
   };
   await act(async () => root.render(<AddToSequenceDialog {...props} open />));
   expect(api.accountView.mock.calls[1]?.[0]).toMatchObject({ view: "sequence", cursor: "second" });
-  const select = document.body.querySelector<HTMLSelectElement>('select[aria-label="Sequence"]')!;
+  const select = document.body.querySelector<HTMLSelectElement>(
+    'select[aria-label="Emails to send"]',
+  )!;
   await act(async () => {
     select.value = select.options[1]!.value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -78,7 +81,7 @@ it("pages saved choices, previews actual steps and preserves cancel without enro
   await act(async () => root.render(<AddToSequenceDialog {...props} open={false} />));
   await act(async () => root.render(<AddToSequenceDialog {...props} open />));
   expect(
-    document.body.querySelector<HTMLSelectElement>('select[aria-label="Sequence"]')!.value,
+    document.body.querySelector<HTMLSelectElement>('select[aria-label="Emails to send"]')!.value,
   ).toBe(select.value);
   await act(async () => button("Preview steps").click());
   expect(document.body.textContent).toContain("Actual saved body");
@@ -95,11 +98,11 @@ it("pages saved choices, previews actual steps and preserves cancel without enro
   expect(onContinue).not.toHaveBeenCalled();
   await act(async () => button("Continue in chat").click());
   expect(onContinue).toHaveBeenCalledWith(
-    expect.stringContaining("exactly 1 selected people"),
+    expect.stringContaining("exactly these 1 selected people"),
     "group-two",
   );
   expect(onContinue).toHaveBeenCalledWith(
-    expect.stringContaining("existing approval flow before any sending"),
+    expect.stringContaining("for my confirmation before anything is sent"),
     "group-two",
   );
   expect(api.sequenceDraft.mock.calls.every(([input]) => input.command.operation === "read")).toBe(
@@ -165,7 +168,9 @@ it("previews retained rich variants without making editable steps or executing m
       />,
     ),
   );
-  const select = document.body.querySelector<HTMLSelectElement>('select[aria-label="Sequence"]')!;
+  const select = document.body.querySelector<HTMLSelectElement>(
+    'select[aria-label="Emails to send"]',
+  )!;
   await act(async () => {
     select.value = select.options[1]!.value;
     select.dispatchEvent(new Event("change", { bubbles: true }));

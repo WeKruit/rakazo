@@ -12,6 +12,7 @@ import {
 } from "../../lib/bot-run-status";
 import { markOnce } from "../../lib/performance";
 import { retryTransientRead } from "../../lib/read-retry";
+import type { RecruitingChange } from "../../lib/recruiting-changes";
 import { publishRecruitingChange } from "../../lib/recruiting-changes";
 import { savedRecruitingReadsLoaded } from "../../lib/recruiting-read-cache";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
@@ -389,6 +390,7 @@ export function useShellRoster({
   // The account's one live stream keeps every bot and role current, in every tab, and passes on
   // recruiting data changes; each (re)connect opens with the full state, so nothing polls.
   const listsRef = useRef({ bots, groups });
+  const readingGroups = useRef(new Set<string>());
   listsRef.current = { bots, groups };
   useEffect(() => {
     const spaceId = bootstrapMe?.spaceId;
@@ -402,15 +404,42 @@ export function useShellRoster({
         attempted = true;
         const stream = await rpc.spaces.subscribe({}, { signal: abort.signal });
         // The roster is replayed on reconnect. Recruiting row-change hints missed offline are not.
-        if (reconnecting && !abort.signal.aborted) publishRecruitingChange(null);
+        if (reconnecting && !abort.signal.aborted) publishRecruitingChange({ roleId: null });
         return stream;
       },
       onFrame: (frame) => {
         if (frame.recruiting) {
-          publishRecruitingChange(frame.recruiting.roleId);
+          // The saved person a candidate row change belongs to, when the stream names one.
+          const named = frame.recruiting as RecruitingChange;
+          publishRecruitingChange({
+            roleId: named.roleId,
+            table: named.table ?? null,
+            candidateKey: named.candidateKey ?? null,
+            person: named.person ?? null,
+          });
           return;
         }
         const next = applyAccountFrame(listsRef.current, frame);
+        if (!next.known && frame.groupId && !frame.botId) {
+          // A conversation opened elsewhere (a role Kruit just opened): read that one group, not the
+          // whole roster (round AM: six new roles each re-read the roster, 99 statements each, as
+          // their chats opened). The frame carries its role link and progress.
+          const groupId = frame.groupId;
+          if (readingGroups.current.has(groupId)) return;
+          readingGroups.current.add(groupId);
+          void rpc.groups
+            .get({ groupId })
+            .then(({ messages: _messages, ...group }) => {
+              const lists = listsRef.current;
+              if (group.archivedAt || lists.groups.some((known) => known.id === groupId)) return;
+              const added = applyAccountFrame({ ...lists, groups: [group, ...lists.groups] }, frame);
+              listsRef.current = { bots: added.bots, groups: added.groups };
+              setGroups(added.groups);
+            })
+            .catch(() => refreshBots().catch(() => undefined))
+            .finally(() => readingGroups.current.delete(groupId));
+          return;
+        }
         if (!next.known) {
           void refreshBots().catch(() => undefined);
           return;

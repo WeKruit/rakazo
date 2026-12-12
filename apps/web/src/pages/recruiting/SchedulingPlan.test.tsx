@@ -110,6 +110,7 @@ async function render(proof = true, proposal = false) {
           ...originalEmail,
           savedRead: proof ? originalEmail.savedRead : null,
         }}
+        conversation={{ groupId: "group-1" }}
         roleRevision={2}
         candidate={person}
         onReview={review}

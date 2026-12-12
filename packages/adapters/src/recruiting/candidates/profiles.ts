@@ -6,6 +6,7 @@ import type {
   RecruitingProfileExperience,
   RecruitingProfilesToolInput,
   RecruitingSavedProfile,
+  RunTrigger,
 } from "@rakazo/contracts";
 import {
   ExaCompletedPeopleRun,
@@ -27,6 +28,7 @@ import {
   roleRequestFacts,
   saveRecruitingSavedProfile,
   saveRecruitingSavedProfiles,
+  submitConversationWakeOnce,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -35,6 +37,7 @@ import {
   type LanguageService,
   savePageLanguages,
 } from "../judge/language-evidence.js";
+import { postPeopleBeyondTarget } from "./post-beyond-target.js";
 import { addStatedProfileFacts } from "./profile-contents.js";
 import { inlineProfilePhotos, linkedinPhotoUrl } from "./profile-photo.js";
 
@@ -833,10 +836,13 @@ export function peopleFromResults(body: string): Record_[] {
         company_name: typeof job?.company?.name === "string" ? job.company.name : null,
         location: typeof person.location === "string" ? person.location : null,
         snippet: snippetOf(highlights),
-        why_recommended:
-          typeof item.summary === "string" && item.summary.trim()
-            ? item.summary.replace(/\s+/g, " ").trim().slice(0, WHY_RECOMMENDED_LENGTH)
-            : undefined,
+        // The grade's reason: the judge's, carried as the deep search carries its own
+        // (fit_reasons), else the index's summary.
+        why_recommended: [item.fit_reasons, item.summary]
+          .find((value): value is string => typeof value === "string" && !!value.trim())
+          ?.replace(/\s+/g, " ")
+          .trim()
+          .slice(0, WHY_RECOMMENDED_LENGTH),
         experience: experienceText(
           jobs.flatMap((entry): SearchJob[] =>
             typeof entry?.title === "string" || typeof entry?.company?.name === "string"
@@ -1144,7 +1150,7 @@ const complete = (profile: RecruitingSavedProfile | undefined) =>
 export async function projectRecruitingCandidateProfiles(
   deps: {
     prisma: PrismaClient;
-    events: Pick<ThreadEvents, "notify">;
+    events: Pick<ThreadEvents, "notify" | "wakeSessions">;
     artifacts?: ArtifactStore;
     judge?: LanguageService;
   },
@@ -1201,14 +1207,15 @@ export async function projectRecruitingCandidateProfiles(
   });
   const key = `recruiting-profile-project:${page.effectId}:${page.artifactHash}`;
   // The transaction that appends the change event updates the conversation row, so it takes
-  // that row's write lock up front. Either way the conversation is locked in its own statement
+  // that row's write lock up front; a save that appends nothing only keeps the row from being
+  // deleted (KEY SHARE), so the conversation's own messages are not held behind a long save. Either way the conversation is locked in its own statement
   // before the role: a shared lock upgraded later, or one statement locking the role before the
   // conversation, deadlocked against live runs appending events and role writes, which lock the
   // conversation first (staging 11-26).
   const authorized = async (tx: Pick<PrismaClient, "$queryRaw">, appendsEvent = false) => {
     await (appendsEvent
       ? tx.$queryRaw`SELECT id FROM threads WHERE id=${run.threadId} AND "userId"=${userId} AND "spaceId"=${spaceId} FOR NO KEY UPDATE`
-      : tx.$queryRaw`SELECT id FROM threads WHERE id=${run.threadId} AND "userId"=${userId} AND "spaceId"=${spaceId} FOR SHARE`);
+      : tx.$queryRaw`SELECT id FROM threads WHERE id=${run.threadId} AND "userId"=${userId} AND "spaceId"=${spaceId} FOR KEY SHARE`);
     const rows = await tx.$queryRaw<
       Array<{ id: string }>
     >`SELECT r.id FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" JOIN space_members sm ON sm."spaceId"=r."spaceId" AND sm."userId"=r."userId" WHERE r.id=${page.roleId} AND r."userId"=${userId} AND r."spaceId"=${spaceId} AND r."archivedAt" IS NULL AND t.id=${run.threadId} AND t."userId"=${userId} AND t."spaceId"=${spaceId} AND t."activeRecruitingRoleId"=r.id FOR SHARE OF r,sm`;
@@ -1287,8 +1294,10 @@ export async function projectRecruitingCandidateProfiles(
       ? [{ ...item, photo: item.profile_image_url }]
       : [],
   );
+  let woken: { sessionId: string } | null = null;
   const event = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
+      woken = null;
       if (!(await authorized(tx, true))) return null;
       if (language.lease) {
         const owned = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM external_effects
@@ -1298,7 +1307,7 @@ export async function projectRecruitingCandidateProfiles(
       const planned = isRecord(page.effect.result) && page.effect.result.languageCheckRows;
       const before =
         isRecord(planned) && Object.keys(planned).length
-          ? (await roleRequestFacts(tx, scope, [scope.roleId], undefined, "discovery")).get(
+          ? (await roleRequestFacts(tx, scope, [scope.roleId], "discovery")).get(
               scope.roleId,
             )
           : undefined;
@@ -1316,6 +1325,30 @@ export async function projectRecruitingCandidateProfiles(
           },
         },
       });
+      // A language check that makes saved people count is news for the role, like a search that
+      // returns: it reaches the role as a follow-up (round N 12-09: two people verified seven
+      // seconds after the search's notice were counted and never posted in the chat).
+      const after = before
+        ? (await roleRequestFacts(tx, scope, [scope.roleId], "discovery")).get(scope.roleId)
+        : undefined;
+      const verifiedNow = after
+        ? [...after.qualifiedAwaiting].filter((person) => !before?.qualifiedAwaiting.has(person))
+        : [];
+      if (verifiedNow.length)
+        woken = await submitConversationWakeOnce(
+          tx,
+          { spaceId, userId, threadId: run.threadId, botId: run.botId },
+          {
+            kind: "followUp",
+            trigger: "recruiting_research" satisfies RunTrigger,
+            payload: {
+              text: `Language checks finished for people saved in Results. Now verified and not yet shown in this chat: ${JSON.stringify(verifiedNow)}. The role's state as this run starts is in run_facts, from the reads recruiting_candidates request_state returns.`,
+              internal: true,
+              wakeKey: `recruiting-language-check:${marker.id}:${language.lease ?? "complete"}`,
+              ...(after?.progress.requestId ? { recruitingRequestId: after.progress.requestId } : {}),
+            },
+          },
+        );
       if (before?.calibrated && before.awaitingLanguageChecks && before.progress.requestId)
         await continueChangedRoleDiscovery(
           tx,
@@ -1336,6 +1369,14 @@ export async function projectRecruitingCandidateProfiles(
     }),
   );
   if (event) await deps.events.notify(run.threadId, event.seq);
+  const wake = woken as { sessionId: string } | null;
+  // People verified after the target is met are posted by the system before the role wakes.
+  if (event && wake)
+    await postPeopleBeyondTarget(
+      { prisma: deps.prisma, notify: deps.events.notify },
+      { spaceId, userId, threadId: run.threadId, botId: run.botId },
+    );
+  if (event && wake) await deps.events.wakeSessions([wake.sessionId]);
   if (event && language.retry)
     throw new Error("A candidate language check is awaiting its provider response.");
 }

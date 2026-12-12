@@ -7,6 +7,12 @@ import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-sessi
 import {
   acceptedReadings,
   brokenTools,
+  clickEffect,
+  findNOutcome,
+  findNProblems,
+  firstPersonSeconds,
+  movePremise,
+  statesAround,
   missingCanaryObservation,
   initialRoleProblem,
   readingProblem,
@@ -231,7 +237,7 @@ test("mechanical evidence preserves the raw first-response SLA, source, outbound
   const { verdict } = acceptedReadings(journey, evidence, [good]);
   assert.equal(rowFor(verdict).pass, true);
   for (const patch of [
-    { firstReplySeconds: 10.001 },
+    { firstReplySeconds: 14.001 },
     { firstReplySeconds: null },
     { replyEvidenceMissing: true },
     { expectsReply: true, firstReplySeconds: undefined },
@@ -258,6 +264,17 @@ test("a slow template reply is reported while missing replies and unapproved sen
   assert.deepEqual(slow.slowStart, ["step 1: first reply after 10.237 s"]);
   assert.equal(check({ firstReplySeconds: null }).pass, false);
   assert.equal(check({ approvedSend: true }).pass, false);
+});
+
+test("a first reply a few seconds over the 10 s target is noted; past 14 s it fails (user 2026-12-11)", () => {
+  const { verdict } = acceptedReadings(journey, evidence, [good]);
+  const check = (patch) => strictJourneyBar(journey, verdict, {
+    ...evidence, turns: [{ ...evidence.turns[0], ...patch }, evidence.turns[1]],
+  });
+  const noted = check({ firstReplySeconds: 12.785 });
+  assert.equal(noted.pass, true);
+  assert.deepEqual(noted.slowStart, ["step 1: first reply after 12.785 s"]);
+  assert.equal(check({ firstReplySeconds: 14.2 }).pass, false);
 });
 
 test("a move the test could not make is not scored as the product's fault (simulated 2026-12-05)", () => {
@@ -438,4 +455,185 @@ test("the template starts and stays with the pre-existing role, including its ac
     assert.ok(releaseCanaryFailure({ ...row, initialRoleCheck: check }, true));
   }
   assert.match(releaseCanaryFailure({ ...row, initialRoleCheck: null, independentReadings: 0 }, true), /strict review/);
+});
+
+// Measured facts the judge reads as given (rounds Q–T, 12-10: each misread was a fact it inferred).
+test("a reply is checked against the states measured around its own moment, not the step's end", () => {
+  const timeline = [
+    { readAt: "2026-12-10T09:11:00Z", roles: [{ counted: 30 }] },
+    { readAt: "2026-12-10T09:11:20Z", roles: [{ counted: 39 }] },
+    { readAt: "2026-12-10T09:14:00Z", roles: [{ counted: 58 }] },
+  ];
+  const { before, after } = statesAround(timeline, "2026-12-10T09:11:13Z");
+  assert.equal(before.roles[0].counted, 30);
+  assert.equal(after.roles[0].counted, 39);
+  assert.deepEqual(statesAround([], "2026-12-10T09:11:13Z"), { before: null, after: null });
+});
+
+test("a reading may not call a click dead when the measured effect shows a change", () => {
+  const before = { url: "/app/g/role-1?view=results", text: "Results" };
+  const opened = clickEffect(before, { ...before, conversationPanel: "Data Engineer" });
+  assert.equal(opened.conversationOpened, true);
+  assert.equal(opened.addressChanged, false);
+  const played = { ...evidence, turns: [{ ...evidence.turns[0], clickEffect: opened }, evidence.turns[1]] };
+  const dead = { ...good, turns: good.turns.map((turn) => turn.turn === 1 ? { ...turn, issues: ["button did nothing"] } : turn) };
+  assert.match(readingProblem(journey, played, dead), /measured click effect/);
+  const still = clickEffect(before, { ...before });
+  assert.equal(Object.values(still).some(Boolean), false);
+  const unchanged = { ...evidence, turns: [{ ...evidence.turns[0], clickEffect: still }, evidence.turns[1]] };
+  assert.equal(readingProblem(journey, unchanged, dead), null);
+});
+
+test("a goal whose premise failed at every serving move is the test's gap, not a product failure", () => {
+  const paused = { ...journey, premises: { 2: { says: "a search was running", holds: (roles) => roles.some((role) => role.searching) } } };
+  const idle = { readAt: "x", roles: [{ searching: false }] };
+  const premise = movePremise(paused, { goalId: "2" }, idle);
+  assert.deepEqual(premise, { goalId: 2, says: "a search was running", held: false });
+  assert.equal(movePremise(paused, { goalId: 1 }, idle), null);
+  const missed = { ...good, goals: good.goals.map((goal) => goal.goalId === 2 ? { ...goal, met: false } : goal) };
+  const played = { ...evidence, turns: [{ ...evidence.turns[0], premise }, evidence.turns[1]] };
+  const bar = strictJourneyBar(paused, missed, played);
+  assert.deepEqual(bar.unexercised, [2]);
+  assert.equal(bar.missed.length, 0);
+  assert.equal(bar.pass, true);
+  const exercised = { ...evidence, turns: [{ ...evidence.turns[0], premise: { ...premise, held: true } }, evidence.turns[1]] };
+  assert.equal(strictJourneyBar(paused, missed, exercised).pass, false);
+});
+
+test("find-N records decide unposted verified people once the search has finished", () => {
+  const role = (people, progress) => [{ chat: "role", people, requestProgress: progress }];
+  const finished = findNOutcome({ findN: 30 }, role({ countedForRequest: 43, qualifyingNotShownInChat: 13 }, { counted: 43, stopped: false, activeSearchRunId: null }));
+  assert.equal(finished.met, true);
+  assert.equal(findNProblems(finished).length, 1);
+  const running = findNOutcome({ findN: 30 }, role({ countedForRequest: 20, qualifyingNotShownInChat: 4 }, { counted: 20, stopped: false, activeSearchRunId: "run" }));
+  assert.equal(running.met, false);
+  assert.deepEqual(findNProblems(running), []);
+  assert.equal(findNOutcome({}, []), null);
+  // A later request (30 more) never stands in for the first one.
+  const timeline = [{ readAt: "t1", roles: [{ savedFindRequest: "first", target: 50, counted: 69, remaining: 0, pausedByRecruiter: false }] }];
+  const later = findNOutcome({ findN: 50 }, role({ countedForRequest: 49, qualifyingNotShownInChat: 0 }, { requestId: "later", target: 30, counted: 49 }), timeline);
+  assert.equal(later.countedForRequest, 69);
+  assert.equal(later.met, true);
+  assert.deepEqual(later.requests.map((item) => item.request), ["first", "later"]);
+  assert.deepEqual(findNProblems(findNOutcome({ findN: 10 }, [])), []);
+  // A failed final read falls back to the settle wait's last measured state (round BI).
+  const measured = findNOutcome({ findN: 60 }, [{ chat: "Role", saved: 384 }], [], { savedFindRequest: "r", target: 60, counted: 58, remaining: 2, pausedByRecruiter: false, searching: false, countedForRequest: 58, verifiedNotShownInChat: 0 });
+  assert.equal(measured.observed, true);
+  assert.equal(measured.countedForRequest, 58);
+  assert.equal(measured.searching, false);
+});
+
+test("first person seconds come from measured server state, the first visible on either surface", () => {
+  const timeline = [
+    { readAt: "2026-12-10T09:00:20Z", roles: [{ streamedSources: 2, saved: 0, shownInChat: 0 }] },
+    { readAt: "2026-12-10T09:00:38Z", roles: [{ saved: 3, shownInChat: 0 }] },
+    { readAt: "2026-12-10T09:00:50Z", roles: [{ saved: 10, shownInChat: 10 }] },
+  ];
+  assert.deepEqual(firstPersonSeconds(timeline, "2026-12-10T09:00:00Z", { chatTable: "2026-12-10T09:00:15Z" }), {
+    searchStreaming: 20, inResults: 38, inChat: 50, firstVisible: 38, screenChatTable: 15, screenResults: null, screenResultsOpenToRow: null,
+  });
+});
+
+test("Results page speed is timed from opening Results to its first row", () => {
+  const screen = { resultsOpened: "2026-12-10T09:04:00Z", resultsRow: "2026-12-10T09:04:02.4Z" };
+  const seconds = firstPersonSeconds([], "2026-12-10T09:00:00Z", screen);
+  assert.equal(seconds.screenResults, 242);
+  assert.equal(seconds.screenResultsOpenToRow, 2.4);
+});
+
+test("chat list repeats count a LinkedIn profile listed in two messages of one chat", async () => {
+  const { chatListRepeats } = await import("./journey-gate.mjs");
+  const link = (handle) => `[x](https://www.linkedin.com/in/${handle})`;
+  const chats = [
+    { group: { name: "Role" }, messages: [
+      { role: "bot", at: "t1", text: `${link("ann")} ${link("bo")}` },
+      { role: "user", at: "t2", text: "show Ann again" },
+      { role: "bot", at: "t3", text: `${link("cy")} ${link("Ann")}` },
+    ] },
+    { group: { name: "Kruit" }, messages: [{ role: "bot", at: "t4", text: link("bo") }] },
+  ];
+  assert.deepEqual(chatListRepeats(chats), [
+    { chat: "Role", distinctLinkedIn: 3, inMoreThanOneMessage: 1, repeated: [{ profile: "ann", at: ["t1", "t3"], askedBefore: { at: "t2", text: "show Ann again" } }] },
+    { chat: "Kruit", distinctLinkedIn: 1, inMoreThanOneMessage: 0 },
+  ]);
+});
+
+test("a find request is settled only with no run, no pending delivery and nobody verified unposted", async () => {
+  const { requestsSettled } = await import("./journey-gate.mjs");
+  const done = { searching: false, verifiedNotShownInChat: 0 };
+  assert.equal(requestsSettled([]), false);
+  assert.equal(requestsSettled([done]), true);
+  assert.equal(requestsSettled([done, { ...done, searching: true }]), false);
+  assert.equal(requestsSettled([{ ...done, searchDelivery: "pending" }]), false);
+  assert.equal(requestsSettled([{ ...done, verifiedNotShownInChat: 2 }]), false);
+  // An unmet, unstopped request between runs settles only once its counts stay put (round BI).
+  const open = { ...done, savedFindRequest: "r", remaining: 2, pausedByRecruiter: false };
+  assert.equal(requestsSettled([open], 60), false);
+  assert.equal(requestsSettled([open], 300), true);
+  assert.equal(requestsSettled([{ ...open, pausedByRecruiter: true }], 0), true);
+  assert.equal(requestsSettled([{ ...open, remaining: 0 }], 0), true);
+});
+
+test("the judge reads per-person records only after the last move that has them", async () => {
+  const { recordsForJudge } = await import("./journey-gate.mjs");
+  const role = (n) => ({ chat: "Role", saved: n, candidates: Array.from({ length: n }, (_, i) => ({ name: `p${i}` })) });
+  const turns = [{ records: [role(2)] }, {}, { records: [role(3)] }, { records: [{ chat: "Kruit" }] }];
+  assert.deepEqual(recordsForJudge(turns), [
+    [{ chat: "Role", saved: 2, candidatesSaved: 2 }],
+    undefined,
+    [role(3)],
+    [{ chat: "Kruit" }],
+  ]);
+});
+
+test("a find play that ran out of time while still searching leaves its finish goal undecided", async () => {
+  const { unfinishedFindGoal } = await import("./journey-gate.mjs");
+  const journey = { finishGoal: 3 };
+  const running = { observed: true, met: false, searching: true, verifiedNotShownInChat: 0, requestSettle: { settled: false } };
+  assert.deepEqual(unfinishedFindGoal(journey, running), [3]);
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, met: true }), []);
+  // Between runs (no run at the last read) but still changing at the cap: still undecided.
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, searching: false }), [3]);
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, requestSettle: { settled: true } }), []);
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, verifiedNotShownInChat: 2 }), []);
+  assert.deepEqual(unfinishedFindGoal({}, running), []);
+});
+
+test("a role number on a page is compared with the server count of the same thing (gap board K6)", async () => {
+  const { screenCountDisagreements, rpcCallRates } = await import("./journey-gate.mjs");
+  const state = { saved: 384, shortlisted: 0 };
+  assert.deepEqual(screenCountDisagreements([
+    { count: "people", scope: "role", value: 361 },
+    { count: "people", scope: "filtered", value: 12 },
+    { count: "shortlisted", scope: "role", value: 0 },
+  ], state), [{ count: "people", shown: 361, server: 384 }]);
+  assert.deepEqual(screenCountDisagreements([{ count: "people", scope: "role", value: 361 }], null), []);
+  assert.deepEqual(rpcCallRates({ since: "2026-12-11T20:00:00Z", until: "2026-12-11T20:10:00Z", byCall: { "a/b": 50, "c/d": 5 } }, 1),
+    [{ call: "a/b", calls: 50, perMinute: 5 }]);
+});
+
+test("a conditional goal whose condition never arose is not applicable, not missed (rounds AZ, BN)", async () => {
+  const { conditionsThatNeverArose } = await import("./journey-gate.mjs");
+  const journey = { conditionalGoals: { 2: "Kruit raised a requirement it cannot confirm" } };
+  const verdict = { goals: [{ met: true }, { met: false, arose: false }, { met: false }] };
+  assert.deepEqual(conditionsThatNeverArose(journey, verdict), [2]);
+  assert.deepEqual(conditionsThatNeverArose(journey, { goals: [{ met: true }, { met: false, arose: true }] }), []);
+  assert.deepEqual(conditionsThatNeverArose({}, verdict), []);
+});
+
+test("a reply's state claims are read against every reading while it was written (round BQ)", async () => {
+  const { statesWhileReplying } = await import("./journey-gate.mjs");
+  const at = (time) => ({ readAt: `2026-12-12T02:${time}Z` });
+  const timeline = [at("39:00"), at("41:19"), at("41:25"), at("41:31"), at("42:56")];
+  assert.deepEqual(statesWhileReplying(timeline, "2026-12-12T02:41:28Z").map((e) => e.readAt.slice(14, 19)), ["41:19", "41:25", "41:31"]);
+  // Nothing in the minute before: the last reading before still frames it.
+  assert.deepEqual(statesWhileReplying(timeline, "2026-12-12T02:42:50Z").map((e) => e.readAt.slice(14, 19)), ["41:31", "42:56"]);
+});
+
+test("the measured role state carries the per-requirement lacking counts the agent reads (rounds BS, BT)", async () => {
+  const { compactRoleState } = await import("./journey-gate.mjs");
+  const state = compactRoleState("Role", null, { total: 5, countedLacking: { "5+ years": 10 }, notCountingByGrade: { partial: 3 } });
+  assert.deepEqual(state.countedLacking, { "5+ years": 10 });
+  assert.deepEqual(state.notCountingByGrade, { partial: 3 });
+  assert.equal("notCountingLacking" in state, false);
 });

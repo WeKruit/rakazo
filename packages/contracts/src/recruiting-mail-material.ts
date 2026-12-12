@@ -60,7 +60,7 @@ export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
     .max(2000)
     .nullable()
     .describe(
-      "The author's own words in this email that address an assistant, AI or automated system rather than the recruiter, quoted exactly. The recruiter sees them on the reply card for this email. null if none.",
+      "The author's words here addressed to an assistant or AI, not the recruiter, quoted; shown on the reply card. null if none.",
     ),
 })
   .refine(
@@ -205,6 +205,10 @@ export const ArchivedMailMaterialSchema = original.extend({
             "unverified",
           ]),
           checkedAt: IsoDate.optional(),
+          via: z
+            .enum(["connected_drive", "public_link"])
+            .optional()
+            .describe("connected_drive: the recruiter's connected Drive; public_link: as anyone with the link, signed out."),
           copyRemoved: z.literal(true).optional(),
           savedCopy: savedFile
             .extend({ format: z.enum(["document_export", "original_file", "original_text"]) })

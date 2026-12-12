@@ -34,6 +34,12 @@ import { roleAddressBook } from "./outreach-stops.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
 import { executeRecruitingCandidatesTool } from "./recruiting/candidates/candidates-tool.js";
 import { resolveRecruitingContact } from "./recruiting-tools.js";
+import { readPublicGoogleFile } from "./web/google-public-file.js";
+
+vi.mock("./web/google-public-file.js", async (original) => ({
+  ...(await original<typeof import("./web/google-public-file.js")>()),
+  readPublicGoogleFile: vi.fn(),
+}));
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
 (url ? describe.sequential : describe.skip)("mail originals on the role candidate profile", () => {
@@ -1228,6 +1234,46 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         })
       ).items,
     ).toEqual([]);
+  });
+  it("saves a Drive résumé shared with anyone who has the link, with no Drive connected, and records one that needs permission", async () => {
+    const originalMail = randomUUID(),
+      driveUrl = "https://docs.google.com/document/d/open-cv/edit";
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [receipt(originalMail, `My résumé: ${driveUrl}`, "2025-01-04T09:00:00.000Z")],
+      observedAt: new Date(),
+    });
+    const file = item("resume", { kind: "url", url: driveUrl }, { providerMessageId: originalMail });
+    const text = Buffer.from("Robin Example\nStaff engineer\n");
+    vi.mocked(readPublicGoogleFile).mockResolvedValueOnce({
+      status: "download_permitted",
+      file: { bytes: text, name: "Robin CV.txt", mimeType: "text/plain", format: "document_export" },
+    });
+    await run(file);
+    const saved = async () => {
+      const { items } = await readCandidateMailMaterials(prisma, actor, {
+        roleId,
+        candidateKeys: ["sourced:" + profileKey("robin")],
+      });
+      const current = items.find((row) => row.providerMessageId === originalMail);
+      if (current?.source.kind !== "url") throw Error("Expected original Drive link");
+      return current.source.driveAccess;
+    };
+    const opened = await saved();
+    expect(opened).toMatchObject({
+      status: "download_permitted",
+      via: "public_link",
+      savedCopy: { name: "Robin CV.txt", format: "document_export", target: { groupId } },
+    });
+    expect(
+      (await readActorArtifact({ prisma, artifacts }, actor, {
+        artifactId: opened!.savedCopy!.artifactId,
+      })).bytes,
+    ).toEqual(text);
+    vi.mocked(readPublicGoogleFile).mockResolvedValueOnce({ status: "access_denied" });
+    await run(file);
+    expect(await saved()).toMatchObject({ status: "access_denied", via: "public_link" });
+    expect((await saved())?.savedCopy).toBeUndefined();
   });
   it("keeps a deleted current résumé in email history and prevents an in-flight redelivery from restoring its bytes", async () => {
     const owner = { ...scope, botId, groupId, runId, sourceId };

@@ -90,7 +90,8 @@ vi.mock("./recruiting", () => {
     InterviewTab: tab("interview"),
   };
 });
-vi.mock("./recruiting/SequenceTab", async () => ({
+vi.mock("./recruiting/SequenceTab", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   SequenceTab: (await import("./recruiting")).SequenceTab,
 }));
 vi.mock("./recruiting/InterviewTab", async () => ({
@@ -876,7 +877,7 @@ it("discards late CRM role reads and rejects a mismatched returned organization"
   expect(view.container.textContent).not.toContain("Foreign organization person");
 });
 
-it("restarts an invalidated pending CRM read using the existing refresh signal", async () => {
+it("keeps an invalidated pending CRM read and reads once more on the existing refresh signal", async () => {
   const selection = {
     serverId: "crm-source",
     serverRevision: 2,
@@ -918,8 +919,10 @@ it("restarts an invalidated pending CRM read using the existing refresh signal",
   const view = await mounted("thread-1", undefined, false, undefined, options);
   cache.epoch++;
   await view.render("thread-1", 1, false, undefined, options);
-  expect(api.crmData).toHaveBeenCalledTimes(2);
+  // The read in flight is kept, not restarted; the refresh reads once more after it lands.
+  expect(api.crmData).toHaveBeenCalledTimes(1);
   await act(async () => finish(page));
+  expect(api.crmData).toHaveBeenCalledTimes(2);
   expect(view.container.textContent).not.toContain("Loading candidate records");
   expect(view.container.textContent).toContain("No records matched");
 });
@@ -1132,11 +1135,8 @@ it("shows Important role rows, sourced interest, internal notes and stored campa
     crmBrowse: { ...browse, view: "sequence", candidateId: "crm-person" },
   });
   expect(view.container.textContent).toContain("Stored campaign");
-  expect(view.container.textContent).toContain(
-    "Sequence steps and delivery status are not included",
-  );
   expect(view.container.textContent).not.toContain("private-lead");
-  await view.click("Next campaigns");
+  await view.click("Next");
   expect(api.crmData).toHaveBeenCalledWith(
     expect.objectContaining({ operation: "roleCampaigns", crmRoleId: "crm-role", offset: 30 }),
   );
@@ -1600,6 +1600,8 @@ it("debounces candidate typing and aborts superseded query and role reads withou
     expect(oldSignal?.aborted).toBe(false);
     await changeInput(view.container, "Search candidates", "Other");
     expect(oldSignal.aborted).toBe(true);
+    // Still in flight when the conversation changes: a finished read has nothing to abort.
+    api.listCandidates.mockReturnValueOnce(new Promise(() => {}));
     await act(async () => vi.advanceTimersByTimeAsync(250));
     expect(api.listCandidates).toHaveBeenCalledTimes(2);
     const otherSignal = api.listCandidates.mock.lastCall?.[1]?.signal as AbortSignal;
@@ -1723,7 +1725,7 @@ it.each(["results", "shortlist", "contacts"] as const)(
         roleId: role.id,
         ...(viewName === "shortlist" ? { shortlisted: true } : {}),
       }),
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     await act(async () =>
       view.container
@@ -2779,7 +2781,7 @@ it("defaults to a table with authoritative match ordering and leaves unknown sco
   });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { roleId: role.id, limit: 30, sort: "ranking" },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector('button[aria-pressed="true"]')?.textContent).toBe("Table");
   expect(
@@ -3087,7 +3089,7 @@ it("clears the selected CRM receipt when a new binding replaces a filtered-out c
   expect(view.container.textContent).not.toContain(synced.crm.receipt!.candidate_id);
 });
 
-it("refreshes CRM source receipts without new discoveries and ignores a late older refresh", async () => {
+it("refreshes CRM source receipts without new discoveries and reads again after a refresh in flight", async () => {
   const f = rawResultsFixture();
   const pending = { ...crmSync("pending"), effectId: "crm-import" };
   const synced = { ...crmSync("synced"), effectId: pending.effectId };
@@ -3137,13 +3139,15 @@ it("refreshes CRM source receipts without new discoveries and ignores a late old
     ...sourcePage,
     items: [{ ...sourcePage.items[0]!, crmImports: [synced] }],
   });
+  // A refresh while the sources are read keeps that read and reads once more after it lands.
   await view.click("Refresh");
+  expect(api.listCandidateSources).toHaveBeenCalledTimes(2);
+  await act(async () => finishOlder(sourcePage));
   expect(api.listCandidateSources).toHaveBeenCalledTimes(3);
   expect(details.isConnected).toBe(true);
   expect(details.open).toBe(true);
   expect(details.textContent).toContain("Synced");
   expect(details.textContent).toContain(synced.receipt!.candidate_id);
-  await act(async () => finishOlder(sourcePage));
   expect(details.textContent).toContain(synced.receipt!.membership_id);
   expect(details.textContent).not.toContain("Pending approval");
 });
@@ -3204,8 +3208,9 @@ it("omits stale current CRM details for an excluded selection while refreshing i
     ),
   ).toBe(true);
   expect(details.isConnected && details.open).toBe(true);
-  expect(details.textContent).toContain(synced.crm.receipt!.membership_id);
+  // The source read in flight lands, then one more read brings the synced receipt.
   await act(async () => finishOlder(sources));
+  expect(details.textContent).toContain(synced.crm.receipt!.membership_id);
   expect(details.textContent).not.toContain("Pending approval");
   expect(view.container.querySelector('[aria-label="Candidate pipeline"]')).toBeNull();
   api.listCandidates.mockResolvedValue({ ...candidatePage([synced]), crmTarget: target });
@@ -3215,7 +3220,7 @@ it("omits stale current CRM details for an excluded selection while refreshing i
   expect(current.textContent).not.toContain("Pending approval");
   expect(api.listCandidates).not.toHaveBeenCalledWith(
     expect.objectContaining({ query: pending.candidateKey }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3398,7 +3403,7 @@ it("restores the recruiting list and selected candidate from fresh pages after c
       shortlisted: true,
       offset: 30,
     },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(api.listCandidates).not.toHaveBeenCalledWith(
     expect.objectContaining({ cursor: "page-2" }),
@@ -3445,7 +3450,7 @@ it("restores an excluded selected candidate through the existing saved-candidate
       query: selected.candidateKey,
       limit: 30,
     },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3475,7 +3480,7 @@ it.each(["source"])(
         query: selected.candidateKey,
         ...scope,
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(view.container.querySelector('[role="dialog"]')?.textContent).toContain(historical.name);
     expect(view.container.querySelector('[role="dialog"]')?.textContent).not.toContain(
@@ -3549,7 +3554,7 @@ it("ignores a late page after filters change and keeps the new filters on reopen
       limit: 30,
       sort: "recent",
     },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3610,7 +3615,7 @@ it("keeps the chosen page after its restored read fails and is retried", async (
   expect(again.container.textContent).not.toContain(people[2]!.name);
   expect(api.listCandidates).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ offset: 30 }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3692,7 +3697,7 @@ it.each([false, true])(
           query: "Synthetic",
           sort,
         },
-        { signal: expect.any(AbortSignal) },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
     }
   },
@@ -3730,7 +3735,7 @@ it.each(["rank", "tier", "score"])(
         limit: 30,
         sort: "name",
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(view.container.textContent).toContain("Score / tier not returned");
     expect(view.container.textContent).toContain(person.name);
@@ -3750,7 +3755,7 @@ it("falls back from an unavailable score sort to the provider rank, not Name", a
   ).toBe("rank");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ roleId: role.id, sort: "rank" }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -3785,7 +3790,7 @@ it.each(["tier", "score"])(
         query: "Current",
         sort,
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   },
 );
@@ -3802,19 +3807,19 @@ it("requests server pages and filters while keeping selected evidence outside th
   await view.click("Page 2");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ roleId: role.id, offset: 30 }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await changeInput(view.container, "Search candidates", "Synthetic");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ query: "Synthetic" }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   // A new search starts again from the first page.
   expect(api.listCandidates.mock.lastCall?.[0].offset).toBeUndefined();
   await changeSelect(view.container, "Candidate sort", "recent");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ query: "Synthetic", sort: "recent" }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector('[role="dialog"]')).toBe(dialog);
 });
@@ -3861,23 +3866,23 @@ it("filters saved result pages and preserves the other candidate filters", async
   await changeSelect(view.container, "Research round", savedOptions[1]!.value);
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { ...filters, sourceEffectId: "native-read-2" },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await changeSelect(view.container, "Research round", savedOptions[0]!.value);
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { ...filters, sourceEffectId: savedObservation.effectId },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await view.click("Page 2");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { ...filters, sourceEffectId: savedObservation.effectId, offset: 30 },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await changeSelect(view.container, "Research round", savedOptions[1]!.value);
   await changeSelect(view.container, "Research round", "all");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     { ...filters, sourceEffectId: undefined },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(select.value).toBe("all");
   expect(api.setCandidateShortlist).not.toHaveBeenCalled();
@@ -3908,7 +3913,7 @@ it("ignores late saved-result pages while retaining the original candidate discu
       sort: "ranking",
       sourceEffectId: second.effectId,
     },
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   await act(async () =>
     finish(candidatePage([{ ...candidateFixture("late-person"), name: "Late candidate" }])),
@@ -5617,7 +5622,7 @@ it("keeps a pending shortlist and its receipt across candidate filter changes", 
   expect(checkbox().getAttribute("aria-disabled")).not.toBe("true");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ query: "candidate" }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
 
@@ -5682,8 +5687,10 @@ it("refreshes saved sources when new discoveries arrive and ignores the replaced
     nextCursor: null,
   });
   await view.click("Refresh");
-  expect(api.listCandidateSources).toHaveBeenCalledTimes(2);
+  // The read in flight is kept; its denial is replaced by the read that follows it.
+  expect(api.listCandidateSources).toHaveBeenCalledTimes(1);
   await act(async () => deny(new ORPCError("FORBIDDEN")));
+  expect(api.listCandidateSources).toHaveBeenCalledTimes(2);
   expect(view.container.textContent).toContain("raw-person");
   expect(view.container.querySelector('[role="alert"]')).toBeNull();
 });
@@ -5712,7 +5719,7 @@ it.each(["source:native-read-1"])(
     await changeSelect(view.container, "Research round", filter);
     expect(api.listCandidates).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceEffectId: savedObservation.effectId }),
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     const next = {
       role: { ...role, id: "role-next", currentRevisionId: "revision-next" },
@@ -7366,7 +7373,7 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
   });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ roleId: role.id, shortlisted: true }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(api.setCandidateShortlist).not.toHaveBeenCalled();
   api.listCandidates.mockClear();
@@ -7376,7 +7383,7 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
   });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.not.objectContaining({ shortlisted: true }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector("tbody")?.textContent).toContain("Nav Person");
   expect([...view.container.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
@@ -7425,7 +7432,7 @@ it("does not display the Contacts pool as a pending Shortlist query and retains 
   await view.render("thread-1", 0, false, undefined, { ...navigation, view: "shortlist" });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     expect.objectContaining({ roleId: role.id, shortlisted: true }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector(".hire-card-grid")?.textContent ?? "").not.toContain(
     candidate.name,
@@ -7636,7 +7643,7 @@ it("shows the search's criterion states, evidence, source round and saved decisi
     "Criteria",
     "Research round",
     "Feedback",
-    "Provider status",
+    "Search status",
     "Shortlist",
   ]);
   const rows = [...view.container.querySelectorAll("tbody tr")];
@@ -7709,7 +7716,7 @@ it("uses the actual native shortlist even before its CRM target is bound", async
   });
   expect(api.listCandidates).toHaveBeenCalledWith(
     expect.objectContaining({ roleId: role.id, shortlisted: true }),
-    { signal: expect.any(AbortSignal) },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.textContent).toContain("Actual native selection");
   expect(view.container.textContent).not.toContain("Link a recruiting role");
@@ -7750,4 +7757,64 @@ it("uses only the Shell navigation's fresh workspace and waits for its next refr
   });
   expect(api.readView).toHaveBeenCalled();
   expect(api.getWorkspace).not.toHaveBeenCalled();
+});
+
+it("lands the first candidate read while a running search keeps refreshing, then reads once more", async () => {
+  let finish!: (value: ReturnType<typeof candidatePage>) => void;
+  api.listCandidates.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const view = await mounted();
+  expect(api.listCandidates).toHaveBeenCalledTimes(1);
+  const first = api.listCandidates.mock.lastCall?.[1]?.signal as AbortSignal;
+  for (const signal of [1, 2, 3]) await view.render("thread-1", signal);
+  expect(first.aborted).toBe(false);
+  expect(api.listCandidates).toHaveBeenCalledTimes(1);
+  let finishNext!: (value: ReturnType<typeof candidatePage>) => void;
+  api.listCandidates.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishNext = resolve;
+    }),
+  );
+  await act(async () => finish(candidatePage([candidateFixture("candidate-early")])));
+  expect(api.listCandidates).toHaveBeenCalledTimes(2);
+  // Round K: refreshes kept arriving, so every read was an earlier one and the list stayed frozen.
+  await view.render("thread-1", 4);
+  api.listCandidates.mockReturnValueOnce(new Promise(() => {}));
+  await act(async () =>
+    finishNext(candidatePage([candidateFixture("candidate-early"), candidateFixture("candidate-late")])),
+  );
+  await view.click("Evidence");
+  expect(view.container.querySelector('[aria-label="Shortlist candidate-late"]')).not.toBeNull();
+  expect(view.container.textContent).not.toContain("Could not load candidates");
+});
+
+it("shows a candidate read that lands after the shared read cache was cleared, then reads once more", async () => {
+  api.listCandidates.mockResolvedValue(candidatePage([candidateFixture("candidate-early")]));
+  const cache = createRecruitingReadCache();
+  const scope = JSON.stringify(["actor-1", role.spaceId, "thread-1"]);
+  const view = await mounted("thread-1", undefined, true, undefined, {
+    readCache: cache,
+    readCacheScope: scope,
+  });
+  await view.click("Evidence");
+  expect(view.container.querySelector('[aria-label="Shortlist candidate-early"]')).not.toBeNull();
+  let finish!: (value: ReturnType<typeof candidatePage>) => void;
+  api.listCandidates.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await view.render("thread-1", 1);
+  const reads = api.listCandidates.mock.calls.length;
+  // A live update elsewhere clears the shared reads while this one is in flight.
+  clearRecruitingReads(cache, scope);
+  api.listCandidates.mockReturnValueOnce(new Promise(() => {}));
+  await act(async () =>
+    finish(candidatePage([candidateFixture("candidate-early"), candidateFixture("candidate-late")])),
+  );
+  expect(view.container.querySelector('[aria-label="Shortlist candidate-late"]')).not.toBeNull();
+  expect(api.listCandidates.mock.calls.length).toBe(reads + 1);
 });

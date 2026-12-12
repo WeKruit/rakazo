@@ -2785,6 +2785,14 @@ describe("sidebar signal", () => {
     await appendEvent(f.prisma, { ...started, type: "thread.progress" }, f.fanout);
     expect(f.fanout.published).toHaveLength(3);
     expect(f.fanout.published[2]?.[0]).toBe("thread:thread-1");
+    // The recruiting tables' trigger signals the role; the thread event only reaches the thread.
+    await appendEvent(
+      f.prisma,
+      { ...started, type: "recruiting.changed", payload: { roleId: "role-1" } },
+      f.fanout,
+    );
+    expect(f.fanout.published).toHaveLength(4);
+    expect(f.fanout.published[3]?.[0]).toBe("thread:thread-1");
   });
 
   it("wakes the owning user's follower and never another user's in the same space", async () => {
@@ -2829,15 +2837,34 @@ describe("sidebar signal", () => {
       abort.signal,
     );
     await stream.next();
-    // The shape the migration's trigger sends at commit.
-    await f.fanout.publish(
-      "space:workspace-1:user:user-1",
-      JSON.stringify({ type: "recruiting.changed", roleId: "role-1" }),
-    );
-    await expect(stream.next()).resolves.toEqual({
-      value: { type: "recruiting.changed", roleId: "role-1" },
-      done: false,
+    // The shape the migration's trigger sends at commit; repeats queued together arrive once.
+    const change = (table: string, candidateKey: string | null, person?: unknown) =>
+      f.fanout.publish(
+        "space:workspace-1:user:user-1",
+        JSON.stringify({ type: "recruiting.changed", roleId: "role-1", table, candidateKey, person }),
+      );
+    await change("recruiting_candidates", "person-a", { grade: "Strong" });
+    await change("recruiting_candidate_pages", null);
+    await change("recruiting_candidate_occurrences", "person-b", {
+      name: "Person B",
+      title: null,
+      linkedinUrl: "https://example.com/in/b",
+      unknown: "dropped",
     });
+    await change("recruiting_candidates", "person-a", { grade: "Promising" });
+    for (const [table, candidateKey, person] of [
+      ["recruiting_candidate_pages", null, null],
+      [
+        "recruiting_candidate_occurrences",
+        "person-b",
+        { name: "Person B", title: null, linkedinUrl: "https://example.com/in/b" },
+      ],
+      ["recruiting_candidates", "person-a", { grade: "Promising" }],
+    ])
+      await expect(stream.next()).resolves.toEqual({
+        value: { type: "recruiting.changed", roleId: "role-1", table, candidateKey, person },
+        done: false,
+      });
     abort.abort();
     await stream.return(undefined);
   });

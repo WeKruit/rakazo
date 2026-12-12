@@ -1,5 +1,12 @@
+import type { Actor } from "@rakazo/contracts";
 import type { CandidateQualification, PrismaClient } from "@rakazo/db";
-import { RECRUITING_GRADES, readOriginalExaGrades, readRecruitingAssessments } from "@rakazo/db";
+import {
+  IsolationError,
+  RECRUITING_GRADES,
+  readOriginalExaGrades,
+  readRecruitingAssessments,
+  readRecruitingCalibrationRound,
+} from "@rakazo/db";
 import { inGroupOrder } from "./recruiting/search/round-check.js";
 
 type RoundPrisma = Pick<PrismaClient, "recruitingAssessment" | "$queryRaw"> & {
@@ -9,6 +16,8 @@ type RoundPerson = {
   name?: string | null;
   title?: string | null;
   company?: string | null;
+  /** The first school on the saved profile, as Results shows it. */
+  school?: string | null;
   location?: string | null;
   linkedinUrl?: string | null;
   resumeUrl?: string | null;
@@ -30,6 +39,18 @@ type RoundPerson = {
   /** How the person's full profile was judged on each requirement of the role, when it was. */
   verdicts?: Array<{ statement: string; level: string; avoid?: boolean }>;
 };
+
+/** The first school name in a saved occurrence's profile facts. */
+function firstSchool(facts: unknown): string | undefined {
+  const education = (facts as { education?: unknown } | null)?.education;
+  const first = Array.isArray(education)
+    ? education.find(
+        (entry): entry is { school_name: string } =>
+          typeof entry?.school_name === "string" && !!entry.school_name.trim(),
+      )
+    : undefined;
+  return first?.school_name.trim();
+}
 
 /** The saved people behind round keys, each with its search's reason and the judged verdicts. */
 export async function recruitingRoundPeople(
@@ -57,6 +78,7 @@ export async function recruitingRoundPeople(
         linkedinUrl: true,
         resumeUrl: true,
         evidenceUrls: true,
+        profileFacts: true,
       },
       orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
     }),
@@ -65,14 +87,16 @@ export async function recruitingRoundPeople(
   ]);
   const people = new Map<string, RoundPerson>();
   // Newest saved row first; the search's reason is the newest one a search gave.
-  for (const { evidenceUrls, ...row } of occurrences) {
+  for (const { evidenceUrls, profileFacts, ...row } of occurrences) {
     const person = people.get(row.candidateKey);
+    const school = firstSchool(profileFacts);
     const urls = Array.isArray(evidenceUrls)
       ? evidenceUrls.filter((url): url is string => typeof url === "string")
       : [];
     if (!person)
       people.set(row.candidateKey, {
         ...row,
+        school,
         grade: grades.get(row.candidateKey)?.grade,
         score: grades.get(row.candidateKey)?.score,
         gradeSourceEffectId: grades.get(row.candidateKey)?.providerEffectId,
@@ -83,6 +107,7 @@ export async function recruitingRoundPeople(
       person.name ||= row.name;
       person.title ||= row.title;
       person.company ||= row.company;
+      person.school ||= school;
       person.location ||= row.location;
 
       person.resumeUrl ||= row.resumeUrl;
@@ -225,7 +250,7 @@ type RoundListInput = {
   firstNumber?: number;
   /** The recruiter writes Chinese: the server's own words follow. */
   chinese?: boolean;
-  /** Name, title, company and location only, so a long list fits one message. */
+  /** Name, title, company, school and location only, so a long list fits one message. */
   brief?: boolean;
 };
 
@@ -274,25 +299,50 @@ function formatRoundList(
     const slug = /^linkedin:(\/in\/[^\s/?#]+)\/?$/i.exec(key)?.[1];
     const name =
       person?.name && slug ? `[${person.name}](https://www.linkedin.com${slug})` : person?.name;
-    const head = [name ? `**${name}**` : null, person?.title, person?.company, person?.location]
+    const head = [
+      name ? `**${name}**` : null,
+      person?.title,
+      person?.company,
+      person?.school,
+      person?.location,
+    ]
       .filter(Boolean)
       .join(" · ");
     // A person whose full profile was judged is described by what that judgement leaves open, else
     // by the search's own reason for returning them.
     const verdicts = person?.verdicts;
     const qualification = input.qualifications?.get(key);
+    // The source's own words on a requirement come first; the search's reason sentence is English
+    // prose and stands in only on an English screen (round BP 12-12: "All four requirements are
+    // documented." and "partly shown" under people in a Chinese chat).
+    const finding = person?.findings?.find((item) => item.evidence);
+    const quoted = finding && roundPassage(finding.evidence);
     const sourcePassage =
       recordedOrder && !input.brief
-        ? roundPassage(person?.reason ?? person?.findings?.find((item) => item.evidence)?.evidence)
+        ? quoted
+          ? `${finding.statement}: “${quoted}”`
+          : input.chinese
+            ? undefined
+            : roundPassage(person?.reason)
         : undefined;
+    // A person not yet verified is described by the verdicts, in the recruiter's language; the
+    // qualification's reason is the server's English diagnostic for agents and the spreadsheet
+    // (sample conversation 12-11: "The search reported insufficient evidence for …" in a Chinese
+    // chat). The group heading above already says why they are listed apart.
     const detail =
       qualification && qualification.state !== "verified"
-        ? qualification.reason
+        ? verdicts
+          ? roundVerdictLine(verdicts, !!input.chinese)
+          : qualification.state === "ineligible"
+            ? qualification.reason
+            : undefined
         : input.brief
           ? undefined
           : verdicts
             ? roundVerdictLine(verdicts, !!input.chinese)
-            : roundPassage(person?.reason);
+            : input.chinese
+              ? undefined
+              : roundPassage(person?.reason);
     const passage = [sourcePassage, detail]
       .filter((item, i, all) => item && all.indexOf(item) === i)
       .join(" · ");
@@ -423,4 +473,37 @@ export function roundPassage(snippet: string | null | undefined): string | undef
   const cut = text.slice(0, PASSAGE_MAX);
   const space = cut.lastIndexOf(" ");
   return `${(space > PASSAGE_MAX * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+/**
+ * A published round's spreadsheet, built from the saved records when the recruiter downloads it
+ * (12-09: building and storing a file on every list post held the posting path for nothing).
+ */
+export async function recruitingRoundCsv(
+  prisma: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  input: { threadId: string; roundId: string },
+): Promise<{ name: string; csv: string }> {
+  const read = await readRecruitingCalibrationRound(prisma, actor as Actor, input);
+  if (!read.roleId || !read.round) throw new IsolationError();
+  const role = await prisma.recruitingRole.findFirstOrThrow({
+    where: { id: read.roleId, userId: actor.userId, spaceId: actor.spaceId },
+    select: { title: true },
+  });
+  const qualifications = new Map(
+    read.round.candidates.flatMap((person) =>
+      person.qualification ? [[person.candidateKey, person.qualification] as const] : [],
+    ),
+  );
+  const delivery = await recruitingRoundDelivery(prisma, {
+    roleTitle: role.title,
+    round: read.round.round,
+    chinese: false,
+    qualifications,
+    threadId: input.threadId,
+    spaceId: actor.spaceId,
+    roleId: read.roleId,
+    candidateKeys: read.round.candidates.map((person) => person.candidateKey),
+  });
+  return { name: `candidates-round-${read.round.round}.csv`, csv: delivery.csv };
 }

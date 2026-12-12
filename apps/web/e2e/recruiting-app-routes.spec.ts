@@ -67,7 +67,7 @@ async function checkNarrowProfileNavigation(page: Page, panel: Locator) {
   const rows = navigation.getByTestId("profile-navigation-row");
   await expect(rows).toHaveCount(2);
   const labels = [
-    ["Profile", "Activity", "Emails", "Interview", "Tasks", "Notes"],
+    ["Profile", "Résumé", "Activity", "Emails", "Interview", "Tasks", "Notes"],
     ["Assessment", "Experience", "Education", "Skills", "Research findings"],
   ];
   for (const [index, names] of labels.entries()) {
@@ -220,11 +220,11 @@ for (const width of [1440, 390]) {
       if (width === 1440) {
         await page
           .getByRole("navigation", { name: "Recruiting workspace" })
-          .getByRole("link", { name: "Sequence", exact: true })
+          .getByRole("link", { name: "Sent emails", exact: true })
           .click();
         await expect(page).toHaveURL(/view=sequence/);
       } else await openRoute(page, "sequence");
-      const sequence = page.getByRole("region", { name: "Sequence", exact: true });
+      const sequence = page.getByRole("region", { name: "Emails", exact: true });
       await sequence.getByRole("button", { name: "Platform outreach", exact: true }).click();
       await expect(
         sequence.getByRole("heading", { name: "Platform outreach", exact: true }),

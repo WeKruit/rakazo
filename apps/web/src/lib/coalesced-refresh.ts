@@ -45,3 +45,31 @@ export function createCoalescedRefresh(
     },
   };
 }
+
+/**
+ * Runs once writes have gone quiet for `quietMs`, or `maxWaitMs` after the first unanswered
+ * request while they keep coming: for reads a stream already delivers row by row, which only need
+ * re-reading when a burst settles.
+ */
+export function createSettledRefresh(run: () => void, options: { quietMs: number; maxWaitMs: number }) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let first: number | undefined;
+  const fire = () => {
+    timer = undefined;
+    first = undefined;
+    run();
+  };
+  return {
+    request() {
+      const now = Date.now();
+      first ??= now;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(fire, Math.max(0, Math.min(options.quietMs, first + options.maxWaitMs - now)));
+    },
+    dispose() {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      first = undefined;
+    },
+  };
+}

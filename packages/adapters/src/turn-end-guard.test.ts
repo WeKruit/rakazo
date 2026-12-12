@@ -38,6 +38,21 @@ describe("recruitingRoundListText", () => {
     expect(text).not.toContain("An older reason");
   });
 
+  it("keeps the search's English reason sentence out of a Chinese list", async () => {
+    // Round BP 12-12: "All four requirements are documented." under people in a Chinese chat.
+    const text = await recruitingRoundListText(
+      {
+        $queryRaw: vi.fn(async () => [{ candidateKey: "p", reason: "All four requirements are documented." }]),
+        recruitingAssessment: { findMany: vi.fn(async () => []) },
+        recruitingCandidateOccurrence: {
+          findMany: vi.fn(async () => [{ candidateKey: "p", name: "P", reason: "All four requirements are documented." }]),
+        },
+      } as never,
+      { threadId: "thread-1", spaceId: "space-1", roleId: "role-1", candidateKeys: ["p"], chinese: true },
+    );
+    expect(text).not.toContain("documented");
+  });
+
   it("describes a judged person by the verdicts, never by the profile's opening words", async () => {
     const prisma = {
       recruitingCandidateOccurrence: {
@@ -73,6 +88,26 @@ describe("recruitingRoundListText", () => {
     expect(text).toContain("> partly: Spark or Flink; not stated: Mandarin");
     expect(text).not.toContain("Meets");
     expect(text).not.toContain("4 years and 11 months");
+    // Sample conversation 12-11: a pending person's line in a Chinese chat was the server's English
+    // diagnostic ("The search reported insufficient evidence for …"), not the verdicts.
+    const chinese = await recruitingRoundListText(prisma, {
+      threadId: "thread-1",
+      spaceId: "space-1",
+      roleId: "role-1",
+      candidateKeys: ["linkedin:/in/zy"],
+      chinese: true,
+      qualifications: new Map([
+        [
+          "linkedin:/in/zy",
+          {
+            state: "pending",
+            reason: "The search reported insufficient evidence for “Mandarin”.",
+          },
+        ],
+      ]),
+    });
+    expect(chinese).toContain("> 部分符合：Spark or Flink；资料未写：Mandarin");
+    expect(chinese).not.toContain("The search reported");
   });
 
   it("links each name to the LinkedIn profile its key names", async () => {

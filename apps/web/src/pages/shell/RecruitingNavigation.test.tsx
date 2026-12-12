@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import type { Group } from "@rakazo/contracts";
+import type { Group, RecruitingCrmSyncedRoles } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import "../../lib/query.test-support";
 import { createRecruitingReadCache } from "../../lib/recruiting-read-cache";
 
 vi.mock("@lingui/react/macro", () => ({
@@ -18,8 +19,16 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 const crmData = vi.fn();
+const crmSyncedRoles = vi.fn(
+  async (_input: unknown): Promise<RecruitingCrmSyncedRoles> => ({ items: [] }),
+);
 vi.mock("../../lib/rpc", () => ({
-  rpc: { recruiting: { crmData: (input: unknown) => crmData(input) } },
+  rpc: {
+    recruiting: {
+      crmData: (input: unknown) => crmData(input),
+      crmSyncedRoles: (input: unknown) => crmSyncedRoles(input),
+    },
+  },
 }));
 
 import { RecruitingNavigation } from "./RecruitingNavigation";
@@ -90,7 +99,7 @@ it("distinguishes duplicate role titles by creation time without showing interna
     expect([...primary.querySelectorAll("a")].map((button) => button.textContent)).toEqual([
       "Kruit",
       "Candidates",
-      "Sequence",
+      "Sent emails",
       "Inbox",
       "Interview",
     ]);
@@ -299,6 +308,111 @@ it("keeps one roles read running through recruiting changes and never loads fore
   }
 });
 
+it("shows the synced CRM roles until the live read answers, then only what the live read returns", async () => {
+  const source = { serverId: "server-1", serverRevision: 1, name: "CRM" };
+  const organizationId = "00000000-0000-4000-8000-000000000001";
+  const checkedAt = "2026-10-24T00:00:00.000Z";
+  const synced = (crmRoleId: string, roleLabel: string) => ({
+    serverId: source.serverId,
+    serverRevision: 1,
+    organizationId,
+    organizationName: "Org",
+    crmRoleId,
+    clientId: "00000000-0000-4000-8000-000000000009",
+    clientLabel: "Client",
+    roleLabel,
+    summary: null,
+    syncedAt: checkedAt,
+  });
+  crmSyncedRoles.mockResolvedValueOnce({
+    items: [
+      synced("00000000-0000-4000-8000-000000000002", "Synced Kept Role"),
+      synced("00000000-0000-4000-8000-000000000003", "Synced Gone Role"),
+    ],
+  });
+  const pending: (() => void)[] = [];
+  crmData.mockReset();
+  crmData.mockImplementation(
+    (input: { operation: string }) =>
+      new Promise((resolve) => {
+        const value =
+          input.operation === "memberships"
+            ? {
+                operation: "memberships",
+                checkedAt,
+                sources: [
+                  {
+                    ...source,
+                    status: "ready",
+                    memberships: [{ organizationId, name: "Org", role: "owner" }],
+                  },
+                ],
+              }
+            : {
+                operation: "roles",
+                source: { ...source, organizationId },
+                checkedAt,
+                items: [
+                  {
+                    crmRoleId: "00000000-0000-4000-8000-000000000002",
+                    clientId: "00000000-0000-4000-8000-000000000009",
+                    clientLabel: "Client",
+                    roleLabel: "Synced Kept Role",
+                    summary: null,
+                  },
+                ],
+              };
+        pending.push(() => resolve(value));
+      }),
+  );
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <RecruitingNavigation
+          viewHref={(view) => `/app?view=${view}`}
+          kruitHref="/app?view=conversation"
+          crmContext={{
+            target: { groupId: "group-1" } as never,
+            scope: "synced-scope",
+            cache: createRecruitingReadCache(),
+            spaceId: "space-1",
+          }}
+          groups={[]}
+          archivedGroups={[]}
+          archivedGroupTotal={0}
+          archivedGroupPage={0}
+          onArchivedGroupPage={vi.fn()}
+          archivedOpen={false}
+          query=""
+          canOpenDashboard
+          canCreateRole
+          onQueryChange={vi.fn()}
+          view="results"
+          onView={vi.fn()}
+          onCollapse={vi.fn()}
+          onOpenRole={vi.fn()}
+          onNewRole={vi.fn()}
+          canCreateRoleFrom={() => true}
+          onNewRoleFrom={vi.fn()}
+          onRoleMenu={vi.fn()}
+          onToggleArchived={vi.fn()}
+          onRestoreRole={vi.fn()}
+        />,
+      ),
+    );
+    expect(crmSyncedRoles).toHaveBeenCalledWith({ spaceId: "space-1" });
+    expect(container.textContent).toContain("Synced Gone Role");
+    expect(container.textContent).not.toContain("Loading roles…");
+    while (pending.length) await act(async () => pending.shift()!());
+    expect(container.textContent).toContain("Synced Kept Role");
+    expect(container.textContent).not.toContain("Synced Gone Role");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 it("counts every archived role and pages through them twenty at a time", () => {
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -498,9 +612,10 @@ it("gives each role one line of what it is doing, from the same facts as the cha
       ),
     );
     expect(lines).toEqual({
-      Designer: "Needs confirmation · 2 shortlisted candidates",
-      Analyst: "Needs input · 0 shortlisted candidates",
-      Engineer: "Searching… · 7 shortlisted candidates",
+      // Gap board S15: the line shows the request's one count (P5), not the recruiter's shortlist.
+      Designer: "Needs confirmation · 1 of 10 found",
+      Analyst: "Needs input · 0 of 5 found",
+      Engineer: "Searching… · 12 of 20 found",
       Writer: null,
     });
   } finally {

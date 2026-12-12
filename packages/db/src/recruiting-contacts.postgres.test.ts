@@ -1,3 +1,4 @@
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
@@ -630,6 +631,46 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       await prisma.chatGroup.delete({ where: { id: groupId } });
     }
   });
+  // Send-at-night play 12-12: each Sequence page read re-saved its campaign observation with a new
+  // observedAt, the change re-read the page, and the page re-read every second until it closed.
+  it("announces a campaign change, not a re-read that found the campaign unchanged", async () => {
+    const roleId = `${suffix}-observed`;
+    await role(userId, roleId, "Observed campaign");
+    const mail = await prisma.mcpServer.create({
+      data: { spaceId, userId, slug: `observed-${suffix}`, name: "Outreach", transport: "streamable_http", endpoint: "https://mcp.instantly.ai/mcp" },
+    });
+    const campaign = await prisma.recruitingRoleCampaign.create({
+      data: { spaceId, userId, roleId, mcpServerId: mail.id, key: `${roleId}-c`, link: "own", campaignId: `${roleId}-c`, state: {} },
+    });
+    const listener = new pg.Client({ connectionString: databaseUrl });
+    await listener.connect();
+    const tables: string[] = [];
+    listener.on("notification", (note) => {
+      const payload = JSON.parse(JSON.parse(note.payload ?? "{}").payload ?? "{}");
+      if (payload.roleId === roleId) tables.push(payload.table);
+    });
+    await listener.query("LISTEN rakazo_events");
+    const observe = async (observedAt: string, status: number) => {
+      const observation = { version: 1, sourceRevision: 1, observedAt, campaign: { id: campaign.campaignId, status } };
+      // As the Sequence page's own cache write does: the observation only, updatedAt left alone.
+      await prisma.$executeRaw`UPDATE recruiting_role_campaigns
+        SET state=jsonb_set(state,'{__rakazoSequenceObservation}',${JSON.stringify(observation)}::jsonb)
+        WHERE id=${campaign.id}`;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    };
+    try {
+      await observe("2026-12-12T07:00:00.000Z", 1);
+      expect(tables).toEqual(["recruiting_role_campaigns"]);
+      await observe("2026-12-12T07:00:01.000Z", 1);
+      await observe("2026-12-12T07:00:02.000Z", 1);
+      expect(tables).toHaveLength(1);
+      await observe("2026-12-12T07:00:03.000Z", 2);
+      expect(tables).toHaveLength(2);
+    } finally {
+      await listener.end();
+    }
+  });
+
   it("counts only confirmed outreach to one identity in the requested product role", async () => {
     const first = `${suffix}-mail-first`;
     const second = `${suffix}-mail-second`;
@@ -822,6 +863,37 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       contacted: 0,
       replied: 0,
     });
+    // Addresses also come from the recruiter's saved profile, and a sent message counts each recipient.
+    await prisma.recruitingSavedProfile.create({
+      data: {
+        ownerUserId: userId,
+        spaceId,
+        personKey: "a",
+        provider: "supplied",
+        sourceEffectId: `${second}-profile`,
+        fetchedAt: new Date(),
+        profile: { email: " Saved-A@Example.TEST " },
+      },
+    });
+    await prisma.recruitingInboxMessage.create({
+      data: {
+        ...incoming,
+        id: `${second}-sent`,
+        roleId: second,
+        dedupeKey: "second-sent",
+        direction: "sent",
+        email: {
+          sender: "recruiter@example.test",
+          recipients: [" saved-a@example.test ", "B@example.test"],
+        },
+      },
+    });
+    expect((await readRecruitingRoleOutreach(prisma, actor, [second])).get(second)).toEqual({
+      contacted: 2,
+      replied: 0,
+    });
+    await prisma.recruitingInboxMessage.delete({ where: { id: `${second}-sent` } });
+    await prisma.recruitingSavedProfile.deleteMany({ where: { spaceId, ownerUserId: userId, personKey: "a" } });
     expect(
       (
         await listBuilt(prisma, actor, {

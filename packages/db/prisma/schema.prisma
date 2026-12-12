@@ -1,6 +1,7 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -1507,6 +1508,7 @@ model Secret {
 model McpServer {
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingRoleCampaigns RecruitingRoleCampaign[]
+  recruitingCampaignInterest RecruitingCampaignInterest[]
   recruitingSendingMailboxes RecruitingSendingMailbox[]
   recruitingCrmLeads RecruitingCrmLead[]
   recruitingCrmRoles RecruitingCrmRole[]
@@ -1831,8 +1833,10 @@ model TicketComment {
 
 
 model RecruitingRole {
+  interviewRead RecruitingInterviewRead?
   inboxMessages RecruitingInboxMessage[]
   campaigns RecruitingRoleCampaign[]
+  campaignInterest RecruitingCampaignInterest[]
   crmWorkspaceAttachment RecruitingCrmWorkspaceAttachment?
   crmBindingEffectId String? @unique
   crmBindingEffect ExternalEffect? @relation("RecruitingCrmBinding", fields: [crmBindingEffectId], references: [id], onDelete: NoAction)
@@ -1850,6 +1854,7 @@ model RecruitingRole {
   currentRevision RecruitingRoleRevision @relation("CurrentRecruitingRevision", fields: [currentRevisionId], references: [id], onDelete: NoAction)
   revisions RecruitingRoleRevision[] @relation("RecruitingRoleRevisions")
   activeThreads Thread[] @relation("ActiveRecruitingRole")
+  exaGrades RecruitingCandidateExaGrade[]
   candidates RecruitingCandidate[]
   sourcePages RecruitingCandidatePage[]
   reminders RecruitingReminder[]
@@ -1987,6 +1992,28 @@ model RecruitingCandidate {
 }
 
 /// One native get_rows effect, including genuine zero-row pages; never a synthetic sentinel row.
+/// A person's original search grade on a role, saved when the page that gave it completed
+/// (trigger recruiting_project_exa_grades on external_effects). Readers use this instead of
+/// deriving the grade from the page, saving and provider receipts.
+model RecruitingCandidateExaGrade {
+  roleId String
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  candidateKey String
+  userId String
+  spaceId String
+  grade String
+  score Float
+  reason String?
+  pageId String
+  page RecruitingCandidatePage @relation(fields: [pageId], references: [effectId], onDelete: Cascade)
+  roleRevisionId String
+  providerEffectId String
+
+  @@id([roleId, candidateKey])
+  @@index([pageId], map: "recruiting_candidate_exa_grades_page_idx")
+  @@map("recruiting_candidate_exa_grades")
+}
+
 model RecruitingCandidatePage {
   effectId String @id
   effect ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
@@ -2002,6 +2029,7 @@ model RecruitingCandidatePage {
   observedAt DateTime
   /// Null means the native receipt did not establish an accepted row array.
   rowCount Int?
+  exaGrades RecruitingCandidateExaGrade[]
   occurrences RecruitingCandidateOccurrence[]
 
   @@index([roleId, observedAt, effectId])
@@ -2287,6 +2315,8 @@ model RecruitingSavedProfile {
   fetchedAt DateTime
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  /// Generated from profile.email (lowercased, trimmed) for mail counts; never written.
+  email Unsupported("text")?
 
   @@unique([spaceId, ownerUserId, personKey])
   @@map("recruiting_saved_profiles")
@@ -2490,6 +2520,25 @@ model RecruitingRoleCampaign {
   @@map("recruiting_role_campaigns")
 }
 
+/// Leads a role campaign's mail service marks interested or further, from the campaign read that saw
+/// every lead. Home and the Sequence page read it instead of asking the mail service per page.
+model RecruitingCampaignInterest {
+  roleId String
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  mcpServerId String
+  mcpServer McpServer @relation(fields: [mcpServerId], references: [id], onDelete: Cascade)
+  campaignId String
+  userId String
+  spaceId String
+  sourceRevision Int
+  interested Int
+  leads Int
+  observedAt DateTime
+
+  @@id([roleId, mcpServerId, campaignId])
+  @@map("recruiting_campaign_interest")
+}
+
 /// A sending address this account confirmed (or adopted) for outreach. The receipt of setting it
 /// up stays in external_effects as the guard against ordering it twice; this row is the fact.
 model RecruitingSendingMailbox {
@@ -2629,6 +2678,8 @@ model RecruitingInboxMessage {
   searchText String @map("search_text")
   email Json
   person Json?
+  /// Generated from direction + email (sender if received, recipients if sent); never written.
+  addresses Unsupported("text[]")?
   @@unique([userId, spaceId, receiptId, receiptOrdinal])
   @@index([userId, spaceId, roleId, messageAt, id])
   @@index([userId, spaceId, threadId, messageAt, id], map: "recruiting_inbox_messages_conversation_page")
@@ -2650,4 +2701,37 @@ model RecruitingInboxIndexProgress {
   space Space @relation(fields:[spaceId],references:[id],onDelete:Cascade)
   @@id([userId,spaceId])
   @@map("recruiting_inbox_index_progress")
+}
+
+/// A role's interviews as its last calendar read assembled them; written only when what the
+/// Interview page shows changed (see 20261211130000_interview_events).
+model RecruitingInterviewRead {
+  roleId    String                    @id
+  role      RecruitingRole            @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  userId    String
+  spaceId   String
+  threadId  String
+  status         String
+  digest         String
+  correspondence Json
+  scheduling     Json?
+  checkedAt      DateTime?
+  events    RecruitingInterviewEvent[]
+
+  @@map("recruiting_interview_reads")
+}
+
+/// One interview a role shows, as the page shows it.
+model RecruitingInterviewEvent {
+  roleId  String
+  read    RecruitingInterviewRead @relation(fields: [roleId], references: [roleId], onDelete: Cascade)
+  eventId String
+  userId  String
+  spaceId String
+  start   DateTime
+  event   Json
+
+  @@id([roleId, eventId])
+  @@index([roleId, start], map: "recruiting_interview_events_role_start")
+  @@map("recruiting_interview_events")
 }

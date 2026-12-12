@@ -135,7 +135,7 @@ export function AllContacts({
   }, [filters, debouncedText, debouncedQuery, days]);
   const filterKey = JSON.stringify(request);
   const offset = page?.filterKey === filterKey ? page.offset : 0;
-  const readKey = JSON.stringify([accountKey, filterKey, offset, reload, refreshSignal]);
+  const readKey = JSON.stringify([accountKey, filterKey, offset]);
 
   // A new filter starts from the first page with nothing selected.
   useEffect(() => {
@@ -150,12 +150,14 @@ export function AllContacts({
         { signal, context: { spaceId } },
       ),
     { cache, key: `contacts:${JSON.stringify([accountKey, filterKey, offset])}` },
+    [reload, refreshSignal],
   );
   const needsFacets = filterMenuAccount === accountKey || selected.size > 0;
   const facetRead = useKeyedRead(
-    spaceId && needsFacets ? JSON.stringify([accountKey, refreshSignal, reload]) : null,
+    spaceId && needsFacets ? JSON.stringify([accountKey]) : null,
     (signal) => rpc.recruiting.contacts.facets({}, { signal, context: { spaceId } }),
     { cache, key: `contact-facets:${accountKey}` },
+    [refreshSignal, reload],
   );
 
   const facets = facetRead.data;
@@ -666,7 +668,7 @@ export function AllContacts({
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuItem disabled={!people.length} onClick={() => setEnroll(true)}>
-              <Trans>Add to sequence</Trans>
+              <Trans>Email them</Trans>
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!people.length} onClick={() => setDialog("activity")}>
               <Trans>Log activity</Trans>
@@ -685,7 +687,7 @@ export function AllContacts({
             <Trans>{people.length} selected</Trans>
           </span>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setEnroll(true)}>
-            <Trans>Add to sequence</Trans>
+            <Trans>Email them</Trans>
           </Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog("tag")}>
             <Trans>Add tag</Trans>
@@ -950,7 +952,7 @@ export function AllContacts({
                             <div className="flex min-w-0 items-center gap-1">
                               {person.email ? (
                                 <span
-                                  className="inline-flex min-w-0 items-center gap-1 text-muted-foreground"
+                                  className="inline-flex min-w-32 items-center gap-1 text-muted-foreground"
                                   title={person.email}
                                 >
                                   <ProfileMailIcon className="size-4 shrink-0" />

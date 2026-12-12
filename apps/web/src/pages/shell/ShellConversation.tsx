@@ -2,7 +2,7 @@ import { isRoleConversation } from "../../lib/role-conversation";
 import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { LinkFaviconsContext } from "@rakazo/chat-ui/web-lazy";
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { RecruitingRequestProgress, ThreadMessage } from "@rakazo/contracts";
 import {
   attachmentsForThread,
   continueMessageText,
@@ -38,6 +38,7 @@ import { clampWidth } from "../../lib/pane-width";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
 import { errorText } from "../../lib/user-error";
 import { LongSearchChoiceContext } from "../../lib/work-estimate";
+import { prepareConversation } from "../../lib/conversation-prepare";
 
 const CalibrationRoundCard = lazyPanel(() =>
   import("../recruiting/CalibrationRound").then((m) => m.CalibrationRoundCard),
@@ -53,6 +54,7 @@ import {
 import { KruitWorkMenu } from "../recruiting/KruitWorkMenu";
 import { RetryNotice } from "../recruiting/RetryNotice";
 import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
+import { LiveSearchTable } from "../recruiting/LiveSearchTable";
 import { RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
@@ -463,7 +465,6 @@ export function ShellConversation({
               {recruitingWorkspaceView === "sequence" ? (
                 <>
                   <SequenceTab
-                    composeNew={searchParams.get("compose") === "new"}
                     requestedCampaign={
                       searchParams.get("campaign")
                         ? {
@@ -751,6 +752,7 @@ export function ShellConversation({
                         <Trans>Role conversation</Trans>
                       </p>
                       <h1
+                        data-role-heading
                         className="recruiting-heading min-w-0 truncate text-[20px] leading-snug text-foreground sm:text-[22px]"
                         dir="auto"
                         title={activeGroup?.name ?? activeSnapshot?.groupName}
@@ -909,16 +911,32 @@ export function ShellConversation({
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
+                    {/* One table from the role's first person through its search: a table swapped for
+                        another when the request saved lost the people streamed into it (round AH 12-10:
+                        first person saved at 13-17 s, on screen again only at 39-66 s). */}
+                    {/* The chat's own read opens the table; the roster lists a new role 10-17 s later under
+                        load (round AK 12-10), so the table does not wait for it. */}
                     {inGroup &&
-                    activeGroup?.id === activeSnapshot.groupId &&
-                    activeGroup?.progress?.activeSearchRunId &&
-                    activeGroup.progress.searchBudget ? (
+                    activeSnapshot.groupId &&
+                    (!activeGroup || activeGroup.id === activeSnapshot.groupId) &&
+                    (!activeGroup?.progress?.requestId || searchingInChat(activeGroup.progress)) ? (
                       <div
-                        role="status"
-                        aria-label={t`Search in progress`}
-                        className="px-4 py-2 text-sm text-muted-foreground"
+                        {...(activeGroup?.progress?.requestId
+                          ? { role: "status", "aria-label": t`Search in progress`, className: "px-4 py-2 text-sm text-muted-foreground" }
+                          : { className: "px-4" })}
+                        data-live-search-slot
+                        data-role-known={activeGroup?.roleId || activeSnapshot.recruitingRoleId ? "" : undefined}
                       >
-                        <SearchRequestProgress progress={activeGroup.progress} showBudget />
+                        {activeGroup?.progress?.requestId && activeGroup.progress.searchBudget ? (
+                          <SearchRequestProgress progress={activeGroup.progress} showBudget />
+                        ) : null}
+                        <LiveSearchTable
+                          threadId={activeSnapshot.threadId}
+                          groupId={activeSnapshot.groupId}
+                          roleId={activeGroup?.roleId ?? activeSnapshot.recruitingRoleId}
+                          progress={activeGroup?.progress?.requestId ? activeGroup.progress : undefined}
+                          refreshSignal={recruitingRefresh}
+                        />
                       </div>
                     ) : null}
                     <Transcript
@@ -1014,6 +1032,15 @@ export function ShellConversation({
                   key={`${userId}:${bootstrapMe?.spaceId}:${composerDraftKey}:${showToolActivity ? "developer" : "recruiting"}`}
                   ref={composerRef}
                   draftKey={composerDraftKey}
+                  onDraftInput={
+                    emptyCrmChat
+                      ? undefined
+                      : inGroup && activeGroup
+                        ? () => prepareConversation({ groupId: activeGroup.id })
+                        : active
+                          ? () => prepareConversation({ botId: active.id })
+                          : undefined
+                  }
                   contextKey={
                     selectedCorrespondence?.scope === correspondenceScope
                       ? JSON.stringify([
@@ -1206,4 +1233,9 @@ export function ShellConversation({
       </div>
     </main>
   );
+}
+
+/** A saved request whose search still runs or still has people to find. */
+function searchingInChat(progress: RecruitingRequestProgress) {
+  return Boolean(progress.activeSearchRunId || (!progress.stopped && (progress.remaining ?? 0) > 0));
 }

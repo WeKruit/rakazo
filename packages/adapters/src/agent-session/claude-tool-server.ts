@@ -10,7 +10,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
-import { getLogger } from "@rakazo/logging";
+import { getLogger, runWithLogContext } from "@rakazo/logging";
 import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -187,6 +187,7 @@ export function createClaudeToolServer(
     address: string,
     source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
     opening?: boolean,
+    deliveredId?: string,
   ) => void,
 ) {
   const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
@@ -207,7 +208,7 @@ export function createClaudeToolServer(
       result?: CallToolResult;
     }
   >();
-  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier uploaded brief, use read_history to find its original recruiter message. Supply that message ID here so its exact attachments accompany the current instruction." };
+  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier recruiter message (an uploaded brief, or a person's link or details), use read_history to find it. Supply that message ID here so it accompanies the current instruction." };
   const withMaterial = async (run: ClaudeToolRun, current: {messageId:string; originalRequestId?:string|null}, earlier:unknown, target:string) => {
     if (current.originalRequestId && earlier === undefined) return current;
     if (earlier !== undefined && typeof earlier !== "string") throw new Error("Invalid material message ID.");
@@ -260,7 +261,7 @@ export function createClaudeToolServer(
             {
               name: "open_recruiting_chat",
               description:
-                "Prepare the selected existing recruiting conversation to receive a native SendMessage. Opening alone delivers no assignment. Use its exact address from the recruiting directory: kruit or role-<id>.",
+                "Open the selected existing recruiting conversation and deliver the selected recruiter message to it (assignmentDispatched); when that is false, send it to the address with native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -299,11 +300,12 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage.",
+                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. It delivers the original assignment to the role (assignmentDispatched); when that is false, send it to the returned role address with native SendMessage.",
               inputSchema: {
                 type: "object" as const,
                 properties: {
                   priorMaterialMessageId: priorMaterial,
+                  searchNow: { type: "boolean", description: "false when the recruiter said not to look for people yet." },
                   title: {
                     type: "string",
                     description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
@@ -335,11 +337,13 @@ export function createClaudeToolServer(
   ListToolsResultSchema.parse(catalog);
   server.instance.server.setRequestHandler(ListToolsRequestSchema, async () => catalog);
 
+  const slowPhases = new Map<string, { started: number; guard: number }>();
   async function invoke(
     name: string,
     toolId: string,
     args: Record<string, unknown>,
     run: ClaudeToolRun,
+    system = false,
   ) {
     const t = toolMap.get(name)!;
     const scope: ToolScope = await config.toolContext();
@@ -350,7 +354,10 @@ export function createClaudeToolServer(
       namespace: invocationId,
       key,
     });
-    const result = await t.execute(
+    const executeAt = Date.now();
+    // The tool's database work is named by its tool in db.tx.held.
+    const operation = typeof args.operation === "string" ? `:${args.operation}` : "";
+    const result = await runWithLogContext({ "tool.name": `${name}${operation}` }, () => t.execute(
       toolId,
       t.prepareArguments ? t.prepareArguments(args) : args,
       () => {},
@@ -383,8 +390,14 @@ export function createClaudeToolServer(
         },
       },
       context,
-    );
+    ));
     const isError = toolResultError(result) !== undefined;
+    // A call the system makes under the turn is no step of the model's: nothing is shown for it.
+    if (system) {
+      if (isError) throw new Error(String(toolResultError(result)));
+      return result;
+    }
+    const afterAt = Date.now();
     const patch = await config.afterTool(
       {
         lane: "main",
@@ -399,7 +412,18 @@ export function createClaudeToolServer(
       context,
     );
     if (patch?.content) result.content = patch.content;
+    const endedAt = Date.now();
     await run.ended(name, toolId, result, isError);
+    // Each phase of a tool call that took a second or more, by name, to find where the time goes.
+    const phases = {
+      ...slowPhases.get(toolId),
+      execute: afterAt - executeAt,
+      afterTool: endedAt - afterAt,
+      ended: Date.now() - endedAt,
+    };
+    slowPhases.delete(toolId);
+    if (Object.values(phases).reduce((sum, ms) => sum + ms, 0) >= 1000)
+      getLogger().info("recruiting.tool.slow", { tool: name, operation: args.operation, ...phases });
     return result;
   }
 
@@ -493,13 +517,16 @@ export function createClaudeToolServer(
     } catch (error) {
       return decision("deny", error instanceof Error ? error.message : "Invalid tool input.");
     }
+    const startedAt = Date.now();
     await run.started(name, id, args);
+    const guardAt = Date.now();
     const guard = await config.checkTool({
       runId: run.id,
       toolCallId: id,
       toolName: name,
       args: args as Record<string, JsonValue>,
     });
+    slowPhases.set(id, { started: guardAt - startedAt, guard: Date.now() - guardAt });
     if (guard) return decision("deny", guard.reason);
     if (name === "ask_user" && peer.title === "kruit" && run.answer?.toolCallId !== id) {
       const original = source();
@@ -639,19 +666,35 @@ export function createClaudeToolServer(
       const to = item.args.address;
       if (typeof to !== "string" || !(await peer.prepareSend(to, item.run.signal)))
         throw new Error("The chosen recruiting conversation is unavailable.");
-      if (peer.title === "kruit" && (item.args.recruiterMessageId !== undefined || item.args.priorMaterialMessageId !== undefined)) {
+      let delivered: string | undefined;
+      if (peer.title === "kruit") {
+        const chosen = item.args.recruiterMessageId !== undefined || item.args.priorMaterialMessageId !== undefined;
         if (item.args.recruiterMessageId !== undefined && typeof item.args.recruiterMessageId !== "string")
           throw new Error("Invalid recruiterMessageId.");
         const original = source(item.args.recruiterMessageId);
-        if (!original) throw new Error("Choose the recruiterMessageId of a request in this turn.");
-        const destination = (await peer.addresses()).find(row => row.address === to)?.label ?? to;
-        bindSource?.(item.run.id, to, await withMaterial(item.run, original, item.args.priorMaterialMessageId, destination));
+        if (!original && chosen) throw new Error("Choose the recruiterMessageId of a request in this turn.");
+        if (original) {
+          const destination = (await peer.addresses()).find(row => row.address === to)?.label ?? to;
+          const forwarded = await withMaterial(item.run, original, item.args.priorMaterialMessageId, destination);
+          // The recruiter's message reaches the role as it opens, the way new_role delivers the
+          // opening request, instead of after two more model steps (ToolSearch for the deferred
+          // SendMessage, then SendMessage) whose hook delivered the same copy (round AH 12-10:
+          // forwards answered 10.6–13.5 s after the message).
+          delivered = await peer
+            .sourceFor(to, "Kruit forwarded the recruiter's message below to this role.", forwarded)
+            .then((body) => peer.deliverRecruiterMessage(to, body, forwarded))
+            .catch((error: unknown) => {
+              getLogger().warn("recruiting.forward.failed", { address: to, error: String(error) });
+              return undefined;
+            });
+          bindSource?.(item.run.id, to, forwarded, false, delivered);
+        }
       }
       return {
         content: [
           {
             type: "text",
-            text: JSON.stringify({ address: to, ready: true, assignmentDispatched: false }),
+            text: JSON.stringify({ address: to, ready: true, assignmentDispatched: Boolean(delivered) }),
           },
         ],
       };
@@ -678,13 +721,17 @@ export function createClaudeToolServer(
         throw new Error("A role needs its title and original request.");
       const { reviewedTitle, ...source } = req;
       const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
-      bindSource?.(item.run.id, role.address, source, true);
-      // The new role's session starts while Kruit writes the assignment; SendMessage's hook waits
-      // for it to come online (prepareSend), so the start overlaps that model step.
-      void peer.prepareSend(role.address, item.run.signal).catch((error: unknown) =>
-        getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) }));
+      // The original request goes to the role as it opens, so the role starts on it while Kruit
+      // answers the recruiter (round G 12-09).
+      const delivered = await peer.deliverOpening(role, source, { searchNow: item.args.searchNow !== false }).catch((error: unknown) => {
+        getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });
+        return undefined;
+      });
+      bindSource?.(item.run.id, role.address, source, true, delivered);
+      if (!delivered)
+        void peer.prepareSend(role.address, item.run.signal).catch(() => undefined);
       return {
-        content: [{ type: "text", text: JSON.stringify({ ...role, assignmentDispatched: false }) }],
+        content: [{ type: "text", text: JSON.stringify({ ...role, assignmentDispatched: Boolean(delivered) }) }],
       };
     }
     if (item.approvedEffectId) {
@@ -729,6 +776,12 @@ export function createClaudeToolServer(
   return {
     server,
     before,
+    /** Runs one of the session's own tools for the system under the active turn (recheck-shown.ts). */
+    async system(storedName: string, args: Record<string, unknown>) {
+      const t = [...toolMap.values()].find((tool) => config.storedToolName(tool.name) === storedName);
+      if (!t) throw new Error(`${storedName} is not assigned to this session.`);
+      return invoke(t.name, `system-${randomUUID()}`, args, await active(), true);
+    },
     async resumePermission(
       toolName: string,
       args: Record<string, unknown>,
