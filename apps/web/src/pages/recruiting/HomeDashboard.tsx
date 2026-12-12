@@ -15,6 +15,7 @@ import {
 import { Check, ChevronRight, PanelLeftOpen } from "lucide-react";
 import { useRef, useState } from "react";
 import { ListPager } from "../../components/ListPager";
+import { CountUp, STAGGER_MS } from "../../lib/motion";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruiting-read-cache";
 import { isRoleConversation } from "../../lib/role-conversation";
@@ -308,7 +309,7 @@ function WeeklyShortlist({
             data-testid="weekly-shortlist-total"
             className="mt-1 text-3xl font-semibold tabular-nums"
           >
-            {recorded}
+            <CountUp value={recorded} />
           </p>
         </div>
         <NativeSelect
@@ -349,8 +350,12 @@ function WeeklyShortlist({
                 <span className="text-xs tabular-nums">{week.count}</span>
                 <span aria-hidden="true" className="flex h-32 w-full max-w-12 items-end">
                   <span
-                    className="w-full rounded-t-md bg-primary"
-                    style={{ height: `${(week.count / max) * 100}%`, minHeight: 2 }}
+                    className="rk-rise w-full rounded-t-md bg-primary"
+                    style={{
+                      height: `${(week.count / max) * 100}%`,
+                      minHeight: 2,
+                      animationDelay: `${index * STAGGER_MS}ms`,
+                    }}
                   />
                 </span>
                 <span
@@ -446,7 +451,7 @@ function OutreachFunnel({
                   {labels[stage.key]}
                 </span>
                 <span className="text-lg font-semibold tabular-nums">
-                  {stage.count === null ? "—" : `${partial ? "≥" : ""}${stage.count}`}
+                  <CountUp value={stage.count} prefix={partial ? "≥" : ""} />
                 </span>
                 <span className="sr-only">
                   {stage.count === null ? (
@@ -707,7 +712,7 @@ export function HomeDashboard({
     );
   return (
     <div className="rk-scroll min-h-0 flex-1 overflow-y-auto bg-background">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:px-8 md:py-10">
+      <div className="rk-stagger mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:px-8 md:py-10">
         <div className="flex flex-wrap items-center gap-2">
           {onOpenNavigation ? (
             <Button
@@ -765,7 +770,7 @@ export function HomeDashboard({
               {loadingRoles ? (
                 <OverviewSkeleton />
               ) : recents.length ? (
-                <ul aria-label={t`Recents`}>
+                <ul aria-label={t`Recents`} className="rk-stagger">
                   {recents.map((group) => (
                     <li key={group.id}>
                       <Button
