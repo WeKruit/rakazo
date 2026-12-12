@@ -156,7 +156,7 @@ export default function RecruitingScreen() {
   };
   return (
     <View style={styles.page}>
-      <Stack.Screen options={{ title: view === "interview" ? t("Interview") : t("Sequence") }} />
+      <Stack.Screen options={{ title: view === "interview" ? t("Interview") : t("Sent emails") }} />
       <ScrollView contentContainerStyle={styles.content}>
         <MenuView
           actions={[
@@ -266,14 +266,14 @@ export default function RecruitingScreen() {
                 <>
                   {campaignFailed ? (
                     <>
-                      <Text style={styles.muted}>{t("Could not read this campaign.")}</Text>
+                      <Text style={styles.muted}>{t("Could not read sent emails.")}</Text>
                       <NativeActionButton
                         label={t("Try again.")}
                         onPress={() => setReload((value) => value + 1)}
                       />
                     </>
                   ) : !campaigns.length ? (
-                    <Text style={styles.muted}>{t("No campaign yet.")}</Text>
+                    <Text style={styles.muted}>{t("No emails sent yet.")}</Text>
                   ) : null}
                   {campaigns.map((campaign) => (
                     <View key={campaign.campaign?.id ?? "none"}>

@@ -181,7 +181,7 @@ export function AddToSequenceDialog({
         .join("\n\n") ||
       "";
     onContinue(
-      t`Prepare adding exactly ${people.length} selected people to the saved sequence ${choice.name} in role ${choice.roleTitle}. Verify this exact saved sequence, sender and current enrollment before changing anything. Sender: ${saved.eaccount ?? t`Not saved`}. Requested start: ${schedule}. Use saved email addresses only; resolve missing addresses with me before enrollment. Show the final recipients, content and schedule in the existing approval flow before any sending.` +
+      t`Prepare to send the saved emails "${choice.name}" in role ${choice.roleTitle} to exactly these ${people.length} selected people. Check these exact saved emails, the sender and who already got them before changing anything. Sender: ${saved.eaccount ?? t`Not saved`}. Requested start: ${schedule}. Use saved email addresses only; resolve missing addresses with me first. Show the final recipients, content and time for my confirmation before anything is sent.` +
         `\n\n${recipients}\n\n${steps}`,
       choice.groupId,
     );
@@ -192,7 +192,7 @@ export function AddToSequenceDialog({
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            <Trans>Add to sequence</Trans>
+            <Trans>Email them</Trans>
           </DialogTitle>
         </DialogHeader>
         <p className="text-sm">
@@ -204,11 +204,11 @@ export function AddToSequenceDialog({
             {items ? (
               <label htmlFor={`${formId}-sequence`} className="space-y-1 text-sm">
                 <span>
-                  <Trans>Sequence</Trans>
+                  <Trans>Emails to send</Trans>
                 </span>
                 <NativeSelect
                   id={`${formId}-sequence`}
-                  aria-label={t`Sequence`}
+                  aria-label={t`Emails to send`}
                   value={selected}
                   onChange={(event) => {
                     setSelected(event.target.value);
@@ -216,7 +216,7 @@ export function AddToSequenceDialog({
                   }}
                 >
                   <NativeSelectOption value="">
-                    <Trans>Select a saved sequence</Trans>
+                    <Trans>Choose saved emails</Trans>
                   </NativeSelectOption>
                   {items.map((entry) => (
                     <NativeSelectOption key={entry.key} value={entry.key}>
@@ -228,7 +228,7 @@ export function AddToSequenceDialog({
             ) : null}
             {items && !items.length ? (
               <p className="text-sm text-muted-foreground">
-                <Trans>No saved sequences in this scope.</Trans>
+                <Trans>No saved emails yet. Ask the role to draft them first.</Trans>
               </p>
             ) : null}
             {choice ? (
@@ -257,15 +257,15 @@ export function AddToSequenceDialog({
               </span>
               <NativeSelect
                 id={`${formId}-start`}
-                aria-label={t`Sequence start`}
+                aria-label={t`When to send`}
                 value={start}
                 onChange={(event) => setStart(event.target.value as typeof start)}
               >
                 <NativeSelectOption value="saved">
-                  <Trans>Use saved schedule</Trans>
+                  <Trans>Now</Trans>
                 </NativeSelectOption>
                 <NativeSelectOption value="later">
-                  <Trans>Choose a start time</Trans>
+                  <Trans>At a set time</Trans>
                 </NativeSelectOption>
               </NativeSelect>
             </label>
@@ -289,7 +289,7 @@ export function AddToSequenceDialog({
                   </span>
                   <NativeSelect
                     id={`${formId}-zone`}
-                    aria-label={t`Sequence time zone`}
+                    aria-label={t`Time zone`}
                     value={zone}
                     onChange={(event) => setZone(event.target.value)}
                   >
@@ -359,7 +359,7 @@ export function AddToSequenceDialog({
               <CampaignObservedDetails details={saved.observedDetails} />
             )}
             <p className="text-xs text-muted-foreground">
-              <Trans>This preview has not enrolled anyone or sent email.</Trans>
+              <Trans>Nothing has been sent or scheduled yet.</Trans>
             </p>
           </div>
         ) : null}
@@ -370,7 +370,7 @@ export function AddToSequenceDialog({
               setReload((value) => value + 1);
             }}
           >
-            <Trans>Could not load the saved sequence. Your selection is preserved.</Trans>
+            <Trans>Could not load the saved emails. Your selection is kept.</Trans>
           </RetryNotice>
         ) : null}
         <DialogFooter>

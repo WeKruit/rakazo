@@ -124,7 +124,7 @@ export function RecruitingGlobalSearch({
       open={open}
       onOpenChange={onOpenChange}
       title={t`Search`}
-      description={t`Search roles, contacts, sequences and saved mail.`}
+      description={t`Search roles, contacts and mail.`}
       className="sm:max-w-2xl"
       initialFocus={searchInput}
     >
@@ -140,7 +140,7 @@ export function RecruitingGlobalSearch({
         <CommandList className="max-h-[min(70dvh,640px)]" aria-busy={loading}>
           {!needle ? (
             <p className="px-4 py-5 text-sm text-muted-foreground">
-              <Trans>Search roles, contacts, sequences and saved mail.</Trans>
+              <Trans>Search roles, contacts and mail.</Trans>
             </p>
           ) : null}
           {loading ? (
@@ -219,7 +219,7 @@ export function RecruitingGlobalSearch({
             </CommandGroup>
           ) : null}
           {sequences.length ? (
-            <CommandGroup heading={t`Sequence`}>
+            <CommandGroup heading={t`Sent emails`}>
               {sequences.map((target) => (
                 <CommandItem
                   key={`${target.roleId}:${target.serverId}:${target.campaignId}`}

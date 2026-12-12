@@ -214,8 +214,8 @@ msgid "A copy was saved."
 msgstr "已保存副本。"
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "A draft creation request could not be confirmed. Review the saved sequences before starting another copy."
-msgstr "无法确认草稿创建请求。请先查看已保存的邮件序列，再创建副本。"
+msgid "A draft request could not be confirmed. Check the saved emails before asking for another draft."
+msgstr "有一次起草请求无法确认。再要新的草稿前，请先看看已保存的邮件。"
 
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -831,10 +831,6 @@ msgstr "浏览全部候选人"
 msgid "Browse MCP servers"
 msgstr "浏览 MCP 服务器"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Build from scratch"
-msgstr "从头创建"
-
 #: src/pages/KnowledgeSection.tsx
 msgid "Built-in"
 msgstr "内置"
@@ -867,20 +863,6 @@ msgstr "上次查看日历"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Calendar start date"
 msgstr "日历开始日期"
-
-#: src/pages/recruiting/CrmHistory.tsx
-#: src/pages/recruiting/SequenceTab.tsx
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Campaign"
-msgstr "邮件活动"
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Campaign details unavailable"
-msgstr "暂无邮件活动详情"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Campaign not synced"
-msgstr "邮件活动未同步"
 
 #: src/components/AskCard.tsx
 #: src/components/ComputerUpdateProgress.tsx
@@ -1111,6 +1093,10 @@ msgstr "查看提醒"
 msgid "Checking…"
 msgstr "正在检查…"
 
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Choose a batch of emails to see who got them."
+msgstr "选择一批邮件，查看发给了谁。"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Choose a candidate"
 msgstr "选择候选人"
@@ -1119,21 +1105,17 @@ msgstr "选择候选人"
 msgid "Choose a role to see its outreach."
 msgstr "选择一个岗位查看外联情况。"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Choose a saved sequence"
-msgstr "选择已保存的邮件序列"
-
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Choose day"
 msgstr "选择日期"
 
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Choose emails"
+msgstr "选择邮件"
+
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Choose feedback"
 msgstr "选择反馈"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Choose how to prepare a draft for this role. Creating a draft does not add recipients or send email."
-msgstr "选择此岗位的草稿创建方式。创建草稿不会添加收件人或发送邮件。"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Choose which connected model WeKruit Headhunter uses."
@@ -1161,10 +1143,6 @@ msgstr "清除筛选 {label}"
 msgid "Clearing…"
 msgstr "正在清空…"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clicked"
-msgstr "已点击"
-
 #: src/pages/BotContextMenu.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Client"
@@ -1178,30 +1156,6 @@ msgstr "客户反馈"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Clock change; see source times"
 msgstr "时钟切换，请查看来源时间"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone"
-msgstr "复制"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone a sequence"
-msgstr "复制邮件序列"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone draft"
-msgstr "复制草稿"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone existing sequence"
-msgstr "复制现有邮件序列"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Clone sequence"
-msgstr "复制邮件序列"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Cloning…"
-msgstr "正在复制…"
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -1349,10 +1303,6 @@ msgid "Confirm"
 msgstr "确认"
 
 #: src/components/AskCard.tsx
-msgid "Confirm adding candidates to the campaign"
-msgstr "确认将候选人加入邮件活动"
-
-#: src/components/AskCard.tsx
 msgid "Confirm and send"
 msgstr "确认发送"
 
@@ -1363,6 +1313,10 @@ msgstr "确认日历修改"
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "确认删除"
+
+#: src/components/AskCard.tsx
+msgid "Confirm emailing these candidates"
+msgstr "确认给这些候选人发邮件"
 
 #: src/components/AskCard.tsx
 msgid "Confirm forwarding email"
@@ -1514,10 +1468,6 @@ msgstr "已恢复考虑"
 msgid "Contact"
 msgstr "联系方式"
 
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Contact campaign associations"
-msgstr "联系人邮件活动"
-
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Contact details"
 msgstr "联系方式"
@@ -1570,10 +1520,6 @@ msgstr "对话"
 #: src/pages/Onboarding.tsx
 msgid "Copied"
 msgstr "已复制"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Copies email steps and settings into a new draft. Contacts and history stay with the original sequence."
-msgstr "将邮件步骤和设置复制到新草稿。联系人和历史记录保留在原邮件序列中。"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -1800,8 +1746,8 @@ msgid "Could not load model settings"
 msgstr "无法加载模型设置"
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Could not load more sequence contacts. Try again."
-msgstr "无法加载更多邮件序列联系人，请重试。"
+msgid "Could not load more people. Try again."
+msgstr "无法加载更多人，请重试。"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not load recruiting records."
@@ -1893,16 +1839,13 @@ msgid "Could not read the candidate’s submitted materials."
 msgstr "无法读取候选人提交的材料。"
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Could not read this campaign."
-msgstr "无法读取这个活动。"
-
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Could not read this sequence."
-msgstr "无法读取这个邮件序列。"
+msgid "Could not read these emails."
+msgstr "无法读取这些邮件。"
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Could not read this sequence. Try refreshing."
-msgstr "无法读取此邮件序列，请刷新重试。"
+msgid "Could not read these emails. Try refreshing."
+msgstr "无法读取这些邮件，请刷新重试。"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Could not record your vote"
@@ -2013,10 +1956,6 @@ msgstr "无法更新"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Could not update this task. Try again."
 msgstr "无法更新此任务，请重试。"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Could not verify the cloned draft. Refresh the sequence list before trying again."
-msgstr "无法核实复制的草稿。请先刷新邮件序列列表，再重试。"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Couldn't update avatars"
@@ -2174,6 +2113,10 @@ msgstr "深色"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Date only; time not supplied"
 msgstr "仅有日期，未提供时间"
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Date range"
+msgstr "时间范围"
 
 #: src/pages/RoutineSchedule.tsx
 msgid "day"
@@ -2413,12 +2356,16 @@ msgid "Draft a reply to this email."
 msgstr "帮我起草这封邮件的回复。"
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Draft an email sequence from this role's saved brief. Show all steps for review; do not add recipients or send."
-msgstr "根据此岗位已保存的需求起草邮件序列。展示所有步骤供审核，不添加收件人或发送邮件。"
+msgid "Draft emails"
+msgstr "起草邮件"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Draft in role chat"
 msgstr "在岗位对话中起草"
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Draft outreach emails for this role from its saved brief. Show every email for review; do not add recipients or send."
+msgstr "根据这个职位已保存的需求起草联系候选人的邮件。把每封邮件都给我看；不要添加收件人，也不要发送。"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Draft reply"
@@ -2502,9 +2449,22 @@ msgstr "第 {0} 封邮件，第 {1} 天"
 msgid "Email 1"
 msgstr "第 1 封邮件"
 
+#: src/pages/recruiting/SequenceTab.tsx
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Email batch"
+msgstr "邮件批次"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Email content"
 msgstr "邮件内容"
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Email details"
+msgstr "邮件详情"
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "Email details unavailable"
+msgstr "无法显示邮件详情"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/DetailPanel.tsx
@@ -2564,10 +2524,27 @@ msgstr "邮件已发送"
 msgid "Emails"
 msgstr "邮件"
 
+#: src/pages/recruiting/CrmHistory.tsx
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Emails for this role"
+msgstr "这个职位的邮件"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Emails in order"
+msgstr "邮件顺序"
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Emails shown"
+msgstr "当前邮件"
+
 #. placeholder {0}: setup.sendingAddress
 #: src/pages/recruiting/SetupChecklist.tsx
 msgid "Emails to candidates go out from {0}"
 msgstr "发给候选人的邮件从 {0} 发出"
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "Emails to this contact"
+msgstr "发给此联系人的邮件"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
@@ -2865,10 +2842,6 @@ msgstr "网关 ID"
 #: src/pages/SettingsOverlay.tsx
 msgid "General"
 msgstr "通用"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Generate from this role"
-msgstr "根据此岗位生成"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Get notified when this Bot finishes or needs input"
@@ -3392,6 +3365,10 @@ msgstr "正在加载动态…"
 msgid "Loading candidate records…"
 msgstr "正在加载候选人记录…"
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Loading emails…"
+msgstr "正在加载邮件…"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Loading integrations…"
 msgstr "正在加载集成…"
@@ -3411,10 +3388,6 @@ msgstr "正在加载已保存的空闲时间…"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Loading saved results…"
 msgstr "正在加载已保存的结果…"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Loading sequence…"
-msgstr "正在加载邮件序列…"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Loading stored messages…"
@@ -3498,6 +3471,10 @@ msgstr "邮件"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Mailbox not recorded"
 msgstr "未记录邮箱"
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "Main"
+msgstr "主要"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Make sure nothing is still running on this computer."
@@ -3805,14 +3782,6 @@ msgstr "新岗位"
 msgid "New section"
 msgstr "新建分组"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "New sequence"
-msgstr "新建邮件序列"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "New sequence name"
-msgstr "新邮件序列名称"
-
 #: src/pages/KnowledgeSection.tsx
 msgid "New skill"
 msgstr "新建技能"
@@ -3834,14 +3803,6 @@ msgstr "下一步"
 #: src/pages/RoutineList.tsx
 msgid "Next {next}"
 msgstr "下一步 {next}"
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Next campaigns"
-msgstr "下一批邮件活动"
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Next contact campaigns"
-msgstr "联系人的下一批邮件活动"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Next five days"
@@ -3896,10 +3857,6 @@ msgstr "还没有候选人"
 msgid "No client"
 msgstr "无客户"
 
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "No contact campaign associations were returned."
-msgstr "未返回联系人的邮件活动。"
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No contacts for this role yet."
 msgstr "这个岗位还没有联系人。"
@@ -3913,8 +3870,16 @@ msgid "No email materials are filed for this candidate in this role."
 msgstr "这位候选人在本岗位尚无已归档的邮件材料。"
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "No email sequences yet."
-msgstr "还没有邮件序列。"
+msgid "No emails match your search."
+msgstr "没有符合搜索的邮件。"
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "No emails sent for this role."
+msgstr "这个职位还没有发过邮件。"
+
+#: src/pages/recruiting/CrmHistory.tsx
+msgid "No emails sent to this contact."
+msgstr "还没有给此联系人发过邮件。"
 
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/SequenceTab.tsx
@@ -3968,10 +3933,6 @@ msgstr "尚无职位需求。"
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "No job description is saved for this role. Add a JD or link when starting recruiting."
 msgstr "这个岗位还没有保存职位描述。开始招聘时请添加职位描述或链接。"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "No loaded sequences match your search."
-msgstr "已加载的邮件序列中没有匹配的结果。"
 
 #: src/components/AskCard.tsx
 msgid "No longer active"
@@ -4129,10 +4090,6 @@ msgid "No skills yet"
 msgstr "暂无技能"
 
 #: src/pages/recruiting/CrmHistory.tsx
-msgid "No stored campaign associations were returned for this role."
-msgstr "这个岗位没有已保存的邮件活动。"
-
-#: src/pages/recruiting/CrmHistory.tsx
 msgid "No stored messages were returned for this contact."
 msgstr "这位联系人暂无已保存的消息。"
 
@@ -4234,6 +4191,10 @@ msgstr "未发送"
 #: src/components/AskCard.tsx
 msgid "Not sent yet"
 msgstr "还没发送"
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Not synced"
+msgstr "未同步"
 
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
@@ -4725,11 +4686,6 @@ msgstr "优先"
 msgid "Preferred contact"
 msgstr "首选联系方式"
 
-#. placeholder {0}: live?.name
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show the exact recipients and saved emails before any send. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
-msgstr "准备将联系人添加到此岗位已保存的邮件序列“{0}”。发送前展示确切的收件人及已保存的邮箱。如果无法唯一确定此邮件序列，请让我选择，不要替换为其他序列。"
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare drafts"
 msgstr "准备草稿"
@@ -4739,13 +4695,18 @@ msgid "Prepare interview brief"
 msgstr "准备面试简报"
 
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
-msgstr "根据已保存的证据，为这个岗位中选中的候选人准备个性化的第一封邮件和跟进邮件。缺少的联系方式保持未知。草稿保存在这里。不要发送任何邮件，也不要把任何人加入邮件活动。"
+msgid "Prepare personalized first email drafts and follow-up emails for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send or schedule anything."
+msgstr "根据已保存的资料，为这个职位中选中的候选人准备个性化的第一封邮件和跟进邮件草稿。缺少的联系方式保持未知。草稿保存在这里。不要发送，也不要定时发送。"
 
 #. placeholder {0}: person.name
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
 msgstr "为 {0} 准备面试简报：为什么匹配这个岗位、需要核实什么，以及建议的面试问题。保存到他们的笔记里。"
+
+#. placeholder {0}: live?.name
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Prepare to send the saved emails \"{0}\" in this role to more people. Show the exact recipients and emails before any send. If these emails cannot be identified uniquely, ask me which ones. Do not use other emails."
+msgstr "准备把这个职位已保存的邮件“{0}”发给更多人。发送前先给我看确切的收件人和邮件内容。如果无法确定是哪一批邮件，问我。不要换成别的邮件。"
 
 #: src/components/LiveWork.tsx
 msgid "Preparing a question"
@@ -4764,17 +4725,9 @@ msgstr "这种文件类型无法预览，请下载后查看。"
 msgid "Previous"
 msgstr "上一步"
 
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Previous campaigns"
-msgstr "之前的邮件活动"
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Previous companies"
 msgstr "过往公司"
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Previous contact campaigns"
-msgstr "联系人之前的邮件活动"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Previous five days"
@@ -4783,10 +4736,6 @@ msgstr "前五天"
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Previously processing"
 msgstr "之前处理中"
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Primary pipeline campaign"
-msgstr "主要邮件活动"
 
 #: src/pages/recruiting/SequenceTab.tsx
 #: src/pages/Welcome.tsx
@@ -4840,18 +4789,6 @@ msgstr "通过邮件提议时间"
 #: src/pages/Onboarding.tsx
 msgid "Provider"
 msgstr "提供方"
-
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "Provider status"
-msgstr "服务状态"
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Provider status code"
-msgstr "服务状态码"
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Provider task"
-msgstr "搜索任务"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -5427,11 +5364,6 @@ msgstr "岗位"
 msgid "Role brief"
 msgstr "岗位需求"
 
-#: src/pages/recruiting/CrmHistory.tsx
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Role campaigns"
-msgstr "岗位邮件活动"
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Role contact status"
 msgstr "岗位联系状态"
@@ -5631,6 +5563,10 @@ msgid "Saved email"
 msgstr "已保存的邮件"
 
 #: src/pages/RecruitingCorrespondence.tsx
+msgid "Saved email file"
+msgstr "已保存的邮件文件"
+
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Saved emails"
 msgstr "已保存的邮件"
 
@@ -5670,10 +5606,6 @@ msgstr "已保存的结果"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Saved role summary"
 msgstr "已保存的岗位摘要"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Saved sequence file"
-msgstr "已保存的邮件序列文件"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source report"
@@ -5791,8 +5723,8 @@ msgid "Search activity"
 msgstr "搜索动态"
 
 #: src/pages/recruiting/SequenceTab.tsx
-msgid "Search and sorting cover loaded sequences"
-msgstr "搜索和排序适用于已加载的邮件序列"
+msgid "Search and sorting cover loaded emails"
+msgstr "搜索和排序仅覆盖已加载的邮件"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Search apps"
@@ -5817,6 +5749,14 @@ msgstr "搜索联系人"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
 msgstr "搜索标准"
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Search emails"
+msgstr "搜索邮件"
+
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "Search emails…"
+msgstr "搜索邮件…"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Search hint"
@@ -5851,13 +5791,13 @@ msgstr "搜索词"
 msgid "Search runs"
 msgstr "搜索运行记录"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Search sequences"
-msgstr "搜索邮件序列"
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Search status"
+msgstr "搜索状态"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Search sequences…"
-msgstr "搜索邮件序列…"
+#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
+msgid "Search task"
+msgstr "搜索任务"
 
 #. placeholder {0}: filters.query.trim()
 #: src/pages/ActivityList.tsx
@@ -5889,18 +5829,6 @@ msgstr "选择一位联系人查看其已保存的信息。"
 msgid "Select a contact to read their stored messages."
 msgstr "选择一位联系人查看其已保存的消息。"
 
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Select a saved sequence to view its contacts."
-msgstr "选择已保存的邮件序列以查看联系人。"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Select a sequence"
-msgstr "选择邮件序列"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Select a sequence to view its metrics and contacts."
-msgstr "选择邮件序列以查看指标和联系人。"
-
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Selected recipient unavailable"
 msgstr "所选收件人不可用"
@@ -5908,10 +5836,6 @@ msgstr "所选收件人不可用"
 #: src/pages/SkillAssignments.tsx
 msgid "Selected roles"
 msgstr "指定岗位"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Selected sequence"
-msgstr "选定邮件序列"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Selection basis"
@@ -5994,40 +5918,13 @@ msgstr "已发送（累计）：{sentTotal}"
 msgid "Sent at"
 msgstr "发送时间"
 
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Sent emails"
+msgstr "已发邮件"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Sentry alert"
 msgstr "Sentry 告警"
-
-#: src/pages/recruiting/AccountRecruitingView.tsx
-#: src/pages/recruiting/SequenceTab.tsx
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Sequence"
-msgstr "邮件序列"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sequence date range"
-msgstr "邮件序列日期范围"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sequence details"
-msgstr "邮件序列详情"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sequence name"
-msgstr "邮件序列名称"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Sequence steps"
-msgstr "邮件步骤"
-
-#: src/pages/recruiting/CrmHistory.tsx
-msgid "Sequence steps and delivery status are not included in these stored campaign associations."
-msgstr "这些记录不包含邮件步骤和投递状态。"
-
-#: src/pages/recruiting/DetailPanel.tsx
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sequences"
-msgstr "邮件序列"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/LocalSettings.tsx
@@ -6074,10 +5971,6 @@ msgstr "与 2 到 6 个助手的共享对话，它们都在同一个对话中回
 #: src/pages/KnowledgeSection.tsx
 msgid "Shared skills"
 msgstr "共享技能"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "Sharing is not reported"
-msgstr "未提供共享信息"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Sharing permitted"
@@ -6504,6 +6397,10 @@ msgstr "发送这条消息时出现问题。"
 msgid "These are requested participant timezones, not verified calendar-host identity. Availability is rechecked before booking."
 msgstr "这些是请求的参与者时区，并非已核实的日历所有者身份。预约前会重新查看空闲时间。"
 
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "These emails are not saved for this role."
+msgstr "这些邮件没有保存在这个职位下。"
+
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "These replies are not linked to a specific calendar event."
 msgstr "这些回复未关联到具体的日历事件。"
@@ -6564,10 +6461,6 @@ msgstr "你编辑时这条要求已被改过。你的改动还在：再保存一
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "This result cannot be displayed yet"
 msgstr "这个结果暂时无法显示"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "This sequence is not saved for this role."
-msgstr "这个邮件序列还没存到这个岗位。"
 
 #: src/pages/shell/message-cards.tsx
 msgid "This server cannot be assigned without a bot."
@@ -6872,6 +6765,10 @@ msgstr "查看聊天"
 msgid "View details"
 msgstr "查看详情"
 
+#: src/pages/recruiting/SequenceTab.tsx
+msgid "View emails"
+msgstr "查看邮件"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "View messages"
 msgstr "查看消息"
@@ -6879,10 +6776,6 @@ msgstr "查看消息"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "View role records"
 msgstr "查看岗位记录"
-
-#: src/pages/recruiting/SequenceTab.tsx
-msgid "View sequence"
-msgstr "查看邮件序列"
 
 #: src/pages/SettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
