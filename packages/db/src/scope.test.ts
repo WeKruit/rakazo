@@ -25,32 +25,38 @@ describe("requireMembership", () => {
     installLogger(createLogger({ service: "rakazo-test", level: "off", sinks: [] }));
   });
 
-  it("records each fresh lookup in the existing request context", async () => {
+  it("logs a fast lookup only through the request log, and a slow one in its request context", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-test", sinks: [sink] }));
     const prisma = prismaForMembership(true);
 
     await runWithLogContext({ "trace.id": "trace-test", "rpc.procedure": "me" }, async () => {
       await requireMembership(prisma, "user-1", "space-support");
+    });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(sink.events).toHaveLength(0);
+
+    vi.mocked(prisma.$queryRaw).mockImplementationOnce(
+      (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 260));
+        return [{ userId: "user-1", spaceId: "space-support", email: "", isDeploymentOwner: false }];
+      }) as never,
+    );
+    await runWithLogContext({ "trace.id": "trace-test", "rpc.procedure": "me" }, async () => {
       await requireMembership(prisma, "user-1", "space-support");
     });
-
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
-    expect(sink.events).toHaveLength(2);
-    expect(sink.events[0]).toMatchObject({ queryMs: expect.any(Number) });
-    expect(sink.events[1]).toMatchObject({ queryMs: expect.any(Number) });
-    for (const event of sink.events) {
-      expect(event).toMatchObject({
-        message: "membership.lookup.timing",
-        "trace.id": "trace-test",
-        "rpc.procedure": "me",
-        totalMs: expect.any(Number),
-        outcome: "ok",
-      });
-      expect(event).not.toHaveProperty("email");
-      expect(event).not.toHaveProperty("userId");
-      expect(event).not.toHaveProperty("requestedSpaceId");
-    }
+    expect(sink.events).toHaveLength(1);
+    expect(sink.events[0]).toMatchObject({
+      message: "membership.lookup.timing",
+      "trace.id": "trace-test",
+      "rpc.procedure": "me",
+      queryMs: expect.any(Number),
+      totalMs: expect.any(Number),
+      outcome: "ok",
+    });
+    expect(sink.events[0]).not.toHaveProperty("email");
+    expect(sink.events[0]).not.toHaveProperty("userId");
+    expect(sink.events[0]).not.toHaveProperty("requestedSpaceId");
   });
 
   it("rejects a revoked membership immediately after an authorized lookup", async () => {
