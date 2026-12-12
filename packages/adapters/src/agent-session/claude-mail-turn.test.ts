@@ -140,7 +140,14 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     externalEffect: { findFirst: async () => state.get("approvedEffect") ?? null },
     botMcpServer: { findMany: async () => state.get("connectorAssignments") ?? [] },
     sessionEntry: {
-      findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
+      findFirst: async (args?: { where?: { body?: { path?: string[] }; id?: string } }) =>
+        args?.where?.body?.path?.[1] === "stop_reason"
+          ? (state.get("answeredAfter") ?? null)
+          : state.has("waitingCard")
+            ? { id: "transcript" }
+            : (state.get("transcriptInputs") as { id: string }[] | undefined)?.some((row) => row.id === args?.where?.id)
+              ? { seq: 1 }
+              : null,
       findMany: async () => state.get("transcriptInputs") ?? [],
     },
     sessionInput: { findFirst: async () => null },
@@ -297,6 +304,35 @@ it("binds a message an earlier worker handed to Claude Code to its re-run, not a
   expect(native.capturedInput).not.toHaveBeenCalled();
   expect(native.post.mock.calls).toEqual([[human.id, "Picked up again.", "public"]]);
   expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
+});
+
+it("sends a message whose turn a restart cut before it answered to Claude Code again", async () => {
+  // Stage 12-12 solo play: a deploy cut the role's turn after one tool call, Claude Code started
+  // no re-run, and the recruiter's question was settled unanswered after 30 s.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const state = new Map<string, unknown>([
+      ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
+    ]);
+    await worker(
+      [human],
+      async function* (_stop, next) {
+        await vi.advanceTimersByTimeAsync(30_000);
+        const uuid = await next();
+        yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
+        yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "72 people so far." }] } };
+        yield { ...success(uuid), result: "72 people so far." };
+      },
+      state,
+    );
+    const resent = native.capturedInput.mock.calls[0]?.[0];
+    expect(resent.uuid).not.toBe(human.id);
+    expect(JSON.stringify(resent.message.content)).toContain(human.payload.text);
+    expect(native.post.mock.calls).toEqual([[human.id, "72 people so far.", "public"]]);
+    expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("settles the interrupted message when a folded message takes over the re-run's echo", async () => {
