@@ -648,10 +648,10 @@ export const RecruitingFeedbackInputSchema = z.discriminatedUnion("target", [
       target: z.literal("candidate"),
       operation: z.enum(["review", "hold", "pass", "resume"]),
       fit: z
-        .enum(["good_example", "not_fit"])
+        .enum(["good_example", "not_fit", "withdrawn"])
         .optional()
         .describe(
-          'For review: which way the recruiter\'s own words went on these people. "good_example" when they praised them or want more like them, "not_fit" when they turned them down. Leave it out when their words are neither. Record praised and turned-down people in separate calls.',
+          'For review: which way the recruiter\'s own words went on these people. "good_example" when they praised them or want more like them, "not_fit" when they turned them down, "withdrawn" when they took that back. Leave it out otherwise. One kind per call.',
         ),
       candidateRevisions: CandidateRevisions.optional(),
       candidateKeys: z
