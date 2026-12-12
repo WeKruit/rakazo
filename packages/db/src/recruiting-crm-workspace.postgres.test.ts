@@ -10,6 +10,7 @@ import {
   openVerifiedRecruitingCrmWorkspace,
   recruitingCrmConversationId,
 } from "./recruiting.js";
+import { readSyncedCrmRoles } from "./recruiting-crm-sync.js";
 import { getRecruitingWorkspaces } from "./recruiting-workspaces.js";
 
 const suite = process.env.VERIFY_DATABASE ? describe.sequential : describe.skip;
@@ -293,5 +294,65 @@ suite("verified legacy CRM workspace", () => {
     });
     await expect(open()).rejects.toThrow();
     expect(await prisma.recruitingRole.count({ where: { userId, spaceId } })).toBe(4);
+  });
+  it("reads the synced CRM roles of the owner's enabled first-party server only", async () => {
+    const endpoint = "https://first-party.example.test/mcp";
+    const servers = [
+      { id: `synced-${id}`, endpoint, enabled: true },
+      { id: `off-${id}`, endpoint, enabled: false },
+      { id: `other-${id}`, endpoint: "https://other.example.test/mcp", enabled: true },
+    ];
+    for (const server of servers) {
+      await prisma.mcpServer.create({
+        data: {
+          ...server,
+          userId,
+          spaceId,
+          name: server.id,
+          slug: server.id,
+          transport: "streamable_http",
+        },
+      });
+    }
+    const role = (mcpServerId: string, crmRoleId: string, archivedAt: Date | null = null) => ({
+      userId,
+      spaceId,
+      mcpServerId,
+      organizationId: target.organizationId,
+      organizationName: "Agency",
+      crmRoleId,
+      clientId: target.crmClientId,
+      clientLabel: "Client",
+      roleLabel: `Role ${crmRoleId.slice(-1)}`,
+      syncedAt: new Date("2026-12-11T00:00:00.000Z"),
+      archivedAt,
+    });
+    await prisma.recruitingCrmRole.createMany({
+      data: [
+        role(servers[0]!.id, "00000000-0000-4000-8000-00000000000a"),
+        role(servers[0]!.id, "00000000-0000-4000-8000-00000000000b", new Date()),
+        role(servers[1]!.id, "00000000-0000-4000-8000-00000000000c"),
+        role(servers[2]!.id, "00000000-0000-4000-8000-00000000000d"),
+      ],
+    });
+    const stranger = { ...actor, userId: `stranger-${id}` };
+    expect(await readSyncedCrmRoles(prisma, actor, undefined)).toEqual({ items: [] });
+    expect(await readSyncedCrmRoles(prisma, stranger, endpoint)).toEqual({ items: [] });
+    expect(await readSyncedCrmRoles(prisma, actor, endpoint)).toEqual({
+      items: [
+        {
+          serverId: servers[0]!.id,
+          serverRevision: 1,
+          organizationId: target.organizationId,
+          organizationName: "Agency",
+          crmRoleId: "00000000-0000-4000-8000-00000000000a",
+          clientId: target.crmClientId,
+          clientLabel: "Client",
+          roleLabel: "Role a",
+          summary: null,
+          syncedAt: "2026-12-11T00:00:00.000Z",
+        },
+      ],
+    });
   });
 });

@@ -1303,6 +1303,14 @@ describe("native cross-role recruiting reads", () => {
       linkedinUrl: "https://www.linkedin.com/in/jane", email: null, shortlisted: false, crm: null,
       sourced: { candidateKey: "jane", tier: "Strong", qualification: "verified" } }]);
     expect((await read("detailed")).items).toEqual([person]);
+    // Round BD solo: a detailed page of 78 people (55,645 characters) came back as a saved-file
+    // notice, so a page past one result's size answers in concise rows and says so.
+    overview.read.mockResolvedValue({
+      items: [{ roleId: "role", candidates: { ...directory, items: Array(12).fill(person), total: 12 } }],
+    });
+    const big = (await read("detailed")) as { items: object[]; detail?: string };
+    expect(big.items[0]).not.toHaveProperty("sourced.matchSummary");
+    expect(big.detail).toMatch(/^concise: detailed rows for these 12 people/);
   });
 
   it("pages a read too large for the model's context at the roles that fit", async () => {

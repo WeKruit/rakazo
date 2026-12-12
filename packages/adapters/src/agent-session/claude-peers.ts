@@ -411,7 +411,7 @@ export async function openClaudePeer(scope: PeerScope) {
           : submitConversationInput(
               tx,
               { ...actor, threadId: target.threadId, botId },
-              { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body } },
+              { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body, forwarded: true } },
             );
       });
       await scope.wake(sessionId);
@@ -467,7 +467,7 @@ export async function openClaudePeer(scope: PeerScope) {
         const submitted = await submitConversationInput(
           tx,
           { ...actor, threadId: opened.threadId, botId },
-          { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body } },
+          { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body, forwarded: true } },
         );
         const link = await confirmRoleOpeningDelivery(tx, {
           ...actor,

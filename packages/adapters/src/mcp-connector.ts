@@ -61,6 +61,7 @@ import {
   scopeRefusal,
 } from "./connector-safety.js";
 import { NATIVE_CRM_WRITES } from "./crm-write-operations.js";
+import { withFileLink } from "./file-link.js";
 import { checkStageCalendarGuests, requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 
 export { PATH_REFUSAL_NOTE, scopeRefusal } from "./connector-safety.js";
@@ -135,6 +136,7 @@ export {
 } from "./platform-mcp-credential.js";
 
 import {
+  peopleSearchRunFailure,
   platformToolFailure,
   remotePlatformToolDescription,
   withoutProviderText,
@@ -467,7 +469,7 @@ function localInstantlyTools(
       description: local.description,
       inputSchema:
         local.toolName === "native_instantly_reply_to_email"
-          ? withOpenQuestions(local.inputSchema)
+          ? withFileLink(withOpenQuestions(local.inputSchema))
           : local.inputSchema,
       readOnly: local.readOnly,
       route: route(local.toolName),
@@ -1902,7 +1904,7 @@ export class McpConnector implements ConnectorProvider {
                 type: "text",
                 text:
                   platformAgentRun && typeof mcpObject(result)?.status === "number"
-                    ? `The people search returned HTTP ${mcpObject(result)?.status}.`
+                    ? peopleSearchRunFailure(mcpObject(result))
                     : platformToolFailure(platform, mcpErrorText(result)),
               },
             ],

@@ -118,14 +118,14 @@ function Material({ item, candidateName, conversation, roleId }: { item: ListedM
                 ? t`Removed from Files`
                 : drive.status === "download_permitted"
                   ? drive.savedCopy
-                    ? t`Connected Drive permitted this saved copy.`
-                    : t`Connected Drive permits download. No copy was saved.`
+                    ? t`A copy was saved.`
+                    : t`Download allowed. No copy was saved.`
                   : drive.status === "metadata_visible"
-                    ? t`Connected Drive can see the file’s details.`
+                    ? t`Only the file’s details are visible.`
                     : drive.status === "access_denied"
-                      ? t`Connected Drive was denied access.`
+                      ? t`Opening it needs permission.`
                       : drive.status === "not_found_or_private"
-                        ? t`Connected Drive could not find or access this file.`
+                        ? t`The file could not be found or is private.`
                         : t`Link access has not been verified.`}
             </p>
           )}
