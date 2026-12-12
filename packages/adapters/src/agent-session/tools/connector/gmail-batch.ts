@@ -2,6 +2,7 @@ import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { Prisma } from "@rakazo/db";
 import type { GmailReplyHeaders } from "../../../gmail-message.js";
+import { REVIEWED_EMAIL_BODIES } from "../../../approval-ask.js";
 import { gmailReplyCard, gmailSenderForCard } from "../../../gmail-reply-approval.js";
 import { type ReviewedRolePdf, readGmailRolePdf } from "../../../gmail-role-attachment.js";
 import { ownMailboxDailyLimitRefusal, ownMailboxSendRefusal } from "../../../own-mailbox-sends.js";
@@ -173,9 +174,12 @@ export function gmailBatchDefinition(
               ? "Send this email from your Gmail"
               : `Send ${batch.emails.length} emails from your Gmail`,
           recipients: batch.emails.map((email) => email.to[0]),
-          reviewedEmails: batch.emails.map((email) => ({
+          reviewedEmails: batch.emails.map((email, index) => ({
             to: email.to,
             ...(typeof email.subject === "string" ? { subject: email.subject } : {}),
+            ...(index < REVIEWED_EMAIL_BODIES && typeof email.body === "string"
+              ? { body: email.body }
+              : {}),
           })),
           ...(files.size
             ? {
