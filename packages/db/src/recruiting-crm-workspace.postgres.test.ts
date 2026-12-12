@@ -355,4 +355,51 @@ suite("verified legacy CRM workspace", () => {
       ],
     });
   });
+  it("signals a role campaign change only when what readers show changed", async () => {
+    const campaign = await prisma.recruitingRoleCampaign.create({
+      data: {
+        key: `campaign-${id}`,
+        spaceId,
+        userId,
+        mcpServerId: serverId,
+        link: "fixture",
+        campaignId: `campaign-${id}`,
+        state: {},
+      },
+    });
+    const observe = (observation: object) =>
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`UPDATE recruiting_role_campaigns
+          SET state=jsonb_set(state,'{__rakazoSequenceObservation}',${JSON.stringify(observation)}::jsonb)
+          WHERE id=${campaign.id}`;
+        const [row] = await tx.$queryRaw<{ queued: string | null }[]>`
+          SELECT nullif(current_setting('rakazo.contacts_queued', true), '') AS queued`;
+        return row?.queued != null;
+      });
+    const seen = {
+      version: 1,
+      sourceRevision: 1,
+      campaign: { id: campaign.campaignId, status: 1 },
+    };
+    expect(await observe({ ...seen, observedAt: "2030-01-01T00:00:00.000Z" })).toBe(true);
+    // Seeing the same campaign again only moves its observation time: nothing new to show.
+    expect(await observe({ ...seen, observedAt: "2030-01-01T00:01:00.000Z" })).toBe(false);
+    const stats = { sent: 2 };
+    expect(
+      await observe({
+        ...seen,
+        observedAt: "2030-01-01T00:02:00.000Z",
+        stats,
+        statsObservedAt: "2030-01-01T00:02:00.000Z",
+      }),
+    ).toBe(true);
+    expect(
+      await observe({
+        ...seen,
+        observedAt: "2030-01-01T00:03:00.000Z",
+        stats,
+        statsObservedAt: "2030-01-01T00:03:00.000Z",
+      }),
+    ).toBe(false);
+  });
 });
