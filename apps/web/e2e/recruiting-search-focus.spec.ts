@@ -47,7 +47,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
     for (let opening = 0; opening < 2; opening++) {
       if (opening === 0) {
-        await page.getByRole("textbox", { name: "Search sequences", exact: true }).focus();
+        await page.getByRole("textbox", { name: "Search sent emails", exact: true }).focus();
         await page.keyboard.press("Control+k");
       } else {
         if (width < 768)

@@ -489,6 +489,17 @@ export function withoutHiddenTools<T extends { name: string }>(
   );
 }
 
+/**
+ * A recruiter's standing send approval for one role and one kind of recruiting email, chosen on a
+ * send card (Claude Code's "don't ask again for this command", scoped). `resolveActionApproval`
+ * has no case for this kind, so it relaxes no other tool.
+ */
+export const ROLE_SEND_RULE = "role_send";
+export type StandingSendKind = "first_email" | "reply";
+export function roleSendRuleValue(threadId: string, kind: StandingSendKind): string {
+  return `${threadId}:${kind}`;
+}
+
 export type ActionApprovalSource = "require_approval" | "always_allow" | "default";
 
 export type ActionApprovalResolved = {

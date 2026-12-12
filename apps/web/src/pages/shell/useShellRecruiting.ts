@@ -680,7 +680,7 @@ export function useShellRecruiting({
       candidate.intent === "email_draft"
         ? `${candidateReferenceText(candidate)}${t`Prepare a personalized first email and follow-ups for this person using our saved evidence and playbook. Keep unknown facts marked, do not invent an email address, and save the drafts here without sending.`}`
         : candidate.intent === "contact_lookup"
-          ? `${candidateReferenceText(candidate)}${t`Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message.`}`
+          ? `${candidateReferenceText(candidate)}${t`Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save where it was found and whether the lookup worked, do not invent contact details, and do not send a message.`}`
           : candidateReferenceText(candidate);
     if (!candidate.intent) {
       composerRef.current?.insertContext({ draftKey: composerDraftKey, text });
@@ -894,7 +894,7 @@ export function useShellRecruiting({
       .flatMap((message) => message.blocks)
       .find((block) => block.kind === "file" && block.artifactId === input.sourceArtifactId);
     if (source?.kind !== "file" || source.mimeType !== "application/json")
-      throw new Error(t`Open the saved sequence before editing it.`);
+      throw new Error(t`Open the saved emails before editing them.`);
     const { RecruitingOutreachSequenceSchema } = await import("./shell-action-validation");
     const sequence = RecruitingOutreachSequenceSchema.parse({
       ...input.sequence,
@@ -920,7 +920,7 @@ export function useShellRecruiting({
       ...(inGroup ? { mentions: [recipient!.botId] } : {}),
       artifactIds: [artifact.id],
       clientNonce: input.clientNonce,
-      text: t`I edited the attached email sequence. Keep this as the current unsent draft for this role. Do not send or enroll anyone.`,
+      text: t`I edited the attached emails. Keep them as the current unsent draft for this role. Do not send or schedule anything.`,
     });
     if (scopeCurrent()) {
       if (inGroup) void refreshGroupThread(groupId!).catch(() => undefined);

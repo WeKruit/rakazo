@@ -1,6 +1,7 @@
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
-import { createDb } from "./client.js";
+import { createDb, Prisma } from "./client.js";
 import { readContactLookups } from "./recruiting-native-contact-receipts.js";
 import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { listRecruitingCandidates, openRecruitingRoleInTransaction } from "./recruiting.js";
@@ -21,6 +22,26 @@ async function listBuilt(
 ) {
   await buildRecruitingContactPeople(prisma, actor);
   return listRecruitingContacts(prisma, actor, input);
+}
+
+/** A rebuild of only these people writes the same rows as a rebuild of the whole account. */
+async function expectKeyedBuildMatchesWhole(prisma: PrismaClient, actor: Actor, keys: string[]) {
+  const rows = () => prisma.$queryRaw<unknown[]>`
+    SELECT p.*, (SELECT jsonb_agg(r ORDER BY r.role_id) FROM recruiting_contact_person_roles r
+      WHERE r.user_id = p.user_id AND r.space_id = p.space_id AND r.person_key = p.person_key) AS role_rows
+    FROM recruiting_contact_people p WHERE p.user_id = ${actor.userId} AND p.space_id = ${actor.spaceId}
+    ORDER BY p.person_key`;
+  const queue = (key: string) => prisma.$executeRaw`
+    INSERT INTO recruiting_contact_people_pending (user_id, space_id, person_key)
+    VALUES (${actor.userId}, ${actor.spaceId}, ${key}) ON CONFLICT DO NOTHING`;
+  await queue("*");
+  await buildRecruitingContactPeople(prisma, actor);
+  const whole = await rows();
+  await prisma.$executeRaw`DELETE FROM recruiting_contact_people
+    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId} AND person_key IN (${Prisma.join(keys)})`;
+  for (const key of keys) await queue(key);
+  await buildRecruitingContactPeople(prisma, actor);
+  expect(await rows()).toEqual(whole);
 }
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -385,6 +406,37 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     expect(theirs.items.map((item) => item.name)).toEqual(["Ada Lovelace (foreign)"]);
   });
 
+  it("rebuilds only the people a change touched, to the same rows a whole-account build writes", async () => {
+    const pending = () => prisma.$queryRaw<{ person_key: string }[]>`
+      SELECT person_key FROM recruiting_contact_people_pending
+      WHERE user_id = ${userId} AND space_id = ${spaceId} ORDER BY person_key`;
+    await buildRecruitingContactPeople(prisma, actor);
+    // A sync pass re-confirming CRM rows changes nothing: no rebuild is recorded.
+    await prisma.recruitingCrmContact.updateMany({
+      where: { userId, spaceId },
+      data: { syncedAt: new Date() },
+    });
+    expect(await pending()).toEqual([]);
+    const candidate = await prisma.recruitingCandidate.findFirstOrThrow({
+      where: { role: { userId, spaceId }, shortlisted: false },
+    });
+    await prisma.recruitingCandidate.update({
+      where: { roleId_candidateKey: { roleId: candidate.roleId, candidateKey: candidate.candidateKey } },
+      data: { shortlisted: true },
+    });
+    try {
+      expect(await pending()).toEqual([{ person_key: candidate.candidateKey }]);
+      await expectKeyedBuildMatchesWhole(prisma, actor, [candidate.candidateKey]);
+      expect(await pending()).toEqual([]);
+    } finally {
+      await prisma.recruitingCandidate.update({
+        where: { roleId_candidateKey: { roleId: candidate.roleId, candidateKey: candidate.candidateKey } },
+        data: { shortlisted: false },
+      });
+      await buildRecruitingContactPeople(prisma, actor);
+    }
+  });
+
   it("shows a CRM contact without a LinkedIn or email identity with its role and mail", async () => {
     const server = await prisma.mcpServer.findFirstOrThrow({ where: { userId, spaceId } });
     const role = await prisma.recruitingCrmRole.findFirstOrThrow({ where: { userId, spaceId } });
@@ -630,6 +682,46 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       await prisma.chatGroup.delete({ where: { id: groupId } });
     }
   });
+  // Send-at-night play 12-12: each Sequence page read re-saved its campaign observation with a new
+  // observedAt, the change re-read the page, and the page re-read every second until it closed.
+  it("announces a campaign change, not a re-read that found the campaign unchanged", async () => {
+    const roleId = `${suffix}-observed`;
+    await role(userId, roleId, "Observed campaign");
+    const mail = await prisma.mcpServer.create({
+      data: { spaceId, userId, slug: `observed-${suffix}`, name: "Outreach", transport: "streamable_http", endpoint: "https://mcp.instantly.ai/mcp" },
+    });
+    const campaign = await prisma.recruitingRoleCampaign.create({
+      data: { spaceId, userId, roleId, mcpServerId: mail.id, key: `${roleId}-c`, link: "own", campaignId: `${roleId}-c`, state: {} },
+    });
+    const listener = new pg.Client({ connectionString: databaseUrl });
+    await listener.connect();
+    const tables: string[] = [];
+    listener.on("notification", (note) => {
+      const payload = JSON.parse(JSON.parse(note.payload ?? "{}").payload ?? "{}");
+      if (payload.roleId === roleId) tables.push(payload.table);
+    });
+    await listener.query("LISTEN rakazo_events");
+    const observe = async (observedAt: string, status: number) => {
+      const observation = { version: 1, sourceRevision: 1, observedAt, campaign: { id: campaign.campaignId, status } };
+      // As the Sequence page's own cache write does: the observation only, updatedAt left alone.
+      await prisma.$executeRaw`UPDATE recruiting_role_campaigns
+        SET state=jsonb_set(state,'{__rakazoSequenceObservation}',${JSON.stringify(observation)}::jsonb)
+        WHERE id=${campaign.id}`;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    };
+    try {
+      await observe("2026-12-12T07:00:00.000Z", 1);
+      expect(tables).toEqual(["recruiting_role_campaigns"]);
+      await observe("2026-12-12T07:00:01.000Z", 1);
+      await observe("2026-12-12T07:00:02.000Z", 1);
+      expect(tables).toHaveLength(1);
+      await observe("2026-12-12T07:00:03.000Z", 2);
+      expect(tables).toHaveLength(2);
+    } finally {
+      await listener.end();
+    }
+  });
+
   it("counts only confirmed outreach to one identity in the requested product role", async () => {
     const first = `${suffix}-mail-first`;
     const second = `${suffix}-mail-second`;
@@ -867,6 +959,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     });
     expect((await replies()).total).toBe(0);
     expect((await contacts(first, true)).total).toBe(1);
+    await expectKeyedBuildMatchesWhole(prisma, actor, ["a", "b", "c"]);
   });
   it("registers three individual contacts in each new shared-stage role without any sourcing credit", async () => {
     const names = ["Adam.ylol", "Admin1", "Noah.Liu"];

@@ -8,25 +8,22 @@ for (const width of [1440, 390, 320])
     await page.goto("/app?view=sequence&role=all");
     const main = page.getByTestId("account-sequences");
     await expect(main).toBeVisible();
-    await expect(main.getByRole("heading", { name: "Sequence", exact: true })).toBeVisible();
+    await expect(main.getByRole("heading", { name: "Sent emails", exact: true })).toBeVisible();
     await expect(main.locator("dt")).toHaveText([
       "Contacted",
       "Active",
       "Opened",
-      "Clicked",
       "Replied",
       "Interested",
     ]);
     await expect(main.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-    await expect(main.getByRole("combobox", { name: "Sequence date range" })).toHaveCount(0);
+    await expect(main.getByRole("combobox", { name: "Date range" })).toHaveCount(0);
     await expect(main.getByRole("heading", { name: "Schedule", exact: true })).toBeVisible();
     await expect(main.getByRole("columnheader")).toHaveText([
       "Name",
-      "Privacy",
       "Total",
       "Active",
       "Opened",
-      "Clicked",
       "Replied",
       "Interested",
       "Bounced",
@@ -35,10 +32,10 @@ for (const width of [1440, 390, 320])
     ]);
     await expect(main.getByRole("link", { name: "Platform outreach", exact: true })).toBeVisible();
     await expect(main.getByRole("link", { name: "Platform follow-up", exact: true })).toBeVisible();
-    await main.getByRole("textbox", { name: "Search sequences" }).fill("follow-up");
+    await main.getByRole("textbox", { name: "Search sent emails" }).fill("follow-up");
     await expect(main.getByRole("link", { name: "Platform outreach", exact: true })).toHaveCount(0);
     await expect(main.getByRole("link", { name: "Platform follow-up", exact: true })).toBeVisible();
-    await main.getByRole("textbox", { name: "Search sequences" }).clear();
+    await main.getByRole("textbox", { name: "Search sent emails" }).clear();
     const contactRead = page.waitForRequest(
       (request) =>
         request.url().includes("recruiting/accountView") &&
@@ -71,17 +68,9 @@ for (const width of [1440, 390, 320])
       page.getByRole("heading", { name: "Platform follow-up", exact: true }),
     ).toBeVisible();
     await page.goto("/app?view=sequence&role=all");
-    await page
-      .getByTestId("account-sequences")
-      .getByRole("button", { name: "New sequence", exact: true })
-      .click();
-    const dialog = page.getByRole("dialog");
-    await dialog
-      .getByRole("combobox", { name: "Role for new sequence" })
-      .selectOption({ index: 1 });
-    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(page).toHaveURL(/compose=new/);
-    await expect(page.getByRole("dialog", { name: "New sequence", exact: true })).toBeVisible();
+    await expect(
+      page.getByTestId("account-sequences").getByRole("button", { name: "New sequence" }),
+    ).toHaveCount(0);
     expect(fixture.unknown).toEqual([]);
   });
 
@@ -155,7 +144,7 @@ for (const width of [1440, 390])
     const main = page.getByTestId("account-sequences");
     await expect(main.getByRole("link", { name: "Saved campaign 1", exact: true })).toBeVisible();
     await expect(main.locator("tbody tr")).toHaveCount(25);
-    await expect(main).toContainText("61 sequences");
+    await expect(main).toContainText("61 email batches");
     expect(reads).toHaveLength(1);
     expect(reads[0]).toMatchObject({ sequenceSummary: true, limit: 25 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -168,7 +157,7 @@ for (const width of [1440, 390])
     await main.getByRole("button", { name: "Next", exact: true }).click();
     await expect.poll(() => reads.length).toBe(2);
     expect(reads[1]).toMatchObject({ cursor: "25", limit: 25 });
-    await expect(main).toContainText("Loading sequences…");
+    await expect(main).toContainText("Loading sent emails…");
     release();
     await expect(main.getByRole("link", { name: "Saved campaign 26", exact: true })).toBeVisible();
     await expect(main.getByRole("link", { name: "Saved campaign 1", exact: true })).toHaveCount(0);
@@ -185,7 +174,7 @@ test("a role keeps saved CRM sequences when live campaign access is unavailable"
     }),
   );
   await page.goto(`/app/g/${appGroupId}?view=sequence`);
-  const sequence = page.getByRole("region", { name: "Sequence", exact: true });
+  const sequence = page.getByRole("region", { name: "Emails", exact: true });
   await expect(sequence.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
   await expect(
     sequence.getByRole("button", { name: "Platform outreach", exact: true }),
@@ -195,9 +184,9 @@ test("a role keeps saved CRM sequences when live campaign access is unavailable"
     sequence.getByRole("button", { name: "Platform follow-up", exact: true }),
   ).toBeVisible();
   await expect(
-    sequence.getByText("Could not read this sequence. Try refreshing.", { exact: true }),
+    sequence.getByText("Could not read these emails. Try refreshing.", { exact: true }),
   ).toHaveCount(0);
-  await expect(sequence.getByRole("button", { name: "New sequence", exact: true })).toBeDisabled();
+  await expect(sequence.getByRole("button", { name: "Draft emails", exact: true })).toBeVisible();
   await page.screenshot({
     path: test.info().outputPath("saved-sequence-without-live-access.png"),
     fullPage: true,
@@ -346,7 +335,7 @@ for (const selected of ["fixture-campaign", "fixture-second-campaign"]) {
     await main.getByRole("link", { name: names[ids.indexOf(selected)], exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`campaign=${selected}`));
     expect(new URL(page.url()).searchParams.has("campaignServer")).toBe(false);
-    const sequence = page.getByRole("region", { name: "Sequence", exact: true });
+    const sequence = page.getByRole("region", { name: "Emails", exact: true });
     await expect(
       sequence.getByRole("heading", { name: names[ids.indexOf(selected)], exact: true }),
     ).toBeVisible();
@@ -355,10 +344,10 @@ for (const selected of ["fixture-campaign", "fixture-second-campaign"]) {
       contacts.getByText(selected === ids[1] ? "Saved Zoe" : "Saved Avery", { exact: true }),
     ).toBeVisible();
     await expect(
-      sequence.getByText("Select a saved sequence to view its contacts.", { exact: true }),
+      sequence.getByText("Choose a batch of emails to see who got them.", { exact: true }),
     ).toHaveCount(0);
     await expect(
-      sequence.getByRole("button", { name: "View sequence", exact: true }),
+      sequence.getByRole("button", { name: "View emails", exact: true }),
     ).toBeDisabled();
     await expect(contacts).not.toContainText("private-lead");
     expect(liveRequests).toBe(0);
@@ -379,7 +368,7 @@ for (const selected of ["fixture-campaign", "fixture-second-campaign"]) {
           .locator("../..")
           .locator("dd"),
       ).toContainText("Not reported");
-      await sequence.getByRole("combobox", { name: "Campaign", exact: true }).selectOption(ids[0]);
+      await sequence.getByRole("combobox", { name: "Email batch", exact: true }).selectOption(ids[0]);
       await expect(sequence.getByRole("heading", { name: names[0], exact: true })).toBeVisible();
       await expect(contacts.getByText("Saved Avery", { exact: true })).toBeVisible();
       await expect(contacts.getByText("Saved Zoe", { exact: true })).toHaveCount(0);
@@ -396,7 +385,7 @@ for (const selected of ["fixture-campaign", "fixture-second-campaign"]) {
     const before = requests.filter((request) => request.operation === "campaignLeads").length;
     await page.goto(`/app/g/${appGroupId}?view=sequence&campaign=not-authorized`);
     await expect(
-      page.getByText("This sequence is not saved for this role.", { exact: true }),
+      page.getByText("These emails are not saved for this role.", { exact: true }),
     ).toBeVisible();
     expect(requests.filter((request) => request.operation === "campaignLeads").length).toBe(before);
     expect(liveRequests).toBe(1);

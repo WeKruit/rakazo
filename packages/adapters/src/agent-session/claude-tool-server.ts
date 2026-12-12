@@ -208,7 +208,7 @@ export function createClaudeToolServer(
       result?: CallToolResult;
     }
   >();
-  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier uploaded brief, use read_history to find its original recruiter message. Supply that message ID here so its exact attachments accompany the current instruction." };
+  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier recruiter message (an uploaded brief, or a person's link or details), use read_history to find it. Supply that message ID here so it accompanies the current instruction." };
   const withMaterial = async (run: ClaudeToolRun, current: {messageId:string; originalRequestId?:string|null}, earlier:unknown, target:string) => {
     if (current.originalRequestId && earlier === undefined) return current;
     if (earlier !== undefined && typeof earlier !== "string") throw new Error("Invalid material message ID.");
@@ -305,6 +305,7 @@ export function createClaudeToolServer(
                 type: "object" as const,
                 properties: {
                   priorMaterialMessageId: priorMaterial,
+                  searchNow: { type: "boolean", description: "false when the recruiter said not to look for people yet." },
                   title: {
                     type: "string",
                     description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
@@ -722,7 +723,7 @@ export function createClaudeToolServer(
       const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
       // The original request goes to the role as it opens, so the role starts on it while Kruit
       // answers the recruiter (round G 12-09).
-      const delivered = await peer.deliverOpening(role, source).catch((error: unknown) => {
+      const delivered = await peer.deliverOpening(role, source, { searchNow: item.args.searchNow !== false }).catch((error: unknown) => {
         getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });
         return undefined;
       });

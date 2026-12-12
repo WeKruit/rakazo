@@ -148,7 +148,7 @@ for (const width of [1440, 390]) {
       page.locator("dl > div").filter({ has: page.getByText(name, { exact: true }) });
     await expect(metric("Contacted")).toContainText("Not reported");
     await expect(metric("Opened")).toContainText("Not reported");
-    await expect(metric("Clicked")).toContainText("Not reported");
+    await expect(metric("Clicked")).toHaveCount(0);
     await expect(metric("Active")).toContainText("≥ 2");
     await expect(metric("Interested")).toContainText("≥ 1");
     await expect(metric("Replied").locator("dd")).toHaveText("2");
@@ -166,7 +166,7 @@ for (const width of [1440, 390]) {
         .getByRole("region", { name: "Recorded send activity", exact: true })
         .getByText(/^(Send times are not available yet\.|No emails sent yet\.)$/),
     ).toBeVisible();
-    await expect(page.locator("dd")).toHaveCount(6);
+    await expect(page.locator("dd")).toHaveCount(5);
     for (const value of await page.locator("dd").allTextContents())
       expect(value).toContain("Not reported");
     await screenshot(page, info, `sequence-unavailable-${width}`);

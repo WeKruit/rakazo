@@ -82,5 +82,5 @@ it("distinguishes missing observations from empty arrays", () => {
     <CampaignObservedDetails details={{ schedules: [], sequences: [] }} />,
   );
   expect(empty).toContain("No schedules returned");
-  expect(empty).toContain("No sequences returned");
+  expect(empty).toContain("No saved emails");
 });

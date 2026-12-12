@@ -629,3 +629,20 @@ test("a reply's state claims are read against every reading while it was written
   // Nothing in the minute before: the last reading before still frames it.
   assert.deepEqual(statesWhileReplying(timeline, "2026-12-12T02:42:50Z").map((e) => e.readAt.slice(14, 19)), ["41:31", "42:56"]);
 });
+
+test("the measured role state carries the per-requirement lacking counts the agent reads (rounds BS, BT)", async () => {
+  const { compactRoleState } = await import("./journey-gate.mjs");
+  const state = compactRoleState("Role", null, { total: 5, countedLacking: { "5+ years": 10 }, notCountingByGrade: { partial: 3 } });
+  assert.deepEqual(state.countedLacking, { "5+ years": 10 });
+  assert.deepEqual(state.notCountingByGrade, { partial: 3 });
+  assert.equal("notCountingLacking" in state, false);
+});
+
+test("a play whose page calls one server call more than the budget a minute fails (gap board K7)", () => {
+  const { verdict } = acceptedReadings(journey, evidence, [good]);
+  const rpcCalls = (calls) => ({ since: "2026-12-12T00:00:00Z", until: "2026-12-12T00:10:00Z", byCall: { "recruiting/calibrationRound": calls } });
+  assert.equal(strictJourneyBar(journey, verdict, { ...evidence, rpcCalls: rpcCalls(100) }).pass, true);
+  const storm = strictJourneyBar(journey, verdict, { ...evidence, rpcCalls: rpcCalls(205) });
+  assert.equal(storm.pass, false);
+  assert.match(storm.checks.join(" "), /calibrationRound 205 times, 20.5 a minute/);
+});

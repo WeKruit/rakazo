@@ -285,7 +285,7 @@ export function RecruitingDetailPanel({
     ...(crm &&
     sequencePerson ===
       JSON.stringify([current.role?.spaceId, current.role?.roleId, person.candidateId])
-      ? [{ view: "sequences" as const, label: t`Sequences` }]
+      ? [{ view: "sequences" as const, label: t`Emails` }]
       : []),
     ...(crm ? [{ view: "thread" as const, label: t`Emails` }] : []),
     // A sourced person can be booked before any CRM record exists; their briefing still opens.

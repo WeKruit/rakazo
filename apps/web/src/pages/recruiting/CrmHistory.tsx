@@ -12,6 +12,7 @@ import { Button, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web"
 import { Shimmer } from "../../components/ai/primitives";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import type { useCrmWorkbenchModel } from "./CrmWorkbench";
+import { statusLabel, useInstantlyStatus } from "./SequenceTab";
 
 const CorrespondenceEmails = lazyPanel(() =>
   withFeatureMessages(() => import("../RecruitingCorrespondence")).then(
@@ -20,6 +21,7 @@ const CorrespondenceEmails = lazyPanel(() =>
 );
 export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbenchModel> }) {
   const { t } = useLingui();
+  const sequenceStatus = useInstantlyStatus();
   useEffect(model.onHistoryMounted, [model.onHistoryMounted]);
   const {
     browse,
@@ -281,7 +283,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
           {browse.view === "sequence" ? (
             <section className="mb-6 space-y-4">
               <h2 className="font-semibold">
-                <Trans>Role campaigns</Trans>
+                <Trans>Emails for this role</Trans>
               </h2>
               {!browse.selection.crmRoleId ? (
                 <p>
@@ -303,7 +305,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                     <table className="hire-table w-full text-left text-sm">
                       <thead>
                         <tr>
-                          {[t`Campaign`, t`Provider status code`, t`Last synced`].map((label) => (
+                          {[t`Emails`, t`Status`, t`Last synced`].map((label) => (
                             <th scope="col" key={label}>
                               {label}
                             </th>
@@ -314,7 +316,9 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                         {campaigns.items.map((campaign) => (
                           <tr key={campaign.id}>
                             <th scope="row">{campaign.name}</th>
-                            <td>{campaign.status ?? "—"}</td>
+                            <td>
+                              {statusLabel(sequenceStatus.campaign, campaign.status ?? null) ?? "—"}
+                            </td>
                             <td>{new Date(campaign.syncedAt).toLocaleString()}</td>
                           </tr>
                         ))}
@@ -323,7 +327,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                   </div>
                   {!campaigns.items.length ? (
                     <p>
-                      <Trans>No stored campaign associations were returned for this role.</Trans>
+                      <Trans>No emails sent for this role.</Trans>
                     </p>
                   ) : null}
                   <div className="flex gap-2">
@@ -337,7 +341,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                           })
                         }
                       >
-                        <Trans>Previous campaigns</Trans>
+                        <Trans>Previous</Trans>
                       </Button>
                     ) : null}
                     {campaigns.nextOffset != null ? (
@@ -347,18 +351,12 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                           setSectionPage({ key: sectionScope, offset: campaigns.nextOffset! })
                         }
                       >
-                        <Trans>Next campaigns</Trans>
+                        <Trans>Next</Trans>
                       </Button>
                     ) : null}
                   </div>
                 </>
               ) : null}
-              <p className="text-sm text-muted-foreground">
-                <Trans>
-                  Sequence steps and delivery status are not included in these stored campaign
-                  associations.
-                </Trans>
-              </p>
             </section>
           ) : null}
           <form
@@ -581,24 +579,26 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
               {details && browse.view === "sequence" ? (
                 <>
                   <h3 className="font-semibold">
-                    <Trans>Contact campaign associations</Trans>
+                    <Trans>Emails to this contact</Trans>
                   </h3>
                   {details.campaignAssociations.pipelineCampaign ? (
                     <p>
-                      {details.campaignAssociations.pipelineCampaign.name} ·{" "}
-                      <Trans>Primary pipeline campaign</Trans>
+                      {details.campaignAssociations.pipelineCampaign.name} · <Trans>Main</Trans>
                     </p>
                   ) : null}
                   {details.campaignAssociations.leadCampaigns.map((association) => (
                     <p key={association.leadId}>
                       {association.campaign?.name
                         ? association.campaign.name
-                        : t`Campaign details unavailable`}
+                        : t`Email details unavailable`}
                       {association.campaign ? (
                         <>
                           {" "}
-                          · <Trans>Provider status code</Trans>:{" "}
-                          {association.campaign.status ?? "—"}
+                          ·{" "}
+                          {statusLabel(
+                            sequenceStatus.campaign,
+                            association.campaign.status ?? null,
+                          ) ?? "—"}
                         </>
                       ) : null}
                     </p>
@@ -606,7 +606,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                   {!details.campaignAssociations.pipelineCampaign &&
                   !details.campaignAssociations.leadCampaigns.length ? (
                     <p>
-                      <Trans>No contact campaign associations were returned.</Trans>
+                      <Trans>No emails sent to this contact.</Trans>
                     </p>
                   ) : null}
                   <div className="flex gap-2">
@@ -620,7 +620,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                           })
                         }
                       >
-                        <Trans>Previous contact campaigns</Trans>
+                        <Trans>Previous</Trans>
                       </Button>
                     ) : null}
                     {details.campaignAssociations.nextOffset != null ? (
@@ -633,7 +633,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                           })
                         }
                       >
-                        <Trans>Next contact campaigns</Trans>
+                        <Trans>Next</Trans>
                       </Button>
                     ) : null}
                   </div>

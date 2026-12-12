@@ -94,9 +94,9 @@ for (const width of [320, 1440]) {
     ).toContainText("1 selected");
     await page
       .getByRole("toolbar", { name: "Selected candidates", exact: true })
-      .getByRole("button", { name: "Add to sequence", exact: true })
+      .getByRole("button", { name: "Email them", exact: true })
       .click();
-    await page.getByRole("combobox", { name: "Sequence", exact: true }).selectOption({ index: 1 });
+    await page.getByRole("combobox", { name: "Emails to send", exact: true }).selectOption({ index: 1 });
     await page.getByRole("button", { name: "Preview steps", exact: true }).click();
     await expect(page.getByRole("dialog")).toContainText("Actual saved sequence email for review.");
     await test.info().attach(`enrollment-preview-${width}`, {

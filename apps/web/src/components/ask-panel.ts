@@ -18,7 +18,11 @@ export const AskPanelContext = createContext<AskPanel | null>(null);
 /** The gray suggested answer for the newest card; Tab in its answer box accepts it. */
 export const AskSuggestionContext = createContext<{ messageId: string; text: string } | null>(null);
 
-/** Sends candidate feedback from a published list into its role's own conversation. */
+/**
+ * Sends candidate feedback from a published list into its role's own conversation. Only the newest
+ * list follows the role's live changes; an earlier list re-reads on its own feedback (round BU 12-12:
+ * every one of 15 lists re-read on each change, 38 calibrationRound calls a minute).
+ */
 export const RoleFeedbackContext = createContext<
-  { send: (text: string) => Promise<boolean>; refreshSignal: number } | null
+  { send: (text: string) => Promise<boolean>; refreshSignal: number; latestRoundId?: string } | null
 >(null);

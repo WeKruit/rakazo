@@ -28,7 +28,7 @@ export async function confirmedSends(
     ? {
         recruiterConfirmedSendAt: rows.map((row) => row.updatedAt.toISOString()),
         confirmedNote:
-          "The recruiter confirmed these sends on their card at these times (most recent first); nothing in this campaign is emailed without that confirmation.",
+          "The recruiter confirmed these sends on their card at these times (most recent first); nothing from this role is emailed without that confirmation.",
       }
     : {};
 }
@@ -63,7 +63,7 @@ export function repeatedSendRefusal(repeats: Map<string, string>): string {
   const who = [...repeats].map(
     ([email, at]) => `${email} (${at.slice(0, 16).replace("T", " ")} UTC)`,
   );
-  return `Nothing was sent and no card was shown: the recruiter already approved a first email to ${who.join(", ")} from another campaign, queued or sent.`;
+  return `Nothing was sent and no card was shown: the recruiter already approved a first email to ${who.join(", ")} from another role, queued or sent.`;
 }
 
 /**
@@ -96,12 +96,12 @@ export async function sendingElsewhere(
     // Unread is not "not sending": a send that cannot rule out a second first email stops.
     const campaign = await readCampaign(binding.campaignId).catch(() => {
       throw new Error(
-        `Nothing was sent: whether ${held.join(", ")} already ${held.length === 1 ? "gets" : "get"} a first email from another of this account's campaigns could not be read.`,
+        `Nothing was sent: whether ${held.join(", ")} already ${held.length === 1 ? "gets" : "get"} a first email from another of this account's roles could not be read.`,
       );
     });
     // Active (1) or completed (3): its people are being or have been emailed.
     if (campaign?.status !== 1 && campaign?.status !== 3) continue;
-    const name = typeof campaign.name === "string" ? campaign.name : "another campaign";
+    const name = typeof campaign.name === "string" ? campaign.name : "another role";
     for (const email of held) if (!found.has(email)) found.set(email, name);
   }
   return found;

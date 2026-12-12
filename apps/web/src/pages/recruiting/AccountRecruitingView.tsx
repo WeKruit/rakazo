@@ -431,7 +431,7 @@ export function AccountRecruitingView({
     feedback: t`Client feedback`,
     shortlist: t`Shortlist`,
     contacts: t`Contacts`,
-    sequence: t`Sequence`,
+    sequence: t`Sent emails`,
     inbox: t`Inbox`,
     interview: t`Interview`,
     tasks: t`Tasks`,

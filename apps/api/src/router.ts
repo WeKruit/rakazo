@@ -196,6 +196,7 @@ import {
   routineIntervalError,
   streamRecruitingOverview,
 } from "@rakazo/core";
+import { approvalRulesForList } from "./approval-rules.js";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   accountPlan,
@@ -6615,13 +6616,7 @@ export function createRouter(deps: RouterDeps) {
           },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         });
-        return rows.map((row) => ({
-          id: row.id,
-          effect: row.effect as ActionApprovalRule["effect"],
-          matchKind: row.matchKind as ActionApprovalRule["matchKind"],
-          matchValue: row.matchValue,
-          createdAt: row.createdAt.toISOString(),
-        }));
+        return approvalRulesForList(deps.prisma, context.actor.spaceId, rows);
       }),
       set: authed.approvalRules.set.handler(async ({ context, input }) => {
         if (input.matchKind === "egress") {
