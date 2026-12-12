@@ -83,8 +83,20 @@ export type SentPerson = {
 export async function readSentPeople(
   prisma: Pick<PrismaClient, "$queryRaw">,
   actor: Pick<Actor, "userId" | "spaceId">,
-  input: { roleId?: string; offset: number; limit: number },
-): Promise<{ items: SentPerson[]; nextOffset: number | null }> {
+  input: {
+    /** A role id or its role-<id> directory address. */
+    roleId?: string;
+    /** The role whose conversation this is, for an agent reading from a role chat. */
+    threadId?: string;
+    email?: string;
+    offset: number;
+    limit: number;
+  },
+): Promise<{
+  items: SentPerson[];
+  nextOffset: number | null;
+  counts: { emailed: number; waiting: number; replied: number };
+}> {
   const rows = await prisma.$queryRaw<
     {
       email: string;
@@ -96,9 +108,15 @@ export async function readSentPeople(
       last_reply_at: Date | null;
       next_at: Date | null;
       observed_at: Date;
+      emailed: bigint;
+      waiting: bigint;
+      replied: bigint;
     }[]
   >(Prisma.sql`
-    SELECT * FROM (
+    SELECT *, count(*) FILTER (WHERE last_sent_at IS NOT NULL) OVER () AS emailed,
+      count(*) FILTER (WHERE status = 'waiting') OVER () AS waiting,
+      count(*) FILTER (WHERE status = 'replied') OVER () AS replied
+    FROM (
       SELECT DISTINCT ON (o.email, o."roleId") o.email, person.name, o."roleId" AS role_id, r.title AS role_title,
         o.status, o."lastSentAt" AS last_sent_at, o."lastReplyAt" AS last_reply_at,
         o."nextAt" AS next_at, o."observedAt" AS observed_at
@@ -111,7 +129,14 @@ export async function readSentPeople(
         ORDER BY (o."roleId" = ANY(cp.role_ids)) DESC LIMIT 1
       ) person ON true
       WHERE o."userId" = ${actor.userId} AND o."spaceId" = ${actor.spaceId}
-        ${input.roleId ? Prisma.sql`AND o."roleId" = ${input.roleId}` : Prisma.empty}
+        ${input.roleId ? Prisma.sql`AND (o."roleId" = ${input.roleId} OR 'role-' || o."roleId" = ${input.roleId})` : Prisma.empty}
+        ${
+          input.threadId
+            ? Prisma.sql`AND o."roleId" = (SELECT t."activeRecruitingRoleId" FROM threads t
+                WHERE t.id = ${input.threadId} AND t."userId" = ${actor.userId} AND t."spaceId" = ${actor.spaceId})`
+            : Prisma.empty
+        }
+        ${input.email ? Prisma.sql`AND o.email = lower(${input.email})` : Prisma.empty}
       ORDER BY o.email, o."roleId", o."observedAt" DESC
     ) people
     ORDER BY GREATEST(last_reply_at, last_sent_at, next_at) DESC NULLS LAST, email
@@ -131,5 +156,10 @@ export async function readSentPeople(
       observedAt: row.observed_at.toISOString(),
     })),
     nextOffset: rows.length > input.limit ? input.offset + input.limit : null,
+    counts: {
+      emailed: Number(rows[0]?.emailed ?? 0),
+      waiting: Number(rows[0]?.waiting ?? 0),
+      replied: Number(rows[0]?.replied ?? 0),
+    },
   };
 }

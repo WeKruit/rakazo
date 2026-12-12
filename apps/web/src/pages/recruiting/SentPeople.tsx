@@ -55,6 +55,25 @@ export function SentPeople({
   return (
     <section className="mt-7 min-w-0" aria-label={t`People emailed`}>
       <h2 className="mb-3 text-base font-semibold">{t`People emailed`}</h2>
+      {/* The role tab keeps its own batch overview above; the account page has only these. */}
+      {people.length && !roleId ? (
+        <dl className="mb-4 grid grid-cols-3 gap-2">
+          {(
+            [
+              [t`Emailed`, read.data.counts.emailed],
+              [t`Waiting to send`, read.data.counts.waiting],
+              [t`Replied`, read.data.counts.replied],
+            ] as const
+          ).map(([label, value]) => (
+            <div key={label} className="min-w-0 rounded-lg border bg-muted/20 p-3">
+              <dt className="truncate text-xs text-muted-foreground">{label}</dt>
+              <dd className="mt-1 text-xl font-semibold tabular-nums">
+                {value.toLocaleString(i18n.locale)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {people.length ? (
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">

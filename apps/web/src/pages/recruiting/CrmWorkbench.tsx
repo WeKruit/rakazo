@@ -561,6 +561,9 @@ export function CrmRecruitingPanel(
     >
       {!nestedWorkspaceHeading ? (
         <header className="hire-section-header">
+          {candidateView && (bound.title ?? page?.selectedRole?.roleLabel) ? (
+            <p className="hire-section-context">{bound.title ?? page?.selectedRole?.roleLabel}</p>
+          ) : null}
           <h1>
             {candidateView
               ? t`Candidates`
@@ -571,7 +574,7 @@ export function CrmRecruitingPanel(
                   : null))}
           </h1>
           {candidateView ? (
-            <>
+            <div className="flex flex-wrap items-center gap-1">
               <nav aria-label={t`Candidate lists`} className="flex gap-1">
                 {[
                   ["contacts", t`Contacts`],
@@ -592,15 +595,14 @@ export function CrmRecruitingPanel(
                   );
                 })}
               </nav>
-              {(bound.title ?? page?.selectedRole?.roleLabel) ? (
-                <p>{bound.title ?? page?.selectedRole?.roleLabel}</p>
-              ) : null}
               <RoleDetailsMenu />
-            </>
+            </div>
           ) : null}
           {page?.selectedRole ? <p>{page.selectedRole.clientLabel}</p> : null}
         </header>
       ) : null}
+      {/* With a role conversation, its own panel shows the lead under the same title. */}
+      {agent ? null : props.headerLead}
       {agent && !bound.done ? (
         <TabLoading />
       ) : nativeShortlist ||

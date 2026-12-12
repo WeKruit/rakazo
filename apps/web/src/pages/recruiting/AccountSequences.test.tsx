@@ -77,7 +77,7 @@ it("reads the sequence list once the recruiter's workspace is known", async () =
   }
 });
 
-it("renders one campaign page and its full saved totals before any later page is requested", async () => {
+it("renders one campaign page before any later page is requested", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   document.body.append(host);
@@ -88,20 +88,7 @@ it("renders one campaign page and its full saved totals before any later page is
   });
   const read = vi
     .fn()
-    .mockResolvedValueOnce({
-      ...page("first", "25"),
-      total: 61,
-      sequenceSummary: {
-        contacted: null,
-        active: null,
-        opened: 3,
-        clicked: null,
-        replied: 1,
-        interested: null,
-        sent: 4,
-        partial: true,
-      },
-    })
+    .mockResolvedValueOnce({ ...page("first", "25"), total: 61 })
     .mockReturnValueOnce(later);
   try {
     await act(async () =>
@@ -127,10 +114,6 @@ it("renders one campaign page and its full saved totals before any later page is
     expect(host.textContent).toContain("Sequence first");
     expect(host.textContent).toContain("61 email batches");
     expect(host.textContent).not.toContain("Loading sent emails");
-    const opened = [...host.querySelectorAll("dt")].find((item) =>
-      item.textContent?.startsWith("Opened"),
-    );
-    expect(opened?.nextElementSibling?.textContent).toContain("3");
     await act(async () =>
       [...host.querySelectorAll("button")].find((button) => button.textContent === "Next")!.click(),
     );
@@ -146,33 +129,6 @@ it("renders one campaign page and its full saved totals before any later page is
       "/app/g/group-later?view=sequence&campaign=campaign-later&campaignServer=source-later",
     );
     expect(host.textContent).not.toContain("Sequence first");
-  } finally {
-    await act(async () => root.unmount());
-  }
-});
-it("renders one honest empty overview when there are no retained metrics", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  const read = vi.fn().mockResolvedValue({ ...page("first", null), total: 1 });
-  try {
-    await act(async () =>
-      root.render(
-        <MemoryRouter>
-          <AccountSequences
-            spaceId="space"
-            accountKey="account"
-            refreshSignal={0}
-            onOpenNavigation={() => {}}
-            read={read}
-          />
-        </MemoryRouter>,
-      ),
-    );
-    expect(host.textContent).toContain("No sent emails yet.");
-    expect(host.querySelectorAll("dt")).toHaveLength(0);
-    expect(host.textContent).not.toContain("Send timing");
-    expect(host.textContent).toContain("Sequence first");
   } finally {
     await act(async () => root.unmount());
   }

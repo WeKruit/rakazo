@@ -131,37 +131,35 @@ function RecruitingWorkspace(props: Props & { userId?: string; ownerName?: strin
     >
       {shortlistView || contactsView ? (
         <header className="hire-section-header">
+          {workspace ? <p className="hire-section-context">{workspace.role.title}</p> : null}
           <h1>
             <Trans>Candidates</Trans>
           </h1>
-          <nav aria-label={t`Candidate lists`} className="flex gap-1">
-            {[
-              ["contacts", t`Contacts`],
-              ["shortlist", t`Shortlist`],
-            ].map(([view, label]) => {
-              const next = new URLSearchParams(params);
-              next.set("view", view!);
-              next.delete("detail");
-              return (
-                <Link
-                  key={view}
-                  to={`?${next}`}
-                  aria-current={
-                    (view === "shortlist" ? shortlistView : contactsView) ? "page" : undefined
-                  }
-                  className={`rounded-md px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-ring ${(view === "shortlist" ? shortlistView : contactsView) ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </nav>
-          {workspace ? (
-            <>
-              <p>{workspace.role.title}</p>
-              <RoleDetailsMenu />
-            </>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-1">
+            <nav aria-label={t`Candidate lists`} className="flex gap-1">
+              {[
+                ["contacts", t`Contacts`],
+                ["shortlist", t`Shortlist`],
+              ].map(([view, label]) => {
+                const next = new URLSearchParams(params);
+                next.set("view", view!);
+                next.delete("detail");
+                return (
+                  <Link
+                    key={view}
+                    to={`?${next}`}
+                    aria-current={
+                      (view === "shortlist" ? shortlistView : contactsView) ? "page" : undefined
+                    }
+                    className={`rounded-md px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-ring ${(view === "shortlist" ? shortlistView : contactsView) ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {label}
+                  </Link>
+                );
+              })}
+            </nav>
+            {workspace ? <RoleDetailsMenu /> : null}
+          </div>
           {/* Contacts counts every person it lists, search results and CRM records alike. */}
           {shortlistView && candidatePage ? (
             <p>
@@ -174,6 +172,7 @@ function RecruitingWorkspace(props: Props & { userId?: string; ownerName?: strin
           ) : null}
         </header>
       ) : null}
+      {props.headerLead}
       {presentation !== "workspace" ? (
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-medium">

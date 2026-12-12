@@ -24,4 +24,10 @@ export const ListSentPeopleInput = z.strictObject({
 export const ListSentPeopleOutput = z.strictObject({
   items: z.array(SentPersonSchema),
   nextOffset: z.number().int().nullable(),
+  /** Over every person the read matches, not only this page. */
+  counts: z.strictObject({
+    emailed: z.number().int().nonnegative(),
+    waiting: z.number().int().nonnegative(),
+    replied: z.number().int().nonnegative(),
+  }),
 });
