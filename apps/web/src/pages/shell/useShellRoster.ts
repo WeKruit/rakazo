@@ -1,4 +1,13 @@
-import type { Bot, BotSection, Group, Me, ProductEvent, SearchHit, Space } from "@rakazo/contracts";
+import type {
+  Bot,
+  BotSection,
+  Group,
+  Me,
+  ProductEvent,
+  SearchHit,
+  SidebarBotState,
+  Space,
+} from "@rakazo/contracts";
 import { reorderBotTo, runAccountSubscription } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -390,7 +399,8 @@ export function useShellRoster({
   // The account's one live stream keeps every bot and role current, in every tab, and passes on
   // recruiting data changes; each (re)connect opens with the full state, so nothing polls.
   const listsRef = useRef({ bots, groups });
-  const readingGroups = useRef(new Set<string>());
+  // A conversation being read for the first time, with the newest frame sent for it meanwhile.
+  const readingGroups = useRef(new Map<string, SidebarBotState>());
   listsRef.current = { bots, groups };
   useEffect(() => {
     const spaceId = bootstrapMe?.spaceId;
@@ -425,14 +435,22 @@ export function useShellRoster({
           // whole roster (round AM: six new roles each re-read the roster, 99 statements each, as
           // their chats opened). The frame carries its role link and progress.
           const groupId = frame.groupId;
-          if (readingGroups.current.has(groupId)) return;
-          readingGroups.current.add(groupId);
+          // The stream sends a row only when it changes, so a frame that arrives during the read
+          // is the row's latest state and is applied after it, never dropped.
+          const reading = readingGroups.current.has(groupId);
+          readingGroups.current.set(groupId, frame);
+          if (reading) return;
           void rpc.groups
             .get({ groupId })
             .then(({ messages: _messages, ...group }) => {
+              const latest = readingGroups.current.get(groupId) ?? frame;
               const lists = listsRef.current;
-              if (group.archivedAt || lists.groups.some((known) => known.id === groupId)) return;
-              const added = applyAccountFrame({ ...lists, groups: [group, ...lists.groups] }, frame);
+              if (group.archivedAt) return;
+              const known = lists.groups.some((row) => row.id === groupId);
+              const added = applyAccountFrame(
+                known ? lists : { ...lists, groups: [group, ...lists.groups] },
+                latest,
+              );
               listsRef.current = { bots: added.bots, groups: added.groups };
               setGroups(added.groups);
             })
