@@ -354,6 +354,9 @@ export class InstantlyEmulator {
         // A reply sent through the API is a manually sent email (3), not a campaign step (1).
         3,
       );
+      // The service keeps a reply's copies on its email record (cc_address_email_list, bcc_…).
+      for (const field of ["cc_address_email_list", "bcc_address_email_list"] as const)
+        if (typeof body[field] === "string" && body[field]) (reply as Row)[field] = body[field];
       return reply;
     }
     const email = this.emails.find((row) => row.id === id);
