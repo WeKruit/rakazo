@@ -2095,6 +2095,10 @@ msgstr ""
 msgid "Email: {0}"
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Emailed"
+msgstr ""
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Emailed: {emailedNames}"
 msgstr ""
@@ -2410,6 +2414,10 @@ msgstr ""
 msgid "Go to page"
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Going out now"
+msgstr ""
+
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Good example"
 msgstr ""
@@ -2686,6 +2694,10 @@ msgstr ""
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Last contacted"
+msgstr ""
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Last email"
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
@@ -3129,6 +3141,10 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Next email"
+msgstr ""
+
 #: src/components/ListPager.tsx
 msgid "Next page"
 msgstr ""
@@ -3260,6 +3276,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "No observed reply"
+msgstr ""
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "No one emailed yet."
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -3691,10 +3711,6 @@ msgstr ""
 msgid "Overdue ({0})"
 msgstr ""
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Overview"
-msgstr ""
-
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Owner"
 msgstr ""
@@ -3799,6 +3815,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Period"
+msgstr ""
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Person"
 msgstr ""
 
 #: src/lib/message-text.ts
@@ -4931,10 +4951,6 @@ msgstr "Enviando…"
 msgid "Sent"
 msgstr ""
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Sent (all time): {sentTotal}"
-msgstr ""
-
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Sent email"
@@ -5837,6 +5853,11 @@ msgstr ""
 #: src/components/SoftwareUpdateSection.tsx
 msgid "Updated"
 msgstr "Actualizado"
+
+#. placeholder {0}: when(person.observedAt)
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Updated {0}"
+msgstr ""
 
 #: src/pages/Legal.tsx
 msgid "Updated {UPDATED}"

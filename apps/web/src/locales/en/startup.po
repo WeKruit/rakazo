@@ -2095,6 +2095,10 @@ msgstr "Email verified. Sign in to continue."
 msgid "Email: {0}"
 msgstr "Email: {0}"
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Emailed"
+msgstr "Emailed"
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Emailed: {emailedNames}"
 msgstr "Emailed: {emailedNames}"
@@ -2410,6 +2414,10 @@ msgstr "Go to email {0}"
 msgid "Go to page"
 msgstr "Go to page"
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Going out now"
+msgstr "Going out now"
+
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Good example"
 msgstr "Good example"
@@ -2687,6 +2695,10 @@ msgstr "Last activity"
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Last contacted"
 msgstr "Last contacted"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Last email"
+msgstr "Last email"
 
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Last replied"
@@ -3129,6 +3141,10 @@ msgstr "New role"
 msgid "Next"
 msgstr "Next"
 
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Next email"
+msgstr "Next email"
+
 #: src/components/ListPager.tsx
 msgid "Next page"
 msgstr "Next page"
@@ -3261,6 +3277,10 @@ msgstr "No observations in this period"
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "No observed reply"
 msgstr "No observed reply"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "No one emailed yet."
+msgstr "No one emailed yet."
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "No one has been emailed yet."
@@ -3691,10 +3711,6 @@ msgstr "Overall: {direction}"
 msgid "Overdue ({0})"
 msgstr "Overdue ({0})"
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Overview"
-msgstr "Overview"
-
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Owner"
 msgstr "Owner"
@@ -3800,6 +3816,10 @@ msgstr "People, deduplicated by saved identity."
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Period"
 msgstr "Period"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Person"
+msgstr "Person"
 
 #: src/lib/message-text.ts
 #: src/pages/shell/chat-context.tsx
@@ -4931,10 +4951,6 @@ msgstr "Sending…"
 msgid "Sent"
 msgstr "Sent"
 
-#: src/pages/recruiting/AccountSequences.tsx
-msgid "Sent (all time): {sentTotal}"
-msgstr "Sent (all time): {sentTotal}"
-
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Sent email"
@@ -5837,6 +5853,11 @@ msgstr "Update pending. Refresh to check."
 #: src/components/SoftwareUpdateSection.tsx
 msgid "Updated"
 msgstr "Updated"
+
+#. placeholder {0}: when(person.observedAt)
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Updated {0}"
+msgstr "Updated {0}"
 
 #: src/pages/Legal.tsx
 msgid "Updated {UPDATED}"

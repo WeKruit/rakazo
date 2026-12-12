@@ -44,7 +44,7 @@ for (const width of [1440, 390]) {
       return route.fulfill({ json: { json: { items: [person], total: 1, nextCursor: null } } });
     });
     await page.goto("/app?view=sequence&role=all");
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sent emails", exact: true })).toBeVisible();
     for (let opening = 0; opening < 2; opening++) {
       if (opening === 0) {
         await page.getByRole("textbox", { name: "Search sent emails", exact: true }).focus();
@@ -110,7 +110,7 @@ test("search uses the selected Space and shows contacts while bootstrap and othe
   });
   try {
     await page.goto("/app?view=sequence&role=all");
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sent emails", exact: true })).toBeVisible();
     expect(bootstrapRequested).toBe(true);
     await page.keyboard.press("Control+k");
     const dialog = page.getByRole("dialog", { name: "Search", exact: true });

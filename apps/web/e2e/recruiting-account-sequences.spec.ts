@@ -9,17 +9,24 @@ for (const width of [1440, 390, 320])
     const main = page.getByTestId("account-sequences");
     await expect(main).toBeVisible();
     await expect(main.getByRole("heading", { name: "Sent emails", exact: true })).toBeVisible();
-    await expect(main.locator("dt")).toHaveText([
-      "Contacted",
-      "Active",
-      "Opened",
-      "Replied",
-      "Interested",
-    ]);
-    await expect(main.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
     await expect(main.getByRole("combobox", { name: "Date range" })).toHaveCount(0);
-    await expect(main.getByRole("heading", { name: "Schedule", exact: true })).toBeVisible();
-    await expect(main.getByRole("columnheader")).toHaveText([
+    const people = main.getByRole("region", { name: "People emailed" });
+    // One count source: the tiles count the same people the table lists.
+    await expect(people.locator("dt")).toHaveText(["Emailed", "Waiting to send", "Replied"]);
+    await expect(people.locator("dd")).toHaveText(["1", "1", "1"]);
+    await expect(people.getByRole("columnheader")).toHaveText([
+      "Person",
+      "Role",
+      "Last email",
+      "Next email",
+      "Status",
+    ]);
+    await expect(people.getByRole("row", { name: /Ada Lovelace/ })).toContainText("Replied");
+    await expect(people.getByRole("row", { name: /grace@example\.com/ })).toContainText(
+      "Waiting to send",
+    );
+    const sets = main.getByRole("region", { name: "Emails by role" });
+    await expect(sets.getByRole("columnheader")).toHaveText([
       "Name",
       "Total",
       "Active",
@@ -55,7 +62,7 @@ for (const width of [1440, 390, 320])
       path: test.info().outputPath(`global-sequences-${width}.png`),
       fullPage: true,
     });
-    await main.getByRole("table").scrollIntoViewIfNeeded();
+    await sets.getByRole("table").scrollIntoViewIfNeeded();
     await page.screenshot({
       path: test.info().outputPath(`global-sequences-table-${width}.png`),
       fullPage: true,
@@ -143,7 +150,9 @@ for (const width of [1440, 390])
     await page.goto("/app?view=sequence&role=all");
     const main = page.getByTestId("account-sequences");
     await expect(main.getByRole("link", { name: "Saved campaign 1", exact: true })).toBeVisible();
-    await expect(main.locator("tbody tr")).toHaveCount(25);
+    await expect(
+      main.getByRole("region", { name: "Emails by role" }).locator("tbody tr"),
+    ).toHaveCount(25);
     await expect(main).toContainText("61 email batches");
     expect(reads).toHaveLength(1);
     expect(reads[0]).toMatchObject({ sequenceSummary: true, limit: 25 });

@@ -11,7 +11,8 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { DeferredPopover } from "../../components/DeferredPopover";
 import { rpc } from "../../lib/rpc";
-import { SequenceOverview, sequenceObservations } from "./SequenceOverview";
+import { SentPeople } from "./SentPeople";
+import { sequenceObservations } from "./SequenceOverview";
 import { campaignName } from "./SequenceTab";
 import { RecruitingReadCacheContext, useKeyedRead } from "./shared";
 
@@ -77,7 +78,6 @@ export function AccountSequences({
     rows: Row[];
     nextCursor: string | null;
     total: number;
-    summary: RecruitingAccountViewOutput["sequenceSummary"];
     pending: boolean;
     changes: Row[];
   };
@@ -272,7 +272,6 @@ export function AccountSequences({
         changes,
         nextCursor: page.nextCursor,
         total: page.total ?? rows.length,
-        summary: page.sequenceSummary,
       };
       if (!pendingKeys.length) return built;
       if (!signal?.aborted) setPendingPage(built);
@@ -289,8 +288,6 @@ export function AccountSequences({
   const data = lastPage.current;
   const filtered = current?.rows ?? [];
   const roles = data?.accountKey === accountKey ? data.roles : [];
-  const summary = current?.summary;
-  const sentTotal = summary?.sent ?? null;
   const count = (value: number | null, partial = false) =>
     value === null ? "—" : `${partial ? "≥ " : ""}${value.toLocaleString()}`;
   return (
@@ -317,24 +314,11 @@ export function AccountSequences({
           <ArrowUpRight size={14} aria-hidden />
         </Button>
       </header>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">{t`Overview`}</h2>
-        <span className="text-xs text-muted-foreground">{t`All time`}</span>
-      </div>
-      {current && !current.pending ? (
-        <SequenceOverview
-          sendContext={sentTotal !== null ? t`Sent (all time): ${sentTotal}` : undefined}
-          replied={summary?.replied ?? null}
-          overviewCounts={{
-            contacted: summary?.contacted ?? null,
-            active: summary?.active ?? null,
-            opened: summary?.opened ?? null,
-            replied: summary?.replied ?? null,
-            interested: summary?.interested ?? null,
-          }}
-          overviewPartial={summary?.partial ?? true}
-        />
-      ) : null}
+      <SentPeople
+        spaceId={spaceId}
+        {...(role !== "all" ? { roleId: role } : {})}
+        refreshSignal={refreshSignal}
+      />
       <section className="mt-7 min-w-0" aria-label={t`Emails by role`}>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <div className="relative min-w-44 flex-1 sm:max-w-72">

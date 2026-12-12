@@ -4444,16 +4444,22 @@ describe("local native Instantly campaign and lead tools", () => {
   // Audit 11-29 D2: only a TypeError counted as uncertain, and the safe fetch rewraps it, so a
   // write that timed out, was stopped or got a 5xx after it left was reported as failed.
   it.each([
-    ["timed out", () => Promise.reject(new DOMException("timeout", "TimeoutError")), true],
-    ["answered 503", () => Promise.resolve(new Response("busy", { status: 503 })), true],
+    [
+      "timed out",
+      () => Promise.reject(new DOMException("timeout", "TimeoutError")),
+      true,
+      undefined,
+    ],
+    ["answered 503", () => Promise.resolve(new Response("busy", { status: 503 })), true, 503],
     [
       "answered 400",
       () => Promise.resolve(Response.json({ message: "bad" }, { status: 400 })),
       false,
+      400,
     ],
   ] as const)(
     "a write that %s after it left is judged by its answer",
-    async (_, answer, unknown) => {
+    async (_, answer, unknown, status) => {
       const f = fixture();
       const fetch = globalThis.fetch;
       vi.stubGlobal(
@@ -4473,6 +4479,7 @@ describe("local native Instantly campaign and lead tools", () => {
           type: "error",
           message: expect.any(String),
           ...(unknown ? { outcome: "uncertain" } : {}),
+          ...(status ? { status } : {}),
         },
       ]);
     },
@@ -5872,7 +5879,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           queued: true,
           firstEmailAt: "2026-11-13T15:00:00.000Z",
-          state: expect.stringContaining("first email goes out Fri 09:00 America/Chicago"),
+          state: expect.stringContaining("first email goes out Fri Nov 13 09:00 America/Chicago"),
         });
       } finally {
         vi.useRealTimers();
@@ -5891,7 +5898,7 @@ describe("local native Instantly campaign and lead tools", () => {
         const read = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
         expect(read).toMatchObject({
           notEmailedYet: ["abe@x.test"],
-          firstEmailGoesOut: "Fri 09:00 America/Chicago",
+          firstEmailGoesOut: "Fri Nov 13 09:00 America/Chicago",
           state: expect.stringContaining("waiting for the sending hours"),
         });
         expect(read.emailed).toHaveLength(f.state.campaignLeads.length - 1);
