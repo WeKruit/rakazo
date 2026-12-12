@@ -230,7 +230,7 @@ function roundOutcome(
   value: unknown,
   request?: {
     target: number | null;
-    verified: number;
+    counted: number;
     remaining: number | null;
     searching: boolean;
     stopped: boolean;
@@ -524,7 +524,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
             output,
             state && {
               target: state.target,
-              verified: state.verified,
+              counted: state.counted,
               remaining: state.remaining,
               searching: state.searching,
               stopped: state.stopped,

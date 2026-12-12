@@ -417,7 +417,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     const listed = await prisma.message.findMany({ where: { threadId: thread.id, role: "bot" } });
     expect(listed).toHaveLength(1);
     expect(JSON.stringify(listed[0]!.blocks)).toContain(rounds[0]!.effectId);
-    expect(await recruiting.roleRequestState(prisma, scope, roleId)).toMatchObject({ verifiedNotShownInChat: [] });
+    expect(await recruiting.roleRequestState(prisma, scope, roleId)).toMatchObject({ qualifyingNotShownInChat: [] });
     // Posted under a run of its own, settled at once, so the role's next turn can open; or under
     // the run waiting on the card, which keeps waiting.
     const posting = await prisma.run.findUniqueOrThrow({ where: { id: listed[0]!.runId! } });

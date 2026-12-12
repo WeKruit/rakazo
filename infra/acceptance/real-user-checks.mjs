@@ -109,6 +109,9 @@ export const similar = (a, b) => {
 
 // Every recruiter message gets a visible reply within this long, even while work runs.
 export const FIRST_REPLY_MS = 10_000;
+// The target is a range (user, 2026-12-11): a few seconds over it is noted, not a failure; past
+// this edge it fails.
+export const FIRST_REPLY_LIMIT_MS = 14_000;
 /** The questions a message asks the recruiter; quoted text and email drafts are not its own. */
 export const questionsIn = (text) =>
   text
@@ -361,7 +364,7 @@ export function conversationChecks(messages, { recruiter } = {}) {
       (item.requestMessageIds === undefined || item.requestMessageIds.includes(message.id)),
     );
     const waited = first && message.at ? Date.parse(first.at) - Date.parse(message.at) : 0;
-    if (waited > FIRST_REPLY_MS)
+    if (waited > FIRST_REPLY_LIMIT_MS)
       failures.push(
         `slow first reply: ${Math.round(waited / 1000)} s after "${message.text.slice(0, 40)}"`,
       );
