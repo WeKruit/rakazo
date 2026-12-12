@@ -233,6 +233,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                   subject: input.subject,
                   body: input.body,
                   open_questions: input.open_questions ?? [],
+                  instructions_to_assistant: null,
                 };
         assertSchedulingCall(plan, operation, route, providerArgs);
         if (operation === "book" && plan.interviewerIsOrganizer)
