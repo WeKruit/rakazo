@@ -29,6 +29,9 @@ describe("role people", () => {
       countedUnconfirmed: 1,
       // Rounds BA–BB 12-11: a question about one requirement is answered from this, not a recount.
       countedUnconfirmedByMissing: [{ missing: ["Fintech"], people: 1 }],
+      // Round BR 12-12: with only a total, Kruit said people with a requirement unconfirmed "do not meet" it.
+      notCountingByGrade: { Partial: 1 },
+      notCountingByMissing: [{ missing: ["Fintech"], people: 1 }],
       distinctLinkedIn: 3,
     });
   });

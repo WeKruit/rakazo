@@ -139,6 +139,8 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
   };
   const linkedin = new Set<string>();
   const byMissing = new Map<string, { missing: string[]; people: number }>();
+  const notCountingByMissing = new Map<string, { missing: string[]; people: number }>();
+  const notCountingByGrade: Record<string, number> = {};
   for (const person of people.values()) {
     counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
     if (person.state) counts[person.state === "verified" ? "qualifying" : person.state === "pending" ? "notCounting" : person.state] += 1;
@@ -156,8 +158,21 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
       group.people += 1;
       byMissing.set(JSON.stringify(missing), group);
     }
+    if (person.state === "pending" && person.kind === "candidate") {
+      const grade = person.grade ?? "ungraded";
+      notCountingByGrade[grade] = (notCountingByGrade[grade] ?? 0) + 1;
+      if (person.unconfirmed.length) {
+        const missing = [...person.unconfirmed].sort();
+        const group = notCountingByMissing.get(JSON.stringify(missing)) ?? { missing, people: 0 };
+        group.people += 1;
+        notCountingByMissing.set(JSON.stringify(missing), group);
+      }
+    }
     if (person.linkedinKey) linkedin.add(person.linkedinKey);
   }
+  if (Object.keys(notCountingByGrade).length) counts.notCountingByGrade = notCountingByGrade;
+  if (notCountingByMissing.size)
+    counts.notCountingByMissing = [...notCountingByMissing.values()].sort((a, b) => b.people - a.people);
   counts.distinctLinkedIn = linkedin.size;
   if (byMissing.size)
     counts.countedUnconfirmedByMissing = [...byMissing.values()].sort((a, b) => b.people - a.people);
