@@ -206,8 +206,8 @@ export async function resolveMailMaterials(
     if (previous && previous.outcome !== "needs_clarification") {
       if (
         isDeepStrictEqual(
-          { ...previous, recruiterUpdate: undefined, instructionsToAssistant: undefined },
-          { ...decision, recruiterUpdate: undefined, instructionsToAssistant: undefined },
+          { ...previous, recruiterUpdate: undefined },
+          { ...decision, recruiterUpdate: undefined },
         )
       )
         return previous;

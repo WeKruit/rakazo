@@ -38,7 +38,7 @@ export async function checkNewTenantMailbox({ app, rpc, emulator, sender, candid
   localModel.turn({
     anchor: received.id,
     tool: "recruiting_notes",
-    input: { operation: "resolve_mail_materials", suppliedCategories: [], instructionsToAssistant: null, sourceId: serverId, providerMessageId: received.id,
+    input: { operation: "resolve_mail_materials", suppliedCategories: [], sourceId: serverId, providerMessageId: received.id,
       outcome: "no_new_material", reason: "Riley expressed interest without providing a new document or contact.",
       recruiterUpdate: "Riley replied that they would like to learn more about this opening." },
     text: "Riley is interested in learning more about this role.",
