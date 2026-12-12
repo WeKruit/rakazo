@@ -589,7 +589,7 @@ export async function recruitingSendReceipts(
       updatedAt: Date;
       decision: boolean | null;
       decisionAt: Date | null;
-      standingApproval: { ruleId: string; chosenAt: string } | null;
+      standingApproval: { ruleId: string | null; chosenAt: string | null } | null;
       requestMessageId: string | null;
       requestMessage: Array<{ kind: string; text?: string }> | null;
       laterMessageId: string | null;
@@ -630,9 +630,10 @@ export async function recruitingSendReceipts(
            e.kind ~ '(^|_)activate_campaign$' AS campaign, direct.gmail AS "gmailBatch",
            e.status, e.request, e.result, e."updatedAt",
            CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'always' THEN true
-             WHEN 'deny' THEN false ELSE CASE WHEN e.result ? 'standingApproval' THEN true END
-             END AS decision, press."createdAt" AS "decisionAt",
-           e.result->'standingApproval' AS "standingApproval",
+             WHEN 'deny' THEN false ELSE CASE WHEN standing.recorded THEN true END
+             END AS decision, COALESCE(press."createdAt", CASE WHEN standing.recorded THEN m."createdAt" END) AS "decisionAt",
+           CASE WHEN press.payload IS NULL AND standing.recorded THEN COALESCE(e.result->'standingApproval',
+             jsonb_build_object('ruleId', rule.id, 'chosenAt', rule."createdAt")) END AS "standingApproval",
            source.id AS "requestMessageId", source.blocks AS "requestMessage",
            words.id AS "laterMessageId", words.blocks AS "recruiterWords"
     FROM threads t
@@ -658,6 +659,13 @@ export async function recruitingSendReceipts(
         AND a.payload->>'messageId'=m.id AND a.payload->>'answeredByUserId'=${userId}
       ORDER BY a.seq DESC LIMIT 1
     ) press ON true
+    -- A send made under the recruiter's don't-ask-again choice leaves an answered record card and
+    -- no press; the provider's result later replaces the effect's, so the card is the lasting record.
+    CROSS JOIN LATERAL (SELECT (b->>'standingSend' IS NOT NULL AND b->>'status'='answered'
+      AND b->>'answer'='always') OR e.result ? 'standingApproval' AS recorded) standing
+    LEFT JOIN action_approval_rules rule ON standing.recorded AND rule."spaceId"=${spaceId}
+      AND rule."createdByUserId"=${userId} AND rule.effect='always_allow' AND rule."matchKind"='role_send'
+      AND rule."matchValue"=t.id||':'||(b->>'standingSend')
     LEFT JOIN messages words ON words.id=e.result->'cardConfirmation'->>'messageId'
       AND words."threadId"=t.id AND words.role='user' AND words."botId" IS NULL
     WHERE t."userId"=${userId} AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId}
