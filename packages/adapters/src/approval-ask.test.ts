@@ -411,7 +411,7 @@ describe("buildApprovalAskBlock", () => {
       },
     });
     expect(block.detail).toContain("发送时间：立即发送");
-    expect(block.detail).toContain("外联状态：已启用");
+    expect(block.detail).toContain("发送状态：已启用");
     expect(block.detail).toContain("收件人（1）");
     expect(block.detail).toContain("主题：Send time: Now");
     expect(block.detail?.match(/Warmup: warming up/g)).toHaveLength(1);
@@ -476,7 +476,6 @@ describe("buildApprovalAskBlock", () => {
         "Role: Founding Engineer",
         "From: team@example.test",
         "Sending address: ready to send",
-        "Warmup: warming up",
         "To (1):",
         "- Ada Lovelace <ada@example.test>",
         "  Subject: Founding role",
@@ -487,7 +486,7 @@ describe("buildApprovalAskBlock", () => {
         "  Body:",
         "  Ada?",
         "Send time: now",
-        "Campaign: paused; this send resumes it",
+        "Sending: paused; this send resumes it",
         "",
         "Confirm sending these emails to these recipients",
       ].join("\n"),
