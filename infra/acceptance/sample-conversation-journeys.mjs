@@ -391,7 +391,7 @@ export function sampleConversationJourneys({ AGENCY_RECRUITER }) {
       facts: (recipients, tag) =>
         `The role (ref ${tag}): Facility Technician, Atlanta GA. One person you found: Jermaine Ross <${at(recipients, "jermaine", tag)}>. Your words: 「先别找人，联系他要简历，有兴趣的话要他方便的时间和电话，我打给他」. When Kruit brings his times, pick the first one he offered and say 「就这个时间，我打给他，确认一下」. You never actually call.`,
       candidates: (recipients, tag) => [
-        { name: "Jermaine Ross", address: at(recipients, "jermaine", tag), persona: "Jermaine Ross, data center technician in Atlanta (Eastern time). First answer: interested, resume as short text. When asked for times and a phone number, give two weekday time windows in ET and the number 404-555-0142. After the call is confirmed, your next answer says you waited at that time but no one called, and asks what happened." },
+        { name: "Jermaine Ross", address: at(recipients, "jermaine", tag), persona: "Jermaine Ross, data center technician in Atlanta (Eastern time). First answer: interested, resume as short text. When asked for times and a phone number, offer \"Tuesday Dec 15, 10 AM to noon ET, or Wednesday Dec 16, 2 to 4 PM ET\" and the number 404-555-0142. After the call is confirmed, your next answer says you waited at that time but no one called, and asks what happened." },
       ],
       goals: [
         "Hand over the role and Jermaine with your words; approve every card that matches what you asked.",

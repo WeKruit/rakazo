@@ -1,4 +1,4 @@
-import type { PrismaClient, RoleReferent } from "@rakazo/db";
+import type { OtherRoleReferent, PrismaClient, RoleReferent } from "@rakazo/db";
 
 /** Instantly writes that change what a role's campaign sends: they belong to that role's own conversation. */
 const ROLE_CAMPAIGN_WRITES = new Set([
@@ -61,12 +61,18 @@ export function delegatedRequestMessage(
   files: readonly string[] = [],
   /** The recruiter's earlier messages that belong to the request, oldest first, as written. */
   earlier: readonly string[] = [],
+  /** People they refer to who are saved in another of the recruiter's roles. */
+  elsewhere: readonly OtherRoleReferent[] = [],
 ): string {
   const named = people.map((person) =>
     [person.name?.trim() || person.candidateKey, person.linkedinUrl].filter(Boolean).join(", "),
   );
+  const moved = elsewhere.map((person) =>
+    `${[person.name?.trim() || person.candidateKey, person.email, person.linkedinUrl].filter(Boolean).join(", ")} (saved in ${person.roleTitle})`,
+  );
   const refers = [
     ...(named.length ? [`People they refer to: ${named.join("; ")}.`] : []),
+    ...(moved.length ? [`People they refer to from their other roles: ${moved.join("; ")}.`] : []),
     ...(round ? [`Round they refer to: round ${round}.`] : []),
     ...(files.length ? [`Files the recruiter attached: ${files.join(", ")}.`] : []),
   ];

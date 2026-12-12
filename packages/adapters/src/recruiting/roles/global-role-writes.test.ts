@@ -43,6 +43,13 @@ describe("otherRoleWriteRefusal", () => {
 });
 
 describe("delegatedRequestMessage", () => {
+  it("carries a person saved in another role with how to reach them", () => {
+    // 12-12 sample-candidate-other-role: moved to Sales Manager, the role asked the recruiter for her email.
+    const message = delegatedRequestMessage("put her in Sales Manager", [], undefined, [], [], [
+      { candidateKey: "contact:jing@example.test", name: "Jing Tao", email: "jing@example.test", linkedinUrl: null, roleTitle: "Product Manager" },
+    ]);
+    expect(message).toContain("Jing Tao, jing@example.test (saved in Product Manager)");
+  });
   it("carries the recruiter's words and only the people and round they refer to", () => {
     // Staging 11-15: Kruit's brief turned "find more like the rest" into "find the next 20 people".
     const words = "3 and 10 aren't a fit, find more like the rest";

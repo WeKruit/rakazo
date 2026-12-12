@@ -7,6 +7,8 @@ export const SentPersonSchema = z.strictObject({
   name: z.string().nullable(),
   roleId: z.string().nullable(),
   roleTitle: z.string().nullable(),
+  /** The role is archived: its chat is closed until the role is restored. */
+  roleArchived: z.boolean(),
   status: z.enum(["waiting", "sent", "replied", "paused", "stopped", "bounced", "unsubscribed"]),
   lastSentAt: z.string().nullable(),
   lastReplyAt: z.string().nullable(),
