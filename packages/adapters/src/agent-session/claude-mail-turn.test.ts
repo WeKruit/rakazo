@@ -10,9 +10,6 @@ const native = vi.hoisted(() => ({
   delivered: vi.fn(),
   finish: vi.fn(),
   dispatch: vi.fn(),
-  receipt: vi.fn(
-    async (..._args: unknown[]): Promise<{ cardMessageId: string; text: string } | null> => null,
-  ),
   approvalMailbox: vi.fn(),
   connectorTools: vi.fn((): { name: string }[] => []),
   capturedInput: vi.fn(),
@@ -41,7 +38,6 @@ vi.mock("../candidate-mail-disposition.js", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
 vi.mock("../send-confirmation.js", () => ({ closeUnusedCardConfirmations: vi.fn() }));
-vi.mock("./reply-notice.js", () => ({ confirmedReplyNotice: native.receipt }));
 vi.mock("./session-load.js", () => ({
   RECRUITING_CLAUDE_MODEL: "fake",
   recruitingClaudeEffort: vi.fn(),
@@ -143,7 +139,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
       findFirst: async (args?: { where?: { body?: { path?: string[] }; id?: string } }) =>
         args?.where?.body?.path?.[1] === "stop_reason"
           ? (state.get("answeredAfter") ?? null)
-          : state.has("waitingCard")
+          : state.has("waitingCard") || state.has("transcript")
             ? { id: "transcript" }
             : (state.get("transcriptInputs") as { id: string }[] | undefined)?.some((row) => row.id === args?.where?.id)
               ? { seq: 1 }
@@ -598,6 +594,29 @@ it("retains the original across a native card, worker restart, and repeated defe
   expect(state.has("deferred")).toBe(false);
 });
 
+// Stage 12-13: roles opened before a release kept the old rules, because the SDK records a
+// session's system prompt on its first request and reuses it until compaction.
+it("gives a resumed session changed instructions once, in its next message", async () => {
+  const changed = (call: unknown[] | undefined) =>
+    JSON.stringify(call?.[0]).includes("instructions changed after its system prompt was recorded");
+  const turn = (state: Map<string, unknown>, id: string) =>
+    worker([{ ...human, id }], async function* (_stop, next) {
+      yield success(await next());
+    }, state);
+  const resumed = new Map<string, unknown>([["transcript", true]]);
+  await turn(resumed, "first");
+  expect(changed(native.capturedInput.mock.calls.at(-1))).toBe(true);
+  const held = resumed.get("instructions");
+  expect(held).toMatch(/^[0-9a-f]{64}$/);
+  await turn(resumed, "second");
+  expect(changed(native.capturedInput.mock.calls.at(-1))).toBe(false);
+  // A new session records the current instructions itself.
+  const fresh = new Map<string, unknown>();
+  await turn(fresh, "third");
+  expect(changed(native.capturedInput.mock.calls.at(-1))).toBe(false);
+  expect(fresh.get("instructions")).toBe(held);
+});
+
 it("keeps the next recruiter message ahead of new tools from an automatic SDK resume", async () => {
   const steer = { ...human, messageId: "message-about-other-work" };
   const state = new Map<string, unknown>([
@@ -668,10 +687,6 @@ it("dispatches a later approved reply in the same worker after the preceding car
     interruptedBeforeDeferral: true,
   }]]);
   native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "second receipt" }] });
-  native.receipt.mockResolvedValueOnce({
-    text: "Sent the reply to Ethan in the original email thread.",
-    cardMessageId: "original-card",
-  });
   await worker(
     rows,
     async function* (_stop, next) {
@@ -695,12 +710,8 @@ it("dispatches a later approved reply in the same worker after the preceding car
   expect(new Set(native.delivered.mock.calls.map((call) => call[2]))).toEqual(
     new Set([earlier.id, answer.id]),
   );
-  expect(native.post).toHaveBeenCalledWith(
-    answer.id,
-    "Sent the reply to Ethan in the original email thread.",
-    expect.any(String),
-    "original-card",
-  );
+  // The agent's own report of the send result is posted, not a code-written receipt.
+  expect(native.post).toHaveBeenCalledWith(answer.id, "Done", expect.any(String));
 });
 
 it("keeps a second arrival pending when only the first mail and a live steer were consumed", async () => {

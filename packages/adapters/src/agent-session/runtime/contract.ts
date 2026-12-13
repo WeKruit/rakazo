@@ -59,6 +59,13 @@ export interface RuntimeSpecialist {
 /** What a conversation runs with. Read from stored product data, never derived from words. */
 export interface RuntimeSessionSpec {
   key: RuntimeSessionKey;
+  /**
+   * Current instructions. A resumed session keeps the ones it started with until compaction
+   * unless the implementation delivers a change.
+   * Claude: the system prompt is recorded on a session's first request; changed instructions go
+   * in the next user message (agent-sdk/modifying-system-prompts, "Update Claude's instructions
+   * mid-session"). OpenAI: `instructions` are read on every run (guides/agents).
+   */
   instructions: string;
   /**
    * Agent Skills (SKILL.md with name and description); the model picks one by its description.

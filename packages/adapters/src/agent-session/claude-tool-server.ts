@@ -1,4 +1,4 @@
-import type { RoleOpeningReview } from "./claude-role-opening.js";
+import type { RoleSource } from "./claude-role-opening.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -136,15 +136,10 @@ export interface ClaudeToolRun {
   id: string;
   signal: AbortSignal;
   answer?: ClaudeCardAnswer;
-  selectMaterialSource(currentId: string, earlierId: string | undefined, target: string): Promise<string | undefined>;
-  roleOpeningSource(
-    title: string,
-    source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
-  ): Promise<RoleOpeningReview>;
-  roleQuestion(
-    draft: Record<string, unknown>,
-    source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
-  ): Promise<string | undefined>;
+  /** The earlier recruiter message Kruit named, when it is one in this conversation before the current one. */
+  earlierMaterial(currentId: string, earlierId: string): Promise<string | undefined>;
+  /** The request behind the question this recruiter message answers, if it answers one. */
+  openingBrief(source: { messageId: string; originalRequestId?: string | null }): Promise<string | undefined>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
@@ -203,18 +198,18 @@ export function createClaudeToolServer(
       name: string;
       args: Record<string, unknown>;
       run: ClaudeToolRun;
-      roleSource?: { messageId: string; materialMessageId?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean; reviewedTitle?: string };
+      roleSource?: RoleSource;
       approvedEffectId?: string;
       result?: CallToolResult;
     }
   >();
   const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier recruiter message (an uploaded brief, or a person's link or details), use read_history to find it. Supply that message ID here so it accompanies the current instruction." };
-  const withMaterial = async (run: ClaudeToolRun, current: {messageId:string; originalRequestId?:string|null}, earlier:unknown, target:string) => {
-    if (current.originalRequestId && earlier === undefined) return current;
-    if (earlier !== undefined && typeof earlier !== "string") throw new Error("Invalid material message ID.");
-    const materialMessageId = await run.selectMaterialSource(current.messageId, earlier, target);
-    if (!materialMessageId && earlier) throw new Error("The selected earlier material is not established for this request and destination.");
-    return materialMessageId ? {...current, materialMessageId} : current;
+  const withMaterial = async <T extends {messageId:string}>(run: ClaudeToolRun, current: T, earlier:unknown): Promise<T & {materialMessageId?: string}> => {
+    if (earlier === undefined) return current;
+    if (typeof earlier !== "string") throw new Error("Invalid material message ID.");
+    const materialMessageId = await run.earlierMaterial(current.messageId, earlier);
+    if (!materialMessageId) throw new Error("priorMaterialMessageId is not an earlier recruiter message in this conversation.");
+    return {...current, materialMessageId};
   };
   const catalog = {
     tools: [
@@ -305,6 +300,10 @@ export function createClaudeToolServer(
                 type: "object" as const,
                 properties: {
                   priorMaterialMessageId: priorMaterial,
+                  originalTermsUnchanged: {
+                    type: "boolean",
+                    description: "Only when the recruiter's message answers your question about opening this role from their earlier brief: true when the answer keeps the brief's spending instructions unchanged, false when it changes, withdraws or leaves them unclear. Omit for a self-contained request.",
+                  },
                   searchNow: { type: "boolean", description: "false when the recruiter said not to look for people yet." },
                   title: {
                     type: "string",
@@ -477,19 +476,29 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
-      const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string };
+      const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string; originalTermsUnchanged?: unknown };
       const original = source(args.recruiterMessageId);
       if (!original)
         return decision("deny", "This role operation needs the original recruiter request.");
       const run = await active();
-      if (name === "new_role" && typeof args.title !== "string")
+      if (name === "new_role" && (typeof args.title !== "string" || !args.title.trim()))
         return decision("deny", "A role needs its source-backed title.");
-      const roleSource = name === "new_role" && typeof args.title === "string"
-        ? await run.roleOpeningSource(args.title, await withMaterial(run, original, args.priorMaterialMessageId, args.title)) : original;
-      if ("denied" in roleSource)
-        return decision("deny", roleSource.denied === "unavailable"
-          ? "The role was not opened: its source or review was unavailable. Nothing was created; the original request and file are unchanged."
-          : "The role was not opened: this request does not establish a new role with that identity, and another title alone is not new evidence. The original request and document are unchanged.");
+      let roleSource: RoleSource = original;
+      if (name === "new_role") {
+        try {
+          roleSource = await withMaterial(run, original, args.priorMaterialMessageId);
+        } catch (error) {
+          return decision("deny", error instanceof Error ? error.message : "Invalid material message ID.");
+        }
+        if (args.originalTermsUnchanged !== undefined) {
+          if (typeof args.originalTermsUnchanged !== "boolean")
+            return decision("deny", "originalTermsUnchanged must be true or false.");
+          const brief = await run.openingBrief(original);
+          if (!brief)
+            return decision("deny", "originalTermsUnchanged applies only to an answer to your question about opening a role; this recruiter message answers none.");
+          roleSource = { ...roleSource, originalRequestId: brief, confirmedOriginalTerms: args.originalTermsUnchanged };
+        }
+      }
       run.signal.throwIfAborted();
       permitted.set(id, {
         name,
@@ -528,11 +537,6 @@ export function createClaudeToolServer(
     });
     slowPhases.set(id, { started: guardAt - startedAt, guard: Date.now() - guardAt });
     if (guard) return decision("deny", guard.reason);
-    if (name === "ask_user" && peer.title === "kruit" && run.answer?.toolCallId !== id) {
-      const original = source();
-      const reason = original && await run.roleQuestion(args, original);
-      if (reason) return decision("deny", reason);
-    }
     const item: {
       name: string;
       args: Record<string, unknown>;
@@ -687,8 +691,7 @@ export function createClaudeToolServer(
         const original = source(item.args.recruiterMessageId);
         if (!original && chosen) throw new Error("Choose the recruiterMessageId of a request in this turn.");
         if (original) {
-          const destination = (await peer.addresses()).find(row => row.address === to)?.label ?? to;
-          const forwarded = await withMaterial(item.run, original, item.args.priorMaterialMessageId, destination);
+          const forwarded = await withMaterial(item.run, original, item.args.priorMaterialMessageId);
           // The recruiter's message reaches the role as it opens, the way new_role delivers the
           // opening request, instead of after two more model steps (ToolSearch for the deferred
           // SendMessage, then SendMessage) whose hook delivered the same copy (round AH 12-10:
@@ -732,8 +735,8 @@ export function createClaudeToolServer(
       item.run.signal.throwIfAborted();
       if (!req || typeof item.args.title !== "string")
         throw new Error("A role needs its title and original request.");
-      const { reviewedTitle, ...source } = req;
-      const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
+      const source = req;
+      const role = await peer.openRole(item.args.title, source, item.run.showRole);
       // The original request goes to the role as it opens, so the role starts on it while Kruit
       // answers the recruiter (round G 12-09).
       const delivered = await peer.deliverOpening(role, source, { searchNow: item.args.searchNow !== false }).catch((error: unknown) => {
