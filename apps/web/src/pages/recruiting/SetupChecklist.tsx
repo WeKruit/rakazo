@@ -4,9 +4,10 @@ import { Button, cn, Skeleton } from "@rakazo/ui-web";
 import { CheckCircle2, Circle } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { SendingAddressClaim } from "./SendingAddressClaim";
 import { OpenConnectionsContext } from "./shared";
 
-type Setup = { sendingAddress: string | null; sendingIncluded: boolean; calendar: boolean };
+type Setup = Awaited<ReturnType<typeof rpc.onboarding.setup>> & { calendar: boolean };
 
 const CALENDAR = USER_CONNECTIONS.find((connection) => connection.slug === "google-calendar");
 
@@ -77,9 +78,29 @@ export function SetupChecklist() {
             detail={
               setup.sendingAddress
                 ? t`Emails to candidates go out from ${setup.sendingAddress}`
-                : t`Being prepared. It is ready before your first email.`
+                : setup.addressRequest
+                  ? null
+                  : t`The name candidates see`
             }
-          />
+          >
+            {setup.sendingAddress ? null : (
+              <SendingAddressClaim
+                request={setup.addressRequest}
+                onRequested={(addressRequest) =>
+                  setSetup((current) =>
+                    current
+                      ? {
+                          ...current,
+                          addressRequest,
+                          sendingAddress:
+                            addressRequest.state === "ready" ? addressRequest.email : null,
+                        }
+                      : current,
+                  )
+                }
+              />
+            )}
+          </SetupStep>
         ) : null}
         <SetupStep
           done={setup.calendar}
@@ -103,11 +124,13 @@ function SetupStep({
   title,
   detail,
   action,
+  children,
 }: {
   done: boolean;
   title: string;
-  detail: string;
+  detail: string | null;
   action?: ReactNode;
+  children?: ReactNode;
 }) {
   const Icon = done ? CheckCircle2 : Circle;
   return (
@@ -120,7 +143,8 @@ function SetupStep({
         <p className={cn("text-[13px]", done ? "text-muted-foreground" : "text-foreground")}>
           {title}
         </p>
-        <p className="truncate text-[12px] text-muted-foreground">{detail}</p>
+        {detail ? <p className="truncate text-[12px] text-muted-foreground">{detail}</p> : null}
+        {children}
       </div>
       {action}
     </li>

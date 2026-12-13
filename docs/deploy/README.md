@@ -27,6 +27,7 @@ Every account is on a plan (no assignment = `free`: 1 sending address, 20 people
 
 - `POST /rpc/deployment/setAccountPlan` with `{"json":{"accountEmail":"…","planId":"pro"}}` moves an account to a plan.
 - `POST /rpc/deployment/upsertPlan` with `{"json":{"id":"pro","name":"Pro","mailboxLimit":10,"contactedPeopleLimit":null,"shortlistLimit":null}}` adds or changes a plan (null = no limit).
+- `POST /rpc/deployment/setMailboxOrders` with `{"json":{"ownDomains":["…"],"live":false}}` sets how an account's one free sending address is ordered (Home "Get set up" or Settings, Usage; docs/superpowers/plans/2026-12-13-free-sending-address.md): on one of our ordered domains with room, else on the first listed domain of ours the mail service says is available. Orders are quotes only until `live` is true, and always on staging. A quoted request shows in the operator alert "mailbox orders need the operator".
 - `POST /rpc/deployment/addPoolMailboxes` with `{"json":{"mailboxes":["…"]}}` adds ready (pre-warmed) mailboxes of the outreach account to the pool. An account on a plan with room and no sending address takes one on its first mail action, under its own name; a recruiter who asks for another address gets the next one while the plan allows. `deployment.get` shows the plans and how many pool mailboxes are left, and the support address gets one email a day while fewer than three are left. Staging and production share the outreach account, so give each environment's pool different mailboxes.
 
 ## Giving an onboarded account a sending mailbox

@@ -80,15 +80,18 @@ export {
   roleCampaignIds,
 } from "./instantly-native-writes.js";
 export { classifyInstantlyReplyReceipt, readInstantlyEmail } from "./instantly-reply.js";
-export { accountSendingAddress, claimFirstPoolMailbox } from "./instantly-senders.js";
+export { accountSendingAddress, claimPlanPoolMailboxes } from "./instantly-senders.js";
 export * from "./integration-provider-settings.js";
 export * from "./job-reconciler.js";
 export * from "./mail-push.js";
 export {
+  freeAddressFromPool,
+  freeAddressRequest,
   fulfilMailboxOrders,
   mailboxOrderDue,
   paidMailboxesHeld,
   paidPacks,
+  requestFreeAddress,
 } from "./mailbox-orders.js";
 export * from "./mcp-connector.js";
 export * from "./mcp-emulator.js";

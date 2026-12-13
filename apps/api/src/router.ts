@@ -15,6 +15,7 @@ import {
   ByteLimitError,
   computerControlExpireJobKey,
   discoveryWarmJob,
+  mailboxOrderJob,
   pollCloseJob,
   routineJobKey,
   routineWakeupJob,
@@ -54,7 +55,7 @@ import {
   cancelComputerRunWork,
   checkpointAndStopComputerWorkspace,
   claimComputerWorkspaceMaintenance,
-  claimFirstPoolMailbox,
+  claimPlanPoolMailboxes,
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
@@ -81,6 +82,8 @@ import {
   executeRecruitingSequence,
   expireComputerControl,
   fillRecruitingRoleProfiles,
+  freeAddressFromPool,
+  freeAddressRequest,
   getGlobalRecruitingInbox,
   getGlobalRecruitingInboxSummary,
   hasActiveComputerControl,
@@ -118,6 +121,7 @@ import {
   readRecruitingAccountView,
   releaseComputerExecutionLease,
   replaceComputer,
+  requestFreeAddress,
   requirementsEdit,
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
@@ -693,6 +697,8 @@ export function createOwnProfile(prisma: Pick<PrismaClient, "user">) {
     read: (actor: Actor) => prisma.user.findUniqueOrThrow({ where: { id: actor.userId }, select }),
     setAvatar: (actor: Actor, avatarStyle: string) =>
       prisma.user.update({ where: { id: actor.userId }, data: { avatarStyle }, select }),
+    setName: (actor: Actor, name: string) =>
+      prisma.user.update({ where: { id: actor.userId }, data: { name }, select }),
   };
 }
 
@@ -1708,6 +1714,18 @@ export function createRouter(deps: RouterDeps) {
           update: { planId: plan.id, assignedByUserId: context.actor.userId },
         });
         return { userId: user.id, planId: plan.id };
+      }),
+      setMailboxOrders: authed.deployment.setMailboxOrders.handler(async ({ context, input }) => {
+        if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+        const settings = await (deps.deploymentOwnerPrisma ?? deps.prisma).deploymentSettings.update({
+          where: { id: "default" },
+          data: {
+            ...(input.live === undefined ? {} : { mailboxOrdersLive: input.live }),
+            ...(input.ownDomains === undefined ? {} : { ownSendingDomains: input.ownDomains }),
+          },
+          select: { mailboxOrdersLive: true, ownSendingDomains: true },
+        });
+        return { live: settings.mailboxOrdersLive, ownDomains: settings.ownSendingDomains };
       }),
       addPoolMailboxes: authed.deployment.addPoolMailboxes.handler(async ({ context, input }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
@@ -5688,11 +5706,32 @@ export function createRouter(deps: RouterDeps) {
       setup: authed.onboarding.setup.handler(async ({ context }) => {
         const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
         const plan = await accountPlan(deps.prisma, scope.userId);
-        if (plan) await claimFirstPoolMailbox(deps.prisma, scope);
         return {
           sendingAddress: await accountSendingAddress(deps.prisma, scope),
           sendingIncluded: plan !== null,
+          addressRequest: await freeAddressRequest(deps.prisma, scope.userId),
         };
+      }),
+      claimAddress: authed.onboarding.claimAddress.handler(async ({ context, input }) => {
+        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
+        const existing = await freeAddressRequest(deps.prisma, scope.userId);
+        if (existing) return existing;
+        // Accounts we provide sending for, while they hold no address (docs/superpowers/plans/
+        // 2026-12-13-free-sending-address.md).
+        if (!(await accountPlan(deps.prisma, scope.userId)))
+          throw new ORPCError("FORBIDDEN", { message: "This account's sending is set up by us." });
+        if (await accountSendingAddress(deps.prisma, scope))
+          throw new ORPCError("CONFLICT", { message: "This account already has a sending address." });
+        if (!(await requestFreeAddress(deps.prisma, scope.userId, input)))
+          return (await freeAddressRequest(deps.prisma, scope.userId))!;
+        // The confirmed name is the one candidates see on every address and in the signature.
+        const name = [input.firstName, input.lastName].filter(Boolean).join(" ");
+        await ownProfile.setName(context.actor, name);
+        // Ready addresses first, up to the plan's own allowance; else one is ordered on our domain.
+        const [first] = await claimPlanPoolMailboxes(deps.prisma, scope);
+        if (first) await freeAddressFromPool(deps.prisma, scope.userId, first);
+        else await deps.jobs.enqueue(mailboxOrderJob(scope.userId));
+        return (await freeAddressRequest(deps.prisma, scope.userId))!;
       }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);

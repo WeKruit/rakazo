@@ -360,6 +360,10 @@ model DeploymentSettings {
   accountMonthlySpendCapUsd       Float    @default(200)
   sendingMailboxLimit             Int      @default(2)
   senderSelfSetup                 Boolean  @default(false)
+  /// Our sending domains to open, in order, once every ordered one holds its 5 addresses.
+  ownSendingDomains               String[] @default([])
+  /// Mailbox orders are placed for real only when true; otherwise they are quotes (simulation).
+  mailboxOrdersLive               Boolean  @default(false)
   /// Where customers reach a person (credits, turning on sending, help). Null hides contact links.
   supportEmail                    String?
   /// Where operator alerts (site down, database restart, stuck jobs, failing runs) are emailed.
@@ -431,11 +435,15 @@ model AccountMailboxPurchase {
 model AccountMailboxOrder {
   userId      String
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// 1 for the account's first paid pack, 2 for the second, ...
+  /// 0 for the account's one free address, 1 for its first paid pack, 2 for the second, ...
   pack        Int
   /// pending → ordering → ordered → delivered; simulated on the shared stage; failed for support.
   status      String    @default("pending")
   domain      String?   @unique
+  /// The free address (pack 0), and the names the recruiter gave for it.
+  email       String?   @unique
+  firstName   String?
+  lastName    String?
   error       String?
   orderedAt   DateTime?
   deliveredAt DateTime?
@@ -451,7 +459,8 @@ model AccountMailboxOrder {
 /// account's sender receipt; nothing else reads it.
 model SendingMailboxAssignment {
   email            String   @id
-  /// Null while the mailbox is in the pool; an account claims it on its next mail call.
+  /// Null while the mailbox is in the pool; an account claims it on its next mail call, and a
+  /// deleted account's pool mailbox returns to the pool (trigger user_return_pool_mailboxes).
   userId           String?
   user             User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   displayName      String   @default("")
