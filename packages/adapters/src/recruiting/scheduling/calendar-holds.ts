@@ -23,10 +23,12 @@ export interface ProposedTime {
 const DESCRIPTION =
   "Interview times this email offers the candidate, each as {start: ISO 8601 date-time with its UTC offset, lengthInMinutes}; [] when it offers none. The card shows them, and when the email is sent each is held privately on the recruiter's calendar until this candidate books.";
 
-/** The reply tools' parameter beside open_questions and the file link. */
+/** The reply tools' parameter beside open_questions and the file link, required like open_questions. */
 export function withProposedTimes(schema: Record<string, unknown>): Record<string, unknown> {
+  const required = Array.isArray(schema.required) ? (schema.required as string[]) : [];
   return {
     ...schema,
+    required: [...required.filter((name) => name !== PROPOSED_TIMES_FIELD), PROPOSED_TIMES_FIELD],
     properties: {
       ...((schema.properties ?? {}) as Record<string, unknown>),
       [PROPOSED_TIMES_FIELD]: {
@@ -99,6 +101,11 @@ async function connectedCalendar(prisma: PrismaClient, scope: Pick<HoldScope, "s
     },
     select: { id: true, revision: true },
   });
+}
+
+/** Whether a sent reply's proposed times can be held: the account has a connected calendar. */
+export async function calendarConnected(prisma: PrismaClient, scope: Pick<HoldScope, "spaceId" | "userId">) {
+  return Boolean(await connectedCalendar(prisma, scope));
 }
 
 async function calendarCall(

@@ -100,7 +100,9 @@ export function instantlyReplyBatchDefinition(
       if (args[PROPOSED_TIMES_FIELD] !== undefined) {
         if (entries.length !== 1)
           throw new Error(`${PROPOSED_TIMES_FIELD} beside the list applies to one message; the list has ${entries.length}.`);
-        entries[0] = { ...entries[0]!, [PROPOSED_TIMES_FIELD]: args[PROPOSED_TIMES_FIELD] };
+        const own = entries[0]![PROPOSED_TIMES_FIELD];
+        if (!Array.isArray(own) || !own.length)
+          entries[0] = { ...entries[0]!, [PROPOSED_TIMES_FIELD]: args[PROPOSED_TIMES_FIELD] };
       }
       if (entries.length === 1) return single.prepareSend(entries[0]!, call);
       // A repeat of a call already recorded keeps its stored list; its people were checked.
