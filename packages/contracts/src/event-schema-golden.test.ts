@@ -86,8 +86,10 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   36: "c4bc1a0434c86852ce995a93d6aaddf2988a8128790b7c625802b696df050ad8",
   // 37: optional standingSend on ask blocks (the recruiter's per-role don't-ask-again choice on a send card).
   37: "a7e8522720bb57285fa9f7fa3a0794607cacec625e52809274b4453edb1710f3",
-  // 38: optional proposedTimes on a mail reply (times held privately on the recruiter's calendar once sent).
-  38: "eb5d92def18aa18b68a82354b1a3f887eb8557901badee13db272a4c3b2372cb",
+  // 38: optional heldOpen on ask blocks (a question the agent kept working beside; open until answered).
+  38: "f286ffefd5896e8574688363ba8fe6fea0045ca7bfc573e8599a19ff79ce32ec",
+  // 39: optional proposedTimes on a mail reply (times held privately on the recruiter's calendar once sent).
+  39: "0c25b29b738afd7ebbce11da83c1364aa830a248c24a7979b28ab00295433fcf",
 };
 
 const OLD_ROWS: unknown[] = [

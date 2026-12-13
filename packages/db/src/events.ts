@@ -728,7 +728,8 @@ export async function commitAnswerRunInput(
         ? connectCardOpen(block) && !(block.status === "answered" && block.answer === input.answer)
         : block.status !== "answered" && block.status !== "expired"),
   );
-  if (pendingAsk?.kind !== "ask") return null;
+  // A held-open question has no paused call to resume: its press is the person's message.
+  if (pendingAsk?.kind !== "ask" || pendingAsk.heldOpen) return null;
   const replyAnswer = pendingAsk.mailReply
     ? MailReplySendAnswerSchema.safeParse(input.answer)
     : undefined;

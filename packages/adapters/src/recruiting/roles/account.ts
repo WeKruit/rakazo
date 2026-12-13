@@ -47,6 +47,7 @@ import {
   getRecruitingRoleCandidates,
   phaseTimer,
 } from "../../recruiting-reads.js";
+import { armListedCampaignSyncs } from "../../outreach-people-sync.js";
 import { roleInterviews } from "../../recruiting-account-interviews.js";
 import { openRecruitingRoles } from "./open-recruiting-roles.js";
 
@@ -198,6 +199,24 @@ export async function readRecruitingAccountView(
     if (input.view === "sequence" && input.sequenceSummary) {
       const page = await readSavedRecruitingSequences(deps.prisma, actor, input);
       await guard();
+      await armListedCampaignSyncs(
+        deps,
+        actor,
+        (page.items ?? []).flatMap((item) =>
+          (item.campaigns ?? []).flatMap((listed) =>
+            listed.campaign
+              ? [
+                  {
+                    roleId: item.roleId,
+                    serverId: listed.serverId,
+                    campaignId: listed.campaign.id,
+                    crm: listed.sourceKind === "crm",
+                  },
+                ]
+              : [],
+          ),
+        ),
+      );
       return page;
     }
     if (
@@ -523,6 +542,16 @@ export async function readRecruitingAccountView(
                 });
           if (campaign.campaign) item.campaigns.push(campaign);
         }
+        await armListedCampaignSyncs(
+          deps,
+          actor,
+          // The role's own campaigns; the ones it lists from the CRM come from Contacts.
+          bindings.map((binding) => ({
+            roleId: row.id,
+            serverId: binding.mcpServerId,
+            campaignId: binding.campaignId,
+          })),
+        );
       }
       timer.mark("campaignsMs");
       const correspondence = (

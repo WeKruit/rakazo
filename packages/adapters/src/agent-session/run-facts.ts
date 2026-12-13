@@ -10,7 +10,7 @@ import {
   waitingApprovalCards,
 } from "@rakazo/core";
 import type { PrismaClient, RoleActivity } from "@rakazo/db";
-import { accountSpend, waitingCardBlocks } from "@rakazo/db";
+import { accountSpend, heldOpenQuestions, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "../current-time.js";
 import { accountSendRoute } from "../instantly-senders.js";
@@ -40,6 +40,8 @@ export interface RunFacts {
   newRoleForm?: boolean;
   /** First lines of each approval card still waiting for the person's press. */
   waitingCards: string[];
+  /** Questions this conversation posted with ask_user keepWorking that nobody answered yet. */
+  openQuestions?: { text: string; postedAt: Date }[];
   /** The agent's memory as each run starts with it (`loadAgentMemoryContext`, facts only). */
   memory?: string;
   /** True when the monthly account cap currently prevents new paid work. */
@@ -235,6 +237,14 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       "Approval cards waiting for the person's press:",
       ...facts.waitingCards.map((title) => `- ${title}`),
     );
+  if (facts.openQuestions?.length)
+    lines.push(
+      "Open question cards the recruiter has not answered:",
+      ...facts.openQuestions.map(
+        (question) =>
+          `- posted ${formatPostedAt(question.postedAt, facts.timeZone)}: ${question.text.replace(/\s+/gu, " ").slice(0, 200)}`,
+      ),
+    );
   if (facts.accountSpendingBlocked)
     lines.push("The monthly account spending cap has been reached. New paid work is paused.");
   if (facts.previousRunLimit)
@@ -410,6 +420,7 @@ export async function loadRunFacts(
     roles,
     roleMail,
     recruiterMailHistory,
+    openQuestions,
   ] = await Promise.all([
     attempt(
       "the memory",
@@ -504,6 +515,9 @@ export async function loadRunFacts(
           null,
         )
       : Promise.resolve(null),
+    scope.recruiting
+      ? attempt("the open question cards", () => heldOpenQuestions(deps.prisma, scope.threadId), [])
+      : Promise.resolve([]),
   ]);
   const connections = await connectionsRead;
   const roleState = await roleStateRead;
@@ -529,6 +543,7 @@ export async function loadRunFacts(
     ...(timeZone ? { timeZone } : {}),
     ...(newRoleForm ? { newRoleForm } : {}),
     waitingCards,
+    ...(openQuestions.length ? { openQuestions } : {}),
     ...(memory ? { memory } : {}),
     ...(spend !== undefined ? { accountMonthlyCapUsd: spend?.capUsd ?? null } : {}),
     ...(spend?.reached ? { accountSpendingBlocked: true } : {}),
@@ -592,4 +607,19 @@ export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {
       };
     }
   };
+}
+
+/** A card's posting time in the recruiter's time zone when known, else UTC. */
+function formatPostedAt(at: Date, timeZone?: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: timeZone ?? "UTC",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZoneName: "short",
+    }).format(at);
+  } catch {
+    return `${at.toISOString().slice(11, 16)} UTC`;
+  }
 }

@@ -596,9 +596,11 @@ export function createClaudeToolServer(
           await cancelUnavailableApproval(db, { id: queued, runId: run.id }, ONE_CARD_PER_STEP);
           return decision("deny", ONE_CARD_PER_STEP);
         }
+        // A held-open question (ask_user keepWorking) posts its card without pausing the step.
+        const heldOpen = (result.details as { heldOpen?: unknown } | undefined)?.heldOpen === true;
         if (
           result.terminate ||
-          (CARD_TOOL_NAMES.has(config.storedToolName(name)) && !toolResultError(result))
+          (CARD_TOOL_NAMES.has(config.storedToolName(name)) && !toolResultError(result) && !heldOpen)
         ) {
           const effectId = pausedApprovalEffectId(result.details);
           if (effectId) await run.pauseApproval(effectId);

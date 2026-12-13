@@ -22,7 +22,12 @@ import {
   tryCompleteConnectionWithCode,
 } from "../../../secrets/run-secret.js";
 import { notifyRun, publishMessage } from "../../run-projection.js";
-import { ASK_PLACEHOLDER, showAskCard, TAKEOVER_PLACEHOLDER } from "../ask-card.js";
+import {
+  ASK_PLACEHOLDER,
+  postHeldOpenQuestion,
+  showAskCard,
+  TAKEOVER_PLACEHOLDER,
+} from "../ask-card.js";
 import type { ToolDefinition } from "../contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
@@ -66,6 +71,24 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
         const requestedSchema =
           "requestedSchema" in parsed.data ? parsed.data.requestedSchema : undefined;
         const env = await services.operation(call);
+        if ("keepWorking" in parsed.data && parsed.data.keepWorking && options) {
+          const posted = await postHeldOpenQuestion(services, env, {
+            toolCallId: call.toolCallId,
+            text: question,
+            actions: options.map((label, index) => ({ id: `choice-${index + 1}`, label })),
+            ...(parsed.data.multiple ? { multiple: true } : {}),
+          });
+          if (!posted) throw new Error("The card was not shown: this run is no longer live.");
+          return {
+            content: [
+              {
+                type: "text",
+                text: "The card is posted and stays open until the user answers. Their answer arrives as their message.",
+              },
+            ],
+            details: { ...args, heldOpen: true },
+          };
+        }
         const mail =
           "candidateMailInboxId" in parsed.data
             ? await candidateMailChoices(
@@ -145,6 +168,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
               ? {}
               : { supersedesCandidateMailInboxId: raw.supersedesCandidateMailInboxId }),
             ...(raw.multiple === undefined ? {} : { multiple: raw.multiple }),
+            ...(raw.keepWorking === undefined ? {} : { keepWorking: raw.keepWorking }),
             ...(raw.requestedSchema === undefined ? {} : { requestedSchema: raw.requestedSchema }),
           };
         },
