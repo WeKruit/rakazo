@@ -74,6 +74,8 @@ export async function requestConnection(
   scope: Scope,
   args: Record<string, unknown>,
   pause: (block: ConnectBlock) => Promise<boolean | void>,
+  /** A fact that keeps the card from opening now (the card holds the conversation until answered). */
+  held?: () => Promise<string | undefined>,
 ) {
   let serverId = typeof args.serverId === "string" ? args.serverId.trim() : "";
   const provider = typeof args.provider === "string" ? args.provider.trim() : "";
@@ -134,6 +136,8 @@ export async function requestConnection(
   };
   const existing = await existingCard();
   if (existing) return existing;
+  const holding = await held?.();
+  if (holding) return { error: holding };
   const shown = await pause(
     connectAskBlock({
       serverId,
