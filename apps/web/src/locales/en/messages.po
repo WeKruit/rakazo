@@ -774,7 +774,6 @@ msgstr "Backend engineer · Berlin"
 msgid "Bearer token"
 msgstr "Bearer token"
 
-
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
 msgstr "Billing"
@@ -1994,7 +1993,6 @@ msgid "Create this sending address?"
 msgstr "Create this sending address?"
 
 #: src/components/AskCard.tsx
-#: src/pages/recruiting/SequenceTab.tsx
 msgid "Created"
 msgstr "Created"
 
@@ -2075,7 +2073,6 @@ msgstr "Current résumé"
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
-#: src/pages/recruiting/SequenceTab.tsx
 msgid "Current role"
 msgstr "Current role"
 
@@ -2516,7 +2513,9 @@ msgstr "Email scheduled"
 msgid "Email sent"
 msgstr "Email sent"
 
+#: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
+#: src/pages/recruiting/SequenceTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Emails"
 msgstr "Emails"
@@ -3884,6 +3883,7 @@ msgid "No emails sent yet."
 msgstr "No emails sent yet."
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+#: src/pages/recruiting/SequenceTab.tsx
 msgid "No emails yet."
 msgstr "No emails yet."
 
@@ -4734,7 +4734,6 @@ msgstr "Previous five days"
 msgid "Previously processing"
 msgstr "Previously processing"
 
-#: src/pages/recruiting/SequenceTab.tsx
 #: src/pages/Welcome.tsx
 msgid "Privacy"
 msgstr "Privacy"
@@ -5870,6 +5869,10 @@ msgstr "Send unconfirmed"
 msgid "Send with Enter"
 msgstr "Send with Enter"
 
+#: src/components/AskCard.tsx
+msgid "Send, and don't ask again for this role"
+msgstr "Send, and don't ask again for this role"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Sender unavailable"
 msgstr "Sender unavailable"
@@ -5918,6 +5921,14 @@ msgstr "Sent at"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Sent emails"
 msgstr "Sent emails"
+
+#: src/components/AskCard.tsx
+msgid "Sent without asking, as you chose for this role"
+msgstr "Sent without asking, as you chose for this role"
+
+#: src/components/AskCard.tsx
+msgid "Sent; this role won't ask again"
+msgstr "Sent; this role won't ask again"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Sentry alert"
@@ -6206,6 +6217,7 @@ msgid "Starting…"
 msgstr "Starting…"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Status"
@@ -6369,6 +6381,10 @@ msgstr "The file could not be found or is private."
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "The last check failed"
 msgstr "The last check failed"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "The name candidates see"
+msgstr "The name candidates see"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "The saved check returned no matching records. It does not confirm the entire account is empty."
@@ -6948,31 +6964,3 @@ msgstr "Your tasks"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "Your unsaved changes will be lost."
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "a role"
-msgstr "a role"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Send first emails for {role} without asking"
-msgstr "Send first emails for {role} without asking"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Send replies for {role} without asking"
-msgstr "Send replies for {role} without asking"
-
-#: src/components/AskCard.tsx
-msgid "Send, and don't ask again for this role"
-msgstr "Send, and don't ask again for this role"
-
-#: src/components/AskCard.tsx
-msgid "Sent without asking, as you chose for this role"
-msgstr "Sent without asking, as you chose for this role"
-
-#: src/components/AskCard.tsx
-msgid "Sent; this role won't ask again"
-msgstr "Sent; this role won't ask again"
-
-#: src/pages/recruiting/SetupChecklist.tsx
-msgid "The name candidates see"
-msgstr "The name candidates see"

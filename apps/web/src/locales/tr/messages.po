@@ -774,7 +774,6 @@ msgstr ""
 msgid "Bearer token"
 msgstr "Bearer token"
 
-
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
 msgstr ""
@@ -1994,7 +1993,6 @@ msgid "Create this sending address?"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/recruiting/SequenceTab.tsx
 msgid "Created"
 msgstr ""
 
@@ -2075,7 +2073,6 @@ msgstr "Güncel özgeçmiş"
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
-#: src/pages/recruiting/SequenceTab.tsx
 msgid "Current role"
 msgstr ""
 
@@ -2516,7 +2513,9 @@ msgstr ""
 msgid "Email sent"
 msgstr ""
 
+#: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
+#: src/pages/recruiting/SequenceTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Emails"
 msgstr ""
@@ -3883,6 +3882,7 @@ msgid "No emails sent yet."
 msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+#: src/pages/recruiting/SequenceTab.tsx
 msgid "No emails yet."
 msgstr ""
 
@@ -4733,7 +4733,6 @@ msgstr ""
 msgid "Previously processing"
 msgstr ""
 
-#: src/pages/recruiting/SequenceTab.tsx
 #: src/pages/Welcome.tsx
 msgid "Privacy"
 msgstr ""
@@ -5867,6 +5866,10 @@ msgstr "Gönderim doğrulanmadı"
 msgid "Send with Enter"
 msgstr "Enter ile gönder"
 
+#: src/components/AskCard.tsx
+msgid "Send, and don't ask again for this role"
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Sender unavailable"
 msgstr ""
@@ -5914,6 +5917,14 @@ msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Sent emails"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Sent without asking, as you chose for this role"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Sent; this role won't ask again"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -6203,6 +6214,7 @@ msgid "Starting…"
 msgstr "Başlatılıyor…"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Status"
@@ -6365,6 +6377,10 @@ msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "The last check failed"
+msgstr ""
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "The name candidates see"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
@@ -6944,32 +6960,4 @@ msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
-msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "a role"
-msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Send first emails for {role} without asking"
-msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Send replies for {role} without asking"
-msgstr ""
-
-#: src/components/AskCard.tsx
-msgid "Send, and don't ask again for this role"
-msgstr ""
-
-#: src/components/AskCard.tsx
-msgid "Sent without asking, as you chose for this role"
-msgstr ""
-
-#: src/components/AskCard.tsx
-msgid "Sent; this role won't ask again"
-msgstr ""
-
-#: src/pages/recruiting/SetupChecklist.tsx
-msgid "The name candidates see"
 msgstr ""
