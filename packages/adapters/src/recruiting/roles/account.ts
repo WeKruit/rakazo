@@ -47,6 +47,7 @@ import {
   getRecruitingRoleCandidates,
   phaseTimer,
 } from "../../recruiting-reads.js";
+import { armListedCampaignSyncs } from "../../outreach-people-sync.js";
 import { roleInterviews } from "../../recruiting-account-interviews.js";
 import { openRecruitingRoles } from "./open-recruiting-roles.js";
 
@@ -523,6 +524,7 @@ export async function readRecruitingAccountView(
                 });
           if (campaign.campaign) item.campaigns.push(campaign);
         }
+        await armListedCampaignSyncs(deps, actor, row.id, item.campaigns);
       }
       timer.mark("campaignsMs");
       const correspondence = (

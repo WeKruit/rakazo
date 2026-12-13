@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { outreachSyncJob } from "@rakazo/adapter-kit";
 import type { OutreachPersonObservation, PrismaClient } from "@rakazo/db";
-import { saveOutreachPeople } from "@rakazo/db";
+import { outreachPeopleObservedAt, saveOutreachPeople } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { nextSendWindow } from "./instantly-native-writes.js";
 
@@ -77,10 +77,19 @@ export async function syncOutreachPeople(
   const skipped = (reason: string) =>
     getLogger().info("recruiting_outreach.sync.skipped", { ...payload, reason });
   if (!deps.connector) return skipped("no connector");
-  const row = await deps.prisma.recruitingRoleCampaign.findFirst({
-    where: { id: payload.roleCampaignId, userId: payload.userId, spaceId: payload.spaceId },
-    select: { mcpServerId: true, campaignId: true, roleId: true },
-  });
+  const row =
+    "roleCampaignId" in payload
+      ? await deps.prisma.recruitingRoleCampaign.findFirst({
+          where: { id: payload.roleCampaignId, userId: payload.userId, spaceId: payload.spaceId },
+          select: { mcpServerId: true, campaignId: true, roleId: true },
+        })
+      : // A campaign the role page lists from the bound CRM has no binding row; the account read
+        // that armed this pass already checked it belongs to this role.
+        {
+          mcpServerId: payload.mcpServerId,
+          campaignId: payload.campaignId,
+          roleId: payload.roleId,
+        };
   if (!row) return skipped("no role campaign");
   const assignment = await deps.prisma.botMcpServer.findFirst({
     where: {
@@ -155,7 +164,13 @@ export async function syncOutreachPeople(
   const people = leads.flatMap((lead) => outreachPersonFromLead(lead, campaign, now) ?? []);
   await saveOutreachPeople(
     deps.prisma,
-    { ...payload, mcpServerId: row.mcpServerId, campaignId: row.campaignId, roleId: row.roleId },
+    {
+      userId: payload.userId,
+      spaceId: payload.spaceId,
+      mcpServerId: row.mcpServerId,
+      campaignId: row.campaignId,
+      roleId: row.roleId,
+    },
     people,
     now,
   );
@@ -224,5 +239,49 @@ export async function armOutreachSync(
       );
   } catch (error) {
     getLogger().warn("recruiting_outreach.sync.not_armed", { campaignId, error: String(error) });
+  }
+}
+
+/**
+ * The role page lists campaigns a role set up and campaigns it imports from the bound CRM; only the
+ * first kind is armed by its own sends. When a listed campaign's people were not observed within
+ * the last pass interval, one pass is queued for it, so the Sent emails people list covers every
+ * campaign the role page shows. A waiting pass is left alone. Never fails the read.
+ */
+export async function armListedCampaignSyncs(
+  deps: {
+    prisma: Pick<PrismaClient, "$queryRaw">;
+    jobs?: Pick<JobPublisher, "enqueue">;
+  },
+  actor: { userId: string; spaceId: string },
+  roleId: string,
+  campaigns: readonly { serverId: string | null; campaign: { id: string } | null }[],
+  now = new Date(),
+): Promise<void> {
+  if (!deps.jobs) return;
+  const listed = campaigns.flatMap((item) =>
+    item.serverId && item.campaign
+      ? [{ mcpServerId: item.serverId, campaignId: item.campaign.id }]
+      : [],
+  );
+  if (!listed.length) return;
+  try {
+    const observed = await outreachPeopleObservedAt(
+      deps.prisma,
+      actor,
+      listed.map((item) => item.campaignId),
+    );
+    for (const item of listed) {
+      const at = observed.get(item.campaignId);
+      if (at && now.getTime() - at.getTime() < OUTREACH_SYNC_MS) continue;
+      await deps.jobs.enqueue(
+        outreachSyncJob({ userId: actor.userId, spaceId: actor.spaceId, roleId, ...item }, now),
+      );
+    }
+  } catch (error) {
+    getLogger().warn("recruiting_outreach.arm_listed_failed", {
+      roleId,
+      error: error instanceof Error ? error.name : "Unknown error",
+    });
   }
 }
