@@ -338,6 +338,31 @@ it.runIf(process.env.VERIFY_DATABASE === "1")(
       const approved = await sources(main.id, receipt);
       expect(approved).toContain(protectedCard.id);
       expect(approved).not.toContain(protectedSibling.id);
+
+      // A press no paused call takes (a held-open question, or a card whose run ended) reaches the
+      // agent as the recruiter's message; the reply answers that card too (CW mandarin play).
+      const heldCard = await message(
+        main.id,
+        "bot",
+        [{ kind: "ask", text: "Count only confirmed?", toolCallId: "call-held", heldOpen: true }],
+        resumed.id,
+      );
+      const press = await message(main.id, "user", [{ kind: "text", text: "Only confirmed" }]);
+      const pressInput = await db.prisma.sessionInput.create({
+        data: {
+          sessionId: session.id,
+          seq: 3,
+          kind: "message",
+          trigger: "user",
+          messageId: press.id,
+          payload: { answeredCardId: heldCard.id, runId: resumed.id },
+        },
+      });
+      const pressRun = await threadRun(main.id, press.id, pressInput.id);
+      const pressReply = await message(main.id, "bot", words, pressRun.id);
+      expect(await sources(main.id, pressReply)).toEqual(
+        expect.arrayContaining([press.id, heldCard.id]),
+      );
     } finally {
       for (const actor of actors) {
         await db.prisma.messagingIdentity.deleteMany({ where: { userId: actor.userId } });

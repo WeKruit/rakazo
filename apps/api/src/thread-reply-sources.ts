@@ -111,6 +111,12 @@ export async function withReplySources(
     JOIN messages card ON card.id = e.payload->>'messageId' AND card."threadId" = o."threadId"
       AND card."runId" = e."runId" AND card.role = 'bot'
     UNION
+    -- A press no paused call could take reached the agent as the recruiter's message on that card.
+    SELECT i.reply, card.id FROM inputs i
+    JOIN messages card ON card.id = i.payload->>'answeredCardId' AND card."runId" = i.payload->>'runId'
+      AND card."threadId" = ${threadId} AND card.role = 'bot'
+    WHERE i.kind = 'message' AND i."messageId" IS NOT NULL
+    UNION
     SELECT i.reply, card.id FROM inputs i
     JOIN messages card ON card."runId" = i.payload->>'runId' AND card."threadId" = ${threadId}
     WHERE i.kind = 'cardAnswer' AND card.role = 'bot' AND EXISTS (
