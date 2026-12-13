@@ -233,6 +233,124 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(rechecked.openRequirements.get("linkedin:/in/ada")).toEqual(["Worked at a payments company"]);
   });
 
+  it("offers people this account already found to a new role first and pays only for the rest", async () => {
+    const otherUserId = `quick-other-${suffix}`;
+    await prisma.user.create({ data: { id: otherUserId, name: "Other", email: `${otherUserId}@example.test` } });
+    const saved = (ownerUserId: string, slug: string, title: string) =>
+      prisma.recruitingSavedProfile.create({
+        data: {
+          spaceId, ownerUserId, personKey: `linkedin:/in/${slug}`, provider: "people_search",
+          sourceEffectId: `earlier-${slug}`, fetchedAt: new Date(),
+          profile: { headline: null, experience: [{ title, company_name: "Acme" }], education: [] },
+        },
+      });
+    // Found for an earlier role of this account; another account's profile is never offered (P20).
+    await saved(userId, "kai", "Kubernetes Site Reliability Engineer");
+    await saved(userId, "lu", "Pastry chef");
+    await saved(userId, "ny", "Site Reliability Engineer");
+    await saved(otherUserId, "mo", "Kubernetes Site Reliability Engineer");
+
+    const group = await prisma.chatGroup.create({
+      data: { spaceId, userId, name: "Role B", members: { create: { botId } } },
+    });
+    const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
+    const message = await recruiting.createThreadMessage(prisma, {
+      threadId: thread.id, role: "user", blocks: [{ kind: "text", text: "Find 3 SREs with Kubernetes" }],
+    });
+    const ref = {
+      id: `source-${message.id}`, kind: "original_material" as const,
+      anchor: { kind: "message" as const, messageId: message.id, locator: "text:0" },
+      readState: "read" as const, readAt: "2026-12-13T00:00:00.000Z",
+    };
+    const role = await recruiting.createRecruitingRole(prisma, actor, {
+      sourceThreadId: thread.id, expectedRevision: 0, title: "SRE B", sourceRefs: [ref],
+      preferences: [], definitionQuestions: [],
+      criteria: [{
+        id: "k8s", verificationMethod: "profile", priority: "hard",
+        expression: { kind: "atom", id: "k8s", statement: "Kubernetes in production" },
+        sourceRefs: [ref], definitionQuestions: [],
+      }],
+    });
+    const roleId = role.role.id;
+    const run = await prisma.run.create({
+      data: { spaceId, userId, botId, threadId: thread.id, status: "running", trigger: "user", sourceMessageId: message.id },
+    });
+    const scope = { ...actor, roleId, threadId: thread.id, botId };
+    await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, message, { asked: 3 }));
+    const { hardCriteria, revision } = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
+    const server = await prisma.mcpServer.create({
+      data: {
+        spaceId, userId, name: "Exa", slug: `exa-pool-${suffix}`, transport: "streamable_http",
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+      },
+    });
+    const creationKey = `deep-pool-${suffix}`;
+    const creation = await prisma.externalEffect.create({
+      data: {
+        spaceId, runId: run.id, kind: "people-search__agent_run", idempotencyKey: creationKey,
+        status: "completed", recruitingExaSource: true,
+        request: ["__rakazoCatalogTool", "direct", {
+          route: { connectorId: "mcp", resourceId: server.id, resourceRevision: server.revision, toolName: "agent_run" },
+          args: { query: "Kubernetes site reliability engineers" },
+        }],
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ id: "agent_run_pool", status: "running" }) }],
+          recruitingSearchBinding: {
+            roleId, requestId: message.id, maxPeople: 3, requirementsRevision: revision,
+            creationKey, createdAt: new Date().toISOString(), runId: "agent_run_pool",
+            hardCriteria, candidateKeys: [],
+          },
+        },
+      },
+    });
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      bodies.push({ url, ...body });
+      if (url.endsWith("/contents"))
+        return Response.json({
+          results: (body.urls as string[]).map((u) => ({
+            url: u, title: u, text: u.includes("kai") ? "Ran Kubernetes in production at Acme." : "Bakes bread.",
+          })),
+          costDollars: { total: 0.002 },
+        });
+      return Response.json({
+        results: [{ url: "https://www.linkedin.com/in/new", title: "new", text: "Kubernetes in production since 2019." }],
+        costDollars: { total: 0.01 },
+      });
+    });
+    const criteria = vi.fn(async (state: Record<string, unknown>) =>
+      new Map([["k8s", String(state.profile).includes("Kubernetes")
+        ? { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Kubernetes in production" }
+        : { level: "silent" as const, confidence: 0.8, against: 0 }]]),
+    );
+    await runQuickPeopleSearch(
+      {
+        prisma, artifacts: new LocalArtifactStore(dir), events: { wakeSessions: vi.fn(async () => undefined) },
+        judge: { resolve: async () => ({ criteria }) },
+        fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test",
+      },
+      { threadId: thread.id, botId, creationEffectId: creation.id },
+    );
+    // Only this account's matching profile was offered and re-read; the paid search was asked for
+    // the two people still missing (plus the people it must skip), not for three.
+    const contents = bodies.filter((b) => String(b.url).endsWith("/contents"));
+    expect(contents.flatMap((b) => b.urls as string[]).sort()).toEqual([
+      "https://www.linkedin.com/in/kai",
+      "https://www.linkedin.com/in/ny",
+    ]);
+    const search = bodies.find((b) => String(b.url).endsWith("/search"));
+    expect(search?.numResults).toBe(3);
+    const rows = await prisma.recruitingCandidate.findMany({ where: { roleId }, select: { candidateKey: true } });
+    expect(rows.map((row) => row.candidateKey).sort()).toEqual(["linkedin:/in/kai", "linkedin:/in/new"]);
+    const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
+    expect(grades.get("linkedin:/in/kai")).toMatchObject({ grade: "Strong" });
+    // A word match the judge did not confirm (ny) does not join the role; the reused person was
+    // read by the judge once, for this role.
+    expect(criteria).toHaveBeenCalledTimes(3);
+    await prisma.user.deleteMany({ where: { id: otherUserId } });
+  });
+
   // Round AZ 12-11: a role waiting on the recruiter's card had 35 such people reach the chat only
   // after the answer; a run paused on a card posts them as they are saved.
   for (const cardWaiting of [false, true])

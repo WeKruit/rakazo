@@ -97,6 +97,11 @@ async function readContents(
   return { results, costUsd };
 }
 
+/** The provider's own result rows, with full profile text, for profile links (search row shape). */
+export function readProfileRows(urls: readonly string[], options: ReadOptions = {}) {
+  return readContents(urls, { text: { maxCharacters: PROFILE_TEXT_MAX } }, options);
+}
+
 /** Each person's structured profile and full text, by profile key. */
 export async function readPublicProfiles(
   urls: readonly string[],

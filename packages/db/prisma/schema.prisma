@@ -2332,6 +2332,9 @@ model RecruitingSavedProfile {
   updatedAt DateTime @updatedAt
   /// Generated from profile.email (lowercased, trimmed) for mail counts; never written.
   email Unsupported("text")?
+  /// Generated words of the headline, roles and skills, so a new role can reuse people this account
+  /// already found before a paid search; GIN-indexed in SQL; never written.
+  searchDoc Unsupported("tsvector")? @map("search_doc")
 
   @@unique([spaceId, ownerUserId, personKey])
   @@map("recruiting_saved_profiles")
