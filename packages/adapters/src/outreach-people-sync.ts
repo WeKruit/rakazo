@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { outreachSyncJob } from "@rakazo/adapter-kit";
 import type { OutreachPersonObservation, PrismaClient } from "@rakazo/db";
-import { outreachPeopleObservedAt, saveOutreachPeople } from "@rakazo/db";
+import { saveOutreachPeople, staleRoleCampaigns } from "@rakazo/db";
 import { INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { nextSendWindow } from "./instantly-native-writes.js";
@@ -78,18 +78,10 @@ export async function syncOutreachPeople(
   const skipped = (reason: string) =>
     getLogger().info("recruiting_outreach.sync.skipped", { ...payload, reason });
   if (!deps.connector) return skipped("no connector");
-  const row =
-    "roleCampaignId" in payload
-      ? await deps.prisma.recruitingRoleCampaign.findFirst({
-          where: { id: payload.roleCampaignId, userId: payload.userId, spaceId: payload.spaceId },
-          select: { mcpServerId: true, campaignId: true, roleId: true },
-        })
-      : // Armed from a Sent emails listing, which names the role's campaign and its connection.
-        {
-          mcpServerId: payload.mcpServerId,
-          campaignId: payload.campaignId,
-          roleId: payload.roleId,
-        };
+  const row = await deps.prisma.recruitingRoleCampaign.findFirst({
+    where: { id: payload.roleCampaignId, userId: payload.userId, spaceId: payload.spaceId },
+    select: { mcpServerId: true, campaignId: true, roleId: true },
+  });
   if (!row) return skipped("no role campaign");
   const assignment = await mailReadAssignment(deps.prisma, payload, row.mcpServerId);
   if (!assignment) return skipped("no mail connection");
@@ -264,44 +256,31 @@ export async function armOutreachSync(
 }
 
 /**
- * The Sent emails pages list the campaigns roles set up; their own sends arm a pass, but a pass
- * that failed for good (the prod bot-choice failure of 12-13) or a campaign never observed would
- * leave its people missing. When a listed campaign's people were not observed within the last pass
- * interval, one pass is queued for it. A campaign a role lists from the bound CRM is skipped: the
- * account's mail connection cannot read it, and its people come from the stored Contacts record
- * (readSentPeople). A waiting pass is left alone. Never fails the read.
+ * Opening Sent emails queues one pass for each of the account's role campaigns whose people were
+ * not observed within the last pass interval (a pass that failed for good, as on prod 12-13, or a
+ * campaign never observed). A waiting pass is left alone. Never fails the read.
  */
-export async function armListedCampaignSyncs(
+export async function armStaleRoleCampaigns(
   deps: {
     prisma: Pick<PrismaClient, "$queryRaw">;
     jobs?: Pick<JobPublisher, "enqueue">;
   },
   actor: { userId: string; spaceId: string },
-  listed: readonly { roleId: string; serverId: string | null; campaignId: string; crm?: boolean }[],
   now = new Date(),
 ): Promise<void> {
   if (!deps.jobs) return;
-  const passes = listed.flatMap((item) =>
-    item.serverId && !item.crm
-      ? [{ roleId: item.roleId, mcpServerId: item.serverId, campaignId: item.campaignId }]
-      : [],
-  );
-  if (!passes.length) return;
   try {
-    const observed = await outreachPeopleObservedAt(
+    const stale = await staleRoleCampaigns(
       deps.prisma,
       actor,
-      passes.map((item) => item.campaignId),
+      new Date(now.getTime() - OUTREACH_SYNC_MS),
     );
-    for (const pass of passes) {
-      const at = observed.get(pass.campaignId);
-      if (at && now.getTime() - at.getTime() < OUTREACH_SYNC_MS) continue;
+    for (const roleCampaignId of stale)
       await deps.jobs.enqueue(
-        outreachSyncJob({ userId: actor.userId, spaceId: actor.spaceId, ...pass }, now),
+        outreachSyncJob({ userId: actor.userId, spaceId: actor.spaceId, roleCampaignId }, now),
       );
-    }
   } catch (error) {
-    getLogger().warn("recruiting_outreach.arm_listed_failed", {
+    getLogger().warn("recruiting_outreach.arm_stale_failed", {
       error: error instanceof Error ? error.name : "Unknown error",
     });
   }

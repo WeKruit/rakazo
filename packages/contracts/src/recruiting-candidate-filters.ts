@@ -54,8 +54,8 @@ export const RolePeopleCountsSchema = z.strictObject({
    */
   notCounting: z.number().int().nonnegative(),
   ineligible: z.number().int().nonnegative(),
-  /** Qualifying candidates by the search's first grade; "ungraded" when the search gave none. */
-  qualifyingByGrade: z.record(z.string(), z.number().int().nonnegative()),
+  /** The counted people (countedForRequest) by the search's first grade; "ungraded" when it gave none. */
+  countedByGrade: z.record(z.string(), z.number().int().nonnegative()),
   shownInChat: z.number().int().nonnegative(),
   qualifyingNotShownInChat: z.number().int().nonnegative(),
   countedForRequest: z.number().int().nonnegative(),

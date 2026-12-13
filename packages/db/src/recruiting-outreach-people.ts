@@ -218,19 +218,25 @@ export async function readSentPeople(
   };
 }
 
-/** When each of these campaigns' people were last observed for this account (absent: never). */
-export async function outreachPeopleObservedAt(
+/**
+ * The account's role campaigns, of roles not deleted, whose people were last observed before
+ * `before` (or never).
+ */
+export async function staleRoleCampaigns(
   prisma: Pick<PrismaClient, "$queryRaw">,
   actor: Pick<Actor, "userId" | "spaceId">,
-  campaignIds: readonly string[],
-): Promise<Map<string, Date>> {
-  if (!campaignIds.length) return new Map();
-  const rows = await prisma.$queryRaw<{ campaign_id: string; observed_at: Date }[]>(Prisma.sql`
-    SELECT "campaignId" AS campaign_id, max("observedAt") AS observed_at
-    FROM recruiting_outreach_people
-    WHERE "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId}
-      AND "campaignId" = ANY(${[...campaignIds]}::text[])
-    GROUP BY "campaignId"
+  before: Date,
+): Promise<string[]> {
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT c.id FROM recruiting_role_campaigns c
+    WHERE c."userId" = ${actor.userId} AND c."spaceId" = ${actor.spaceId}
+      AND c."roleId" IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM recruiting_outreach_people o
+        WHERE o."userId" = c."userId" AND o."spaceId" = c."spaceId"
+          AND o."mcpServerId" = c."mcpServerId" AND o."campaignId" = c."campaignId"
+          AND o."observedAt" >= ${before})
+    ORDER BY c."updatedAt" DESC
+    LIMIT 200
   `);
-  return new Map(rows.map((row) => [row.campaign_id, row.observed_at]));
+  return rows.map((row) => row.id);
 }
