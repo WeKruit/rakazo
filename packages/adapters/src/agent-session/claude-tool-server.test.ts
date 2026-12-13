@@ -653,7 +653,11 @@ describe("product tools on the Claude SDK", () => {
         name: "ask_user", arguments: { question: "Which date?" }, _meta: { "claudecode/toolUseId": f.id },
       });
       expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
-      expect(reply.content).toEqual([expect.objectContaining({ text: expect.stringContaining(words) })]);
+      // The words reach the model as the recruiter's own message, never inside a tool result
+      // (stage 12-13: Kruit refused a typed interview request it read in a connection result).
+      expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toEqual({
+        source: "recruiter_chat", toolCallId: f.id, cardStatus: "replied_in_chat",
+      });
       expect(f.runApproved).not.toHaveBeenCalled();
     } finally {
       await f.client.close();
@@ -710,11 +714,7 @@ describe("product tools on the Claude SDK", () => {
       });
       const result = await f.send(f.id);
       expect(result.isError).toBeFalsy();
-      expect(result.content).toEqual([
-        expect.objectContaining({
-          text: expect.stringContaining("Change the time to Friday."),
-        }),
-      ]);
+      expect((result.content as { text: string }[])[0]!.text).not.toContain("Change the time to Friday.");
       // The ids confirmed_by names when the recruiter's words were the go-ahead.
       expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toMatchObject({
         effectId: "declined-effect", recruiterMessageId: "msg_typed",
