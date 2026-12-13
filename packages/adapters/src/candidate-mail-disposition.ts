@@ -338,8 +338,10 @@ export async function unfiledCorrespondence(
 ) {
   if (!emails.length) return [];
   const lowered = emails.map((email) => email.toLowerCase());
-  return db.$queryRaw<{ sender: string; providerMessageId: string; messageAt: Date | null }[]>`
-    SELECT latest.sender, latest."providerMessageId", latest."messageAt" FROM (
+  const latest = await db.$queryRaw<
+    { id: string; sender: string; providerMessageId: string; messageAt: Date | null }[]
+  >`
+    SELECT latest.id, latest.sender, latest."providerMessageId", latest."messageAt" FROM (
       SELECT DISTINCT ON (lower(m.email->>'sender')) m.id, lower(m.email->>'sender') AS sender,
         m.email->>'providerMessageId' AS "providerMessageId", m.message_at AS "messageAt"
       FROM recruiting_inbox_messages m
@@ -354,10 +356,22 @@ export async function unfiledCorrespondence(
       JOIN session_inputs i ON i."sessionId"=s.id AND i.kind='followUp' AND i.trigger='recruiting_checkin'
       WHERE s."threadId"=r."sourceThreadId" AND s."userId"=${owner.userId} AND s."spaceId"=${owner.spaceId}
         AND i.payload->'checkinReplyIds' ? latest."providerMessageId")
-    AND NOT EXISTS (
-      SELECT 1 FROM external_effects e
-      WHERE e."idempotencyKey"=${'["' + DISPOSITION_EFFECT + '","'} || latest.id || '"]'
-        AND e.kind=${DISPOSITION_EFFECT} AND e."spaceId"=${owner.spaceId}
-        AND (e.status='completed' OR (e.status='intended' AND e.result->>'outcome'='needs_clarification')))
   `;
+  if (!latest.length) return [];
+  const filed = await db.externalEffect.findMany({
+    where: {
+      idempotencyKey: { in: latest.map((row) => dispositionKey(row.id)) },
+      kind: DISPOSITION_EFFECT,
+      spaceId: owner.spaceId,
+      OR: [
+        { status: "completed" },
+        { status: "intended", result: { path: ["outcome"], equals: "needs_clarification" } },
+      ],
+    },
+    select: { idempotencyKey: true },
+  });
+  const done = new Set(filed.map((row) => row.idempotencyKey));
+  return latest
+    .filter((row) => !done.has(dispositionKey(row.id)))
+    .map(({ sender, providerMessageId, messageAt }) => ({ sender, providerMessageId, messageAt }));
 }
