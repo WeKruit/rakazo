@@ -21,6 +21,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 import { InterviewTab } from "./InterviewTab";
+import { OpenConnectionsContext } from "./shared";
 
 const props = {
   roleId: "role-1",
@@ -115,6 +116,21 @@ it.each([
   expect(element.textContent).toContain(message);
   expect(element.querySelector('[data-testid="interview-calendar"]')).toBeNull();
   expect(element.textContent).not.toContain("No timed events");
+});
+
+it("offers the calendar connection when none is connected", async () => {
+  correspondence.mockResolvedValue({ ...saved, status: "unsupported", events: [] });
+  const openConnections = vi.fn();
+  await act(async () =>
+    root.render(
+      <OpenConnectionsContext.Provider value={openConnections}>
+        <InterviewTab {...props} />
+      </OpenConnectionsContext.Provider>,
+    ),
+  );
+  const button = [...element.querySelectorAll("button")].find((b) => b.textContent === "Connect calendar")!;
+  await act(async () => button.click());
+  expect(openConnections).toHaveBeenCalledOnce();
 });
 
 it("shows a checked empty date range without claiming that free slots are available", async () => {

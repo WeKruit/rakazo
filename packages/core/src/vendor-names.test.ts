@@ -192,4 +192,13 @@ describe("hideModelNames", () => {
     }
     expect(hideModelNames("我用的是 OpenAI 的 GPT。")).toBe("我是 Kruit，你的招聘助手。");
   });
+
+  it("leaves a quoted source line as written", () => {
+    // Round DD 12-13: a candidate's own profile line in a list row became Kruit's introduction.
+    const list =
+      "1. **Wen-Chen Lo** · SGLang\n   > Inference: “I'm building LLM serving on Claude and GPT models.”\nI'm Claude.";
+    expect(hideModelNames(list)).toBe(
+      "1. **Wen-Chen Lo** · SGLang\n   > Inference: “I'm building LLM serving on Claude and GPT models.”\nI'm Kruit, your recruiting assistant.",
+    );
+  });
 });
