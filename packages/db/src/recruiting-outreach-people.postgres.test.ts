@@ -191,5 +191,33 @@ describePostgres("outreach people (PostgreSQL)", () => {
       limit: 5,
     });
     expect(contactByThread.items.map((person) => person.roleId)).toEqual([roleId]);
+
+    // A CRM role no product role maps to is named by its CRM label.
+    const crmRole = await prisma.recruitingCrmRole.create({
+      data: {
+        spaceId,
+        userId,
+        mcpServerId: serverId,
+        organizationId: "org",
+        crmRoleId: "crm-role",
+        clientId: "client",
+        clientLabel: "Client",
+        roleLabel: "Brand designer",
+        syncedAt: new Date(),
+      },
+    });
+    await prisma.$executeRaw`
+      INSERT INTO recruiting_contact_people (user_id, space_id, person_key, name, email, status,
+        role_ids, last_contacted)
+      VALUES (${userId}, ${spaceId}, 'crm:4', 'Di', 'di@x.test', 'contacted',
+        ARRAY[${`crm:${crmRole.id}`}], '2026-11-01T10:00:00Z')`;
+    const unmapped = await db.readSentPeople(prisma, actor, {
+      email: "di@x.test",
+      offset: 0,
+      limit: 5,
+    });
+    expect(unmapped.items).toEqual([
+      expect.objectContaining({ roleTitle: "Brand designer", roleArchived: false }),
+    ]);
   });
 });

@@ -125,8 +125,21 @@ export const askCity = call(
   sees(cityAsk),
 );
 export const keepWorkingAsk = "keep working until I stop you";
-/** The model keeps its stream open until the run is stopped. */
-export const keepWorking: ModelEmulatorStep = {
-  expect: sees(keepWorkingAsk),
-  response: { type: "hold", text: "Working on it." },
-};
+/**
+ * The model keeps its stream open until the run is stopped. Stop the run only once `opened`
+ * resolves: a run stopped before its model call leaves this step to the next turn, whose history
+ * still holds the ask, and that turn then hangs on the open stream.
+ */
+export function keepWorking(): { step: ModelEmulatorStep; opened: Promise<void> } {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    step: {
+      expect: sees(keepWorkingAsk),
+      response: { type: "hold", text: "Working on it.", onOpen: open },
+    },
+    opened,
+  };
+}

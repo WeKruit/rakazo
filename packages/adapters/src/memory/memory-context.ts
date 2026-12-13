@@ -5,6 +5,7 @@ import type {
   MemorySnapshot,
   MemoryStore,
 } from "@rakazo/adapter-kit";
+import { ACCOUNT_PREFERENCES_FILE, ROLE_PREFERENCES_FILE } from "@rakazo/db";
 import { memoryDisplayPath } from "./memory-paths.js";
 
 /**
@@ -15,7 +16,8 @@ import { memoryDisplayPath } from "./memory-paths.js";
  * The text states facts only; how to use memory is in the memory tool's description.
  */
 export const MEMORY_INDEX_FILE = "MEMORY.md";
-export const ACCOUNT_PREFERENCES_FILE = "preferences/recruiting-collaboration.md";
+export { ACCOUNT_PREFERENCES_FILE };
+
 const MAX_LOADED_BYTES = 25 * 1024;
 const MAX_LOADED_LINES = 200;
 const MAX_LISTED_FILES = 100;
@@ -46,6 +48,7 @@ const LOADED: Array<[MemoryDocumentScope, string]> = [
   ["user", ACCOUNT_PREFERENCES_FILE],
   ["user", MEMORY_INDEX_FILE],
   ["group", MEMORY_INDEX_FILE],
+  ["group", ROLE_PREFERENCES_FILE],
   ["bot", MEMORY_INDEX_FILE],
 ];
 const SCOPE_ORDER: MemoryDocumentScope[] = ["user", "group", "bot"];

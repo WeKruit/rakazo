@@ -37,7 +37,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(await typedRoleQuestion(p, key, answer.id, checkpoint)).toBeUndefined();
       await recordTypedCardAnswers(p, key, { text: reply, toolCallIds: [checkpoint.toolCallId] });
       const linked = await typedRoleQuestion(p, key, answer.id, checkpoint);
-      expect(linked).toEqual({ originalRequestId: brief.id, typedQuestion: { question, options } });
+      expect(linked).toEqual({ originalRequestId: brief.id });
       const source = { messageId: answer.id, ...linked };
       expect(selectRecruiterSource(source, undefined, brief.id)).toBe(source);
       expect(await typedRoleQuestion(p, key, answer.id, { ...checkpoint, toolCallId: "other-call" })).toBeUndefined();

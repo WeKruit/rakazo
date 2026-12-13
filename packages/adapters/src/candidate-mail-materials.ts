@@ -128,7 +128,7 @@ export async function verifyMailMaterial(
       !quotedAddresses.some((x) => x.toLowerCase() === email)
     )
       throw new IsolationError(
-        "The original must identify the referred owner by their saved address. Ask when ownership is unclear.",
+        "The original must identify the referred owner by their saved address; this one does not.",
       );
   }
   const person = (
@@ -226,6 +226,8 @@ export async function verifyMailMaterial(
       throw new IsolationError("The selected text is absent from the original message.");
     source = input.source;
   }
+  if (input.address && !mail.body.includes(input.address))
+    throw new IsolationError("The contact address is absent from the original message.");
   const material = ArchivedMailMaterialSchema.parse({
     candidateKey,
     inboxId: id,
@@ -237,6 +239,7 @@ export async function verifyMailMaterial(
     ...(input.sharing ? { sharing: input.sharing } : {}),
     preferredContact: input.preferredContact,
     channel: input.channel,
+    ...(input.address ? { address: input.address } : {}),
     currentResume: input.currentResume === true,
     source,
   });

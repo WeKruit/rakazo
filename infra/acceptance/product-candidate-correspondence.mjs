@@ -703,7 +703,6 @@ async function runJourney() {
     evidence.passed = true;
     return;
   }
-  evidence.interest = await observeOriginal(fresh);
   assert.equal(pending.block.mailReply.inReplyTo.roleId, roleId);
   assert.equal(pending.block.mailReply.inReplyTo.emailId, fresh.id);
   assert.equal(pending.block.mailReply.inReplyTo.threadId, newThread);
@@ -807,6 +806,9 @@ async function runJourney() {
   await wait("approved role turn finished", () =>
     app.prisma.run.findFirst({ where: { id: pending.runId, status: "completed" } }),
   );
+  // The role may file the original after the reply card it opens in the same turn, so the filing
+  // is read once that turn finishes, not before the card is answered.
+  evidence.interest = await observeOriginal(fresh);
   if (browserMode) {
     evidence.approvalInputs = await app.prisma.sessionInput.findMany({
       where: {
@@ -1042,6 +1044,24 @@ try {
       take: 80,
       orderBy: { seq: "asc" },
     });
+    // What the failed tool calls returned to the model (the events above carry no result text).
+    const entries = await app.prisma.sessionEntry.findMany({
+      where: { session: { threadId } },
+      select: { seq: true, body: true },
+      orderBy: { seq: "desc" },
+      take: 200,
+    });
+    // Each failed call's own input, by tool_use id, so a refusal can be traced to what was sent.
+    const parts = (body) => (Array.isArray(body?.message?.content) ? body.message.content : []);
+    const inputs = new Map(entries.flatMap(({ body }) =>
+      parts(body).filter((part) => part?.type === "tool_use").map((part) => [part.id, part])));
+    evidence.toolErrors = entries.flatMap(({ seq, body }) => {
+      const text = JSON.stringify(body);
+      if (!/"is_?[eE]rror":true/.test(text)) return [];
+      const id = parts(body).find((part) => part?.type === "tool_result")?.tool_use_id;
+      const call = inputs.get(id);
+      return [{ seq, body: text.slice(0, 1500), ...(call ? { tool: call.name, input: JSON.stringify(call.input).slice(0, 4000) } : {}) }];
+    }).slice(0, 12);
     evidence.inbox = await app.prisma.recruitingInboxMessage.findMany({
       where: { ...scope, roleId },
       select: { id: true, roleId: true, email: true },

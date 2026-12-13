@@ -1,6 +1,5 @@
 import type { ToolCall, ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { coordinationTools } from "../coordination/index.js";
-import { approvalRuleTools } from "./approval-rules.js";
 import { botAdminTools } from "./bot-admin.js";
 import { cardTools } from "./cards.js";
 import { developerTools } from "./developer.js";
@@ -9,6 +8,7 @@ import { memoryTools } from "./memory.js";
 import { scheduleTools } from "./schedules.js";
 import { secretTools } from "./secrets.js";
 import type { BuiltinOperation, BuiltinServices } from "./services.js";
+import { standingChoiceTools } from "./standing-choices.js";
 import { viewTools } from "./views.js";
 import { webTools } from "./web.js";
 
@@ -47,7 +47,7 @@ export function builtinDefinitions(base: BuiltinServices): ToolDefinition[] {
     ...webTools(services),
     ...cardTools(services),
     ...scheduleTools(services),
-    ...approvalRuleTools(services),
+    ...standingChoiceTools(services),
     ...viewTools(services),
     ...secretTools(services),
     ...botAdminTools(services),

@@ -6975,3 +6975,31 @@ msgstr "已直接发送（你选过这个职位不再询问）"
 #: src/components/AskCard.tsx
 msgid "Sent; this role won't ask again"
 msgstr "已发送，这个职位以后不再询问"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Standing choices"
+msgstr "长期选择"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Send replies without asking"
+msgstr "回复邮件直接发送，不再问我"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Send first emails without asking"
+msgstr "首封邮件直接发送，不再问我"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "{0} (paused)"
+msgstr "{0}（已暂停）"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "None yet."
+msgstr "还没有。"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not load standing choices"
+msgstr "无法读取长期选择"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not remove it"
+msgstr "无法移除"

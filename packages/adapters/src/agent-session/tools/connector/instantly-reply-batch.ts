@@ -5,6 +5,7 @@ import { REVIEWED_EMAIL_BODIES } from "../../../approval-ask.js";
 import { recruiterScreenLanguage } from "../../../recruiter-language.js";
 import type { SendOutcome, SendToolDefinition, ToolCall } from "../contract.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
+import { PROPOSED_TIMES_FIELD } from "../../../recruiting/scheduling/calendar-holds.js";
 import { parametersFor } from "../parameters.js";
 import type { ConnectorCatalogDeps } from "./catalog.js";
 import { personKey } from "./gmail-batch.js";
@@ -66,6 +67,7 @@ export function instantlyReplyBatchDefinition(
   sendPerson: SendPersonReply,
 ): SendToolDefinition {
   const entry = parametersFor(tool) as unknown as Record<string, unknown>;
+  const entryProperties = (entry.properties ?? {}) as Record<string, unknown>;
   return {
     ...single,
     description: `${tool.description} Pass one entry in \`messages\` per person; several people (for example everyone already emailed who has not answered) go on one card the recruiter confirms once, each in their own thread.`,
@@ -81,6 +83,10 @@ export function instantlyReplyBatchDefinition(
             description: "One message per person, each in that person's own thread.",
             items: entry,
           },
+          // A card-only field given beside a one-message list belongs to that message.
+          ...(entryProperties[PROPOSED_TIMES_FIELD]
+            ? { [PROPOSED_TIMES_FIELD]: entryProperties[PROPOSED_TIMES_FIELD] }
+            : {}),
         },
         required: ["messages"],
         additionalProperties: false,
@@ -91,6 +97,11 @@ export function instantlyReplyBatchDefinition(
       const entries = Array.isArray(args.messages) ? args.messages.map(object) : [];
       if (!entries.length || entries.some((value) => !value))
         throw new Error("messages must list one object per person.");
+      if (args[PROPOSED_TIMES_FIELD] !== undefined) {
+        if (entries.length !== 1)
+          throw new Error(`${PROPOSED_TIMES_FIELD} beside the list applies to one message; the list has ${entries.length}.`);
+        entries[0] = { ...entries[0]!, [PROPOSED_TIMES_FIELD]: args[PROPOSED_TIMES_FIELD] };
+      }
       if (entries.length === 1) return single.prepareSend(entries[0]!, call);
       // A repeat of a call already recorded keeps its stored list; its people were checked.
       const recorded = await deps.prisma.externalEffect.findUnique({

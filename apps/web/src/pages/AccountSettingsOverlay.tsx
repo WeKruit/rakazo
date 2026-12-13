@@ -11,6 +11,7 @@ import { SuccessPop } from "../components/ai/primitives";
 import { ComputersUnavailableHint } from "../components/ComputersUnavailableHint";
 import { DesktopUpdateSection } from "../components/DesktopUpdates";
 import { SoftwareUpdateSection } from "../components/SoftwareUpdateSection";
+import { StandingChoicesSettings } from "../components/StandingChoicesSettings";
 import { authClient } from "../lib/auth";
 import {
   getBotsSidebarDensity,
@@ -177,6 +178,8 @@ export function GeneralSettingsPanels({
         </h3>
         <UiLocalePicker value={locale} onChange={chooseLocale} />
       </section>
+
+      <StandingChoicesSettings />
 
       <section
         className="rounded-xl border border-border px-4 py-4"
