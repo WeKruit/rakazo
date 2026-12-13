@@ -668,6 +668,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     title: z.string(),
     /** Opens one person in the role at a tab: their name and the drawer target `<tab>.<key>`. */
     person: z.strictObject({ name: z.string(), detail: z.string() }).optional(),
+    /** Opens the role at one of its pages instead of its conversation. */
+    view: z.enum(["results", "brief", "sequence", "interview"]).optional(),
   }),
   AskBlockSchema,
   z.object({
@@ -1045,7 +1047,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 39;
+export const EVENT_FORMAT_VERSION = 40;
 
 export const ProductEventSchema = z
   .object({

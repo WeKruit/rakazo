@@ -19,6 +19,7 @@ import {
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { candidateIndexQuery } from "./recruiting.js";
+import { productMailSql } from "./recruiting-product-mail.js";
 import { reviewedGmailDeliveriesSql } from "./recruiting-gmail-contact-addresses.js";
 import { listRecruitingSavedProfiles } from "./recruiting-saved-profiles.js";
 import { IsolationError } from "./scope.js";
@@ -365,6 +366,25 @@ async function savedCrmContacts(
   );
 }
 
+/** The role's person at each address, by the one address match product mail uses (one person only). */
+async function rolePeopleByAddress(
+  tx: Tx,
+  actor: Actor,
+  wanted: { roleId: string; addresses: string[] }[],
+): Promise<Map<string, string>> {
+  const roleIds = [...new Set(wanted.map((item) => item.roleId))];
+  const addresses = [...new Set(wanted.flatMap((item) => item.addresses))];
+  if (!roleIds.length || !addresses.length) return new Map();
+  const rows = await tx.$queryRaw<{ roleId: string; email: string; person: string }[]>(Prisma.sql`
+    WITH roles AS (
+      SELECT r.id, r."sourceThreadId" AS thread_id FROM recruiting_roles r
+      WHERE r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId} AND r.id IN (${Prisma.join(roleIds)})
+    ), ${productMailSql(actor, roleIds, undefined)}
+    wanted AS (SELECT "roleId", email, person FROM candidate_addresses WHERE email IN (${Prisma.join(addresses)}))
+    SELECT * FROM wanted`);
+  return new Map(rows.map((row) => [`${row.roleId}\u0000${row.email}`, row.person]));
+}
+
 /** Reuse saved role rows and owned lookup profiles; never fetch a provider to decorate a card. */
 async function savedPerson(
   tx: Tx,
@@ -674,6 +694,7 @@ export async function readGlobalRecruitingInbox(
         email: unknown;
         display_email?: unknown;
         person: unknown;
+        addresses: string[] | null;
         message_at: Date | null;
         latest_incoming_at: Date | null;
         total: bigint;
@@ -696,7 +717,7 @@ export async function readGlobalRecruitingInbox(
     ), page AS MATERIALIZED (
       SELECT *, count(*) OVER() AS total FROM selected WHERE true ${cursor ? Prisma.sql`AND (COALESCE(message_at,'-infinity'::timestamp),id)<(COALESCE(${date(cursor.at)},'-infinity'::timestamp),${cursor.id})` : Prisma.empty}
       ORDER BY message_at DESC NULLS LAST,id DESC LIMIT ${input.limit + 1} OFFSET ${input.offset ?? 0}
-    ), ${pageFiles(actor)} SELECT page.*, original.email,original.person,
+    ), ${pageFiles(actor)} SELECT page.*, original.email,original.person,original.addresses,
       ${displayEmail} AS display_email
     FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
     LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key
@@ -710,13 +731,27 @@ export async function readGlobalRecruitingInbox(
       return identity ? [{ sourceId: emails[index]!.sourceId, identity }] : [];
     });
     const crmContacts = await savedCrmContacts(tx, actor, crmPeople);
-    const people = await Promise.all(
-      page.map((row, index) =>
-        // A person is saved for a role; mail sent outside one names only its address.
-        row.conversation_id
-          ? null
-          : savedPerson(tx, actor, row.role_id, emails[index]!, row.person, undefined, crmContacts),
+    // Mail the product observed carries only addresses: name it by the role's person at that
+    // address, the same match Contacts and the role's mail counts use.
+    const addressed = await rolePeopleByAddress(
+      tx,
+      actor,
+      page.flatMap((row, index) =>
+        row.conversation_id || emails[index]!.candidateKey || crmIdentityOf(emails[index]!, row.person)
+          ? []
+          : [{ roleId: row.role_id, addresses: row.addresses ?? [] }],
       ),
+    );
+    const people = await Promise.all(
+      page.map((row, index) => {
+        // A person is saved for a role; mail sent outside one names only its address.
+        if (row.conversation_id) return null;
+        const email = emails[index]!;
+        const candidateKey =
+          email.candidateKey ??
+          (row.addresses ?? []).map((address) => addressed.get(`${row.role_id}\u0000${address}`)).find(Boolean);
+        return savedPerson(tx, actor, row.role_id, candidateKey ? { ...email, candidateKey } : email, row.person, undefined, crmContacts);
+      }),
     );
     await authorize?.();
     return {

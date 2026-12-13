@@ -437,7 +437,6 @@ function SavedCorrespondenceView({
   const [planningKey, setPlanningKey] = useState<string>();
   const [selectedSource, setSelectedSource] = useState<string>();
   const [selectedThread, setSelectedThread] = useState<string>();
-  const [selectedCampaign, setSelectedCampaign] = useState<string>();
   const [chosenCandidate, setChosenCandidate] = useState<string>();
   const [candidateQuery, setCandidateQuery] = useState("");
   const [mailFilter, setMailFilter] = useState<"all" | "unread">("all");
@@ -618,18 +617,10 @@ function SavedCorrespondenceView({
   const sourceKey =
     selectedSource && sources.has(selectedSource) ? selectedSource : sources.keys().next().value;
   const sourceEmails = candidateEmails.filter((email) => sourceOf(email) === sourceKey);
-  const campaignOf = (email: SavedCorrespondence["emails"][number]) =>
-    JSON.stringify(email.campaignId ?? null);
-  const campaigns = new Map(sourceEmails.map((email) => [campaignOf(email), email]));
-  const campaignKey =
-    selectedCampaign && campaigns.has(selectedCampaign)
-      ? selectedCampaign
-      : campaigns.keys().next().value;
-  const campaignEmails = sourceEmails.filter((email) => campaignOf(email) === campaignKey);
-  const threads = new Map(campaignEmails.map((email) => [threadOf(email), email]));
+  const threads = new Map(sourceEmails.map((email) => [threadOf(email), email]));
   const threadKey =
     selectedThread && threads.has(selectedThread) ? selectedThread : threads.keys().next().value;
-  const threadEmails = campaignEmails.filter((email) => threadOf(email) === threadKey);
+  const threadEmails = sourceEmails.filter((email) => threadOf(email) === threadKey);
   const inboxReadState = useInboxReadState(
     workspace?.role.spaceId,
     (data?.emails ?? []).map((email) => ({
@@ -896,8 +887,7 @@ function SavedCorrespondenceView({
                             railTrigger.current = event.currentTarget;
                             setChosenCandidate(id);
                             setSelectedSource(undefined);
-                            setSelectedCampaign(undefined);
-                            setSelectedThread(undefined);
+                                                        setSelectedThread(undefined);
                             setSelectedId(undefined);
                             setMobileConversation(true);
                           }}
@@ -943,8 +933,7 @@ function SavedCorrespondenceView({
                   value={sourceKey}
                   onChange={(event) => {
                     setSelectedSource(event.target.value);
-                    setSelectedCampaign(undefined);
-                    setSelectedThread(undefined);
+                                        setSelectedThread(undefined);
                     setSelectedId(undefined);
                   }}
                 >
@@ -952,24 +941,6 @@ function SavedCorrespondenceView({
                     <NativeSelectOption key={key} value={key}>
                       {vendorNeutralServiceName(email.sourceName)}
                       {email.eaccount ? ` · ${email.eaccount}` : ""}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              ) : null}
-              {campaigns.size > 1 ? (
-                <NativeSelect
-                  aria-label={t`Email batch`}
-                  value={campaignKey}
-                  onChange={(event) => {
-                    setSelectedCampaign(event.target.value);
-                    setSelectedThread(undefined);
-                    setSelectedId(undefined);
-                  }}
-                >
-                  {[...campaigns].map(([key, email], index) => (
-                    <NativeSelectOption key={key} value={key}>
-                      {email.campaignId ? `${t`Email batch`} ${index + 1}` : t`Unknown`}
-                      {` · ${email.sender ?? t`Sender unavailable`} · ${email.subject || t`No subject`}`}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>

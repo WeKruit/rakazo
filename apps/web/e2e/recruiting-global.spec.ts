@@ -22,33 +22,6 @@ for (const width of [1440, 390]) {
           json: {
             roles,
             items: selected.map((role) => item(role, roles.indexOf(role))),
-            ...(input.sequenceSummary
-              ? {
-                  total: selected.length,
-                  sequenceSummary: {
-                    contacted: null,
-                    active: null,
-                    clicked: null,
-                    interested: null,
-                    sent: selected.reduce(
-                      (sum, role) =>
-                        sum + (item(role, roles.indexOf(role)).campaign?.stats?.sent ?? 0),
-                      0,
-                    ),
-                    opened: selected.reduce(
-                      (sum, role) =>
-                        sum + (item(role, roles.indexOf(role)).campaign?.stats?.opened ?? 0),
-                      0,
-                    ),
-                    replied: selected.reduce(
-                      (sum, role) =>
-                        sum + (item(role, roles.indexOf(role)).campaign?.stats?.replied ?? 0),
-                      0,
-                    ),
-                    partial: true,
-                  },
-                }
-              : {}),
             nextCursor: null,
           },
         },
@@ -56,27 +29,16 @@ for (const width of [1440, 390]) {
     });
     for (const [view, row] of [
       ["shortlist", "Avery Example"],
-      ["sequence", "Platform outreach"],
       ["inbox", "Tuesday afternoon works"],
       ["interview", "Avery platform interview"],
       ["tasks", "Prepare platform interview"],
     ] as const) {
       await page.goto(`/app?view=${view}&role=all`);
-      const main = page.getByTestId(
-        view === "sequence" ? "account-sequences" : "account-recruiting-view",
-      );
+      const main = page.getByTestId("account-recruiting-view");
       await expect(main).toBeVisible();
       await expect(main.getByText(row, { exact: false }).first()).toBeVisible();
-      const picker = main.getByRole("combobox", {
-        name: view === "sequence" ? "Role filter" : "Role",
-        exact: true,
-      });
+      const picker = main.getByRole("combobox", { name: "Role", exact: true });
       await expect(picker).toHaveValue("all");
-      if (view === "sequence") {
-        const campaign = main.getByRole("row").filter({ hasText: "Platform outreach" });
-        await expect(campaign.getByRole("cell").nth(2)).toHaveText("2");
-        await expect(campaign.getByRole("cell").nth(3)).toHaveText("1");
-      }
       await captureScreenshot(page, testInfo, `global-${view}-${width}`);
       await picker.selectOption(appRoleId);
       await expect(page).toHaveURL(new RegExp(`view=${view}.*role=${appRoleId}`));
@@ -84,8 +46,6 @@ for (const width of [1440, 390]) {
         main.getByText("Product Designer", { exact: true }).filter({ visible: true }),
       ).toHaveCount(0);
       await expect(main.getByText(row, { exact: false }).first()).toBeVisible();
-      if (view === "sequence")
-        await expect(main.getByRole("region", { name: "People emailed" })).toBeVisible();
       await captureScreenshot(page, testInfo, `role-${view}-${width}`);
       await picker.selectOption("fixture-role-two");
       await expect(page).toHaveURL(/role=fixture-role-two/);

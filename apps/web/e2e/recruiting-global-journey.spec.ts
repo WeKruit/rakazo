@@ -37,13 +37,9 @@ async function send(page: Page, text: string, mode: "enter" | "button" = "enter"
 }
 async function assertPageFacts(page: Page, view: string) {
   if (view === "sequence") {
-    const table = page.getByTestId("account-sequences").getByRole("table");
     await expect(
-      table.getByRole("link", { name: "Fixture Engineer sequence", exact: true }),
-    ).toHaveCount(1);
-    await expect(
-      table.getByRole("row").filter({ hasText: "Fixture Engineer sequence" }),
-    ).toContainText("Fixture Engineer");
+      page.getByTestId("account-sequences").getByRole("region", { name: "People emailed" }),
+    ).toBeVisible();
   } else if (view === "inbox") {
     await expect(
       page.getByRole("list", { name: "Email threads", exact: true }).getByRole("button", {
@@ -229,12 +225,7 @@ test("fresh ordinary chat creates two product roles and all global pages share t
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
-  await page.goto("/app?view=sequence&role=all");
-  await page
-    .getByTestId("account-sequences")
-    .getByRole("link", { name: "Fixture Engineer sequence", exact: true })
-    .click();
-  await expect(page).toHaveURL(new RegExp(`/app/g/${engineer.groupId}.*view=sequence.*campaign=`));
+  await page.goto(`/app/g/${engineer.groupId}?view=sequence`);
   const nativeSequence = page.getByRole("region", { name: "Emails", exact: true });
   for (const [label, count] of [
     ["Opened", "3"],

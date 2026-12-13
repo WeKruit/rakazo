@@ -281,13 +281,19 @@ async function readRoleProfileResume(
 async function resultsPageOf(
   deps: { prisma: Pick<PrismaClient, "recruitingRole">; webOrigin?: string },
   roleId: string,
-): Promise<{ resultsPage?: string }> {
+): Promise<{ resultsPage?: string; rolePages?: Record<string, string> }> {
   if (!deps.webOrigin) return {};
   const role = await deps.prisma.recruitingRole
     .findFirst({ where: { id: roleId }, select: { sourceThread: { select: { groupId: true } } } })
     .catch(() => null);
   const groupId = role?.sourceThread?.groupId;
-  return groupId ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href } : {};
+  if (!groupId) return {};
+  const page = (view: string) => new URL(`/app/g/${groupId}?view=${view}`, deps.webOrigin).href;
+  // The role's other pages, so a page the recruiter asks for is a link, not a description.
+  return {
+    resultsPage: page("results"),
+    rolePages: { jobBrief: page("brief"), sentEmails: page("sequence"), interview: page("interview") },
+  };
 }
 
 export async function executeRecruitingCandidatesTool(
@@ -564,7 +570,8 @@ export async function executeRecruitingCandidatesTool(
           ...(roleId ? { crossRoleStatus: "This result covers this role only; Kruit can verify another role through its own directory." } : {}) } };
     }
     // Cards are posted by the conversation's tool (agent-session/tools/recruiting/candidates.ts).
-    if (input.operation === "open") return { operation: "open", shown: 0 };
+    if (input.operation === "open" || input.operation === "open_page")
+      return { operation: input.operation, shown: 0 };
     if (input.operation === "contacts") {
       // Simulated 11-14: "which roles have people not emailed yet" got "cannot verify" on an
       // account with 985 roles. The Contacts page's own read answers it, newest people first.

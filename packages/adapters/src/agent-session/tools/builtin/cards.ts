@@ -226,7 +226,13 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
       const hideVendors = call.scope.hideVendors;
       const result = await requestConnection(
         deps.prisma,
-        { spaceId: run.spaceId, userId: run.userId, botId: bot.id, threadId: thread.id },
+        {
+          spaceId: run.spaceId,
+          userId: run.userId,
+          botId: bot.id,
+          threadId: thread.id,
+          roleId: call.scope.roleId ?? undefined,
+        },
         args,
         async (requested) => {
           const block = hideVendors ? recruiterConnectBlock(requested) : requested;

@@ -560,7 +560,8 @@ export function createClaudeToolServer(
                 ...(answer.typed && answer.messageId ? { recruiterMessageId: answer.messageId } : {}),
                 toolCallId: id,
                 dispatched: false,
-                recruiterMessage: answer.text,
+                // A typed reply arrives as the recruiter's own message; a card carries its words.
+                ...(answer.typed ? {} : { recruiterMessage: answer.text }),
               }),
             },
           ],
@@ -573,7 +574,8 @@ export function createClaudeToolServer(
             {
               type: "text",
               text: JSON.stringify(answer.typed
-                ? { source: "recruiter_chat", recruiterMessage: answer.text }
+                ? { source: "recruiter_chat", toolCallId: id, cardStatus: "replied_in_chat",
+                    ...(answer.messageId ? { recruiterMessageId: answer.messageId } : {}) }
                 : { ...answer.result, source: "recruiter_card", toolCallId: id, cardStatus: "answered",
                     question: args.question, answer: answer.text }),
             },
@@ -584,7 +586,8 @@ export function createClaudeToolServer(
       const def = config.toolSet.byName.get(config.storedToolName(name));
       const asks =
         CARD_TOOL_NAMES.has(config.storedToolName(name)) ||
-        config.storedToolName(name) === "request_connection";
+        config.storedToolName(name) === "request_connection" ||
+        def?.pauses === true;
       if (
         asks ||
         (def?.effect === "send" && def.confirms?.(args) !== false) ||

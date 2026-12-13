@@ -7,15 +7,10 @@ import type {
 import {
   Badge,
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  Input,
   NativeSelect,
   NativeSelectOption,
 } from "@rakazo/ui-web";
-import { ArrowDownWideNarrow, ArrowLeft, Ellipsis, Plus, Search } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { rememberRecruitingSequenceRead } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
@@ -246,8 +241,6 @@ export function SequenceTab(
   const [page, setPage] = useState<"overview" | "detail">("overview");
   const [editing, setEditing] = useState<{ serverId: string; campaignId?: string }>();
   const [period, setPeriod] = useState<"all" | "30" | "90">("all");
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<"name" | "synced">("name");
   const [runFilter, setRunFilter] = useState<SequenceRunFilter>("all");
   const [contentTab, setContentTab] = useState<"email" | "job">("email");
   const [reload, setReload] = useState(0);
@@ -272,7 +265,6 @@ export function SequenceTab(
     setCandidateId(undefined);
     setPage("overview");
     setEditing(undefined);
-    setSearch("");
     setRunFilter("all");
   }, [campaignScope]);
   useEffect(() => {
@@ -410,49 +402,6 @@ export function SequenceTab(
   const live = campaign?.status === "ready" ? campaign.campaign : null;
   const draftCampaign = nativeDrafts.data?.campaign;
   const sentTotal = live ? (campaign?.stats?.sent ?? null) : null;
-  const currentRows = campaigns.data?.items ?? [];
-  const sequenceRows = [
-    ...currentRows,
-    ...(savedCampaign && !currentRows.some((row) => row.id === savedCampaign.id)
-      ? [savedCampaign]
-      : []),
-    ...(nativeDrafts.data?.campaigns ?? [])
-      .filter((item) => !currentRows.some((row) => row.id === item.id))
-      .map((item) => ({
-        ...item,
-        status:
-          nativeDrafts.data?.campaign?.id === item.id ? nativeDrafts.data.campaign.status : null,
-        syncedAt: null,
-      })),
-    ...(live &&
-    !currentRows.some((row) => row.id === live.id) &&
-    !(nativeDrafts.data?.campaigns ?? []).some((row) => row.id === live.id)
-      ? [{ id: live.id, name: live.name, status: live.status, syncedAt: null }]
-      : []),
-  ]
-    .filter(
-      (row) =>
-        !search.trim() ||
-        campaignName(row.name).toLowerCase().includes(search.trim().toLowerCase()),
-    )
-    .sort((left, right) =>
-      sort === "name"
-        ? left.name.localeCompare(right.name)
-        : (right.syncedAt ?? "").localeCompare(left.syncedAt ?? ""),
-    );
-  const choose = (id: string) => {
-    const offset = campaigns.itemOffsets.get(id);
-    const native = live?.id === id || nativeDrafts.data?.campaigns?.some((row) => row.id === id);
-    setChosenCampaign(
-      native && draftServerId
-        ? { scope: campaignScope, campaignId: id, serverId: draftServerId }
-        : offset !== undefined
-          ? { scope: campaignScope, campaignId: id, campaignOffset: offset }
-          : undefined,
-    );
-    setPage("detail");
-    setRunFilter("all");
-  };
   const openEditor = (campaignId?: string) => {
     const serverId = draftServerId;
     if (serverId) setEditing({ serverId, ...(campaignId ? { campaignId } : {}) });
@@ -494,15 +443,8 @@ export function SequenceTab(
               <Trans>Emails</Trans>
             </p>
           )}
-          <h2
-            className="truncate text-xl font-semibold leading-snug"
-            title={live?.name ?? savedCampaign?.name}
-          >
-            {page === "detail"
-              ? live || savedCampaign
-                ? campaignName((live ?? savedCampaign)!.name)
-                : t`Email details`
-              : t`Overview`}
+          <h2 className="truncate text-xl font-semibold leading-snug">
+            {page === "detail" ? t`Email details` : t`Overview`}
           </h2>
           {ready?.roleLabel ? (
             <p className="mt-1 text-xs text-muted-foreground">{ready.roleLabel}</p>
@@ -528,17 +470,24 @@ export function SequenceTab(
             </Button>
           )}
           {page === "overview" ? (
-            <Button
-              onClick={() =>
-                props.onAskChat?.(
-                  t`Draft outreach emails for this role from its saved brief. Show every email for review; do not add recipients or send.`,
-                )
-              }
-              disabled={!props.onAskChat}
-            >
-              <Plus size={14} aria-hidden />
-              <Trans>Draft emails</Trans>
-            </Button>
+            <>
+              {live && draftServerId ? (
+                <Button variant="outline" onClick={() => openEditor(live.id)}>
+                  <Trans>View emails</Trans>
+                </Button>
+              ) : null}
+              <Button
+                onClick={() =>
+                  props.onAskChat?.(
+                    t`Draft outreach emails for this role from its saved brief. Show every email for review; do not add recipients or send.`,
+                  )
+                }
+                disabled={!props.onAskChat}
+              >
+                <Plus size={14} aria-hidden />
+                <Trans>Draft emails</Trans>
+              </Button>
+            </>
           ) : (
             <>
               <Button
@@ -644,52 +593,6 @@ export function SequenceTab(
           ))}
         </section>
       ) : null}
-      {currentRows.length || nativeDrafts.data?.campaigns?.length ? (
-        <label className="flex max-w-sm items-center gap-3 text-xs">
-          <span className="shrink-0">
-            <Trans>Emails shown</Trans>
-          </span>
-          <select
-            aria-label={t`Email batch`}
-            className="min-w-0 flex-1 rounded-md border bg-background p-2 text-foreground"
-            value={selection?.campaignId ?? live?.id ?? ""}
-            onChange={(event) => {
-              const campaignId = event.target.value;
-              const campaignOffset = campaigns.itemOffsets.get(campaignId);
-              const native =
-                live?.id === campaignId ||
-                nativeDrafts.data?.campaigns?.some((row) => row.id === campaignId);
-              setChosenCampaign(
-                native && draftServerId
-                  ? { scope: campaignScope, campaignId, serverId: draftServerId }
-                  : campaignId && campaignOffset !== undefined
-                    ? { scope: campaignScope, campaignId, campaignOffset }
-                    : undefined,
-              );
-            }}
-          >
-            <option value="">{t`Choose emails`}</option>
-            {sequenceRows.map((row) => (
-              <option
-                key={row.id}
-                value={row.id}
-                disabled={
-                  !campaigns.itemOffsets.has(row.id) &&
-                  savedCampaign?.id !== row.id &&
-                  !nativeDrafts.data?.campaigns?.some((item) => item.id === row.id)
-                }
-              >
-                {campaignName(row.name)}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {roleCampaign.data?.selectionRequired ? (
-        <TabNotice>
-          <Trans>Choose a batch of emails to see who got them.</Trans>
-        </TabNotice>
-      ) : null}
       <SequenceOverview
         campaign={campaign}
         replied={campaign?.stats?.replied ?? null}
@@ -718,188 +621,7 @@ export function SequenceTab(
           refreshSignal={(props.refreshSignal ?? 0) + reload}
         />
       ) : null}
-      {page === "overview" ? (
-        <section
-          aria-label={t`Emails for this role`}
-          className="min-w-0 overflow-hidden rounded-xl border bg-card"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <div className="relative min-w-40 flex-1">
-                <Search
-                  size={14}
-                  aria-hidden
-                  className="absolute start-3 top-2.5 text-muted-foreground"
-                />
-                <Input
-                  className="ps-9"
-                  name="sequence-search"
-                  autoComplete="off"
-                  aria-label={t`Search emails`}
-                  placeholder={t`Search emails…`}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-          {/* relative: the header's visually hidden labels stay inside the scroller on a phone. */}
-          <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-left text-sm">
-              <thead className="border-b bg-muted/20 text-xs text-muted-foreground">
-                <tr>
-                  <th scope="col" className="min-w-60 px-4 py-3 font-medium">
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                      onClick={() => setSort("name")}
-                    >
-                      <Trans>Emails</Trans>
-                      <ArrowDownWideNarrow size={12} aria-hidden />
-                    </button>
-                  </th>
-                  {[
-                    t`Status`,
-                    t`Total`,
-                    t`Active`,
-                    t`Opened`,
-                    t`Replied`,
-                    t`Interested`,
-                    t`Bounced`,
-                  ].map((label) => (
-                    <th key={label} scope="col" className="px-3 py-3 text-right font-medium">
-                      {label}
-                    </th>
-                  ))}
-                  <th scope="col" className="px-3 py-3 text-right font-medium">
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                      onClick={() => setSort("synced")}
-                    >
-                      <Trans>Last synced</Trans>
-                      <ArrowDownWideNarrow size={12} aria-hidden />
-                    </button>
-                  </th>
-                  <th scope="col" className="w-10 px-3">
-                    <span className="sr-only">
-                      <Trans>Actions</Trans>
-                    </span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {sequenceRows.map((row) => {
-                  const observed = live?.id === row.id ? campaign : undefined;
-                  const complete = observed?.leadsComplete === true;
-                  const leadCount = observed ? observed.leads.length : null;
-                  const active = observed?.leads.filter((lead) => lead.status === 1).length ?? null;
-                  const interested =
-                    observed?.leads.filter(
-                      (lead) =>
-                        lead.interestStatus !== null && [1, 2, 3, 4].includes(lead.interestStatus),
-                    ).length ?? null;
-                  const bounced =
-                    observed?.leads.filter((lead) => lead.status === -1).length ?? null;
-                  const stepCount =
-                    observed?.campaign?.observedDetails?.sequences?.[0]?.steps?.length;
-                  const shown = (value: number | null, partial = false) =>
-                    value === null || (partial && !value)
-                      ? "—"
-                      : `${partial ? "≥ " : ""}${value.toLocaleString()}`;
-                  return (
-                    <tr key={row.id} className="border-b last:border-0 hover:bg-muted/20">
-                      <th scope="row" className="max-w-72 px-4 py-3 font-normal">
-                        <button
-                          type="button"
-                          className="block max-w-full truncate text-left font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                          title={campaignName(row.name)}
-                          disabled={
-                            !campaigns.itemOffsets.has(row.id) &&
-                            live?.id !== row.id &&
-                            !nativeDrafts.data?.campaigns?.some((item) => item.id === row.id)
-                          }
-                          onClick={() => choose(row.id)}
-                        >
-                          {campaignName(row.name)}
-                        </button>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {stepCount === undefined
-                            ? t`Steps not reported`
-                            : t`${stepCount} email steps`}
-                        </p>
-                      </th>
-                      <td className="px-3 text-right text-xs">
-                        {live?.id === row.id
-                          ? (statusLabel(instantly.campaign, live.status) ?? "—")
-                          : campaignStatus(row.status)}
-                      </td>
-                      <td className="px-3 text-right text-xs tabular-nums">
-                        {shown(leadCount, !complete)}
-                      </td>
-                      <td className="px-3 text-right text-xs tabular-nums">
-                        {shown(active, !complete)}
-                      </td>
-                      <td className="px-3 text-right text-xs tabular-nums">
-                        {shown(observed?.stats?.opened ?? null)}
-                      </td>
-                      <td className="px-3 text-right text-xs tabular-nums">
-                        {shown(observed?.stats?.replied ?? null)}
-                      </td>
-                      <td className="px-3 text-right text-xs tabular-nums">
-                        {shown(interested, !complete)}
-                      </td>
-                      <td className="px-3 text-right text-xs tabular-nums">
-                        {shown(bounced, !complete)}
-                      </td>
-                      <td className="whitespace-nowrap px-3 text-right text-xs text-muted-foreground">
-                        {row.syncedAt ? formatDate(row.syncedAt) : "—"}
-                      </td>
-                      <td className="px-3">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={t`Actions for ${campaignName(row.name)}`}
-                              />
-                            }
-                          >
-                            <Ellipsis size={14} aria-hidden />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent>
-                            <DropdownMenuItem
-                              disabled={!draftServerId}
-                              onClick={() => {
-                                choose(row.id);
-                                openEditor(row.id);
-                              }}
-                            >
-                              <Trans>Edit</Trans>
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {!sequenceRows.length && !campaigns.loading ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">
-              {search ? t`No emails match your search.` : t`No emails yet.`}
-            </p>
-          ) : null}
-          <footer className="flex flex-wrap items-center justify-between gap-3 border-t p-3 text-xs text-muted-foreground">
-            <span>
-              {campaigns.hasMore ? <Trans>Search and sorting cover loaded emails</Trans> : null}
-            </span>
-            <LoadMore pages={campaigns} />
-          </footer>
-        </section>
-      ) : !live && savedCampaign ? (
+      {!live && savedCampaign ? (
         <section aria-label={t`Contacts`} className="rounded-xl border bg-card">
           <div className="flex items-center justify-between border-b p-4 text-sm">
             <Badge variant="outline">
@@ -1078,11 +800,7 @@ export function SequenceTab(
             </TabNotice>
           ) : null}
         </>
-      ) : roleCampaign.loading ? null : (
-        <TabNotice>
-          <Trans>Choose a batch of emails to see who got them.</Trans>
-        </TabNotice>
-      )}
+      ) : null}
       {campaigns.loading || people.loading ? <TabLoading /> : null}
       {campaigns.failed || people.failed ? (
         <TabNotice alert>

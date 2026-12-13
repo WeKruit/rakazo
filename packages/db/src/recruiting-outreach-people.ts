@@ -136,7 +136,9 @@ export async function readSentPeople(
     ), contacted AS (
       -- People emailed outside this product's own sends (a role's CRM-imported email sets) are on
       -- the stored Contacts record with their last email and reply; the mail connection cannot
-      -- read those campaigns. A person the observation above already lists is not repeated.
+      -- read those campaigns. A person this product's own sends list (for any role) is not
+      -- repeated: their sends say which roles emailed them, and a contact on several roles
+      -- carries one last email for all of them.
       SELECT DISTINCT ON (lower(cp.email)) lower(cp.email) AS email,
         ${
           input.roleId
@@ -151,7 +153,9 @@ export async function readSentPeople(
       FROM recruiting_contact_people cp
       WHERE cp.user_id = ${actor.userId} AND cp.space_id = ${actor.spaceId}
         AND cp.email LIKE '%@%' AND (cp.last_contacted IS NOT NULL OR cp.last_replied IS NOT NULL)
-        AND NOT EXISTS (SELECT 1 FROM outreach o WHERE o.email = lower(cp.email))
+        AND NOT EXISTS (SELECT 1 FROM recruiting_outreach_people o
+          WHERE o."userId" = ${actor.userId} AND o."spaceId" = ${actor.spaceId}
+            AND o.email = lower(cp.email))
         ${
           input.roleId
             ? Prisma.sql`AND EXISTS (SELECT 1 FROM unnest(cp.role_ids) rid WHERE rid = ${input.roleId} OR 'role-' || rid = ${input.roleId})`
@@ -218,19 +222,25 @@ export async function readSentPeople(
   };
 }
 
-/** When each of these campaigns' people were last observed for this account (absent: never). */
-export async function outreachPeopleObservedAt(
+/**
+ * The account's role campaigns, of roles not deleted, whose people were last observed before
+ * `before` (or never).
+ */
+export async function staleRoleCampaigns(
   prisma: Pick<PrismaClient, "$queryRaw">,
   actor: Pick<Actor, "userId" | "spaceId">,
-  campaignIds: readonly string[],
-): Promise<Map<string, Date>> {
-  if (!campaignIds.length) return new Map();
-  const rows = await prisma.$queryRaw<{ campaign_id: string; observed_at: Date }[]>(Prisma.sql`
-    SELECT "campaignId" AS campaign_id, max("observedAt") AS observed_at
-    FROM recruiting_outreach_people
-    WHERE "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId}
-      AND "campaignId" = ANY(${[...campaignIds]}::text[])
-    GROUP BY "campaignId"
+  before: Date,
+): Promise<string[]> {
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT c.id FROM recruiting_role_campaigns c
+    WHERE c."userId" = ${actor.userId} AND c."spaceId" = ${actor.spaceId}
+      AND c."roleId" IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM recruiting_outreach_people o
+        WHERE o."userId" = c."userId" AND o."spaceId" = c."spaceId"
+          AND o."mcpServerId" = c."mcpServerId" AND o."campaignId" = c."campaignId"
+          AND o."observedAt" >= ${before})
+    ORDER BY c."updatedAt" DESC
+    LIMIT 200
   `);
-  return new Map(rows.map((row) => [row.campaign_id, row.observed_at]));
+  return rows.map((row) => row.id);
 }
