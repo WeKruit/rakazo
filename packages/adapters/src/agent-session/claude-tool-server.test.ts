@@ -326,7 +326,7 @@ describe("product tools on the Claude SDK", () => {
       const args = { title: "Seattle" };
       const input = { tool_name: "mcp__recruiting__new_role", tool_input: args };
       expect(await f.before("email-only", input)).toMatchObject({
-        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("specific unresolved choice"),
+        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("does not establish a new role"),
       });
       f.run.roleOpeningSource.mockResolvedValueOnce({ denied: "unavailable" });
       expect(await f.before("source-offline", input)).toMatchObject({

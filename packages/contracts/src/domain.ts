@@ -849,6 +849,44 @@ export const ActionApprovalRuleSchema = z.object({
 });
 export type ActionApprovalRule = z.infer<typeof ActionApprovalRuleSchema>;
 
+/** Every standing choice of one recruiter with its scope: a role title, or null for every role. */
+export const StandingChoicesSchema = z.object({
+  approvals: z.array(
+    z.object({
+      id: Id,
+      roleTitle: z.string().nullable(),
+      kind: z.enum(["first_email", "reply"]),
+      createdAt: z.string(),
+    }),
+  ),
+  schedules: z.array(
+    z.object({
+      id: Id,
+      name: z.string(),
+      instruction: z.string(),
+      crons: z.array(z.string()),
+      timezone: z.string(),
+      active: z.boolean(),
+      nextRunAt: z.string().nullable(),
+      roleTitle: z.string().nullable(),
+      groupId: Id.nullable(),
+    }),
+  ),
+  /** The account preferences file (roleTitle null) and each open role's own preferences file. */
+  preferences: z.array(
+    z.object({
+      roleTitle: z.string().nullable(),
+      roleId: Id.nullable(),
+      groupId: Id.nullable(),
+      path: z.string(),
+      content: z.string(),
+      revision: z.number().int(),
+      updatedAt: z.string(),
+    }),
+  ),
+});
+export type StandingChoices = z.infer<typeof StandingChoicesSchema>;
+
 export const CapabilityInstallSchema = z.object({
   id: Id,
   kind: z.enum(["skill", "plugin", "mcp", "api", "graphql", "connection"]),

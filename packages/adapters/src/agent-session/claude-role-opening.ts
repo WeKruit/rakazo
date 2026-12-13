@@ -199,11 +199,11 @@ export async function reviewClaudeRoleQuestion(
     { recruiter: original.words, originalRequest: original.earlier, ...await reviewContext(db, key, runtime, original), proposedCard: question },
   );
   if (text === "OK") return;
-  if (text === "READ_BRIEF") return "Read the recruiter’s attached job description to identify the role, then route their assignment using the account’s roles.";
+  if (text === "READ_BRIEF") return "This card asks the recruiter for a title or employer that their attached job description may already give.";
   if (text === "ASSIGNED" && openingAsked) return;
-  if (text === "ASSIGNED") return "The recruiter already assigned this new hiring work. Call new_role with the sourced title and hand the original assignment to the role.";
-  if (text === "CLARIFY") return "The brief leaves the display name unclear. Ask which name to use without presenting a guessed name as the recruiter's choice.";
+  if (text === "ASSIGNED") return "The recruiter already assigned this new hiring work; this card asks for an opening they already gave.";
+  if (text === "CLARIFY") return "The brief leaves the display name unclear; this card presents a guessed name as the recruiter's choice.";
   if (text.length > 0 && [original.words, ...original.earlier].some((words) => words.includes(text)))
-    return `The recruiter specified the role name ${JSON.stringify(text)}. Use this exact name in the opening question and its options.`;
-  return "The title review did not identify a verbatim name. Check the opening question against the recruiter's original words before submitting it.";
+    return `The recruiter specified the role name ${JSON.stringify(text)}. This card renames or omits that name.`;
+  return "The title review found no verbatim name in the recruiter's original words for this card's name.";
 }

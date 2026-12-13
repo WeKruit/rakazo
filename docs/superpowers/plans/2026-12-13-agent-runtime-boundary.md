@@ -44,7 +44,7 @@
 | `listSubagents({ sessionStore })`（判断 SendMessage 的对象是不是本会话的子 agent） | 有：[session-storage](https://code.claude.com/docs/en/agent-sdk/session-storage) 写明它经 `listSubkeys` 从 store 列子 agent | 保留，属于文档机制 |
 | `extraArgs: { "replay-user-messages": null }` | 没有：只在 CLI 参考里。driver 只靠它回显的 peer 消息，而 SDK 文档写明 peer 注入的消息本来就以 `isReplay` 出现在流里（2.1.207 起，我们是 2.1.332）；答复对应关系用的是 result 上有文档的 `user_message_uuids` | 本 PR 删掉（driver）；原型 apps/sdk-proto 不动 |
 | 每个进程的 `CLAUDE_CONFIG_DIR/sessions` 软链到账户共用目录，让 `ListAgents` 看到同账户其它会话 | 没有。文档写明从 store 恢复时 SDK 用临时配置目录（[session-storage](https://code.claude.com/docs/en/agent-sdk/session-storage)），跨会话消息只覆盖“同一台机器”的会话（[cross-session-messaging](https://code.claude.com/docs/en/cross-session-messaging)），但没写会话登记放在哪 | 没有文档等价物，交维护者决定。建议：岗位 ↔ Kruit 的消息改走我们自己的协调工具（接口层 `peers`），不依赖 Claude Code 内部目录；这样多容器部署和 OpenAI 实现也成立 |
-| 问题卡用自己的 `ask_user` 工具（暂停式 + #2288 的“挂着不停”式），不用 `AskUserQuestion` | 部分：`AskUserQuestion` 是文档机制，但它会暂停回合；“提问时搜索不停”（P6）SDK 没有文档机制 | 和找人线程商定：暂停式提问改用 `AskUserQuestion`（答案经 `canUseTool` 的 `updatedInput.answers`），挂着不停式保留为产品工具，交维护者确认 |
+| 问题卡用自己的 `ask_user` 工具（暂停式 + #2288 的“挂着不停”式），不用 `AskUserQuestion` | 有：暂停式就是文档里的“自定义工具 + PreToolUse `defer`，之后恢复，答案作为那次调用的结果”（[hooks](https://code.claude.com/docs/en/agent-sdk/hooks)、[custom-tools](https://code.claude.com/docs/en/agent-sdk/custom-tools)），重启后靠存下的 defer 继续。“挂着不停”式没有对应的 SDK 机制（`AskUserQuestion` 会暂停回合，和 P6 冲突） | 保留 `ask_user`：换成 `AskUserQuestion` 没有好处，OpenAI 也没有它，自定义工具两边都能对上（接口层的 `waiting` + `decide`）。真正自造的是它周围的部分：K9③ 用 deny 挡住其它工具调用，以及 driver 在恢复时暂扣 agent 文字、等打字回复被确认的那套记账。这些交给有分支回放的找人线程，按文档机制处理（新消息走流式输入的 `priority`，打字回复作为暂停调用的结果）。“挂着不停”式交维护者确认 |
 
 ## 2. 接口放在哪
 

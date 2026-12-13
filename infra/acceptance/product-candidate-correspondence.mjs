@@ -703,7 +703,6 @@ async function runJourney() {
     evidence.passed = true;
     return;
   }
-  evidence.interest = await observeOriginal(fresh);
   assert.equal(pending.block.mailReply.inReplyTo.roleId, roleId);
   assert.equal(pending.block.mailReply.inReplyTo.emailId, fresh.id);
   assert.equal(pending.block.mailReply.inReplyTo.threadId, newThread);
@@ -807,6 +806,9 @@ async function runJourney() {
   await wait("approved role turn finished", () =>
     app.prisma.run.findFirst({ where: { id: pending.runId, status: "completed" } }),
   );
+  // The role may file the original after the reply card it opens in the same turn, so the filing
+  // is read once that turn finishes, not before the card is answered.
+  evidence.interest = await observeOriginal(fresh);
   if (browserMode) {
     evidence.approvalInputs = await app.prisma.sessionInput.findMany({
       where: {
@@ -1042,6 +1044,16 @@ try {
       take: 80,
       orderBy: { seq: "asc" },
     });
+    // What the failed tool calls returned to the model (the events above carry no result text).
+    evidence.toolErrors = (await app.prisma.sessionEntry.findMany({
+      where: { session: { threadId } },
+      select: { seq: true, body: true },
+      orderBy: { seq: "desc" },
+      take: 200,
+    })).flatMap(({ seq, body }) => {
+      const text = JSON.stringify(body);
+      return /"is_?[eE]rror":true/.test(text) ? [{ seq, body: text.slice(0, 1500) }] : [];
+    }).slice(0, 12);
     evidence.inbox = await app.prisma.recruitingInboxMessage.findMany({
       where: { ...scope, roleId },
       select: { id: true, roleId: true, email: true },
