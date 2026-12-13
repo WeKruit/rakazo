@@ -80,9 +80,19 @@ describePostgres("outreach people sync bot choice (PostgreSQL)", () => {
         yield { type: "result" as const, data: { structuredContent: { result: {} } } };
       },
     };
+    const bound = await prisma.recruitingRoleCampaign.create({
+      data: {
+        ...scope,
+        key: `${id}:c1`,
+        mcpServerId: `${id}-mail`,
+        link: "test",
+        campaignId: "c1",
+        state: {},
+      },
+    });
     await syncOutreachPeople(
       { prisma, jobs: { enqueue: async () => {} }, connector: connector as never },
-      { ...scope, mcpServerId: `${id}-mail`, campaignId: "c1", roleId: "r1" },
+      { ...scope, roleCampaignId: bound.id },
     );
     expect(bots.length).toBeGreaterThan(0);
     expect(new Set(bots)).toEqual(new Set([`${id}-b-mail`]));

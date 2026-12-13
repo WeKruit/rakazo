@@ -123,12 +123,32 @@ describePostgres("outreach people (PostgreSQL)", () => {
     expect(page.nextOffset).toBe(1);
     // Counts cover everyone the read matches, not only the page shown.
     expect(page.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
-    // The latest observation per campaign, for this account only.
-    const observed = await db.outreachPeopleObservedAt(prisma, actor, ["c-1", "c-none"]);
-    expect([...observed]).toEqual([["c-1", new Date("2026-12-12T11:05:00Z")]]);
+    // The role's sends not observed since a time, for this account only.
+    const bound = await Promise.all(
+      ["c-1", "c-none"].map((campaignId) =>
+        prisma.recruitingRoleCampaign.create({
+          data: {
+            key: `${spaceId}:${campaignId}`,
+            userId,
+            spaceId,
+            roleId,
+            mcpServerId: serverId,
+            link: "test",
+            campaignId,
+            state: {},
+          },
+        }),
+      ),
+    );
+    expect(await db.staleRoleCampaigns(prisma, actor, new Date("2026-12-12T11:00:00Z"))).toEqual([
+      bound[1]!.id,
+    ]);
     expect(
-      (await db.outreachPeopleObservedAt(prisma, { userId: otherId, spaceId }, ["c-1"])).size,
-    ).toBe(0);
+      new Set(await db.staleRoleCampaigns(prisma, actor, new Date("2026-12-12T12:00:00Z"))),
+    ).toEqual(new Set(bound.map((row) => row.id)));
+    expect(
+      await db.staleRoleCampaigns(prisma, { userId: otherId, spaceId }, new Date(0)),
+    ).toEqual([]);
     const next = await db.readSentPeople(prisma, actor, { roleId, offset: 1, limit: 5 });
     expect(next.items).toEqual([
       expect.objectContaining({
