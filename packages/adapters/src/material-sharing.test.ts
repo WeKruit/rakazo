@@ -1,6 +1,6 @@
 import type { ArchivedMailMaterial } from "@rakazo/contracts";
 import { expect, it } from "vitest";
-import { sharingEvidence, sharingRefusal } from "./material-sharing.js";
+import { reviewedMaterialDrafts, sharingEvidence, sharingRefusal } from "./material-sharing.js";
 
 const original: ArchivedMailMaterial = {
   sourceId: "mail",
@@ -109,4 +109,22 @@ it("enforces an exact portfolio link quoted by a withdrawal before any separate 
     sharing: { ...material.sharing, decision: "allow" as const, recipients: forward.recipients } } };
   expect(sharingRefusal(forward, [], [withdraw, allow])).toBeUndefined();
   expect(sharingRefusal({ ...forward, recipients: ["other@example.test"] }, [], [withdraw, allow])).toMatch(/withdrew/);
+});
+it("reviews a calendar invitation's text for every guest but the organizer", () => {
+  const invite = reviewedMaterialDrafts({}, ["client@example.test"], {
+    summary: "Interview",
+    description: "Portfolio: https://portfolio.example.test/adam",
+    attendees: [
+      { email: "recruiter@example.test", organizer: true, self: true },
+      { email: "client@example.test" },
+      { email: "adam@example.test" },
+    ],
+  });
+  expect(invite).toEqual([
+    {
+      recipients: ["client@example.test", "adam@example.test"],
+      body: "Interview\nPortfolio: https://portfolio.example.test/adam",
+    },
+  ]);
+  expect(sharingRefusal(invite[0]!, [item], [requested])).toMatch(/withdrew/);
 });

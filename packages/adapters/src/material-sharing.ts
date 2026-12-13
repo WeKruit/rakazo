@@ -35,6 +35,16 @@ export function reviewedMaterialDrafts(
         .map((email) => (email ? [email.subject, email.body].join("\n") : ""))
         .join("\n"),
     }));
+  // A calendar invitation's text reaches every guest, like an email body (create_event, update_event).
+  const invite = [args.summary, args.description, args.location].filter((v) => typeof v === "string");
+  if (invite.length && !shown?.mailReplyApproval && typeof args.body !== "string") {
+    const guests = Array.isArray(args.attendees)
+      ? (args.attendees as { email?: unknown; organizer?: unknown; self?: unknown }[])
+          .filter((guest) => typeof guest?.email === "string" && !guest.organizer && !guest.self)
+          .map((guest) => guest.email as string)
+      : recipients;
+    return guests.length ? [{ recipients: guests, body: invite.join("\n") }] : [];
+  }
   const mail = shown?.mailReplyApproval ?? args;
   if (!recipients.length || typeof mail.body !== "string") return [];
   return [
