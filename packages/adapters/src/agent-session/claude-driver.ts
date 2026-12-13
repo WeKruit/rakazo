@@ -42,7 +42,6 @@ import { postPeopleBeyondTarget } from "../recruiting/candidates/post-beyond-tar
 import { recheckShownPeople } from "../recruiting/candidates/recheck-shown.js";
 import { continueOpenRequest } from "../recruiting/search/continue-open-request.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
-import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
@@ -2069,17 +2068,9 @@ async function runClaudeQuery(
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
           if (publicAnswer && m.subtype === "success" && m.result.trim()) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
-            const effectId =
-              run.input?.kind === "cardAnswer" &&
-              run.input.payload.approved &&
-              run.input.payload.effectId;
-            const receipt =
-              effectId && !answeredSteer && !awaitingBackground
-                ? await confirmedReplyNotice(db, key, effectId, screen)
-                : null;
-            if (receipt)
-              await projection.postText(id, receipt.text, answerId, receipt.cardMessageId);
-            else await projection.postText(id, m.result, answerId);
+            // An approved card's send result is the paused tool call's result; the agent reports
+            // it in its own words (Agent SDK, "Handle approvals and user input").
+            await projection.postText(id, m.result, answerId);
           } else if (backgroundOnly) {
             // Rounds BF: without a reply the tool steps stood alone as an empty-looking message.
             projection.dropSteps(id);
