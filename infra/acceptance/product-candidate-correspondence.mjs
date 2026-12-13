@@ -281,6 +281,11 @@ async function runJourney() {
       : productMailTransport(emulator.base),
   });
   if (browserEdge) await browserEdge.attach(app.app);
+  // The job schema is the worker's to create, and the worker starts later in this play; a role
+  // opened first would enqueue into a schema that is not there yet (a deployment already has it).
+  const { createRequire } = await import("node:module");
+  await createRequire(new URL("../../packages/adapters/package.json", import.meta.url))("graphile-worker")
+    .runMigrations({ connectionString: process.env.DATABASE_URL });
   const owner = "mail-" + randomUUID() + "@rakazo.test";
   const signup = await app.app.request("/api/auth/sign-up/email", {
     method: "POST",
