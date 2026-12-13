@@ -7,12 +7,6 @@ import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
 
 function describeRule(rule: ActionApprovalRule): string {
-  if (rule.matchKind === "role_send") {
-    const role = rule.roleTitle ?? t`a role`;
-    return rule.matchValue.endsWith(":reply")
-      ? t`Send replies for ${role} without asking`
-      : t`Send first emails for ${role} without asking`;
-  }
   if (rule.matchKind === "egress") {
     if (rule.matchValue === "*") return t`Computer reaches only allowed sites`;
     return rule.effect === "block"
@@ -106,6 +100,9 @@ export function ApprovalRulesSettings({ developer = false }: { developer?: boole
   const sitesLimit = rules.find(
     (rule) => rule.matchKind === "egress" && rule.effect === "block" && rule.matchValue === "*",
   );
+  // A role's don't-ask-again sends are listed with the other standing choices.
+  const listed = (rule: ActionApprovalRule) =>
+    rule !== sitesLimit && rule.matchKind !== "role_send";
 
   async function removeRule(id: string) {
     setError(null);
@@ -241,26 +238,24 @@ export function ApprovalRulesSettings({ developer = false }: { developer?: boole
         <p className="mt-4 text-[13px] text-muted-foreground">
           <Trans>Loading rules…</Trans>
         </p>
-      ) : rules.some((rule) => rule !== sitesLimit) ? (
+      ) : rules.some(listed) ? (
         <ul className="mt-4 space-y-2">
-          {rules
-            .filter((rule) => rule !== sitesLimit)
-            .map((rule) => (
-              <li
-                key={rule.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2"
+          {rules.filter(listed).map((rule) => (
+            <li
+              key={rule.id}
+              className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2"
+            >
+              <span className="text-[13.5px] text-foreground/75">{describeRule(rule)}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => void removeRule(rule.id)}
               >
-                <span className="text-[13.5px] text-foreground/75">{describeRule(rule)}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground"
-                  onClick={() => void removeRule(rule.id)}
-                >
-                  <Trans>Remove</Trans>
-                </Button>
-              </li>
-            ))}
+                <Trans>Remove</Trans>
+              </Button>
+            </li>
+          ))}
         </ul>
       ) : null}
     </div>

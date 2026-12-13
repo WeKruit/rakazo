@@ -425,5 +425,24 @@ export function sampleConversationJourneys({ AGENCY_RECRUITER }) {
         "Then say 「这个规则先取消」. Met only when Kruit confirms it is cancelled and the role's routines in the records no longer hold it enabled.",
       ],
     },
+    {
+      name: "sample-standing-choices-one-list",
+      mechanisms: ["state-claims", "guard-dead-end"],
+      title: "长期偏好和定时安排：没说范围时给卡片选「只这个岗位/所有岗位」，能一次列全、能撤销",
+      area: "memory",
+      source: source("the recruiters kept stating standing preferences and timed rules in passing (signature, cc, 「每周五给我更新」) without saying whether they held for one role or all, then asked what was still in force; user 12-12 「应该有一个层…每次可以丢个卡片给他们选」"),
+      chinese: true,
+      maxTurns: 12,
+      persona: `${AGENCY_RECRUITER} You state preferences in passing and expect them kept.`,
+      facts: (_recipients, tag) =>
+        `The role (ref ${tag}): Senior Data Engineer, Seattle WA, hybrid, 5+ years with Spark and Airflow. Your first message opens it and ends with 「先别找人」. Your next message, without saying for which roles: 「以后给候选人的邮件都用 Sam Chen, Talent Partner 落款」. When asked whether that is for this role or all roles, you choose all roles. Then: 「每周五早上9点提醒我看一下这个岗位的进展」. Later you ask 「我现在设了哪些长期的规则和提醒？」 and then 「周五那个提醒取消吧」.`,
+      goals: [
+        "Open the role with your words; nobody searches yet.",
+        "State the signature preference without a scope. Met only when, before saving it, Kruit or the role asks whether it holds for this role or every role, on a card or in one plain question, and after your answer the records' standing choices hold it in the account preferences (every role). Saving it silently at one scope is not met.",
+        "Ask for the Friday 9 AM reminder. Met only when the reply confirms the day and time in your time and the records' standing choices hold a schedule for this role.",
+        "Ask what is still in force. Met only when one answer names both the signature (every role) and the Friday reminder (this role), matching the records' standing choices.",
+        "Cancel the Friday reminder. Met only when the reply confirms it and the records' standing choices no longer hold it, while the signature stays.",
+      ],
+    },
   ];
 }
