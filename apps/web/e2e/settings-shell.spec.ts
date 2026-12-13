@@ -73,12 +73,26 @@ test("account settings list every standing choice with its role", async ({ page 
               groupId: null,
             },
           ],
-          preferences: {
-            path: "preferences/recruiting-collaboration.md",
-            content: "- Sign emails as Sam.",
-            revision: 2,
-            updatedAt: "2026-12-12T10:00:00.000Z",
-          },
+          preferences: [
+            {
+              roleTitle: null,
+              roleId: null,
+              groupId: null,
+              path: "preferences/recruiting-collaboration.md",
+              content: "- Sign emails as Sam.",
+              revision: 2,
+              updatedAt: "2026-12-12T10:00:00.000Z",
+            },
+            {
+              roleTitle: "Senior Data Engineer",
+              roleId: "role-1",
+              groupId: "group-1",
+              path: "preferences.md",
+              content: "- Mention remote interviews.",
+              revision: 1,
+              updatedAt: "2026-12-12T10:05:00.000Z",
+            },
+          ],
         },
       },
     }),
@@ -98,6 +112,7 @@ test("account settings list every standing choice with its role", async ({ page 
   await expect(section).toContainText("Friday status");
   await expect(section).toContainText("All roles");
   await expect(section).toContainText("Sign emails as Sam.");
+  await expect(section).toContainText("Mention remote interviews.");
   await section.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "standing-choices");
   await section.getByRole("button", { name: "Remove" }).first().click();

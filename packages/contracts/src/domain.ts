@@ -872,14 +872,18 @@ export const StandingChoicesSchema = z.object({
       groupId: Id.nullable(),
     }),
   ),
-  preferences: z
-    .object({
+  /** The account preferences file (roleTitle null) and each open role's own preferences file. */
+  preferences: z.array(
+    z.object({
+      roleTitle: z.string().nullable(),
+      roleId: Id.nullable(),
+      groupId: Id.nullable(),
       path: z.string(),
       content: z.string(),
       revision: z.number().int(),
       updatedAt: z.string(),
-    })
-    .nullable(),
+    }),
+  ),
 });
 export type StandingChoices = z.infer<typeof StandingChoicesSchema>;
 

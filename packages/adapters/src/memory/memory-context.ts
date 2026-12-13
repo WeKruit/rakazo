@@ -5,7 +5,7 @@ import type {
   MemorySnapshot,
   MemoryStore,
 } from "@rakazo/adapter-kit";
-import { ACCOUNT_PREFERENCES_FILE } from "@rakazo/db";
+import { ACCOUNT_PREFERENCES_FILE, ROLE_PREFERENCES_FILE } from "@rakazo/db";
 import { memoryDisplayPath } from "./memory-paths.js";
 
 /**
@@ -48,6 +48,7 @@ const LOADED: Array<[MemoryDocumentScope, string]> = [
   ["user", ACCOUNT_PREFERENCES_FILE],
   ["user", MEMORY_INDEX_FILE],
   ["group", MEMORY_INDEX_FILE],
+  ["group", ROLE_PREFERENCES_FILE],
   ["bot", MEMORY_INDEX_FILE],
 ];
 const SCOPE_ORDER: MemoryDocumentScope[] = ["user", "group", "bot"];
