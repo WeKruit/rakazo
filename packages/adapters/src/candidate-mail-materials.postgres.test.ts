@@ -1071,7 +1071,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const changed = await recruiterProfile();
     expect(changed.items.filter(entry=>entry.preferredContact).map(entry=>entry.providerMessageId)).toEqual([replacement]);
     expect(changed.items.find(entry=>entry.channel==="GitHub")?.preferredContact).toBe(false);
-    await run({...latestContact,preferredContact:false});
+    await run({...latestContact,preferredContact:false,address:"@robin2"});
     expect((await recruiterProfile()).items.filter(entry=>entry.preferredContact)).toHaveLength(0);
     expect(
       (

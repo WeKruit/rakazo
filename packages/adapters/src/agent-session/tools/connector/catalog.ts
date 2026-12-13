@@ -394,17 +394,21 @@ function sendDefinition(
       const standing = standingSendKind(tool.route);
       const reply = await deps.replies?.prepare(call, tool, args);
       if (reply) return standing && "card" in reply ? { ...reply, standing } : reply;
-      // A calendar invitation's text is reviewed for the candidate's sharing limits before its card.
-      const refusal = call.scope.roleId
-        ? await reviewRoleMaterialShare(deps, call, reviewedMaterialDrafts(null, [], args), "prepare")
-        : undefined;
-      if (refusal) throw new Error(refusal);
       // The sending tools' own cards (campaign, sending address, Gmail reply); any other send
       // shows its arguments.
       const prepared = await prepareSendCard({
         ...(await cardInput(deps, tool, args, call, effectKey(call.invocationId))),
         endpoint: officialEndpoint(endpoint),
       });
+      // A calendar invitation's text is reviewed for the candidate's sharing limits before its
+      // card; a change to an existing event goes to that event's guests.
+      if (call.scope.roleId) {
+        const guests = (prepared?.display as { calendar?: { originalEvent?: { attendees?: unknown } | null } } | undefined)
+          ?.calendar?.originalEvent?.attendees;
+        const reviewed = Array.isArray(args.attendees) || !Array.isArray(guests) ? args : { ...args, attendees: guests };
+        const refusal = await reviewRoleMaterialShare(deps, call, reviewedMaterialDrafts(null, [], reviewed), "prepare");
+        if (refusal) throw new Error(refusal);
+      }
       return {
         request:
           sender || prepared?.display?.calendar

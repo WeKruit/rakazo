@@ -327,3 +327,37 @@ export async function roleMailDispositionProgress(
   }
   return { missing, pendingClarification, ...(candidateUpdate ? { candidateUpdate } : {}) };
 }
+
+/** Each given correspondent's latest email delivered to this role for filing that has no filing
+ * decision yet: its contacts and sharing limits are not on record until it is filed. */
+export async function unfiledCorrespondence(
+  db: PrismaClient,
+  owner: Owner,
+  roleId: string,
+  emails: string[],
+) {
+  if (!emails.length) return [];
+  const lowered = emails.map((email) => email.toLowerCase());
+  return db.$queryRaw<{ sender: string; providerMessageId: string; messageAt: Date | null }[]>`
+    SELECT latest.sender, latest."providerMessageId", latest."messageAt" FROM (
+      SELECT DISTINCT ON (lower(m.email->>'sender')) m.id, lower(m.email->>'sender') AS sender,
+        m.email->>'providerMessageId' AS "providerMessageId", m.message_at AS "messageAt"
+      FROM recruiting_inbox_messages m
+      WHERE m.role_id=${roleId} AND m.user_id=${owner.userId} AND m.space_id=${owner.spaceId}
+        AND m.source_kind='observed' AND m.direction='received'
+        AND lower(m.email->>'sender') = ANY(${lowered}::text[])
+      ORDER BY lower(m.email->>'sender'), m.message_at DESC NULLS LAST, m.id DESC
+    ) latest
+    JOIN recruiting_roles r ON r.id=${roleId}
+    WHERE EXISTS (
+      SELECT 1 FROM conversation_sessions s
+      JOIN session_inputs i ON i."sessionId"=s.id AND i.kind='followUp' AND i.trigger='recruiting_checkin'
+      WHERE s."threadId"=r."sourceThreadId" AND s."userId"=${owner.userId} AND s."spaceId"=${owner.spaceId}
+        AND i.payload->'checkinReplyIds' ? latest."providerMessageId")
+    AND NOT EXISTS (
+      SELECT 1 FROM external_effects e
+      WHERE e."idempotencyKey"=${'["' + DISPOSITION_EFFECT + '","'} || latest.id || '"]'
+        AND e.kind=${DISPOSITION_EFFECT} AND e."spaceId"=${owner.spaceId}
+        AND (e.status='completed' OR (e.status='intended' AND e.result->>'outcome'='needs_clarification')))
+  `;
+}
