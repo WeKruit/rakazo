@@ -1077,9 +1077,11 @@ async function runClaudeQuery(
             session_id: endpoint.nativeSessionId,
             parent_tool_use_id: null,
             origin: { kind: "human" },
-            // The tool result already carries the words: record them without a second query,
-            // which answered a typed reply twice.
-            shouldQuery: false,
+            // A typed reply reaches the model as the recruiter's own message, read in this turn
+            // once the paused tool's result is in (streaming input, priority "next"); the tool
+            // result states only that they replied in chat. A card press is the tool's result
+            // itself, so its record does not start a query.
+            ...(answer.typed ? {} : { shouldQuery: false }),
             client_composed: true,
             message: { role: "user", content: text },
           });

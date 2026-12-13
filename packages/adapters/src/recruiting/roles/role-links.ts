@@ -66,3 +66,35 @@ export async function personLinkBlocks(
     ];
   });
 }
+
+const ROLE_PAGE_VIEWS = {
+  chat: undefined,
+  candidates: "results",
+  brief: "brief",
+  sent: "sequence",
+  interview: "interview",
+} as const;
+
+/**
+ * Cards that open the named roles at one of their pages (the role's conversation, candidates,
+ * brief, sent emails or interviews), for this user's own roles only, as the role's navigation does.
+ */
+export async function rolePageBlocks(
+  prisma: Pick<PrismaClient, "recruitingRole">,
+  owner: { spaceId: string; userId: string },
+  items: readonly { roleId: string; page: keyof typeof ROLE_PAGE_VIEWS }[],
+) {
+  const byRole = new Map(
+    await Promise.all(
+      [...new Set(items.map((item) => item.roleId))].map(
+        async (id) => [id, (await roleLinkBlocks(prisma, owner, [id]))[0]] as const,
+      ),
+    ),
+  );
+  return items.flatMap((item) => {
+    const role = byRole.get(item.roleId);
+    if (!role) return [];
+    const view = ROLE_PAGE_VIEWS[item.page];
+    return [view ? { ...role, view } : role];
+  });
+}

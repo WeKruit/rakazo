@@ -18,6 +18,7 @@ import {
 import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
 import { isPeopleSearchEndpoint, linkedinPersonKey } from "../candidates/profiles.js";
 import type { CriterionVerdict, TextJudge } from "../judge/judge.js";
+import { accountPoolPeople } from "./account-pool.js";
 import { roleExclusionSource } from "./source-exclusions.js";
 import { saveReturnedPeopleReceipt } from "./terminal-collection.js";
 
@@ -224,11 +225,42 @@ export async function runQuickPeopleSearch(
   const excluded = new Set([...saved.map((row) => row.candidateKey), ...(history?.keys ?? [])]);
   const wanted = Math.min(binding.maxPeople ?? 10, progress.remaining, QUICK_PEOPLE_MAX);
   const startedAt = Date.now();
-  let found: Awaited<ReturnType<typeof searchPeople>>;
-  try {
-    found = await searchPeople(query, Math.min(100, wanted + excluded.size), deps);
-  } catch (error) {
-    return log.warn("recruiting.quick_search.failed", { ...payload, error: String(error) });
+  // The judge reads every full profile in parallel; a person it could not answer for stays
+  // pending (P11) and the deep search or a recheck can still confirm them.
+  const judge = await deps.judge?.resolve().catch(() => undefined);
+  const questions = binding.hardCriteria
+    .filter((criterion) => criterion.verificationMethod !== "spoken_language")
+    .map(({ id, statement }) => ({ id, statement }));
+  // People this account already found for other roles come first; only those the judge confirms
+  // shrink the paid search (recruiter 2026-12-13: people already searched must be reused).
+  const criteria = judge?.criteria?.bind(judge);
+  const pool =
+    criteria && questions.length
+      ? await accountPoolPeople(
+          deps,
+          { spaceId: run.spaceId, userId: run.userId },
+          { query, excluded, limit: wanted, judge: { criteria }, questions },
+        ).catch((error: unknown) => {
+          log.warn("recruiting.quick_search.pool_failed", { ...payload, error: String(error) });
+          return { people: [], costUsd: 0 };
+        })
+      : { people: [], costUsd: 0 };
+  // Only people the judge confirms for this role join it: a word match alone is not a fit, and an
+  // unconfirmed match stays in the account for a role it does fit.
+  const reused = pool.people.filter((person) => {
+    const { tier } = quickGrade(quickFindings(binding.hardCriteria, person.answer, person.url));
+    return tier === "Strong" || tier === "Promising";
+  });
+  for (const person of reused) excluded.add(person.key);
+  const stillWanted = wanted - reused.length;
+  let found: Awaited<ReturnType<typeof searchPeople>> = { results: [], costUsd: 0 };
+  if (stillWanted > 0) {
+    try {
+      found = await searchPeople(query, Math.min(100, stillWanted + excluded.size), deps);
+    } catch (error) {
+      log.warn("recruiting.quick_search.failed", { ...payload, error: String(error) });
+      if (!reused.length) return;
+    }
   }
   const fresh = found.results
     .flatMap((item) => {
@@ -238,9 +270,18 @@ export async function runQuickPeopleSearch(
         : [];
     })
     .filter((person, index, all) => all.findIndex((other) => other.key === person.key) === index)
-    .slice(0, wanted);
+    .slice(0, Math.max(stillWanted, 0));
+  fresh.unshift(...reused.map(({ item, key, url }) => ({ item, key, url })));
+  const poolAnswers = new Map(reused.map((person) => [person.key, person.answer]));
   const people = fresh;
-  await recordSearchCost(deps.prisma, run, creation.id, found.costUsd);
+  await recordSearchCost(deps.prisma, run, creation.id, found.costUsd + pool.costUsd);
+  if (pool.people.length)
+    log.info("recruiting.quick_search.pool", {
+      ...payload,
+      offered: pool.people.length,
+      confirmed: reused.length,
+      paidFor: Math.max(stillWanted, 0),
+    });
   if (!people.length)
     return log.info("recruiting.quick_search.skipped", { ...payload, reason: "nobody new" });
 
@@ -339,12 +380,6 @@ export async function runQuickPeopleSearch(
       ms: Date.now() - startedAt,
     });
 
-  // The judge reads every full profile in parallel; a person it could not answer for stays
-  // pending (P11) and the deep search or a recheck can still confirm them.
-  const judge = await deps.judge?.resolve().catch(() => undefined);
-  const questions = binding.hardCriteria
-    .filter((criterion) => criterion.verificationMethod !== "spoken_language")
-    .map(({ id, statement }) => ({ id, statement }));
   const quickBinding = {
     ...binding,
     creationKey: quickCreationKey(binding.creationKey),
@@ -410,8 +445,9 @@ export async function runQuickPeopleSearch(
   };
   await Promise.all(
     people.map(async (person) => {
-      const answer =
-        judge?.criteria && questions.length
+      const answer = poolAnswers.has(person.key)
+        ? poolAnswers.get(person.key)
+        : judge?.criteria && questions.length
           ? await judge
               .criteria({ profile: person.item.text }, questions)
               .catch(() => undefined)

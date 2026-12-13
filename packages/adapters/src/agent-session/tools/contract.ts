@@ -104,6 +104,11 @@ interface ToolDefinitionBase<TArgs> {
   executionMode?: "sequential" | "parallel";
   /** Offered only once the tool search finds it (`lane.setActiveTools`, tool-search.ts). */
   deferred?: boolean;
+  /**
+   * May pause on a card of its own (a missing connection's Connect card), so the runtime runs it
+   * where a card can hold the step (Claude Code PreToolUse "defer").
+   */
+  pauses?: true;
 }
 
 /** A tool that reads, or writes only our own records. */

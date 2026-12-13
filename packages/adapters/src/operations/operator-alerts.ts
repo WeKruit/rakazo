@@ -297,6 +297,27 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
     },
   },
   {
+    key: "people_search_refused",
+    title: "the people search refused to start searches",
+    holdMs: 0,
+    sendResolved: true,
+    sendOnChange: true,
+    everyMs: 15 * MINUTE,
+    async check(deps) {
+      // The search service refused with 402 (its limit on our account); recruiters cannot lift it,
+      // so open requests wait on the operator.
+      const since = new Date(deps.now.getTime() - SPENDERS_WINDOW_MS);
+      const rows = await deps.prisma.recruitingSearchRequest.findMany({
+        where: { providerRefusal: { not: null }, stoppedAt: null, createdAt: { gte: since } },
+        select: { providerRefusal: true },
+        take: 50,
+      });
+      if (rows.length === 0) return null;
+      const reasons = [...new Set(rows.map((row) => row.providerRefusal))].sort();
+      return `${rows.length} open people-search requests refused in the last day: ${reasons.join("; ")}.`;
+    },
+  },
+  {
     key: "mailbox_orders",
     title: "mailbox orders need the operator",
     holdMs: 0,

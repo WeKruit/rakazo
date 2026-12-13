@@ -90,6 +90,7 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   38: "f286ffefd5896e8574688363ba8fe6fea0045ca7bfc573e8599a19ff79ce32ec",
   // 39: optional proposedTimes on a mail reply (times held privately on the recruiter's calendar once sent).
   39: "0c25b29b738afd7ebbce11da83c1364aa830a248c24a7979b28ab00295433fcf",
+  40: "6d1af826099e62d2aae69481a331c5c93de71309d2dd50fe548741a3cc42df61",
 };
 
 const OLD_ROWS: unknown[] = [

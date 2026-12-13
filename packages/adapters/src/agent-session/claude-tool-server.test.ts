@@ -76,6 +76,12 @@ async function fixture(
           execute,
         },
         {
+          name: "recruiting_scheduling",
+          description: "Plan and book interviews",
+          parameters: { type: "object", properties: { operation: { type: "string" } } },
+          execute,
+        },
+        {
           name: "union_input",
           description: "A discriminated union of two object inputs",
           parameters: {
@@ -113,6 +119,8 @@ async function fixture(
             family: "recruiting",
             effect: "send",
             readOperations: ["read"],
+            confirms: (args: { operation?: string }) => args.operation === "book" || args.operation === "confirm",
+            pauses: true,
           },
         ],
       ]),
@@ -217,6 +225,36 @@ it("returns the existing OAuth card normally instead of deferring a second SDK t
     });
     expect(result.content).toEqual([{ type: "text", text: "original card still awaits OAuth" }]);
     expect(f.execute).toHaveBeenCalledTimes(1);
+  } finally {
+    await f.client.close();
+  }
+});
+
+// 12-13 stage: a role without a calendar said "connect it" in words and showed no Connect card.
+// A tool that may pause on its own connection card runs where the SDK can defer its step.
+it("defers a tool's step when the tool itself pauses on a connection card, and passes its result otherwise", async () => {
+  const f = await fixture();
+  try {
+    f.execute.mockResolvedValueOnce({
+      content: [{ type: "text", text: "Waiting for your answer on the original question." }],
+      details: { input: "paused" },
+      terminate: true,
+    } as never);
+    const tool_input = { operation: "read" };
+    expect(
+      await f.before("no-calendar", { tool_name: "mcp__recruiting__recruiting_scheduling", tool_input }),
+    ).toMatchObject({ permissionDecision: "defer" });
+    f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: "free times" }], details: {} } as never);
+    expect(
+      await f.before("has-calendar", { tool_name: "mcp__recruiting__recruiting_scheduling", tool_input }),
+    ).toMatchObject({ permissionDecision: "allow" });
+    const result = await f.client.callTool({
+      name: "recruiting_scheduling",
+      arguments: tool_input,
+      _meta: { "claudecode/toolUseId": "has-calendar" },
+    });
+    expect(result.content).toEqual([{ type: "text", text: "free times" }]);
+    expect(f.execute).toHaveBeenCalledTimes(2);
   } finally {
     await f.client.close();
   }
@@ -653,7 +691,11 @@ describe("product tools on the Claude SDK", () => {
         name: "ask_user", arguments: { question: "Which date?" }, _meta: { "claudecode/toolUseId": f.id },
       });
       expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
-      expect(reply.content).toEqual([expect.objectContaining({ text: expect.stringContaining(words) })]);
+      // The words reach the model as the recruiter's own message, never inside a tool result
+      // (stage 12-13: Kruit refused a typed interview request it read in a connection result).
+      expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toEqual({
+        source: "recruiter_chat", toolCallId: f.id, cardStatus: "replied_in_chat",
+      });
       expect(f.runApproved).not.toHaveBeenCalled();
     } finally {
       await f.client.close();
@@ -710,11 +752,7 @@ describe("product tools on the Claude SDK", () => {
       });
       const result = await f.send(f.id);
       expect(result.isError).toBeFalsy();
-      expect(result.content).toEqual([
-        expect.objectContaining({
-          text: expect.stringContaining("Change the time to Friday."),
-        }),
-      ]);
+      expect((result.content as { text: string }[])[0]!.text).not.toContain("Change the time to Friday.");
       // The ids confirmed_by names when the recruiter's words were the go-ahead.
       expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toMatchObject({
         effectId: "declined-effect", recruiterMessageId: "msg_typed",

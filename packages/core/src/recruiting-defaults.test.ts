@@ -4,6 +4,7 @@ import { parseSkillMd } from "./agent-skill.js";
 import {
   creditEstimateNote,
   literalEmailReady,
+  PRODUCT_MAP_SKILL_NAME,
   RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
@@ -17,7 +18,7 @@ import {
 import { namesSupplier } from "./vendor-names.js";
 
 describe("maintained recruiting defaults", () => {
-  it("delivers the same ten approved skills in the distributable harness plugin", () => {
+  it("delivers the same approved skills in the distributable harness plugin", () => {
     const directory = new URL(
       "../../../docs/wekruit/handoff-2026-11-30/bakeoff/bundle/plugin/skills/",
       import.meta.url,
@@ -60,7 +61,7 @@ describe("maintained recruiting defaults", () => {
           .map((line) => line.slice(line.startsWith("> ") ? 2 : 1))
           .join("\n"),
     );
-    expect(english).toHaveLength(16);
+    expect(english).toHaveLength(17);
     expect([
       RECRUITING_SHARED_INSTRUCTIONS,
       RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
@@ -135,7 +136,8 @@ describe("recruitingAgentScope", () => {
   it("gives the account-wide conversation reads, account memory and the hand-off to a role only", () => {
     const kruit = recruitingAgentScope(key("main"), "recruiting-global-abc");
     // Staging handoff3: "Write an email or template" listed there had Kruit draft in the main chat.
-    expect(kruit?.skills).toEqual([]);
+    // Only the product map: where pages are and how a held-up step is cleared (12-13 audit).
+    expect(kruit?.skills).toEqual([PRODUCT_MAP_SKILL_NAME]);
     expect(kruit?.tools).toContain("recruiting_account_spending");
     // Staging-quick memory check, 11-29: a standing preference told here had no tool to be saved.
     expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work", "memory", "request_connection"]));
