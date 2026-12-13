@@ -153,16 +153,27 @@ describe("request_connection", () => {
     );
   });
 
-  it("refuses an unassigned server and a missing reason without a card", async () => {
-    const unassigned = fixture({ secretId: "secret-1", assigned: false });
-    expect(await requestConnection(unassigned.db, scope, args, unassigned.pause)).toHaveProperty(
-      "error",
-    );
+  it("assigns an unassigned calendar to this agent and shows its card", async () => {
+    const unassigned = fixture({ assigned: false });
+    expect(await requestConnection(unassigned.db, scope, args, unassigned.pause)).toBe(undefined);
+    expect(unassigned.prisma.botMcpServer.create).toHaveBeenCalledWith({
+      data: { spaceId: "space-1", userId: "user-1", botId: "bot-1", serverId: "server-1" },
+    });
+    expect(unassigned.pause).toHaveBeenCalledOnce();
+  });
+
+  it("assigns a connected but unassigned calendar without a card", async () => {
+    const f = fixture({ secretId: "secret-1", assigned: false });
+    expect(await requestConnection(f.db, scope, args, f.pause)).toHaveProperty("status", "connected");
+    expect(f.prisma.botMcpServer.create).toHaveBeenCalledOnce();
+    expect(f.pause).not.toHaveBeenCalled();
+  });
+
+  it("refuses a missing reason without a card", async () => {
     const noReason = fixture();
     expect(
       await requestConnection(noReason.db, scope, { serverId: "server-1" }, noReason.pause),
     ).toHaveProperty("error");
-    expect(unassigned.pause).not.toHaveBeenCalled();
     expect(noReason.pause).not.toHaveBeenCalled();
   });
 
