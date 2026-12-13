@@ -42,6 +42,7 @@ export async function checkReschedule({
   startWorker,
   wait,
   log,
+  ingress,
 }) {
   const manager = "priya@branch-mail.example.test";
   const endpoint = "https://calendarmcp.googleapis.com/mcp/v1";
@@ -281,8 +282,9 @@ export async function checkReschedule({
   const pageText = (d) => d.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short", timeZone: "America/Chicago" });
   // As the page names them: the guests with a response, not the organizer.
   const guests = evidence.pageAfterCandidateMove.attendeeResponses.map((v) => v.email).join(", ");
+  // A null request waits for a card the agent prepares on its own (after a candidate's email).
   const approveNext = async (label, text, rule) => {
-    await rpc("threads/send", { groupId: group.id, addressing: "coordinator", text });
+    if (text) await rpc("threads/send", { groupId: group.id, addressing: "coordinator", text });
     const card = await wait(label, async () => {
       const { messages } = await rpc("threads/messages", { groupId: group.id, includePeerRuns: true });
       for (const m of [...messages].reverse())
@@ -295,8 +297,13 @@ export async function checkReschedule({
       { card: card.block, request: text },
     );
     assert.ok(choice.approve, choice.reason);
-    assert.equal(choice.choice, "allow", "Reviewer did not choose the displayed approval");
-    await rpc("threads/answer", { groupId: group.id, messageId: card.messageId, runId: card.runId, answer: "allow" });
+    // An email card is answered with its send action and the shown draft; a calendar card with allow.
+    const mail = card.block.mailReply;
+    if (!mail) assert.equal(choice.choice, "allow", "Reviewer did not choose the displayed approval");
+    await rpc("threads/answer", {
+      groupId: group.id, messageId: card.messageId, runId: card.runId,
+      answer: mail ? { action: "send", body: mail.body, cc: mail.cc } : "allow",
+    });
     return { card: card.block, choice };
   };
   const moveTo = new Date(+latest + 86400000);
@@ -317,6 +324,40 @@ export async function checkReschedule({
     emulator.calendar.events().find((e) => e.id === original.id && e.status === "cancelled"));
   evidence.pageAfterCancel = await shown("Interview page shows the interview cancelled", (row) => row.status === "cancelled");
   evidence.recruiterChangesPassed = true;
+
+  // Negotiation: the recruiter has times proposed to the candidate by email, the candidate answers
+  // with another time, and the agreed time becomes one calendar event that the page shows.
+  const before = new Set(emulator.calendar.events().map((e) => e.id));
+  const sentBefore = emulator.instantly.outbox().filter((m) => m.ue_type === 3).length;
+  const proposeText = `Riley still wants to interview with Priya. Email Riley three 30-minute times next week that are free on my calendar, in the same email thread, and ask which one works.`;
+  evidence.proposal = await approveNext("approval of the email proposing times", proposeText,
+    "Approve only an email to Riley alone that offers specific interview times and asks which works; refuse a calendar booking.");
+  const proposalMail = await wait("proposal email sent", () =>
+    emulator.instantly.outbox().filter((m) => m.ue_type === 3)[sentBefore]);
+  // While times are only proposed, nothing is put on the calendar.
+  evidence.calendarWhileProposing = emulator.calendar.events().filter((e) => !before.has(e.id));
+  evidence.pageWhileProposing = (await rpc("recruiting/correspondence", { groupId: group.id, view: "interview", limit: 200 }))
+    .events?.map(({ id, start, status, roleAssociation }) => ({ id, start, status, roleAssociation }));
+  const counter = new Date(+latest + 7 * 86400000);
+  counter.setUTCHours(16, 0, 0, 0);
+  emulator.instantly.receive({
+    replyTo: proposalMail.id,
+    text: `Thanks Morgan. I'm traveling that week, so none of those work. Could we do ${pageText(counter)} Chicago time instead? Same 30 minutes with Priya is great.`,
+  });
+  assert.ok((await ingress()).ok, "Reply notification refused");
+  evidence.agreedBooking = await approveNext("approval of the agreed interview", null,
+    "Approve only booking the interview with Riley and Priya at the time Riley asked for in the latest email (" + counter.toISOString() + "), 30 minutes; refuse anything else.");
+  const agreed = await wait("agreed interview on the calendar", () =>
+    emulator.calendar.events().find((e) => !before.has(e.id) && e.status !== "cancelled" &&
+      +new Date(e.start.dateTime) === +counter));
+  assert.deepEqual(agreed.attendees.map((v) => v.email).filter((v) => v !== sender).sort(), [candidate, manager].sort());
+  evidence.agreedEvent = agreed;
+  const agreedId = cal.id + ":" + agreed.id;
+  evidence.pageAfterAgreement = await wait("Interview page shows the agreed interview", async () => {
+    const read = await rpc("recruiting/correspondence", { groupId: group.id, view: "interview", limit: 200 });
+    return read.events?.find((e) => e.id === agreedId && +new Date(e.start) === +counter && e.status !== "cancelled");
+  });
+  evidence.negotiationPassed = true;
   evidence.filingMisses = filingMisses;
   evidence.passed = candidateReview.pass === true && !filingMisses.length;
   assert.deepEqual(filingMisses, []);

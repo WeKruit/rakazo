@@ -1,7 +1,7 @@
 import type { AskRequestedSchema } from "@rakazo/contracts";
 import { containsSecret, redactSecrets } from "@rakazo/core";
 import { sendCompletionEmailIfDone } from "../../completion-email.js";
-import { notifyRun } from "../run-projection.js";
+import { notifyRun, publishMessage } from "../run-projection.js";
 import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
 
 // The ask card writer, moved from executor.ts (`showAsk` in `openRunTurn`): the card is written
@@ -82,5 +82,44 @@ export async function showAskCard(
     { ...run, threadId: thread.id },
     { text: safeText, groupId: thread.groupId, continuing: false, question: true },
   );
+  return true;
+}
+
+/**
+ * Posts a question the agent does not wait for (ask_user keepWorking): no run pauses, the card
+ * stays open until answered, and a press or a typed message reaches the agent as the person's
+ * message (closed-asks.ts). LangGraph and Claude Code keep a pending question as state rather
+ * than words; rounds AQ-BF lost or restated questions written only in a reply.
+ */
+export async function postHeldOpenQuestion(
+  services: BuiltinServices,
+  env: BuiltinOperation,
+  card: { toolCallId?: string; text: string; actions: { id: string; label: string }[]; multiple?: boolean },
+): Promise<boolean> {
+  const { deps } = services;
+  const { run, bot, thread, secrets } = env;
+  const safeText = redactSecrets(card.text, secrets.values);
+  const message = await publishMessage(deps, run, "bot", [
+    {
+      kind: "ask",
+      ...(card.toolCallId ? { toolCallId: card.toolCallId } : {}),
+      text: safeText,
+      status: "pending",
+      heldOpen: true,
+      actions: card.actions.map((action) => ({
+        id: action.id,
+        label: redactSecrets(action.label, secrets.values),
+      })),
+      ...(card.multiple ? { multiple: true } : {}),
+    },
+  ]);
+  if (!message) return false;
+  await notifyRun(deps, run, {
+    kind: "help",
+    title: `${bot.name} needs an answer`,
+    body: safeText,
+    botId: bot.id,
+    threadId: thread.id,
+  });
   return true;
 }

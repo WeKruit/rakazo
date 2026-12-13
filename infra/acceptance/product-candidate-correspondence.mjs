@@ -147,7 +147,7 @@ async function wait(label, read, milliseconds = 140000) {
 async function agent(task, context) {
   assert.ok(!controlled, "The controlled mail fixtures use only the local simulator.");
   // The reschedule play adds the recruiter's own move and cancel decisions.
-  if (evidence.actors.length >= (rescheduling ? 7 : 5))
+  if (evidence.actors.length >= (rescheduling ? 9 : 5))
     throw Error("Actor call limit");
   const input =
     task +
@@ -281,6 +281,11 @@ async function runJourney() {
       : productMailTransport(emulator.base),
   });
   if (browserEdge) await browserEdge.attach(app.app);
+  // The job schema is the worker's to create, and the worker starts later in this play; a role
+  // opened first would enqueue into a schema that is not there yet (a deployment already has it).
+  const { createRequire } = await import("node:module");
+  await createRequire(new URL("../../packages/adapters/package.json", import.meta.url))("graphile-worker")
+    .runMigrations({ connectionString: process.env.DATABASE_URL });
   const owner = "mail-" + randomUUID() + "@rakazo.test";
   const signup = await app.app.request("/api/auth/sign-up/email", {
     method: "POST",
@@ -447,6 +452,15 @@ async function runJourney() {
       startWorker,
       wait,
       log,
+      ingress: () =>
+        app.app.request("/api/v1/mail-push/instantly", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + instantlyPushToken("internal-emulator"),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ event_type: "reply_received", email_account: sender }),
+        }),
     });
     return;
   }
