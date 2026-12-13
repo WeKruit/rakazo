@@ -7,7 +7,8 @@ import type {
 } from "@rakazo/adapter-kit";
 import { outreachSyncJob } from "@rakazo/adapter-kit";
 import type { OutreachPersonObservation, PrismaClient } from "@rakazo/db";
-import { saveOutreachPeople } from "@rakazo/db";
+import { outreachPeopleObservedAt, saveOutreachPeople } from "@rakazo/db";
+import { INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { nextSendWindow } from "./instantly-native-writes.js";
 
@@ -77,24 +78,21 @@ export async function syncOutreachPeople(
   const skipped = (reason: string) =>
     getLogger().info("recruiting_outreach.sync.skipped", { ...payload, reason });
   if (!deps.connector) return skipped("no connector");
-  const row = await deps.prisma.recruitingRoleCampaign.findFirst({
-    where: { id: payload.roleCampaignId, userId: payload.userId, spaceId: payload.spaceId },
-    select: { mcpServerId: true, campaignId: true, roleId: true },
-  });
+  const row =
+    "roleCampaignId" in payload
+      ? await deps.prisma.recruitingRoleCampaign.findFirst({
+          where: { id: payload.roleCampaignId, userId: payload.userId, spaceId: payload.spaceId },
+          select: { mcpServerId: true, campaignId: true, roleId: true },
+        })
+      : // A campaign the role page lists from the bound CRM has no binding row; the account read
+        // that armed this pass already checked it belongs to this role.
+        {
+          mcpServerId: payload.mcpServerId,
+          campaignId: payload.campaignId,
+          roleId: payload.roleId,
+        };
   if (!row) return skipped("no role campaign");
-  const assignment = await deps.prisma.botMcpServer.findFirst({
-    where: {
-      userId: payload.userId,
-      spaceId: payload.spaceId,
-      server: {
-        id: row.mcpServerId,
-        userId: payload.userId,
-        spaceId: payload.spaceId,
-        enabled: true,
-      },
-    },
-    include: { server: { select: { id: true, revision: true } } },
-  });
+  const assignment = await mailReadAssignment(deps.prisma, payload, row.mcpServerId);
   if (!assignment) return skipped("no mail connection");
   const context: AdapterContext = {
     operationId: randomUUID(),
@@ -155,13 +153,52 @@ export async function syncOutreachPeople(
   const people = leads.flatMap((lead) => outreachPersonFromLead(lead, campaign, now) ?? []);
   await saveOutreachPeople(
     deps.prisma,
-    { ...payload, mcpServerId: row.mcpServerId, campaignId: row.campaignId, roleId: row.roleId },
+    {
+      userId: payload.userId,
+      spaceId: payload.spaceId,
+      mcpServerId: row.mcpServerId,
+      campaignId: row.campaignId,
+      roleId: row.roleId,
+    },
     people,
     now,
   );
   const sending = people.some((person) => person.status === "waiting" || person.status === "sent");
   if (campaign.status === ACTIVE && sending)
     await deps.jobs.enqueue(outreachSyncJob(payload, new Date(now.getTime() + OUTREACH_SYNC_MS)));
+}
+
+/**
+ * The mail connection assignment the people reads ride: one that grants the mailbox reads
+ * (requireMcpToolAssignment), on the official mail endpoint. On prod some bots carry the mail
+ * connection with a narrower tool list, and a pass run as one of them failed every time ("MCP tool
+ * is not assigned to this bot").
+ */
+function mailReadAssignment(
+  prisma: Pick<PrismaClient, "botMcpServer">,
+  actor: { userId: string; spaceId: string },
+  serverId?: string,
+) {
+  return prisma.botMcpServer.findFirst({
+    where: {
+      userId: actor.userId,
+      spaceId: actor.spaceId,
+      server: {
+        ...(serverId ? { id: serverId } : {}),
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+        enabled: true,
+        endpoint: INSTANTLY_MCP_ENDPOINT,
+        transport: "streamable_http",
+      },
+      OR: [
+        { allowAllTools: true },
+        { allowedTools: { array_contains: ["get_email", "list_emails"] } },
+      ],
+    },
+    orderBy: [{ serverId: "asc" }, { botId: "asc" }],
+    include: { server: { select: { id: true, revision: true } } },
+  });
 }
 
 class OutreachReadError extends Error {
@@ -224,5 +261,50 @@ export async function armOutreachSync(
       );
   } catch (error) {
     getLogger().warn("recruiting_outreach.sync.not_armed", { campaignId, error: String(error) });
+  }
+}
+
+/**
+ * The Sent emails pages list campaigns a role set up and campaigns it imports from the bound CRM;
+ * only the first kind is armed by its own sends. When a listed campaign's people were not observed
+ * within the last pass interval, one pass is queued for it, so the people list covers every
+ * campaign the page shows. A CRM-listed campaign names the CRM connection, so its pass reads
+ * through the account's mail connection. A waiting pass is left alone. Never fails the read.
+ */
+export async function armListedCampaignSyncs(
+  deps: {
+    prisma: Pick<PrismaClient, "$queryRaw" | "botMcpServer">;
+    jobs?: Pick<JobPublisher, "enqueue">;
+  },
+  actor: { userId: string; spaceId: string },
+  listed: readonly { roleId: string; serverId: string | null; campaignId: string; crm?: boolean }[],
+  now = new Date(),
+): Promise<void> {
+  if (!deps.jobs || !listed.length) return;
+  try {
+    const mail = listed.some((item) => item.crm)
+      ? await mailReadAssignment(deps.prisma, actor)
+      : null;
+    const passes = listed.flatMap((item) => {
+      const mcpServerId = item.crm ? mail?.server.id : item.serverId;
+      return mcpServerId ? [{ roleId: item.roleId, mcpServerId, campaignId: item.campaignId }] : [];
+    });
+    if (!passes.length) return;
+    const observed = await outreachPeopleObservedAt(
+      deps.prisma,
+      actor,
+      passes.map((item) => item.campaignId),
+    );
+    for (const pass of passes) {
+      const at = observed.get(pass.campaignId);
+      if (at && now.getTime() - at.getTime() < OUTREACH_SYNC_MS) continue;
+      await deps.jobs.enqueue(
+        outreachSyncJob({ userId: actor.userId, spaceId: actor.spaceId, ...pass }, now),
+      );
+    }
+  } catch (error) {
+    getLogger().warn("recruiting_outreach.arm_listed_failed", {
+      error: error instanceof Error ? error.name : "Unknown error",
+    });
   }
 }

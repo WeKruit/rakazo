@@ -172,3 +172,20 @@ export async function readSentPeople(
     },
   };
 }
+
+/** When each of these campaigns' people were last observed for this account (absent: never). */
+export async function outreachPeopleObservedAt(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  campaignIds: readonly string[],
+): Promise<Map<string, Date>> {
+  if (!campaignIds.length) return new Map();
+  const rows = await prisma.$queryRaw<{ campaign_id: string; observed_at: Date }[]>(Prisma.sql`
+    SELECT "campaignId" AS campaign_id, max("observedAt") AS observed_at
+    FROM recruiting_outreach_people
+    WHERE "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId}
+      AND "campaignId" = ANY(${[...campaignIds]}::text[])
+    GROUP BY "campaignId"
+  `);
+  return new Map(rows.map((row) => [row.campaign_id, row.observed_at]));
+}
