@@ -102,7 +102,8 @@ describe("recruiting tool budget", () => {
       // disposition's supplied categories exclude what only reached a calendar or draft.
       // +130 (12-10): the people list filters by state, shown in chat and counted (one people query).
       // +150 (12-11): a requirement carries confirmationRequired, the recruiter's count rule (user card).
-      expect(chars).toBeLessThanOrEqual(97_430);
+      // +20 (12-13): standing_choices lists routines and preferences beside send choices, one read.
+      expect(chars).toBeLessThanOrEqual(97_450);
     },
   );
 });

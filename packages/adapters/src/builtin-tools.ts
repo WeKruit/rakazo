@@ -1090,12 +1090,12 @@ export const builtinAgentTools: ConnectorTool[] = [
     },
   },
   {
-    name: "approval_rules",
+    name: "standing_choices",
     description:
-      "The recruiter's don't-ask-again choices (made on cards). list them; remove one by ruleId when they take it back.",
+      "The recruiter's standing choices by role (null: all): don't-ask-again sends, routines, preferences. remove by id; edit preferences via memory.",
     inputSchema: {
       type: "object",
-      properties: { action: { enum: ["list", "remove"] }, ruleId: { type: "string" } },
+      properties: { action: { enum: ["list", "remove"] }, id: { type: "string" } },
       required: ["action"],
     },
     readOnly: false,
