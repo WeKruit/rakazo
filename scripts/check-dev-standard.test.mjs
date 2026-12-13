@@ -194,6 +194,39 @@ describe("development standard", () => {
     expect(rules({ files: [withLines("scripts/x.mjs", "const A = /find|search/;")] })).toEqual([]);
   });
 
+  it("keeps agent SDK imports inside the SDK's implementation", () => {
+    const importing = (path, line) => ({
+      ...modified(path, 300, 1, 0),
+      addedLines: [line],
+    });
+    const claude = 'import { query } from "@anthropic-ai/claude-agent-sdk";';
+    const openai = 'import { run } from "@openai/agents";';
+    expect(rules({ files: [importing("packages/adapters/src/executor-x.ts", claude)] })).toContain(
+      "sdk-boundary",
+    );
+    expect(rules({ files: [importing("apps/api/src/agent.ts", openai)] })).toEqual(["sdk-boundary"]);
+    expect(
+      rules({ files: [importing("packages/adapters/src/agent-session/runtime/openai/run.ts", openai)] }),
+    ).not.toContain("sdk-boundary");
+    expect(
+      rules({ files: [importing("packages/adapters/src/agent-session/claude-driver.ts", claude)] }),
+    ).not.toContain("sdk-boundary");
+  });
+
+  it("asks a runtime change for the SDK page it follows, and a contract change for approval", () => {
+    const driver = modified("packages/adapters/src/agent-session/session-driver.ts", 600, 5, 2);
+    expect(rules({ files: [driver] })).toEqual(["sdk-doc"]);
+    const docs = `${TESTED}\nSDK-Doc: https://code.claude.com/docs/en/agent-sdk/hooks`;
+    expect(rules({ files: [driver], body: docs })).toEqual([]);
+    // Business tools are not the runtime.
+    const tool = modified("packages/adapters/src/agent-session/tools/recruiting/send.ts", 300, 5, 2);
+    expect(rules({ files: [tool] })).toEqual([]);
+    const contract = modified("packages/adapters/src/agent-session/runtime/contract.ts", 190, 6, 0);
+    expect(rules({ files: [contract], body: docs })).toEqual(["runtime-contract"]);
+    const approved = `${docs}\nRuntime-Contract-Approved: https://example.invalid/approval`;
+    expect(rules({ files: [contract], body: approved })).toEqual([]);
+  });
+
   it("lets a PR skip one named rule with a reason, and only that rule", () => {
     const files = [modified("apps/api/src/app.ts", 20314, 400, 0), added("scripts/backfill.mjs")];
     const body = `${TESTED}\nStandard-Exception: large-file — moving the round guidance out next.`;
