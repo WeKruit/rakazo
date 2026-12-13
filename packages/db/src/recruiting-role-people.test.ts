@@ -21,7 +21,9 @@ describe("role people", () => {
       qualifying: 3,
       notCounting: 1,
       ineligible: 1,
-      qualifyingByGrade: { Strong: 1, Promising: 1, ungraded: 1 },
+      // Prod walk 12-13: "the count is 34: 20 Strong and 20 Promising" summed a role-wide split;
+      // the grade split now covers exactly the counted people.
+      countedByGrade: { Strong: 1, Promising: 1 },
       shownInChat: 3,
       qualifyingNotShownInChat: 1,
       countedForRequest: 2,
