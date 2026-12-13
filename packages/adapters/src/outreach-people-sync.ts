@@ -8,6 +8,7 @@ import type {
 import { outreachSyncJob } from "@rakazo/adapter-kit";
 import type { OutreachPersonObservation, PrismaClient } from "@rakazo/db";
 import { outreachPeopleObservedAt, saveOutreachPeople } from "@rakazo/db";
+import { INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { nextSendWindow } from "./instantly-native-writes.js";
 
@@ -100,8 +101,18 @@ export async function syncOutreachPeople(
         userId: payload.userId,
         spaceId: payload.spaceId,
         enabled: true,
+        endpoint: INSTANTLY_MCP_ENDPOINT,
+        transport: "streamable_http",
       },
+      // The mail reads ride the assignment that grants the mailbox reads (requireMcpToolAssignment):
+      // on prod some bots carry the mail connection with a narrower tool list, and a pass run as
+      // one of them failed every time ("MCP tool is not assigned to this bot").
+      OR: [
+        { allowAllTools: true },
+        { allowedTools: { array_contains: ["get_email", "list_emails"] } },
+      ],
     },
+    orderBy: { botId: "asc" },
     include: { server: { select: { id: true, revision: true } } },
   });
   if (!assignment) return skipped("no mail connection");
