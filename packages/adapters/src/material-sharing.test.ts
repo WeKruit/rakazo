@@ -1,6 +1,6 @@
 import type { ArchivedMailMaterial } from "@rakazo/contracts";
 import { expect, it } from "vitest";
-import { sharingEvidence, sharingRefusal } from "./material-sharing.js";
+import { limitedContactShare, reviewedMaterialDrafts, sharingEvidence, sharingRefusal } from "./material-sharing.js";
 
 const original: ArchivedMailMaterial = {
   sourceId: "mail",
@@ -109,4 +109,40 @@ it("enforces an exact portfolio link quoted by a withdrawal before any separate 
     sharing: { ...material.sharing, decision: "allow" as const, recipients: forward.recipients } } };
   expect(sharingRefusal(forward, [], [withdraw, allow])).toBeUndefined();
   expect(sharingRefusal({ ...forward, recipients: ["other@example.test"] }, [], [withdraw, allow])).toMatch(/withdrew/);
+});
+it("reviews a calendar invitation's text for every guest but the organizer", () => {
+  const invite = reviewedMaterialDrafts({}, ["client@example.test"], {
+    summary: "Interview",
+    description: "Portfolio: https://portfolio.example.test/adam",
+    attendees: [
+      { email: "recruiter@example.test", organizer: true, self: true },
+      { email: "client@example.test" },
+      { email: "adam@example.test" },
+    ],
+  });
+  expect(invite).toEqual([
+    {
+      recipients: ["client@example.test", "adam@example.test"],
+      body: "Interview\nPortfolio: https://portfolio.example.test/adam",
+    },
+  ]);
+  expect(sharingRefusal(invite[0]!, [item], [requested])).toMatch(/withdrew/);
+});
+it("keeps a contact given for one purpose out of text to anyone but its owner", () => {
+  const contact = {
+    id: "phone",
+    ownerEmail: "adam@example.test",
+    material: {
+      ...original,
+      category: "contact" as const,
+      preferredContact: false,
+      address: "+1 202 555 0146",
+      source: { kind: "text" as const, text: "Call me at +1 202 555 0146, only to arrange this interview." },
+    },
+  };
+  const invite = { recipients: ["adam@example.test", "client@example.test"], body: "Morgan calls Adam at +1 202 555 0146." };
+  expect(limitedContactShare(invite, [contact])?.recipient).toBe("client@example.test");
+  expect(limitedContactShare({ ...invite, recipients: ["adam@example.test"] }, [contact])).toBeUndefined();
+  expect(limitedContactShare(invite, [{ ...contact, material: { ...contact.material, preferredContact: true } }])).toBeUndefined();
+  expect(limitedContactShare({ ...invite, body: "Interview with Adam." }, [contact])).toBeUndefined();
 });

@@ -247,7 +247,7 @@ async function readRoleEvidence(
             ? {
                 correspondent: sender ?? null,
                 purpose:
-                  "Report this reply’s actual delivery outcome. Other conversations have their own notifications.",
+                  "This notification covers this reply’s delivery outcome only. Other conversations have their own notifications.",
               }
             : {}),
           ...(contactStops.length ? { contactStopEvidence: "These completed receipts are current contact restrictions. Apply their recorded scope even when earlier correspondence describes a different state." } : {}),

@@ -63,6 +63,7 @@ import {
   SkillPlaybookSchema,
   SpaceNavigationSchema,
   SpaceSchema,
+  StandingChoicesSchema,
   TaughtSkillSchema,
   TeachRecordingEventSchema,
   ThinkingLevelSchema,
@@ -360,6 +361,14 @@ export const SidebarBotStateSchema = z.object({
 });
 export type SidebarBotState = z.infer<typeof SidebarBotStateSchema>;
 
+/** An account's request for its one free sending address. */
+export const FreeAddressRequest = z.object({
+  state: z.enum(["setting_up", "ready", "failed"]),
+  /** The address, once chosen. */
+  email: z.string().nullable(),
+});
+export type FreeAddressRequest = z.infer<typeof FreeAddressRequest>;
+
 export const appContract = {
   aiConsent: {
     status: oc.input(AiConsentQuerySchema).output(AiConsentStatusSchema),
@@ -499,6 +508,21 @@ export const appContract = {
         }),
       )
       .output(z.object({ userId: Id, planId: z.string() })),
+    /**
+     * The owner sets how accounts' free addresses are ordered: our domains to open, in order, once
+     * the ordered ones are full, and whether orders are placed for real (otherwise quoted only).
+     */
+    setMailboxOrders: oc
+      .input(
+        z.object({
+          live: z.boolean().optional(),
+          ownDomains: z
+            .array(z.string().trim().toLowerCase().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/))
+            .max(100)
+            .optional(),
+        }),
+      )
+      .output(z.object({ live: z.boolean(), ownDomains: z.array(z.string()) })),
     /**
      * The owner adds ready product mailboxes to the pool; an account on a plan with room and no
      * sending address takes one on its next mail call. A mailbox an account holds is skipped.
@@ -1372,8 +1396,22 @@ export const appContract = {
         sendingAddress: z.string().nullable(),
         /** The product provides this account's sending address (false for internal accounts). */
         sendingIncluded: z.boolean(),
+        /** The account's one free address, once asked for: being set up, ready, or not set up. */
+        addressRequest: FreeAddressRequest.nullable(),
       }),
     ),
+    /**
+     * Asks for the account's one free sending address on one of our domains, named from the
+     * recruiter's first and last name. Once per account: a second call returns the first request.
+     */
+    claimAddress: oc
+      .input(
+        z.object({
+          firstName: z.string().trim().min(1).max(60),
+          lastName: z.string().trim().max(60),
+        }),
+      )
+      .output(FreeAddressRequest),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
     start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Post the focus choice card when the thread is still idle. */
@@ -1448,6 +1486,11 @@ export const appContract = {
         }),
       )
       .output(ActionApprovalRuleSchema),
+    remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
+  /** The recruiter's standing choices in one read; each is removed through its own store. */
+  standingChoices: {
+    list: oc.output(StandingChoicesSchema),
     remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
   },
   artifacts: {

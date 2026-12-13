@@ -18,7 +18,7 @@ import {
 } from "@rakazo/db";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import { paidMailboxesHeld } from "./mailbox-orders.js";
+import { freeAddressRequest, orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -65,7 +65,7 @@ export function isSenderRead(name: string, args: Record<string, unknown>): boole
 export function noSelfSetup(ownEmail: boolean) {
   return ownEmail
     ? "No outreach mailbox: this account sends from the recruiter's own Gmail."
-    : "No sending email yet: the product sets this account's mailbox up and has been notified that it is needed.";
+    : "No sending email yet. The account's free sending address is requested on Home (Get set up) or in Settings, Usage.";
 }
 
 /**
@@ -315,45 +315,6 @@ export class SendingMailboxError extends Error {
   }
 }
 
-type OrderedAccount = { email: string; domain: string; emailProvider: number; displayName: string };
-async function orderedAccounts(rest: InstantlyRest) {
-  const items: OrderedAccount[] = [];
-  let cursor: string | undefined;
-  const seen = new Set<string>();
-  for (let page = 0; page < 100; page++) {
-    const result = await rest(
-      "GET",
-      `/dfy-email-account-orders/accounts?limit=100${cursor ? `&starting_after=${encodeURIComponent(cursor)}` : ""}`,
-    );
-    if (!Array.isArray(result.items)) throw new Error("The sending domains could not be checked.");
-    for (const raw of result.items) {
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-      const row = raw as Record<string, unknown>;
-      if (
-        !row.timestamp_cancelled &&
-        typeof row.email === "string" &&
-        typeof row.domain === "string" &&
-        typeof row.email_provider === "number" &&
-        [1, 2, 3].includes(row.email_provider)
-      )
-        items.push({
-          email: row.email.toLowerCase(),
-          domain: row.domain.toLowerCase(),
-          emailProvider: Number(row.email_provider),
-          displayName: [row.first_name, row.last_name]
-            .filter((part) => typeof part === "string" && part.trim())
-            .join(" "),
-        });
-    }
-    if (!result.next_starting_after) return items;
-    if (typeof result.next_starting_after !== "string" || seen.has(result.next_starting_after))
-      throw new Error("The sending domains could not be checked completely.");
-    cursor = result.next_starting_after;
-    seen.add(cursor);
-  }
-  throw new Error("The sending domains could not be checked completely.");
-}
-
 function orderBody(value: Sender, simulation: boolean) {
   const prefix = value.email.split("@")[0]!;
   return {
@@ -492,29 +453,37 @@ async function ownedLegacySender(
 }
 
 /**
- * An account on a plan with no sending address yet takes its first one from the product's pool of
- * warmed mailboxes, so a new sign-up can email candidates without anyone setting it up. Addresses
+ * An account on a plan with no sending address yet takes the product's ready mailboxes up to its
+ * plan's own allowance, when the recruiter asks for them with the name to send under
+ * (onboarding.claimAddress; docs/superpowers/plans/2026-12-13-free-sending-address.md). Addresses
  * it pays for come from their own order (mailbox-orders.ts), never the pool. The deployment owner
  * and operator accounts (no plan limits) keep the mailboxes assigned to them, and an account whose
- * own campaigns already send from a mailbox keeps that one (adoptLegacySender).
+ * own campaigns already send from a mailbox keeps that one (adoptLegacySender). Returns the
+ * addresses taken.
  */
-export async function claimFirstPoolMailbox(
+export async function claimPlanPoolMailboxes(
   prisma: PrismaClient,
   context: Pick<AdapterContext, "userId" | "spaceId">,
-) {
-  if (await hasOutreachMailbox(prisma, context)) return;
+  options: { onlyAfterRequest?: boolean } = {},
+): Promise<string[]> {
+  if (await hasOutreachMailbox(prisma, context)) return [];
   const legacy = await prisma.recruitingRoleCampaign.findFirst({
     where: { userId: context.userId, eaccount: { not: null } },
     select: { id: true },
   });
-  if (legacy) return;
+  if (legacy) return [];
   const plan = await accountPlan(prisma, context.userId);
-  if (!plan) return;
-  await claimPoolMailbox(
-    prisma,
-    context.userId,
-    Math.min(1, plan.limits.mailboxes - plan.purchasedMailboxes),
-  );
+  if (!plan) return [];
+  if (options.onlyAfterRequest && !(await freeAddressRequest(prisma, context.userId))) return [];
+  const allowance = plan.limits.mailboxes - plan.purchasedMailboxes;
+  const taken: string[] = [];
+  // Each claim is atomic and stops at the allowance, so a parallel request never passes it.
+  for (let i = 0; i < allowance; i++) {
+    const claimed = await claimPoolMailbox(prisma, context.userId, allowance);
+    if (!claimed) break;
+    taken.push(claimed.email);
+  }
+  return taken;
 }
 
 /**
@@ -549,7 +518,8 @@ export async function adoptAssignedSenders(
   serverId: string,
 ) {
   if (!context.runId) return [];
-  await claimFirstPoolMailbox(prisma, context);
+  // An address given back as unusable is replaced once the recruiter has asked for addresses.
+  await claimPlanPoolMailboxes(prisma, context, { onlyAfterRequest: true });
   const assignments = await prisma.sendingMailboxAssignment.findMany({
     where: { userId: context.userId },
     orderBy: [{ createdAt: "asc" }, { email: "asc" }],

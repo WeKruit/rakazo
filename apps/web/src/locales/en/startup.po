@@ -5564,6 +5564,10 @@ msgstr "This bot runs on this computer, not a Linux desktop. Shell and files use
 msgid "This email has instructions aimed at the assistant. None were followed:"
 msgstr "This email has instructions aimed at the assistant. None were followed:"
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Sending also holds these times on your calendar, privately, until they choose:"
+msgstr "Sending also holds these times on your calendar, privately, until they choose:"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "This file is not valid UTF-8 text."
 msgstr "This file is not valid UTF-8 text."
@@ -6141,3 +6145,35 @@ msgstr "Your plan allows {allowed} shortlisted people."
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved emails stay unchanged."
 msgstr "Your saved emails stay unchanged."
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not request your address. Try again."
+msgstr "Could not request your address. Try again."
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not set up your address. We are on it."
+msgstr "Could not set up your address. We are on it."
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "First name"
+msgstr "First name"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Get my address"
+msgstr "Get my address"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Last name"
+msgstr "Last name"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up {email}"
+msgstr "Setting up {email}"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up your address"
+msgstr "Setting up your address"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Emails to candidates go out from {email}"
+msgstr "Emails to candidates go out from {email}"

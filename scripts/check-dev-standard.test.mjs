@@ -149,6 +149,28 @@ describe("development standard", () => {
     ).toEqual([]);
   });
 
+  it("refuses code-written model text that steers the agent", () => {
+    const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
+    const at = (path, line) => rules({ files: [withLines(path, line)] });
+    expect(at("packages/adapters/src/x.ts", '"Report only what changed for the senders listed."')).toEqual([
+      "steering-notice",
+    ]);
+    expect(at("packages/db/src/x.ts", "`Answer the recruiter using this result. Do not dispatch it again.`")).toEqual([
+      "steering-notice",
+    ]);
+    expect(at("packages/adapters/src/x.ts", 'additionalContext: "Delivery is confirmed. Complete this handoff with one sentence."')).toEqual([
+      "steering-notice",
+    ]);
+    // Facts, instruction homes, tool descriptions, comments and tests pass.
+    expect(at("packages/adapters/src/x.ts", '"This arrival covers only its listed senders."')).toEqual([]);
+    expect(at("packages/core/src/recruiting-defaults.ts", '"Answer the recruiter in plain words."')).not.toContain(
+      "steering-notice",
+    );
+    expect(at("packages/adapters/src/x.ts", 'description: "Ask the user for a required decision."')).toEqual([]);
+    expect(at("packages/adapters/src/x.ts", "// Tell the recruiter nothing here.")).toEqual([]);
+    expect(at("packages/adapters/src/x.test.ts", '"Report only what changed."')).toEqual([]);
+  });
+
   it("refuses a session-level SET that would stick to a pooled connection", () => {
     const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
     const at = (path, line) => rules({ files: [withLines(path, line)] });
@@ -192,6 +214,39 @@ describe("development standard", () => {
       }),
     ).toEqual([]);
     expect(rules({ files: [withLines("scripts/x.mjs", "const A = /find|search/;")] })).toEqual([]);
+  });
+
+  it("keeps agent SDK imports inside the SDK's implementation", () => {
+    const importing = (path, line) => ({
+      ...modified(path, 300, 1, 0),
+      addedLines: [line],
+    });
+    const claude = 'import { query } from "@anthropic-ai/claude-agent-sdk";';
+    const openai = 'import { run } from "@openai/agents";';
+    expect(rules({ files: [importing("packages/adapters/src/executor-x.ts", claude)] })).toContain(
+      "sdk-boundary",
+    );
+    expect(rules({ files: [importing("apps/api/src/agent.ts", openai)] })).toEqual(["sdk-boundary"]);
+    expect(
+      rules({ files: [importing("packages/adapters/src/agent-session/runtime/openai/run.ts", openai)] }),
+    ).not.toContain("sdk-boundary");
+    expect(
+      rules({ files: [importing("packages/adapters/src/agent-session/claude-driver.ts", claude)] }),
+    ).not.toContain("sdk-boundary");
+  });
+
+  it("asks a runtime change for the SDK page it follows, and a contract change for approval", () => {
+    const driver = modified("packages/adapters/src/agent-session/session-driver.ts", 600, 5, 2);
+    expect(rules({ files: [driver] })).toEqual(["sdk-doc"]);
+    const docs = `${TESTED}\nSDK-Doc: https://code.claude.com/docs/en/agent-sdk/hooks`;
+    expect(rules({ files: [driver], body: docs })).toEqual([]);
+    // Business tools are not the runtime.
+    const tool = modified("packages/adapters/src/agent-session/tools/recruiting/send.ts", 300, 5, 2);
+    expect(rules({ files: [tool] })).toEqual([]);
+    const contract = modified("packages/adapters/src/agent-session/runtime/contract.ts", 190, 6, 0);
+    expect(rules({ files: [contract], body: docs })).toEqual(["runtime-contract"]);
+    const approved = `${docs}\nRuntime-Contract-Approved: https://example.invalid/approval`;
+    expect(rules({ files: [contract], body: approved })).toEqual([]);
   });
 
   it("lets a PR skip one named rule with a reason, and only that rule", () => {

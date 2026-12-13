@@ -624,6 +624,36 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     }
   });
 
+  it("shows no name for a CRM contact whose name is only its LinkedIn address", async () => {
+    const server = await prisma.mcpServer.findFirstOrThrow({ where: { userId, spaceId } });
+    const gus = await prisma.recruitingCrmContact.create({
+      data: {
+        spaceId,
+        userId,
+        mcpServerId: server.id,
+        organizationId: "org",
+        crmCandidateId: "44444444-4444-4444-8444-444444444444",
+        name: "https://www.linkedin.com/in/Gus-Url-Name/",
+        linkedinUrl: "https://www.linkedin.com/in/gus-url-name",
+        identityKey: "li:linkedin.com/in/gus-url-name",
+        title: "Url Name Probe",
+        contactStatus: "new",
+        outreachStatus: "",
+        clientLabel: "Client",
+        roleLabel: "Data Lead",
+        syncedAt: new Date(),
+      },
+    });
+    try {
+      const page = await listBuilt(prisma, actor, { filters: { query: "Url Name Probe" } });
+      expect(page.items.map((item) => [item.name, item.linkedinUrl])).toEqual([
+        [null, "https://www.linkedin.com/in/gus-url-name"],
+      ]);
+    } finally {
+      await prisma.recruitingCrmContact.delete({ where: { id: gus.id } });
+    }
+  });
+
   it("narrows text matches before aggregation without changing canonical identity or literal matching", async () => {
     const search = (query: string, owner = actor) =>
       listBuilt(prisma, owner, { filters: { query }, limit: 8 });

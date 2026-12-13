@@ -400,6 +400,15 @@ function sendDefinition(
         ...(await cardInput(deps, tool, args, call, effectKey(call.invocationId))),
         endpoint: officialEndpoint(endpoint),
       });
+      // A calendar invitation's text is reviewed for the candidate's sharing limits before its
+      // card; a change to an existing event goes to that event's guests.
+      if (call.scope.roleId) {
+        const guests = (prepared?.display as { calendar?: { originalEvent?: { attendees?: unknown } | null } } | undefined)
+          ?.calendar?.originalEvent?.attendees;
+        const reviewed = Array.isArray(args.attendees) || !Array.isArray(guests) ? args : { ...args, attendees: guests };
+        const refusal = await reviewRoleMaterialShare(deps, call, reviewedMaterialDrafts(null, [], reviewed), "prepare");
+        if (refusal) throw new Error(refusal);
+      }
       return {
         request:
           sender || prepared?.display?.calendar

@@ -5564,6 +5564,10 @@ msgstr "Этот бот работает на этом компьютере, а 
 msgid "This email has instructions aimed at the assistant. None were followed:"
 msgstr "В этом письме есть указания для ассистента. Ни одно не выполнено:"
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Sending also holds these times on your calendar, privately, until they choose:"
+msgstr "При отправке эти слоты также будут скрыто заняты в вашем календаре, пока человек не выберет:"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "This file is not valid UTF-8 text."
 msgstr ""
@@ -6140,4 +6144,36 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved emails stay unchanged."
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not request your address. Try again."
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not set up your address. We are on it."
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "First name"
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Get my address"
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Last name"
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up {email}"
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up your address"
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Emails to candidates go out from {email}"
 msgstr ""

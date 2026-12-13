@@ -247,13 +247,18 @@ export function createBackgroundJobHandlers(deps: {
     "mailbox.order": async (payload) => {
       const key = process.env.INSTANTLY_API_KEY?.trim();
       if (!key) throw new Error("The outreach mail service is not configured.");
+      const settings = await deps.prisma.deploymentSettings.findUnique({
+        where: { id: "default" },
+        select: { mailboxOrdersLive: true, ownSendingDomains: true },
+      });
       const retryAt = await fulfilMailboxOrders(
         {
           prisma: deps.prisma,
           // Each call gets its own time limit: a late order must not be cut off by earlier calls.
           rest: (method, path, body) =>
             instantlyRest(fetch, key, AbortSignal.timeout(60_000))(method, path, body),
-          simulate: stageDeliveryRestricted(),
+          simulate: stageDeliveryRestricted() || !settings?.mailboxOrdersLive,
+          ownDomains: settings?.ownSendingDomains ?? [],
         },
         payload.userId,
       );

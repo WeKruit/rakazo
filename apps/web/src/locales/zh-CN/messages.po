@@ -150,16 +150,16 @@ msgid "{minutes}m ago"
 msgstr "{minutes} 分钟前"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{perPack} addresses on a new domain: {price}, plus {setup} once for the domain."
-msgstr "每组是一个新域名上的 {perPack} 个邮箱：{price}，另收一次性域名费 {setup}。"
+msgid "{perPack} more sending addresses: {price}, plus {setup} once."
+msgstr "再加 {perPack} 个发信地址：{price}，另收一次性 {setup}。"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{perPack} addresses on a new domain: {price}."
-msgstr "每组是一个新域名上的 {perPack} 个邮箱：{price}。"
+msgid "{perPack} more sending addresses: {price}."
+msgstr "再加 {perPack} 个发信地址：{price}。"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{perPack} addresses on a new domain."
-msgstr "每组是一个新域名上的 {perPack} 个邮箱。"
+msgid "{perPack} more sending addresses."
+msgstr "再加 {perPack} 个发信地址。"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
@@ -774,9 +774,6 @@ msgstr "后端工程师 · 柏林"
 msgid "Bearer token"
 msgstr "Bearer token"
 
-#: src/pages/recruiting/SetupChecklist.tsx
-msgid "Being prepared. It is ready before your first email."
-msgstr "正在准备，第一封邮件前就会好。"
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
@@ -6975,3 +6972,35 @@ msgstr "已直接发送（你选过这个职位不再询问）"
 #: src/components/AskCard.tsx
 msgid "Sent; this role won't ask again"
 msgstr "已发送，这个职位以后不再询问"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Standing choices"
+msgstr "长期选择"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Send replies without asking"
+msgstr "回复邮件直接发送，不再问我"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Send first emails without asking"
+msgstr "首封邮件直接发送，不再问我"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "{0} (paused)"
+msgstr "{0}（已暂停）"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "None yet."
+msgstr "还没有。"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not load standing choices"
+msgstr "无法读取长期选择"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not remove it"
+msgstr "无法移除"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "The name candidates see"
+msgstr "候选人看到的名字"

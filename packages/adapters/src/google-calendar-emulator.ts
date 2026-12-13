@@ -29,6 +29,8 @@ export type EmulatedCalendarEvent = {
   organizer: { email: string; self: true };
   htmlLink: string;
   conferenceUrl?: string;
+  visibility?: "default" | "public" | "private";
+  availability?: "AVAILABILITY_BUSY" | "AVAILABILITY_FREE";
   created: string;
   updated: string;
 };
@@ -142,6 +144,11 @@ const TOOLS = [
         attendeeEmails: { type: "array", items: string },
         notificationLevel: NOTIFICATION,
         addGoogleMeetUrl: { type: "boolean" },
+        visibility: { type: "string", enum: ["default", "public", "private"] },
+        availability: {
+          type: "string",
+          enum: ["AVAILABILITY_UNSPECIFIED", "AVAILABILITY_BUSY", "AVAILABILITY_FREE"],
+        },
       },
       required: ["summary", "startTime", "endTime"],
     },
@@ -463,7 +470,7 @@ export class GoogleCalendarEmulator {
         const open = hour(preferences.startHour, 0);
         const close = hour(preferences.endHour, 24 * 60);
         // Only this calendar's own events are known; other people's calendars read as free.
-        const busy = live().map((event) => [
+        const busy = live().filter((event) => event.availability !== "AVAILABILITY_FREE").map((event) => [
           Date.parse(event.start.dateTime),
           Date.parse(event.end.dateTime),
         ]);
@@ -507,6 +514,10 @@ export class GoogleCalendarEmulator {
           organizer: { email: calendar.owner, self: true },
           htmlLink: `https://calendar.google.com/calendar/event?eid=${id}`,
           ...(args.addGoogleMeetUrl === true && { conferenceUrl: `https://meet.example.test/${id}` }),
+          ...(args.visibility === "private" || args.visibility === "public"
+            ? { visibility: args.visibility }
+            : {}),
+          ...(args.availability === "AVAILABILITY_FREE" ? { availability: "AVAILABILITY_FREE" as const } : {}),
           created: at,
           updated: at,
         };
