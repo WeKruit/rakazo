@@ -28,11 +28,13 @@ describe("roleRequestState", () => {
       unclaimed: ["extra"],
       qualifiedAwaiting: new Set(["waiting"]),
       shownInList: new Map([["shown", 2], ["waiting", null], ["open", 1], ["out", 1], ["extra", null]]),
+      inRequest: new Set(["shown", "open", "out"]),
       grades: new Map([["shown", "Strong"], ["waiting", "Promising"]]),
       openRequirements: new Map([["open", ["Remote, US"]]]),
       // Round BG mandarin: the count was already confirmed-only, but no read said so.
       countedOnlyOnceConfirmed: ["Fluent Mandarin"],
       awaitingLanguageChecks: 0,
+      beingChecked: new Map(),
     };
     const db = {
       recruitingCandidateOccurrence: {
@@ -82,10 +84,12 @@ describe("roleRequestState", () => {
       unclaimed: [],
       qualifiedAwaiting: new Set(),
       shownInList: new Map(),
+      inRequest: new Set(),
       grades: new Map(),
       openRequirements: new Map(),
       countedOnlyOnceConfirmed: [],
       awaitingLanguageChecks: 0,
+      beingChecked: new Map(),
     };
     const db = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) } };
     const state = await roleRequestState(db as never, { userId: "u", spaceId: "s" }, "role");
