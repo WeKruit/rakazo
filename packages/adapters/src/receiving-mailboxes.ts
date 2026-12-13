@@ -20,3 +20,17 @@ export async function receivingMailboxes(prisma: PrismaClient, owner: Owner, sou
       : [];
   return [...new Set([...registered, ...assigned].map((s) => s.email.trim().toLowerCase()))];
 }
+
+/** When this account took each of its pool mailboxes (lowercase address → ISO time). */
+export async function poolMailboxesSince(prisma: PrismaClient, userId: string) {
+  const rows = await prisma.sendingMailboxAssignment.findMany({
+    where: { userId, pooledAt: { not: null } },
+    select: { email: true, claimedAt: true },
+  });
+  return Object.fromEntries(
+    rows.map((row) => [
+      row.email.trim().toLowerCase(),
+      (row.claimedAt ?? new Date(0)).toISOString(),
+    ]),
+  );
+}

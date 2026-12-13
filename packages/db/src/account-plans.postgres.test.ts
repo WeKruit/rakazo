@@ -169,6 +169,12 @@ describePostgres("account plans (PostgreSQL)", () => {
     expect(ours.map((row) => row.userId).sort()).toEqual([otherId, userId].sort());
     expect(ours.find((row) => row.userId === userId)?.displayName).toBe("Pat  Owner");
     expect(ours.every((row) => row.pooledAt)).toBe(true);
+    // The claim records when the account took it; earlier mail in it is not the account's.
+    const claimed = await prisma.sendingMailboxAssignment.findMany({
+      where: { email: { in: pool } },
+      select: { claimedAt: true },
+    });
+    expect(claimed.every((row) => row.claimedAt)).toBe(true);
     // An account at its limit takes none, even with mailboxes left in the pool.
     await prisma.sendingMailboxAssignment.create({
       data: {
@@ -213,6 +219,14 @@ describePostgres("account plans (PostgreSQL)", () => {
       select: { email: true, userId: true, displayName: true },
     });
     expect(rows).toEqual([{ email, userId: null, displayName: "" }]);
+    expect(
+      (
+        await prisma.sendingMailboxAssignment.findUnique({
+          where: { email },
+          select: { claimedAt: true },
+        })
+      )?.claimedAt,
+    ).toBeNull();
   });
 
   it("refuses a write past the plan's limit with the facts, and splits a batch at the limit", () => {
