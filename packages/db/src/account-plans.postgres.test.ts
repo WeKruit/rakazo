@@ -191,6 +191,30 @@ describePostgres("account plans (PostgreSQL)", () => {
     ).toEqual({ userId: null, pooledAt: null });
   });
 
+  it("returns a deleted account's pool mailbox to the pool", async () => {
+    const goneId = `plan-gone-${suffix}`;
+    const email = `p4-${suffix}`;
+    await prisma.user.create({ data: { id: goneId, name: "Gone", email: `${goneId}@x.test` } });
+    await prisma.sendingMailboxAssignment.createMany({
+      data: [
+        {
+          email,
+          userId: goneId,
+          displayName: "Gone",
+          assignedByUserId: otherId,
+          pooledAt: new Date(),
+        },
+        { email: `own-${suffix}`, userId: goneId, assignedByUserId: otherId },
+      ],
+    });
+    await prisma.user.delete({ where: { id: goneId } });
+    const rows = await prisma.sendingMailboxAssignment.findMany({
+      where: { email: { in: [email, `own-${suffix}`] } },
+      select: { email: true, userId: true, displayName: true },
+    });
+    expect(rows).toEqual([{ email, userId: null, displayName: "" }]);
+  });
+
   it("refuses a write past the plan's limit with the facts, and splits a batch at the limit", () => {
     const plan = {
       planId: "free",
