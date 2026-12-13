@@ -95,6 +95,7 @@ import {
 } from "./instantly-native-writes.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import {
+  accountOwnsEmail,
   keepOwnCampaignEmails,
   readInstantlyEmail,
   readInstantlyEmailPage,
@@ -143,7 +144,7 @@ import {
   remotePlatformToolDescription,
   withoutProviderText,
 } from "./platform-tool-text.js";
-import { receivingMailboxes } from "./receiving-mailboxes.js";
+import { poolMailboxesSince, receivingMailboxes } from "./receiving-mailboxes.js";
 import type { ExaRunBinding } from "./recruiting/search/exa-evidence.js";
 import {
   lookedUpContacts,
@@ -2302,11 +2303,7 @@ export class McpConnector implements ConnectorProvider {
         if (
           !email ||
           !(
-            (email.campaign_id && emailScope.campaignIds.includes(email.campaign_id)) ||
-            (!email.campaign_id &&
-              emailScope.mailboxes?.some((address) =>
-                sameInstantlyAddresses(address, email.eaccount),
-              )) ||
+            accountOwnsEmail(email, emailScope) ||
             (await this.roleCandidateReply(
               rest,
               context,
@@ -2661,6 +2658,7 @@ export class McpConnector implements ConnectorProvider {
     workspaceKey: string;
     roleId?: string;
     mailboxes?: string[];
+    mailboxSince?: Record<string, string>;
   } | null> {
     if (accountMailboxRead) {
       if (!context.botId) throw new IsolationError();
@@ -2714,6 +2712,10 @@ export class McpConnector implements ConnectorProvider {
         for (const email of permitted) if (!mailboxes.includes(email)) mailboxes.push(email);
         mailboxes.sort();
       }
+      const mailboxSince =
+        source?.slug === "instantly" && !source.secretId
+          ? await poolMailboxesSince(this.prisma, context.userId)
+          : {};
       if (!mailboxes.length)
         throw new IsolationError(
           "This recruiting account has no confirmed sending mailbox on this connection",
@@ -2722,6 +2724,7 @@ export class McpConnector implements ConnectorProvider {
         campaignIds: campaigns,
         workspaceKey: JSON.stringify(["account", serverId]),
         mailboxes,
+        mailboxSince,
       };
     }
     const scope = await this.roleCampaignScope(context, serverId);
@@ -3260,7 +3263,7 @@ export class McpConnector implements ConnectorProvider {
       )
         throw new Error("Email page does not match the requested scope");
       if (emailScope?.mailboxes)
-        keepOwnCampaignEmails(page, rawPage as { items: unknown[] }, emailScope.campaignIds);
+        keepOwnCampaignEmails(page, rawPage as { items: unknown[] }, emailScope);
       if (emailScope?.roleId) {
         if (
           anchor &&
