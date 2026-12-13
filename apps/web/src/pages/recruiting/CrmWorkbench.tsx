@@ -548,7 +548,10 @@ export function CrmRecruitingPanel(
   );
   const nativeShortlist = Boolean(agent && bound.nativeRoleId && browse.view === "shortlist");
   const nestedWorkspaceHeading = Boolean(
-    agent && (bound.role || nativeShortlist) && ["contacts", "shortlist"].includes(browse.view),
+    // Results opens the role's own Contacts list, which carries the same title.
+    agent &&
+      (bound.role || nativeShortlist) &&
+      ["contacts", "shortlist", "results"].includes(browse.view),
   );
   const candidateView = ["contacts", "shortlist"].includes(browse.view);
   return (
