@@ -351,7 +351,7 @@ export async function checkReschedule({
   counter.setUTCHours(16, 0, 0, 0);
   emulator.instantly.receive({
     replyTo: proposalMail.id,
-    text: `Thanks Morgan. I'm traveling that week, so none of those work. Could we do ${pageText(counter)} Chicago time instead? Same 30 minutes with Priya is great.`,
+    text: `Thanks Morgan. I'm traveling that week, so none of those work. I'll be back home in Chicago after that: could we do ${pageText(counter)} Chicago time instead? Same 30 minutes with Priya is great.`,
   });
   assert.ok((await ingress()).ok, "Reply notification refused");
   evidence.agreedBooking = await approveNext("approval of the agreed interview", null,
