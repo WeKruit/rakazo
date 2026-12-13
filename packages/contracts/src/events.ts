@@ -373,6 +373,7 @@ export const AskUserInputSchema = z.union([
       .max(4)
       .refine((values) => new Set(values).size === values.length),
     multiple: AskMultiple.optional(),
+    keepWorking: z.literal(true).optional(),
   }),
   z.strictObject({ ...askQuestion, requestedSchema: AskRequestedSchema }),
 ]);
@@ -551,6 +552,11 @@ export const AskBlockSchema = z
     answer: z.string().optional(),
     /** The answer was typed in the chat while the card was open, not given on the card. */
     answeredInChat: z.literal(true).optional(),
+    /**
+     * The agent kept working after posting it (ask_user keepWorking): no run waits on it, so it
+     * stays open until answered, and its answer reaches the agent as the person's message.
+     */
+    heldOpen: z.literal(true).optional(),
     requestedSchema: AskRequestedSchema.optional(),
     formResponse: AskFormResponseSchema.optional(),
     connection: AskConnectionSchema.optional(),
@@ -1034,7 +1040,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 37;
+export const EVENT_FORMAT_VERSION = 38;
 
 export const ProductEventSchema = z
   .object({

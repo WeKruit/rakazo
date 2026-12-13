@@ -36,6 +36,8 @@ export async function currentClaudeCard(
       WHERE n."threadId"=${key.threadId} AND n."botId"=${key.botId} AND n."spaceId"=${key.spaceId}
         AND n."userId"=${key.userId} AND n.status IN ('running','waiting_input')
         AND b->>'kind'='ask' AND b->>'toolCallId' IS NOT NULL
+        -- A held-open question (ask_user keepWorking) has no paused call behind it.
+        AND b->>'heldOpen' IS NULL
         AND (
           COALESCE(b->>'status','pending')='pending' OR EXISTS (
             SELECT 1 FROM session_inputs decision
