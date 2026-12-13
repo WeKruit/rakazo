@@ -46,6 +46,13 @@ server, never in the UI).
 6. **Screens.** Home "Get set up" → Sending address, and Settings → Usage → sending addresses: a
    first and last name and one button; then the address with "Setting up" until delivered.
 
+## Both kinds (user card 12-13 13:59)
+
+A new account sends the same day from a ready (pre-warmed) pool address, and its named address on
+our domain is set up alongside it. The pool claim therefore does not wait for the named address.
+Moving new first emails to the named address once it has warmed up is the next step, planned
+separately; until then the recruiter can choose it as the default sender.
+
 ## Testing
 
 - Postgres test: a second claim is refused by the key; paid packs never release row 0.

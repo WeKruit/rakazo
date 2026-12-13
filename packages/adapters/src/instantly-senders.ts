@@ -18,7 +18,7 @@ import {
 } from "@rakazo/db";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import { freeAddressRequest, orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
+import { orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -471,8 +471,6 @@ export async function claimFirstPoolMailbox(
   if (legacy) return;
   const plan = await accountPlan(prisma, context.userId);
   if (!plan) return;
-  // An account that asked for its own free address waits for that one.
-  if (await freeAddressRequest(prisma, context.userId)) return;
   await claimPoolMailbox(
     prisma,
     context.userId,
