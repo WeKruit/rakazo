@@ -344,6 +344,68 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     expect(await buildRecruitingContactPeople(prisma, gone)).toEqual({ people: 0 });
   });
 
+  it("queues no Contacts rebuild for the rows an account delete removes", async () => {
+    const id = `contacts-leaving-${suffix}`;
+    await prisma.user.create({ data: { id, name: "Leaving", email: `${id}@example.test` } });
+    await prisma.organization.create({
+      data: { id, name: "Leaving", slug: id, createdAt: new Date() },
+    });
+    await prisma.space.create({
+      data: { id, organizationId: id, name: "General", isDefault: true },
+    });
+    const server = await prisma.mcpServer.create({
+      data: {
+        userId: id,
+        spaceId: id,
+        name: "Recruiting CRM",
+        slug: `crm-${id}`,
+        transport: "streamable_http",
+        endpoint: "https://crm.example.test/mcp",
+      },
+    });
+    const crmRole = await prisma.recruitingCrmRole.create({
+      data: {
+        spaceId: id,
+        userId: id,
+        mcpServerId: server.id,
+        organizationId: "org",
+        crmRoleId: "crm-role",
+        clientId: "c",
+        clientLabel: "Client",
+        roleLabel: "Data Lead",
+        syncedAt: new Date(),
+      },
+    });
+    const contact = await prisma.recruitingCrmContact.create({
+      data: {
+        spaceId: id,
+        userId: id,
+        mcpServerId: server.id,
+        organizationId: "org",
+        crmCandidateId: "33333333-3333-4333-8333-333333333333",
+        name: "Bo",
+        identityKey: "em:bo@example.test",
+        email: "bo@example.test",
+        contactStatus: "new",
+        outreachStatus: "",
+        clientLabel: "Client",
+        roleLabel: "Data Lead",
+        syncedAt: new Date(),
+      },
+    });
+    await prisma.recruitingCrmRoleContact.create({
+      data: { roleId: crmRole.id, contactId: contact.id, syncedAt: new Date() },
+    });
+    await prisma.$executeRaw`DELETE FROM recruiting_contact_people_pending WHERE space_id = ${id}`;
+
+    await prisma.organization.delete({ where: { id } });
+    await prisma.user.delete({ where: { id } });
+
+    const queued = await prisma.$queryRaw<{ person_key: string }[]>`
+      SELECT person_key FROM recruiting_contact_people_pending WHERE space_id = ${id} OR user_id = ${id}`;
+    expect(queued).toEqual([]);
+  });
+
   it("keeps two CRM records with a shared email separate in the account Contacts index", async () => {
     const base = await prisma.recruitingCrmContact.findFirstOrThrow({
       where: { spaceId, userId, email: "dee@example.test" },
