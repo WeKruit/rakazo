@@ -102,7 +102,12 @@ export function aiRoleJourneys({ AGENCY_RECRUITER }) {
       persona: `${AGENCY_RECRUITER} 你只想要人找齐，而且要真的对口。`,
       facts: () =>
         `The role: ${role} Ask for ${findN} people. Answer Kruit's first question in one message; if Kruit says these people are hard to find or will cost more, say you don't mind and to keep going. Otherwise leave it alone until it is done.`,
-      conditionalGoals: { 2: "Kruit asked the recruiter something and the recruiter answered it" },
+      // A play can end before the recruiter opens three counted people (TPU play, round DC): that
+      // goal was not tested, not failed.
+      conditionalGoals: {
+        2: "Kruit asked the recruiter something and the recruiter answered it",
+        5: "The recruiter opened the evidence of at least three people Kruit counted",
+      },
       goals: [
         "Give Kruit the role and the number in one message and ask it to find them.",
         "Answer what Kruit needs in one message, then wait without nudging; replies stay in Chinese.",
