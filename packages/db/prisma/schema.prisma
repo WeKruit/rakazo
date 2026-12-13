@@ -467,6 +467,9 @@ model SendingMailboxAssignment {
   assignedByUserId String
   /// When the owner put it in the pool; kept after an account claims it.
   pooledAt         DateTime?
+  /// When the current account took it (set by trigger); a pool mailbox's earlier mail outside
+  /// the account's campaigns is not the account's.
+  claimedAt        DateTime?
   createdAt        DateTime @default(now())
 
   @@index([userId])

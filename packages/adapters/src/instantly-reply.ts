@@ -143,19 +143,37 @@ export function readInstantlyEmailPage(payload: unknown): InstantlyEmailPage | n
   return parsed.success ? parsed.data : null;
 }
 
+/** What an account owns in its sending mailboxes: its own campaigns, and mail outside any
+ * campaign in its mailboxes. A mailbox taken from the shared pool (`since`: when the account took
+ * it) carried earlier users' mail, so its untagged mail counts only from then. */
+export type AccountMail = {
+  campaignIds: readonly string[];
+  mailboxes?: readonly string[];
+  mailboxSince?: Readonly<Record<string, string>>;
+};
+
+export function accountOwnsEmail(
+  email: Pick<InstantlyEmail, "campaign_id" | "eaccount" | "timestamp_created">,
+  scope: AccountMail,
+): boolean {
+  if (email.campaign_id) return scope.campaignIds.includes(email.campaign_id);
+  const mailbox = scope.mailboxes?.find((address) => sameAddresses(address, email.eaccount));
+  if (!mailbox) return false;
+  const since = scope.mailboxSince?.[mailbox.trim().toLowerCase()];
+  return !since || Date.parse(email.timestamp_created) >= Date.parse(since);
+}
+
 /**
  * A sending mailbox can also carry other accounts' campaigns (one mailbox, several workspaces'
- * sends). Drop their emails from a mailbox page, in place, keeping the account's own campaigns and
- * mail outside any campaign, so they stay unseen without refusing the account's own mail.
+ * sends, or an earlier user of a pool mailbox). Drop mail the account does not own from a mailbox
+ * page, in place, so it stays unseen without refusing the account's own mail.
  */
 export function keepOwnCampaignEmails(
   page: InstantlyEmailPage,
   raw: { items: unknown[] },
-  campaignIds: readonly string[],
+  scope: AccountMail,
 ): void {
-  const kept = page.items.map(
-    (email) => !email.campaign_id || campaignIds.includes(email.campaign_id),
-  );
+  const kept = page.items.map((email) => accountOwnsEmail(email, scope));
   page.items = page.items.filter((_, i) => kept[i]);
   raw.items = raw.items.filter((_, i) => kept[i]);
 }
