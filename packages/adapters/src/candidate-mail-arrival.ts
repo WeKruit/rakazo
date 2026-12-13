@@ -248,7 +248,7 @@ export async function admitCandidateArrival(
               }),
           text: [
             unique
-              ? `One candidate wrote about this role; the message below is from that one sender. The assigned skill for incoming correspondence is "${CANDIDATE_REPLY_SKILL_NAME}". Your final response is what the recruiter sees. An earlier group-status question in the conversation history is complete.`
+              ? `One candidate wrote about this role; the message below is from that one sender. This original has no filing disposition yet. The assigned skill for incoming correspondence is "${CANDIDATE_REPLY_SKILL_NAME}". Your final response is what the recruiter sees. An earlier group-status question in the conversation history is complete.`
               : "A known correspondent started a new conversation. The open roles this original could belong to are listed below. The address and past contact alone do not establish the role. A correction to an earlier human assignment needs the recruiter's confirmation. The selected role receives the request and its files only after the recruiter chooses.",
             ...(unique ? [] : matches.map((r) => JSON.stringify({ roleId: r.id, title: r.title }))),
             ...(earlierChoices.length
