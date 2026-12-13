@@ -281,13 +281,19 @@ async function readRoleProfileResume(
 async function resultsPageOf(
   deps: { prisma: Pick<PrismaClient, "recruitingRole">; webOrigin?: string },
   roleId: string,
-): Promise<{ resultsPage?: string }> {
+): Promise<{ resultsPage?: string; rolePages?: Record<string, string> }> {
   if (!deps.webOrigin) return {};
   const role = await deps.prisma.recruitingRole
     .findFirst({ where: { id: roleId }, select: { sourceThread: { select: { groupId: true } } } })
     .catch(() => null);
   const groupId = role?.sourceThread?.groupId;
-  return groupId ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href } : {};
+  if (!groupId) return {};
+  const page = (view: string) => new URL(`/app/g/${groupId}?view=${view}`, deps.webOrigin).href;
+  // The role's other pages, so a page the recruiter asks for is a link, not a description.
+  return {
+    resultsPage: page("results"),
+    rolePages: { jobBrief: page("brief"), sentEmails: page("sequence"), interview: page("interview") },
+  };
 }
 
 export async function executeRecruitingCandidatesTool(

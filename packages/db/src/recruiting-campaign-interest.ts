@@ -58,8 +58,6 @@ export async function readSavedRoleInterest(
   let cursor: string | undefined;
   do {
     const page = await readSavedRecruitingSequences(prisma, actor, {
-      view: "sequence",
-      sequenceSummary: true,
       limit: 50,
       ...(cursor ? { cursor } : {}),
     });

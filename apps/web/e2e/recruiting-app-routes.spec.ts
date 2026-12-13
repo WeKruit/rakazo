@@ -227,10 +227,8 @@ for (const width of [1440, 390]) {
       }
       await openRoute(page, "sequence");
       const sequence = page.getByRole("region", { name: "Emails", exact: true });
-      await sequence.getByRole("button", { name: "Platform outreach", exact: true }).click();
-      await expect(
-        sequence.getByRole("heading", { name: "Platform outreach", exact: true }),
-      ).toBeVisible();
+      // The role's own emails and who got them show on the tab itself; no batch to choose.
+      await expect(sequence.getByRole("combobox", { name: "Email batch" })).toHaveCount(0);
       await expect(
         sequence.getByRole("combobox", { name: "Response for avery@example.test", exact: true }),
       ).toBeVisible();

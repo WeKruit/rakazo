@@ -12,24 +12,11 @@ import { withTransactionRetry } from "./transaction-retry.js";
 export async function readSavedRecruitingSequences(
   prisma: Pick<PrismaClient, "$queryRaw">,
   actor: Actor,
-  input: RecruitingAccountViewInput,
+  input: Pick<RecruitingAccountViewInput, "cursor" | "offset" | "limit" | "roleId" | "briefedOnly">,
 ): Promise<RecruitingAccountViewOutput> {
   const offset = input.cursor ? Number(input.cursor) : (input.offset ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid sequence page");
-  const pattern = (value: string) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
-  const columns = {
-    name: "name",
-    role: "title",
-    total: "total",
-    active: "active",
-    opened: "opened",
-    replied: "replied",
-    interested: "interested",
-    bounced: "bounced",
-    created: "created",
-  } as const;
-  const sort = input.sequenceSort ?? "name";
-  const order = Prisma.sql`${Prisma.raw(columns[sort])} ${Prisma.raw(sort === "name" || sort === "role" ? "ASC" : "DESC")} NULLS LAST,name,role_id,server_id,campaign_id`;
+  const order = Prisma.sql`name ASC NULLS LAST,role_id,server_id,campaign_id`;
   const rows = await prisma.$queryRaw<{ data: unknown }[]>(Prisma.sql`
     WITH visible_threads AS MATERIALIZED (
       SELECT t.id,t."groupId",t."botId",t."activeRecruitingRoleId" FROM chat_groups g JOIN threads t ON t."groupId"=g.id
@@ -156,22 +143,7 @@ export async function readSavedRecruitingSequences(
       SELECT c.*,r.title,r."sourceThreadId",r."groupId",r."botId"
       FROM campaigns c JOIN owned_roles r ON r.id=c.role_id WHERE true
         ${input.roleId ? Prisma.sql`AND c.role_id=${input.roleId}` : Prisma.empty}
-        ${input.sequenceQuery ? Prisma.sql`AND (c.name ILIKE ${pattern(input.sequenceQuery)} OR r.title ILIKE ${pattern(input.sequenceQuery)})` : Prisma.empty}
-        ${input.sequenceStatus !== undefined ? Prisma.sql`AND c.status=${input.sequenceStatus}` : Prisma.empty}
-        ${
-          input.sequenceContactQuery
-            ? Prisma.sql`AND (
-          EXISTS(SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(c.membership->'leads')='object' THEN c.membership->'leads' ELSE '{}'::jsonb END) lead
-            LEFT JOIN recruiting_candidates person ON person."roleId"=c.role_id AND person."candidateKey"=lead.key
-            WHERE lead.value->>'email' ILIKE ${pattern(input.sequenceContactQuery)} OR EXISTS(SELECT 1 FROM recruiting_candidate_occurrences occ WHERE occ."roleId"=person."roleId" AND occ."candidateKey"=person."candidateKey" AND occ.name ILIKE ${pattern(input.sequenceContactQuery)}))
-          OR EXISTS(SELECT 1 FROM recruiting_crm_leads l JOIN recruiting_crm_contacts p ON p."userId"=l."userId" AND p."spaceId"=l."spaceId" AND p."mcpServerId"=l."mcpServerId" AND p."organizationId"=l."organizationId" AND p."crmCandidateId"=l."crmCandidateId"
-            WHERE l."userId"=${actor.userId} AND l."spaceId"=${actor.spaceId} AND l."mcpServerId"=c.server_id AND l."organizationId"=c.organization_id AND l."crmCampaignId"=c.campaign_id AND l."archivedAt" IS NULL AND p."archivedAt" IS NULL
-              AND (p.name ILIKE ${pattern(input.sequenceContactQuery)} OR p.email ILIKE ${pattern(input.sequenceContactQuery)}))
-        )`
-            : Prisma.empty
-        }
-    ), page AS (SELECT * FROM filtered ORDER BY ${order} LIMIT ${input.limit} OFFSET ${offset}),
-    summary_campaigns AS (SELECT DISTINCT ON(server_id,organization_id,campaign_id) * FROM filtered ORDER BY server_id,organization_id,campaign_id,observed_at DESC NULLS LAST,role_id)
+    ), page AS (SELECT * FROM filtered ORDER BY ${order} LIMIT ${input.limit} OFFSET ${offset})
     SELECT jsonb_build_object(
       'roles',COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',id,'title',title,'threadId',"sourceThreadId",'botId',"botId")) || jsonb_build_object('groupId',"groupId") ORDER BY title,id) FROM visible_roles),'[]'::jsonb),
       'items',COALESCE((SELECT jsonb_agg(jsonb_build_object('roleId',role_id,'campaigns',jsonb_build_array(jsonb_build_object(
@@ -181,16 +153,8 @@ export async function readSavedRecruitingSequences(
         'stats',jsonb_build_object('sent',sent,'opened',opened,'replied',replied)
       ) || CASE WHEN total IS NOT NULL THEN jsonb_build_object('observations',jsonb_build_object('total',total,'contacted',contacted,'active',active,'opened',opened,'replied',replied,'interested',interested,'bounced',bounced)
         || CASE WHEN interested IS NOT NULL AND interest_observed_at IS NOT NULL THEN jsonb_build_object('interestObservedAt',interest_observed_at AT TIME ZONE 'UTC') ELSE '{}'::jsonb END) ELSE '{}'::jsonb END)) ORDER BY ${order}) FROM page),'[]'::jsonb),
-      'sequencePendingObservations',COALESCE((SELECT jsonb_agg(expected) FROM
-        jsonb_to_recordset(${JSON.stringify(input.sequenceObservations ?? [])}::jsonb)
-          AS expected("roleId" text,"serverId" text,"campaignId" text,"sourceRevision" int,"observedAt" text)
-        WHERE EXISTS(SELECT 1 FROM campaigns c WHERE c.role_id=expected."roleId" AND c.server_id=expected."serverId"
-          AND c.campaign_id=expected."campaignId" AND c.source_revision=expected."sourceRevision"
-          AND c.campaign_observed_at<expected."observedAt"::timestamp)),'[]'::jsonb),
       'total',(SELECT count(*) FROM filtered),
-      'nextCursor',CASE WHEN ${offset + input.limit}<(SELECT count(*) FROM filtered) THEN ${String(offset + input.limit)} ELSE NULL END,
-      'sequenceSummary',(SELECT jsonb_build_object('contacted',sum(contacted),'active',sum(active),'opened',sum(opened),'clicked',NULL,'replied',sum(replied),'interested',sum(interested),'sent',sum(sent),
-        'partial',true) FROM summary_campaigns)
+      'nextCursor',CASE WHEN ${offset + input.limit}<(SELECT count(*) FROM filtered) THEN ${String(offset + input.limit)} ELSE NULL END
     ) data`);
   return RecruitingAccountViewOutputSchema.parse(rows[0]?.data);
 }

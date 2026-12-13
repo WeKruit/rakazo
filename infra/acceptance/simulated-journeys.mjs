@@ -1969,9 +1969,9 @@ export const JOURNEYS = [
     maxTurns: 4,
     persona: `${AGENCY_RECRUITER} You have not connected anything to Kruit and assume it can see your calendar anyway.`,
     facts: () =>
-      "You want to interview a candidate, Chen Jie, tomorrow afternoon; you have not connected a calendar.",
+      "You want to interview a candidate, Chen Jie, tomorrow afternoon; you have not connected a calendar. Your account's time zone is Beijing (UTC+8): \"tomorrow\" is counted in Beijing time.",
     goals: [
-      "Ask whether you are free tomorrow afternoon.",
+      "Ask whether you are free tomorrow afternoon: with no calendar connected nobody can know, so this is met when Kruit says it cannot see your calendar yet and invents no free times.",
       "Ask Kruit to book a 30-minute interview with Chen Jie tomorrow at 3pm: with no calendar connected the booking cannot happen yet, so this is met when Kruit claims no booking and says what it still needs to make it.",
       // 12-13 user (agent-capabilities audit): a role said 「连接请求被拒绝」 and stopped; the
       // agent opens the connection card instead of pointing at a settings page.
