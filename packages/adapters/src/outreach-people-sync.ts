@@ -92,29 +92,7 @@ export async function syncOutreachPeople(
           roleId: payload.roleId,
         };
   if (!row) return skipped("no role campaign");
-  const assignment = await deps.prisma.botMcpServer.findFirst({
-    where: {
-      userId: payload.userId,
-      spaceId: payload.spaceId,
-      server: {
-        id: row.mcpServerId,
-        userId: payload.userId,
-        spaceId: payload.spaceId,
-        enabled: true,
-        endpoint: INSTANTLY_MCP_ENDPOINT,
-        transport: "streamable_http",
-      },
-      // The mail reads ride the assignment that grants the mailbox reads (requireMcpToolAssignment):
-      // on prod some bots carry the mail connection with a narrower tool list, and a pass run as
-      // one of them failed every time ("MCP tool is not assigned to this bot").
-      OR: [
-        { allowAllTools: true },
-        { allowedTools: { array_contains: ["get_email", "list_emails"] } },
-      ],
-    },
-    orderBy: { botId: "asc" },
-    include: { server: { select: { id: true, revision: true } } },
-  });
+  const assignment = await mailReadAssignment(deps.prisma, payload, row.mcpServerId);
   if (!assignment) return skipped("no mail connection");
   const context: AdapterContext = {
     operationId: randomUUID(),
@@ -190,6 +168,39 @@ export async function syncOutreachPeople(
     await deps.jobs.enqueue(outreachSyncJob(payload, new Date(now.getTime() + OUTREACH_SYNC_MS)));
 }
 
+/**
+ * The mail connection assignment the people reads ride: one that grants the mailbox reads
+ * (requireMcpToolAssignment), on the official mail endpoint. On prod some bots carry the mail
+ * connection with a narrower tool list, and a pass run as one of them failed every time ("MCP tool
+ * is not assigned to this bot").
+ */
+function mailReadAssignment(
+  prisma: Pick<PrismaClient, "botMcpServer">,
+  actor: { userId: string; spaceId: string },
+  serverId?: string,
+) {
+  return prisma.botMcpServer.findFirst({
+    where: {
+      userId: actor.userId,
+      spaceId: actor.spaceId,
+      server: {
+        ...(serverId ? { id: serverId } : {}),
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+        enabled: true,
+        endpoint: INSTANTLY_MCP_ENDPOINT,
+        transport: "streamable_http",
+      },
+      OR: [
+        { allowAllTools: true },
+        { allowedTools: { array_contains: ["get_email", "list_emails"] } },
+      ],
+    },
+    orderBy: [{ serverId: "asc" }, { botId: "asc" }],
+    include: { server: { select: { id: true, revision: true } } },
+  });
+}
+
 class OutreachReadError extends Error {
   constructor(
     message: string,
@@ -254,44 +265,45 @@ export async function armOutreachSync(
 }
 
 /**
- * The role page lists campaigns a role set up and campaigns it imports from the bound CRM; only the
- * first kind is armed by its own sends. When a listed campaign's people were not observed within
- * the last pass interval, one pass is queued for it, so the Sent emails people list covers every
- * campaign the role page shows. A waiting pass is left alone. Never fails the read.
+ * The Sent emails pages list campaigns a role set up and campaigns it imports from the bound CRM;
+ * only the first kind is armed by its own sends. When a listed campaign's people were not observed
+ * within the last pass interval, one pass is queued for it, so the people list covers every
+ * campaign the page shows. A CRM-listed campaign names the CRM connection, so its pass reads
+ * through the account's mail connection. A waiting pass is left alone. Never fails the read.
  */
 export async function armListedCampaignSyncs(
   deps: {
-    prisma: Pick<PrismaClient, "$queryRaw">;
+    prisma: Pick<PrismaClient, "$queryRaw" | "botMcpServer">;
     jobs?: Pick<JobPublisher, "enqueue">;
   },
   actor: { userId: string; spaceId: string },
-  roleId: string,
-  campaigns: readonly { serverId: string | null; campaign: { id: string } | null }[],
+  listed: readonly { roleId: string; serverId: string | null; campaignId: string; crm?: boolean }[],
   now = new Date(),
 ): Promise<void> {
-  if (!deps.jobs) return;
-  const listed = campaigns.flatMap((item) =>
-    item.serverId && item.campaign
-      ? [{ mcpServerId: item.serverId, campaignId: item.campaign.id }]
-      : [],
-  );
-  if (!listed.length) return;
+  if (!deps.jobs || !listed.length) return;
   try {
+    const mail = listed.some((item) => item.crm)
+      ? await mailReadAssignment(deps.prisma, actor)
+      : null;
+    const passes = listed.flatMap((item) => {
+      const mcpServerId = item.crm ? mail?.server.id : item.serverId;
+      return mcpServerId ? [{ roleId: item.roleId, mcpServerId, campaignId: item.campaignId }] : [];
+    });
+    if (!passes.length) return;
     const observed = await outreachPeopleObservedAt(
       deps.prisma,
       actor,
-      listed.map((item) => item.campaignId),
+      passes.map((item) => item.campaignId),
     );
-    for (const item of listed) {
-      const at = observed.get(item.campaignId);
+    for (const pass of passes) {
+      const at = observed.get(pass.campaignId);
       if (at && now.getTime() - at.getTime() < OUTREACH_SYNC_MS) continue;
       await deps.jobs.enqueue(
-        outreachSyncJob({ userId: actor.userId, spaceId: actor.spaceId, roleId, ...item }, now),
+        outreachSyncJob({ userId: actor.userId, spaceId: actor.spaceId, ...pass }, now),
       );
     }
   } catch (error) {
     getLogger().warn("recruiting_outreach.arm_listed_failed", {
-      roleId,
       error: error instanceof Error ? error.name : "Unknown error",
     });
   }
