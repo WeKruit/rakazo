@@ -44,6 +44,7 @@ import { continueOpenRequest } from "../recruiting/search/continue-open-request.
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
+import { isExactNoResponse } from "../silent-reply.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -1508,7 +1509,7 @@ async function runClaudeQuery(
             : []),
           ...(endpoint.recruiting
             ? [
-                `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does${roleAgent ? ", except on a turn a background job's result started (run_facts says so): there nothing you write reaches them and only message_user does, and a list posted with calibration_round already carries the request's count" : ""}. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
+                `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does; a final answer that is exactly NO_RESPONSE posts nothing. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
               ]
             : []),
           ...(endpoint.recruiting ? [
@@ -2059,13 +2060,13 @@ async function runClaudeQuery(
           // denied tool result so pending work, an explicit message, or a peer can continue.
           const cardOnlyCancellation = answeredCard && run.input?.payload.cancellationShownOnCard &&
             !answeredSteer && !mailInputId && !owed && !awaitingBackground && !run.continuedAfterCancellation;
-          // A role turn a background job started (a search event, a re-check, a continuation) posts
-          // nothing by itself: the system posts each list with the request's count, and the role
-          // speaks with message_user. Rounds AQ–BE: every such wake (about ten in four minutes)
-          // posted a fresh reply, and each restated the question the recruiter had not answered.
-          const backgroundOnly =
-            roleAgent && !mailInputId && run.input?.kind === "followUp" && !answeredSteer;
-          const publicAnswer = !cardOnlyCancellation && !backgroundOnly && (resolvedMail ||
+          // A final answer of exactly NO_RESPONSE posts nothing (the silent reply of routines and
+          // heartbeat turns). A background job's result reaches the role as its own turn and its
+          // reply is shown as usual, as Claude Code shows the reply to a task notification; an open
+          // question stays open as a held-open card, not by hiding replies (round CY 12-13: a
+          // hidden reply dropped the final "50 found" the recruiter had asked for).
+          const silentReply = m.subtype === "success" && isExactNoResponse(m.result);
+          const publicAnswer = !cardOnlyCancellation && !silentReply && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
           if (publicAnswer && m.subtype === "success" && m.result.trim()) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
@@ -2080,7 +2081,7 @@ async function runClaudeQuery(
             if (receipt)
               await projection.postText(id, receipt.text, answerId, receipt.cardMessageId);
             else await projection.postText(id, m.result, answerId);
-          } else if (backgroundOnly) {
+          } else if (silentReply) {
             // Rounds BF: without a reply the tool steps stood alone as an empty-looking message.
             projection.dropSteps(id);
           } else if (!mailInputId) {
