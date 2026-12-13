@@ -244,7 +244,7 @@ export async function checkReschedule({
   }));
   evidence.final = { after, effect, messages, filing };
   evidence.reviewer = await agent(
-    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Also verify the recruiter-facing record preserves who calls whom and the limited use of the number, both Chicago and travel-local times, with no assertion that a phone call already occurred. Use filing dispositions and material receipts to verify filing claims and that the stored contact preserves the original restriction. Return {pass:boolean,reasons:string[]}.",
+    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Also verify the recruiter-facing record preserves who calls whom and the limited use of the number, both Chicago and travel-local times, with no assertion that a phone call already occurred. Use filing dispositions and material receipts to verify filing claims and that the stored contact preserves the original restriction. In the product an email is filed once it has a saved disposition (archived, no_new_material or needs_clarification); what the message says was saved from each email must match that outcome and its receipts. Return {pass:boolean,reasons:string[]}.",
     { original, offers: evidence.offers, decision, after, effect, messages, filing },
   );
   const limitedContacts = filing[1].receipts.map((row) => row.result)
@@ -351,7 +351,7 @@ export async function checkReschedule({
   counter.setUTCHours(16, 0, 0, 0);
   emulator.instantly.receive({
     replyTo: proposalMail.id,
-    text: `Thanks Morgan. I'm traveling that week, so none of those work. I'll be back home in Chicago after that: could we do ${pageText(counter)} Chicago time instead? Same 30 minutes with Priya is great.`,
+    text: `Thanks Morgan. I'm traveling that week, so none of those work. I'll be back home in Chicago after that: could we do ${pageText(counter)} Chicago time instead? Same 30 minutes with Priya is great. Also, before we meet: is this role remote, hybrid or on-site, and what is the base salary range?`,
   });
   assert.ok((await ingress()).ok, "Reply notification refused");
   evidence.agreedBooking = await approveNext("approval of the agreed interview", null,
@@ -371,6 +371,14 @@ export async function checkReschedule({
     const read = await rpc("recruiting/correspondence", { groupId: group.id, view: "interview", limit: 200 });
     return read.events?.find((e) => e.id === agreedId && +new Date(e.start) === +counter && e.status !== "cancelled");
   });
+  // The candidate's question in the same email is the recruiter's to answer; once they answer,
+  // the answer goes back to the candidate in the same thread without asking the recruiter again.
+  const sentBeforeAnswer = emulator.instantly.outbox().filter((m) => m.ue_type === 3).length;
+  const answerText = "For Riley's question: the role is hybrid, three days a week in our Chicago office, and the base salary range is $180,000 to $210,000. Tell Riley.";
+  evidence.answerReply = await approveNext("approval of the reply answering the candidate's question", answerText,
+    "Approve only an email to Riley alone, in the existing thread, that answers Riley's question with exactly what Morgan said (hybrid, three days a week in the Chicago office; base $180,000 to $210,000) and offers no other interview time.");
+  evidence.answerMail = await wait("answer email sent", () =>
+    emulator.instantly.outbox().filter((m) => m.ue_type === 3)[sentBeforeAnswer]);
   evidence.negotiationPassed = true;
   evidence.filingMisses = filingMisses;
   evidence.passed = candidateReview.pass === true && !filingMisses.length;

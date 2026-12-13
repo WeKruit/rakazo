@@ -44,10 +44,45 @@ const ROLES = [
     title: "AI：20 个会普通话的大模型算法工程师",
     role: "LLM Algorithm Engineer, San Francisco Bay Area or Seattle, fluent Mandarin and English (must-have: the team works with a China research group). Must-haves: training or fine-tuning large language models, PyTorch, 3+ years in ML. Nice to have: multilingual or Chinese-language models.",
   },
+  {
+    name: "ai-find-25-ai-engineer",
+    title: "AI：25 个 AI Engineer（大模型应用）",
+    role: "AI Engineer, LLM applications, San Francisco Bay Area, New York or remote US. Must-haves: built and shipped LLM-powered product features (prompting, retrieval, tool use, evals) in production, Python or TypeScript, 3+ years as a software engineer. Nice to have: agent frameworks, a startup background.",
+  },
+  {
+    name: "ai-find-25-agent-builder",
+    title: "AI：25 个做 AI Agent 的工程师",
+    role: "Software Engineer, AI agents, San Francisco Bay Area or remote US. Must-haves: built autonomous or tool-using LLM agents that run in production (planning, tool calling, memory, agent evals), strong Python or TypeScript, backend systems experience. Nice to have: open-source agent work, MCP or browser agents.",
+  },
+  {
+    name: "ai-find-25-llm-platform-swe",
+    title: "AI：25 个大模型平台后端工程师",
+    role: "Senior Software Engineer, LLM platform, San Francisco Bay Area or Seattle. Must-haves: 5+ years backend engineering, built infrastructure that serves or routes LLM requests at scale (APIs, rate limiting, caching, observability), Go, Rust, Python or Java. Nice to have: GPU cluster or model-serving platform work.",
+  },
+  {
+    // Overlaps ai-find-25-inference-engineer on purpose: the second role can reuse people the
+    // first already found (maintainer 12-13 15:08: 「已经搜过来的人肯定得重复利用」).
+    name: "ai-find-20-inference-performance",
+    title: "AI：20 个大模型推理性能工程师（与推理岗重叠）",
+    role: "LLM Inference Performance Engineer, San Francisco Bay Area or Seattle. Must-haves: optimized latency or throughput of LLM serving in production (vLLM, SGLang, TensorRT-LLM or similar), GPU profiling, C++ or CUDA. Nice to have: speculative decoding, disaggregated prefill and decode.",
+  },
+  {
+    // Deliberately thin (maintainer 12-13 15:13: 「也需要找不到人之后保证reliable」).
+    name: "ai-find-15-thin-robot-rl-mandarin",
+    thin: true,
+    title: "稀缺：15 个西雅图会普通话、做真机强化学习的机器人博士",
+    role: "Robot Reinforcement Learning Scientist, Seattle only, on site. Must-haves: PhD in robotics or machine learning, trained RL policies on real robot hardware, fluent Mandarin and English, lives in the Seattle area now.",
+  },
+  {
+    name: "ai-find-15-thin-tpu-compiler-nyc",
+    thin: true,
+    title: "稀缺：15 个纽约的 TPU/XLA 编译器工程师",
+    role: "ML Compiler Engineer, New York City only, on site. Must-haves: worked on XLA, MLIR or a TPU compiler stack, wrote compiler passes for ML workloads, Rust or C++, based in New York City now.",
+  },
 ];
 
 export function aiRoleJourneys({ AGENCY_RECRUITER }) {
-  return ROLES.map(({ name, title, role }) => {
+  return ROLES.map(({ name, title, role, thin }) => {
     const findN = Number(name.match(/-(\d+)-/)[1]);
     return {
       name,
@@ -57,6 +92,7 @@ export function aiRoleJourneys({ AGENCY_RECRUITER }) {
       mechanisms: ["long-task", "state-claims"],
       paid: true,
       area: "search",
+      ...(thin ? { thin: true } : {}),
       source:
         "maintainer 12-13 15:08: 「再找几个 LLM RL 岗位…找七八个这种岗位测试」; 14:47: 「质量 / 语言检测不要停」; 14:56: 「报错数量…我不想再看到」; 14:57: 「任务停下来也不行 / 承认找人难 提醒cost高 / 如果用户说不在乎，那就不要重问」",
       title,
