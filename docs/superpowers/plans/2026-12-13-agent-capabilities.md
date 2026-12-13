@@ -26,6 +26,7 @@ Mechanisms used (no new runtime mechanism):
 Not changed, by decision: Kruit keeps no web tools (main chat routes work to roles; reading links
 happens in the role). No "remove person" tool (the UI has none; hold/pass exists).
 
-Verification: unit + golden tests, operator alert Postgres test, and three journeys in
-`infra/acceptance/capability-journeys.mjs` (main-chat-reminder, open-role-page,
-calendar-needed-new-account) played on a branch backend, then on stage by the release thread.
+Verification: unit + golden tests, operator alert Postgres test, two new journeys in
+`infra/acceptance/capability-journeys.mjs` (main-chat-reminder, open-role-page) and the existing
+calendar-not-connected (now expects the connection card), played on a branch backend, then on
+stage by the release thread.

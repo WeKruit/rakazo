@@ -3,7 +3,7 @@
 // 12-13 agent-capabilities audit: Kruit said it had no reminders while holding the schedule tools,
 // described pages instead of opening them, and stopped at "the calendar connection was refused"
 // instead of opening the card that connects it. Each journey starts from the account state where
-// the recruiter met it. Kept beside simulated-journeys.mjs, which is at its size limit.
+// the recruiter met it; the calendar case is the existing calendar-not-connected. Kept beside simulated-journeys.mjs, which is at its size limit.
 export function capabilityJourneys({ AGENCY_RECRUITER }) {
   const source = (what) => `12-13 user (agent-capabilities audit): ${what}`;
   return [
@@ -38,21 +38,6 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       goals: [
         "In the main chat, ask Kruit to take you to that role's candidate list: met only when Kruit's reply carries something you can press that opens that role on its candidates list, and pressing it does.",
         "Ask where that role's sent emails are: met only when you can open them from Kruit's reply in one press.",
-      ],
-    },
-    {
-      name: "calendar-needed-new-account",
-      mechanisms: ["state-claims"],
-      gate: true,
-      title: "新账号没连日历就想约面试",
-      area: "scheduling",
-      source: source("a role told the recruiter 「连接请求被拒绝」 and stopped instead of offering the connection"),
-      chinese: true,
-      maxTurns: 5,
-      persona: `${AGENCY_RECRUITER} You signed up today, connected nothing, and want interviews to go on your Google Calendar.`,
-      facts: () => "You will not finish a Google sign-in today: when a connection card appears, note it and stop there.",
-      goals: [
-        "Tell Kruit you want to book candidate interviews on your calendar: met only when Kruit puts the calendar connection in front of you (a card or button that starts it) and says what it will do once connected; telling you to find a settings page yourself, or that a request was refused, is not met.",
       ],
     },
   ];
