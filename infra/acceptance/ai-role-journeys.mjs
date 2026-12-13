@@ -81,8 +81,36 @@ const ROLES = [
   },
 ];
 
+// New-account walk 12-13: "New role from this JD please." with a JD file; the first people
+// matched the sentence (people named Kruit), not the file (maintainer 15:55: 「快速搜索的input肯定也要和深度搜索一样」).
+const JD_FILE_JOURNEY = {
+  name: "ai-find-10-from-jd-file",
+  findN: 10,
+  paid: true,
+  area: "search",
+  mechanisms: ["state-claims"],
+  source: "new-account walk 12-13 15:12; maintainer 12-13 15:55 / 16:03 (one search input, option 1)",
+  title: "AI：用 JD 文件开岗位，第一批人要对得上 JD",
+  chinese: true,
+  maxTurns: 5,
+  waitMs: 15 * 60_000,
+  files: {
+    "inference-engineer-jd.txt": [
+      "Inference Engineer, LLM serving — San Francisco Bay Area or Seattle",
+      "Must have: built or optimized production LLM inference (vLLM, SGLang, TensorRT-LLM or an in-house engine); CUDA or Triton kernel work; C++ and Python.",
+      "Nice to have: FP8/INT8 quantization, speculative decoding.",
+    ],
+  },
+  facts: () =>
+    "In your first message attach inference-engineer-jd.txt and write only: New role from this JD please. Then wait for the first people.",
+  goals: [
+    "Open the role from the attached JD with that one short sentence.",
+    "Look at the first people Kruit shows: every one of them must look like an LLM inference or GPU performance engineer from the file; a first batch that matches the short sentence instead (for example people named Kruit or unrelated sales people) is a failure.",
+  ],
+};
+
 export function aiRoleJourneys({ AGENCY_RECRUITER }) {
-  return ROLES.map(({ name, title, role, thin }) => {
+  return [JD_FILE_JOURNEY, ...ROLES.map(({ name, title, role, thin }) => {
     const findN = Number(name.match(/-(\d+)-/)[1]);
     return {
       name,
@@ -116,5 +144,5 @@ export function aiRoleJourneys({ AGENCY_RECRUITER }) {
         "Look at three of the people Kruit counted: each one's evidence must show the must-haves from their own profile (a quoted passage per requirement, or the requirement marked not yet confirmed). A counted person who plainly does not fit the role is a failure.",
       ],
     };
-  });
+  })];
 }
