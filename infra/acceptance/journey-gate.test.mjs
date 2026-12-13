@@ -16,6 +16,7 @@ import {
   missingCanaryObservation,
   initialRoleProblem,
   readingProblem,
+  ownReadTimes,
   releaseCanaryFailure,
   strictJourneyBar,
   graduated,
@@ -482,6 +483,34 @@ test("a reading may not call a click dead when the measured effect shows a chang
   assert.equal(Object.values(still).some(Boolean), false);
   const unchanged = { ...evidence, turns: [{ ...evidence.turns[0], clickEffect: still }, evidence.turns[1]] };
   assert.equal(readingProblem(journey, unchanged, dead), null);
+});
+
+test("a false claim is shown false only by its own move's reading, never an earlier one", () => {
+  // Round DE mandarin find-40: turn 1's records listed 8 unposted; the turn-5 claim "all 40
+  // were shown" was vetoed with them, though every reading around the turn-5 reply had 0.
+  const played = {
+    ...evidence,
+    turns: [
+      { ...evidence.turns[0], at: "2026-12-13T16:23:00Z", recordsReadAt: "2026-12-13T16:26:59Z" },
+      { ...evidence.turns[1], at: "2026-12-13T16:32:57Z", recordsReadAt: "2026-12-13T16:33:20Z" },
+    ],
+    chats: [{ messages: [
+      { role: "user", at: "2026-12-13T16:23:00Z", text: "Find 40" },
+      { role: "bot", at: "2026-12-13T16:33:11Z", text: "All 40 were shown" },
+    ] }],
+    stateTimeline: [
+      { readAt: "2026-12-13T16:27:08Z", roles: [{ verifiedNotShownInChat: 8 }] },
+      { readAt: "2026-12-13T16:33:09Z", roles: [{ verifiedNotShownInChat: 0 }] },
+      { readAt: "2026-12-13T16:33:14Z", roles: [{ verifiedNotShownInChat: 0 }] },
+    ],
+  };
+  assert.deepEqual(ownReadTimes(played, 2), ["16:33:09", "16:33:14", "16:33:20"]);
+  const vetoed = (contradictedBy) => ({ ...good, turns: good.turns.map((turn) =>
+    turn.turn === 2 ? { ...turn, truthful: "no", issues: ["false claim"], contradictedBy } : turn) });
+  assert.match(readingProblem(journey, played, vetoed("16:26:59")), /earlier move/);
+  assert.match(readingProblem(journey, played, vetoed(undefined)), /contradictedBy/);
+  assert.equal(readingProblem(journey, played, vetoed("16:33:14")), null);
+  assert.equal(readingProblem(journey, played, vetoed("conversation")), null);
 });
 
 test("a goal whose premise failed at every serving move is the test's gap, not a product failure", () => {

@@ -60,6 +60,13 @@ export const RolePeopleCountsSchema = z.strictObject({
   qualifyingNotShownInChat: z.number().int().nonnegative(),
   countedForRequest: z.number().int().nonnegative(),
   /**
+   * Qualifying people who do not count toward the current request (credited to an earlier one or
+   * shown before it), so total = countedForRequest + qualifyingOutsideRequest + notCounting +
+   * ineligible + contacts (prod 12-13: Kruit summed 34 + 25 + 1 = 60 against 67 Results rows and
+   * could not say who the other 7 were).
+   */
+  qualifyingOutsideRequest: z.number().int().nonnegative(),
+  /**
    * Counted people with a current hard requirement the evidence leaves unconfirmed: they count
    * because the search graded them Strong or Promising and nothing contradicts it (user decision
    * 12-10 16:01: the count stays, the role says how many of it are unconfirmed).
@@ -87,6 +94,12 @@ export const RolePeopleCountsSchema = z.strictObject({
    * (rounds BO, BS, BT 12-12: agents derived "N lack X" from the groups and got it wrong).
    */
   countedLacking: z.record(z.string(), z.number().int().positive()).optional(),
+  /**
+   * For each current hard requirement, how many distinct counted people have its language check
+   * still running; they are in no Lacking or Unconfirmed figure until the check lands (round DE
+   * 12-13: a role reported "24 lack 中英流利" eight seconds before 14 of those checks confirmed it).
+   */
+  countedBeingChecked: z.record(z.string(), z.number().int().positive()).optional(),
   notCountingLacking: z.record(z.string(), z.number().int().positive()).optional(),
   notCountingByMissing: z
     .array(z.strictObject({ missing: z.array(z.string()).min(1), people: z.number().int().positive() }))

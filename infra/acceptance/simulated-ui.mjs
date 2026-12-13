@@ -284,8 +284,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   };
   // The numbers the page shows for a role, by what each counts (the page marks them): measured
   // against the server's people count at the same moment (gap board K6).
+  // The open page's own numbers: a count inside navigation belongs to a listed item, such as
+  // another role's "23 of 20 found" in the sidebar (reuse-pair round: compared with the open role).
   const shownCounts = () =>
-    page.locator("[data-count]:visible").evaluateAll((nodes) => nodes.map((node) => ({
+    page.locator("[data-count]:visible").evaluateAll((nodes) => nodes.filter((node) => !node.closest("nav")).map((node) => ({
       count: node.dataset.count, scope: node.dataset.countScope ?? null, value: Number(node.dataset.countValue),
     })).filter((item) => Number.isFinite(item.value))).catch(() => []);
   const activePanel = async () => {
