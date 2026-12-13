@@ -40,7 +40,7 @@ for (const width of [1440, 390, 320])
     expect(fixture.unknown).toEqual([]);
   });
 
-test("a role keeps saved CRM sequences when live campaign access is unavailable", async ({
+test("a role lists its emailed people, not batches, when live email access is unavailable", async ({
   page,
 }) => {
   const fixture = await mockRecruitingApp(page, { multipleCampaigns: true });
@@ -52,13 +52,9 @@ test("a role keeps saved CRM sequences when live campaign access is unavailable"
   await page.goto(`/app/g/${appGroupId}?view=sequence`);
   const sequence = page.getByRole("region", { name: "Emails", exact: true });
   await expect(sequence.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-  await expect(
-    sequence.getByRole("button", { name: "Platform outreach", exact: true }),
-  ).toBeVisible();
-  await sequence.getByRole("button", { name: "Load more", exact: true }).click();
-  await expect(
-    sequence.getByRole("button", { name: "Platform follow-up", exact: true }),
-  ).toBeVisible();
+  // The role's sends are listed by person; the batches behind them are not shown.
+  await expect(sequence.getByRole("region", { name: "People emailed" })).toBeVisible();
+  await expect(sequence.getByText("Platform outreach", { exact: true })).toHaveCount(0);
   await expect(
     sequence.getByText("Could not read these emails. Try refreshing.", { exact: true }),
   ).toHaveCount(0);
@@ -208,16 +204,12 @@ for (const selected of ["fixture-campaign", "fixture-second-campaign"]) {
     });
     await page.goto(`/app/g/${appGroupId}?view=sequence&campaign=${selected}`);
     const sequence = page.getByRole("region", { name: "Emails", exact: true });
-    await expect(
-      sequence.getByRole("heading", { name: names[ids.indexOf(selected)], exact: true }),
-    ).toBeVisible();
+    await expect(sequence.getByRole("heading", { name: "Email details", exact: true })).toBeVisible();
     const contacts = sequence.getByRole("region", { name: "Contacts", exact: true });
     await expect(
       contacts.getByText(selected === ids[1] ? "Saved Zoe" : "Saved Avery", { exact: true }),
     ).toBeVisible();
-    await expect(
-      sequence.getByText("Choose a batch of emails to see who got them.", { exact: true }),
-    ).toHaveCount(0);
+    await expect(sequence.getByRole("combobox", { name: "Email batch" })).toHaveCount(0);
     await expect(
       sequence.getByRole("button", { name: "View emails", exact: true }),
     ).toBeDisabled();
@@ -240,10 +232,6 @@ for (const selected of ["fixture-campaign", "fixture-second-campaign"]) {
           .locator("../..")
           .locator("dd"),
       ).toContainText("Not reported");
-      await sequence.getByRole("combobox", { name: "Email batch", exact: true }).selectOption(ids[0]);
-      await expect(sequence.getByRole("heading", { name: names[0], exact: true })).toBeVisible();
-      await expect(contacts.getByText("Saved Avery", { exact: true })).toBeVisible();
-      await expect(contacts.getByText("Saved Zoe", { exact: true })).toHaveCount(0);
     }
     await page.screenshot({
       path: test.info().outputPath(`saved-sequence-detail-${selected}.png`),
