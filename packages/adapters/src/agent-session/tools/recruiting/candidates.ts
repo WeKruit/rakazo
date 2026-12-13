@@ -15,6 +15,7 @@ import {
   personLinkBlocks,
   roleLinkBlocks,
   rolePageBlocks,
+  rolePagesOpened,
 } from "../../../recruiting/roles/role-links.js";
 import { requestCounts } from "../../../recruiting/search/round-check.js";
 import { recruitingRoundListText } from "../../../turn-end-guard.js";
@@ -200,10 +201,14 @@ export function candidatesTool(
           const input = RecruitingCandidatesToolInputSchema.parse(args);
           if (input.operation !== "open" && input.operation !== "open_page")
             throw new Error("Unexpected operation");
+          const pages =
+            input.operation === "open_page"
+              ? await rolePageBlocks(deps.prisma, turn.actor, input.items)
+              : undefined;
           const cards =
             input.operation === "open"
               ? await personLinkBlocks(deps.prisma, turn.actor, input.items)
-              : await rolePageBlocks(deps.prisma, turn.actor, input.items);
+              : pages!;
           const nonce = `person-cards:${turn.run.id}:${call.invocationId}`;
           if (cards.length)
             try {
@@ -211,7 +216,11 @@ export function candidatesTool(
             } catch (error) {
               if (!isUniqueViolation(error)) throw error;
             }
-          const shown = { shown: cards.length, notShown: input.items.length - cards.length };
+          const shown = {
+            shown: cards.length,
+            notShown: input.items.length - cards.length,
+            ...(pages ? { opened: rolePagesOpened(pages, deps.webOrigin) } : {}),
+          };
           return { details: shown, content: [{ type: "text", text: JSON.stringify(shown) }] };
         }
         const result = await executeRecruitingCandidatesTool(
