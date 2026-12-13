@@ -545,12 +545,11 @@ export async function readRecruitingAccountView(
         await armListedCampaignSyncs(
           deps,
           actor,
-          // The role's own campaigns; the ones it lists from the CRM come from Contacts.
-          bindings.map((binding) => ({
-            roleId: row.id,
-            serverId: binding.mcpServerId,
-            campaignId: binding.campaignId,
-          })),
+          item.campaigns.flatMap((listed) =>
+            listed.campaign
+              ? [{ roleId: row.id, serverId: listed.serverId, campaignId: listed.campaign.id }]
+              : [],
+          ),
         );
       }
       timer.mark("campaignsMs");

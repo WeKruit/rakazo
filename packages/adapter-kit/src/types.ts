@@ -736,8 +736,8 @@ export interface BackgroundJobPayloads {
   /** Place the mailbox orders an account paid for and assign it the delivered mailboxes. */
   "mailbox.order": { userId: string };
   /**
-   * Read a role campaign's people from the mail service into the Sent emails observation: by its
-   * binding row, or by the campaign and connection a Sent emails listing names.
+   * Read a role campaign's people from the mail service into the Sent emails observation: a
+   * campaign the role set up (its binding row), or one the role page lists from the bound CRM.
    */
   "recruiting_outreach.sync":
     | { userId: string; spaceId: string; roleCampaignId: string }
