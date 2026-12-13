@@ -169,16 +169,18 @@ describe("request_connection", () => {
     expect(f.pause).not.toHaveBeenCalled();
   });
 
-  it("opens no card while a fact holds it, and states that fact", async () => {
+  it("opens no card while the role has an email without a filing decision", async () => {
     const f = fixture();
-    const held = vi.fn(async () => "Sam's email m1 has no filing decision.");
-    expect(await requestConnection(f.db, scope, args, f.pause, held)).toEqual({
-      error: "Sam's email m1 has no filing decision.",
-    });
+    f.prisma.$queryRaw = vi.fn(async () => [
+      { id: "m1", sender: "sam@example.test", providerMessageId: "p1", messageAt: null },
+    ]);
+    f.prisma.externalEffect = { findMany: vi.fn(async () => []) };
+    const result = await requestConnection(f.db, { ...scope, roleId: "role-1" }, args, f.pause);
+    expect(result).toHaveProperty("error", expect.stringContaining("sam@example.test's email p1 has no filing decision"));
     expect(f.pause).not.toHaveBeenCalled();
-    const clear = fixture();
-    expect(await requestConnection(clear.db, scope, args, clear.pause, async () => undefined)).toBe(undefined);
-    expect(clear.pause).toHaveBeenCalledOnce();
+    f.prisma.externalEffect.findMany.mockResolvedValue([{ idempotencyKey: JSON.stringify(["recruiting_mail_disposition", "m1"]) }]);
+    expect(await requestConnection(f.db, { ...scope, roleId: "role-1" }, args, f.pause)).toBe(undefined);
+    expect(f.pause).toHaveBeenCalledOnce();
   });
 
   it("refuses a missing reason without a card", async () => {

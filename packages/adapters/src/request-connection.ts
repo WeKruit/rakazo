@@ -6,10 +6,12 @@ import {
   type PrismaClient,
 } from "@rakazo/db";
 
+import { unfiledCorrespondence } from "./candidate-mail-disposition.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
 
 type ConnectBlock = ReturnType<typeof connectAskBlock>;
-type Scope = { spaceId: string; userId: string; botId: string; threadId: string };
+/** roleId: the role conversation asking; its unfiled correspondence holds the card (see below). */
+type Scope = { spaceId: string; userId: string; botId: string; threadId: string; roleId?: string };
 
 const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
@@ -74,8 +76,6 @@ export async function requestConnection(
   scope: Scope,
   args: Record<string, unknown>,
   pause: (block: ConnectBlock) => Promise<boolean | void>,
-  /** A fact that keeps the card from opening now (the card holds the conversation until answered). */
-  held?: () => Promise<string | undefined>,
 ) {
   let serverId = typeof args.serverId === "string" ? args.serverId.trim() : "";
   const provider = typeof args.provider === "string" ? args.provider.trim() : "";
@@ -136,8 +136,17 @@ export async function requestConnection(
   };
   const existing = await existingCard();
   if (existing) return existing;
-  const holding = await held?.();
-  if (holding) return { error: holding };
+  // The card holds this conversation until the recruiter answers it, so an email this role was
+  // given is filed first; otherwise its materials wait behind the card.
+  const [unfiled] = scope.roleId
+    ? await unfiledCorrespondence(prisma, scope, scope.roleId, null)
+    : [];
+  if (unfiled)
+    return {
+      error:
+        `${unfiled.sender}'s email ${unfiled.providerMessageId}${unfiled.messageAt ? ` of ${unfiled.messageAt.toISOString()}` : ""} ` +
+        "has no filing decision (recruiting_notes resolve_mail_materials). A Connect card holds this conversation until the recruiter answers it. No card was shown.",
+    };
   const shown = await pause(
     connectAskBlock({
       serverId,
