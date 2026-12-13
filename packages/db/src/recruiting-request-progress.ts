@@ -929,7 +929,7 @@ export async function setRoleSearchTarget(
   tx: Prisma.TransactionClient,
   scope: Scope,
   source: { id: string; clientNonce: string | null; seq: number; createdAt: Date },
-  input: { asked: number } | { resume: true },
+  input: { asked: number; total?: boolean } | { resume: true },
 ) {
   await lockRequestOwners(tx, scope);
   const key = originalRecruiterMessageId(source.clientNonce) ?? source.id;
@@ -994,9 +994,17 @@ export async function setRoleSearchTarget(
         sourceMessageId: key,
         sourceSeq: source.seq,
         target: input.asked,
-        afterRound: lastRound?.round ?? 0,
+        // A total target counts everyone the role already counts, so the request, the role page
+        // and Results report one number (prod walk 12-13: "get me to 25" after 19 found dropped
+        // the 19 from the count and searched for 25 new people).
+        afterRound: input.total ? 0 : (lastRound?.round ?? 0),
       },
     });
+    if (input.total)
+      await tx.recruitingCandidate.updateMany({
+        where: { roleId: scope.roleId, creditedRequestId: { not: null } },
+        data: { creditedRequestId: key },
+      });
   }
   await assignQualifiedRequestPeople(tx, scope, "discovery");
   return roleRequestProgress(tx, scope);

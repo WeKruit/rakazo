@@ -1153,6 +1153,22 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             ),
           ).rejects.toThrow("already credited");
           expect(publish).not.toHaveBeenCalled();
+          // Prod walk 12-13: "get me to 25" after the first people were found started a request
+          // that counted only people found after it. A total target counts everyone already
+          // counted, so the request and Results report one number.
+          const total = await recruiting.createThreadMessage(prisma, {
+            role: "user",
+            threadId: f.thread.id,
+            blocks: [{ kind: "text", text: "Get this role to three people in total." }],
+          });
+          await prisma.$transaction((tx) =>
+            recruiting.setRoleSearchTarget(tx, scope, total, { asked: 3, total: true }),
+          );
+          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+            requestId: total.id,
+            counted: 1,
+            remaining: 2,
+          });
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }

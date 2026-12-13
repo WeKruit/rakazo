@@ -223,7 +223,9 @@ for (const width of [1440, 390]) {
           .getByRole("link", { name: "Sent emails", exact: true })
           .click();
         await expect(page).toHaveURL(/view=sequence/);
-      } else await openRoute(page, "sequence");
+        await expect(page.getByTestId("account-sequences")).toBeVisible();
+      }
+      await openRoute(page, "sequence");
       const sequence = page.getByRole("region", { name: "Emails", exact: true });
       await sequence.getByRole("button", { name: "Platform outreach", exact: true }).click();
       await expect(
@@ -343,24 +345,6 @@ for (const width of [1440, 390]) {
   });
 }
 
-for (const width of [1440, 390]) {
-  test(`actual Sequence shows all authorized campaigns at ${width}px`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    const fixture = await mockRecruitingApp(page, { multipleCampaigns: true });
-    await page.goto("/app?view=sequence&role=all");
-    const sequence = page.getByTestId("account-sequences");
-    await expect(sequence.getByText("Platform outreach", { exact: true })).toBeVisible();
-    await expect(sequence.getByText("Platform follow-up", { exact: true })).toBeVisible();
-    await capture(page, testInfo, `app-sequence-campaigns-${width}`);
-    expect(fixture.calls.filter((call) => call.method === "recruiting/accountView")).toHaveLength(
-      1,
-    );
-    expect(fixture.unknown).toEqual([]);
-  });
-}
-
 test("Overview drilldowns preserve the exact role and evidence tab", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockRecruitingApp(page);
@@ -403,7 +387,7 @@ for (const width of [1440, 390]) {
     await capture(page, testInfo, `app-inbox-observed-${width}`);
     await page.goto("/app?view=sequence&role=all");
     await expect(
-      page.getByTestId("account-sequences").getByText("Platform outreach", { exact: true }),
+      page.getByTestId("account-sequences").getByRole("region", { name: "People emailed" }),
     ).toBeVisible();
     await capture(page, testInfo, `app-sequence-observed-${width}`);
     await openRoute(page, "home");

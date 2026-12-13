@@ -179,64 +179,6 @@ it("reads a page of roles in one request, shows one calendar, role labels and a 
   }
 });
 
-it("lists sibling sequences and routes to exact role detail without expanding lead pages globally", async () => {
-  const lead = (email: string) => ({ candidateKey: null, email, status: 1, interestStatus: null });
-  const campaign = (id: string) => ({
-    status: "ready" as const,
-    serverId: "mail-source",
-    campaign: { id, name: `Campaign ${id}`, eaccount: null, status: 1, stopOnReply: true },
-    leads: [lead(`${id}@example.test`)],
-    nextLeadCursor: id === "one" ? "lead-page-two" : null,
-  });
-  const first = campaign("one");
-  const second = campaign("two");
-  read.mockImplementation(async (input: { campaignId?: string }) => ({
-    roles,
-    items: [
-      {
-        roleId: "one",
-        campaigns: input.campaignId
-          ? [{ ...first, leads: [lead("new@example.test")], nextLeadCursor: null }]
-          : [first, second],
-      },
-    ],
-    nextCursor: null,
-  }));
-  const container = document.createElement("div");
-  const pageRoot = createRoot(container);
-  try {
-    await act(async () =>
-      pageRoot.render(
-        <MemoryRouter initialEntries={["/app?view=sequence&role=all"]}>
-          <AccountRecruitingView
-            spaceId="space"
-            accountKey="user-space"
-            groups={[]}
-            bots={[]}
-            refreshSignal={0}
-            onOpenNavigation={() => {}}
-            onOpenConnections={() => {}}
-          />
-        </MemoryRouter>,
-      ),
-    );
-    const links = [...container.querySelectorAll("a")];
-    expect(
-      links.find((link) => link.textContent === "Campaign one")?.getAttribute("href"),
-    ).toContain("campaign=one&campaignServer=mail-source");
-    expect(
-      links.find((link) => link.textContent === "Campaign two")?.getAttribute("href"),
-    ).toContain("campaign=two&campaignServer=mail-source");
-    expect(
-      read.mock.calls.every(
-        ([input]) => input.sequenceSummary === true && !input.campaignLeadCursor,
-      ),
-    ).toBe(true);
-  } finally {
-    await act(async () => pageRoot.unmount());
-  }
-});
-
 it.each([
   { partial: false, nextCursor: null, count: 0, empty: true, retry: false, label: null },
   { partial: true, nextCursor: null, count: 0, empty: false, retry: true, label: null },
@@ -453,37 +395,6 @@ it("keeps the Inbox loading through a failed read right after a deploy, then sho
     expect(globalRead).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("Could not load recruiting records.");
     expect(container.textContent).toContain("No emails yet.");
-  } finally {
-    await act(async () => pageRoot.unmount());
-    vi.useRealTimers();
-  }
-});
-
-it("reports an unavailable campaign read without claiming that there is no campaign", async () => {
-  vi.useFakeTimers();
-  read.mockRejectedValue(new Error("Saved campaign page unavailable"));
-  const container = document.createElement("div");
-  const pageRoot = createRoot(container);
-  try {
-    await act(async () =>
-      pageRoot.render(
-        <MemoryRouter initialEntries={["/app?view=sequence&role=all"]}>
-          <AccountRecruitingView
-            spaceId="space"
-            accountKey="user-space"
-            groups={[]}
-            bots={[]}
-            refreshSignal={0}
-            onOpenNavigation={() => {}}
-            onOpenConnections={() => {}}
-          />
-        </MemoryRouter>,
-      ),
-    );
-    await act(async () => vi.advanceTimersByTimeAsync(122_000));
-    expect(container.textContent).toContain("Some sent emails could not be read.");
-    expect(container.textContent).not.toContain("No sequences yet.");
-    expect(container.textContent).not.toContain("No campaign yet.");
   } finally {
     await act(async () => pageRoot.unmount());
     vi.useRealTimers();

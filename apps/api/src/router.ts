@@ -151,6 +151,7 @@ import {
   verifyMcpInstall,
   wakeRoleOnPageEdit,
   WorkspacePathError,
+  armStaleRoleCampaigns,
 } from "@rakazo/adapters";
 import type { CrmMembershipReads, CrmRoleListReads } from "@rakazo/adapters/recruiting-reads";
 import type { Auth, FirstPartySessionConfig, OidcConfig } from "@rakazo/auth";
@@ -4222,9 +4223,11 @@ export function createRouter(deps: RouterDeps) {
           input,
         ),
       ),
-      sentPeople: authed.recruiting.sentPeople.handler(({ context, input }) =>
-        readSentPeople(deps.prisma, context.actor, input),
-      ),
+      sentPeople: authed.recruiting.sentPeople.handler(async ({ context, input }) => {
+        const page = await readSentPeople(deps.prisma, context.actor, input);
+        if (!input.offset) await armStaleRoleCampaigns(deps, context.actor);
+        return page;
+      }),
       contacts: {
         list: authed.recruiting.contacts.list.handler(({ context, input }) =>
           listRecruitingAccountContacts(deps.prisma, context.actor, input),
