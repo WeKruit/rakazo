@@ -488,8 +488,8 @@ export function createClaudeToolServer(
         ? await run.roleOpeningSource(args.title, await withMaterial(run, original, args.priorMaterialMessageId, args.title)) : original;
       if ("denied" in roleSource)
         return decision("deny", roleSource.denied === "unavailable"
-          ? "The role could not be opened because its source or review was unavailable. Tell the recruiter what remains undone. Keep their original request and file. Retry only when the missing evidence is available."
-          : "This request does not establish a new role with that identity. Use an existing role if the source identifies it. Ask only about a specific unresolved choice. Keep the original request and document; another title alone is not new evidence.");
+          ? "The role was not opened: its source or review was unavailable. Nothing was created; the original request and file are unchanged."
+          : "The role was not opened: this request does not establish a new role with that identity, and another title alone is not new evidence. The original request and document are unchanged.");
       run.signal.throwIfAborted();
       permitted.set(id, {
         name,

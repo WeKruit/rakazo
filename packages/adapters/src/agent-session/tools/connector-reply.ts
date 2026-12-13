@@ -230,7 +230,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
             sent: false,
             reason:
               earlier.status === "discarded"
-                ? "The recruiter discarded this reply. Wait for a new recruiter request before drafting it again."
+                ? "The recruiter discarded this reply; no recruiter request since has asked for it again."
                 : "this email already has a reply",
             inReplyTo: { emailId: draft.inReplyTo.emailId },
             earlierReply: { status: earlier.status },

@@ -29,7 +29,7 @@ export function reservePeerReturn(current: PeerReturn, callId: string, outgoingH
     return {
       reason: original.receipt
         ? "Kruit's delivery receipt is already recorded for this native tool call."
-        : "This native tool call has no confirmed outcome. Do not replay it.",
+        : "This native tool call has no confirmed outcome; it may already have been delivered.",
     };
   const { receipt: _receipt, ...request } = current;
   return { ...request, ...(earlier.length ? { earlier } : {}), callId, outgoingHash };

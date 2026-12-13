@@ -128,7 +128,7 @@ export async function verifyMailMaterial(
       !quotedAddresses.some((x) => x.toLowerCase() === email)
     )
       throw new IsolationError(
-        "The original must identify the referred owner by their saved address. Ask when ownership is unclear.",
+        "The original must identify the referred owner by their saved address; this one does not.",
       );
   }
   const person = (

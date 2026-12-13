@@ -60,14 +60,14 @@ type RecruitingRunContext = { actor: Actor; runId: string; threadId: string; bot
  * after saying nothing was new since yesterday.
  */
 const ROLE_STATUS_NOTE =
-  "status.savedPeople is the role's Results total, including deduplicated search, recruiting email and CRM contacts. A null total means Results could not establish the complete count. status.grades counts only people with an original Exa discovery grade. status.progress gives the current search request's count, target and remaining count. status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
+  "status.savedPeople is the role's Results total, including deduplicated search, recruiting email and CRM contacts. A null total means Results could not establish the complete count. status.grades counts only people with an original Exa discovery grade. status.progress gives the current search request's count, target and remaining count. status.shortlisted counts only the shortlist page's people. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
 
 /**
  * Role sequences are all this read covers; a reply to an older one-off email (sent before every
  * email belonged to a role) lives only in the mailbox.
  */
 export const ONE_OFF_REPLIES_NOTE =
-  "Role sequence and stored correspondence records do not establish the absence of a reply. Check the mailbox that sent the message: Gmail search_threads for a Gmail exchange or search_contact_emails for the outreach mailbox.";
+  "Role sequence and stored correspondence records do not establish the absence of a reply. Only the mailbox that sent the message establishes it: Gmail search_threads for a Gmail exchange, search_contact_emails for the outreach mailbox.";
 
 /**
  * An account with no open role: the roles it closed, so an empty list is known to be the whole
@@ -561,7 +561,7 @@ export async function executeRecruitingCandidatesTool(
           ? { detail: `concise: detailed rows for these ${directory.items.length} people are ${detailedChars} characters, more than one result holds` }
           : {}),
         evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
-          ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
+          ...(roleId ? { crossRoleStatus: "This result covers this role only; Kruit can verify another role through its own directory." } : {}) } };
     }
     // Cards are posted by the conversation's tool (agent-session/tools/recruiting/candidates.ts).
     if (input.operation === "open") return { operation: "open", shown: 0 };
@@ -583,7 +583,7 @@ export async function executeRecruitingCandidatesTool(
       return {
         operation: input.operation,
         activitySource:
-          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity. Read mail_history for a current mailbox check on a named person.",
+          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity; mail_history reads a named person's current mailbox.",
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({

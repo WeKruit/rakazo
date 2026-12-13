@@ -407,7 +407,7 @@ export async function selectCandidateMailRole(
           ...(request ? [request.wakeText] : []),
           ...(original
             ? [
-                "The recruiter confirmed that the current email corrects the assignment of this earlier candidate message. Read it as context. Reply to the current message.",
+                "The recruiter confirmed that the current email corrects the assignment of this earlier candidate message; the earlier message is context for the current one.",
                 JSON.stringify({
                   sourceId: original.sourceId,
                   providerMessageId: original.providerMessageId,

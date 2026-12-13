@@ -78,7 +78,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     });
     if (organizer.toLowerCase() !== requested.toLowerCase())
       throw new Error(
-        `The connected calendar is organized by ${organizer}. It cannot send an invitation as ${requested}. Tell the recruiter before preparing a different organizer. No guest was added.`,
+        `The connected calendar is organized by ${organizer}. It cannot send an invitation as ${requested}. No guest was added.`,
       );
   };
 

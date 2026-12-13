@@ -830,10 +830,10 @@ export async function continueRoleDiscovery(
         recruitingRequestId: requestId,
         wakeKey: `recruiting-request:${key.roleId}:${requestId}:${cause}`,
         text: (facts.replacementCalibration
-          ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement. Use the recorded round feedback and publish a new sample of ten different people. Show the replacement to the recruiter and check the current request before continuing.`
+          ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement sample of ten different people. The round feedback is recorded.`
           : facts.needsNewCalibrationSample
             ? `On request ${requestId}, ${facts.sampleShown} of the first ${RECRUITING_CALIBRATION_ROUND_SIZE} people have been shown to the recruiter.`
-            : `The recruiter authorized sourcing on request ${requestId} and it is not complete. Optional feedback is open. Check the current request, saved people and running work before continuing.`) + (directions.length ? "\nPending recruiter guidance for the next discovery, oldest first: " + JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary }))) : ""),
+            : `The recruiter authorized sourcing on request ${requestId} and it is not complete. Optional feedback is open.`) + (directions.length ? "\nPending recruiter guidance for the next discovery, oldest first: " + JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary }))) : ""),
       },
     },
   );

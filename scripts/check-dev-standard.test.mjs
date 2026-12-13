@@ -149,6 +149,25 @@ describe("development standard", () => {
     ).toEqual([]);
   });
 
+  it("refuses code-written model text that steers the agent", () => {
+    const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
+    const at = (path, line) => rules({ files: [withLines(path, line)] });
+    expect(at("packages/adapters/src/x.ts", '"Report only what changed for the senders listed."')).toEqual([
+      "steering-notice",
+    ]);
+    expect(at("packages/db/src/x.ts", "`Answer the recruiter using this result. Do not dispatch it again.`")).toEqual([
+      "steering-notice",
+    ]);
+    // Facts, instruction homes, tool descriptions, comments and tests pass.
+    expect(at("packages/adapters/src/x.ts", '"This arrival covers only its listed senders."')).toEqual([]);
+    expect(at("packages/core/src/recruiting-defaults.ts", '"Answer the recruiter in plain words."')).not.toContain(
+      "steering-notice",
+    );
+    expect(at("packages/adapters/src/x.ts", 'description: "Ask the user for a required decision."')).toEqual([]);
+    expect(at("packages/adapters/src/x.ts", "// Tell the recruiter nothing here.")).toEqual([]);
+    expect(at("packages/adapters/src/x.test.ts", '"Report only what changed."')).toEqual([]);
+  });
+
   it("refuses a session-level SET that would stick to a pooled connection", () => {
     const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
     const at = (path, line) => rules({ files: [withLines(path, line)] });
