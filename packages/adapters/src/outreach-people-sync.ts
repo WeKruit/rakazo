@@ -84,8 +84,7 @@ export async function syncOutreachPeople(
           where: { id: payload.roleCampaignId, userId: payload.userId, spaceId: payload.spaceId },
           select: { mcpServerId: true, campaignId: true, roleId: true },
         })
-      : // A campaign the role page lists from the bound CRM has no binding row; the account read
-        // that armed this pass already checked it belongs to this role.
+      : // Armed from a Sent emails listing, which names the role's campaign and its connection.
         {
           mcpServerId: payload.mcpServerId,
           campaignId: payload.campaignId,
@@ -177,14 +176,14 @@ export async function syncOutreachPeople(
 function mailReadAssignment(
   prisma: Pick<PrismaClient, "botMcpServer">,
   actor: { userId: string; spaceId: string },
-  serverId?: string,
+  serverId: string,
 ) {
   return prisma.botMcpServer.findFirst({
     where: {
       userId: actor.userId,
       spaceId: actor.spaceId,
       server: {
-        ...(serverId ? { id: serverId } : {}),
+        id: serverId,
         userId: actor.userId,
         spaceId: actor.spaceId,
         enabled: true,
@@ -196,7 +195,7 @@ function mailReadAssignment(
         { allowedTools: { array_contains: ["get_email", "list_emails"] } },
       ],
     },
-    orderBy: [{ serverId: "asc" }, { botId: "asc" }],
+    orderBy: { botId: "asc" },
     include: { server: { select: { id: true, revision: true } } },
   });
 }
@@ -265,31 +264,30 @@ export async function armOutreachSync(
 }
 
 /**
- * The Sent emails pages list campaigns a role set up and campaigns it imports from the bound CRM;
- * only the first kind is armed by its own sends. When a listed campaign's people were not observed
- * within the last pass interval, one pass is queued for it, so the people list covers every
- * campaign the page shows. A CRM-listed campaign names the CRM connection, so its pass reads
- * through the account's mail connection. A waiting pass is left alone. Never fails the read.
+ * The Sent emails pages list the campaigns roles set up; their own sends arm a pass, but a pass
+ * that failed for good (the prod bot-choice failure of 12-13) or a campaign never observed would
+ * leave its people missing. When a listed campaign's people were not observed within the last pass
+ * interval, one pass is queued for it. A campaign a role lists from the bound CRM is skipped: the
+ * account's mail connection cannot read it, and its people come from the stored Contacts record
+ * (readSentPeople). A waiting pass is left alone. Never fails the read.
  */
 export async function armListedCampaignSyncs(
   deps: {
-    prisma: Pick<PrismaClient, "$queryRaw" | "botMcpServer">;
+    prisma: Pick<PrismaClient, "$queryRaw">;
     jobs?: Pick<JobPublisher, "enqueue">;
   },
   actor: { userId: string; spaceId: string },
   listed: readonly { roleId: string; serverId: string | null; campaignId: string; crm?: boolean }[],
   now = new Date(),
 ): Promise<void> {
-  if (!deps.jobs || !listed.length) return;
+  if (!deps.jobs) return;
+  const passes = listed.flatMap((item) =>
+    item.serverId && !item.crm
+      ? [{ roleId: item.roleId, mcpServerId: item.serverId, campaignId: item.campaignId }]
+      : [],
+  );
+  if (!passes.length) return;
   try {
-    const mail = listed.some((item) => item.crm)
-      ? await mailReadAssignment(deps.prisma, actor)
-      : null;
-    const passes = listed.flatMap((item) => {
-      const mcpServerId = item.crm ? mail?.server.id : item.serverId;
-      return mcpServerId ? [{ roleId: item.roleId, mcpServerId, campaignId: item.campaignId }] : [];
-    });
-    if (!passes.length) return;
     const observed = await outreachPeopleObservedAt(
       deps.prisma,
       actor,
