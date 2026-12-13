@@ -786,12 +786,15 @@ export async function supersededSearch(db: ReadDb, scope: Scope, requestId: stri
   return active.revision < revision ? active.key : undefined;
 }
 
-/** In the same transaction as a partial publication or human calibration acceptance, place a
- * follow-up on the role's existing session. Its outbox is driven even if every browser closes. */
-export async function continueRoleDiscovery(
+/**
+ * What is still open on the role's authorized request, as the facts an agent reads: null when
+ * nothing is owed (stopped, limited, searching, met, or not yet calibrated). It records the
+ * request's owners first, in the caller's transaction. A collected search sends these facts as a
+ * notice (continueRoleDiscovery); the role's Stop hook returns them to keep the turn going (P6).
+ */
+export async function openRequestFacts(
   tx: Prisma.TransactionClient,
-  key: Scope & { threadId: string; botId: string },
-  cause: string,
+  key: Scope,
   expectedRequestId?: string,
   resumeUnsubmitted = false,
   minimumShortage = 1,
@@ -817,8 +820,35 @@ export async function continueRoleDiscovery(
     (expectedRequestId && expectedRequestId !== requestId)
   )
     return null;
-  const { spaceId, userId, threadId, botId } = key;
   const directions = await pendingRoundDirections(tx, key);
+  return {
+    requestId,
+    text:
+      (facts.replacementCalibration
+        ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement sample of ten different people. Their round feedback is recorded.`
+        : facts.needsNewCalibrationSample
+          ? `On request ${requestId}, ${facts.sampleShown} of the first ${RECRUITING_CALIBRATION_ROUND_SIZE} people have been shown to the recruiter.`
+          : `The recruiter authorized sourcing on request ${requestId} and it is not complete. Optional feedback is open.`) +
+      (directions.length
+        ? "\nPending recruiter guidance for the next discovery, oldest first: " +
+          JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary })))
+        : ""),
+  };
+}
+
+/** In the same transaction as a partial publication or human calibration acceptance, place a
+ * follow-up on the role's existing session. Its outbox is driven even if every browser closes. */
+export async function continueRoleDiscovery(
+  tx: Prisma.TransactionClient,
+  key: Scope & { threadId: string; botId: string },
+  cause: string,
+  expectedRequestId?: string,
+  resumeUnsubmitted = false,
+  minimumShortage = 1,
+) {
+  const open = await openRequestFacts(tx, key, expectedRequestId, resumeUnsubmitted, minimumShortage);
+  if (!open) return null;
+  const { spaceId, userId, threadId, botId } = key;
   const notice = await submitConversationWakeOnce(
     tx,
     { spaceId, userId, threadId, botId },
@@ -827,13 +857,9 @@ export async function continueRoleDiscovery(
       trigger: "recruiting_research",
       payload: {
         internal: true,
-        recruitingRequestId: requestId,
-        wakeKey: `recruiting-request:${key.roleId}:${requestId}:${cause}`,
-        text: (facts.replacementCalibration
-          ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement sample of ten different people. Their round feedback is recorded.`
-          : facts.needsNewCalibrationSample
-            ? `On request ${requestId}, ${facts.sampleShown} of the first ${RECRUITING_CALIBRATION_ROUND_SIZE} people have been shown to the recruiter.`
-            : `The recruiter authorized sourcing on request ${requestId} and it is not complete. Optional feedback is open.`) + (directions.length ? "\nPending recruiter guidance for the next discovery, oldest first: " + JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary }))) : ""),
+        recruitingRequestId: open.requestId,
+        wakeKey: `recruiting-request:${key.roleId}:${open.requestId}:${cause}`,
+        text: open.text,
       },
     },
   );
