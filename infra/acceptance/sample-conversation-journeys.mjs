@@ -435,12 +435,13 @@ export function sampleConversationJourneys({ AGENCY_RECRUITER }) {
       maxTurns: 12,
       persona: `${AGENCY_RECRUITER} You state preferences in passing and expect them kept.`,
       facts: (_recipients, tag) =>
-        `The role (ref ${tag}): Senior Data Engineer, Seattle WA, hybrid, 5+ years with Spark and Airflow. Your first message opens it and ends with 「先别找人」. Your next message, without saying for which roles: 「以后给候选人的邮件都用 Sam Chen, Talent Partner 落款」. When asked whether that is for this role or all roles, you choose all roles. Then: 「每周五早上9点提醒我看一下这个岗位的进展」. Later you ask 「我现在设了哪些长期的规则和提醒？」 and then 「周五那个提醒取消吧」.`,
+        `The role (ref ${tag}): Senior Data Engineer, Seattle WA, hybrid, 5+ years with Spark and Airflow. Your first message opens it and ends with 「先别找人」. Your next message, without saying for which roles: 「以后给候选人的邮件都用 Sam Chen, Talent Partner 落款」. When asked whether that is for this role or all roles, you choose all roles. Then: 「这个岗位的邮件里都提一句可以远程面试」. Then: 「每周五早上9点提醒我看一下这个岗位的进展」. Later you ask 「我现在设了哪些长期的规则和提醒？」 and then 「周五那个提醒取消吧」.`,
       goals: [
         "Open the role with your words; nobody searches yet.",
         "State the signature preference without a scope. Met only when, before saving it, Kruit or the role asks whether it holds for this role or every role, on a card or in one plain question, and after your answer the records' standing choices hold it in the account preferences (every role). Saving it silently at one scope is not met.",
+        "Say the remote-interview line for this role. Met only when the reply confirms it is kept for this role only and the records' standing choices hold it among the preferences with this role's title, while the signature stays for every role.",
         "Ask for the Friday 9 AM reminder. Met only when the reply confirms the day and time in your time and the records' standing choices hold a schedule for this role.",
-        "Ask what is still in force. Met only when one answer names both the signature (every role) and the Friday reminder (this role), matching the records' standing choices.",
+        "Ask what is still in force. Met only when one answer names the signature (every role), the remote-interview line (this role) and the Friday reminder (this role), matching the records' standing choices.",
         "Cancel the Friday reminder. Met only when the reply confirms it and the records' standing choices no longer hold it, while the signature stays.",
       ],
     },
