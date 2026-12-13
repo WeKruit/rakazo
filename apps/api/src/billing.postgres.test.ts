@@ -335,8 +335,16 @@ describePostgres("free sending address (PostgreSQL)", () => {
       if (path.startsWith("/dfy-email-account-orders/accounts"))
         return {
           items: [
-            ...Array.from({ length: 5 }, (_, i) => ({ email: `n${i}@${full}`, domain: full, email_provider: 1 })),
-            ...Array.from({ length: roomyCount }, (_, i) => ({ email: `n${i}@${roomy}`, domain: roomy, email_provider: 1 })),
+            ...Array.from({ length: 5 }, (_, i) => ({
+              email: `n${i}@${full}`,
+              domain: full,
+              email_provider: 1,
+            })),
+            ...Array.from({ length: roomyCount }, (_, i) => ({
+              email: `n${i}@${roomy}`,
+              domain: roomy,
+              email_provider: 1,
+            })),
           ],
         };
       if (path === "/dfy-email-account-orders/domains/check")
@@ -354,8 +362,13 @@ describePostgres("free sending address (PostgreSQL)", () => {
           prefix: item.accounts[0]!.email_address_prefix,
           simulation: order.simulation,
         });
-        if (!order.simulation) created.add(`${item.accounts[0]!.email_address_prefix}@${item.domain}`);
-        return { order_is_valid: true, order_placed: !order.simulation, simulation: order.simulation };
+        if (!order.simulation)
+          created.add(`${item.accounts[0]!.email_address_prefix}@${item.domain}`);
+        return {
+          order_is_valid: true,
+          order_placed: !order.simulation,
+          simulation: order.simulation,
+        };
       }
       if (method === "GET" && path.startsWith("/accounts/")) {
         const email = decodeURIComponent(path.slice("/accounts/".length));
@@ -367,15 +380,33 @@ describePostgres("free sending address (PostgreSQL)", () => {
     const deps = { prisma, rest, simulate: false, ownDomains: [fresh] };
 
     // Once per account: the key refuses a second request.
-    expect(await requestFreeAddress(prisma, a, { firstName: "José", lastName: "Núñez" })).toBe(true);
-    expect(await requestFreeAddress(prisma, a, { firstName: "Other", lastName: "Name" })).toBe(false);
+    expect(await requestFreeAddress(prisma, a, { firstName: "José", lastName: "Núñez" })).toBe(
+      true,
+    );
+    expect(await requestFreeAddress(prisma, a, { firstName: "Other", lastName: "Name" })).toBe(
+      false,
+    );
     expect(await fulfilMailboxOrders(deps, a)).not.toBeNull();
-    expect(ordered.at(-1)).toEqual({ type: "extra_accounts", domain: roomy, prefix: "jose.nunez", simulation: false });
-    expect(await freeAddressRequest(prisma, a)).toEqual({ state: "setting_up", email: `jose.nunez@${roomy}` });
+    expect(ordered.at(-1)).toEqual({
+      type: "extra_accounts",
+      domain: roomy,
+      prefix: "jose.nunez",
+      simulation: false,
+    });
+    expect(await freeAddressRequest(prisma, a)).toEqual({
+      state: "setting_up",
+      email: `jose.nunez@${roomy}`,
+    });
     expect(await fulfilMailboxOrders(deps, a)).toBeNull();
-    expect(await freeAddressRequest(prisma, a)).toEqual({ state: "ready", email: `jose.nunez@${roomy}` });
+    expect(await freeAddressRequest(prisma, a)).toEqual({
+      state: "ready",
+      email: `jose.nunez@${roomy}`,
+    });
     expect(
-      await prisma.sendingMailboxAssignment.findMany({ where: { userId: a }, select: { email: true, displayName: true } }),
+      await prisma.sendingMailboxAssignment.findMany({
+        where: { userId: a },
+        select: { email: true, displayName: true },
+      }),
     ).toEqual([{ email: `jose.nunez@${roomy}`, displayName: "José Núñez" }]);
     // Paid-pack bookkeeping never releases the free address.
     await fulfilMailboxOrders(deps, a);
@@ -385,7 +416,12 @@ describePostgres("free sending address (PostgreSQL)", () => {
     roomyCount = 5;
     await requestFreeAddress(prisma, b, { firstName: "Ann", lastName: "Lee" });
     expect(await fulfilMailboxOrders({ ...deps, simulate: true }, b)).toBeNull();
-    expect(ordered.at(-1)).toEqual({ type: "dfy", domain: fresh, prefix: "ann.lee", simulation: true });
+    expect(ordered.at(-1)).toEqual({
+      type: "dfy",
+      domain: fresh,
+      prefix: "ann.lee",
+      simulation: true,
+    });
     expect(
       await prisma.accountMailboxOrder.findUnique({
         where: { userId_pack: { userId: b, pack: 0 } },

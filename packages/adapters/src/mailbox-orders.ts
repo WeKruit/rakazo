@@ -80,7 +80,12 @@ export async function paidMailboxesHeld(
   });
 }
 
-export type OrderedAccount = { email: string; domain: string; emailProvider: number; displayName: string };
+export type OrderedAccount = {
+  email: string;
+  domain: string;
+  emailProvider: number;
+  displayName: string;
+};
 /** Every address the mail service set up for us, with its domain (cancelled ones left out). */
 export async function orderedAccounts(rest: InstantlyRest) {
   const items: OrderedAccount[] = [];
@@ -149,7 +154,11 @@ async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
   if (!order) return false;
   const fail = (error: string) =>
     prisma.accountMailboxOrder.updateMany({
-      where: { userId, pack: FREE_ADDRESS_PACK, status: { in: ["pending", "ordering", "ordered"] } },
+      where: {
+        userId,
+        pack: FREE_ADDRESS_PACK,
+        status: { in: ["pending", "ordering", "ordered"] },
+      },
       data: { status: "failed", error },
     });
   const displayName = [order.firstName, order.lastName].filter(Boolean).join(" ");
@@ -161,7 +170,11 @@ async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
       byDomain.set(account.domain, [...(byDomain.get(account.domain) ?? []), account]);
     // Addresses other free claims are taking but the mail service does not list yet.
     const claimed = await prisma.accountMailboxOrder.findMany({
-      where: { pack: FREE_ADDRESS_PACK, email: { not: null }, status: { in: ["ordering", "ordered"] } },
+      where: {
+        pack: FREE_ADDRESS_PACK,
+        email: { not: null },
+        status: { in: ["ordering", "ordered"] },
+      },
       select: { email: true },
     });
     const taken = new Set([
@@ -180,6 +193,9 @@ async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
       )
       .map(([domain, rows]) => ({ domain, provider: rows[0]!.emailProvider, opens: false }));
     let target = roomy.sort((a, b) => a.domain.localeCompare(b.domain))[0];
+    // A domain another claim is opening takes its next addresses once the mail service lists it.
+    const opening = claimed.some((row) => row.email && !byDomain.has(row.email.split("@")[1]!));
+    if (!target && opening) return true;
     if (!target) {
       const candidates = (deps.ownDomains ?? [])
         .map((domain) => domain.trim().toLowerCase())
@@ -241,7 +257,10 @@ async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
       });
       result =
         placed.order_is_valid !== true
-          ? { status: "failed", error: `The order was refused: ${String(placed.order_error ?? "invalid")}.` }
+          ? {
+              status: "failed",
+              error: `The order was refused: ${String(placed.order_error ?? "invalid")}.`,
+            }
           : deps.simulate
             ? { status: "simulated", orderedAt: now() }
             : placed.order_placed === true
@@ -479,7 +498,9 @@ export async function requestFreeAddress(
   names: { firstName: string; lastName: string },
 ): Promise<boolean> {
   const made = await prisma.accountMailboxOrder.createMany({
-    data: [{ userId, pack: FREE_ADDRESS_PACK, firstName: names.firstName, lastName: names.lastName }],
+    data: [
+      { userId, pack: FREE_ADDRESS_PACK, firstName: names.firstName, lastName: names.lastName },
+    ],
     skipDuplicates: true,
   });
   return made.count === 1;

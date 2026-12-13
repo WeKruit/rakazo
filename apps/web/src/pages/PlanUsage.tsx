@@ -41,7 +41,9 @@ function FreeAddress({ onChanged }: { onChanged?: () => void }) {
     let active = true;
     rpc.onboarding
       .setup({})
-      .then((setup) => active && setRequest(setup.sendingIncluded ? setup.addressRequest : undefined))
+      .then(
+        (setup) => active && setRequest(setup.sendingIncluded ? setup.addressRequest : undefined),
+      )
       .catch(() => undefined);
     return () => {
       active = false;
