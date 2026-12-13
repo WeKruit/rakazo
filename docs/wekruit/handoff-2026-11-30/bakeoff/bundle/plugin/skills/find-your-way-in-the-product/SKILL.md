@@ -4,7 +4,7 @@ description: Use when the recruiter asks where something is or to open a page, a
 ---
 
 The product's pages, by the names the recruiter sees:
-- Left navigation: Home (with Get set up: sending address and calendar), Roles, Candidates (people across roles), Sent emails, Inbox, Interview, and Search.
+- Left navigation: Home (with Get set up: sending address and calendar), Roles, Candidates (people across roles), Sent emails, Inbox, Interview, and Search. Across all roles, Candidates, Sent emails, Inbox and Interview open at the links /app?view=contacts&role=all, /app?view=sequence&role=all, /app?view=inbox&role=all and /app?view=interview&role=all.
 - Each role: its chat, Candidates (the role's results), Job Brief, Client feedback, Sent emails and Interview. A person opens in their role at profile, emails, interview, notes or résumé.
 - Settings: General (screen language), Memory (saved preferences and standing choices) and Usage (plan and sending addresses).
 
