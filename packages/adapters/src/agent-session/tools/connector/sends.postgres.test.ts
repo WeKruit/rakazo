@@ -22,8 +22,10 @@ import {
   answerRunInput,
   createDb,
   conversationWork,
+  ACCOUNT_PREFERENCES_FILE,
   listStandingChoices,
   removeStandingChoice,
+  ROLE_PREFERENCES_FILE,
   createThreadMessageInTransaction,
   type PrismaClient,
 } from "@rakazo/db";
@@ -1475,6 +1477,17 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     // block, a routine goes with its queued wake, and the card returns.
     const standing = await listStandingChoices(p, scope);
     expect(standing.approvals).toEqual([expect.objectContaining({ id: rules[0]!.id, kind: "first_email" })]);
+    // The account's preferences file is listed for every role; a conversation file that is not an
+    // open role's is not in force.
+    await p.memoryDocument.createMany({
+      data: [
+        { spaceId: id, userId: id, scope: "user", path: ACCOUNT_PREFERENCES_FILE, content: "- Sign as Sam." },
+        { spaceId: id, userId: id, scope: "group:not-a-role", path: ROLE_PREFERENCES_FILE, content: "- cc Mia." },
+      ],
+    });
+    expect((await listStandingChoices(p, scope)).preferences).toEqual([
+      expect.objectContaining({ roleTitle: null, groupId: null, content: "- Sign as Sam." }),
+    ]);
     const wakes: string[] = [];
     const cancel = async (routineId: string) => wakes.push(routineId);
     const other = { spaceId: scope.spaceId, userId: "someone-else" };

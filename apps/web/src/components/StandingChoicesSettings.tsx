@@ -8,8 +8,9 @@ import { errorText } from "../lib/user-error";
 
 /**
  * Every standing choice the recruiter made, from the one read the agent's standing_choices tool
- * also uses: don't-ask-again sends, routines and the account preferences file, each with the
- * role it holds for. Approvals and routines are removed here; preferences open in Memory.
+ * also uses: don't-ask-again sends, routines and the preferences files (the account's and each
+ * role's), each with the role it holds for. Approvals and routines are removed here; a
+ * preferences file opens where it is edited (account Memory, or the role's memory).
  */
 export function StandingChoicesSettings() {
   const { t } = useLingui();
@@ -67,7 +68,7 @@ export function StandingChoicesSettings() {
         })),
       ]
     : [];
-  const empty = choices && !rows.length && !choices.preferences;
+  const empty = choices && !rows.length && !choices.preferences.length;
 
   return (
     <section
@@ -112,27 +113,38 @@ export function StandingChoicesSettings() {
           ))}
         </ul>
       ) : null}
-      {choices?.preferences ? (
-        <div className="mt-3 rounded-lg border border-border px-3.5 py-2">
+      {choices?.preferences.map((file) => (
+        <div
+          key={file.groupId ?? "account"}
+          className="mt-3 rounded-lg border border-border px-3.5 py-2"
+        >
           <div className="flex items-center justify-between gap-3">
             <span className="text-[13.5px] text-foreground/75">
               <Trans>Preferences</Trans>
-              <span className="ms-2 text-muted-foreground">{scope(null)}</span>
+              <span className="ms-2 text-muted-foreground">{scope(file.roleTitle)}</span>
             </span>
             <Button
               variant="ghost"
               size="sm"
               className="text-muted-foreground"
-              render={<Link to={{ search: "?settings=memory" }} />}
+              render={
+                <Link
+                  to={
+                    file.roleId
+                      ? `/app?view=roles&detail=${encodeURIComponent(file.roleId)}`
+                      : { search: "?settings=memory" }
+                  }
+                />
+              }
             >
               <Trans>Edit</Trans>
             </Button>
           </div>
           <p className="mt-1 whitespace-pre-wrap text-[13px] text-muted-foreground">
-            {choices.preferences.content}
+            {file.content}
           </p>
         </div>
-      ) : null}
+      ))}
     </section>
   );
 }

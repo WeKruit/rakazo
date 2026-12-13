@@ -33,12 +33,12 @@ export function standingChoiceTools(services: BuiltinServices): ToolDefinition[]
         const choices = await listStandingChoices(services.deps.prisma, actor);
         return {
           ...choices,
-          preferences: choices.preferences
-            ? {
-                path: memoryDisplayPath("user", choices.preferences.path),
-                content: choices.preferences.content,
-              }
-            : null,
+          // Paths as the memory tool names them; a role's file is edited in that role's chat.
+          preferences: choices.preferences.map(({ roleTitle, groupId, path, content }) => ({
+            roleTitle,
+            path: memoryDisplayPath(groupId ? "group" : "user", path),
+            content,
+          })),
         };
       },
     ),

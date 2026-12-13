@@ -248,24 +248,29 @@ it.each([
   ]);
 });
 
-// Rounds AQ–BE: every search event woke the role and each wake posted a fresh reply that restated
-// the question the recruiter had not answered yet (five times in four minutes).
-it("posts nothing from a role turn a background job started; a recruiter turn still answers", async () => {
-  const notice = {
-    id: "notice",
-    kind: "followUp",
-    trigger: "recruiting_research",
-    payload: { internal: true, wakeKey: "recruiting-request:role:req:turn-ended:3", text: "Search done" },
-  };
-  await worker([notice], async function* (_stop, next) {
-    const id = await next();
-    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "Still waiting for your answer." }] } };
-    yield { ...success(id), result: "Still waiting for your answer." };
+// Round CY 12-13: a hidden background reply dropped the final "50 found" the recruiter asked for.
+// A background job's result is a turn like any other (Claude Code shows the reply to a task
+// notification); the role stays quiet only with the silent reply.
+for (const [reply, posted] of [["All 50 found.", true], ["NO_RESPONSE", false]] as const)
+  it(`${posted ? "posts" : "posts nothing for"} a role turn a background job started that replies ${reply}`, async () => {
+    const notice = {
+      id: "notice",
+      kind: "followUp",
+      trigger: "recruiting_research",
+      payload: { internal: true, wakeKey: "recruiting-request:role:req:turn-ended:3", text: "Search done" },
+    };
+    await worker([notice], async function* (_stop, next) {
+      const id = await next();
+      yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: reply }] } };
+      yield { ...success(id), result: reply };
+    });
+    if (posted) expect(native.post).toHaveBeenCalled();
+    else {
+      expect(native.post).not.toHaveBeenCalled();
+      // Round BF: without a reply its tool steps stood alone as an empty-looking message.
+      expect(native.dropSteps).toHaveBeenCalled();
+    }
   });
-  expect(native.post).not.toHaveBeenCalled();
-  // Round BF: without a reply its tool steps stood alone as an empty-looking message.
-  expect(native.dropSteps).toHaveBeenCalled();
-});
 
 it("starts a new run for an input whose earlier run already ended", async () => {
   // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker

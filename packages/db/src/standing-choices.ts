@@ -5,6 +5,9 @@ import { listRoutinesDto } from "./routines-read.js";
 
 /** The one account memory file of standing preferences, loaded in full into every run. */
 export const ACCOUNT_PREFERENCES_FILE = "preferences/recruiting-collaboration.md";
+/** A role conversation's own standing preferences file, loaded in full into that role's runs. */
+export const ROLE_PREFERENCES_FILE = "preferences.md";
+const GROUP_SCOPE_PREFIX = "group:";
 
 type Scope = { spaceId: string; userId: string };
 
@@ -13,35 +16,57 @@ type Db = Pick<PrismaClient, "actionApprovalRule" | "thread" | "routine" | "memo
 /**
  * Every standing choice the recruiter made, in one read with its scope, for Settings and the
  * agent alike: don't-ask-again send choices (approval rules, P17), scheduled instructions
- * (routines) and the account preferences file every assistant loads. A role title means the
+ * (routines), the account preferences file and each role's own preferences file. A role title means the
  * choice holds for that role only; null means every role. Each store keeps owning its records.
  */
 export async function listStandingChoices(prisma: Db, actor: Scope): Promise<StandingChoices> {
   const [rules, routines, preferences] = await Promise.all([
     listApprovalRules(prisma, actor),
     listRoutinesDto(prisma, actor, { allConversations: true }),
-    prisma.memoryDocument.findFirst({
+    prisma.memoryDocument.findMany({
       where: {
         spaceId: actor.spaceId,
         userId: actor.userId,
-        scope: "user",
         botId: null,
-        path: ACCOUNT_PREFERENCES_FILE,
         content: { not: "" },
+        OR: [
+          { scope: "user", path: ACCOUNT_PREFERENCES_FILE },
+          { scope: { startsWith: GROUP_SCOPE_PREFIX }, path: ROLE_PREFERENCES_FILE },
+        ],
       },
-      select: { path: true, content: true, revision: true, updatedAt: true },
+      orderBy: { id: "asc" },
+      select: { scope: true, path: true, content: true, revision: true, updatedAt: true },
     }),
   ]);
   const threadIds = [
     ...new Set(routines.flatMap((routine) => (routine.threadId ? [routine.threadId] : []))),
   ];
-  const threads = threadIds.length
-    ? await prisma.thread.findMany({
-        where: { id: { in: threadIds }, spaceId: actor.spaceId, userId: actor.userId },
-        select: { id: true, groupId: true, activeRecruitingRole: { select: { title: true } } },
-      })
-    : [];
+  const groupOf = (scope: string) =>
+    scope.startsWith(GROUP_SCOPE_PREFIX) ? scope.slice(GROUP_SCOPE_PREFIX.length) : null;
+  const groupIds = preferences.flatMap((doc) => groupOf(doc.scope) ?? []);
+  const select = {
+    id: true,
+    groupId: true,
+    activeRecruitingRole: { select: { id: true, title: true } },
+  } as const;
+  const threads =
+    threadIds.length || groupIds.length
+      ? await prisma.thread.findMany({
+          where: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            OR: [
+              { id: { in: threadIds } },
+              { groupId: { in: groupIds }, group: { archivedAt: null } },
+            ],
+          },
+          select,
+        })
+      : [];
   const roleOf = new Map(threads.map((thread) => [thread.id, thread]));
+  const roleOfGroup = new Map(
+    threads.flatMap((thread) => (thread.groupId ? [[thread.groupId, thread]] : [])),
+  );
   return {
     approvals: rules
       .filter((rule) => rule.effect === "always_allow" && rule.matchKind === "role_send")
@@ -65,14 +90,23 @@ export async function listStandingChoices(prisma: Db, actor: Scope): Promise<Sta
         groupId: thread?.groupId ?? null,
       };
     }),
-    preferences: preferences
-      ? {
-          path: preferences.path,
-          content: preferences.content,
-          revision: preferences.revision,
-          updatedAt: preferences.updatedAt.toISOString(),
-        }
-      : null,
+    preferences: preferences.flatMap((doc) => {
+      const groupId = groupOf(doc.scope);
+      const role = groupId ? roleOfGroup.get(groupId)?.activeRecruitingRole : null;
+      // A role file whose conversation is archived or no longer a role is not in force.
+      if (groupId && !role) return [];
+      return [
+        {
+          roleTitle: role?.title ?? null,
+          roleId: role?.id ?? null,
+          groupId,
+          path: doc.path,
+          content: doc.content,
+          revision: doc.revision,
+          updatedAt: doc.updatedAt.toISOString(),
+        },
+      ];
+    }),
   };
 }
 
