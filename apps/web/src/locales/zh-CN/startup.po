@@ -6173,3 +6173,7 @@ msgstr "正在建立 {email}"
 #: src/pages/recruiting/SendingAddressClaim.tsx
 msgid "Setting up your address"
 msgstr "正在建立你的地址"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Emails to candidates go out from {email}"
+msgstr "发给候选人的邮件从 {email} 发出"

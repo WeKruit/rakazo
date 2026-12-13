@@ -150,16 +150,16 @@ msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{perPack} addresses on a new domain: {price}, plus {setup} once for the domain."
-msgstr "{perPack} addresses on a new domain: {price}, plus {setup} once for the domain."
+msgid "{perPack} more sending addresses: {price}, plus {setup} once."
+msgstr "{perPack} more sending addresses: {price}, plus {setup} once."
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{perPack} addresses on a new domain: {price}."
-msgstr "{perPack} addresses on a new domain: {price}."
+msgid "{perPack} more sending addresses: {price}."
+msgstr "{perPack} more sending addresses: {price}."
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{perPack} addresses on a new domain."
-msgstr "{perPack} addresses on a new domain."
+msgid "{perPack} more sending addresses."
+msgstr "{perPack} more sending addresses."
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"

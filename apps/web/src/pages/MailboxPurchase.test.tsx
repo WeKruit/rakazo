@@ -144,7 +144,7 @@ it("shows the offer with every control disabled while buying is not open", async
   purchase.open = false;
   rpc.billing.mailboxes.mockResolvedValue(status({ enabled: false, price: null }));
   await render();
-  expect(container.textContent).toContain("5 addresses on a new domain.");
+  expect(container.textContent).toContain("5 more sending addresses.");
   for (const name of ["Fewer", "More", "Coming soon"]) {
     expect((button(name) as HTMLButtonElement).disabled).toBe(true);
   }

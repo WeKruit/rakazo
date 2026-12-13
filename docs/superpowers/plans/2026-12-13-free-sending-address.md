@@ -46,6 +46,24 @@ server, never in the UI).
 6. **Screens.** Home "Get set up" → Sending address, and Settings → Usage → sending addresses: a
    first and last name and one button; then the address with "Setting up" until delivered.
 
+## Both kinds (user card 12-13 13:59)
+
+A new account sends the same day from a ready (pre-warmed) pool address, and its named address on
+our domain is set up alongside it. The pool claim therefore does not wait for the named address.
+Moving new first emails to the named address once it has warmed up is the next step, planned
+separately; until then the recruiter can choose it as the default sender.
+
+## Three of our ready addresses at the click (user 12-13 14:00–14:08)
+
+No new domain and no purchase for now. The free plan gives **three** addresses. The click takes
+them from the pool of our existing addresses that the owner took out of other sending and added
+with `deployment.addPoolMailboxes`; the confirmed first and last name becomes the account's name,
+which is the sender name on each address (set in the mail service when the address is adopted)
+and the name the agent signs with. Nothing is taken from the pool before the click, so no address
+carries an unconfirmed name; an address given back as unusable is replaced on the next mail call.
+Only when the pool is empty does the click fall back to ordering on our domain (step 3), which
+production keeps to quotes.
+
 ## Testing
 
 - Postgres test: a second claim is refused by the key; paid packs never release row 0.
