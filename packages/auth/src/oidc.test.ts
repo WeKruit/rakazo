@@ -92,6 +92,7 @@ function setup(options: Partial<AuthEnv> = {}) {
     member: { findMany: vi.fn(async () => []) },
     messagingIdentity: { deleteMany: vi.fn(async () => ({})) },
     organization: { deleteMany: vi.fn(async () => ({})) },
+    user: { deleteMany: vi.fn(async () => ({ count: 1 })) },
   };
   prisma.$transaction = vi.fn(async (operations: (tx: unknown) => Promise<unknown>) =>
     operations(prisma),
