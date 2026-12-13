@@ -438,15 +438,24 @@ export async function openClaudePeer(scope: PeerScope) {
           role: "user",
           botId: null,
         },
-        select: { id: true },
+        select: { id: true, blocks: true },
       });
       if (!copied) return undefined;
       // The first people come from the recruiter's own words while the role starts on them; the
       // search goes first, ahead of the role's hand-off (solo AR 12-11: it was queued ~2 s after the
-      // role opened, behind the hand-off's reads and writes).
+      // role opened, behind the hand-off's reads and writes). A request that carries a file has its
+      // requirements in the file, which this search never reads: the role's own first search does
+      // (new-account walk 12-13: "New role from this JD please" found people named Kruit).
+      const carriesFile =
+        Boolean(source.materialMessageId) ||
+        (Array.isArray(copied.blocks) &&
+          copied.blocks.some((block) => {
+            const kind = (block as { kind?: unknown } | null)?.kind;
+            return kind === "file" || kind === "image";
+          }));
       const roleId = opened.address.startsWith("role-") ? opened.address.slice("role-".length) : "";
       const query = source.words?.trim();
-      if (roleId && query && opening.searchNow !== false)
+      if (roleId && query && !carriesFile && opening.searchNow !== false)
         await scope.jobs
           ?.enqueue(
             recruitingOpeningSearchJob({

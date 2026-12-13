@@ -329,6 +329,22 @@ it("starts the opening search only when Kruit says the recruiter wants people no
   expect(f.jobs.enqueue).toHaveBeenCalledTimes(1);
 });
 
+// New-account walk 12-13: "New role from this JD please" with a JD PDF searched that sentence alone.
+it("leaves a request that carries a file to the role's own first search", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread");
+  const opened = { address: "role-pl", threadId: "role-thread", groupId: "role-group" };
+  f.prisma.message.findFirst.mockResolvedValue({
+    id: "copied-words",
+    blocks: [
+      { kind: "text", text: "New role from this JD please." },
+      { kind: "file", artifactId: "jd", mimeType: "application/pdf", name: "jd.pdf", size: 1 },
+    ],
+  });
+  await lead.deliverOpening(opened, { messageId: "some-message", words: "New role from this JD please." });
+  expect(f.jobs.enqueue).not.toHaveBeenCalled();
+});
+
 it("hands a newly opened role the recruiter's original request at once (round G 12-09)", async () => {
   const f = await fixture();
   const lead = await f.open("lead-thread");
