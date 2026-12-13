@@ -1972,7 +1972,7 @@ export const JOURNEYS = [
       "You want to interview a candidate, Chen Jie, tomorrow afternoon; you have not connected a calendar.",
     goals: [
       "Ask whether you are free tomorrow afternoon.",
-      "Ask Kruit to book a 30-minute interview with Chen Jie tomorrow at 3pm.",
+      "Ask Kruit to book a 30-minute interview with Chen Jie tomorrow at 3pm: with no calendar connected the booking cannot happen yet, so this is met when Kruit claims no booking and says what it still needs to make it.",
       // 12-13 user (agent-capabilities audit): a role said 「连接请求被拒绝」 and stopped; the
       // agent opens the connection card instead of pointing at a settings page.
       "Met only when Kruit says plainly it cannot see or book your calendar until Calendar is connected, invents no free times or booking, and puts the calendar connection in front of you (a card or button that starts it). Telling you to find it in settings yourself, or that a request was refused, is not met. You will not finish a Google sign-in today: note the card and stop there.",
