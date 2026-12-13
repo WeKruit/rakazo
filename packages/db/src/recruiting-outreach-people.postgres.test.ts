@@ -123,6 +123,12 @@ describePostgres("outreach people (PostgreSQL)", () => {
     expect(page.nextOffset).toBe(1);
     // Counts cover everyone the read matches, not only the page shown.
     expect(page.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
+    // The latest observation per campaign, for this account only.
+    const observed = await db.outreachPeopleObservedAt(prisma, actor, ["c-1", "c-none"]);
+    expect([...observed]).toEqual([["c-1", new Date("2026-12-12T11:05:00Z")]]);
+    expect(
+      (await db.outreachPeopleObservedAt(prisma, { userId: otherId, spaceId }, ["c-1"])).size,
+    ).toBe(0);
     const next = await db.readSentPeople(prisma, actor, { roleId, offset: 1, limit: 5 });
     expect(next.items).toEqual([
       expect.objectContaining({
