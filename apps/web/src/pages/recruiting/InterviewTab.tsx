@@ -134,6 +134,13 @@ export function InterviewTab({
       ) : calendar.data?.status === "not_checked" ? (
         <TabNotice>
           <Trans>No interviews yet.</Trans>
+          {/* Same rule as the all-roles Interview page: no calendar source connected. */}
+          {openConnections &&
+          !calendar.data.connections.some((connection) => connection.status !== "needs_connection") ? (
+            <Button className="ml-2" size="sm" variant="outline" onClick={openConnections}>
+              <Trans>Connect calendar</Trans>
+            </Button>
+          ) : null}
         </TabNotice>
       ) : null}
       {calendar.data?.partial ? (

@@ -169,6 +169,18 @@ describe("request_connection", () => {
     expect(f.pause).not.toHaveBeenCalled();
   });
 
+  it("opens no card while a fact holds it, and states that fact", async () => {
+    const f = fixture();
+    const held = vi.fn(async () => "Sam's email m1 has no filing decision.");
+    expect(await requestConnection(f.db, scope, args, f.pause, held)).toEqual({
+      error: "Sam's email m1 has no filing decision.",
+    });
+    expect(f.pause).not.toHaveBeenCalled();
+    const clear = fixture();
+    expect(await requestConnection(clear.db, scope, args, clear.pause, async () => undefined)).toBe(undefined);
+    expect(clear.pause).toHaveBeenCalledOnce();
+  });
+
   it("refuses a missing reason without a card", async () => {
     const noReason = fixture();
     expect(

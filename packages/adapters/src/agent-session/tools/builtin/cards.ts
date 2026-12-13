@@ -4,6 +4,7 @@ import { candidateMailChoices, selectCandidateMailRole } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { resolveCandidateMailInboxId } from "../../../candidate-mail-choice-read.js";
+import { unfiledCorrespondence } from "../../../candidate-mail-disposition.js";
 import { prepareRequestSecretArguments } from "../../../pi-runtime.js";
 import { requestConnection } from "../../../request-connection.js";
 import {
@@ -247,6 +248,17 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             botId: bot.id,
             threadId: thread.id,
           });
+        },
+        // The card holds this conversation until the recruiter answers it, so an email this role
+        // was given is filed first; otherwise its materials wait behind the card.
+        async () => {
+          const roleId = call.scope.roleId;
+          if (!roleId) return undefined;
+          const [unfiled] = await unfiledCorrespondence(deps.prisma, call.scope, roleId, null);
+          return unfiled
+            ? `${unfiled.sender}'s email ${unfiled.providerMessageId}${unfiled.messageAt ? ` of ${unfiled.messageAt.toISOString()}` : ""} ` +
+                "has no filing decision (recruiting_notes resolve_mail_materials). A Connect card holds this conversation until the recruiter answers it. No card was shown."
+            : undefined;
         },
       );
       if (result) return result;
