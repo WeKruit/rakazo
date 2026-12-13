@@ -25,7 +25,9 @@ import { AssessmentCard } from "./AssessmentCard";
 import { CandidateContactStop } from "./CandidateContactStop";
 import {
   CandidateMailContacts,
+  AllRolesMailMaterials,
   CandidateMailMaterials,
+  useAllRolesMailMaterials,
   useCandidateMailMaterials,
 } from "./CandidateMailMaterials";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
@@ -242,6 +244,8 @@ export function RecruitingDetailPanel({
     crm && person?.candidateId,
   );
   const mailMaterials = useCandidateMailMaterials(current?.role?.roleId, reminderKeys, refreshSignal);
+  // Opened outside one role (all contacts): the person's materials from every role they are in.
+  const allRolesMaterials = useAllRolesMailMaterials(person?.roles, refreshSignal);
   const profileView = useProfileView({
     spaceId: current?.role?.spaceId,
     roleId: current?.role?.roleId,
@@ -762,7 +766,19 @@ export function RecruitingDetailPanel({
           ) : null}
         </nav>
         <div className="px-4 py-3 sm:px-6">
-          {view === "resume" && current.role ? (
+          {view === "resume" && allRolesMaterials.multipleRoles ? (
+            <AllRolesMailMaterials
+              read={allRolesMaterials}
+              candidateName={person.name}
+              existingResume={
+                resumeUrl ? (
+                  <a href={resumeUrl} target="_blank" rel="noreferrer" className="underline">
+                    <Trans>Resume</Trans>
+                  </a>
+                ) : null
+              }
+            />
+          ) : view === "resume" && current.role ? (
             <CandidateMailMaterials
               read={mailMaterials}
               {...materialContext}
