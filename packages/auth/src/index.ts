@@ -410,6 +410,11 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               await tx.organization.deleteMany({
                 where: { id: { in: personalOrganizationIds } },
               });
+              // The user row goes in the same transaction: its foreign-key checks walk the
+              // rows the cascade just removed, which took 19 s on prod for a 172k-contact CRM
+              // copy, beyond Better Auth's own 15 s transaction. Its later delete then finds
+              // no user, which its adapter treats as done.
+              await tx.user.deleteMany({ where: { id: user.id } });
               // A personal organization's cascade can remove hundreds of thousands
               // of synced CRM rows; the default 15 s would roll the delete back.
             },
