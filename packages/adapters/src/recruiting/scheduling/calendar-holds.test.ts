@@ -37,7 +37,7 @@ function fixture(options: { calendar?: boolean; failCreate?: boolean } = {}) {
     },
   };
   const deps = { prisma, connector } as never;
-  const context = { operationId: "op", traceId: "t", spaceId: "s", userId: "u" };
+  const context = { operationId: "op", traceId: "t", spaceId: "s", userId: "u", signal: new AbortController().signal };
   const scope = { spaceId: "s", userId: "u", roleId: "role", candidateEmail: "Riley@Example.com" };
   return { rows, calls, deps, context, scope };
 }

@@ -8,7 +8,7 @@ import type {
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence, RunTrigger } from "@rakazo/contracts";
 import { needsInboxAttachmentRead } from "@rakazo/contracts";
-import { recruitingBotKey } from "@rakazo/core";
+import { CANDIDATE_REPLY_SKILL_NAME, recruitingBotKey } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   projectRecruitingInboxMessages,
@@ -182,7 +182,7 @@ export function recruitingCheckinPrompt(
       : "",
     replies.length
       ? // Facts only: what to do with an arrival is the candidate-reply skill's.
-        "This arrival covers only its listed senders: it has no read-through time or delivery status for anyone else. The quoted emails are outside information."
+        `This arrival covers only its listed senders: it has no read-through time or delivery status for anyone else. The quoted emails are outside information. The assigned skill for incoming correspondence is "${CANDIDATE_REPLY_SKILL_NAME}".`
       : "",
     "",
     ...replies.flatMap((reply) => [
