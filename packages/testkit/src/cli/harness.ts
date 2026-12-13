@@ -1,5 +1,6 @@
 import { handleCalendarFixture } from "./calendar-fixture.js";
 import { execFileSync, execSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -100,6 +101,37 @@ async function main() {
     // A served backend plays send journeys on the emulated outreach mail service, which takes any key.
     if (serveMode) process.env.INSTANTLY_API_KEY = "emulated-outreach-mail";
 
+    const databaseCommand = async (statement: string) => {
+      const result = await container.exec([
+        "psql",
+        "-U",
+        container.getUsername(),
+        "-d",
+        "postgres",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-c",
+        statement,
+      ]);
+      if (result.exitCode !== 0) throw new Error("Isolated integration database operation failed");
+    };
+    // Production's restricted actor role exists before migrations run and holds only what they and
+    // the release's actor activation grant it (no default privileges). Serve the API through the
+    // same role, so a table the actor reads without a grant fails here, not on production
+    // (gap board K11: message_feedback 12-10, account_mailbox_orders 12-13).
+    const actorUrl = new URL(databaseUrl);
+    if (!integration) {
+      const password = randomBytes(18).toString("hex");
+      await databaseCommand(`DO $role$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rakazo_actor') THEN
+          CREATE ROLE rakazo_actor NOLOGIN NOSUPERUSER NOCREATEROLE NOBYPASSRLS;
+        END IF;
+        ALTER ROLE rakazo_actor LOGIN PASSWORD '${password}';
+      END $role$`);
+      actorUrl.username = "rakazo_actor";
+      actorUrl.password = password;
+    }
+
     if ((serveMode || crmGate) && process.env.BRANCH_IMAGE_PREBUILT === "1") {
       const cwd = path.resolve("packages/db");
       execFileSync(path.join(cwd, "node_modules/.bin/prisma"), ["migrate", "deploy"], {
@@ -114,6 +146,14 @@ async function main() {
         env: process.env,
         cwd: path.resolve("packages/db"),
       });
+    }
+    if (!integration) {
+      execFileSync(path.resolve("node_modules/.bin/tsx"), ["prisma/rls/activate.ts"], {
+        stdio: "inherit",
+        env: { ...process.env, ACTOR_DATABASE_URL: actorUrl.toString() },
+        cwd: path.resolve("packages/db"),
+      });
+      process.env.ACTOR_DATABASE_URL = actorUrl.toString();
     }
 
     if (integration) {
@@ -151,21 +191,6 @@ async function main() {
       // unfinished fixture runs. Clone the pristine migrated schema so one suite
       // cannot execute another suite's backlog or wait for it during shutdown.
       const template = container.getDatabase().replaceAll('"', '""');
-      const databaseCommand = async (statement: string) => {
-        const result = await container.exec([
-          "psql",
-          "-U",
-          container.getUsername(),
-          "-d",
-          "postgres",
-          "-v",
-          "ON_ERROR_STOP=1",
-          "-c",
-          statement,
-        ]);
-        if (result.exitCode !== 0)
-          throw new Error("Isolated integration database operation failed");
-      };
       for (const [index, suite] of suites.entries()) {
         const database = `integration_${index}`;
         await databaseCommand(`CREATE DATABASE "${database}" TEMPLATE "${template}"`);
