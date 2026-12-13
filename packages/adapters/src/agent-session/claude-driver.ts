@@ -40,7 +40,7 @@ import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { postPeopleBeyondTarget } from "../recruiting/candidates/post-beyond-target.js";
 import { recheckShownPeople } from "../recruiting/candidates/recheck-shown.js";
-import { continueOpenRequest } from "../recruiting/search/continue-open-request.js";
+import { openRequestAtStop } from "../recruiting/search/open-request-at-stop.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
@@ -734,11 +734,15 @@ async function runClaudeQuery(
           await recheckShownPeople(db, key, (candidateKeys) =>
             tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
           );
-          // An open find-N request with nothing running gets its continuation notice (P6).
-          await continueOpenRequest(db, key);
         }).catch((error: unknown) =>
           getLogger().warn("recruiting.turn_end_followups_failed", { error: String(error) }),
         );
+      // An open find-N request with nothing running keeps this turn going: its facts are the Stop
+      // hook's block reason (agent-sdk/hooks), not a separate wake after the turn (P6).
+      if (roleAgent && !event.stop_hook_active) {
+        const open = await openRequestAtStop(db, key);
+        if (open) reasons.push(open);
+      }
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};
       return { decision: "block" as const, reason: reasons.join(" ") };
@@ -1452,7 +1456,6 @@ async function runClaudeQuery(
         settingSources: ["user"],
         skills: skillNames,
         plugins: [{ type: "local", path: skillsDir }],
-        extraArgs: { "replay-user-messages": null },
         tools: [
           "Skill",
           "ToolSearch",
@@ -1582,7 +1585,7 @@ async function runClaudeQuery(
                     if (owed) await confirmReturn(owed, e.tool_use_id, receipt);
                     if (opened) return { hookSpecificOutput: {
                       hookEventName: "PostToolUse",
-                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible. Complete this handoff with one brief sentence acknowledging the transfer. The role will handle the request and all follow-up in its own conversation.",
+                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible. The role handles the request and all follow-up in its own conversation.",
                     } };
                   }
                   return {};

@@ -39,9 +39,11 @@ export async function reviewRoleMaterialShare(
       },
       select: { threadKey: true },
     });
-    const reason = blocked.withdrawn
-      ? (zh ? "候选人已撤回本岗位的资料分享许可。" : "The candidate withdrew permission to share this material for this role.")
-      : (zh ? "需要核实候选人的资料分享许可。" : "The candidate’s sharing instructions require review.");
+    const reason = "limited" in blocked
+      ? (zh ? "候选人只允许把这个联系方式用于指定用途。" : "The candidate gave this contact for one purpose only.")
+      : blocked.withdrawn
+        ? (zh ? "候选人已撤回本岗位的资料分享许可。" : "The candidate withdrew permission to share this material for this role.")
+        : (zh ? "需要核实候选人的资料分享许可。" : "The candidate’s sharing instructions require review.");
     const title = phase === "prepare"
       ? (zh ? "转发草稿已拦截，未创建发送审批" : "Sharing blocked before send approval")
       : (zh ? "发送已拦截" : "Sharing blocked before delivery");

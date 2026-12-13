@@ -14,7 +14,9 @@ import { gmailReplyCard } from "../../../gmail-reply-approval.js";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
+import { reviewedMaterialDrafts } from "../../../material-sharing.js";
 import { requireMcpToolAssignment } from "../../../mcp-connector.js";
+import { reviewRoleMaterialShare } from "../connector/material-review.js";
 import {
   assertSchedulingCall,
   SchedulingApprovalEvidenceSchema,
@@ -247,6 +249,11 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         assertSchedulingCall(plan, operation, route, providerArgs);
         if (operation === "book" && plan.interviewerIsOrganizer)
           await checkOrganizer(turn, route, plan.interviewer.email);
+        // The invitation's text reaches every guest; the confirmation goes to the candidate alone.
+        const refusal = operation === "book"
+          ? await reviewRoleMaterialShare(deps, call, reviewedMaterialDrafts(null, [], providerArgs), "prepare")
+          : undefined;
+        if (refusal) throw new IsolationError(refusal);
         const assigned = await requireMcpToolAssignment(
           deps.prisma,
           turn.context,
