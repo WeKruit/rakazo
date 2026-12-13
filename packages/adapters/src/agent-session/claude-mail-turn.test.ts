@@ -10,9 +10,6 @@ const native = vi.hoisted(() => ({
   delivered: vi.fn(),
   finish: vi.fn(),
   dispatch: vi.fn(),
-  receipt: vi.fn(
-    async (..._args: unknown[]): Promise<{ cardMessageId: string; text: string } | null> => null,
-  ),
   approvalMailbox: vi.fn(),
   connectorTools: vi.fn((): { name: string }[] => []),
   capturedInput: vi.fn(),
@@ -41,7 +38,6 @@ vi.mock("../candidate-mail-disposition.js", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
 vi.mock("../send-confirmation.js", () => ({ closeUnusedCardConfirmations: vi.fn() }));
-vi.mock("./reply-notice.js", () => ({ confirmedReplyNotice: native.receipt }));
 vi.mock("./session-load.js", () => ({
   RECRUITING_CLAUDE_MODEL: "fake",
   recruitingClaudeEffort: vi.fn(),
@@ -691,10 +687,6 @@ it("dispatches a later approved reply in the same worker after the preceding car
     interruptedBeforeDeferral: true,
   }]]);
   native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "second receipt" }] });
-  native.receipt.mockResolvedValueOnce({
-    text: "Sent the reply to Ethan in the original email thread.",
-    cardMessageId: "original-card",
-  });
   await worker(
     rows,
     async function* (_stop, next) {
@@ -718,12 +710,8 @@ it("dispatches a later approved reply in the same worker after the preceding car
   expect(new Set(native.delivered.mock.calls.map((call) => call[2]))).toEqual(
     new Set([earlier.id, answer.id]),
   );
-  expect(native.post).toHaveBeenCalledWith(
-    answer.id,
-    "Sent the reply to Ethan in the original email thread.",
-    expect.any(String),
-    "original-card",
-  );
+  // The agent's own report of the send result is posted, not a code-written receipt.
+  expect(native.post).toHaveBeenCalledWith(answer.id, "Done", expect.any(String));
 });
 
 it("keeps a second arrival pending when only the first mail and a live steer were consumed", async () => {
