@@ -24,7 +24,7 @@ const RETURN_PARAM = "purchase";
 
 /**
  * Extra sending addresses the account pays for, on top of the plan's own (mailbox-purchase.md):
- * packs of addresses on one new domain each. Fewer packs go through payment details.
+ * packs of addresses. Fewer packs go through payment details.
  */
 export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
   const { t, i18n } = useLingui();
@@ -144,14 +144,14 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
               <Trans>{status.quantity} paid</Trans>
             )
           ) : !price ? (
-            <Trans>{perPack} addresses on a new domain.</Trans>
+            <Trans>{perPack} more sending addresses.</Trans>
           ) : setup ? (
             <Trans>
-              {perPack} addresses on a new domain: {price}, plus {setup} once for the domain.
+              {perPack} more sending addresses: {price}, plus {setup} once.
             </Trans>
           ) : (
             <Trans>
-              {perPack} addresses on a new domain: {price}.
+              {perPack} more sending addresses: {price}.
             </Trans>
           )}
         </p>

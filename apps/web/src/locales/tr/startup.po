@@ -6173,3 +6173,7 @@ msgstr ""
 #: src/pages/recruiting/SendingAddressClaim.tsx
 msgid "Setting up your address"
 msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Emails to candidates go out from {email}"
+msgstr ""

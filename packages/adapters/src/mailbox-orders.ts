@@ -505,3 +505,16 @@ export async function requestFreeAddress(
   });
   return made.count === 1;
 }
+
+/** The free address request was met from the ready pool: it records the first address given. */
+export async function freeAddressFromPool(
+  prisma: Pick<PrismaClient, "accountMailboxOrder">,
+  userId: string,
+  email: string,
+  now = new Date(),
+) {
+  await prisma.accountMailboxOrder.updateMany({
+    where: { userId, pack: FREE_ADDRESS_PACK, status: "pending" },
+    data: { status: "delivered", email, deliveredAt: now },
+  });
+}
