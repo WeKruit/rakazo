@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { inboxMessagePath, type MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { unfiledCorrespondence } from "../../../candidate-mail-disposition.js";
 import { roleMaterialSharingRefusal } from "../../../material-sharing.js";
 import { recruiterScreenLanguage } from "../../../recruiter-language.js";
 import { persistMessageInTransaction } from "../../run-projection.js";
@@ -15,6 +16,13 @@ export async function reviewRoleMaterialShare(
 ) {
   const { scope } = call;
   if (!scope.roleId || !drafts.length) return;
+  // A correspondent's contacts and sharing limits are on record once their latest email is filed;
+  // text going to them together with anyone else waits for that filing.
+  const shared = [...new Set(drafts.flatMap((draft) => draft.recipients.length > 1 ? draft.recipients : []))];
+  const [unfiled] = await unfiledCorrespondence(deps.prisma, scope, scope.roleId, shared);
+  if (unfiled)
+    return `${unfiled.sender}'s email ${unfiled.providerMessageId}${unfiled.messageAt ? ` of ${unfiled.messageAt.toISOString()}` : ""} ` +
+      "has no filing decision (recruiting_notes resolve_mail_materials), so its contacts and sharing limits are not on record. Nothing was sent.";
   const blocked = await roleMaterialSharingRefusal(deps.prisma, scope, scope.threadId, drafts);
   if (!blocked) return;
   const zh = (await recruiterScreenLanguage(deps.prisma, scope)) === "zh";
