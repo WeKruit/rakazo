@@ -103,8 +103,6 @@ const minute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const SEARCH_PAUSE_REASON: Record<NonNullable<RoleActivity["progress"]["limit"]>, string> = {
-  cost: "the previous model run reached its spending limit",
-  time: "the previous model run reached its time limit",
   account: "the monthly account spending cap has been reached",
   request_budget: "the current search request reached its authorized spending ceiling",
   provider: "the search provider declined the request",
