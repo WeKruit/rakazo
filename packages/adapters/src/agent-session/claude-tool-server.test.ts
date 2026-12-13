@@ -239,12 +239,12 @@ it("defers a tool's step when the tool itself pauses on a connection card, and p
       content: [{ type: "text", text: "Waiting for your answer on the original question." }],
       details: { input: "paused" },
       terminate: true,
-    });
+    } as never);
     const tool_input = { operation: "read" };
     expect(
       await f.before("no-calendar", { tool_name: "mcp__recruiting__recruiting_scheduling", tool_input }),
     ).toMatchObject({ permissionDecision: "defer" });
-    f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: "free times" }], details: {} });
+    f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: "free times" }], details: {} } as never);
     expect(
       await f.before("has-calendar", { tool_name: "mcp__recruiting__recruiting_scheduling", tool_input }),
     ).toMatchObject({ permissionDecision: "allow" });
