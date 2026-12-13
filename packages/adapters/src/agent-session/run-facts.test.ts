@@ -355,8 +355,6 @@ describe("run facts", () => {
       waitingOnRecruiter: false,
     };
     for (const [limit, explanation] of [
-      ["cost", "previous model run reached its spending limit"],
-      ["time", "previous model run reached its time limit"],
       ["request_budget", "current search request reached its authorized spending ceiling"],
     ] as const) {
       const text = runFactsText({

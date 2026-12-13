@@ -39,7 +39,7 @@ export interface GuardrailDeps {
 
 /** The tool result of every call a run makes after it crossed a limit. Facts only. */
 export function runLimitRefusal(limit: RunBudgetLimit): string {
-  return `Not run: this run reached its ${limit === "cost" ? "spending" : "time"} limit, so no tool runs in it any more. Work done before this stays done. The recruiter's next message starts a new run.`;
+  return `Not run: this run reached its ${limit === "cost" ? "spending" : "time"} limit, so no tool runs in it any more. Work done before this stays done. A later message or search result starts a new run.`;
 }
 
 interface ActiveRun {
