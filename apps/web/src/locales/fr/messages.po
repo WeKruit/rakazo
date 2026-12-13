@@ -3861,6 +3861,10 @@ msgid "No conversation yet."
 msgstr ""
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in any role."
+msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "No email materials are filed for this candidate in this role."
 msgstr "Aucun document reçu par e-mail n’est classé pour cette candidature à ce poste."
 

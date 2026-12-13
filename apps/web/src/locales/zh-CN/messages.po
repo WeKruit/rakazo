@@ -3862,6 +3862,10 @@ msgid "No conversation yet."
 msgstr "尚无对话。"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in any role."
+msgstr "此候选人在所有岗位中都没有存档的邮件材料。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "No email materials are filed for this candidate in this role."
 msgstr "这位候选人在本岗位尚无已归档的邮件材料。"
 
