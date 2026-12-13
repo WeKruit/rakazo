@@ -88,6 +88,7 @@ export * from "./repos.js";
 export * from "./role-activity.js";
 export * from "./role-campaigns.js";
 export * from "./routines-read.js";
+export * from "./standing-choices.js";
 export * from "./scope.js";
 export * from "./session-inputs.js";
 export * from "./sessions.js";

@@ -51,6 +51,60 @@ test("usage shows spend per role and calibration round", async ({ page }, testIn
   await captureScreenshot(page, testInfo, "usage-role-rounds");
 });
 
+test("account settings list every standing choice with its role", async ({ page }, testInfo) => {
+  const removed: string[] = [];
+  await page.route("**/rpc/standingChoices/list", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          approvals: [
+            { id: "rule-1", roleTitle: "Senior Data Engineer", kind: "first_email", createdAt: "2026-12-12T09:40:00.000Z" },
+          ],
+          schedules: [
+            {
+              id: "routine-1",
+              name: "Friday status",
+              instruction: "Send the weekly status",
+              crons: ["0 9 * * 5"],
+              timezone: "America/New_York",
+              active: true,
+              nextRunAt: "2026-12-18T14:00:00.000Z",
+              roleTitle: null,
+              groupId: null,
+            },
+          ],
+          preferences: {
+            path: "preferences/recruiting-collaboration.md",
+            content: "- Sign emails as Sam.",
+            revision: 2,
+            updatedAt: "2026-12-12T10:00:00.000Z",
+          },
+        },
+      },
+    }),
+  );
+  await page.route("**/rpc/standingChoices/remove", async (route) => {
+    removed.push(JSON.parse(route.request().postData() ?? "{}").json?.id);
+    await route.fulfill({ json: { json: { ok: true } } });
+  });
+  await setDeploymentOwner(page, false);
+  const stamp = Date.now();
+  await signup(page, `standing-${stamp}@rakazo.test`, "password12", "Standing tester");
+  await completeOnboarding(page);
+  await openUserSettings(page);
+  const section = page.getByTestId("standing-choices-settings");
+  await expect(section).toContainText("Send first emails without asking");
+  await expect(section).toContainText("Senior Data Engineer");
+  await expect(section).toContainText("Friday status");
+  await expect(section).toContainText("All roles");
+  await expect(section).toContainText("Sign emails as Sam.");
+  await section.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "standing-choices");
+  await section.getByRole("button", { name: "Remove" }).first().click();
+  await expect(section).not.toContainText("Send first emails without asking");
+  expect(removed).toEqual(["rule-1"]);
+});
+
 test("settings shell is two-pane and deep-links Models Memory Voice Usage", async ({
   page,
 }, testInfo) => {

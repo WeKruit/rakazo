@@ -63,6 +63,7 @@ import {
   SkillPlaybookSchema,
   SpaceNavigationSchema,
   SpaceSchema,
+  StandingChoicesSchema,
   TaughtSkillSchema,
   TeachRecordingEventSchema,
   ThinkingLevelSchema,
@@ -1448,6 +1449,11 @@ export const appContract = {
         }),
       )
       .output(ActionApprovalRuleSchema),
+    remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
+  /** The recruiter's standing choices in one read; each is removed through its own store. */
+  standingChoices: {
+    list: oc.output(StandingChoicesSchema),
     remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
   },
   artifacts: {

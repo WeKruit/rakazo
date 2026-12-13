@@ -22,8 +22,8 @@ import {
   answerRunInput,
   createDb,
   conversationWork,
-  listApprovalRules,
-  removeApprovalRule,
+  listStandingChoices,
+  removeStandingChoice,
   createThreadMessageInTransaction,
   type PrismaClient,
 } from "@rakazo/db";
@@ -1471,14 +1471,25 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     });
     expect(reply.kind).toBe("card");
 
-    // The recruiter takes it back in chat: only their own rule goes, and the card returns.
-    expect(await listApprovalRules(p, scope)).toEqual([expect.objectContaining({ id: rules[0]!.id, matchKind: "role_send" })]);
-    expect(await removeApprovalRule(p, { spaceId: scope.spaceId, userId: "someone-else" }, rules[0]!.id)).toBe(false);
+    // The recruiter takes it back in chat or Settings: only their own choice goes, never a site
+    // block, a routine goes with its queued wake, and the card returns.
+    const standing = await listStandingChoices(p, scope);
+    expect(standing.approvals).toEqual([expect.objectContaining({ id: rules[0]!.id, kind: "first_email" })]);
+    const wakes: string[] = [];
+    const cancel = async (routineId: string) => wakes.push(routineId);
+    const other = { spaceId: scope.spaceId, userId: "someone-else" };
+    expect(await removeStandingChoice(p, other, rules[0]!.id, cancel)).toBeNull();
     const siteBlock = await p.actionApprovalRule.create({
       data: { spaceId: scope.spaceId, createdByUserId: scope.userId, effect: "block", matchKind: "egress", matchValue: "example.test" },
     });
-    expect(await removeApprovalRule(p, scope, siteBlock.id, "always_allow")).toBe(false);
-    expect(await removeApprovalRule(p, scope, rules[0]!.id, "always_allow")).toBe(true);
+    expect(await removeStandingChoice(p, scope, siteBlock.id, cancel)).toBeNull();
+    expect(await removeStandingChoice(p, scope, rules[0]!.id, cancel)).toBe("approval");
+    const routine = await p.routine.create({
+      data: { spaceId: id, userId: id, botId: scope.botId, name: "Friday status", prompt: "Send the weekly status", crons: ["0 9 * * 5"], timezone: "America/New_York" },
+    });
+    expect(await removeStandingChoice(p, other, routine.id, cancel)).toBeNull();
+    expect(await removeStandingChoice(p, scope, routine.id, cancel)).toBe("schedule");
+    expect(wakes).toEqual([routine.id]);
     const third = await run();
     const again = await services.confirmation.decide({ call: call(services, third.id), toolName: "send", send: firstEmail });
     expect(again.kind).toBe("card");
