@@ -290,71 +290,42 @@ it("starts a new run for an input whose earlier run already ended", async () => 
   expect(native.finish.mock.calls[0]?.[0]).toBe(runId);
 });
 
-it("binds a message an earlier worker handed to Claude Code to its re-run, not a re-sent copy", async () => {
-  // Stage 12-11: a preempted worker had handed the message over mid-turn; the next worker sent it
-  // again under the same uuid, Claude Code dropped the copy, and the role never answered.
+it("settles a message an earlier worker handed to Claude Code whose answer is in the transcript", async () => {
+  // Only its delivery record was lost; it is not run again.
   const state = new Map<string, unknown>([
     ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
+    ["answeredAfter", { seq: 2 }],
   ]);
-  await worker(
-    [human],
-    async function* () {
-      yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
-      yield { type: "assistant", uuid: "public", user_message_uuid: human.id, message: { content: [{ type: "text", text: "Picked up again." }] } };
-      yield { ...success(human.id), result: "Picked up again." };
-    },
-    state,
-  );
-  expect(native.query.mock.lastCall![0].options.env).toMatchObject({ CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1" });
+  await worker([human], async function* () {
+    yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
+  }, state);
+  expect(native.query.mock.lastCall![0].options.env).not.toHaveProperty("CLAUDE_CODE_RESUME_INTERRUPTED_TURN");
   expect(native.capturedInput).not.toHaveBeenCalled();
-  expect(native.post.mock.calls).toEqual([[human.id, "Picked up again.", "public"]]);
+  expect(native.finish.mock.calls[0]?.[1]).toBeInstanceOf(Error);
   expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
 });
 
-it("sends a message whose turn a restart cut before it answered to Claude Code again", async () => {
-  // Stage 12-12 solo play: a deploy cut the role's turn after one tool call, Claude Code started
-  // no re-run, and the recruiter's question was settled unanswered after 30 s.
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    const state = new Map<string, unknown>([
-      ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
-    ]);
-    await worker(
-      [human],
-      async function* (_stop, next) {
-        await vi.advanceTimersByTimeAsync(30_000);
-        const uuid = await next();
-        yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
-        yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "72 people so far." }] } };
-        yield { ...success(uuid), result: "72 people so far." };
-      },
-      state,
-    );
-    const resent = native.capturedInput.mock.calls[0]?.[0];
-    expect(resent.uuid).not.toBe(human.id);
-    expect(JSON.stringify(resent.message.content)).toContain(human.payload.text);
-    expect(native.post.mock.calls).toEqual([[human.id, "72 people so far.", "public"]]);
-    expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it("settles the interrupted message when a folded message takes over the re-run's echo", async () => {
-  // Big-AY pause play 12-11: the recruiter's stop was folded into the re-run and its result
-  // named only the stop; the interrupted notice stayed open and the next run waited forever.
+it("sends a message whose turn a restart cut before it answered to Claude Code again, at once", async () => {
+  // Stage 12-11/12-12: a preempted or redeployed worker cut the role's turn; Claude Code drops a
+  // copy under the uuid it holds, so the resumed session gets it as an ordinary message.
   const state = new Map<string, unknown>([
     ["transcriptInputs", [{ id: JSON.stringify(["claude", "", human.id]) }]],
   ]);
   await worker(
     [human],
-    async function* () {
+    async function* (_stop, next) {
+      const uuid = await next();
       yield { type: "system", subtype: "init", mcp_servers: [], tools: [] };
-      yield { ...success("folded-stop"), resume_reason: "container_recreated" };
+      yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "72 people so far." }] } };
+      yield { ...success(uuid), result: "72 people so far." };
     },
     state,
   );
-  expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), human.id, expect.anything());
+  const resent = native.capturedInput.mock.calls[0]?.[0];
+  expect(resent.uuid).not.toBe(human.id);
+  expect(JSON.stringify(resent.message.content)).toContain(human.payload.text);
+  expect(native.post.mock.calls).toEqual([[human.id, "72 people so far.", "public"]]);
+  expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
 });
 
 it("keeps a plain send cancellation on the answered card and replies to the next user request", async () => {

@@ -129,8 +129,6 @@ type Input = SessionInputRow & {
  * one from storage cost 6.6–8.6 s of a reply (round G/H 12-09).
  */
 const RECRUITING_IDLE_MS = 10 * 60_000;
-/** How long a resumed session waits for Claude Code to re-run a turn a restart cut off. */
-const INTERRUPTED_TURN_WAIT_MS = 30_000;
 /** Session value naming the role revision whose context the native session already holds. */
 const ROLE_CONTEXT_VALUE = "roleContext";
 
@@ -792,10 +790,10 @@ async function runClaudeQuery(
     let first = nextInput(queued);
     const parked = Boolean(deferred && !first);
     // Messages an earlier worker already handed to Claude Code are in the transcript; a restart
-    // cut off the last one's turn. Claude Code re-runs that turn itself on resume when its host
-    // sets CLAUDE_CODE_RESUME_INTERRUPTED_TURN (its own hosts do on a worker restart), and drops a
-    // copy re-sent under the same uuid, so the last one is bound to the re-run and none is sent
-    // again (stage 12-11: a preempted worker's role never answered its re-sent message).
+    // cut off the last one's turn. The session resumes from the SessionStore and that message goes
+    // to Claude Code again as an ordinary message under a new entry id, unless the transcript holds
+    // its answer (agent-sdk/sessions, agent-sdk/session-storage). Claude Code drops a copy re-sent
+    // under the uuid it already holds (stage 12-11: a preempted worker's role never answered).
     const handedOver = deferred || owed ? [] : await inTranscript(queued);
     const interrupted = handedOver.at(-1);
     for (const earlier of handedOver.slice(0, -1)) await mark(earlier, interrupted!.id);
@@ -1437,13 +1435,6 @@ async function runClaudeQuery(
         cwd: peer.cwd,
         env: {
           ...modelEnvironment(peer),
-          ...(interrupted
-            ? {
-                CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
-                CLAUDE_CODE_RESUME_REASON: "container_recreated",
-                CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS: String(RUN_WALL_CLOCK_LIMIT_MS),
-              }
-            : {}),
         },
         title: peer.title,
         model: RECRUITING_CLAUDE_MODEL,
@@ -1984,10 +1975,6 @@ async function runClaudeQuery(
         const held = m.subtype === "success" ? m.deferred_tool_use : undefined;
         const consumed = [
           ...(m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : [])),
-          // Claude Code's re-run of a turn a restart cut off answers the interrupted message even
-          // when a message folded into it takes over the echo (big-AY pause play 12-11: the
-          // folded stop was acknowledged, the interrupted notice was not, and the role waited).
-          ...(m.resume_reason && interrupted && submitted.has(interrupted.id) ? [interrupted.id] : []),
         ];
         // An independent peer turn echoes its native envelope ID. A folded peer can instead
         // appear only in the assistant's persisted parent chain, inside an echoed human turn.
@@ -2195,35 +2182,30 @@ async function runClaudeQuery(
     await client.initializationResult();
     if (!pid) throw new Error("Claude did not start its recruiting process.");
     await peer.started(pid);
-    // Claude Code starts the re-run at once. When it starts no turn and the transcript shows that
-    // turn's answer, only its delivery record was lost: end the run as such (deadlock timeout).
-    // When the transcript shows the turn was cut before it answered, the message goes to Claude
-    // Code again as a new entry, so it is answered once (stage 12-12: a deploy cut a role's turn
-    // after one tool call, no re-run started, and the recruiter's question went unanswered).
+    // A message whose answer is in the transcript only lost its delivery record: its run ends as
+    // such. Otherwise it is sent again as an ordinary message (stage 12-12: a deploy cut a role's
+    // turn after one tool call and the recruiter's question went unanswered).
     if (interrupted)
-      setTimeout(() => {
-        const current = run;
-        if (turnStarted || settling || closing || current?.input?.id !== interrupted.id) return;
-        void answeredInTranscript(interrupted)
-          .then(async (answered) => {
-            if (turnStarted || settling || closing || run !== current) return;
-            if (!answered) {
-              const uuid = randomUUID();
-              submitted.set(uuid, interrupted);
-              queue.push(claudeUserInput({ ...interrupted, id: uuid }, endpoint.nativeSessionId, []));
-              wake?.();
-              return;
-            }
-            settling = true;
-            await finish(
-              new Error("This message's turn ended in an earlier worker before its result was recorded; it was not run again."),
-            );
-            await mark(interrupted, current.id);
-            settling = false;
-            pump();
-          })
-          .catch(fail);
-      }, INTERRUPTED_TURN_WAIT_MS).unref?.();
+      void answeredInTranscript(interrupted)
+        .then(async (answered) => {
+          const current = run;
+          if (closing || current?.input?.id !== interrupted.id) return;
+          if (!answered) {
+            const uuid = randomUUID();
+            submitted.set(uuid, interrupted);
+            queue.push(claudeUserInput({ ...interrupted, id: uuid }, endpoint.nativeSessionId, []));
+            wake?.();
+            return;
+          }
+          settling = true;
+          await finish(
+            new Error("This message's turn ended in an earlier worker before its result was recorded; it was not run again."),
+          );
+          await mark(interrupted, current.id);
+          settling = false;
+          pump();
+        })
+        .catch(fail);
     if (
       owed &&
       !deferred &&
