@@ -18,7 +18,7 @@ import {
 } from "@rakazo/db";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import { paidMailboxesHeld } from "./mailbox-orders.js";
+import { freeAddressRequest, orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -65,7 +65,7 @@ export function isSenderRead(name: string, args: Record<string, unknown>): boole
 export function noSelfSetup(ownEmail: boolean) {
   return ownEmail
     ? "No outreach mailbox: this account sends from the recruiter's own Gmail."
-    : "No sending email yet: the product sets this account's mailbox up and has been notified that it is needed.";
+    : "No sending email yet. The account's free sending address is requested on Home (Get set up) or in Settings, Usage.";
 }
 
 /**
@@ -315,45 +315,6 @@ export class SendingMailboxError extends Error {
   }
 }
 
-type OrderedAccount = { email: string; domain: string; emailProvider: number; displayName: string };
-async function orderedAccounts(rest: InstantlyRest) {
-  const items: OrderedAccount[] = [];
-  let cursor: string | undefined;
-  const seen = new Set<string>();
-  for (let page = 0; page < 100; page++) {
-    const result = await rest(
-      "GET",
-      `/dfy-email-account-orders/accounts?limit=100${cursor ? `&starting_after=${encodeURIComponent(cursor)}` : ""}`,
-    );
-    if (!Array.isArray(result.items)) throw new Error("The sending domains could not be checked.");
-    for (const raw of result.items) {
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-      const row = raw as Record<string, unknown>;
-      if (
-        !row.timestamp_cancelled &&
-        typeof row.email === "string" &&
-        typeof row.domain === "string" &&
-        typeof row.email_provider === "number" &&
-        [1, 2, 3].includes(row.email_provider)
-      )
-        items.push({
-          email: row.email.toLowerCase(),
-          domain: row.domain.toLowerCase(),
-          emailProvider: Number(row.email_provider),
-          displayName: [row.first_name, row.last_name]
-            .filter((part) => typeof part === "string" && part.trim())
-            .join(" "),
-        });
-    }
-    if (!result.next_starting_after) return items;
-    if (typeof result.next_starting_after !== "string" || seen.has(result.next_starting_after))
-      throw new Error("The sending domains could not be checked completely.");
-    cursor = result.next_starting_after;
-    seen.add(cursor);
-  }
-  throw new Error("The sending domains could not be checked completely.");
-}
-
 function orderBody(value: Sender, simulation: boolean) {
   const prefix = value.email.split("@")[0]!;
   return {
@@ -510,6 +471,8 @@ export async function claimFirstPoolMailbox(
   if (legacy) return;
   const plan = await accountPlan(prisma, context.userId);
   if (!plan) return;
+  // An account that asked for its own free address waits for that one.
+  if (await freeAddressRequest(prisma, context.userId)) return;
   await claimPoolMailbox(
     prisma,
     context.userId,

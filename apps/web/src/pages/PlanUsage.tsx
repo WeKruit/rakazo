@@ -1,9 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import type { UsageCosts } from "@rakazo/contracts";
+import type { FreeAddressRequest, UsageCosts as Costs } from "@rakazo/contracts";
 import { cn, Progress } from "@rakazo/ui-web";
+import { useEffect, useState } from "react";
+import { rpc } from "../lib/rpc";
 import { MailboxPurchase } from "./MailboxPurchase";
+import { SendingAddressClaim } from "./recruiting/SendingAddressClaim";
 
-type Plan = NonNullable<UsageCosts["plan"]>;
+type Plan = NonNullable<Costs["plan"]>;
 type Meter = Plan["mailboxes"];
 
 /** The account's plan: a meter per limit with what is left, then extra sending addresses. */
@@ -25,8 +28,36 @@ export function PlanUsage({ plan, onChanged }: { plan: Plan; onChanged?: () => v
           <PlanMeter key={meter.key} name={meter.name} value={meter.value} />
         ))}
       </ul>
+      {plan.mailboxes.used === 0 ? <FreeAddress onChanged={onChanged} /> : null}
       <MailboxPurchase onChanged={onChanged} />
     </section>
+  );
+}
+
+/** An account without a sending address asks for its free one here too (as on Home). */
+function FreeAddress({ onChanged }: { onChanged?: () => void }) {
+  const [request, setRequest] = useState<FreeAddressRequest | null | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    rpc.onboarding
+      .setup({})
+      .then(
+        (setup) => active && setRequest(setup.sendingIncluded ? setup.addressRequest : undefined),
+      )
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (request === undefined) return null;
+  return (
+    <SendingAddressClaim
+      request={request}
+      onRequested={(next) => {
+        setRequest(next);
+        onChanged?.();
+      }}
+    />
   );
 }
 

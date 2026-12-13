@@ -298,7 +298,7 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
   },
   {
     key: "mailbox_orders",
-    title: "paid mailbox orders need the operator",
+    title: "mailbox orders need the operator",
     holdMs: 0,
     sendResolved: false,
     sendOnChange: true,
@@ -306,7 +306,8 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
     async check(deps) {
       // A failed order was paid for but not placed or not delivered; a pending or ordering one has
       // waited too long; a released one is no longer paid for and its domain is still billed by
-      // the mail service until it is cancelled there.
+      // the mail service until it is cancelled there. A simulated free address is a recruiter
+      // waiting for an address that real orders being off did not place.
       const since = new Date(deps.now.getTime() - MAILBOX_ORDER_WINDOW_MS);
       const stuck = new Date(deps.now.getTime() - MAILBOX_ORDER_STUCK_MS);
       const rows = await deps.prisma.accountMailboxOrder.findMany({
@@ -315,15 +316,16 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
             { status: "failed" },
             { status: "released", domain: { not: null }, updatedAt: { gte: since } },
             { status: { in: ["pending", "ordering"] }, updatedAt: { lt: stuck } },
+            { status: "simulated", pack: 0, updatedAt: { gte: since } },
           ],
         },
-        select: { status: true, domain: true },
+        select: { status: true, domain: true, email: true },
         orderBy: { updatedAt: "asc" },
         take: 50,
       });
       if (rows.length === 0) return null;
       return `Mailbox orders: ${rows
-        .map((row) => `${row.status} ${row.domain ?? "(no domain)"}`)
+        .map((row) => `${row.status} ${row.email ?? row.domain ?? "(no domain)"}`)
         .join(", ")}.`;
     },
   },

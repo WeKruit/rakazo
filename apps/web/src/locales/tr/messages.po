@@ -774,9 +774,6 @@ msgstr ""
 msgid "Bearer token"
 msgstr "Bearer token"
 
-#: src/pages/recruiting/SetupChecklist.tsx
-msgid "Being prepared. It is ready before your first email."
-msgstr ""
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
@@ -6971,4 +6968,8 @@ msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Sent; this role won't ask again"
+msgstr ""
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "The name candidates see"
 msgstr ""
