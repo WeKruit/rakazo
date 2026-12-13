@@ -1962,10 +1962,11 @@ describeJourneys("required product journeys", () => {
   it("15: ask, answer, stop, follow-up, and clientNonce stay consistent", async () => {
     const followUpAsk = "write a file in your home called notes/result.txt that says followup-ok";
     const nonceAsk = "write a file in your home called notes/result.txt that says nonce-ok";
+    const working = keepWorking();
     const cookie = await signup(app, `ask-j-${stamp}@rakazo.test`, "Ask", [
       askCity,
       reply("Using Paris.", sees("Paris")),
-      keepWorking,
+      working.step,
       ...writes("notes/result.txt", "followup-ok\n", followUpAsk),
       ...writes("notes/result.txt", "nonce-ok\n", nonceAsk),
     ]);
@@ -2008,9 +2009,7 @@ describeJourneys("required product journeys", () => {
     expect(answered.run?.status ?? "completed").toBe("completed");
 
     await rpc(app, cookie, "threads/send", { botId: bot.id, text: keepWorkingAsk });
-    await waitFor(app, cookie, bot.id, (snap) =>
-      ["queued", "leased", "running"].includes(snap.run?.status ?? ""),
-    );
+    await working.opened;
     const hanging = await prisma.run.findFirstOrThrow({
       where: { botId: bot.id },
       orderBy: { createdAt: "desc" },
@@ -2604,8 +2603,9 @@ describeJourneys("required product journeys", () => {
   });
 
   it("17: teach a task end to end", async () => {
+    const working = keepWorking();
     const cookie = await signup(app, `teach-j-${stamp}@rakazo.test`, "Teach Ada", [
-      keepWorking,
+      working.step,
       reply("Running the taught skill with its saved playbook.", sees("Export weekly CRM list")),
       reply(
         "Running the taught skill Export weekly CRM list with its saved playbook.",
@@ -2621,9 +2621,9 @@ describeJourneys("required product journeys", () => {
     });
     await rpc(app, cookie, "computer/boot", { botId: bot.id });
     await rpc(app, cookie, "computer/takeover", { botId: bot.id });
-    // Teaching starts right after a message, before its run has started; starting it stops the
-    // run that message starts.
+    // Starting to teach stops the run a message started.
     await rpc(app, cookie, "threads/send", { botId: bot.id, text: keepWorkingAsk });
+    await working.opened;
     const skill = await rpc<{
       id: string;
       status: string;
@@ -2634,11 +2634,11 @@ describeJourneys("required product journeys", () => {
       goal: "Export weekly CRM list",
     });
     expect(skill.status).toBe("recording");
-    const working = await prisma.run.findFirstOrThrow({
+    const stoppedRun = await prisma.run.findFirstOrThrow({
       where: { botId: bot.id, sourceMessage: { role: "user" } },
       orderBy: { createdAt: "desc" },
     });
-    expect(working.status).toBe("cancelled");
+    expect(stoppedRun.status).toBe("cancelled");
     await rpc(app, cookie, "computer/input", {
       botId: bot.id,
       kind: "pointer",
