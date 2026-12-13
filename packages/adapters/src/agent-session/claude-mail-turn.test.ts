@@ -143,7 +143,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
       findFirst: async (args?: { where?: { body?: { path?: string[] }; id?: string } }) =>
         args?.where?.body?.path?.[1] === "stop_reason"
           ? (state.get("answeredAfter") ?? null)
-          : state.has("waitingCard")
+          : state.has("waitingCard") || state.has("transcript")
             ? { id: "transcript" }
             : (state.get("transcriptInputs") as { id: string }[] | undefined)?.some((row) => row.id === args?.where?.id)
               ? { seq: 1 }
@@ -591,6 +591,29 @@ it("retains the original across a native card, worker restart, and repeated defe
   );
   expect(native.finish.mock.calls.at(-1)?.[1]?.message).toContain("earlier");
   expect(state.has("deferred")).toBe(false);
+});
+
+// Stage 12-13: roles opened before a release kept the old rules, because the SDK records a
+// session's system prompt on its first request and reuses it until compaction.
+it("gives a resumed session changed instructions once, in its next message", async () => {
+  const changed = (call: unknown[] | undefined) =>
+    JSON.stringify(call?.[0]).includes("instructions changed after its system prompt was recorded");
+  const turn = (state: Map<string, unknown>, id: string) =>
+    worker([{ ...human, id }], async function* (_stop, next) {
+      yield success(await next());
+    }, state);
+  const resumed = new Map<string, unknown>([["transcript", true]]);
+  await turn(resumed, "first");
+  expect(changed(native.capturedInput.mock.calls.at(-1))).toBe(true);
+  const held = resumed.get("instructions");
+  expect(held).toMatch(/^[0-9a-f]{64}$/);
+  await turn(resumed, "second");
+  expect(changed(native.capturedInput.mock.calls.at(-1))).toBe(false);
+  // A new session records the current instructions itself.
+  const fresh = new Map<string, unknown>();
+  await turn(fresh, "third");
+  expect(changed(native.capturedInput.mock.calls.at(-1))).toBe(false);
+  expect(fresh.get("instructions")).toBe(held);
 });
 
 it("keeps the next recruiter message ahead of new tools from an automatic SDK resume", async () => {
