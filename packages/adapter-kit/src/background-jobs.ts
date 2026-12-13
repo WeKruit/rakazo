@@ -67,11 +67,20 @@ const payloadSchemas = {
     since: z.iso.datetime({ offset: true }),
   }),
   "mailbox.order": z.object({ userId: z.string().min(1) }),
-  "recruiting_outreach.sync": z.object({
-    userId: z.string().min(1),
-    spaceId: z.string().min(1),
-    roleCampaignId: z.string().min(1),
-  }),
+  "recruiting_outreach.sync": z.union([
+    z.object({
+      userId: z.string().min(1),
+      spaceId: z.string().min(1),
+      roleCampaignId: z.string().min(1),
+    }),
+    z.object({
+      userId: z.string().min(1),
+      spaceId: z.string().min(1),
+      mcpServerId: z.string().min(1),
+      campaignId: z.string().min(1),
+      roleId: z.string().min(1),
+    }),
+  ]),
   "thread.reply_check": z.object({ threadId: z.string().min(1) }),
   "notification.retry": z.object({
     runId: z.string().min(1),
@@ -333,7 +342,11 @@ export function outreachSyncJob(
   return {
     name: "recruiting_outreach.sync",
     payload,
-    replaceKey: `recruiting_outreach.sync:${payload.roleCampaignId}`,
+    replaceKey: `recruiting_outreach.sync:${
+      "roleCampaignId" in payload
+        ? payload.roleCampaignId
+        : `${payload.mcpServerId}:${payload.campaignId}`
+    }`,
     keepExisting: availableAt !== undefined,
     ...(availableAt ? { availableAt } : {}),
   };
