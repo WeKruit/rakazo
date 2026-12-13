@@ -7,9 +7,8 @@ import {
   provisionMessagingIdentity,
   submitConversationInput,
 } from "@rakazo/db";
-import { expect, it, vi } from "vitest";
-import * as reviewer from "../../agent-session/claude-read-only.js";
-import { selectEarlierRoleMaterial } from "../../agent-session/claude-role-opening.js";
+import { expect, it } from "vitest";
+import { earlierRoleMaterial } from "../../agent-session/claude-role-opening.js";
 import { roleArtifactAccess } from "../../artifact-read.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
 
@@ -126,23 +125,18 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       const actor = { spaceId: id, userId: id };
       const roleForRetry = opened[2]!.group;
       const retry = await createThreadMessage(p, {threadId:id,role:"user",blocks:[{kind:"text",text:"Retry the search using the supplied brief."}]});
-      const review = vi.spyOn(reviewer,"readOnlyClaudeTurn").mockResolvedValue({text:original.id,uuid:randomUUID()});
-      let materialMessageId: string | undefined;
       const key = {...actor,threadId:id,botId:id+"-main"};
-      try {
-        materialMessageId = await selectEarlierRoleMaterial(p,key,retry.id,undefined,"Data Engineer",{} as never);
-        expect(materialMessageId).toBe(original.id);
-        expect(await selectEarlierRoleMaterial(p,{...key,threadId:teamThreadId},retry.id,original.id,"Data Engineer",{} as never)).toBeUndefined();
-        // Sample play 12-12: "mark Daniel not a fit in Junior" reached Junior without the link the
-        // recruiter gave earlier in text; Kruit names that message and it travels along.
-        const linkGiven = await createThreadMessage(p,{threadId:id,role:"user",blocks:[{kind:"text",text:"Daniel Kim https://www.linkedin.com/in/sim-daniel"}]});
-        const notFit = await createThreadMessage(p,{threadId:id,role:"user",blocks:[{kind:"text",text:"Mark Daniel not a fit here: too senior"}]});
-        review.mockResolvedValue({text:linkGiven.id,uuid:randomUUID()});
-        expect(await selectEarlierRoleMaterial(p,key,notFit.id,linkGiven.id,"Junior",{} as never)).toBe(linkGiven.id);
-        expect(await selectEarlierRoleMaterial(p,key,notFit.id,undefined,"Junior",{} as never)).toBeUndefined();
-        review.mockResolvedValue({text:"NONE",uuid:randomUUID()});
-        expect(await selectEarlierRoleMaterial(p,key,retry.id,undefined,"Different assignment",{} as never)).toBeUndefined();
-      } finally { review.mockRestore(); }
+      // Kruit names the earlier message (priorMaterialMessageId); code checks only that it is an
+      // earlier recruiter message in this conversation.
+      const materialMessageId = await earlierRoleMaterial(p,key,retry.id,original.id);
+      expect(materialMessageId).toBe(original.id);
+      expect(await earlierRoleMaterial(p,{...key,threadId:teamThreadId},retry.id,original.id)).toBeUndefined();
+      expect(await earlierRoleMaterial(p,key,original.id,retry.id)).toBeUndefined();
+      // Sample play 12-12: "mark Daniel not a fit in Junior" reached Junior without the link the
+      // recruiter gave earlier in text; Kruit names that message and it travels along.
+      const linkGiven = await createThreadMessage(p,{threadId:id,role:"user",blocks:[{kind:"text",text:"Daniel Kim https://www.linkedin.com/in/sim-daniel"}]});
+      const notFit = await createThreadMessage(p,{threadId:id,role:"user",blocks:[{kind:"text",text:"Mark Daniel not a fit here: too senior"}]});
+      expect(await earlierRoleMaterial(p,key,notFit.id,linkGiven.id)).toBe(linkGiven.id);
       const retryInput = {threadId:roleForRetry.thread!.id,botId:key.botId,deliveryKey:"retry",askedMessageId:retry.id};
       const retryDeps = {prisma:p,events:{notify:async()=>{}}};
       await copyRecruiterMessageToRole(retryDeps,{spaceId:id,threadId:id},retryInput);
