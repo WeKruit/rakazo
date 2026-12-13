@@ -158,6 +158,9 @@ describe("development standard", () => {
     expect(at("packages/db/src/x.ts", "`Answer the recruiter using this result. Do not dispatch it again.`")).toEqual([
       "steering-notice",
     ]);
+    expect(at("packages/adapters/src/x.ts", 'additionalContext: "Delivery is confirmed. Complete this handoff with one sentence."')).toEqual([
+      "steering-notice",
+    ]);
     // Facts, instruction homes, tool descriptions, comments and tests pass.
     expect(at("packages/adapters/src/x.ts", '"This arrival covers only its listed senders."')).toEqual([]);
     expect(at("packages/core/src/recruiting-defaults.ts", '"Answer the recruiter in plain words."')).not.toContain(

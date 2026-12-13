@@ -28,7 +28,7 @@ describe("native recruiting approval tool", () => {
       source: { kind: "text", text: "Please keep my work private for this role." },
       sharing: { decision: "withdraw", target: { category: "portfolio" } },
     };
-    expect(() => ArchiveMailMaterialInput.parse({ ...original, channel: "email" })).toThrow("Omit channel and preferredContact");
+    expect(() => ArchiveMailMaterialInput.parse({ ...original, channel: "email" })).toThrow("Omit channel, address and preferredContact");
     expect(ArchiveMailMaterialInput.parse(original).sharing?.decision).toBe("withdraw");
   });
 
@@ -102,7 +102,9 @@ describe("recruiting tool budget", () => {
       // disposition's supplied categories exclude what only reached a calendar or draft.
       // +130 (12-10): the people list filters by state, shown in chat and counted (one people query).
       // +150 (12-11): a requirement carries confirmationRequired, the recruiter's count rule (user card).
-      expect(chars).toBeLessThanOrEqual(97_430);
+      // +130 (12-13): a contact carries its exact address, so a purpose-limited one is kept out of
+      // text sent to others (material-sharing.ts).
+      expect(chars).toBeLessThanOrEqual(97_560);
     },
   );
 });

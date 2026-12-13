@@ -1581,7 +1581,7 @@ async function runClaudeQuery(
                     if (owed) await confirmReturn(owed, e.tool_use_id, receipt);
                     if (opened) return { hookSpecificOutput: {
                       hookEventName: "PostToolUse",
-                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible. Complete this handoff with one brief sentence acknowledging the transfer. The role will handle the request and all follow-up in its own conversation.",
+                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible. The role handles the request and all follow-up in its own conversation.",
                     } };
                   }
                   return {};

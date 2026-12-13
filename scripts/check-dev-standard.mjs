@@ -96,7 +96,7 @@ const INSTRUCTION_HOMES =
   /(?:recruiting-defaults|system-prompt|builtin-skills|builtin-tools|platform-tool-text|task-catalog)\.ts$/;
 /** A sentence in a string that tells the agent what to say, ask or do next in the conversation. */
 const STEERING =
-  /["'`][^"'`]*\b(?:(?:Tell|Ask|Answer|Report|Reply to|Respond to) (?:the recruiter|the user|only|once|questions)|Do not (?:dispatch|repeat|replay|ask|report|tell|reply)|Before ending|Your (?:final )?(?:response|reply|answer) (?:must|should))\b/;
+  /["'`][^"'`]*\b(?:(?:Tell|Ask|Answer|Report|Reply to|Respond to) (?:the recruiter|the user|only|once|questions)|Do not (?:dispatch|repeat|replay|ask|report|tell|reply)|Before ending|Complete (?:this|the) (?:handoff|turn|request)|Your (?:final )?(?:response|reply|answer) (?:must|should))\b/;
 export function steeringText(line) {
   if (/^\s*(?:\/\/|\*|\/\*)/.test(line) || /\bdescri(?:ption|be)\b/.test(line)) return undefined;
   return line.match(STEERING)?.[0];
