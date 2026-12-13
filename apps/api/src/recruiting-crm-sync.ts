@@ -17,6 +17,8 @@ import { getRecruitingCrmData } from "./recruiting.js";
 import type { ThreadTarget } from "./thread-target.js";
 
 const PAGE = 50;
+/** Rows archived per slice once every organization is read (about 1 s of trigger work). */
+const ARCHIVE_BATCH = 2_000;
 const CURSOR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 type CrmRead = (input: RecruitingCrmDataInput) => Promise<RecruitingCrmDataOutput>;
@@ -467,8 +469,21 @@ async function syncSlice(
     if (page.nextOffset !== null && page.items.length) cursor.at.offset = page.nextOffset;
     else advance();
   };
-  if (resumed) await syncPage();
-  const done = cursor.at.g >= cursor.orgs.length;
+  // After the last organization, the pass archives what it did not read, a bounded batch per slice.
+  if (resumed && cursor.at.g < cursor.orgs.length) await syncPage();
+  let done = cursor.at.g >= cursor.orgs.length;
+  if (done) {
+    const left = await recruiting.archiveRecruitingCrmOutsideOrganizations(
+      prisma,
+      actor,
+      cursor.orgs.map((org) => ({ mcpServerId: org.s, organizationId: org.o })),
+      { ...write, limit: ARCHIVE_BATCH },
+    );
+    cursor.totals.roles.archived += left.roles;
+    cursor.totals.contacts.archived += left.contacts;
+    cursor.totals.links.archived += left.links;
+    done = !left.more;
+  }
   const token = done ? null : randomUUID();
   if (token)
     await prisma.recruitingCrmSyncProgress.upsert({
