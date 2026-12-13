@@ -178,7 +178,9 @@ export async function readSentPeople(
       ORDER BY p.email, p.role_id, (p.role_id = ANY(cp.role_ids)) DESC
     )
     SELECT p.email, p.role_id, p.status, p.last_sent_at, p.last_reply_at, p.next_at, p.observed_at,
-      p.emailed, p.waiting, p.replied, COALESCE(p.name, n.name) AS name, r.title AS role_title,
+      p.emailed, p.waiting, p.replied, COALESCE(p.name, n.name) AS name,
+      -- A Contacts person on a CRM role that no product role maps to carries "crm:<id>".
+      COALESCE(r.title, cr."roleLabel") AS role_title,
       -- The same test as an open role: neither the role nor its chat is archived.
       (r.id IS NOT NULL AND (r."archivedAt" IS NOT NULL OR NOT EXISTS (
         SELECT 1 FROM threads t LEFT JOIN chat_groups g ON g.id = t."groupId"
@@ -189,6 +191,8 @@ export async function readSentPeople(
     LEFT JOIN names n ON n.email = p.email AND n.role_id IS NOT DISTINCT FROM p.role_id
     LEFT JOIN recruiting_roles r ON r.id = p.role_id
       AND r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}
+    LEFT JOIN recruiting_crm_roles cr ON p.role_id LIKE 'crm:%' AND cr.id = substr(p.role_id, 5)
+      AND cr."userId" = ${actor.userId} AND cr."spaceId" = ${actor.spaceId}
     ORDER BY GREATEST(p.last_reply_at, p.last_sent_at, p.next_at) DESC NULLS LAST, p.email
   `);
   const iso = (value: Date | null) => value?.toISOString() ?? null;
