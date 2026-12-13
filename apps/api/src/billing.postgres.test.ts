@@ -1,5 +1,10 @@
 import type { BackgroundJob } from "@rakazo/adapter-kit";
-import { BillingEmulator, fulfilMailboxOrders } from "@rakazo/adapters";
+import {
+  BillingEmulator,
+  freeAddressRequest,
+  fulfilMailboxOrders,
+  requestFreeAddress,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { accountPlan, billingAccountForOrganization, createDb } from "@rakazo/db";
@@ -291,5 +296,138 @@ describePostgres("mailbox purchases (PostgreSQL)", () => {
     expect(ordered).toHaveLength(3);
     // Another account's or an organization's customer is not a mailbox purchase.
     expect(await mailboxes.sync("cus_unknown")).toBe(false);
+  });
+});
+
+describePostgres("free sending address (PostgreSQL)", () => {
+  const suffix = `${process.pid}-${Date.now()}`;
+  const users = [`free-addr-a-${suffix}`, `free-addr-b-${suffix}`];
+  const full = `full-${suffix}.com`;
+  const roomy = `roomy-${suffix}.com`;
+  const fresh = `fresh-${suffix}.com`;
+  let prisma: PrismaClient;
+  let close: () => Promise<void>;
+
+  beforeAll(async () => {
+    const db = createDb(databaseUrl!);
+    prisma = db.prisma;
+    close = async () => {
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    };
+    for (const id of users)
+      await prisma.user.create({ data: { id, name: id, email: `${id}@rakazo.test` } });
+  });
+
+  afterAll(async () => {
+    if (!prisma) return;
+    await prisma.sendingMailboxAssignment.deleteMany({ where: { userId: { in: users } } });
+    await prisma.user.deleteMany({ where: { id: { in: users } } });
+    await close();
+  });
+
+  it("orders one address per account on our domain with room, then opens the next of ours", async () => {
+    const [a, b] = users as [string, string];
+    const ordered: { type: string; domain: string; prefix: string; simulation: boolean }[] = [];
+    let roomyCount = 4;
+    const created = new Set<string>();
+    const rest = async (method: string, path: string, body?: unknown) => {
+      if (path.startsWith("/dfy-email-account-orders/accounts"))
+        return {
+          items: [
+            ...Array.from({ length: 5 }, (_, i) => ({
+              email: `n${i}@${full}`,
+              domain: full,
+              email_provider: 1,
+            })),
+            ...Array.from({ length: roomyCount }, (_, i) => ({
+              email: `n${i}@${roomy}`,
+              domain: roomy,
+              email_provider: 1,
+            })),
+          ],
+        };
+      if (path === "/dfy-email-account-orders/domains/check")
+        return { results: [{ domain: fresh, available: true }] };
+      if (path === "/dfy-email-account-orders") {
+        const order = body as {
+          order_type: string;
+          simulation: boolean;
+          items: { domain: string; accounts: { email_address_prefix: string }[] }[];
+        };
+        const item = order.items[0]!;
+        ordered.push({
+          type: order.order_type,
+          domain: item.domain,
+          prefix: item.accounts[0]!.email_address_prefix,
+          simulation: order.simulation,
+        });
+        if (!order.simulation)
+          created.add(`${item.accounts[0]!.email_address_prefix}@${item.domain}`);
+        return {
+          order_is_valid: true,
+          order_placed: !order.simulation,
+          simulation: order.simulation,
+        };
+      }
+      if (method === "GET" && path.startsWith("/accounts/")) {
+        const email = decodeURIComponent(path.slice("/accounts/".length));
+        if (created.has(email)) return { email };
+        throw Object.assign(new Error("not found"), { status: 404 });
+      }
+      throw new Error(`unexpected ${method} ${path}`);
+    };
+    const deps = { prisma, rest, simulate: false, ownDomains: [fresh] };
+
+    // Once per account: the key refuses a second request.
+    expect(await requestFreeAddress(prisma, a, { firstName: "José", lastName: "Núñez" })).toBe(
+      true,
+    );
+    expect(await requestFreeAddress(prisma, a, { firstName: "Other", lastName: "Name" })).toBe(
+      false,
+    );
+    expect(await fulfilMailboxOrders(deps, a)).not.toBeNull();
+    expect(ordered.at(-1)).toEqual({
+      type: "extra_accounts",
+      domain: roomy,
+      prefix: "jose.nunez",
+      simulation: false,
+    });
+    expect(await freeAddressRequest(prisma, a)).toEqual({
+      state: "setting_up",
+      email: `jose.nunez@${roomy}`,
+    });
+    expect(await fulfilMailboxOrders(deps, a)).toBeNull();
+    expect(await freeAddressRequest(prisma, a)).toEqual({
+      state: "ready",
+      email: `jose.nunez@${roomy}`,
+    });
+    expect(
+      await prisma.sendingMailboxAssignment.findMany({
+        where: { userId: a },
+        select: { email: true, displayName: true },
+      }),
+    ).toEqual([{ email: `jose.nunez@${roomy}`, displayName: "José Núñez" }]);
+    // Paid-pack bookkeeping never releases the free address.
+    await fulfilMailboxOrders(deps, a);
+    expect((await freeAddressRequest(prisma, a))?.state).toBe("ready");
+
+    // Our domains are full now: the next account opens the next domain of ours, as a quote only.
+    roomyCount = 5;
+    await requestFreeAddress(prisma, b, { firstName: "Ann", lastName: "Lee" });
+    expect(await fulfilMailboxOrders({ ...deps, simulate: true }, b)).toBeNull();
+    expect(ordered.at(-1)).toEqual({
+      type: "dfy",
+      domain: fresh,
+      prefix: "ann.lee",
+      simulation: true,
+    });
+    expect(
+      await prisma.accountMailboxOrder.findUnique({
+        where: { userId_pack: { userId: b, pack: 0 } },
+        select: { status: true, email: true },
+      }),
+    ).toEqual({ status: "simulated", email: `ann.lee@${fresh}` });
+    expect(await prisma.sendingMailboxAssignment.count({ where: { userId: b } })).toBe(0);
   });
 });

@@ -15,6 +15,7 @@ import {
   ByteLimitError,
   computerControlExpireJobKey,
   discoveryWarmJob,
+  mailboxOrderJob,
   pollCloseJob,
   routineJobKey,
   routineWakeupJob,
@@ -81,6 +82,7 @@ import {
   executeRecruitingSequence,
   expireComputerControl,
   fillRecruitingRoleProfiles,
+  freeAddressRequest,
   getGlobalRecruitingInbox,
   getGlobalRecruitingInboxSummary,
   hasActiveComputerControl,
@@ -118,6 +120,7 @@ import {
   readRecruitingAccountView,
   releaseComputerExecutionLease,
   replaceComputer,
+  requestFreeAddress,
   requirementsEdit,
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
@@ -1708,6 +1711,18 @@ export function createRouter(deps: RouterDeps) {
           update: { planId: plan.id, assignedByUserId: context.actor.userId },
         });
         return { userId: user.id, planId: plan.id };
+      }),
+      setMailboxOrders: authed.deployment.setMailboxOrders.handler(async ({ context, input }) => {
+        if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+        const settings = await (deps.deploymentOwnerPrisma ?? deps.prisma).deploymentSettings.update({
+          where: { id: "default" },
+          data: {
+            ...(input.live === undefined ? {} : { mailboxOrdersLive: input.live }),
+            ...(input.ownDomains === undefined ? {} : { ownSendingDomains: input.ownDomains }),
+          },
+          select: { mailboxOrdersLive: true, ownSendingDomains: true },
+        });
+        return { live: settings.mailboxOrdersLive, ownDomains: settings.ownSendingDomains };
       }),
       addPoolMailboxes: authed.deployment.addPoolMailboxes.handler(async ({ context, input }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
@@ -5692,7 +5707,22 @@ export function createRouter(deps: RouterDeps) {
         return {
           sendingAddress: await accountSendingAddress(deps.prisma, scope),
           sendingIncluded: plan !== null,
+          addressRequest: await freeAddressRequest(deps.prisma, scope.userId),
         };
+      }),
+      claimAddress: authed.onboarding.claimAddress.handler(async ({ context, input }) => {
+        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
+        const existing = await freeAddressRequest(deps.prisma, scope.userId);
+        if (existing) return existing;
+        // Accounts we provide sending for, while they hold no address (docs/superpowers/plans/
+        // 2026-12-13-free-sending-address.md).
+        if (!(await accountPlan(deps.prisma, scope.userId)))
+          throw new ORPCError("FORBIDDEN", { message: "This account's sending is set up by us." });
+        if (await accountSendingAddress(deps.prisma, scope))
+          throw new ORPCError("CONFLICT", { message: "This account already has a sending address." });
+        if (await requestFreeAddress(deps.prisma, scope.userId, input))
+          await deps.jobs.enqueue(mailboxOrderJob(scope.userId));
+        return (await freeAddressRequest(deps.prisma, scope.userId))!;
       }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);

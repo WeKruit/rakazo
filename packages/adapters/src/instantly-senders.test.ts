@@ -196,7 +196,7 @@ function fixture(limit = 2, senderSelfSetup = true) {
     externalEffect: effect,
     recruitingRoleCampaign: roles.delegate,
     recruitingSendingMailbox: senders.delegate,
-    accountMailboxOrder: { findMany: vi.fn(async () => []) },
+    accountMailboxOrder: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => null) },
     sendingMailboxAssignment: {
       findMany: vi.fn(async ({ where }: any) =>
         assignments.filter((row) => row.userId === where.userId),

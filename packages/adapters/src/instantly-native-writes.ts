@@ -944,7 +944,8 @@ export async function lastUsedMailbox(
   return row?.eaccount ?? null;
 }
 
-const NO_MAILBOX = "No sending mailbox is set up for this account yet";
+const NO_MAILBOX =
+  "No sending mailbox is set up for this account yet. The account's free sending address is requested on Home (Get set up) or in Settings, Usage.";
 class NoMailboxError extends Error {
   constructor(message = NO_MAILBOX) {
     super(message);

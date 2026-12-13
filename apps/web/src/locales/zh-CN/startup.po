@@ -6145,3 +6145,31 @@ msgstr "你的套餐最多可加入 {allowed} 位候选名单。"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved emails stay unchanged."
 msgstr "你已保存的邮件不会改变。"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not request your address. Try again."
+msgstr "没能申请地址，请再试一次。"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not set up your address. We are on it."
+msgstr "地址没能建好，我们正在处理。"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "First name"
+msgstr "名"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Get my address"
+msgstr "获取我的地址"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Last name"
+msgstr "姓"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up {email}"
+msgstr "正在建立 {email}"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up your address"
+msgstr "正在建立你的地址"
