@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { hasReadableResumeSource, needsResumeReview, resumeProfileSections, type ListedMailMaterial } from "@rakazo/contracts";
+import { hasReadableResumeSource, needsResumeReview, resumeProfileSections, type ListCandidateMaterialsResult, type ListedMailMaterial } from "@rakazo/contracts";
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@rakazo/ui-web";
 import type { RecruitingTabProps } from "./shared";
@@ -181,6 +181,91 @@ export function useCandidateMailMaterials(
   );
 }
 
+type PersonRole = { id: string; title: string; groupId?: string | null; candidateKey?: string | null };
+
+/** The person's materials key inside one role: a CRM key as stored, a search key under "sourced:". */
+function roleMaterialKey(role: PersonRole) {
+  const key = role.candidateKey;
+  if (!key || !role.groupId) return undefined;
+  return key.startsWith("crm:") ? key : `sourced:${key}`;
+}
+
+/**
+ * The person's materials in every role they are in, for a view that is not inside one role (all
+ * contacts): each role's own scoped read, so a résumé filed in one role is not hidden by opening
+ * the person from another.
+ */
+export function useAllRolesMailMaterials(
+  roles: readonly PersonRole[] | undefined,
+  refreshSignal?: number,
+) {
+  const inRoles = (roles ?? []).flatMap((role) => {
+    const key = roleMaterialKey(role);
+    return key ? [{ role, key }] : [];
+  });
+  const read = useKeyedRead(
+    inRoles.length > 1
+      ? JSON.stringify(["mail-materials-all-roles", inRoles.map(({ role, key }) => [role.id, key])])
+      : null,
+    () =>
+      Promise.all(
+        inRoles.map(async ({ role, key }) => ({
+          role,
+          result: await rpc.recruiting.notes.materials({ roleId: role.id, candidateKeys: [key] }),
+        })),
+      ),
+    {},
+    refreshSignal,
+  );
+  return Object.assign(read, { multipleRoles: inRoles.length > 1 });
+}
+
+/** The person's materials from each role that has any, under that role's title. */
+export function AllRolesMailMaterials({
+  read,
+  candidateName,
+  existingResume,
+}: {
+  read: ReturnType<typeof useAllRolesMailMaterials>;
+  candidateName?: string | null;
+  existingResume?: ReactNode;
+}) {
+  const filed = (read.data ?? []).filter(({ result }) => result.items.length);
+  if (read.failed)
+    return (
+      <p className="text-xs text-muted-foreground">
+        <Trans>Could not read the candidate’s submitted materials.</Trans>
+      </p>
+    );
+  if (!read.data) return null;
+  if (!filed.length)
+    return (
+      <>
+        {existingResume}
+        <p className="text-xs text-muted-foreground">
+          <Trans>No email materials are filed for this candidate in any role.</Trans>
+        </p>
+      </>
+    );
+  return (
+    <div className="space-y-6">
+      {filed.map(({ role, result }) => (
+        <section key={role.id} aria-label={role.title} className="space-y-2">
+          <h3 className="text-[13px] text-muted-foreground">{role.title}</h3>
+          <CandidateMailMaterials
+            read={{ data: result, failed: false }}
+            candidateName={candidateName}
+            roleTitle={role.title}
+            roleId={role.id}
+            conversation={{ groupId: role.groupId! }}
+            contactsShown
+          />
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /** The saved file behind a résumé, when the product holds a copy it can show. */
 function resumeFile(item: ListedMailMaterial) {
   const source = item.source;
@@ -251,7 +336,7 @@ export function CandidateMailMaterials({
   contactsShown = false,
   ...context
 }: {
-  read: ReturnType<typeof useCandidateMailMaterials>;
+  read: { data?: ListCandidateMaterialsResult; failed?: boolean };
   existingResume?: ReactNode;
   contactsShown?: boolean;
 } & OriginalContext) {

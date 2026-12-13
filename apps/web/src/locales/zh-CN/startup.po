@@ -47,6 +47,11 @@ msgstr "{0, plural, other {# 件事需要你处理}}"
 msgid "{0, plural, one {# person with email} other {# people with email}}"
 msgstr "{0, plural, other {# 人有邮箱}}"
 
+#. placeholder {0}: row.name
+#: src/components/StandingChoicesSettings.tsx
+msgid "{0} (paused)"
+msgstr "{0}（已暂停）"
+
 #. placeholder {0}: campaign.leads.length
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "{0} contacts loaded · coverage incomplete"
@@ -129,10 +134,6 @@ msgstr "已选 {0} 人"
 #. placeholder {0}: people.length
 #. placeholder {0}: progress.shortlistedCount
 #: src/pages/recruiting/CalibrationRound.tsx
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{found} of {target} found"
-msgstr "已找到 {found} / {target} 人"
-
 #: src/pages/recruiting/SearchRequestProgress.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
@@ -220,6 +221,10 @@ msgstr "{count} 年"
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days} 天前"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{found} of {target} found"
+msgstr "已找到 {found} / {target} 人"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "{hidden, plural, one {+# earlier step} other {+# earlier steps}}"
@@ -486,6 +491,7 @@ msgstr "全部回复"
 msgid "All role match grades"
 msgstr "全部岗位匹配评级"
 
+#: src/components/StandingChoicesSettings.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
@@ -509,7 +515,6 @@ msgid "All statuses"
 msgstr "全部状态"
 
 #: src/pages/InternalCostsSettingsPanel.tsx
-#: src/pages/recruiting/AccountSequences.tsx
 msgid "All time"
 msgstr "全部时间"
 
@@ -782,6 +787,7 @@ msgid "Bounce rate"
 msgstr "退信率"
 
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
@@ -1243,7 +1249,6 @@ msgid "Contacts"
 msgstr "联系人"
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Continue"
 msgstr "继续"
@@ -1471,6 +1476,10 @@ msgstr "无法加载搜索结果"
 msgid "Could not load sign-in options"
 msgstr "无法加载登录选项"
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not load standing choices"
+msgstr "无法加载固定选择"
+
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Could not load the complete message."
 msgstr "无法加载完整邮件。"
@@ -1545,9 +1554,17 @@ msgstr "无法读取候选人记录。"
 msgid "Could not read this cohort."
 msgstr "无法读取此统计群体。"
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not remove it"
+msgstr "无法移除"
+
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Could not reopen this role."
 msgstr "无法重新打开这个岗位。"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not request your address. Try again."
+msgstr "没能申请地址，请再试一次。"
 
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
@@ -1596,6 +1613,10 @@ msgstr "无法发送"
 #: src/pages/Auth.tsx
 msgid "Could not send. Try again in a minute."
 msgstr "发送失败，请稍后再试。"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not set up your address. We are on it."
+msgstr "地址没能建好，我们正在处理。"
 
 #: src/components/ArtifactFileCard.tsx
 msgid "Could not show this document. Download it instead."
@@ -1990,6 +2011,7 @@ msgstr "更早的草稿"
 msgid "Earliest observed contact in period"
 msgstr "期间内最早观察到的联系"
 
+#: src/components/StandingChoicesSettings.tsx
 #: src/pages/recruiting/NotesTab.tsx
 #: src/pages/recruiting/TasksTab.tsx
 msgid "Edit"
@@ -2036,6 +2058,7 @@ msgid "Email content unavailable."
 msgstr "暂无邮件内容。"
 
 #: src/pages/recruiting/ContactsTab.tsx
+#: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email draft"
 msgstr "邮件草稿"
 
@@ -2115,6 +2138,10 @@ msgstr "按职位查看邮件"
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Emails sent"
 msgstr "已发送的邮件"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Emails to candidates go out from {email}"
+msgstr "发给候选人的邮件从 {email} 发出"
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Emails to send"
@@ -2331,6 +2358,10 @@ msgstr "已完成。"
 msgid "Fired"
 msgstr "已触发"
 
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "First name"
+msgstr "名"
+
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "First page"
 msgstr "第一页"
@@ -2400,6 +2431,10 @@ msgstr "有缺口"
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Get credentials"
 msgstr "获取凭据"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Get my address"
+msgstr "获取我的地址"
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Global search"
@@ -2700,6 +2735,10 @@ msgstr "最近联系"
 msgid "Last email"
 msgstr "上一封"
 
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Last name"
+msgstr "姓"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Last replied"
 msgstr "最近回复"
@@ -2809,6 +2848,7 @@ msgstr "正在加载追踪…"
 #: src/components/BackgroundTasks.tsx
 #: src/components/markdown-link-prompt.tsx
 #: src/components/StageTranscript.tsx
+#: src/components/StandingChoicesSettings.tsx
 #: src/pages/Auth.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SendQueue.tsx
@@ -3033,6 +3073,7 @@ msgstr "月"
 msgid "months"
 msgstr "个月"
 
+#: src/pages/recruiting/ProfileSequenceHistory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "More"
 msgstr "更多"
@@ -3071,6 +3112,7 @@ msgstr "静音"
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Name"
 msgstr "名称"
@@ -3402,6 +3444,10 @@ msgstr "暂无用量"
 msgid "None"
 msgstr "无"
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "None yet."
+msgstr "暂无。"
+
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
 msgstr "非"
@@ -3511,6 +3557,7 @@ msgid "Only the start of this email is shown."
 msgstr "只显示了这封邮件的开头。"
 
 #: src/components/markdown-link-prompt.tsx
+#: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/shell/KruitDock.tsx
 #: src/pages/shell/ShellPanelContent.tsx
 #: src/pages/ShellMessage.tsx
@@ -3788,6 +3835,7 @@ msgstr "暂停发送"
 
 #: src/components/ToolActivityDisclosure.tsx
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Paused"
@@ -3797,6 +3845,7 @@ msgstr "已暂停"
 msgid "People"
 msgstr "人员"
 
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "People emailed"
 msgstr "已发邮件的人"
@@ -3833,6 +3882,10 @@ msgstr "请从目录中选择模型。"
 #: src/lib/model-connection-preflight.ts
 msgid "Pick a model from the list or enter a model id served by this endpoint."
 msgstr "请从列表中选择模型，或输入此端点提供的模型 ID。"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Preferences"
+msgstr "偏好"
 
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Preferred"
@@ -4130,6 +4183,7 @@ msgstr "交还控制权"
 msgid "Reminder"
 msgstr "提醒"
 
+#: src/components/StandingChoicesSettings.tsx
 #: src/pages/recruiting/NotesTab.tsx
 msgid "Remove"
 msgstr "移除"
@@ -4198,6 +4252,7 @@ msgstr "重新打开{0}"
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Replied"
@@ -4459,6 +4514,7 @@ msgstr "此草稿编辑器不支持修改富文本格式、回复线程、签名
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4803,6 +4859,17 @@ msgstr "搜索进度更新延迟，系统会自动重试。"
 msgid "Search…"
 msgstr "搜索…"
 
+#. placeholder {0}: progress.sourceProgress.sources
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Searching, {0} profiles read"
+msgstr "搜索中，已查看 {0} 份资料"
+
+#. placeholder {0}: progress.sourceProgress.steps
+#. placeholder {1}: progress.sourceProgress.sources
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Searching, step {0}, {1} profiles read"
+msgstr "搜索第 {0} 步，已查看 {1} 份资料"
+
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Searching…"
@@ -4874,6 +4941,10 @@ msgstr "发送删除验证码"
 msgid "Send feedback"
 msgstr "发送反馈"
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "Send first emails without asking"
+msgstr "首封邮件直接发送，不再询问"
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Send now"
 msgstr "现在发送"
@@ -4885,6 +4956,10 @@ msgstr "发送结果未知"
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Send recorded"
 msgstr "已记录发送"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Send replies without asking"
+msgstr "回复直接发送，不再询问"
 
 #: src/pages/Auth.tsx
 msgid "Send reset link"
@@ -4911,6 +4986,10 @@ msgstr "未提供发件人"
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Sender unavailable"
 msgstr "发件人不可用"
+
+#: src/components/MailReplyAskContent.tsx
+msgid "Sending also holds these times on your calendar, privately, until they choose:"
+msgstr "发送后，这些时间会在你的日历上私下占住，直到对方选定："
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Sending hours and time zone apply to every email here."
@@ -4947,6 +5026,7 @@ msgstr "正在发送…"
 #: src/pages/Auth.tsx
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/EmailConversation.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Sent"
 msgstr "已发送"
@@ -4977,6 +5057,14 @@ msgstr "服务器 URL"
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Set up this CRM role’s recruiting workspace so I can manage its shortlist."
 msgstr "为此 CRM 岗位设置招聘工作区，以便我管理其候选名单。"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up {email}"
+msgstr "正在建立 {email}"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up your address"
+msgstr "正在建立你的地址"
 
 #: src/components/call/CallCard.tsx
 #: src/pages/shell/ShellPanelContent.tsx
@@ -5069,6 +5157,7 @@ msgstr "收起"
 
 #: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Show more"
 msgstr "显示更多"
@@ -5194,17 +5283,6 @@ msgstr "原文"
 msgid "Source unavailable"
 msgstr "来源不可用"
 
-#. placeholder {0}: progress.sourceProgress.sources
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Searching, {0} profiles read"
-msgstr "搜索中，已查看 {0} 份资料"
-
-#. placeholder {0}: progress.sourceProgress.steps
-#. placeholder {1}: progress.sourceProgress.sources
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Searching, step {0}, {1} profiles read"
-msgstr "搜索第 {0} 步，已查看 {1} 份资料"
-
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Sources"
 msgstr "来源"
@@ -5224,6 +5302,10 @@ msgstr "已达到费用上限"
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO 暂时不可用，请重试。"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Standing choices"
+msgstr "固定选择"
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Start"
@@ -5252,6 +5334,7 @@ msgstr "陈述"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr "状态"
@@ -5319,6 +5402,7 @@ msgstr "停止示范"
 msgid "Stop-on-reply behavior is not reported."
 msgstr "未提供收到回复后的停止设置。"
 
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Stopped"
 msgstr "已停止"
@@ -5564,10 +5648,6 @@ msgstr "此 Bot 运行在这台电脑上，而不是 Linux 桌面。Shell 和文
 msgid "This email has instructions aimed at the assistant. None were followed:"
 msgstr "这封邮件里有给助手的指令，都没有执行："
 
-#: src/components/MailReplyAskContent.tsx
-msgid "Sending also holds these times on your calendar, privately, until they choose:"
-msgstr "发送后，这些时间会在你的日历上私下占住，直到对方选定："
-
 #: src/components/ArtifactFileCard.tsx
 msgid "This file is not valid UTF-8 text."
 msgstr "这个文件不是有效的 UTF-8 文本。"
@@ -5810,6 +5890,7 @@ msgstr "待确认"
 msgid "Unsaved changes"
 msgstr "未保存的更改"
 
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Unsubscribed"
@@ -5998,6 +6079,7 @@ msgid "Waiting on you"
 msgstr "等你处理"
 
 #: src/pages/recruiting/SendQueue.tsx
+#: src/pages/recruiting/SentPeople.tsx
 msgid "Waiting to send"
 msgstr "等待发送"
 
@@ -6145,35 +6227,3 @@ msgstr "你的套餐最多可加入 {allowed} 位候选名单。"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved emails stay unchanged."
 msgstr "你已保存的邮件不会改变。"
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Could not request your address. Try again."
-msgstr "没能申请地址，请再试一次。"
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Could not set up your address. We are on it."
-msgstr "地址没能建好，我们正在处理。"
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "First name"
-msgstr "名"
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Get my address"
-msgstr "获取我的地址"
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Last name"
-msgstr "姓"
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Setting up {email}"
-msgstr "正在建立 {email}"
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Setting up your address"
-msgstr "正在建立你的地址"
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Emails to candidates go out from {email}"
-msgstr "发给候选人的邮件从 {email} 发出"

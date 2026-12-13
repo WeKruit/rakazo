@@ -774,7 +774,6 @@ msgstr "后端工程师 · 柏林"
 msgid "Bearer token"
 msgstr "Bearer token"
 
-
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
 msgstr "账单"
@@ -1994,7 +1993,6 @@ msgid "Create this sending address?"
 msgstr "创建这个发件邮箱？"
 
 #: src/components/AskCard.tsx
-#: src/pages/recruiting/SequenceTab.tsx
 msgid "Created"
 msgstr "已创建"
 
@@ -2075,7 +2073,6 @@ msgstr "当前简历"
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
-#: src/pages/recruiting/SequenceTab.tsx
 msgid "Current role"
 msgstr "当前职位"
 
@@ -2516,7 +2513,9 @@ msgstr "邮件已定时"
 msgid "Email sent"
 msgstr "邮件已发送"
 
+#: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
+#: src/pages/recruiting/SequenceTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Emails"
 msgstr "邮件"
@@ -3863,6 +3862,10 @@ msgid "No conversation yet."
 msgstr "尚无对话。"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in any role."
+msgstr "此候选人在所有岗位中都没有存档的邮件材料。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "No email materials are filed for this candidate in this role."
 msgstr "这位候选人在本岗位尚无已归档的邮件材料。"
 
@@ -3884,6 +3887,7 @@ msgid "No emails sent yet."
 msgstr "还没有发出邮件。"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+#: src/pages/recruiting/SequenceTab.tsx
 msgid "No emails yet."
 msgstr "还没有邮件。"
 
@@ -4734,7 +4738,6 @@ msgstr "前五天"
 msgid "Previously processing"
 msgstr "之前处理中"
 
-#: src/pages/recruiting/SequenceTab.tsx
 #: src/pages/Welcome.tsx
 msgid "Privacy"
 msgstr "隐私"
@@ -5870,6 +5873,10 @@ msgstr "发送结果待核实"
 msgid "Send with Enter"
 msgstr "按 Enter 发送"
 
+#: src/components/AskCard.tsx
+msgid "Send, and don't ask again for this role"
+msgstr "发送，这个职位以后同类邮件不再问我"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Sender unavailable"
 msgstr "发件人不可用"
@@ -5918,6 +5925,14 @@ msgstr "发送时间"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Sent emails"
 msgstr "已发邮件"
+
+#: src/components/AskCard.tsx
+msgid "Sent without asking, as you chose for this role"
+msgstr "已直接发送（你选过这个职位不再询问）"
+
+#: src/components/AskCard.tsx
+msgid "Sent; this role won't ask again"
+msgstr "已发送，这个职位以后不再询问"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Sentry alert"
@@ -6206,6 +6221,7 @@ msgid "Starting…"
 msgstr "正在开始…"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Status"
@@ -6369,6 +6385,10 @@ msgstr "找不到此文件，或文件未公开。"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "The last check failed"
 msgstr "上次检查失败"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "The name candidates see"
+msgstr "候选人看到的名字"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "The saved check returned no matching records. It does not confirm the entire account is empty."
@@ -6948,59 +6968,3 @@ msgstr "你的任务"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "未保存的更改将丢失。"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "a role"
-msgstr "某个职位"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Send first emails for {role} without asking"
-msgstr "{role}：首封邮件直接发送，不再询问"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Send replies for {role} without asking"
-msgstr "{role}：回复直接发送，不再询问"
-
-#: src/components/AskCard.tsx
-msgid "Send, and don't ask again for this role"
-msgstr "发送，这个职位以后同类邮件不再问我"
-
-#: src/components/AskCard.tsx
-msgid "Sent without asking, as you chose for this role"
-msgstr "已直接发送（你选过这个职位不再询问）"
-
-#: src/components/AskCard.tsx
-msgid "Sent; this role won't ask again"
-msgstr "已发送，这个职位以后不再询问"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Standing choices"
-msgstr "长期选择"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Send replies without asking"
-msgstr "回复邮件直接发送，不再问我"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Send first emails without asking"
-msgstr "首封邮件直接发送，不再问我"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "{0} (paused)"
-msgstr "{0}（已暂停）"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "None yet."
-msgstr "还没有。"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Could not load standing choices"
-msgstr "无法读取长期选择"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Could not remove it"
-msgstr "无法移除"
-
-#: src/pages/recruiting/SetupChecklist.tsx
-msgid "The name candidates see"
-msgstr "候选人看到的名字"
