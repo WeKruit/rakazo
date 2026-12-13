@@ -689,7 +689,6 @@ async function runJourney() {
     evidence.passed = true;
     return;
   }
-  evidence.interest = await observeOriginal(fresh);
   assert.equal(pending.block.mailReply.inReplyTo.roleId, roleId);
   assert.equal(pending.block.mailReply.inReplyTo.emailId, fresh.id);
   assert.equal(pending.block.mailReply.inReplyTo.threadId, newThread);
@@ -793,6 +792,9 @@ async function runJourney() {
   await wait("approved role turn finished", () =>
     app.prisma.run.findFirst({ where: { id: pending.runId, status: "completed" } }),
   );
+  // The role may file the original after the reply card it opens in the same turn, so the filing
+  // is read once that turn finishes, not before the card is answered.
+  evidence.interest = await observeOriginal(fresh);
   if (browserMode) {
     evidence.approvalInputs = await app.prisma.sessionInput.findMany({
       where: {
