@@ -23,6 +23,7 @@ import {
   schedulingPlanReview,
 } from "../../../recruiting-scheduling.js";
 import { takeOpenQuestions } from "../../../reply-open-questions.js";
+import { releaseCalendarHolds, roleCalendarHolds } from "../../../recruiting/scheduling/calendar-holds.js";
 import type { SendToolDefinition, ToolCall } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import type { ConnectorSend } from "./sends.js";
@@ -138,6 +139,14 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
             confirmationStatus: plan.confirmationStatus,
           })),
           freeTimes: listed.slots.map(({ start, lengthInMinutes }) => ({ start, lengthInMinutes })),
+          // Busy on the calendar because this role proposed them to a candidate (calendar-holds.ts).
+          heldForProposals: turn.thread.activeRecruitingRoleId
+            ? await roleCalendarHolds(deps.prisma, {
+                spaceId: turn.run.spaceId,
+                userId: turn.run.userId,
+                roleId: turn.thread.activeRecruitingRoleId,
+              })
+            : [],
           partial: listed.partial,
         };
       } catch (error) {
@@ -338,6 +347,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       let operation: Operation;
       let target: ReturnType<typeof boundTarget>;
       let schedulingCandidate: string | undefined;
+      let heldFor: { roleId: string; email: string } | undefined;
       try {
         // The time booked is the time on the card: the plan, its hash and this request are the
         // ones the card showed, or nothing is sent (R4 E20).
@@ -354,6 +364,8 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           throw new IsolationError();
         operation = evidence.operation;
         if (operation === "confirm") schedulingCandidate = plan.candidate.email;
+        if (operation === "book" && plan.candidate.email && turn.thread.activeRecruitingRoleId)
+          heldFor = { roleId: turn.thread.activeRecruitingRoleId, email: plan.candidate.email };
         target = boundTarget(request, effect.kind);
         assertSchedulingCall(plan, operation, target.route, target.args);
         if (operation === "book" && plan.interviewerIsOrganizer)
@@ -367,7 +379,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       } catch (error) {
         throw unavailable(error, "SCHEDULING_PLAN_CHANGED");
       }
-      return send(
+      const outcome = await send(
         call,
         {
           tool: target.tool,
@@ -377,6 +389,20 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         effectId,
         operation === "confirm" ? { schedulingConfirmationEffectId: effectId } : {},
       );
+      // A booked candidate's proposed-time holds end (calendar-holds.ts).
+      if (operation === "book" && outcome.status === "sent" && heldFor && deps.connector) {
+        const released = await releaseCalendarHolds(
+          { prisma: deps.prisma, connector: deps.connector },
+          turn.context,
+          { spaceId: turn.run.spaceId, userId: turn.run.userId, roleId: heldFor.roleId, candidateEmail: heldFor.email },
+        ).catch(() => 0);
+        if (released) {
+          const result = outcome.result && typeof outcome.result === "object" && !Array.isArray(outcome.result)
+            ? outcome.result : { result: outcome.result };
+          return { ...outcome, result: { ...result, releasedCalendarHolds: released } as JsonValue };
+        }
+      }
+      return outcome;
     },
   };
 }

@@ -1839,6 +1839,7 @@ model RecruitingRole {
   campaigns RecruitingRoleCampaign[]
   campaignInterest RecruitingCampaignInterest[]
   outreachPeople RecruitingOutreachPerson[]
+  calendarHolds RecruitingCalendarHold[]
   crmWorkspaceAttachment RecruitingCrmWorkspaceAttachment?
   crmBindingEffectId String? @unique
   crmBindingEffect ExternalEffect? @relation("RecruitingCrmBinding", fields: [crmBindingEffectId], references: [id], onDelete: NoAction)
@@ -2761,4 +2762,30 @@ model RecruitingInterviewEvent {
   @@id([roleId, eventId])
   @@index([roleId, start], map: "recruiting_interview_events_role_start")
   @@map("recruiting_interview_events")
+}
+
+/// A private, guest-less busy event on the recruiter's calendar for an interview time proposed to a
+/// candidate: placed when the proposing reply is sent, released at that candidate's booking or when
+/// newer times are proposed.
+model RecruitingCalendarHold {
+  id String @id
+  userId String
+  spaceId String
+  roleId String
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  candidateEmail String
+  calendarSourceId String
+  replyEffectId String
+  /// The calendar's event id; null when placing it failed (error says why).
+  eventId String?
+  startAt DateTime
+  endAt DateTime
+  /// held | released | failed
+  status String
+  error String?
+  createdAt DateTime @default(now())
+  releasedAt DateTime?
+  @@unique([replyEffectId, startAt], map: "recruiting_calendar_holds_reply_start_key")
+  @@index([userId, spaceId, roleId, status], map: "recruiting_calendar_holds_role_idx")
+  @@map("recruiting_calendar_holds")
 }

@@ -23,6 +23,7 @@ import { classifyInstantlyReplyReceipt } from "../../instantly-reply.js";
 import { gmailReplyRoute, mailReplyFromKnownAnchor, readGmailReplyCard } from "../../mail-reply.js";
 import { mcpObject } from "../../recruiting/search/research.js";
 import { openQuestionsForEmail, takeOpenQuestions } from "../../reply-open-questions.js";
+import { placeCalendarHolds, takeProposedTimes } from "../../recruiting/scheduling/calendar-holds.js";
 import { htmlToPlainText } from "../../web/keyless-http-web.js";
 import { reviewRoleMaterialShare } from "./connector/material-review.js";
 import type { SendOutcome, SendRequest, SettledSend, ToolCall, ToolScope } from "./contract.js";
@@ -123,7 +124,8 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       const context = await deps.context(call.scope, call);
       const taken = takeOpenQuestions(raw);
       const open = taken.open;
-      let args = taken.args;
+      const proposed = takeProposedTimes(taken.args);
+      let args = proposed.args;
       const roleId = await roleOf(call);
       // A role file goes as a link at the end of the body (file-link.ts): the provider's reply
       // takes no file, and the card shows the exact text with the link the person will get.
@@ -195,6 +197,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       }
       if (roleId) draft.inReplyTo.roleId = roleId;
       if (open.length) draft.openQuestions = open;
+      if (proposed.times.length) draft.proposedTimes = proposed.times;
       if (fileLink) {
         // The candidate's sharing decision on this file is checked before a card opens.
         const refusal = await reviewRoleMaterialShare(
@@ -298,6 +301,23 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       }
       const current = await deps.prisma.externalEffect.findFirst({ where: { id: effectId } });
       const state = current ? mailReplyState(draft, current) : undefined;
+      // The times the sent reply offered are held on the recruiter's calendar (calendar-holds.ts).
+      const context = await deps.context(call.scope, call);
+      const calendarHolds =
+        state?.status === "sent" && draft.proposedTimes?.length && draft.inReplyTo.roleId && draft.to[0]
+          ? await placeCalendarHolds(
+              deps,
+              context,
+              {
+                spaceId: call.scope.spaceId,
+                userId: context.userId,
+                roleId: draft.inReplyTo.roleId,
+                candidateEmail: draft.to[0],
+                replyEffectId: effectId,
+              },
+              draft.proposedTimes,
+            ).catch((error: unknown) => [{ status: "failed" as const, error: String(error).slice(0, 300) }])
+          : undefined;
       await publishMailReplyCard(deps.prisma, call.scope, effectId).catch(() => undefined);
       const answered =
         state?.status === "sent"
@@ -311,6 +331,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
         status: state?.status ?? "unknown",
         ...(state?.status === "sent" ? { sentBody: state.body } : {}),
         ...(answered.length ? { answeredOpenQuestions: answered } : {}),
+        ...(calendarHolds ? { calendarHolds } : {}),
       };
       const result = object(outcome.result);
       return {

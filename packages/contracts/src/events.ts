@@ -301,6 +301,11 @@ export const MailReplySchema = z.strictObject({
   error: z.string().optional(),
   /** The candidate's questions that the agent says nothing the recruiter said or saved answers. */
   openQuestions: z.array(z.string().min(1).max(500)).max(20).optional(),
+  /** Interview times the reply offers; each is held privately on the recruiter's calendar once sent. */
+  proposedTimes: z
+    .array(z.strictObject({ start: IsoDate, lengthInMinutes: z.number().int().min(5).max(480) }))
+    .max(6)
+    .optional(),
 });
 export type MailReply = z.infer<typeof MailReplySchema>;
 export const AskAnswerSchema = z.union([
@@ -1034,7 +1039,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 37;
+export const EVENT_FORMAT_VERSION = 38;
 
 export const ProductEventSchema = z
   .object({
