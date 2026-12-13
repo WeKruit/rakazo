@@ -52,7 +52,7 @@ suite("deleting a conversation that holds a role", () => {
   });
 
   // A delete checks every table that refers to the deleted row. Without an index that starts with
-  // the referring columns, that check reads the whole table: on production deleting a nearly empty
+  // the referring columns (a partial index can't serve it), that check reads the whole table: on production deleting a nearly empty
   // account took 68-90 s and timed out (12-13), reading the 865 MB Contacts table by space.
   it("indexes every foreign key, so a delete never reads a whole referring table", async () => {
     const unindexed = await prisma.$queryRawUnsafe<{ fk: string }[]>(`
@@ -61,7 +61,7 @@ suite("deleting a conversation that holds a role", () => {
         JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum) || ')' AS fk
       FROM pg_constraint con
       WHERE con.contype = 'f' AND con.connamespace = 'public'::regnamespace
-        AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = con.conrelid
+        AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = con.conrelid AND i.indpred IS NULL
           AND (i.indkey::int2[])[0:array_length(con.conkey, 1) - 1] @> con.conkey
           AND (i.indkey::int2[])[0:array_length(con.conkey, 1) - 1] <@ con.conkey)
       ORDER BY 1`);
