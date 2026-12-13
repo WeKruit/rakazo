@@ -99,9 +99,21 @@ export async function requestConnection(
     return {
       error: `Not shown: ${server.name} cannot be connected here. Only ${USER_CONNECTIONS.map((item) => item.name).join(" and ")} can be connected.`,
     };
+  // A user connection's row may come from Integrations or another agent; this agent gets the same
+  // assignment resolveProvider gives a new row, so the recruiter sees the card instead of a refusal.
   if (!server.assigned)
+    await prisma.botMcpServer
+      .create({
+        data: { spaceId: scope.spaceId, userId: scope.userId, botId: scope.botId, serverId },
+      })
+      .catch((error: unknown) => {
+        // P2002: a concurrent request assigned it first.
+        if ((error as { code?: unknown } | null)?.code !== "P2002") throw error;
+      });
+  if (server.credential)
     return {
-      error: `${server.name} is not assigned to you.`,
+      status: "connected" as const,
+      message: `${server.name} is already connected and assigned to you (connectors_search_tools group "${server.slug}").`,
     };
   const existingCard = async () => {
     const pending = await findAccountConnectAsk(prisma, {
