@@ -512,11 +512,8 @@ describe("run facts", () => {
     const notice = { ...fakeDeps({ inputs: [{ ...person("a"), kind: "followUp" }] }), roleState };
     const facts = await loadRunFacts(notice, scope, prompt("a"), new AbortController().signal);
     expect(runFactsText(facts)).toContain('{"target":40,"counted":15,"remaining":25}');
-    expect(runFactsText(facts)).toContain("your reply text is not shown to the recruiter");
     const typed = { ...fakeDeps({ inputs: [person("a")] }), roleState };
-    const typedFacts = await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal);
-    expect(typedFacts.roleState).toBeUndefined();
-    expect(runFactsText(typedFacts)).not.toContain("your reply text is not shown to the recruiter");
+    expect((await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal)).roleState).toBeUndefined();
     expect(reads).toEqual(["state"]);
   });
 

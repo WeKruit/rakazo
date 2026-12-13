@@ -223,11 +223,6 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
     ...(facts.kinds.length
       ? [`This run started from: ${facts.kinds.map((kind) => KIND_TEXT[kind]).join("; ")}.`]
       : []),
-    // The driver posts no final reply on a role turn a background job started (claude-driver
-    // backgroundOnly). Round CY: the role wrote "最终 50 位" as its reply there and it never showed.
-    ...(facts.roleState != null && facts.kinds.length && facts.kinds.every((kind) => kind === "job_result")
-      ? ["On this run your reply text is not shown to the recruiter; message_user is."]
-      : []),
   ];
   if (facts.newRoleForm)
     lines.push(
