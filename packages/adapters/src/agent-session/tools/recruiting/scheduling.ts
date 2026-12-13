@@ -88,7 +88,13 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     const { run } = turn;
     const result = await requestConnection(
       deps.prisma,
-      { spaceId: run.spaceId, userId: run.userId, botId: run.botId, threadId: run.threadId },
+      {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        botId: run.botId,
+        threadId: run.threadId,
+        ...(turn.thread.activeRecruitingRoleId ? { roleId: turn.thread.activeRecruitingRoleId } : {}),
+      },
       { provider: "Google Calendar", reason: "To read your free times and book interviews on your calendar." },
       async (requested) =>
         deps.events.pauseRunForInput({
