@@ -1042,6 +1042,16 @@ try {
       take: 80,
       orderBy: { seq: "asc" },
     });
+    // What the failed tool calls returned to the model (the events above carry no result text).
+    evidence.toolErrors = (await app.prisma.sessionEntry.findMany({
+      where: { session: { threadId } },
+      select: { seq: true, body: true },
+      orderBy: { seq: "desc" },
+      take: 200,
+    })).flatMap(({ seq, body }) => {
+      const text = JSON.stringify(body);
+      return /"is_?[eE]rror":true/.test(text) ? [{ seq, body: text.slice(0, 1500) }] : [];
+    }).slice(0, 12);
     evidence.inbox = await app.prisma.recruitingInboxMessage.findMany({
       where: { ...scope, roleId },
       select: { id: true, roleId: true, email: true },
