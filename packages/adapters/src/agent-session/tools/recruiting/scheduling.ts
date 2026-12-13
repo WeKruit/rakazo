@@ -1,7 +1,7 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
-import { GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT, recruiterConnectBlock } from "@rakazo/core";
 import {
   bindRecruitingSchedulingOperation,
   IsolationError,
@@ -9,6 +9,8 @@ import {
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
 } from "@rakazo/db";
+import { inputPausedToolResult } from "../../../approval-effect.js";
+import { requestConnection } from "../../../request-connection.js";
 import { primaryCalendarOrganizer } from "../../../google-calendar-approval.js";
 import { gmailReplyCard } from "../../../gmail-reply-approval.js";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
@@ -26,7 +28,7 @@ import {
 } from "../../../recruiting-scheduling.js";
 import { takeOpenQuestions } from "../../../reply-open-questions.js";
 import { releaseCalendarHolds, roleCalendarHolds } from "../../../recruiting/scheduling/calendar-holds.js";
-import type { SendToolDefinition, ToolCall } from "../contract.js";
+import type { SendToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import type { ConnectorSend } from "./sends.js";
 import { boundSend, boundTarget, resolveSend, resultHas, storedEffect } from "./sends.js";
@@ -50,9 +52,8 @@ function unavailable(error: unknown, code: string): Error {
 export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): SendToolDefinition {
   const name = "recruiting_scheduling";
 
-  /** Whether a calendar exists is a fact the agent needs before anything else. */
-  const requireCalendar = async (turn: RecruitingTurn) => {
-    const calendar = await deps.prisma.mcpServer.findFirst({
+  const findCalendar = (turn: RecruitingTurn) =>
+    deps.prisma.mcpServer.findFirst({
       where: {
         spaceId: turn.run.spaceId,
         userId: turn.run.userId,
@@ -62,11 +63,51 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       },
       select: { id: true, revision: true },
     });
-    if (!calendar)
-      throw new Error(
-        "No calendar is connected to this account, so no free times can be read and nothing can be booked.",
-      );
+
+  const NO_CALENDAR =
+    "No calendar is connected to this account, so no free times can be read and nothing can be booked.";
+
+  /** Whether a calendar exists is a fact the agent needs before anything else. */
+  const requireCalendar = async (turn: RecruitingTurn) => {
+    const calendar = await findCalendar(turn);
+    if (!calendar) throw new Error(NO_CALENDAR);
     return calendar;
+  };
+
+  /**
+   * Without a calendar this call pauses on the same Connect card request_connection shows (the
+   * run's input pause, held by the SDK as a deferred tool call); once connected, the agent's work
+   * resumes with the calendar tools. When no card can be shown, the fact comes back instead.
+   */
+  const calendarOrConnectCard = async (
+    turn: RecruitingTurn,
+    call: ToolCall,
+  ): Promise<{ calendar: { id: string; revision: number } } | { paused: ToolOutput }> => {
+    const calendar = await findCalendar(turn);
+    if (calendar) return { calendar };
+    const { run } = turn;
+    const result = await requestConnection(
+      deps.prisma,
+      { spaceId: run.spaceId, userId: run.userId, botId: run.botId, threadId: run.threadId },
+      { provider: "Google Calendar", reason: "To read your free times and book interviews on your calendar." },
+      async (requested) =>
+        deps.events.pauseRunForInput({
+          spaceId: run.spaceId,
+          threadId: run.threadId,
+          botId: run.botId,
+          runId: run.id,
+          blocks: [
+            {
+              ...(call.scope.hideVendors ? recruiterConnectBlock(requested) : requested),
+              toolCallId: call.toolCallId,
+            },
+          ],
+        }),
+    );
+    if (!result) return { paused: inputPausedToolResult() };
+    if ("error" in result) throw new Error(`${NO_CALENDAR} ${result.error}`);
+    // An open card here or in another conversation: the fact and where it is.
+    return { paused: { ...result, calendarConnected: false } };
   };
 
   const checkOrganizer = async (turn: RecruitingTurn, route: ConnectorRoute, requested: string) => {
@@ -97,11 +138,14 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     ...recruitingToolText(name),
     family: "recruiting",
     readOperations: ["read"],
+    pauses: true,
     effect: "send",
     confirms: (args) => args.operation === "book" || args.operation === "confirm",
     async run(args, call) {
       const turn = await loadTurn(deps, call);
-      const calendar = await requireCalendar(turn);
+      const found = await calendarOrConnectCard(turn, call);
+      if ("paused" in found) return found.paused;
+      const { calendar } = found;
       try {
         const input = RecruitingSchedulingToolInputSchema.parse(args);
         if (input.operation === "prepare") {

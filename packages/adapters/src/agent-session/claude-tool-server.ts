@@ -585,7 +585,8 @@ export function createClaudeToolServer(
       const def = config.toolSet.byName.get(config.storedToolName(name));
       const asks =
         CARD_TOOL_NAMES.has(config.storedToolName(name)) ||
-        config.storedToolName(name) === "request_connection";
+        config.storedToolName(name) === "request_connection" ||
+        def?.pauses === true;
       if (
         asks ||
         (def?.effect === "send" && def.confirms?.(args) !== false) ||

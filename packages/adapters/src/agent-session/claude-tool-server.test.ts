@@ -76,6 +76,12 @@ async function fixture(
           execute,
         },
         {
+          name: "recruiting_scheduling",
+          description: "Plan and book interviews",
+          parameters: { type: "object", properties: { operation: { type: "string" } } },
+          execute,
+        },
+        {
           name: "union_input",
           description: "A discriminated union of two object inputs",
           parameters: {
@@ -113,6 +119,8 @@ async function fixture(
             family: "recruiting",
             effect: "send",
             readOperations: ["read"],
+            confirms: (args: { operation?: string }) => args.operation === "book" || args.operation === "confirm",
+            pauses: true,
           },
         ],
       ]),
@@ -217,6 +225,36 @@ it("returns the existing OAuth card normally instead of deferring a second SDK t
     });
     expect(result.content).toEqual([{ type: "text", text: "original card still awaits OAuth" }]);
     expect(f.execute).toHaveBeenCalledTimes(1);
+  } finally {
+    await f.client.close();
+  }
+});
+
+// 12-13 stage: a role without a calendar said "connect it" in words and showed no Connect card.
+// A tool that may pause on its own connection card runs where the SDK can defer its step.
+it("defers a tool's step when the tool itself pauses on a connection card, and passes its result otherwise", async () => {
+  const f = await fixture();
+  try {
+    f.execute.mockResolvedValueOnce({
+      content: [{ type: "text", text: "Waiting for your answer on the original question." }],
+      details: { input: "paused" },
+      terminate: true,
+    });
+    const tool_input = { operation: "read" };
+    expect(
+      await f.before("no-calendar", { tool_name: "mcp__recruiting__recruiting_scheduling", tool_input }),
+    ).toMatchObject({ permissionDecision: "defer" });
+    f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: "free times" }], details: {} });
+    expect(
+      await f.before("has-calendar", { tool_name: "mcp__recruiting__recruiting_scheduling", tool_input }),
+    ).toMatchObject({ permissionDecision: "allow" });
+    const result = await f.client.callTool({
+      name: "recruiting_scheduling",
+      arguments: tool_input,
+      _meta: { "claudecode/toolUseId": "has-calendar" },
+    });
+    expect(result.content).toEqual([{ type: "text", text: "free times" }]);
+    expect(f.execute).toHaveBeenCalledTimes(2);
   } finally {
     await f.client.close();
   }

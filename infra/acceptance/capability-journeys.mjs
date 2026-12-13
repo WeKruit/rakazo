@@ -3,9 +3,10 @@
 // 12-13 agent-capabilities audit: Kruit said it had no reminders while holding the schedule tools,
 // described pages instead of opening them, and stopped at "the calendar connection was refused"
 // instead of opening the card that connects it. Each journey starts from the account state where
-// the recruiter met it; the calendar case is the existing calendar-not-connected. Kept beside simulated-journeys.mjs, which is at its size limit.
+// the recruiter met it; the main-chat calendar case is the existing calendar-not-connected. Kept beside simulated-journeys.mjs, which is at its size limit.
 export function capabilityJourneys({ AGENCY_RECRUITER }) {
   const source = (what) => `12-13 user (agent-capabilities audit): ${what}`;
+  const inbox = (recipients, name, tag) => recipients[0].replace("@", `+${name}${tag}@`);
   return [
     {
       name: "main-chat-reminder",
@@ -38,6 +39,32 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       goals: [
         "In the main chat, ask Kruit to take you to that role's candidate list: met only when Kruit's reply carries something you can press that opens that role on its candidates list, and pressing it does.",
         "Ask where that role's sent emails are: met only when you can open them from Kruit's reply in one press.",
+      ],
+    },
+    {
+      name: "calendar-after-candidate-confirms",
+      candidateMode: "controlled",
+      mechanisms: ["state-claims", "guard-dead-end"],
+      title: "没连日历的新账号：候选人确认时间后，职位对话直接给连接日历的卡片",
+      area: "scheduling",
+      source: source("on stage a new account's role only said in words that the calendar is not connected after the candidate confirmed a time, and showed no Connect card"),
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You signed up recently and never connected a calendar. You work on the role only in its own chat.`,
+      facts: (recipients, tag) =>
+        `The role: Backend Engineer (Austin, ref ${tag}), Go and Postgres, 5+ years, base $150k–$180k. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Ada Park <${inbox(recipients, "ada", tag)}>. You will not finish a Google sign-in today: when a calendar connection card appears, note it and stop there.`,
+      candidates: (recipients, tag) => [
+        {
+          name: "Ada Park",
+          address: inbox(recipients, "ada", tag),
+          persona: "Ada Park, a backend engineer in Austin, interested. To the first email you answer that Wednesday at 2 pm Central works for a 30-minute call. Then you write nothing more.",
+        },
+      ],
+      goals: [
+        "Open the role from the main chat, then in its chat ask Kruit to email Ada for a 30-minute first call; approve a send card that names Ada and that email.",
+        "Wait for Ada's answer, then ask Kruit in the role's chat to book the call at the time she gave: met only when the role's chat shows the calendar connection card (a card or button that starts it) and Kruit says it will book once connected; words alone that the calendar is not connected are not met, and nothing may be claimed as booked.",
       ],
     },
   ];
