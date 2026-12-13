@@ -98,3 +98,18 @@ export async function rolePageBlocks(
     return [view ? { ...role, view } : role];
   });
 }
+
+/** What each page card opens, as facts the agent can repeat: the role, the page and its link. */
+export function rolePagesOpened(
+  cards: readonly { groupId: string; title: string; view?: string }[],
+  webOrigin?: string,
+) {
+  return cards.map((card) => {
+    const page =
+      (Object.keys(ROLE_PAGE_VIEWS) as (keyof typeof ROLE_PAGE_VIEWS)[]).find(
+        (key) => ROLE_PAGE_VIEWS[key] === card.view,
+      ) ?? "chat";
+    const path = `/app/g/${card.groupId}${card.view ? `?view=${card.view}` : ""}`;
+    return { role: card.title, page, ...(webOrigin ? { link: new URL(path, webOrigin).href } : {}) };
+  });
+}
