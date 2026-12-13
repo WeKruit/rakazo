@@ -812,7 +812,7 @@ async function runClaudeQuery(
             type: "text",
             text: JSON.stringify({
               resolvedCard: {
-                scope: "The recorded decision settles this card. Report its outcome once. Other tasks retain their own decisions and notifications.",
+                scope: "The recorded decision settles this card. Other tasks retain their own decisions and notifications.",
                 toolCallId,
                 outcome: resolution,
                 roleInbox: answer.roleInbox,
@@ -1188,8 +1188,7 @@ async function runClaudeQuery(
           message: {
             role: "user",
             content: JSON.stringify({
-              instruction:
-                "A verified role result reached this conversation before the worker stopped. Answer the recruiter using this result and the conversation. Do not dispatch the completed work again.",
+              note: "A verified role result reached this conversation before the worker stopped. The work it reports is complete and recorded.",
               role: i.payload.nativePeer.sender,
               result: i.payload.text,
             }),
@@ -1301,7 +1300,7 @@ async function runClaudeQuery(
                     ? {
                         currentPersonalSkills: personalSkills,
                         skillUse:
-                          "Open the current version of the applicable personal skill. Apply the recruiter’s latest explicit changes. Earlier answers may use a superseded version.",
+                          "These are the current versions of the recruiter's personal skills, with their latest explicit changes. Earlier answers may have used a superseded version.",
                       }
                     : {}),
                   resolvedCard,
@@ -1515,7 +1514,7 @@ async function runClaudeQuery(
             "An explicit mailbox refresh requires a new Gmail read in this turn for the requested scope. The successful Gmail result's checkedAt timestamps that read. Message dates timestamp the original correspondence. Report the scopes actually checked and leave outstanding checks open.",
             roleAgent
               ? "Answer questions about this role from its own records and finish once the requested outcome is clear. Keep internal handoffs private. When the recruiter explicitly requests checks across roles from this role, complete this role’s part and use native SendMessage to kruit in this turn for the outstanding roles. Include the recruiter’s exact request, originating role and your checked result. The recruiter can stay in this conversation."
-              : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role.",
+              : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role. Answer the status the recruiter asked about: role membership from recruiting_candidates directory, completed sends from read_send_receipts. For a requested saved breakdown of a role's slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true.",
           ] : []),
           "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role delivers the selected recruiter message to the role it opens and returns the role address; when assignmentDispatched is false, send the assignment to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat delivers the selected recruiter message the same way. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
@@ -1736,7 +1735,7 @@ async function runClaudeQuery(
                     if (subsets?.size)
                       roleBody = [
                         roleBody,
-                        "Candidate subset results from this role and turn, in completion order. Use the members and count returned for each criterion.",
+                        "Candidate subset results from this role and turn, in completion order, with the members and count returned for each criterion.",
                         JSON.stringify([...subsets.values()]),
                       ].join("\n\n");
                     roleBody = await endpoint.sourceFor(target, roleBody!, handoffSource());
@@ -2327,7 +2326,7 @@ async function runClaudeQuery(
             message: {
               role: "user",
               content: [
-                "Resume Kruit's outstanding request from this role session. Check completed work and tool receipts in your history. Return the actual result to Kruit with SendMessage before ending. Do not repeat work that already ran.",
+                "Kruit's request to this role session has no returned result yet. Completed work and tool receipts from this session are in its history.",
                 JSON.stringify({ originalPeerRequest: owed.request }),
               ].join("\n"),
             },

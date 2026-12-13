@@ -334,15 +334,24 @@ export async function checkReschedule({
     "Approve only an email to Riley alone that offers specific interview times and asks which works; refuse a calendar booking.");
   const proposalMail = await wait("proposal email sent", () =>
     emulator.instantly.outbox().filter((m) => m.ue_type === 3)[sentBefore]);
-  // While times are only proposed, nothing is put on the calendar.
-  evidence.calendarWhileProposing = emulator.calendar.events().filter((e) => !before.has(e.id));
+  // While times are only proposed, each is held privately on the recruiter's calendar with no
+  // guest (recruiter's card 12-13), so nobody is notified.
+  const holds = await wait("proposed times held on the calendar", () => {
+    const placed = emulator.calendar.events().filter((e) => !before.has(e.id) && e.status !== "cancelled");
+    return placed.length >= 2 ? placed : null;
+  });
+  evidence.calendarWhileProposing = holds;
+  for (const hold of holds) {
+    assert.equal(hold.visibility, "private", "a proposed-time hold is private");
+    assert.deepEqual(hold.attendees.filter((v) => v.email !== sender), [], "a proposed-time hold has no guest");
+  }
   evidence.pageWhileProposing = (await rpc("recruiting/correspondence", { groupId: group.id, view: "interview", limit: 200 }))
     .events?.map(({ id, start, status, roleAssociation }) => ({ id, start, status, roleAssociation }));
   const counter = new Date(+latest + 7 * 86400000);
   counter.setUTCHours(16, 0, 0, 0);
   emulator.instantly.receive({
     replyTo: proposalMail.id,
-    text: `Thanks Morgan. I'm traveling that week, so none of those work. Could we do ${pageText(counter)} Chicago time instead? Same 30 minutes with Priya is great.`,
+    text: `Thanks Morgan. I'm traveling that week, so none of those work. I'll be back home in Chicago after that: could we do ${pageText(counter)} Chicago time instead? Same 30 minutes with Priya is great.`,
   });
   assert.ok((await ingress()).ok, "Reply notification refused");
   evidence.agreedBooking = await approveNext("approval of the agreed interview", null,
@@ -352,6 +361,11 @@ export async function checkReschedule({
       +new Date(e.start.dateTime) === +counter));
   assert.deepEqual(agreed.attendees.map((v) => v.email).filter((v) => v !== sender).sort(), [candidate, manager].sort());
   evidence.agreedEvent = agreed;
+  // The booking ends the candidate's holds.
+  evidence.holdsAfterBooking = await wait("proposed-time holds released after booking", () => {
+    const left = holds.filter((hold) => emulator.calendar.events().find((e) => e.id === hold.id)?.status !== "cancelled");
+    return left.length ? null : holds.map((hold) => hold.id);
+  });
   const agreedId = cal.id + ":" + agreed.id;
   evidence.pageAfterAgreement = await wait("Interview page shows the agreed interview", async () => {
     const read = await rpc("recruiting/correspondence", { groupId: group.id, view: "interview", limit: 200 });

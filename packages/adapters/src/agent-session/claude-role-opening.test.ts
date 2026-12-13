@@ -25,7 +25,7 @@ it("validates the proposed card and its option labels against the selected human
   vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "Unrelated Role", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).not.toContain("Unrelated Role");
   vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "CLARIFY", uuid: "00000000-0000-4000-8000-000000000001" });
-  expect(await check()).toContain("without presenting a guessed name");
+  expect(await check()).toContain("presents a guessed name");
   vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "OK", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).toBeUndefined();
 });
@@ -38,7 +38,7 @@ it("lets Kruit ask about opening a role when the opening review asked for that q
   const check = (openingAsked: boolean) =>
     reviewClaudeRoleQuestion({} as never, { threadId: "main" } as never, { messageId: "brief" }, card, runtime, openingAsked);
   vi.mocked(readOnlyClaudeTurn).mockResolvedValue({ text: "ASSIGNED", uuid: "00000000-0000-4000-8000-000000000001" });
-  expect(await check(false)).toContain("Call new_role");
+  expect(await check(false)).toContain("already assigned this new hiring work");
   expect(await check(true)).toBeUndefined();
   vi.mocked(readOnlyClaudeTurn).mockReset();
 });
@@ -77,7 +77,7 @@ it("routes an already assigned opening past a redundant consent question", async
   });
   const response = await reviewClaudeRoleQuestion({} as never, { threadId: "main" } as never,
     { messageId: "instruction" }, { question: "Open the role?" }, runtime);
-  expect(response).toContain("Call new_role");
+  expect(response).toContain("already assigned this new hiring work");
 });
 
 it("uses a reviewed title only when it occurs in this request's own verified attachment", async () => {
