@@ -276,6 +276,15 @@ export function hideModelNames(text: string): string {
   if (!text?.split(SENTENCE_END).some(namesAModel)) return text;
   const introductions = new Set([IDENTITY.zh, IDENTITY.en]);
   const introduced = new Set<string>();
+  // A Markdown quote line quotes a source, such as a candidate's own profile in a list row, and
+  // stays as written (round DD 12-13: a profile line about LLM work became Kruit's introduction).
+  return text
+    .split(/(?<=\n)/)
+    .map((line) => (/^\s*>/.test(line) ? line : hideInLine(line, introductions, introduced)))
+    .join("");
+}
+
+function hideInLine(text: string, introductions: Set<string>, introduced: Set<string>): string {
   return text
     .split(SENTENCE_END)
     .map((sentence) => {

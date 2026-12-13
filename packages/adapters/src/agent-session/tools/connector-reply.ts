@@ -23,7 +23,11 @@ import { classifyInstantlyReplyReceipt } from "../../instantly-reply.js";
 import { gmailReplyRoute, mailReplyFromKnownAnchor, readGmailReplyCard } from "../../mail-reply.js";
 import { mcpObject } from "../../recruiting/search/research.js";
 import { openQuestionsForEmail, takeOpenQuestions } from "../../reply-open-questions.js";
-import { placeCalendarHolds, takeProposedTimes } from "../../recruiting/scheduling/calendar-holds.js";
+import {
+  calendarConnected,
+  placeCalendarHolds,
+  takeProposedTimes,
+} from "../../recruiting/scheduling/calendar-holds.js";
 import { htmlToPlainText } from "../../web/keyless-http-web.js";
 import { reviewRoleMaterialShare } from "./connector/material-review.js";
 import type { SendOutcome, SendRequest, SettledSend, ToolCall, ToolScope } from "./contract.js";
@@ -197,7 +201,12 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       }
       if (roleId) draft.inReplyTo.roleId = roleId;
       if (open.length) draft.openQuestions = open;
-      if (proposed.times.length) draft.proposedTimes = proposed.times;
+      // The card names the times it will hold only when a calendar can hold them.
+      if (
+        proposed.times.length &&
+        (await calendarConnected(deps.prisma, { spaceId: call.scope.spaceId, userId: context.userId }))
+      )
+        draft.proposedTimes = proposed.times;
       if (fileLink) {
         // The candidate's sharing decision on this file is checked before a card opens.
         const refusal = await reviewRoleMaterialShare(

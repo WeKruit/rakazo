@@ -19,7 +19,11 @@ const native = vi.hoisted(() => ({
   unresolved: vi.fn(),
   title: "role-one",
   applyFlagSettings: vi.fn(async () => {}),
+  openRequest: vi.fn(async (): Promise<string | null> => null),
 }));
+vi.mock("../recruiting/search/open-request-at-stop.js", () => ({ openRequestAtStop: native.openRequest }));
+vi.mock("../recruiting/candidates/post-beyond-target.js", () => ({ postPeopleBeyondTarget: vi.fn() }));
+vi.mock("../recruiting/candidates/recheck-shown.js", () => ({ recheckShownPeople: vi.fn() }));
 vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
 vi.mock("@rakazo/db", async (load) => ({
   ...(await load<typeof import("@rakazo/db")>()),
@@ -267,6 +271,24 @@ for (const [reply, posted] of [["All 50 found.", true], ["NO_RESPONSE", false]] 
       expect(native.dropSteps).toHaveBeenCalled();
     }
   });
+
+// Round DC 12-13: the role answered a forwarded "向候选人确认" with a draft and two questions, the
+// open request's Stop hook kept the turn going, and its final NO_RESPONSE erased the draft.
+it("posts the answer a role wrote before its Stop hook continued the turn", async () => {
+  native.openRequest.mockResolvedValueOnce("The recruiter authorized sourcing on request req and it is not complete.");
+  const draft = "确认邮件草稿如下……你确认收件人和内容后我再发确认卡。";
+  const input = { ...human, messageId: "role-copy", payload: { text: "向候选人确认", forwarded: true } };
+  let blocked: Record<string, unknown> = {};
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "draft", message: { content: [{ type: "text", text: draft }] } };
+    blocked = await stop();
+    yield { type: "assistant", uuid: "silent", message: { content: [{ type: "text", text: "NO_RESPONSE" }] } };
+    yield { ...success(id), result: "NO_RESPONSE" };
+  });
+  expect(blocked).toMatchObject({ decision: "block" });
+  expect(native.post.mock.calls).toEqual([[input.id, draft, "draft"]]);
+});
 
 it("starts a new run for an input whose earlier run already ended", async () => {
   // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
