@@ -37,12 +37,14 @@
 | 记忆 | 招聘方偏好、岗位记忆 | SDK 本身只有 CLAUDE.md 设置来源；我们的记忆是产品自己的（DB + 工具） | 沙箱 `memory()` 会自己写记忆文件（[memory](https://openai.github.io/openai-agents-js/guides/sandbox-agents/memory)） | 不放进接口层：记忆是产品数据，经工具读写，两边都一样 |
 | 模型 | | Claude 模型 | OpenAI 模型；其它厂商经 `@openai/agents-extensions` 的 AI SDK 适配（[ai-sdk](https://openai.github.io/openai-agents-js/extensions/ai-sdk/)） | — |
 
-### 我们现在用到、但 SDK 文档里没有的 Claude 用法（风险，切换前要处理）
+### 核对过的 4 处可疑 Claude 用法（K9⑨）
 
-- `listSubagents()`（claude-driver 读子 agent 列表）：TypeScript 参考里没有这个函数。
-- `extraArgs: { "replay-user-messages": null }`：只在 CLI 参考里有 `--replay-user-messages`，SDK 文档没写。
-- `spawnClaudeCodeProcess` 里把每个进程的 `CLAUDE_CONFIG_DIR/sessions` 软链到账户共用目录，让 `ListAgents` 能看到同账户的会话：自造的做法。
-- 问题卡用自己的 ask-card 工具 + `canUseTool` 挂起，而不是文档里的 `AskUserQuestion`。
+| 用法 | 文档依据 | 处理 |
+|---|---|---|
+| `listSubagents({ sessionStore })`（判断 SendMessage 的对象是不是本会话的子 agent） | 有：[session-storage](https://code.claude.com/docs/en/agent-sdk/session-storage) 写明它经 `listSubkeys` 从 store 列子 agent | 保留，属于文档机制 |
+| `extraArgs: { "replay-user-messages": null }` | 没有：只在 CLI 参考里。driver 只靠它回显的 peer 消息，而 SDK 文档写明 peer 注入的消息本来就以 `isReplay` 出现在流里（2.1.207 起，我们是 2.1.332）；答复对应关系用的是 result 上有文档的 `user_message_uuids` | 本 PR 删掉（driver）；原型 apps/sdk-proto 不动 |
+| 每个进程的 `CLAUDE_CONFIG_DIR/sessions` 软链到账户共用目录，让 `ListAgents` 看到同账户其它会话 | 没有。文档写明从 store 恢复时 SDK 用临时配置目录（[session-storage](https://code.claude.com/docs/en/agent-sdk/session-storage)），跨会话消息只覆盖“同一台机器”的会话（[cross-session-messaging](https://code.claude.com/docs/en/cross-session-messaging)），但没写会话登记放在哪 | 没有文档等价物，交维护者决定。建议：岗位 ↔ Kruit 的消息改走我们自己的协调工具（接口层 `peers`），不依赖 Claude Code 内部目录；这样多容器部署和 OpenAI 实现也成立 |
+| 问题卡用自己的 `ask_user` 工具（暂停式 + #2288 的“挂着不停”式），不用 `AskUserQuestion` | 部分：`AskUserQuestion` 是文档机制，但它会暂停回合；“提问时搜索不停”（P6）SDK 没有文档机制 | 和找人线程商定：暂停式提问改用 `AskUserQuestion`（答案经 `canUseTool` 的 `updatedInput.answers`），挂着不停式保留为产品工具，交维护者确认 |
 
 ## 2. 接口放在哪
 

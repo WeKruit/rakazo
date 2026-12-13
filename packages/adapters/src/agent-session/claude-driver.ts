@@ -1452,7 +1452,6 @@ async function runClaudeQuery(
         settingSources: ["user"],
         skills: skillNames,
         plugins: [{ type: "local", path: skillsDir }],
-        extraArgs: { "replay-user-messages": null },
         tools: [
           "Skill",
           "ToolSearch",
