@@ -1,3 +1,5 @@
+SET statement_timeout = 0;
+
 -- A pool mailbox goes back to the pool when its account is deleted, instead of being deleted with
 -- it. The BEFORE DELETE trigger runs before the userId foreign key cascades, so only mailboxes the
 -- owner assigned by hand (pooledAt null) are still removed with the account.
