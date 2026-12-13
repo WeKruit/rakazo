@@ -126,7 +126,7 @@ export async function readSentPeople(
     WITH outreach AS (
       SELECT DISTINCT ON (o.email, o."roleId") o.email, o."roleId" AS role_id, o.status,
         o."lastSentAt" AS last_sent_at, o."lastReplyAt" AS last_reply_at, o."nextAt" AS next_at,
-        o."observedAt" AS observed_at
+        o."observedAt" AS observed_at, NULL::text AS name
       FROM recruiting_outreach_people o
       WHERE o."userId" = ${actor.userId} AND o."spaceId" = ${actor.spaceId}
         ${input.roleId ? Prisma.sql`AND (o."roleId" = ${input.roleId} OR 'role-' || o."roleId" = ${input.roleId})` : Prisma.empty}
@@ -147,7 +147,7 @@ export async function readSentPeople(
         } AS role_id,
         CASE WHEN cp.last_replied IS NOT NULL THEN 'replied' ELSE 'sent' END AS status,
         cp.last_contacted AS last_sent_at, cp.last_replied AS last_reply_at, NULL::timestamp AS next_at,
-        GREATEST(cp.last_replied, cp.last_contacted) AS observed_at
+        GREATEST(cp.last_replied, cp.last_contacted) AS observed_at, cp.name
       FROM recruiting_contact_people cp
       WHERE cp.user_id = ${actor.userId} AND cp.space_id = ${actor.spaceId}
         AND cp.email LIKE '%@%' AND (cp.last_contacted IS NOT NULL OR cp.last_replied IS NOT NULL)
@@ -160,28 +160,36 @@ export async function readSentPeople(
         ${threadRole !== null ? Prisma.sql`AND ${threadRole} = ANY(cp.role_ids)` : Prisma.empty}
         ${input.email ? Prisma.sql`AND lower(cp.email) = lower(${input.email})` : Prisma.empty}
       ORDER BY lower(cp.email), GREATEST(cp.last_replied, cp.last_contacted) DESC
+    ), page AS (
+      -- Counts cover everyone the read matches; names, roles and archive state only the page shown
+      -- (an account can hold 170k+ Contacts rows, so nothing per person runs before the limit).
+      SELECT people.*,
+        count(*) FILTER (WHERE last_sent_at IS NOT NULL) OVER () AS emailed,
+        count(*) FILTER (WHERE status = 'waiting') OVER () AS waiting,
+        count(*) FILTER (WHERE status = 'replied') OVER () AS replied
+      FROM (SELECT * FROM outreach UNION ALL SELECT * FROM contacted) people
+      ORDER BY GREATEST(last_reply_at, last_sent_at, next_at) DESC NULLS LAST, email
+      OFFSET ${input.offset} LIMIT ${input.limit + 1}
+    ), names AS (
+      SELECT DISTINCT ON (p.email, p.role_id) p.email, p.role_id, cp.name
+      FROM page p JOIN recruiting_contact_people cp ON lower(cp.email) = p.email
+      WHERE p.name IS NULL AND cp.user_id = ${actor.userId} AND cp.space_id = ${actor.spaceId}
+        AND cp.name IS NOT NULL
+      ORDER BY p.email, p.role_id, (p.role_id = ANY(cp.role_ids)) DESC
     )
-    SELECT people.*, person.name, r.title AS role_title,
+    SELECT p.email, p.role_id, p.status, p.last_sent_at, p.last_reply_at, p.next_at, p.observed_at,
+      p.emailed, p.waiting, p.replied, COALESCE(p.name, n.name) AS name, r.title AS role_title,
       -- The same test as an open role: neither the role nor its chat is archived.
       (r.id IS NOT NULL AND (r."archivedAt" IS NOT NULL OR NOT EXISTS (
         SELECT 1 FROM threads t LEFT JOIN chat_groups g ON g.id = t."groupId"
           LEFT JOIN bots b ON b.id = t."botId"
         WHERE t.id = r."sourceThreadId" AND (g."archivedAt" IS NULL AND g.id IS NOT NULL
-          OR b."archivedAt" IS NULL AND b.id IS NOT NULL)))) AS role_archived,
-      count(*) FILTER (WHERE last_sent_at IS NOT NULL) OVER () AS emailed,
-      count(*) FILTER (WHERE status = 'waiting') OVER () AS waiting,
-      count(*) FILTER (WHERE status = 'replied') OVER () AS replied
-    FROM (SELECT * FROM outreach UNION ALL SELECT * FROM contacted) people
-    LEFT JOIN recruiting_roles r ON r.id = people.role_id
+          OR b."archivedAt" IS NULL AND b.id IS NOT NULL)))) AS role_archived
+    FROM page p
+    LEFT JOIN names n ON n.email = p.email AND n.role_id IS NOT DISTINCT FROM p.role_id
+    LEFT JOIN recruiting_roles r ON r.id = p.role_id
       AND r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}
-    LEFT JOIN LATERAL (
-      SELECT cp.name FROM recruiting_contact_people cp
-      WHERE cp.user_id = ${actor.userId} AND cp.space_id = ${actor.spaceId}
-        AND lower(cp.email) = people.email AND cp.name IS NOT NULL
-      ORDER BY (people.role_id = ANY(cp.role_ids)) DESC LIMIT 1
-    ) person ON true
-    ORDER BY GREATEST(last_reply_at, last_sent_at, next_at) DESC NULLS LAST, email
-    OFFSET ${input.offset} LIMIT ${input.limit + 1}
+    ORDER BY GREATEST(p.last_reply_at, p.last_sent_at, p.next_at) DESC NULLS LAST, p.email
   `);
   const iso = (value: Date | null) => value?.toISOString() ?? null;
   return {
