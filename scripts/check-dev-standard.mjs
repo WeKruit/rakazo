@@ -86,6 +86,21 @@ export function wordPatterns(line) {
   // Escapes (\\b, \\s, \\p{L}) are not words.
   return bodies.filter((body) => WORDS.test(body.replace(/\\(?:[pP]\{[^}]*\}|.)/g, " ")));
 }
+/**
+ * Where how-to-act text belongs: instructions, skills, the system prompt and tool descriptions.
+ * Everything else the model reads from code (wakes, tool results, run facts, per-turn notes)
+ * states facts only (Development standard 7): 12-13, a check-in wake's "report… ask only for a
+ * decision" overrode the reply skill's "the card is the decision" and the role asked instead.
+ */
+const INSTRUCTION_HOMES =
+  /(?:recruiting-defaults|system-prompt|builtin-skills|builtin-tools|platform-tool-text|task-catalog)\.ts$/;
+/** A sentence in a string that tells the agent what to say, ask or do next in the conversation. */
+const STEERING =
+  /["'`][^"'`]*\b(?:(?:Tell|Ask|Answer|Report|Reply to|Respond to) (?:the recruiter|the user|only|once|questions)|Do not (?:dispatch|repeat|replay|ask|report|tell|reply)|Before ending|Your (?:final )?(?:response|reply|answer) (?:must|should))\b/;
+export function steeringText(line) {
+  if (/^\s*(?:\/\/|\*|\/\*)/.test(line) || /\bdescri(?:ption|be)\b/.test(line)) return undefined;
+  return line.match(STEERING)?.[0];
+}
 /** Where reusable test and ops entry points live; a new one must be wired in, not left orphaned. */
 export const ENTRY_POINT_DIRS = ["infra/acceptance/", "scripts/"];
 
@@ -221,6 +236,20 @@ export function evaluate({ files, body, isReferenced }) {
         `${file.path} sets a session-level database setting (${line.trim().slice(0, 80)}). Through ` +
           "the transaction pooler it stays on a shared connection and changes other requests. Use " +
           "SET LOCAL, set_config(..., true) or BEGIN READ ONLY inside a transaction.",
+      );
+    }
+  }
+
+  for (const file of files) {
+    if (!PRODUCT_CODE.test(file.path) || TEST_CODE.test(file.path) || INSTRUCTION_HOMES.test(file.path)) continue;
+    const found = (file.addedLines ?? []).map(steeringText).find(Boolean);
+    if (found) {
+      fail(
+        "steering-notice",
+        `${file.path} adds text the model reads that tells it what to do (${found.slice(0, 80)}). ` +
+          "Code-written wakes, tool results and run facts state facts only; how to act lives in the " +
+          "instructions, skills or tool description, where it cannot override them. If this is the " +
+          "system prompt or a Stop-hook reason, say so in the exception.",
       );
     }
   }

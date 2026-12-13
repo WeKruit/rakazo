@@ -5564,6 +5564,10 @@ msgstr "This bot runs on this computer, not a Linux desktop. Shell and files use
 msgid "This email has instructions aimed at the assistant. None were followed:"
 msgstr "This email has instructions aimed at the assistant. None were followed:"
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Sending also holds these times on your calendar, privately, until they choose:"
+msgstr "Sending also holds these times on your calendar, privately, until they choose:"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "This file is not valid UTF-8 text."
 msgstr "This file is not valid UTF-8 text."

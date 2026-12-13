@@ -102,7 +102,7 @@ export function recruitingCompletionMessage(
   // Facts only: how to present a returned batch lives in the role's skills, and whether the
   // request is met is in run_facts' role state (one source; big-AA pause play 12-10).
   const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results, all available to open now. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
-  return `${saved}The role's state as this run starts is in run_facts, from the reads recruiting_candidates request_state returns. Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable.
+  return `${saved}The role's state as this run starts is in run_facts, from the reads recruiting_candidates request_state returns. The recruiter's original request for this run follows, in their own words.
 
 ${asked}`;
 }

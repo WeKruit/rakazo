@@ -342,7 +342,7 @@ describe("run facts", () => {
     }] });
     expect(text).toContain("no saved search target");
     expect(text).toContain("This role already has saved people");
-    expect(text).toContain("for completed sends use read_send_receipts");
+    expect(text).toContain("Saved people, selected recipients and confirmed sends are distinct");
   });
 
   it("identifies which limit actually paused the request", () => {
@@ -489,7 +489,6 @@ describe("run facts", () => {
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
     const text = runFactsText(facts, new Date("2026-11-30T10:22:05Z"));
     expect(text).toContain("asked for 5 on its current request");
-    expect(text).toContain("recruiting_candidates operation subset and show:true");
     expect(text).not.toContain("cumulative maximum USD 4 for this request");
     expect(text).not.toContain("confirmed search fees USD 0.025, reserved USD 1");
     expect(text).toContain("22 min elapsed");
