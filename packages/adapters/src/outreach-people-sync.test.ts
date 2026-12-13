@@ -156,7 +156,7 @@ describe("armListedCampaignSyncs", () => {
     { roleId: "r1", serverId: "m1", campaignId: "fresh" },
     { roleId: "r1", serverId: "m1", campaignId: "stale" },
     { roleId: "r1", serverId: "m1", campaignId: "never" },
-    // Listed from the CRM: it names the CRM connection, so it reads through the mail connection.
+    // Listed from the CRM: the mail connection cannot read it; Contacts carries its people.
     { roleId: "r2", serverId: "crm1", campaignId: "imported", crm: true },
     { roleId: "r1", serverId: null, campaignId: "no-mailbox" },
   ];
@@ -165,7 +165,6 @@ describe("armListedCampaignSyncs", () => {
       { campaign_id: "fresh", observed_at: new Date(now.getTime() - 60_000) },
       { campaign_id: "stale", observed_at: new Date(now.getTime() - 60 * 60_000) },
     ]),
-    botMcpServer: { findFirst: vi.fn(async () => ({ botId: "b1", server: { id: "mail1" } })) },
   };
 
   it("queues one pass for each listed campaign not observed within the pass interval", async () => {
@@ -174,7 +173,6 @@ describe("armListedCampaignSyncs", () => {
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([
       { userId: "u1", spaceId: "s1", roleId: "r1", mcpServerId: "m1", campaignId: "stale" },
       { userId: "u1", spaceId: "s1", roleId: "r1", mcpServerId: "m1", campaignId: "never" },
-      { userId: "u1", spaceId: "s1", roleId: "r2", mcpServerId: "mail1", campaignId: "imported" },
     ]);
     expect(jobs.enqueue.mock.calls[0]![0]).toMatchObject({
       replaceKey: "recruiting_outreach.sync:m1:stale",
