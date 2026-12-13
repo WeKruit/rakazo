@@ -67,6 +67,17 @@ export function grantsActor(sql, table) {
 }
 const TEST_CODE = /\.test\.[cm]?[jt]sx?$|\/e2e\/|^packages\/testkit\//;
 /**
+ * Who counts toward a find-N request is decided in one place (gap board K13, prod walk 12-13: two
+ * formulas and two ownership marks disagreed). Elsewhere code reads that count, never decides it.
+ */
+const COUNT_HOMES = [
+  "packages/db/src/recruiting-request-count.ts",
+  "packages/db/src/recruiting-request-progress.ts",
+  "packages/db/src/recruiting-request-ownership.ts",
+  "packages/db/src/recruiting-role-people.ts",
+];
+const COUNT_DECISION = /\bafterRound\b|\bcreditedRequestId\b|\bstate\s*===?\s*["']verified["']|\bcounted\s*(?:\+\+|\+=)/;
+/**
  * A read of a tool result's or request's JSON fields in SQL (`result->>'…'`, `args->'…'`): state
  * derived per read. Data-access standard D4: state a page shows is stored when it changes.
  */
@@ -249,6 +260,19 @@ export function evaluate({ files, body, isReferenced }) {
           "a page or tool shows is stored when it changes (a read model or a column written with " +
           "the result), not derived from JSON on every read (data-access standard D4). If this is " +
           "a one-time backfill or a write path, say so in the exception.",
+      );
+    }
+  }
+
+  for (const file of files) {
+    if (!PRODUCT_CODE.test(file.path) || TEST_CODE.test(file.path) || COUNT_HOMES.includes(file.path)) continue;
+    const line = (file.addedLines ?? []).find((added) => COUNT_DECISION.test(added));
+    if (line) {
+      fail(
+        "count-source",
+        `${file.path} decides who counts toward a request (${line.trim().slice(0, 80)}). The one ` +
+          "count is requestPeople in packages/db/src/recruiting-request-count.ts; read it (or a " +
+          "number derived from it) instead. If this writes the request's scope, say so in the exception.",
       );
     }
   }

@@ -149,6 +149,27 @@ describe("development standard", () => {
     ).toEqual([]);
   });
 
+  it("refuses a count decision outside the one request count", () => {
+    // Prod walk 12-13: two formulas and two ownership marks decided who counts, and chat, Results
+    // and the stop condition disagreed (gap board K13).
+    const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
+    const at = (path, line) => rules({ files: [withLines(path, line)] });
+    expect(at("packages/adapters/src/x.ts", 'const found = people.filter((p) => p.state === "verified").length;')).toEqual([
+      "count-source",
+    ]);
+    expect(at("packages/db/src/x.ts", 'WHERE s.first_round > q."afterRound"')).toEqual(["count-source"]);
+    expect(at("apps/api/src/x.ts", "if (row.creditedRequestId === id) total++;")).toEqual(["count-source"]);
+    // The count module, a test and an exception pass.
+    expect(at("packages/db/src/recruiting-request-count.ts", 'facts.candidates.get(key)?.state === "verified"')).toEqual([]);
+    expect(at("packages/db/src/x.test.ts", 'p.state === "verified"')).toEqual([]);
+    expect(
+      rules({
+        files: [withLines("packages/db/src/x.ts", 'q."afterRound"')],
+        body: "## Testing\nran\nStandard-Exception: count-source — writes the request scope",
+      }),
+    ).toEqual([]);
+  });
+
   it("refuses code-written model text that steers the agent", () => {
     const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
     const at = (path, line) => rules({ files: [withLines(path, line)] });

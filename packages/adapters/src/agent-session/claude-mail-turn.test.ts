@@ -290,6 +290,24 @@ it("posts the answer a role wrote before its Stop hook continued the turn", asyn
   expect(native.post.mock.calls).toEqual([[input.id, draft, "draft"]]);
 });
 
+// Stage 12-13 (prod test, fresh account): on a message the recruiter typed in the role, the draft
+// was shown as the role wrote it, the Stop hook continued the turn, and its silent reply was
+// posted as a chat message reading "NO_RESPONSE".
+it("shows nothing for the silent reply on a turn the recruiter typed in the role", async () => {
+  native.openRequest.mockResolvedValueOnce("The recruiter authorized sourcing on request req and it is not complete.");
+  const draft = "Here is the first email to Sam.";
+  const input = { ...human, messageId: "typed", payload: { text: "Write Sam a short first email" } };
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "draft", message: { content: [{ type: "text", text: draft }] } };
+    await stop();
+    yield { type: "assistant", uuid: "silent", message: { content: [{ type: "text", text: "NO_RESPONSE" }] } };
+    yield { ...success(id), result: "NO_RESPONSE" };
+  });
+  expect(native.post.mock.calls.map((call) => call[1])).toContain(draft);
+  expect(native.post.mock.calls.map((call) => call[1])).not.toContain("NO_RESPONSE");
+});
+
 it("starts a new run for an input whose earlier run already ended", async () => {
   // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
   // reopened the failed run under the input's id; every later write was refused.

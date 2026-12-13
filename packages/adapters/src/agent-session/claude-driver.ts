@@ -1947,9 +1947,11 @@ async function runClaudeQuery(
               !activeMailInput() &&
               !(input?.kind === "cardAnswer" && input.payload.effectId)
             ) {
+              // The silent reply shows nothing here too, as at the turn's result (stage 12-13:
+              // after a Stop-hook continuation the recruiter saw a message reading "NO_RESPONSE").
               if ([...submitted.values()].some((i) => i.payload.nativePeer))
                 withheld.push(lastAnswer);
-              else await projection.postText(run.id, text, m.uuid);
+              else if (!isExactNoResponse(text)) await projection.postText(run.id, text, m.uuid);
             }
           }
         }
