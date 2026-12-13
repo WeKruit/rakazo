@@ -916,6 +916,12 @@ export const RecruitingSearchTargetInputSchema = z.strictObject({
         "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
       ),
     asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
+    total: z
+      .boolean()
+      .optional()
+      .describe(
+        "true when asked is the role total: people already counted count. Omit for \"N more\".",
+      ),
 });
 /** The recruiter's own acceptance of the current calibration round, in their words. */
 export const RecruitingRoundAcceptanceSchema = z.strictObject({
