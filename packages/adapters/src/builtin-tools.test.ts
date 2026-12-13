@@ -106,7 +106,9 @@ describe("recruiting tool budget", () => {
       // read, and the memory tool names the role's own preferences file, loaded every run.
       // +180 (12-13): a contact carries its exact address, so a purpose-limited one is kept out of
       // text sent to others (material-sharing.ts).
-      expect(chars).toBeLessThanOrEqual(97_720);
+      // +460 (12-13): recruiting_candidates open_page posts a card that opens a role at one of
+      // its pages, so the agent can take the recruiter there instead of describing it.
+      expect(chars).toBeLessThanOrEqual(98_180);
     },
   );
 });

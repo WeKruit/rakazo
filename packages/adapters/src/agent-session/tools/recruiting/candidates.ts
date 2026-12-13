@@ -11,7 +11,11 @@ import {
   executeRecruitingCandidatesTool,
   peopleToShow,
 } from "../../../recruiting/candidates/candidates-tool.js";
-import { personLinkBlocks, roleLinkBlocks } from "../../../recruiting/roles/role-links.js";
+import {
+  personLinkBlocks,
+  roleLinkBlocks,
+  rolePageBlocks,
+} from "../../../recruiting/roles/role-links.js";
 import { requestCounts } from "../../../recruiting/search/round-check.js";
 import { recruitingRoundListText } from "../../../turn-end-guard.js";
 import { publishMessage } from "../../run-projection.js";
@@ -190,11 +194,16 @@ export function candidatesTool(
           ...(globalList && args.sort === undefined && listing.sort ? { sort: listing.sort } : {}),
         };
         if (globalList && typeof callArgs.sort === "string") listing.sort = callArgs.sort;
-        // Cards that open named people at a tab, posted in this conversation like role cards.
-        if (args.operation === "open") {
+        // Cards that open named people at a tab, or roles at a page, posted in this conversation
+        // like role cards.
+        if (args.operation === "open" || args.operation === "open_page") {
           const input = RecruitingCandidatesToolInputSchema.parse(args);
-          if (input.operation !== "open") throw new Error("Unexpected operation");
-          const cards = await personLinkBlocks(deps.prisma, turn.actor, input.items);
+          if (input.operation !== "open" && input.operation !== "open_page")
+            throw new Error("Unexpected operation");
+          const cards =
+            input.operation === "open"
+              ? await personLinkBlocks(deps.prisma, turn.actor, input.items)
+              : await rolePageBlocks(deps.prisma, turn.actor, input.items);
           const nonce = `person-cards:${turn.run.id}:${call.invocationId}`;
           if (cards.length)
             try {

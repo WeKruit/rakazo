@@ -1498,6 +1498,8 @@ export type RecruitingCandidateSubsetResult = z.infer<typeof RecruitingCandidate
 
 /** A person's tabs a card can open; each is the drawer view of the same name in the web app. */
 export const RECRUITING_PERSON_TABS = ["profile", "emails", "interview", "notes", "resume"] as const;
+/** A role's own pages, by the names the recruiter sees in the role's navigation. */
+export const RECRUITING_ROLE_PAGES = ["chat", "candidates", "brief", "sent", "interview"] as const;
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("latest_report"), roleId: RecruitingId.optional() }),
   // The role's current find-N request: the server's count and the people behind it.
@@ -1611,6 +1613,14 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
           tab: z.enum(RECRUITING_PERSON_TABS),
         }),
       )
+      .min(1)
+      .max(10),
+  }),
+  // Cards that open a role at one of its pages, as the role's navigation does.
+  z.strictObject({
+    operation: z.literal("open_page"),
+    items: z
+      .array(z.strictObject({ roleId: RecruitingId, page: z.enum(RECRUITING_ROLE_PAGES) }))
       .min(1)
       .max(10),
   }),

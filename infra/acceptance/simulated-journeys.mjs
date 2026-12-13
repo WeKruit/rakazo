@@ -10,6 +10,7 @@
 // harness is given (RAKAZO_SIM_RECIPIENTS).
 
 import referenceProfiles from "./fixtures/cases/reference-profiles.json" with { type: "json" };
+import { capabilityJourneys } from "./capability-journeys.mjs";
 import { sampleConversationJourneys } from "./sample-conversation-journeys.mjs";
 
 // Our customer (11-14 user: 「我们的用户画像就是不耐烦的像jules一样的用户」): every persona is this
@@ -2985,5 +2986,6 @@ export const JOURNEYS = [
     ],
   },
   ...sampleConversationJourneys({ AGENCY_RECRUITER }),
+  ...capabilityJourneys({ AGENCY_RECRUITER }),
 ];
 
