@@ -3,10 +3,8 @@ import type { AgentToolCompletion, ConnectorTool } from "@rakazo/adapter-kit";
 import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
-  GMAIL_MCP_ENDPOINT,
   GOOGLE_CALENDAR_ENDPOINT,
   GOOGLE_CALENDAR_READ_TOOLS,
-  INSTANTLY_MCP_ENDPOINT,
   isBackgroundRunTrigger,
   recruiterService,
   recruitingAgentScope,
@@ -37,7 +35,6 @@ import {
   RECORD_TOOLS,
   withinDeadline,
 } from "../deadline.js";
-import { accountGmailOriginalTools } from "../gmail-role-mail.js";
 import { isOwnGmailSend } from "../gmail-send.js";
 import { filterImageReturningComputerTools } from "../model-vision.js";
 import type { ToolHost } from "../pi-runtime.js";
@@ -377,9 +374,10 @@ export async function assembleRunTools(input: RunToolsInput) {
       where: { spaceId: run.spaceId, roleId: thread.activeRecruitingRoleId ?? "" },
       select: { id: true },
     }));
-  // The account chat can read correspondence and present the recruiter's own Gmail drafts for approval.
-  // One route per capability (P18): outside the owner's account an agent gets only services from
-  // `recruiterService`; anything else connected before stays stored, unused.
+  // The account chat is the recruiter's assistant: it presents their own Gmail drafts for approval
+  // and reads or books their calendar; candidate mail stays on the role's mail path (user rule
+  // 2026-12-13 16:39). One route per capability (P18): outside the owner's account an agent gets
+  // only services from `recruiterService`; anything else connected before stays stored, unused.
   const correspondenceOnly = agentScope?.connectorTools === "correspondence";
   const recruiterServers =
     deploymentOwner && !correspondenceOnly
@@ -391,17 +389,7 @@ export async function assembleRunTools(input: RunToolsInput) {
         isOwnGmailSend(tool, recruiterServers?.get(tool.route?.resourceId ?? "")) ||
         (tool.route?.connectorId === "mcp" &&
           recruiterServers?.get(tool.route.resourceId ?? "") === GOOGLE_CALENDAR_ENDPOINT &&
-          (GOOGLE_CALENDAR_READ_TOOLS.includes(tool.route.toolName) || tool.route.toolName === "create_event")) ||
-        (tool.route?.connectorId === "mcp" &&
-          recruiterServers?.get(tool.route.resourceId ?? "") === GMAIL_MCP_ENDPOINT &&
-          accountGmailOriginalTools.has(tool.route.toolName)) ||
-        (tool.readOnly === true &&
-          tool.route?.connectorId === "mcp" &&
-          recruiterServers?.get(tool.route.resourceId ?? "") === INSTANTLY_MCP_ENDPOINT &&
-          [
-            "native_instantly_list_mailbox_emails",
-            "native_instantly_search_contact_emails",
-          ].includes(tool.route.toolName))) &&
+          (GOOGLE_CALENDAR_READ_TOOLS.includes(tool.route.toolName) || tool.route.toolName === "create_event"))) &&
       (!recruiterServers ||
         (tool.route?.connectorId === "mcp" && recruiterServers.has(tool.route.resourceId ?? ""))) &&
       !builtinAgentTools.some((builtin) => builtin.name === tool.name) &&

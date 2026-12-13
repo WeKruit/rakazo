@@ -360,11 +360,6 @@ export const builtinAgentTools: ConnectorTool[] = [
     },
   },
   {
-    name: "route_candidate_mail",
-    description: "File a candidate's original from the current Kruit mailbox review in the uniquely identified open role. Supply its inboxId, the authorized roleId and the exact passage establishing the role. If the source does not distinguish the role, show the recruiter the original and use ask_user with candidateMailInboxId.",
-    inputSchema: { type: "object", properties: { inboxId: { type: "string" }, roleId: { type: "string" }, sourceQuote: { type: "string", minLength: 1 } }, required: ["inboxId", "roleId", "sourceQuote"], additionalProperties: false },
-  },
-  {
     name: "ask_user",
     description:
       "Ask the user for a decision. Read supplied facts and saved answers first; present the actual proposal and ask only the unresolved decision in ordinary business language, without internal gate, task, artifact, shard or test identifiers. Supply options for two to four concise choices (a custom-answer input is also shown, so offer real decisions without an extra custom-input option; put the choice you recommend first and give your pick with its reason in one sentence of the question; set multiple:true when several options can apply together), or requestedSchema for a standard MCP form with multiple primitive fields, enums and multi-select arrays. Your turn waits for the answer; with options and keepWorking:true the card is posted, you continue, and the answer arrives later as the user's message. This question only collects information. To request approval for an external action, use the tool that prepares that action and opens its native approval with the exact content and recipients. If another role owns the action, hand the request to that role. Collect protected inputs with their native tools.",

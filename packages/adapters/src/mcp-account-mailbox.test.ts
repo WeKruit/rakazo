@@ -26,7 +26,7 @@ describe("account conversation mailbox permissions", () => {
     "role conversation",
     "revoked mailbox",
   ])(
-    "reads unassigned mail only in the recruiter's own account conversation: %s",
+    "offers Kruit no mailbox reads and keeps the account mailbox read scoped: %s",
     async (scenario) => {
       const f = createInstantlyMailboxFixture();
       vi.stubEnv(
@@ -149,7 +149,9 @@ describe("account conversation mailbox permissions", () => {
       });
       expect(
         [...assembled.connectorTools.values()].map((tool) => tool.route?.toolName).sort(),
-      ).toEqual(["native_instantly_list_mailbox_emails", "native_instantly_search_contact_emails"]);
+      ).toEqual([]);
+      // Kruit is the recruiter's assistant; candidate mail stays on the role's mail path (user
+      // rule 2026-12-13 16:39). The system's own mailbox scan still reads through this connector.
       // Email goes only through the platform's sending service; a stored Gmail connection is unused.
       expect(assembled.tools).not.toContain(gmail);
       expect(assembled.connectorTools.has("forged_search_threads")).toBe(false);
@@ -190,14 +192,13 @@ describe("account conversation mailbox permissions", () => {
               ? { email: mail.from_address_email }
               : {};
       try {
-        const selected = [...assembled.connectorTools.values()].find(
+        const selected = discovered.find(
           (entry) =>
             entry.route?.toolName ===
             (contact
               ? "native_instantly_search_contact_emails"
               : "native_instantly_list_mailbox_emails"),
         )!;
-        expect(assembled.tools).toContain(selected);
         const events = await f.collect(args, selected.route as typeof route, ctx);
         if (["new mailbox", "two campaigns", "contact lookup"].includes(scenario)) {
           expect(events).toMatchObject([
