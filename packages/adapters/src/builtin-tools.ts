@@ -1092,7 +1092,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "standing_choices",
     description:
-      "The recruiter's standing choices by role (null: all): don't-ask-again sends, routines, preferences. remove by id; edit preferences via memory.",
+      "The recruiter's standing choices by role (null: all): don't-ask-again sends, routines, preferences. remove any by id; edit preferences via memory.",
     inputSchema: {
       type: "object",
       properties: { action: { enum: ["list", "remove"] }, id: { type: "string" } },
