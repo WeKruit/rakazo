@@ -147,6 +147,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     shownInChat: 0,
     qualifyingNotShownInChat: 0,
     countedForRequest: 0,
+    qualifyingOutsideRequest: 0,
     countedUnconfirmed: 0,
     distinctLinkedIn: 0,
   };
@@ -162,6 +163,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     if (person.state) counts[person.state === "verified" ? "qualifying" : person.state === "pending" ? "notCounting" : person.state] += 1;
     if (person.state === "verified") {
       if (person.shownInList === null) counts.qualifyingNotShownInChat += 1;
+      if (!person.counted) counts.qualifyingOutsideRequest += 1;
     }
     if (person.shownInList !== null) counts.shownInChat += 1;
     if (person.counted) {

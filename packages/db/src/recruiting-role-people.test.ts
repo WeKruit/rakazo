@@ -27,6 +27,8 @@ describe("role people", () => {
       shownInChat: 3,
       qualifyingNotShownInChat: 1,
       countedForRequest: 2,
+      // Prod 12-13: Kruit's parts summed to 60 against 67 Results rows; this is the missing part.
+      qualifyingOutsideRequest: 1,
       // User decision 12-10 16:01: the count keeps people with a must-have unconfirmed and says how many.
       countedUnconfirmed: 1,
       // Rounds BA–BB 12-11: a question about one requirement is answered from this, not a recount.
@@ -38,6 +40,10 @@ describe("role people", () => {
       notCountingLacking: { Fintech: 1 },
       distinctLinkedIn: 3,
     });
+    const counts = countRolePeople(people);
+    expect(
+      counts.countedForRequest + counts.qualifyingOutsideRequest + counts.notCounting + counts.ineligible + counts.contacts,
+    ).toBe(counts.total);
   });
 
   it("groups counted unconfirmed people so the groups sum to distinct people", () => {
