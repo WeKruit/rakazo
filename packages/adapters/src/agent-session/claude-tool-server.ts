@@ -304,7 +304,6 @@ export function createClaudeToolServer(
                     type: "boolean",
                     description: "Only when the recruiter's message answers your question about opening this role from their earlier brief: true when the answer keeps the brief's spending instructions unchanged, false when it changes, withdraws or leaves them unclear. Omit for a self-contained request.",
                   },
-                  searchNow: { type: "boolean", description: "false when the recruiter said not to look for people yet, or when the requirements are in an attached file or a link rather than in the message's own words." },
                   title: {
                     type: "string",
                     description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
@@ -739,7 +738,7 @@ export function createClaudeToolServer(
       const role = await peer.openRole(item.args.title, source, item.run.showRole);
       // The original request goes to the role as it opens, so the role starts on it while Kruit
       // answers the recruiter (round G 12-09).
-      const delivered = await peer.deliverOpening(role, source, { searchNow: item.args.searchNow !== false }).catch((error: unknown) => {
+      const delivered = await peer.deliverOpening(role, source).catch((error: unknown) => {
         getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });
         return undefined;
       });
