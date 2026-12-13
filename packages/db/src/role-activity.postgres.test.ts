@@ -1032,6 +1032,23 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     expect(await swept()).toEqual([]);
   });
 
+  it("does not reopen a request whose target is met before the first ten are shown", async () => {
+    // Stage 12-13 (fresh account, target 5): 8 shown and counted, the open-request facts still said
+    // "8 of the first 10 shown", the Stop hook continued the turn, the search was refused as
+    // complete, and the role posted its closing message three times.
+    const role = await openRole("Small target");
+    const scope = { ...actor, roleId: role.roleId };
+    const key = { ...scope, botId, threadId: role.threadId };
+    const request = await target(role, 1, 2);
+    for (const person of ["met-a", "met-b"]) await qualify(scope.roleId, person);
+    await prisma.recruitingCalibrationRound.create({
+      data: { roleId: scope.roleId, round: 1, candidateKeys: ["met-a", "met-b"], effectId: `met-${scope.roleId}`, ownerBotId: botId },
+    });
+    expect(
+      await prisma.$transaction((tx) => continueRoleDiscovery(tx, key, "round:1", request.requestId!)),
+    ).toBeNull();
+  });
+
   it("queues a recoverable continuation on a partial authorized round and suppresses stale or stopped work", async () => {
     const role = await openRole("Silent recruiter");
     const scope = { ...actor, roleId: role.roleId };
