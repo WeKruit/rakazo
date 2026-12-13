@@ -324,6 +324,25 @@ export function MailReplyAskContent({
           )}
         </div>
       ) : null}
+      {editable && reply.proposedTimes?.length ? (
+        <div className="space-y-1 text-sm">
+          <p className="text-muted-foreground">
+            <Trans>Sending also holds these times on your calendar, privately, until they choose:</Trans>
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            {reply.proposedTimes.map((time) => (
+              <li key={time.start}>
+                <time dateTime={time.start}>
+                  {new Intl.DateTimeFormat(i18n.locale, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }).format(new Date(time.start))}
+                </time>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {editable ? (
         <>
           <div className="flex justify-end gap-2">

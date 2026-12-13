@@ -58,7 +58,7 @@ export function mapRoutine(row: {
 /** The native routine list and recruiting page share one owned query and DTO. */
 export async function listRoutinesDto(
   prisma: Pick<PrismaClient, "routine">,
-  actor: Actor,
+  actor: Pick<Actor, "spaceId" | "userId">,
   input: {
     botId?: string;
     offset?: number;

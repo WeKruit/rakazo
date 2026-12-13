@@ -1,7 +1,7 @@
 import { clockToolName, recruitingClockServer } from "./claude-clock.js";
 import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { randomUUID, type UUID } from "node:crypto";
+import { createHash, randomUUID, type UUID } from "node:crypto";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -40,10 +40,10 @@ import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { postPeopleBeyondTarget } from "../recruiting/candidates/post-beyond-target.js";
 import { recheckShownPeople } from "../recruiting/candidates/recheck-shown.js";
-import { continueOpenRequest } from "../recruiting/search/continue-open-request.js";
+import { openRequestAtStop } from "../recruiting/search/open-request-at-stop.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
-import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
+import { isExactNoResponse } from "../silent-reply.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -132,6 +132,13 @@ const RECRUITING_IDLE_MS = 10 * 60_000;
 const INTERRUPTED_TURN_WAIT_MS = 30_000;
 /** Session value naming the role revision whose context the native session already holds. */
 const ROLE_CONTEXT_VALUE = "roleContext";
+/**
+ * Session value: hash of the instructions the native session holds. The Agent SDK records a
+ * session's system prompt on its first request and reuses it until compaction; changed
+ * instructions go into the next user message instead (agent-sdk/modifying-system-prompts,
+ * "Update Claude's instructions mid-session").
+ */
+const INSTRUCTIONS_VALUE = "instructions";
 
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
@@ -733,16 +740,22 @@ async function runClaudeQuery(
           await recheckShownPeople(db, key, (candidateKeys) =>
             tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
           );
-          // An open find-N request with nothing running gets its continuation notice (P6).
-          await continueOpenRequest(db, key);
         }).catch((error: unknown) =>
           getLogger().warn("recruiting.turn_end_followups_failed", { error: String(error) }),
         );
+      // An open find-N request with nothing running keeps this turn going: its facts are the Stop
+      // hook's block reason (agent-sdk/hooks), not a separate wake after the turn (P6).
+      if (roleAgent && !event.stop_hook_active) {
+        const open = await openRequestAtStop(db, key);
+        if (open) reasons.push(open);
+      }
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};
       return { decision: "block" as const, reason: reasons.join(" ") };
     };
     let recoveringReturn = false;
+    /** The instructions this process passes as the system prompt; set before the query starts. */
+    let instructions: { text: string; hash: string } | undefined;
     const priorUsage = ((await getValue("usage")) ?? {}) as Record<string, ModelUsage>;
     const pending = () => pendingSessionInputs(db, key.sessionId) as unknown as Promise<Input[]>;
     const source = async (input: Input): Promise<Source | undefined> => {
@@ -812,7 +825,7 @@ async function runClaudeQuery(
             type: "text",
             text: JSON.stringify({
               resolvedCard: {
-                scope: "The recorded decision settles this card. Report its outcome once. Other tasks retain their own decisions and notifications.",
+                scope: "The recorded decision settles this card. Other tasks retain their own decisions and notifications.",
                 toolCallId,
                 outcome: resolution,
                 roleInbox: answer.roleInbox,
@@ -1170,8 +1183,7 @@ async function runClaudeQuery(
           message: {
             role: "user",
             content: JSON.stringify({
-              instruction:
-                "A verified role result reached this conversation before the worker stopped. Answer the recruiter using this result and the conversation. Do not dispatch the completed work again.",
+              note: "A verified role result reached this conversation before the worker stopped. The work it reports is complete and recorded.",
               role: i.payload.nativePeer.sender,
               result: i.payload.text,
             }),
@@ -1222,6 +1234,9 @@ async function runClaudeQuery(
           async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
           { ...i, messageId: i.messageId ?? null },
         ),
+        instructions
+          ? getValue(INSTRUCTIONS_VALUE).then((held) => held !== instructions?.hash)
+          : false,
       ]);
       reads.catch(() => undefined);
       if (!run)
@@ -1243,7 +1258,7 @@ async function runClaudeQuery(
         const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
         if (admitted) sources.set(admitted.messageId, admitted);
       }
-      const [caught, facts] = await reads;
+      const [caught, facts, instructionsChanged] = await reads;
       const roleContextKey = facts.flatMap((message) => {
         const value = (message as unknown as Record<string, unknown>)[ROLE_CONTEXT_KEY];
         return typeof value === "string" ? [value] : [];
@@ -1283,7 +1298,7 @@ async function runClaudeQuery(
                     ? {
                         currentPersonalSkills: personalSkills,
                         skillUse:
-                          "Open the current version of the applicable personal skill. Apply the recruiter’s latest explicit changes. Earlier answers may use a superseded version.",
+                          "These are the current versions of the recruiter's personal skills, with their latest explicit changes. Earlier answers may have used a superseded version.",
                       }
                     : {}),
                   resolvedCard,
@@ -1291,9 +1306,16 @@ async function runClaudeQuery(
               },
             ]
           : [];
+      const delivered = instructionsChanged ? instructions : undefined;
+      if (delivered)
+        context.unshift({
+          type: "text" as const,
+          text: `This conversation's instructions changed after its system prompt was recorded. Current instructions, superseding the recorded system prompt:\n\n${delivered.text}`,
+        });
       submitted.set(i.id, i);
       queue.push(claudeUserInput(i, endpoint.nativeSessionId, context));
       if (roleContextKey) await setValue(ROLE_CONTEXT_VALUE, roleContextKey);
+      if (delivered) await setValue(INSTRUCTIONS_VALUE, delivered.hash);
       seenWhenConsumed.set(i.id, caught.seenThrough);
       wake?.();
     };
@@ -1382,10 +1404,38 @@ async function runClaudeQuery(
       else if (idle()) close();
     };
     const addresses = await endpoint.addresses();
-    // Approval resumes can start at the native tool result, after the ordinary run facts.
-    const screen = resumeInput && endpoint.recruiting
+    const screen = endpoint.recruiting
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
+    const instructionText = [
+      config.systemPrompt,
+      ...(endpoint.recruiting
+        ? ["Search costs, model costs, fees, reservations and spending ceilings are private accounting. Never display their monetary amounts in recruiting messages, cards or progress. Describe any required credit decision without money figures. A new role owns its assignment: Kruit finishes with one short sentence naming the role and confirming transfer; the link is already displayed. Leave criteria, routing rationale, search plans, progress and all questions to the role chat; the role acknowledges a newly transferred assignment in its opening turn. Role questions, progress and calibration results belong in that chat."]
+        : []),
+      ...(screen
+        ? [
+            `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}), including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
+          ]
+        : []),
+      ...(endpoint.recruiting
+        ? [
+            `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does; a final answer that is exactly NO_RESPONSE posts nothing. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
+          ]
+        : []),
+      ...(endpoint.recruiting ? [
+        "An explicit mailbox refresh requires a new Gmail read in this turn for the requested scope. The successful Gmail result's checkedAt timestamps that read. Message dates timestamp the original correspondence. Report the scopes actually checked and leave outstanding checks open.",
+        roleAgent
+          ? "Answer questions about this role from its own records and finish once the requested outcome is clear. Keep internal handoffs private. When the recruiter explicitly requests checks across roles from this role, complete this role’s part and use native SendMessage to kruit in this turn for the outstanding roles. Include the recruiter’s exact request, originating role and your checked result. The recruiter can stay in this conversation."
+          : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role. Answer the status the recruiter asked about: role membership from recruiting_candidates directory, completed sends from read_send_receipts. For a requested saved breakdown of a role's slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true.",
+      ] : []),
+      "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role delivers the selected recruiter message to the role it opens and returns the role address; when assignmentDispatched is false, send the assignment to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat delivers the selected recruiter message the same way. ToolSearch discovers deferred tools. Current peers:",
+    ].join("\n");
+    instructions = {
+      text: `${instructionText}\n${JSON.stringify(addresses)}`,
+      hash: createHash("sha256").update(instructionText).digest("hex"),
+    };
+    // A new session records these instructions on its first request.
+    if (!hasTranscript) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
     const sessionStore = claudeTranscript(
       db,
       lease,
@@ -1434,7 +1484,6 @@ async function runClaudeQuery(
         settingSources: ["user"],
         skills: skillNames,
         plugins: [{ type: "local", path: skillsDir }],
-        extraArgs: { "replay-user-messages": null },
         tools: [
           "Skill",
           "ToolSearch",
@@ -1478,30 +1527,7 @@ async function runClaudeQuery(
         },
         maxBudgetUsd: RUN_COST_LIMIT_USD,
         abortController: controller,
-        systemPrompt: [
-          config.systemPrompt,
-          ...(endpoint.recruiting
-            ? ["Search costs, model costs, fees, reservations and spending ceilings are private accounting. Never display their monetary amounts in recruiting messages, cards or progress. Describe any required credit decision without money figures. A new role owns its assignment: Kruit finishes with one short sentence naming the role and confirming transfer; the link is already displayed. Leave criteria, routing rationale, search plans, progress and all questions to the role chat; the role acknowledges a newly transferred assignment in its opening turn. Role questions, progress and calibration results belong in that chat."]
-            : []),
-          ...(screen
-            ? [
-                `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}), including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
-              ]
-            : []),
-          ...(endpoint.recruiting
-            ? [
-                `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does${roleAgent ? ", except on a turn a background job's result started (run_facts says so): there nothing you write reaches them and only message_user does, and a list posted with calibration_round already carries the request's count" : ""}. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
-              ]
-            : []),
-          ...(endpoint.recruiting ? [
-            "An explicit mailbox refresh requires a new Gmail read in this turn for the requested scope. The successful Gmail result's checkedAt timestamps that read. Message dates timestamp the original correspondence. Report the scopes actually checked and leave outstanding checks open.",
-            roleAgent
-              ? "Answer questions about this role from its own records and finish once the requested outcome is clear. Keep internal handoffs private. When the recruiter explicitly requests checks across roles from this role, complete this role’s part and use native SendMessage to kruit in this turn for the outstanding roles. Include the recruiter’s exact request, originating role and your checked result. The recruiter can stay in this conversation."
-              : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role.",
-          ] : []),
-          "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role delivers the selected recruiter message to the role it opens and returns the role address; when assignmentDispatched is false, send the assignment to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat delivers the selected recruiter message the same way. ToolSearch discovers deferred tools. Current peers:",
-          JSON.stringify(addresses),
-        ].join("\n"),
+        systemPrompt: instructions.text,
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
           const childEnv: Record<string, string | undefined> = modelEnvironment(endpoint);
           // The transport adds its own entrypoint/stream flags. Never inherit credentials from API/worker.
@@ -1564,7 +1590,7 @@ async function runClaudeQuery(
                     if (owed) await confirmReturn(owed, e.tool_use_id, receipt);
                     if (opened) return { hookSpecificOutput: {
                       hookEventName: "PostToolUse",
-                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible. Complete this handoff with one brief sentence acknowledging the transfer. The role will handle the request and all follow-up in its own conversation.",
+                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible. The role handles the request and all follow-up in its own conversation.",
                     } };
                   }
                   return {};
@@ -1718,7 +1744,7 @@ async function runClaudeQuery(
                     if (subsets?.size)
                       roleBody = [
                         roleBody,
-                        "Candidate subset results from this role and turn, in completion order. Use the members and count returned for each criterion.",
+                        "Candidate subset results from this role and turn, in completion order, with the members and count returned for each criterion.",
                         JSON.stringify([...subsets.values()]),
                       ].join("\n\n");
                     roleBody = await endpoint.sourceFor(target, roleBody!, handoffSource());
@@ -1799,8 +1825,11 @@ async function runClaudeQuery(
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
         // A compaction summarizes the role context away; the next turn adds it again.
-        if (m.type === "system" && m.subtype === "compact_boundary")
+        // and the SDK records the current instructions as the system prompt again.
+        if (m.type === "system" && m.subtype === "compact_boundary") {
           await setValue(ROLE_CONTEXT_VALUE, null);
+          if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
+        }
         if (m.type === "system" && m.subtype === "init") {
           turnStarted = true;
           getLogger().info("recruiting.sdk.ready", {
@@ -2035,28 +2064,20 @@ async function runClaudeQuery(
           // denied tool result so pending work, an explicit message, or a peer can continue.
           const cardOnlyCancellation = answeredCard && run.input?.payload.cancellationShownOnCard &&
             !answeredSteer && !mailInputId && !owed && !awaitingBackground && !run.continuedAfterCancellation;
-          // A role turn a background job started (a search event, a re-check, a continuation) posts
-          // nothing by itself: the system posts each list with the request's count, and the role
-          // speaks with message_user. Rounds AQ–BE: every such wake (about ten in four minutes)
-          // posted a fresh reply, and each restated the question the recruiter had not answered.
-          const backgroundOnly =
-            roleAgent && !mailInputId && run.input?.kind === "followUp" && !answeredSteer;
-          const publicAnswer = !cardOnlyCancellation && !backgroundOnly && (resolvedMail ||
+          // A final answer of exactly NO_RESPONSE posts nothing (the silent reply of routines and
+          // heartbeat turns). A background job's result reaches the role as its own turn and its
+          // reply is shown as usual, as Claude Code shows the reply to a task notification; an open
+          // question stays open as a held-open card, not by hiding replies (round CY 12-13: a
+          // hidden reply dropped the final "50 found" the recruiter had asked for).
+          const silentReply = m.subtype === "success" && isExactNoResponse(m.result);
+          const publicAnswer = !cardOnlyCancellation && !silentReply && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
           if (publicAnswer && m.subtype === "success" && m.result.trim()) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
-            const effectId =
-              run.input?.kind === "cardAnswer" &&
-              run.input.payload.approved &&
-              run.input.payload.effectId;
-            const receipt =
-              effectId && !answeredSteer && !awaitingBackground
-                ? await confirmedReplyNotice(db, key, effectId, screen)
-                : null;
-            if (receipt)
-              await projection.postText(id, receipt.text, answerId, receipt.cardMessageId);
-            else await projection.postText(id, m.result, answerId);
-          } else if (backgroundOnly) {
+            // An approved card's send result is the paused tool call's result; the agent reports
+            // it in its own words (Agent SDK, "Handle approvals and user input").
+            await projection.postText(id, m.result, answerId);
+          } else if (silentReply) {
             // Rounds BF: without a reply the tool steps stood alone as an empty-looking message.
             projection.dropSteps(id);
           } else if (!mailInputId) {
@@ -2303,7 +2324,7 @@ async function runClaudeQuery(
             message: {
               role: "user",
               content: [
-                "Resume Kruit's outstanding request from this role session. Check completed work and tool receipts in your history. Return the actual result to Kruit with SendMessage before ending. Do not repeat work that already ran.",
+                "Kruit's request to this role session has no returned result yet. Completed work and tool receipts from this session are in its history.",
                 JSON.stringify({ originalPeerRequest: owed.request }),
               ].join("\n"),
             },

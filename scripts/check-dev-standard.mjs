@@ -86,6 +86,47 @@ export function wordPatterns(line) {
   // Escapes (\\b, \\s, \\p{L}) are not words.
   return bodies.filter((body) => WORDS.test(body.replace(/\\(?:[pP]\{[^}]*\}|.)/g, " ")));
 }
+/**
+ * The agent runtime: code that drives the agent SDK (AGENTS.md, Development standard 10). A change
+ * here uses the SDK's documented mechanism and links its page; business tools (./tools) do not.
+ */
+const RUNTIME_DIR = "packages/adapters/src/agent-session/";
+const isRuntime = (path) =>
+  path.startsWith(RUNTIME_DIR) &&
+  !path.startsWith(`${RUNTIME_DIR}tools/`) &&
+  !TEST_CODE.test(path) &&
+  /\.[cm]?[jt]sx?$/.test(path);
+/** The fixed list of operations product code may ask of the agent SDK. */
+export const RUNTIME_CONTRACT = `${RUNTIME_DIR}runtime/contract.ts`;
+/** The only code that imports an agent SDK: its implementation behind the contract. */
+const SDK_IMPLEMENTATION = [
+  `${RUNTIME_DIR}runtime/claude/`,
+  `${RUNTIME_DIR}runtime/openai/`,
+  // The Claude implementation before it moves under runtime/claude/.
+  `${RUNTIME_DIR}claude-`,
+  // The 11-30 bake-off prototype.
+  "apps/sdk-proto/",
+];
+const SDK_IMPORT =
+  /(?:from|import)\s*\(?\s*["'](?:@anthropic-ai\/claude-agent-sdk|@openai\/agents(?:-[a-z]+)?)(?:\/[^"']*)?["']/;
+const SDK_DOC_LINE =
+  /^\s*(\*\*)?sdk-doc(\*\*)?\s*:.*https:\/\/(?:code\.claude\.com\/docs\/en\/agent-sdk\/|openai\.github\.io\/openai-agents-js\/)\S+/im;
+const CONTRACT_APPROVAL = /^\s*Runtime-Contract-Approved:\s*\S+/im;
+/**
+ * Where how-to-act text belongs: instructions, skills, the system prompt and tool descriptions.
+ * Everything else the model reads from code (wakes, tool results, run facts, per-turn notes)
+ * states facts only (Development standard 7): 12-13, a check-in wake's "report… ask only for a
+ * decision" overrode the reply skill's "the card is the decision" and the role asked instead.
+ */
+const INSTRUCTION_HOMES =
+  /(?:recruiting-defaults|system-prompt|builtin-skills|builtin-tools|platform-tool-text|task-catalog)\.ts$/;
+/** A sentence in a string that tells the agent what to say, ask or do next in the conversation. */
+const STEERING =
+  /["'`][^"'`]*\b(?:(?:Tell|Ask|Answer|Report|Reply to|Respond to) (?:the recruiter|the user|only|once|questions)|Do not (?:dispatch|repeat|replay|ask|report|tell|reply)|Before ending|Complete (?:this|the) (?:handoff|turn|request)|Your (?:final )?(?:response|reply|answer) (?:must|should))\b/;
+export function steeringText(line) {
+  if (/^\s*(?:\/\/|\*|\/\*)/.test(line) || /\bdescri(?:ption|be)\b/.test(line)) return undefined;
+  return line.match(STEERING)?.[0];
+}
 /** Where reusable test and ops entry points live; a new one must be wired in, not left orphaned. */
 export const ENTRY_POINT_DIRS = ["infra/acceptance/", "scripts/"];
 
@@ -225,6 +266,20 @@ export function evaluate({ files, body, isReferenced }) {
     }
   }
 
+  for (const file of files) {
+    if (!PRODUCT_CODE.test(file.path) || TEST_CODE.test(file.path) || INSTRUCTION_HOMES.test(file.path)) continue;
+    const found = (file.addedLines ?? []).map(steeringText).find(Boolean);
+    if (found) {
+      fail(
+        "steering-notice",
+        `${file.path} adds text the model reads that tells it what to do (${found.slice(0, 80)}). ` +
+          "Code-written wakes, tool results and run facts state facts only; how to act lives in the " +
+          "instructions, skills or tool description, where it cannot override them. If this is the " +
+          "system prompt or a Stop-hook reason, say so in the exception.",
+      );
+    }
+  }
+
   const agentText = files.filter((file) => isAgentBehaviour(file.path));
   if (agentText.length > 0 && body !== undefined && !carriesRun(body)) {
     fail(
@@ -233,6 +288,41 @@ export function evaluate({ files, body, isReferenced }) {
         '"Eval:" line naming the simulated journey or eval case that failed before and passes after, ' +
         "with both results and a link to the run's report; `pnpm sim:branch` plays this branch " +
         "before it merges. Fix the mechanism first; instruction text is the last resort.",
+    );
+  }
+
+  for (const file of files) {
+    if (!PRODUCT_CODE.test(file.path) || TEST_CODE.test(file.path)) continue;
+    if (SDK_IMPLEMENTATION.some((prefix) => file.path.startsWith(prefix))) continue;
+    const line = (file.addedLines ?? []).find((added) => SDK_IMPORT.test(added));
+    if (line) {
+      fail(
+        "sdk-boundary",
+        `${file.path} imports an agent SDK (${line.trim().slice(0, 80)}). Product code reaches the ` +
+          `SDK only through ${RUNTIME_CONTRACT}; the SDK's own implementation lives under ` +
+          `${RUNTIME_DIR}runtime/<sdk>/ (AGENTS.md, Development standard 10).`,
+      );
+    }
+  }
+
+  const runtime = files.filter((file) => file.status !== "D" && isRuntime(file.path));
+  if (runtime.length > 0 && body !== undefined && !SDK_DOC_LINE.test(body)) {
+    fail(
+      "sdk-doc",
+      `This changes the agent runtime (${runtime.map((file) => file.path).join(", ")}). Read the ` +
+        "agent SDK's documentation first and use the mechanism it documents, then add an " +
+        '"SDK-Doc: <url>" line linking the page (https://code.claude.com/docs/en/agent-sdk/...). ' +
+        "If the SDK documents nothing for this need, ask the maintainer before building it.",
+    );
+  }
+
+  const contract = files.find((file) => file.path === RUNTIME_CONTRACT && file.status === "M");
+  if (contract && body !== undefined && !CONTRACT_APPROVAL.test(body)) {
+    fail(
+      "runtime-contract",
+      `This changes the fixed list of agent runtime operations (${RUNTIME_CONTRACT}). A new ` +
+        "operation needs the maintainer's approval first: add a " +
+        '"Runtime-Contract-Approved: <link to their message>" line.',
     );
   }
 
