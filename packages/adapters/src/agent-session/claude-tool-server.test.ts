@@ -133,9 +133,8 @@ async function fixture(
     answer,
     started: vi.fn(),
     pauseApproval: vi.fn(async () => {}),
-    selectMaterialSource: vi.fn(async (): Promise<string|undefined> => undefined),
-    roleQuestion: vi.fn(async (): Promise<string | undefined> => undefined),
-    roleOpeningSource: vi.fn(async (): Promise<{ messageId: string; originalRequestId?: string; reviewedTitle?: string } | { denied: "clarification" | "unavailable" }> => ({ denied: "clarification" })),
+    earlierMaterial: vi.fn(async (): Promise<string | undefined> => undefined),
+    openingBrief: vi.fn(async (): Promise<string | undefined> => undefined),
     ended: vi.fn(),
     showRole: vi.fn(),
     runApproved,
@@ -306,42 +305,48 @@ it("gives each native specialist its own prompt and an on-demand catalog of only
 });
 
 describe("product tools on the Claude SDK", () => {
-  it("checks the visible opening question against the selected recruiter's exact brief before showing it", async () => {
+  it("shows Kruit's opening question without a second model reviewing it", async () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
-      f.run.roleQuestion.mockResolvedValueOnce("Use the name from the original brief.");
-      const input = { tool_name: "mcp__recruiting__ask_user", tool_input: { question: "Create the renamed job?" } };
-      expect(await f.before("renamed", input)).toMatchObject({ permissionDecision: "deny" });
-      expect(f.run.roleQuestion).toHaveBeenCalledExactlyOnceWith(input.tool_input, { messageId: "human" });
-      expect(await f.before("correct", { ...input, tool_input: { question: "Create the requested job?" } }))
-        .toMatchObject({ permissionDecision: "defer" });
+      const input = { tool_name: "mcp__recruiting__ask_user", tool_input: { question: "Open a role for this brief?" } };
+      expect(await f.before("question", input)).toMatchObject({ permissionDecision: "defer" });
     } finally {
       await f.client.close();
     }
   });
 
-  it("opens a role only for the exact reviewed request even when another human turn arrives", async () => {
+  it("opens the role Kruit names for the selected request, checking only its structured fields", async () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
-      const args = { title: "Seattle" };
-      const input = { tool_name: "mcp__recruiting__new_role", tool_input: args };
-      expect(await f.before("email-only", input)).toMatchObject({
-        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("specific unresolved choice"),
+      const input = (tool_input: Record<string, unknown>) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
+      expect(await f.before("untitled", input({ title: " " }))).toMatchObject({ permissionDecision: "deny" });
+      expect(await f.before("bad-material", input({ title: "Seattle", priorMaterialMessageId: "elsewhere" }))).toMatchObject({
+        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("not an earlier recruiter message"),
       });
-      f.run.roleOpeningSource.mockResolvedValueOnce({ denied: "unavailable" });
-      expect(await f.before("source-offline", input)).toMatchObject({
-        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("source or review was unavailable"),
+      expect(await f.before("no-question", input({ title: "Seattle", originalTermsUnchanged: true }))).toMatchObject({
+        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("answers none"),
       });
       expect(f.openRole).not.toHaveBeenCalled();
-      f.run.roleOpeningSource.mockResolvedValue({ messageId: "human", originalRequestId: "original-brief" });
-      expect(await f.before("confirmed", input)).toMatchObject({ permissionDecision: "allow" });
-      expect(f.run.roleOpeningSource).toHaveBeenLastCalledWith("Seattle", { messageId: "human" });
+
+      const args = { title: "Seattle" };
+      expect(await f.before("self-contained", input(args))).toMatchObject({ permissionDecision: "allow" });
       f.selected.mockReturnValue({ messageId: "other" });
-      const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "confirmed" } });
+      const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "self-contained" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({
         title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: true,
       }) }]);
-      expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human", originalRequestId: "original-brief" }, f.run.showRole);
+      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole);
+
+      f.selected.mockReturnValue({ messageId: "human" });
+      f.run.earlierMaterial.mockResolvedValueOnce("brief-file");
+      f.run.openingBrief.mockResolvedValueOnce("original-brief");
+      const answer = { title: "Research Engineer", priorMaterialMessageId: "brief-file", originalTermsUnchanged: false };
+      expect(await f.before("answer", input(answer))).toMatchObject({ permissionDecision: "allow" });
+      expect(f.run.earlierMaterial).toHaveBeenLastCalledWith("human", "brief-file");
+      await f.client.callTool({ name: "new_role", arguments: answer, _meta: { "claudecode/toolUseId": "answer" } });
+      expect(f.openRole).toHaveBeenLastCalledWith("Research Engineer", {
+        messageId: "human", materialMessageId: "brief-file", originalRequestId: "original-brief", confirmedOriginalTerms: false,
+      }, f.run.showRole);
     } finally {
       await f.client.close();
     }
@@ -355,20 +360,6 @@ describe("product tools on the Claude SDK", () => {
       const opened = await f.client.callTool({ name: "open_recruiting_chat", arguments: input.tool_input, _meta: { "claudecode/toolUseId": "forward" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({ address: "role-1", ready: true, assignmentDispatched: true }) }]);
       expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
-    } finally {
-      await f.client.close();
-    }
-  });
-
-  it("opens and links the reviewed source title when a document supplies the position", async () => {
-    const f = await fixture(undefined, undefined, "kruit");
-    try {
-      const args = { title: "Role from brief" };
-      f.run.roleOpeningSource.mockResolvedValueOnce({ messageId: "human", reviewedTitle: "Research Engineer" });
-      await f.before("source-title", { tool_name: "mcp__recruiting__new_role", tool_input: args });
-      const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "source-title" } });
-      expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Research Engineer", { messageId: "human" }, f.run.showRole);
-      expect(opened.content).toMatchObject([{ text: expect.stringContaining("Research Engineer") }]);
     } finally {
       await f.client.close();
     }

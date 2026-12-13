@@ -113,7 +113,9 @@ async function lockScope(
       archivedAt: null,
     },
   });
-  if (!thread || !role) throw new IsolationError();
+  if (!thread) throw new IsolationError();
+  if (!role)
+    throw new IsolationError(`The role is not at revision ${input.expectedRoleRevision}, or is archived.`);
 }
 async function effect(tx: Tx, actor: Actor, threadId: string, id: string) {
   const row = await tx.externalEffect.findFirst({
@@ -124,7 +126,7 @@ async function effect(tx: Tx, actor: Actor, threadId: string, id: string) {
     },
     include: { run: true },
   });
-  if (!row) throw new IsolationError();
+  if (!row) throw new IsolationError(`No tool result ${id} exists in this conversation.`);
   return row;
 }
 /** The bot holds these tools on this exact, enabled source of its owner. */
@@ -337,12 +339,15 @@ async function verify(
   await lockScope(tx, actor, input);
   if (
     workspace.role.id !== input.roleId ||
-    workspace.role.revision !== input.expectedRoleRevision ||
     (input.originalEmail &&
       (input.originalEmail.roleId !== input.roleId ||
         input.originalEmail.threadId !== input.threadId))
   )
     throw new IsolationError();
+  if (workspace.role.revision !== input.expectedRoleRevision)
+    throw new IsolationError(
+      `The role is at revision ${workspace.role.revision}; this plan names revision ${input.expectedRoleRevision}.`,
+    );
   // The recruiter's confirmation on the booking card is the check on the time; the calendar is
   // the one the run's bot may book on.
   const run = await tx.run.findFirst({
@@ -353,8 +358,9 @@ async function verify(
       threadId: input.threadId,
     },
   });
-  if (!run || run.initialRecruitingRoleRevisionId !== workspace.role.currentRevisionId)
-    throw new IsolationError();
+  if (!run) throw new IsolationError();
+  if (run.initialRecruitingRoleRevisionId !== workspace.role.currentRevisionId)
+    throw new IsolationError("The role's requirements changed after this turn started.");
   await grantSource(
     tx,
     actor,
@@ -429,7 +435,7 @@ async function verify(
     mail = matches[0]!;
   }
   if (mail.run.initialRecruitingRoleRevisionId !== workspace.role.currentRevisionId)
-    throw new IsolationError();
+    throw new IsolationError("The saved read of the original email was made before the role's requirements last changed.");
   const native = await grant(tx, actor, mail);
   if (native.route.toolName === "get_thread" || native.route.toolName === "get_message") {
     const email = await gmailOriginal(tx, actor, input.roleId, mail, original.providerMessageId);
@@ -494,7 +500,10 @@ async function verify(
     (saved && (mail.runId !== saved.linkedRunId || mail.run.sourceMessageId !== saved.messageId)) ||
     (!original.crm && native.route.resourceId !== original.sourceId)
   )
-    throw new IsolationError();
+    throw new IsolationError(
+      `The saved read is ${native.route.toolName} of message ${String(native.args.id)} on source ${native.route.resourceId}; ` +
+        `the plan names message ${original.providerMessageId} on source ${original.sourceId}.`,
+    );
   const email = successful(mail);
   if (
     email.id !== original.providerMessageId ||
@@ -504,8 +513,16 @@ async function verify(
     email.eaccount !== original.eaccount ||
     input.candidate.email !== email.from_address_email ||
     (email.campaign_id ?? null) !== (original.campaignId ?? null)
-  )
-    throw new IsolationError();
+  ) {
+    const differs = [
+      email.id !== original.providerMessageId && "message id",
+      email.thread_id !== original.providerThreadId && "thread id",
+      email.eaccount !== original.eaccount && "mailbox (eaccount)",
+      input.candidate.email !== email.from_address_email && `sender (the email is from ${String(email.from_address_email)})`,
+      (email.campaign_id ?? null) !== (original.campaignId ?? null) && "campaign id",
+    ].filter(Boolean);
+    throw new IsolationError(`The plan's original email differs from the saved read in: ${differs.join(", ")}.`);
+  }
   const crm = original.crm;
   if (crm) {
     const target = workspace.crmTarget?.target;
@@ -559,12 +576,17 @@ async function verify(
         throw new IsolationError("The selected original email is not saved for this CRM role");
     }
   } else {
-    const key = input.candidate.candidateKey;
+    let key = input.candidate.candidateKey;
     if (key) {
       const candidate = await tx.recruitingCandidate.findUnique({
         where: { roleId_candidateKey: { roleId: input.roleId, candidateKey: key } },
       });
-      if (!candidate) throw new IsolationError();
+      // "sourced:email:<address>" is how correspondence names a person who reached the role by
+      // email (candidate-mail-materials); for that address it is the same person as no key.
+      if (!candidate && key.toLowerCase() === `sourced:email:${input.candidate.email.toLowerCase()}`)
+        key = undefined;
+      else if (!candidate)
+        throw new IsolationError(`No person with candidateKey ${key} is saved in this role.`);
     }
     if (key !== input.candidate.email.toLowerCase()) {
       const id = key ? await importedCandidate(tx, actor, input, workspace) : null;
@@ -630,7 +652,7 @@ async function verify(
       enabled: true,
     },
   });
-  if (!displaySource) throw new IsolationError();
+  if (!displaySource) throw new IsolationError(`The mailbox ${original.sourceId} is not connected or is disabled.`);
   const originalEmail = {
     ...original,
     subject: typeof email.subject === "string" ? email.subject : "",

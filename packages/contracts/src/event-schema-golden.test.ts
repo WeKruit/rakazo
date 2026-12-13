@@ -88,6 +88,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   37: "a7e8522720bb57285fa9f7fa3a0794607cacec625e52809274b4453edb1710f3",
   // 38: optional heldOpen on ask blocks (a question the agent kept working beside; open until answered).
   38: "f286ffefd5896e8574688363ba8fe6fea0045ca7bfc573e8599a19ff79ce32ec",
+  // 39: optional proposedTimes on a mail reply (times held privately on the recruiter's calendar once sent).
+  39: "0c25b29b738afd7ebbce11da83c1364aa830a248c24a7979b28ab00295433fcf",
 };
 
 const OLD_ROWS: unknown[] = [

@@ -11,7 +11,7 @@ import { clipToolResultText } from "./pi-runtime-limits.js";
 export const SHELL_STREAM_IDLE_MS = 1_000;
 
 export const SHELL_STILL_RUNNING_NOTICE =
-  "Still running. Tell the user any one-time code or sign-in URL in the output.";
+  "Still running. Any one-time code or sign-in URL in the output so far is for the user.";
 
 export interface ShellCommandSnapshot {
   stdout: string;

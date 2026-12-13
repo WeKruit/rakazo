@@ -66,7 +66,7 @@ export const BUILTIN_TOOL_NAMES = [
   "schedule_list",
   "schedule_update",
   "schedule_cancel",
-  "approval_rules",
+  "standing_choices",
   "end_call",
   "create_space",
   "spawn_bot",

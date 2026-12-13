@@ -35,6 +35,16 @@ export function reviewedMaterialDrafts(
         .map((email) => (email ? [email.subject, email.body].join("\n") : ""))
         .join("\n"),
     }));
+  // A calendar invitation's text reaches every guest, like an email body (create_event, update_event).
+  const invite = [args.summary, args.description, args.location].filter((v) => typeof v === "string");
+  if (invite.length && !shown?.mailReplyApproval && typeof args.body !== "string") {
+    const guests = Array.isArray(args.attendees)
+      ? (args.attendees as { email?: unknown; organizer?: unknown; self?: unknown }[])
+          .filter((guest) => typeof guest?.email === "string" && !guest.organizer && !guest.self)
+          .map((guest) => guest.email as string)
+      : recipients;
+    return guests.length ? [{ recipients: guests, body: invite.join("\n") }] : [];
+  }
   const mail = shown?.mailReplyApproval ?? args;
   if (!recipients.length || typeof mail.body !== "string") return [];
   return [
@@ -153,6 +163,22 @@ export function sharingRefusal(draft: Draft, materials: Receipt[], statements: R
   return blockedMaterial(draft, materials, statements)?.reason;
 }
 
+/** A contact the candidate gave for one purpose (filed with preferredContact false) stays between
+ * them and the recruiter: its exact address in text to anyone else is refused. */
+export function limitedContactShare(draft: Draft, contacts: Receipt[]) {
+  for (const row of contacts) {
+    const { material, ownerEmail } = row;
+    if (material.category !== "contact" || material.preferredContact !== false || !material.address) continue;
+    if (!draft.body.includes(material.address)) continue;
+    const recipient = draft.recipients.find((email) => email.toLowerCase() !== ownerEmail?.toLowerCase());
+    if (recipient)
+      return {
+        withdrawn: false, limited: true, recipient, statement: row,
+        reason: `The candidate gave ${material.address} for one purpose only; it is in text going to ${recipient}. Nothing was sent.`,
+      };
+  }
+}
+
 export async function roleMaterialSharingRefusal(
   prisma: PrismaClient,
   actor: { spaceId: string; userId: string },
@@ -171,6 +197,19 @@ export async function roleMaterialSharingRefusal(
     const ownerEmail = (row.request as { ownerEmail?: string } | null)?.ownerEmail;
     return material ? [{ id: row.id, material, ownerEmail }] : [];
   };
+  const contacts = (
+    await prisma.externalEffect.findMany({
+      where: { ...scope, AND: [
+        { result: { path: ["category"], equals: "contact" } },
+        { result: { path: ["preferredContact"], equals: false } },
+      ] },
+      select: { id: true, result: true, request: true },
+    })
+  ).flatMap(parse);
+  for (const draft of drafts) {
+    const limited = limitedContactShare(draft, contacts);
+    if (limited) return limited;
+  }
   const rows = (
     await prisma.externalEffect.findMany({
       where: { ...scope, result: { path: ["category"], equals: "sharing_permission" } },

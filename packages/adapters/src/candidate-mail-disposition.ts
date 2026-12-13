@@ -327,3 +327,51 @@ export async function roleMailDispositionProgress(
   }
   return { missing, pendingClarification, ...(candidateUpdate ? { candidateUpdate } : {}) };
 }
+
+/** Each given correspondent's latest email delivered to this role for filing that has no filing
+ * decision yet: its contacts and sharing limits are not on record until it is filed. */
+export async function unfiledCorrespondence(
+  db: PrismaClient,
+  owner: Owner,
+  roleId: string,
+  emails: string[],
+) {
+  if (!emails.length) return [];
+  const lowered = emails.map((email) => email.toLowerCase());
+  const latest = await db.$queryRaw<
+    { id: string; sender: string; providerMessageId: string; messageAt: Date | null }[]
+  >`
+    SELECT latest.id, latest.sender, latest."providerMessageId", latest."messageAt" FROM (
+      SELECT DISTINCT ON (lower(m.email->>'sender')) m.id, lower(m.email->>'sender') AS sender,
+        m.email->>'providerMessageId' AS "providerMessageId", m.message_at AS "messageAt"
+      FROM recruiting_inbox_messages m
+      WHERE m.role_id=${roleId} AND m.user_id=${owner.userId} AND m.space_id=${owner.spaceId}
+        AND m.source_kind='observed' AND m.direction='received'
+        AND lower(m.email->>'sender') = ANY(${lowered}::text[])
+      ORDER BY lower(m.email->>'sender'), m.message_at DESC NULLS LAST, m.id DESC
+    ) latest
+    JOIN recruiting_roles r ON r.id=${roleId}
+    WHERE EXISTS (
+      SELECT 1 FROM conversation_sessions s
+      JOIN session_inputs i ON i."sessionId"=s.id AND i.kind='followUp' AND i.trigger='recruiting_checkin'
+      WHERE s."threadId"=r."sourceThreadId" AND s."userId"=${owner.userId} AND s."spaceId"=${owner.spaceId}
+        AND i.payload->'checkinReplyIds' ? latest."providerMessageId")
+  `;
+  if (!latest.length) return [];
+  const filed = await db.externalEffect.findMany({
+    where: {
+      idempotencyKey: { in: latest.map((row) => dispositionKey(row.id)) },
+      kind: DISPOSITION_EFFECT,
+      spaceId: owner.spaceId,
+      OR: [
+        { status: "completed" },
+        { status: "intended", result: { path: ["outcome"], equals: "needs_clarification" } },
+      ],
+    },
+    select: { idempotencyKey: true },
+  });
+  const done = new Set(filed.map((row) => row.idempotencyKey));
+  return latest
+    .filter((row) => !done.has(dispositionKey(row.id)))
+    .map(({ sender, providerMessageId, messageAt }) => ({ sender, providerMessageId, messageAt }));
+}

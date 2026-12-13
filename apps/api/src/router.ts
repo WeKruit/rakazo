@@ -237,6 +237,7 @@ import {
   readSyncedCrmRoles,
   recruitingOverviewRoster,
   listRoutinesDto,
+  listStandingChoices,
   lockOwnedGroup,
   mapRoutine,
   MAILBOXES_PER_PACK,
@@ -261,6 +262,7 @@ import {
   recruitingPresetId,
   releaseSpaceDeletionClaim,
   removeApprovalRule,
+  removeStandingChoice,
   renameSpaceForMember,
   renewSpaceDeletionClaim,
   restoreBotUnderComputerQuota,
@@ -6653,6 +6655,18 @@ export function createRouter(deps: RouterDeps) {
       }),
       remove: authed.approvalRules.remove.handler(async ({ context, input }) => {
         await removeApprovalRule(deps.prisma, context.actor, input.id);
+        return { ok: true as const };
+      }),
+    },
+    standingChoices: {
+      list: authed.standingChoices.list.handler(({ context }) =>
+        listStandingChoices(deps.prisma, context.actor),
+      ),
+      remove: authed.standingChoices.remove.handler(async ({ context, input }) => {
+        const removed = await removeStandingChoice(deps.prisma, context.actor, input.id, (id) =>
+          deps.jobs.cancel(routineJobKey(id)),
+        );
+        if (!removed) throw new ORPCError("NOT_FOUND");
         return { ok: true as const };
       }),
     },

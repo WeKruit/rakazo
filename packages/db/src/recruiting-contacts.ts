@@ -94,6 +94,15 @@ function crmKeyLookup(keys: readonly string[], receiptKeys: Record<string, strin
 }
 
 /**
+ * A source with no name for someone stores their LinkedIn address in the name field (the CRM's
+ * importer does this for most imported people); that is no name, so another entry's name or the
+ * page's own fallback shows instead.
+ */
+function ownName(name: Prisma.Sql, linkedinUrl: Prisma.Sql) {
+  return Prisma.sql`CASE WHEN rtrim(lower(${name}), '/') = rtrim(lower(${linkedinUrl}), '/') THEN NULL ELSE ${name} END`;
+}
+
+/**
  * The Contacts person of a CRM contact `cc`: its receipt's person, else its identity unless
  * a receipt claimed that identity or another live contact shares it. `personKey` reads the
  * "receipt_keys" CTE, which callers add when `hasReceipts`.
@@ -213,7 +222,7 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     product AS (
       SELECT
         c."candidateKey" AS person_key,
-        ${readOccurrence ? Prisma.sql`COALESCE(occ.name, c."contactName") AS name, occ.title, occ.company, occ.location, occ."linkedinUrl" AS linkedin_url,
+        ${readOccurrence ? Prisma.sql`COALESCE(${ownName(Prisma.sql`occ.name`, Prisma.sql`occ."linkedinUrl"`)}, c."contactName") AS name, occ.title, occ.company, occ.location, occ."linkedinUrl" AS linkedin_url,
         COALESCE(NULLIF(btrim(occ.email), ''), c."contactEmail", c."outreachEmail") AS email`
           : Prisma.sql`COALESCE(c."sourcingName", c."contactName") AS name,
           NULL::text AS title, NULL::text AS company, NULL::text AS location, NULL::text AS linkedin_url, NULL::text AS email`},
@@ -297,7 +306,8 @@ ${
     crm AS (
       SELECT
         ${hasReceipts ? Prisma.sql`COALESCE(bound.key, ${weakKey})` : weakKey} AS person_key,
-        cc.name, cc.title, cc.company, cc.location, cc."linkedinUrl" AS linkedin_url, cc.email,
+        ${ownName(Prisma.sql`cc.name`, Prisma.sql`cc."linkedinUrl"`)} AS name, cc.title, cc.company, cc.location,
+        cc."linkedinUrl" AS linkedin_url, cc.email,
         COALESCE(NULLIF(cc.stage, ''), NULLIF(cc."outreachStatus", ''), cc."contactStatus") AS status,
         1 AS source_rank,
         cl.role_id, cl.role_title, cl.group_id,

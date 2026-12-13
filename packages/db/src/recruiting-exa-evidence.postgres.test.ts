@@ -1278,7 +1278,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             await Promise.all([check(start + 500_000), check(start + 500_000)]);
             if (failure === "unpublished") {
               // A delivered notice is not sent again (user decision 12-11); the role's turn end
-              // (continueOpenRequest) continues a request whose saved verified people are unshown.
+              // (openRequestAtStop, the Stop hook) continues a request whose saved verified people are unshown.
               expect(await wakes()).toHaveLength(2);
               await prisma.$transaction((tx) =>
                 recruiting.continueRoleDiscovery(

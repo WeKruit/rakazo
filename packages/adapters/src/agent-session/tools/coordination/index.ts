@@ -260,7 +260,7 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
           ok: true,
           ...stopped,
           ...(await requestProgress()),
-          note: "Conversation work stopped. Saved results remain available. Use the provider observations for the outcome of each cancellation request.",
+          note: "Conversation work stopped. Saved results remain available. Each cancellation request's outcome is in its provider observation.",
         };
       },
       { ...coordination, prepareArguments: (raw) => raw },

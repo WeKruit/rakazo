@@ -135,12 +135,17 @@ export const ArchiveMailMaterialInput = original
     sharing: sharing.optional(),
     preferredContact: z.boolean().optional().describe("True only for a standing choice for this role; false for a purpose-limited contact."),
     channel: z.string().trim().min(1).max(80).optional().describe("For category contact only. The contact method supplied by the candidate. Omit for every other category."),
+    address: z.string().trim().min(1).max(200).optional().describe("For contact only: the number, address or account as written."),
     source: z.discriminatedUnion("kind", [link, attachment, excerpt, textRange]),
     currentResume: z.literal(true).optional(),
   })
   .refine(
-    (x) => !(x.preferredContact !== undefined || x.channel) || x.category === "contact",
-    "Omit channel and preferredContact for this category, then retry filing the original with its unchanged source and owner.",
+    (x) => !(x.preferredContact !== undefined || x.channel || x.address) || x.category === "contact",
+    "Omit channel, address and preferredContact for this category, then retry filing the original with its unchanged source and owner.",
+  )
+  .refine(
+    (x) => x.preferredContact !== false || Boolean(x.address),
+    "A purpose-limited contact (preferredContact false) carries its address exactly as the original writes it.",
   )
   .refine(
     (x) => x.category !== "resume" || x.source.kind !== "text",
@@ -183,6 +188,7 @@ export const ArchivedMailMaterialSchema = original.extend({
   currentResume: z.boolean(),
   preferredContact: z.boolean().optional(),
   channel: z.string().optional(),
+  address: z.string().optional(),
   source: z.discriminatedUnion("kind", [
     link.extend({
       driveAccess: z
