@@ -74,6 +74,11 @@ function fixture({
       }),
     },
     user: {
+      deleteMany: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const before = data.user!.length;
+        data.user = data.user!.filter((user) => user.id !== where.id);
+        return { count: before - data.user.length };
+      }),
       findMany: vi.fn(async () =>
         data
           .user!.filter((user) => !String(user.email).toLowerCase().endsWith("@messaging.invalid"))
