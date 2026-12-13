@@ -167,9 +167,9 @@ import {
   staleRoleRevision,
 } from "./recruiting-errors.js";
 import { requestPresentationPeople } from "./recruiting-request-ownership.js";
-import { requestPeople } from "./recruiting-request-state.js";
 import { recordFirstGrades, recordRecruitingVerdict } from "./recruiting-person-record.js";
 import type { RoleRequestFacts } from "./recruiting-request-progress.js";
+import { requestPeople } from "./recruiting-request-count.js";
 import {
   assignQualifiedRequestPeople,
   continueChangedRoleDiscovery,

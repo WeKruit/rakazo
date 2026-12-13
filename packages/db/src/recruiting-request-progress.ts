@@ -1,3 +1,4 @@
+import { requestPeople } from "./recruiting-request-count.js";
 import { pendingRoundDirections } from "./recruiting-round-direction.js";
 import type { RecruitingBriefDraft, RecruitingCriterion, Actor, ExaRunBinding, RecruitingCandidateQualification } from "@rakazo/contracts";
 import {
@@ -180,12 +181,16 @@ export type RoleRequestFacts = {
   candidates: Map<string, CandidateQualification>;
   /** Per person not ineligible, the current hard requirements the search left unconfirmed. */
   openRequirements: Map<string, string[]>;
+  /** Per person: unconfirmed current hard requirements whose language check is still running. */
+  beingChecked: Map<string, string[]>;
   /** Current hard requirements the recruiter said count only once confirmed (confirmationRequired). */
   countedOnlyOnceConfirmed: string[];
   readyToShow: number;
   awaitingLanguageChecks: number;
   unclaimed: string[];
   qualifiedAwaiting: Set<string>;
+  /** People of this request shown in one of its lists (first list after its afterRound). */
+  inRequest: Set<string>;
   /** Per person of this request: the chat list that first showed them, null while not shown. */
   shownInList: Map<string, number | null>;
   /** Per person of this request: the search's first grade. */
@@ -208,12 +213,14 @@ function emptyFacts(): RoleRequestFacts {
     progress: { requestId: null, target: null, counted: 0, remaining: null, stopped: false },
     candidates: new Map(),
     openRequirements: new Map(),
+    beingChecked: new Map(),
     countedOnlyOnceConfirmed: [],
     hasSavedCandidates: false,
     readyToShow: 0,
     awaitingLanguageChecks: 0,
     unclaimed: [],
     qualifiedAwaiting: new Set(),
+    inRequest: new Set(),
     shownInList: new Map(),
     grades: new Map(),
     usedByAnotherRequest: new Set(),
@@ -538,11 +545,21 @@ export async function roleRequestFacts(
     );
     role.candidates.set(row.candidateKey, qualification);
     role.shownInList.set(row.candidateKey, row.firstRound);
+    if (row.inRequest) role.inRequest.add(row.candidateKey);
     role.grades.set(row.candidateKey, grades.get(`${row.roleId}\u0000${row.candidateKey}`) ?? null);
     // A person can count on their first grade with a current hard requirement still unconfirmed
     // (P5); every reader of this list (re-check notices, request_state) gets that fact too.
-    if (qualification.state !== "ineligible")
-      role.openRequirements.set(row.candidateKey, unconfirmedRequirements(evidence, hardCriteria));
+    // A requirement whose language check is still running is reported apart from one the
+    // evidence left unconfirmed (round DE 12-13: "24 lack 中英流利" read 8 s before 14 checks landed).
+    if (qualification.state !== "ineligible") {
+      const running = new Set(
+        hardCriteria.filter((c) => row.pendingLanguageCriteria?.includes(c.id)).map((c) => c.statement),
+      );
+      const open = unconfirmedRequirements(evidence, hardCriteria);
+      role.openRequirements.set(row.candidateKey, open.filter((statement) => !running.has(statement)));
+      const checking = open.filter((statement) => running.has(statement));
+      if (checking.length) role.beingChecked.set(row.candidateKey, checking);
+    }
     if (
       qualification.state === "pending" &&
       row.pendingLanguageCriteria?.length &&
@@ -556,11 +573,13 @@ export async function roleRequestFacts(
       role.unclaimed.push(row.candidateKey);
     if (row.awaitingPresentation && qualification.state === "verified") {
       role.qualifiedAwaiting.add(row.candidateKey);
-      role.progress.verifiedAwaitingPresentation = role.qualifiedAwaiting.size;
     }
-    if (row.inRequest && qualification.state === "verified") role.progress.counted++;
   }
-  for (const { progress, calibrated } of facts.values()) {
+  for (const role of facts.values()) {
+    const { progress, calibrated } = role;
+    const { counted } = requestPeople(role);
+    progress.counted = counted.filter((key) => !role.qualifiedAwaiting.has(key)).length;
+    if (role.qualifiedAwaiting.size) progress.verifiedAwaitingPresentation = counted.length - progress.counted;
     if (progress.target !== null)
       progress.remaining = Math.max(0, progress.target - verifiedRequestCount(progress));
     if (

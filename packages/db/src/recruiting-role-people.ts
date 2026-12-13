@@ -7,8 +7,8 @@ import { candidateIndexQuery } from "./recruiting.js";
 import { readRecruitingAssessmentPage } from "./recruiting-assessments.js";
 import { readRoleMailContacts } from "./recruiting-role-mail-contacts.js";
 import { STAGE_FIXTURE_PROVIDER } from "./recruiting-stage-contacts.js";
+import { requestPeople } from "./recruiting-request-count.js";
 import { currentCandidateQualification, roleRequestFacts, unconfirmedRequirements } from "./recruiting-request-progress.js";
-import { requestPeople } from "./recruiting-request-state.js";
 
 /**
  * One state per saved person of a role, for every row Results holds. The Results page, the agents'
@@ -27,8 +27,10 @@ export type RolePerson = {
   /** The role chat's first list that showed the person; null while not shown. */
   shownInList: number | null;
   counted: boolean;
-  /** Current hard requirements the evidence leaves unconfirmed (empty for contacts). */
+  /** Current hard requirements the evidence leaves unconfirmed, no check running (empty for contacts). */
   unconfirmed: readonly string[];
+  /** Unconfirmed current hard requirements whose language check is still running. */
+  beingChecked: readonly string[];
   linkedinKey: string | null;
 };
 
@@ -115,12 +117,22 @@ export async function readRolePeople(
           grade: row.reviewerGrade,
           shownInList: firstList.get(row.candidateKey) ?? null,
           counted: counted.has(row.candidateKey),
-          unconfirmed: contact(row) ? [] : unconfirmedRequirements(evidenceByKey.get(row.candidateKey), hardCriteria),
+          ...unconfirmedSplit(
+            contact(row) ? [] : unconfirmedRequirements(evidenceByKey.get(row.candidateKey), hardCriteria),
+            roleFacts?.beingChecked.get(row.candidateKey) ?? [],
+          ),
           linkedinKey: row.linkedinUrl ? recruitingLinkedinPersonKey(row.linkedinUrl) : null,
         } satisfies RolePerson,
       ] as const;
     }),
   );
+}
+
+function unconfirmedSplit(open: readonly string[], checking: readonly string[]) {
+  return {
+    unconfirmed: open.filter((statement) => !checking.includes(statement)),
+    beingChecked: open.filter((statement) => checking.includes(statement)),
+  };
 }
 
 export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePeopleCounts {
@@ -143,6 +155,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
   const notCountingByMissing = new Map<string, { missing: string[]; people: number }>();
   const notCountingByGrade: Record<string, number> = {};
   const countedLacking: Record<string, number> = {};
+  const countedBeingChecked: Record<string, number> = {};
   const notCountingLacking: Record<string, number> = {};
   for (const person of people.values()) {
     counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
@@ -157,6 +170,9 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
       counts.countedByGrade[grade] = (counts.countedByGrade[grade] ?? 0) + 1;
     }
     if (person.counted && person.unconfirmed.length) counts.countedUnconfirmed += 1;
+    if (person.counted)
+      for (const requirement of new Set(person.beingChecked))
+        countedBeingChecked[requirement] = (countedBeingChecked[requirement] ?? 0) + 1;
     if (person.counted && person.unconfirmed.length) {
       const missing = [...person.unconfirmed].sort();
       const group = byMissing.get(JSON.stringify(missing)) ?? { missing, people: 0 };
@@ -180,6 +196,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
   }
   if (Object.keys(notCountingByGrade).length) counts.notCountingByGrade = notCountingByGrade;
   if (Object.keys(countedLacking).length) counts.countedLacking = countedLacking;
+  if (Object.keys(countedBeingChecked).length) counts.countedBeingChecked = countedBeingChecked;
   if (Object.keys(notCountingLacking).length) counts.notCountingLacking = notCountingLacking;
   if (notCountingByMissing.size)
     counts.notCountingByMissing = [...notCountingByMissing.values()].sort((a, b) => b.people - a.people);

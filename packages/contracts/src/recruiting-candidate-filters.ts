@@ -87,6 +87,12 @@ export const RolePeopleCountsSchema = z.strictObject({
    * (rounds BO, BS, BT 12-12: agents derived "N lack X" from the groups and got it wrong).
    */
   countedLacking: z.record(z.string(), z.number().int().positive()).optional(),
+  /**
+   * For each current hard requirement, how many distinct counted people have its language check
+   * still running; they are in no Lacking or Unconfirmed figure until the check lands (round DE
+   * 12-13: a role reported "24 lack 中英流利" eight seconds before 14 of those checks confirmed it).
+   */
+  countedBeingChecked: z.record(z.string(), z.number().int().positive()).optional(),
   notCountingLacking: z.record(z.string(), z.number().int().positive()).optional(),
   notCountingByMissing: z
     .array(z.strictObject({ missing: z.array(z.string()).min(1), people: z.number().int().positive() }))

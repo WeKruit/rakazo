@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { countRolePeople, selectRolePeople } from "./recruiting-role-people.js";
 
 const people = new Map([
-  ["a", { kind: "candidate", state: "verified", grade: "Strong", shownInList: 1, counted: true, unconfirmed: [], linkedinKey: "a" }],
-  ["b", { kind: "candidate", state: "verified", grade: "Promising", shownInList: null, counted: true, unconfirmed: ["Fintech"], linkedinKey: "b" }],
-  ["c", { kind: "candidate", state: "verified", grade: null, shownInList: 2, counted: false, unconfirmed: [], linkedinKey: "c" }],
-  ["d", { kind: "candidate", state: "pending", grade: "Partial", shownInList: 2, counted: false, unconfirmed: ["Fintech"], linkedinKey: "b" }],
-  ["e", { kind: "candidate", state: "ineligible", grade: "Strong", shownInList: null, counted: false, unconfirmed: [], linkedinKey: null }],
-  ["f", { kind: "contact", state: null, grade: null, shownInList: null, counted: false, unconfirmed: [], linkedinKey: null }],
+  ["a", { kind: "candidate", state: "verified", grade: "Strong", shownInList: 1, counted: true, unconfirmed: [], beingChecked: [], linkedinKey: "a" }],
+  ["b", { kind: "candidate", state: "verified", grade: "Promising", shownInList: null, counted: true, unconfirmed: ["Fintech"], beingChecked: [], linkedinKey: "b" }],
+  ["c", { kind: "candidate", state: "verified", grade: null, shownInList: 2, counted: false, unconfirmed: [], beingChecked: [], linkedinKey: "c" }],
+  ["d", { kind: "candidate", state: "pending", grade: "Partial", shownInList: 2, counted: false, unconfirmed: ["Fintech"], beingChecked: [], linkedinKey: "b" }],
+  ["e", { kind: "candidate", state: "ineligible", grade: "Strong", shownInList: null, counted: false, unconfirmed: [], beingChecked: [], linkedinKey: null }],
+  ["f", { kind: "contact", state: null, grade: null, shownInList: null, counted: false, unconfirmed: [], beingChecked: [], linkedinKey: null }],
 ] as const);
 
 describe("role people", () => {
@@ -44,7 +44,7 @@ describe("role people", () => {
     // Round BJ mandarin: a per-requirement map read 22+8+4+1 and the role reported 35 unconfirmed
     // where 31 people lacked something; one person missing two requirements sat in two entries.
     const person = (unconfirmed: string[]) =>
-      ({ kind: "candidate", state: "verified", grade: "Promising", shownInList: 1, counted: true, unconfirmed, linkedinKey: null }) as const;
+      ({ kind: "candidate", state: "verified", grade: "Promising", shownInList: 1, counted: true, unconfirmed, beingChecked: [], linkedinKey: null }) as const;
     const counts = countRolePeople(
       new Map([["x", person(["Mandarin", "Bay Area"])], ["y", person(["Mandarin"])], ["z", person(["Bay Area", "Mandarin"])]]),
     );
@@ -55,6 +55,20 @@ describe("role people", () => {
     expect(counts.countedUnconfirmedByMissing!.reduce((sum, group) => sum + group.people, 0)).toBe(counts.countedUnconfirmed);
     // Rounds BO–BT 12-12: "how many lack Mandarin" was derived from the groups and came out wrong.
     expect(counts.countedLacking).toEqual({ "Bay Area": 2, Mandarin: 3 });
+  });
+
+  it("keeps requirements whose language check is running out of the unconfirmed figures", () => {
+    // Round DE 12-13: the role said "24 lack 中英流利" from a read taken while those checks ran;
+    // eight seconds later 14 had confirmed it.
+    const counts = countRolePeople(
+      new Map([
+        ["x", { kind: "candidate", state: "verified", grade: "Strong", shownInList: 1, counted: true, unconfirmed: [], beingChecked: ["Mandarin"], linkedinKey: null }],
+        ["y", { kind: "candidate", state: "verified", grade: "Strong", shownInList: 1, counted: true, unconfirmed: ["Bay Area"], beingChecked: ["Mandarin"], linkedinKey: null }],
+      ] as const),
+    );
+    expect(counts.countedUnconfirmed).toBe(1);
+    expect(counts.countedLacking).toEqual({ "Bay Area": 1 });
+    expect(counts.countedBeingChecked).toEqual({ Mandarin: 2 });
   });
 
   it("selects the keys matching every filter given, and all keys with none", () => {
