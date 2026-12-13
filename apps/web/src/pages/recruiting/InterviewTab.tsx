@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCrmDataOutput } from "@rakazo/contracts";
 import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
+import { useContext } from "react";
 import { useInRouterContext, useSearchParams } from "react-router-dom";
 import { useRecruitingDetail } from "./detail";
 import { InterviewCalendar } from "./InterviewCalendar";
@@ -15,6 +16,7 @@ import {
   crmRoleKey,
   formatDate,
   LoadMore,
+  OpenConnectionsContext,
   statusText,
   TabHeader,
   TabLoading,
@@ -52,6 +54,7 @@ export function InterviewTab({
   onRequest?: (text: string) => void;
 }) {
   const { t } = useLingui();
+  const openConnections = useContext(OpenConnectionsContext);
   const detail = useRecruitingDetail();
   const routed = useInRouterContext();
   const crm = useRoleCrm(props);
@@ -122,6 +125,11 @@ export function InterviewTab({
       ) : calendar.data?.status === "unsupported" ? (
         <TabNotice>
           <Trans>No calendar is connected.</Trans>
+          {openConnections ? (
+            <Button className="ml-2" size="sm" variant="outline" onClick={openConnections}>
+              <Trans>Connect calendar</Trans>
+            </Button>
+          ) : null}
         </TabNotice>
       ) : calendar.data?.status === "not_checked" ? (
         <TabNotice>
