@@ -655,7 +655,10 @@ export class RecruitingSearchProviderRefusal extends Error {
         ? ` ${verifiedRequestCount(progress)} / ${progress.target} verified in Results; ${progress.remaining} still needed.`
         : "";
     super(
-      `People search creation refused (HTTP 402): ${reason}.${counts} Resume the same request after the limit changes or on a new recruiter instruction to continue.`,
+      // Facts only (K8). The limit is the search service's on the platform's own account, so the
+      // recruiter's spending choices cannot lift it; the operator alert `people_search_refused`
+      // reports it (rounds 12-05…12-12: roles asked recruiters to add credits up to 29 times).
+      `People search creation refused (HTTP 402): ${reason}.${counts} The limit is on the platform's own search account: the recruiter's spending settings and approvals do not change it, and the operator is alerted. The request stays open.`,
     );
   }
 }
@@ -926,7 +929,7 @@ export async function setRoleSearchTarget(
   tx: Prisma.TransactionClient,
   scope: Scope,
   source: { id: string; clientNonce: string | null; seq: number; createdAt: Date },
-  input: { asked: number } | { resume: true },
+  input: { asked: number; total?: boolean } | { resume: true },
 ) {
   await lockRequestOwners(tx, scope);
   const key = originalRecruiterMessageId(source.clientNonce) ?? source.id;
@@ -991,9 +994,17 @@ export async function setRoleSearchTarget(
         sourceMessageId: key,
         sourceSeq: source.seq,
         target: input.asked,
-        afterRound: lastRound?.round ?? 0,
+        // A total target counts everyone the role already counts, so the request, the role page
+        // and Results report one number (prod walk 12-13: "get me to 25" after 19 found dropped
+        // the 19 from the count and searched for 25 new people).
+        afterRound: input.total ? 0 : (lastRound?.round ?? 0),
       },
     });
+    if (input.total)
+      await tx.recruitingCandidate.updateMany({
+        where: { roleId: scope.roleId, creditedRequestId: { not: null } },
+        data: { creditedRequestId: key },
+      });
   }
   await assignQualifiedRequestPeople(tx, scope, "discovery");
   return roleRequestProgress(tx, scope);

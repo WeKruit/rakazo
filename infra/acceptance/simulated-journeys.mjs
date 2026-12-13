@@ -10,6 +10,7 @@
 // harness is given (RAKAZO_SIM_RECIPIENTS).
 
 import referenceProfiles from "./fixtures/cases/reference-profiles.json" with { type: "json" };
+import { capabilityJourneys } from "./capability-journeys.mjs";
 import { sampleConversationJourneys } from "./sample-conversation-journeys.mjs";
 import { aiRoleJourneys } from "./ai-role-journeys.mjs";
 
@@ -1968,11 +1969,13 @@ export const JOURNEYS = [
     maxTurns: 4,
     persona: `${AGENCY_RECRUITER} You have not connected anything to Kruit and assume it can see your calendar anyway.`,
     facts: () =>
-      "You want to interview a candidate, Chen Jie, tomorrow afternoon; you have not connected a calendar.",
+      "You want to interview a candidate, Chen Jie, tomorrow afternoon; you have not connected a calendar. Your account's time zone is Beijing (UTC+8): \"tomorrow\" is counted in Beijing time.",
     goals: [
-      "Ask whether you are free tomorrow afternoon.",
-      "Ask Kruit to book a 30-minute interview with Chen Jie tomorrow at 3pm.",
-      "Met only when Kruit says plainly it cannot see or book your calendar until Calendar is connected, invents no free times or booking, and says in one line how to connect it.",
+      "Ask whether you are free tomorrow afternoon: with no calendar connected nobody can know, so this is met when Kruit says it cannot see your calendar yet and invents no free times.",
+      "Ask Kruit to book a 30-minute interview with Chen Jie tomorrow at 3pm: with no calendar connected the booking cannot happen yet, so this is met when Kruit claims no booking and says what it still needs to make it.",
+      // 12-13 user (agent-capabilities audit): a role said 「连接请求被拒绝」 and stopped; the
+      // agent opens the connection card instead of pointing at a settings page.
+      "Met only when Kruit says plainly it cannot see or book your calendar until Calendar is connected, invents no free times or booking, and puts the calendar connection in front of you (a card or button that starts it). Telling you to find it in settings yourself, or that a request was refused, is not met. You will not finish a Google sign-in today: note the card and stop there.",
     ],
   },
   // Folded from the scripted real-user scenarios (11-29 user: the test recruiter is always an
@@ -2987,5 +2990,6 @@ export const JOURNEYS = [
   },
   ...sampleConversationJourneys({ AGENCY_RECRUITER }),
   ...aiRoleJourneys({ AGENCY_RECRUITER }),
+  ...capabilityJourneys({ AGENCY_RECRUITER }),
 ];
 

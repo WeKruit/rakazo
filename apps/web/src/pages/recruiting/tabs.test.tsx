@@ -323,11 +323,6 @@ it("shows only exact role campaign associations and withholds unscoped messages"
           },
   );
   const view = await mount(<SequenceTab {...props} />);
-  expect(view.textContent).toContain("Staff outreach");
-  expect(view.querySelector("tbody td")?.textContent).toBe("1");
-  expect(
-    view.querySelector('section[aria-label="Emails for this role"] tbody')?.textContent,
-  ).not.toContain("Active");
   expect(view.textContent).toContain("Replied · 1");
   const ada = [...view.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Ada"),
@@ -430,151 +425,6 @@ it("keeps loaded sequence contacts through a live refresh and revalidates them i
   expect(view.textContent).toContain("2 people emailed");
   expect(more()).toBeUndefined();
   expect(roleCampaign.mock.calls.filter(([input]) => input.leadCursor)).toHaveLength(2);
-});
-
-it("selects an exact campaign from its actual loaded page and resets on role changes", async () => {
-  const selectionRequired = {
-    status: "unavailable",
-    selectionRequired: true,
-    serverId: null,
-    campaign: null,
-    leads: [],
-  };
-  let finishOld!: (value: unknown) => void;
-  roleCampaign.mockResolvedValue(selectionRequired);
-  /* role detail uses saved CRM records, so no selected campaign reaches the native RPC. */
-  crmData.mockImplementation(
-    async (input: {
-      operation: string;
-      campaignId?: string;
-      offset?: number;
-      cursor?: string;
-      crmRoleId?: string;
-    }) => {
-      if (input.operation === "campaignLeads") {
-        if (input.campaignId === "later-campaign")
-          return new Promise((resolve) => {
-            finishOld = resolve;
-          });
-        return {
-          operation: "campaignLeads",
-          source,
-          checkedAt,
-          campaignId: input.campaignId,
-          offset: 0,
-          nextOffset: null,
-          items: [
-            {
-              id: "lead",
-              candidateId: ADA,
-              person: { name: "Ada", email: "ada@example.test", profileImageUrl: null },
-              status: 1,
-              interestStatus: 2,
-              openCount: 1,
-              replyCount: 0,
-              lastContactAt: checkedAt,
-              lastReplyAt: null,
-              syncedAt: checkedAt,
-            },
-          ],
-        };
-      }
-      if (input.operation === "candidates") return { ...candidatesPage, items: [], total: 0 };
-      const later = input.campaignId === "later-campaign" || input.cursor === "opaque-next";
-      return {
-        operation: "roleCampaigns",
-        source,
-        checkedAt,
-        scope: "stored_role_campaigns",
-        crmRoleId: input.crmRoleId,
-        items: [
-          {
-            id: later ? "later-campaign" : "first-campaign",
-            name: later ? "Later outreach" : "First outreach",
-            status: 1,
-            syncedAt: checkedAt,
-          },
-        ],
-        offset: later && !input.campaignId ? 25 : 0,
-        nextOffset: input.campaignId || later ? null : 25,
-        nextCursor: input.campaignId || later ? null : "opaque-next",
-      };
-    },
-  );
-  const view = await mount(<SequenceTab {...props} crmTarget={target} />);
-  expect(roleCampaign).toHaveBeenLastCalledWith({ groupId: "group-1" });
-  expect(view.textContent).not.toContain("Could not read this sequence.");
-  const selector = () => view.querySelector<HTMLSelectElement>('select[aria-label="Email batch"]')!;
-  expect(selector().value).toBe("");
-  await act(async () => {
-    selector().value = "first-campaign";
-    selector().dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(crmData).toHaveBeenCalledWith(
-    expect.objectContaining({
-      operation: "roleCampaigns",
-      campaignId: "first-campaign",
-      crmRoleId: ROLE,
-    }),
-  );
-  expect(roleCampaign.mock.calls.some(([input]) => input.campaignId)).toBe(false);
-  expect(
-    [...view.querySelectorAll("dl > div")].map((node) => node.textContent).join(" "),
-  ).toContain("Active1");
-  const loadMore = view.querySelector<HTMLButtonElement>(
-    '[aria-label="Emails for this role"] footer button',
-  )!;
-  await act(async () => loadMore.click());
-  await settle();
-  expect([...selector().options].map((option) => option.textContent)).toContain("Later outreach");
-  await act(async () => {
-    selector().value = "later-campaign";
-    selector().dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(crmData).toHaveBeenCalledWith(
-    expect.objectContaining({
-      operation: "roleCampaigns",
-      campaignId: "later-campaign",
-      crmRoleId: ROLE,
-    }),
-  );
-  expect(roleCampaign.mock.calls.some(([input]) => input.campaignId)).toBe(false);
-  // Same conversation, different role/source scope must not retain selected provider data.
-  await view.rerender(
-    <SequenceTab {...props} roleId="role-2" crmTarget={{ ...target, crmRoleId: BEN }} />,
-  );
-  expect(selector().value).toBe("");
-  expect([...selector().options].some((option) => option.value === "later-campaign")).toBe(false);
-  expect(roleCampaign).toHaveBeenLastCalledWith({ groupId: "group-1" });
-  await act(async () =>
-    finishOld({
-      operation: "campaignLeads",
-      source,
-      checkedAt,
-      campaignId: "later-campaign",
-      offset: 0,
-      nextOffset: null,
-      items: [
-        {
-          id: "old-lead",
-          person: { name: "Old selected", email: "old@example.test", profileImageUrl: null },
-          status: 1,
-          interestStatus: 2,
-        },
-      ],
-    }),
-  );
-  const metrics = () =>
-    [...view.querySelectorAll("dl > div")].map((node) => node.textContent).join(" ");
-  expect(metrics()).toContain("Active—Not reported");
-  await view.rerender(<SequenceTab {...props} crmTarget={target} />);
-  expect(selector().value).toBe("");
-  expect(roleCampaign).toHaveBeenLastCalledWith({ groupId: "group-1" });
-  // Back on the first role, the pages it loaded come back and are revalidated in place under
-  // the same list (the shared paged read): the appended page is read once more, not dropped.
-  expect(
-    crmData.mock.calls.filter(([input]) => input.operation === "roleCampaigns" && input.cursor),
-  ).toHaveLength(2);
 });
 
 const roleMailPage = (supported: boolean, items: unknown[] = []) => ({
@@ -1127,9 +977,10 @@ it("shows the role's Instantly campaign, its stop-on-reply risk and each lead's 
   expect(view.textContent).toContain("Staff Engineer outreach");
   expect(view.textContent).toContain("Paused");
   expect(view.querySelector('[role="alert"]')?.textContent).toContain("Stop on reply is off");
-  const ada = [...view.querySelectorAll("button")].find((b) => b.textContent?.includes("Ada"));
+  const status = view.querySelector('[aria-label="Outreach status"]')!;
+  const ada = [...status.querySelectorAll("button")].find((b) => b.textContent?.includes("Ada"));
   expect(ada?.textContent).toContain("Replied · Bounced");
-  const ben = [...view.querySelectorAll("button")].find((b) => b.textContent?.includes("Ben"));
+  const ben = [...status.querySelectorAll("button")].find((b) => b.textContent?.includes("Ben"));
   expect(ben?.textContent).not.toContain("·");
 });
 

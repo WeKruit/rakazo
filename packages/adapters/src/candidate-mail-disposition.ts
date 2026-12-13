@@ -334,10 +334,12 @@ export async function unfiledCorrespondence(
   db: PrismaClient,
   owner: Owner,
   roleId: string,
-  emails: string[],
+  /** The correspondents to check; null checks everyone who wrote to this role. */
+  emails: string[] | null,
 ) {
-  if (!emails.length) return [];
-  const lowered = emails.map((email) => email.toLowerCase());
+  if (emails && !emails.length) return [];
+  const everyone = emails === null;
+  const lowered = (emails ?? []).map((email) => email.toLowerCase());
   const latest = await db.$queryRaw<
     { id: string; sender: string; providerMessageId: string; messageAt: Date | null }[]
   >`
@@ -347,7 +349,7 @@ export async function unfiledCorrespondence(
       FROM recruiting_inbox_messages m
       WHERE m.role_id=${roleId} AND m.user_id=${owner.userId} AND m.space_id=${owner.spaceId}
         AND m.source_kind='observed' AND m.direction='received'
-        AND lower(m.email->>'sender') = ANY(${lowered}::text[])
+        AND (${everyone}::boolean OR lower(m.email->>'sender') = ANY(${lowered}::text[]))
       ORDER BY lower(m.email->>'sender'), m.message_at DESC NULLS LAST, m.id DESC
     ) latest
     JOIN recruiting_roles r ON r.id=${roleId}

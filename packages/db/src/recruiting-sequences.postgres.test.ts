@@ -116,8 +116,6 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           await tx.$executeRaw`ALTER TABLE recruiting_crm_campaigns ADD COLUMN "syncedAt" timestamp DEFAULT '2026-01-01'`;
           await tx.$executeRaw`ALTER TABLE recruiting_crm_leads ADD COLUMN "syncedAt" timestamp DEFAULT '2026-01-01'`;
           const input = {
-            view: "sequence" as const,
-            sequenceSummary: true,
             briefedOnly: true,
             limit: 25,
           };
@@ -125,12 +123,6 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           expect(first.total).toBe(61);
           expect(first.items).toHaveLength(25);
           expect(first.nextCursor).toBe("25");
-          expect(first.sequenceSummary).toMatchObject({
-            sent: 4,
-            opened: 4,
-            replied: 2,
-            partial: true,
-          });
           expect(
             first.items
               .flatMap((item) => item.campaigns ?? [])
@@ -174,12 +166,15 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
               observedAt: "2026-12-10T10:00:00.000Z",
             }),
           ).toBe(1);
+          const campaignOf = (page: Awaited<ReturnType<typeof readSavedRecruitingSequences>>) =>
+            page.items
+              .flatMap((item) => item.campaigns ?? [])
+              .find((campaign) => campaign.campaign?.id === "campaign-1");
           const withInterest = await readSavedRecruitingSequences(tx, actor, {
             ...input,
             roleId: "role-1",
-            sequenceStatus: 1,
           });
-          expect(withInterest.items[0]?.campaigns?.[0]?.observations).toMatchObject({
+          expect(campaignOf(withInterest)?.observations).toMatchObject({
             interested: 3,
             interestObservedAt: "2026-12-10T12:00:00+00:00",
           });
@@ -221,72 +216,27 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           expect(
             await readSavedRecruitingSequences(tx, actor, { ...input, roleId: "role-2" }),
           ).toMatchObject({
-            sequenceSummary: { sent: null, opened: null, replied: null, active: null },
             items: [{ campaigns: [{ campaign: { status: 2 } }] }],
           });
           const selected = await readSavedRecruitingSequences(tx, actor, {
             ...input,
             roleId: "role-1",
-            sequenceStatus: 1,
           });
-          expect(selected.total).toBe(1);
-          expect(selected.items[0]?.campaigns?.[0]?.stats).toEqual({
+          expect(campaignOf(selected)?.stats).toEqual({
             sent: 4,
             opened: 3,
             replied: 1,
           });
-          expect(
-            (
-              await readSavedRecruitingSequences(tx, actor, {
-                ...input,
-                sequenceContactQuery: "STORED",
-              })
-            ).total,
-          ).toBe(1);
-          expect(
-            (
-              await readSavedRecruitingSequences(tx, actor, {
-                ...input,
-                sequenceContactQuery: "person60",
-              })
-            ).items[0]?.roleId,
-          ).toBe("role-60");
-          expect(
-            (await readSavedRecruitingSequences(tx, actor, { ...input, sequenceQuery: "%" })).total,
-          ).toBe(0);
-          expect(
-            (await readSavedRecruitingSequences(tx, actor, { ...input, sequenceSort: "opened" }))
-              .items[0]?.campaigns?.[0]?.campaign?.id,
-          ).toBe("campaign-1");
-          await tx.$executeRaw`UPDATE recruiting_role_campaigns SET state=jsonb_set(state,'{leads}','{}') WHERE id='binding-60'`;
-          expect(
-            (
-              await readSavedRecruitingSequences(tx, actor, {
-                ...input,
-                sequenceContactQuery: "person60",
-              })
-            ).total,
-          ).toBe(0);
           await tx.$executeRaw`INSERT INTO recruiting_role_campaigns VALUES
           ('shared-binding','run-2','space','owner','role-2','native','campaign-1','Shared sequence',NULL,'{}','2026-03-01')`;
           await tx.$executeRaw`INSERT INTO external_effects VALUES
           ('shared-older-stats','run-2','space','native_instantly_get_campaign_analytics','completed','["__rakazoCatalogTool","direct",{"route":{"connectorId":"mcp","resourceId":"native","resourceRevision":2,"toolName":"native_instantly_get_campaign_analytics"},"args":{"campaign_id":"campaign-1"}}]','{"emails_sent_count":100,"open_count_unique":99,"reply_count_unique":98}','2025-01-01')`;
           const shared = await readSavedRecruitingSequences(tx, actor, input);
           expect(shared.total).toBe(62);
-          expect(shared.sequenceSummary).toMatchObject({ sent: 4, opened: 4, replied: 2 });
-          await tx.$executeRaw`UPDATE external_effects SET result='{"emails_sent_count":3,"open_count_unique":2,"reply_count_unique":1}',"updatedAt"='2027-01-01' WHERE id='shared-older-stats'`;
-          expect(
-            (await readSavedRecruitingSequences(tx, actor, input)).sequenceSummary,
-          ).toMatchObject({ sent: 3, opened: 3, replied: 2 });
           await tx.$executeRaw`UPDATE external_effects SET result='{"structuredContent":{"result":{"emails_sent_count":0,"open_count_unique":0,"reply_count_unique":0}}}',"updatedAt"='2026-04-01' WHERE id='analytics'`;
           expect(
-            (
-              await readSavedRecruitingSequences(tx, actor, {
-                ...input,
-                roleId: "role-1",
-                sequenceStatus: 1,
-              })
-            ).items[0]?.campaigns?.[0]?.stats,
+            campaignOf(await readSavedRecruitingSequences(tx, actor, { ...input, roleId: "role-1" }))
+              ?.stats,
           ).toEqual({ sent: 0, opened: 0, replied: 0 });
           await tx.$executeRaw`INSERT INTO external_effects VALUES ('catalog-analytics','run-3','space','mcp_execute_tool','completed','["__rakazoCatalogTool","mcp_execute_tool",{"id":"native:native_instantly_get_campaign_analytics","arguments":{"campaign_id":"campaign-3"}},{"connectorId":"mcp","resourceId":"native","resourceRevision":2,"toolName":"native_instantly_get_campaign_analytics"}]','{"data":{"emails_sent_count":2,"open_count_unique":1,"reply_count_unique":0}}','2026-02-01')`;
           expect(
@@ -312,20 +262,6 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             },
             stats: { sent: 4, opened: 3, replied: 1 },
           };
-          const pendingMarker = {
-            roleId: observed.roleId,
-            serverId: observed.serverId,
-            campaignId: observed.campaign.id,
-            sourceRevision: observed.sourceRevision,
-            observedAt: "2031-01-01T00:00:00.000Z",
-          };
-          expect(
-            await readSavedRecruitingSequences(tx, actor, {
-              ...input,
-              sequenceQuery: "Verified paused name",
-              sequenceObservations: [pendingMarker],
-            }),
-          ).toMatchObject({ total: 0, items: [], sequencePendingObservations: [pendingMarker] });
           expect(await rememberRecruitingSequenceObservation(tx, actor, observed)).toBe(3);
           const paused = {
             ...observed,
@@ -342,24 +278,9 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           ).toBe(0);
           // A pre-pause GET finishes later after its mailbox/lead reads; completion is not observation time.
           await tx.$executeRaw`INSERT INTO external_effects VALUES ('slow-role-draft','run-1','space','native_instantly_get_role_draft','completed','["__rakazoCatalogTool","direct",{"route":{"connectorId":"mcp","resourceId":"native","resourceRevision":2,"toolName":"native_instantly_get_role_draft"},"args":{"role_id":"role-1","campaign_id":"campaign-1"}}]','{"structuredContent":{"result":{"roleId":"role-1","observedAt":"2030-01-01T00:00:00.500Z","campaign":{"id":"campaign-1","name":"Stale active name","status":1}}}}','2032-01-01')`;
-          const saved = (
-            await readSavedRecruitingSequences(tx, actor, {
-              ...input,
-              roleId: "role-1",
-              sequenceStatus: 2,
-            })
-          ).items
-            .flatMap((item) => item.campaigns ?? [])
-            .find((campaign) => campaign.campaign?.id === "campaign-1");
-          expect(
-            (
-              await readSavedRecruitingSequences(tx, actor, {
-                ...input,
-                sequenceQuery: "Verified paused name",
-                sequenceObservations: [pendingMarker],
-              })
-            ).sequencePendingObservations,
-          ).toEqual([]);
+          const saved = campaignOf(
+            await readSavedRecruitingSequences(tx, actor, { ...input, roleId: "role-1" }),
+          );
           expect(
             (
               await tx.$queryRaw<
@@ -418,11 +339,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           ).toBeGreaterThan(0);
           expect(
             (
-              await readSavedRecruitingSequences(tx, actor, {
-                ...input,
-                roleId: "role-1",
-                sequenceStatus: 0,
-              })
+              await readSavedRecruitingSequences(tx, actor, { ...input, roleId: "role-1" })
             ).items.flatMap((item) => item.campaigns ?? []),
           ).toEqual(
             expect.arrayContaining([

@@ -785,6 +785,7 @@ export const MessageView = memo(function MessageView({
               groupId={block.groupId}
               title={block.title}
               person={block.person}
+              view={block.view}
               // A role team's card copied here opens the role's conversation at that card.
               messageId={
                 block.messageId ?? message.blocks.flatMap((other) =>
@@ -891,28 +892,35 @@ function RoleLinkCard({
   groupId,
   title,
   person,
+  view,
   messageId,
 }: {
   groupId: string;
   title: string;
   /** Opens this person in the role at one tab (their profile, emails, interview …). */
   person?: { name: string; detail: string };
+  /** Opens the role at one of its pages instead of its conversation. */
+  view?: "results" | "brief" | "sequence" | "interview";
   messageId?: string;
 }) {
+  const { t } = useLingui();
+  const page = view
+    ? { results: t`Candidates`, brief: t`Job Brief`, sequence: t`Sent emails`, interview: t`Interview` }[view]
+    : undefined;
   // The role's cards are shown only in its own conversation; here the link says one waits.
   const attention = useRoleAttention()(groupId);
   return (
     <div className="flex justify-start">
       <div className="flex w-[min(360px,90%)] items-center justify-between gap-3 rounded-[18px] border border-border bg-muted px-[18px] py-3.5">
         <span className="flex min-w-0 flex-col">
-          {person ? (
+          {person || page ? (
             <span className="break-words text-[15px] font-medium text-foreground" dir="auto">
-              {person.name}
+              {person?.name ?? page}
             </span>
           ) : null}
           <span
             className={
-              person
+              person || page
                 ? "break-words text-[12.5px] text-muted-foreground"
                 : "break-words text-[15px] font-medium text-foreground"
             }
@@ -934,11 +942,13 @@ function RoleLinkCard({
           href={
             person
               ? `/app/g/${encodeURIComponent(groupId)}?view=contacts&detail=${encodeURIComponent(person.detail)}`
-              : `/app/g/${encodeURIComponent(groupId)}?view=conversation${messageId ? `&m=${encodeURIComponent(messageId)}` : ""}`
+              : view
+                ? `/app/g/${encodeURIComponent(groupId)}?view=${view}`
+                : `/app/g/${encodeURIComponent(groupId)}?view=conversation${messageId ? `&m=${encodeURIComponent(messageId)}` : ""}`
           }
           className={buttonVariants({ size: "sm" })}
         >
-          {person ? <Trans>Open</Trans> : <Trans>Open role</Trans>}
+          {person || page ? <Trans>Open</Trans> : <Trans>Open role</Trans>}
         </a>
       </div>
     </div>

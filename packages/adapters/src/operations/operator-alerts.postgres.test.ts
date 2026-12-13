@@ -131,4 +131,52 @@ describePostgres("operator alerts (PostgreSQL)", () => {
       await prisma.$executeRawUnsafe("DROP TABLE IF EXISTS alert_lock_probe");
     }
   });
+
+  it("names open people-search requests the search service refused until they stop", async () => {
+    const rule = OPERATOR_ALERT_RULES.find((candidate) => candidate.key === "people_search_refused")!;
+    const id = `alert-refusal-${process.pid}-${Date.now()}`;
+    const scope = { userId: id, spaceId: id };
+    await prisma.user.create({ data: { id, name: "A", email: `${id}@example.test` } });
+    await prisma.organization.create({ data: { id, slug: id, name: "A", createdAt: new Date() } });
+    await prisma.space.create({ data: { id, organizationId: id, name: "A" } });
+    await prisma.chatGroup.create({ data: { id, ...scope, name: id } });
+    await prisma.thread.create({ data: { id, ...scope, groupId: id } });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.recruitingRole.create({
+          data: { id, ...scope, title: "R", sourceThreadId: id, currentRevisionId: id, revision: 1 },
+        });
+        await tx.recruitingRoleRevision.create({
+          data: {
+            id,
+            roleId: id,
+            revision: 1,
+            sourceRefs: [],
+            criteria: [],
+            preferences: [],
+            definitionQuestions: [],
+          },
+        });
+      });
+      const request = { roleId: id, sourceMessageId: id, sourceSeq: 1, target: 10, afterRound: 0 };
+      await prisma.recruitingSearchRequest.create({ data: request });
+      const now = { prisma, now: new Date() };
+      expect(await rule.check(now)).toBeNull();
+      await prisma.recruitingSearchRequest.update({
+        where: { roleId_sourceMessageId: { roleId: id, sourceMessageId: id } },
+        data: { providerRefusal: "credits exhausted" },
+      });
+      expect(await rule.check(now)).toBe(
+        "1 open people-search requests refused in the last day: credits exhausted.",
+      );
+      await prisma.recruitingSearchRequest.update({
+        where: { roleId_sourceMessageId: { roleId: id, sourceMessageId: id } },
+        data: { stoppedAt: new Date() },
+      });
+      expect(await rule.check(now)).toBeNull();
+    } finally {
+      await prisma.organization.deleteMany({ where: { id } });
+      await prisma.user.deleteMany({ where: { id } });
+    }
+  });
 });

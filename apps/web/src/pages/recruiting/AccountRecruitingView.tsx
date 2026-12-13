@@ -449,9 +449,7 @@ export function AccountRecruitingView({
     return (
       <AccountSequences
         spaceId={spaceId}
-        accountKey={accountKey}
         refreshSignal={refreshSignal}
-        initialQuery={urlQuery}
         onOpenNavigation={onOpenNavigation}
       />
     );

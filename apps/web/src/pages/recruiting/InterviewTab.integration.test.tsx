@@ -118,8 +118,8 @@ it.each([
   expect(element.textContent).not.toContain("No timed events");
 });
 
-it("offers the calendar connection when none is connected", async () => {
-  correspondence.mockResolvedValue({ ...saved, status: "unsupported", events: [] });
+it.each(["unsupported", "not_checked"] as const)("offers the calendar connection when none is connected (%s)", async (status) => {
+  correspondence.mockResolvedValue({ ...saved, status, events: [], connections: [] });
   const openConnections = vi.fn();
   await act(async () =>
     root.render(
