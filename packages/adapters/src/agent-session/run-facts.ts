@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
-import { type MessageBlock, verifiedRequestCount } from "@rakazo/contracts";
+import type { MessageBlock } from "@rakazo/contracts";
 import type { ReplyLanguage, RunBudgetLimit } from "@rakazo/core";
 import {
   GMAIL_MCP_ENDPOINT,
@@ -160,7 +160,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
   if (role.hasSavedCandidates) lines.push("  This role already has saved people.");
   if (role.previousSearchStop) {
     const stop = role.previousSearchStop;
-    lines.push(`  At the previous search stop (${minute(stop.at)}), ${stop.savedPeople} people were saved in this role. Use that count for the time of the stop, and current progress for later results.`);
+    lines.push(`  At the previous search stop (${minute(stop.at)}), ${stop.savedPeople} people were saved in this role; that count is as of the stop, and current progress covers later results.`);
   }
   if (role.since) {
     const changes = [
@@ -193,7 +193,7 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
   return [
     ...(connections.accountName
       ? [
-          `Recruiter's account display name: ${JSON.stringify(connections.accountName).replace(/</g, "\\u003c")}. Use their saved signing preference when present.`,
+          `Recruiter's account display name: ${JSON.stringify(connections.accountName).replace(/</g, "\\u003c")}.`,
         ]
       : []),
     "Wording alone and proposed times can be prepared without connecting an account.",
@@ -201,7 +201,7 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
       ? ["Email to candidates is sent and received only through this account's outreach mailbox; the recruiter has no mailbox to connect here."]
       : [
           ...(!connections.gmail
-            ? ["Live Gmail history is unavailable. Stored role messages and confirmed sends establish only activity recorded here. Answer questions about dispatch from the send receipts; a mailbox-wide claim requires reading that mailbox."]
+            ? ["Live Gmail history is unavailable. Stored role messages and confirmed sends establish only activity recorded here: the send receipts establish dispatch, and only that mailbox establishes anything mailbox-wide."]
             : []),
           `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
         ]),
@@ -245,9 +245,7 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
   if (facts.roles !== undefined) {
     if (facts.roles.length) {
       lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
-      lines.push("Search progress describes only the search request. Answer the status the recruiter asked about. For role membership use recruiting_candidates directory; for completed sends use read_send_receipts. Saved people, selected recipients and confirmed sends are distinct.");
-      if (facts.kinds.includes("person") && facts.roles.some((role) => verifiedRequestCount(role.progress) > 0))
-        lines.push("For a requested saved breakdown of this slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true. Its returned source links to the saved role-chat card.");
+      lines.push("Search progress describes only the search request. Saved people, selected recipients and confirmed sends are distinct.");
     } else lines.push("No open role conversations were found in this scope.");
   }
   if (facts.roleState !== undefined)
