@@ -59,7 +59,7 @@ import {
   peerSends,
   reservePeerReturn,
 } from "./claude-peer-return.js";
-import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion, typedRoleQuestion, selectEarlierRoleMaterial } from "./claude-role-opening.js";
+import { earlierRoleMaterial, openingQuestionBrief, typedRoleQuestion } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
@@ -990,10 +990,6 @@ async function runClaudeQuery(
       if (deferred.interruptedBeforeDeferral)
         await submitCardOutcome(first, deferred.id, answer);
     }
-    // Recruiter messages the role-opening review judged need a question first: the card that asks
-    // it is that question, so the card review does not send Kruit back to new_role (branch play
-    // 12-07: the two reviews disagreed and Kruit told the recruiter it could not open the role).
-    const openingAsks = new Set<string>();
     const effective = async (): Promise<ClaudeToolRun> => {
       // SDK hooks execute concurrently with user/peer stream consumption. A published
       // in-memory turn is not writable until its scoped run transaction commits.
@@ -1001,14 +997,6 @@ async function runClaudeQuery(
       await openingRun;
       if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
       const current = run;
-      const reviewRuntime: Parameters<typeof reviewClaudeRoleOpening>[4] = {
-        artifacts: deps.load.artifacts,
-        openRoleTitles: async () => (await endpoint.addresses()).map((role) => role.label),
-        cwd: endpoint.cwd,
-        env: modelEnvironment(endpoint),
-        signal: allSignals,
-        recordUsage: (uuid, model, usage) => reportClaudeUsage(current.id, uuid, model, usage),
-      };
       return {
         id: current.id,
         showRole: (role, clientNonce = "open-role:" + role.groupId) =>
@@ -1033,14 +1021,8 @@ async function runClaudeQuery(
             return previous;
           }),
         signal: allSignals,
-        selectMaterialSource: (currentId, earlierId, target) => selectEarlierRoleMaterial(db, key, currentId, earlierId, target, reviewRuntime),
-        roleOpeningSource: async (title, original) => {
-          const review = await reviewClaudeRoleOpening(db, key, original, title, reviewRuntime);
-          if ("denied" in review && review.denied === "clarification") openingAsks.add(original.messageId);
-          return review;
-        },
-        roleQuestion: (draft, original) =>
-          reviewClaudeRoleQuestion(db, key, original, draft, reviewRuntime, openingAsks.has(original.messageId)),
+        earlierMaterial: (currentId, earlierId) => earlierRoleMaterial(db, key, currentId, earlierId),
+        openingBrief: (original) => openingQuestionBrief(db, key, original),
         pauseApproval: async (effectId) => {
           const paused = await deps.load.events.pauseRunForInput({
             ...key,
@@ -1786,13 +1768,7 @@ async function runClaudeQuery(
                           ? reservation.reason
                           : undefined;
                   const prepared = target && intendedRun?.handoffs?.source(target);
-                  let original = prepared || handoffSource();
-                  if (online && endpoint.title === "kruit" && !prepared && target && original && !original.originalRequestId) {
-                    const destination = (await endpoint.addresses()).find(row => row.address === target);
-                    const runTools = await effective();
-                    const materialMessageId = await runTools.selectMaterialSource(original.messageId, undefined, destination?.label ?? target);
-                    if (materialMessageId) original = {...original,materialMessageId};
-                  }
+                  const original = prepared || handoffSource();
                   const sourceError =
                     endpoint.title === "kruit" &&
                     !original &&
