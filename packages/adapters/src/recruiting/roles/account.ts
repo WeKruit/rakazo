@@ -199,6 +199,24 @@ export async function readRecruitingAccountView(
     if (input.view === "sequence" && input.sequenceSummary) {
       const page = await readSavedRecruitingSequences(deps.prisma, actor, input);
       await guard();
+      await armListedCampaignSyncs(
+        deps,
+        actor,
+        (page.items ?? []).flatMap((item) =>
+          (item.campaigns ?? []).flatMap((listed) =>
+            listed.campaign
+              ? [
+                  {
+                    roleId: item.roleId,
+                    serverId: listed.serverId,
+                    campaignId: listed.campaign.id,
+                    crm: listed.sourceKind === "crm",
+                  },
+                ]
+              : [],
+          ),
+        ),
+      );
       return page;
     }
     if (
@@ -524,7 +542,15 @@ export async function readRecruitingAccountView(
                 });
           if (campaign.campaign) item.campaigns.push(campaign);
         }
-        await armListedCampaignSyncs(deps, actor, row.id, item.campaigns);
+        await armListedCampaignSyncs(
+          deps,
+          actor,
+          item.campaigns.flatMap((listed) =>
+            listed.campaign
+              ? [{ roleId: row.id, serverId: listed.serverId, campaignId: listed.campaign.id }]
+              : [],
+          ),
+        );
       }
       timer.mark("campaignsMs");
       const correspondence = (

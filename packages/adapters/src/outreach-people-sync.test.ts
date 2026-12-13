@@ -119,7 +119,9 @@ describe("syncOutreachPeople", () => {
             structuredContent: {
               result: call.tool.endsWith("get_campaign")
                 ? { status: 3 }
-                : { items: [{ email: "a@x.test", timestamp_last_contact: "2026-12-01T10:00:00Z" }] },
+                : {
+                    items: [{ email: "a@x.test", timestamp_last_contact: "2026-12-01T10:00:00Z" }],
+                  },
             },
           },
         };
@@ -151,36 +153,39 @@ describe("armListedCampaignSyncs", () => {
   const now = new Date("2026-12-13T03:00:00Z");
   const actor = { userId: "u1", spaceId: "s1" };
   const listed = [
-    { serverId: "m1", campaign: { id: "fresh" } },
-    { serverId: "m1", campaign: { id: "stale" } },
-    { serverId: "m1", campaign: { id: "never" } },
-    { serverId: null, campaign: { id: "no-mailbox" } },
+    { roleId: "r1", serverId: "m1", campaignId: "fresh" },
+    { roleId: "r1", serverId: "m1", campaignId: "stale" },
+    { roleId: "r1", serverId: "m1", campaignId: "never" },
+    // Listed from the CRM: it names the CRM connection, so it reads through the mail connection.
+    { roleId: "r2", serverId: "crm1", campaignId: "imported", crm: true },
+    { roleId: "r1", serverId: null, campaignId: "no-mailbox" },
   ];
   const prisma = {
     $queryRaw: vi.fn(async () => [
       { campaign_id: "fresh", observed_at: new Date(now.getTime() - 60_000) },
       { campaign_id: "stale", observed_at: new Date(now.getTime() - 60 * 60_000) },
     ]),
+    botMcpServer: { findFirst: vi.fn(async () => ({ botId: "b1", server: { id: "mail1" } })) },
   };
 
   it("queues one pass for each listed campaign not observed within the pass interval", async () => {
     const jobs = { enqueue: vi.fn() };
-    await armListedCampaignSyncs({ prisma: prisma as never, jobs }, actor, "r1", listed, now);
-    expect(jobs.enqueue.mock.calls.map(([job]) => job.payload.campaignId)).toEqual([
-      "stale",
-      "never",
+    await armListedCampaignSyncs({ prisma: prisma as never, jobs }, actor, listed, now);
+    expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([
+      { userId: "u1", spaceId: "s1", roleId: "r1", mcpServerId: "m1", campaignId: "stale" },
+      { userId: "u1", spaceId: "s1", roleId: "r1", mcpServerId: "m1", campaignId: "never" },
+      { userId: "u1", spaceId: "s1", roleId: "r2", mcpServerId: "mail1", campaignId: "imported" },
     ]);
     expect(jobs.enqueue.mock.calls[0]![0]).toMatchObject({
       replaceKey: "recruiting_outreach.sync:m1:stale",
       keepExisting: true,
-      payload: { userId: "u1", spaceId: "s1", roleId: "r1", mcpServerId: "m1" },
     });
   });
 
   it("never fails the page read", async () => {
     const jobs = { enqueue: vi.fn(async () => Promise.reject(new Error("queue down"))) };
     await expect(
-      armListedCampaignSyncs({ prisma: prisma as never, jobs }, actor, "r1", listed, now),
+      armListedCampaignSyncs({ prisma: prisma as never, jobs }, actor, listed, now),
     ).resolves.toBeUndefined();
   });
 });
