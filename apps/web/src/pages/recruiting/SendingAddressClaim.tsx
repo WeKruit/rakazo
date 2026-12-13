@@ -25,7 +25,9 @@ export function SendingAddressClaim({
     const email = request.email;
     return (
       <p data-testid="sending-address-request" className="text-[12px] text-muted-foreground">
-        {request.state === "failed" ? (
+        {request.state === "ready" && email ? (
+          <Trans>Emails to candidates go out from {email}</Trans>
+        ) : request.state === "failed" ? (
           <Trans>Could not set up your address. We are on it.</Trans>
         ) : email ? (
           <Trans>Setting up {email}</Trans>

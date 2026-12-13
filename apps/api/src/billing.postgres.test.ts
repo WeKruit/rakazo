@@ -226,13 +226,13 @@ describePostgres("mailbox purchases (PostgreSQL)", () => {
     emulator.completeCheckout(customerId);
     expect(await mailboxes.sync(customerId)).toBe(true);
     expect(await mailboxes.status(actor)).toMatchObject({ packs: 1, quantity: 5, state: "active" });
-    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(6);
+    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(8);
     expect(enqueued.map((job) => job.name)).toEqual(["mailbox.order"]);
 
     // A paying account adds a pack without another checkout; only the new pack's domain is charged.
     expect(await mailboxes.buy(actor, 2)).toEqual({ url: null, packs: 2 });
     expect(emulator.oneTimeCharges.at(-1)).toMatchObject({ priceId: "price_domain", quantity: 1 });
-    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(11);
+    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(13);
     await expect(mailboxes.buy(actor, 1)).rejects.toThrow();
 
     // Each paid pack orders one domain once; its five mailboxes become the account's on arrival.
@@ -263,7 +263,7 @@ describePostgres("mailbox purchases (PostgreSQL)", () => {
     await emulator.cancelCustomerSubscriptions(customerId);
     await mailboxes.sync(customerId);
     expect((await mailboxes.status(actor)).quantity).toBe(0);
-    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(1);
+    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(3);
     expect(enqueued.at(-1)?.name).toBe("mailbox.order");
     await fulfilMailboxOrders(deps, userId);
     expect(await prisma.sendingMailboxAssignment.count({ where: { userId } })).toBe(0);

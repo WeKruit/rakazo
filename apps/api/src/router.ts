@@ -55,7 +55,7 @@ import {
   cancelComputerRunWork,
   checkpointAndStopComputerWorkspace,
   claimComputerWorkspaceMaintenance,
-  claimFirstPoolMailbox,
+  claimPlanPoolMailboxes,
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
@@ -82,6 +82,7 @@ import {
   executeRecruitingSequence,
   expireComputerControl,
   fillRecruitingRoleProfiles,
+  freeAddressFromPool,
   freeAddressRequest,
   getGlobalRecruitingInbox,
   getGlobalRecruitingInboxSummary,
@@ -696,6 +697,8 @@ export function createOwnProfile(prisma: Pick<PrismaClient, "user">) {
     read: (actor: Actor) => prisma.user.findUniqueOrThrow({ where: { id: actor.userId }, select }),
     setAvatar: (actor: Actor, avatarStyle: string) =>
       prisma.user.update({ where: { id: actor.userId }, data: { avatarStyle }, select }),
+    setName: (actor: Actor, name: string) =>
+      prisma.user.update({ where: { id: actor.userId }, data: { name }, select }),
   };
 }
 
@@ -5703,7 +5706,6 @@ export function createRouter(deps: RouterDeps) {
       setup: authed.onboarding.setup.handler(async ({ context }) => {
         const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
         const plan = await accountPlan(deps.prisma, scope.userId);
-        if (plan) await claimFirstPoolMailbox(deps.prisma, scope);
         return {
           sendingAddress: await accountSendingAddress(deps.prisma, scope),
           sendingIncluded: plan !== null,
@@ -5720,8 +5722,15 @@ export function createRouter(deps: RouterDeps) {
           throw new ORPCError("FORBIDDEN", { message: "This account's sending is set up by us." });
         if (await accountSendingAddress(deps.prisma, scope))
           throw new ORPCError("CONFLICT", { message: "This account already has a sending address." });
-        if (await requestFreeAddress(deps.prisma, scope.userId, input))
-          await deps.jobs.enqueue(mailboxOrderJob(scope.userId));
+        if (!(await requestFreeAddress(deps.prisma, scope.userId, input)))
+          return (await freeAddressRequest(deps.prisma, scope.userId))!;
+        // The confirmed name is the one candidates see on every address and in the signature.
+        const name = [input.firstName, input.lastName].filter(Boolean).join(" ");
+        await ownProfile.setName(context.actor, name);
+        // Ready addresses first, up to the plan's own allowance; else one is ordered on our domain.
+        const [first] = await claimPlanPoolMailboxes(deps.prisma, scope);
+        if (first) await freeAddressFromPool(deps.prisma, scope.userId, first);
+        else await deps.jobs.enqueue(mailboxOrderJob(scope.userId));
         return (await freeAddressRequest(deps.prisma, scope.userId))!;
       }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {

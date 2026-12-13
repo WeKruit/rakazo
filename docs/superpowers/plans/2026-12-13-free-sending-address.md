@@ -53,6 +53,17 @@ our domain is set up alongside it. The pool claim therefore does not wait for th
 Moving new first emails to the named address once it has warmed up is the next step, planned
 separately; until then the recruiter can choose it as the default sender.
 
+## Three of our ready addresses at the click (user 12-13 14:00–14:08)
+
+No new domain and no purchase for now. The free plan gives **three** addresses. The click takes
+them from the pool of our existing addresses that the owner took out of other sending and added
+with `deployment.addPoolMailboxes`; the confirmed first and last name becomes the account's name,
+which is the sender name on each address (set in the mail service when the address is adopted)
+and the name the agent signs with. Nothing is taken from the pool before the click, so no address
+carries an unconfirmed name; an address given back as unusable is replaced on the next mail call.
+Only when the pool is empty does the click fall back to ordering on our domain (step 3), which
+production keeps to quotes.
+
 ## Testing
 
 - Postgres test: a second claim is refused by the key; paid packs never release row 0.

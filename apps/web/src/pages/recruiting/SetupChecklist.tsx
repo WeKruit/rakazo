@@ -87,7 +87,16 @@ export function SetupChecklist() {
               <SendingAddressClaim
                 request={setup.addressRequest}
                 onRequested={(addressRequest) =>
-                  setSetup((current) => (current ? { ...current, addressRequest } : current))
+                  setSetup((current) =>
+                    current
+                      ? {
+                          ...current,
+                          addressRequest,
+                          sendingAddress:
+                            addressRequest.state === "ready" ? addressRequest.email : null,
+                        }
+                      : current,
+                  )
                 }
               />
             )}
