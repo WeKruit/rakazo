@@ -211,6 +211,16 @@ describePostgres("outreach people (PostgreSQL)", () => {
       limit: 5,
     });
     expect(contactByThread.items.map((person) => person.roleId)).toEqual([roleId]);
+    // A test contact sits on every role; one this product emailed from another role is not listed
+    // as emailed for this one.
+    await prisma.$executeRaw`
+      INSERT INTO recruiting_contact_people (user_id, space_id, person_key, name, email, status,
+        role_ids, last_contacted)
+      VALUES (${userId}, ${spaceId}, 'crm:5', 'Bo', 'bo@x.test', 'contacted',
+        ARRAY['other-role'], '2026-12-11T09:00:00Z')`;
+    expect(
+      (await db.readSentPeople(prisma, actor, { roleId: "other-role", offset: 0, limit: 5 })).items,
+    ).toEqual([]);
 
     // A CRM role no product role maps to is named by its CRM label.
     const crmRole = await prisma.recruitingCrmRole.create({

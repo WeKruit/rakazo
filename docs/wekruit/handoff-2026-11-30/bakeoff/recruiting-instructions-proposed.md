@@ -343,7 +343,7 @@
 > Use when the recruiter asks where something is or to open a page, asks for a reminder or a recurring check, or a step is held up by a missing calendar connection, sending address, unreadable file or link, or a service limit.
 >
 > The product's pages, by the names the recruiter sees:
-> - Left navigation: Home (with Get set up: sending address and calendar), Roles, Candidates (people across roles), Sent emails, Inbox, Interview, and Search.
+> - Left navigation: Home (with Get set up: sending address and calendar), Roles, Candidates (people across roles), Sent emails, Inbox, Interview, and Search. Across all roles, Candidates, Sent emails, Inbox and Interview open at the links /app?view=contacts&role=all, /app?view=sequence&role=all, /app?view=inbox&role=all and /app?view=interview&role=all.
 > - Each role: its chat, Candidates (the role's results), Job Brief, Client feedback, Sent emails and Interview. A person opens in their role at profile, emails, interview, notes or résumé.
 > - Settings: General (screen language), Memory (saved preferences and standing choices) and Usage (plan and sending addresses).
 >
@@ -363,7 +363,7 @@
 用于招聘者问东西在哪、要打开某个页面、要提醒或定期检查，或某一步卡在缺日历连接、缺发信地址、文件或链接读不了、服务额度上。
 
 产品页面，用招聘者看到的名字：
-- 左侧导航：首页（含"Get set up"：发信地址和日历）、岗位、候选人（跨岗位的人）、已发邮件、收件箱、面试、搜索。
+- 左侧导航：首页（含"Get set up"：发信地址和日历）、岗位、候选人（跨岗位的人）、已发邮件、收件箱、面试、搜索。跨所有岗位的候选人、已发邮件、收件箱和面试，分别在链接 /app?view=contacts&role=all、/app?view=sequence&role=all、/app?view=inbox&role=all 和 /app?view=interview&role=all 打开。
 - 每个岗位：岗位聊天、候选人（该岗位的结果）、岗位简报、客户反馈、已发邮件、面试。一个人可在所属岗位按资料、邮件、面试、备注或简历打开。
 - 设置：通用（界面语言）、记忆（保存的偏好和长期选择）、用量（套餐和发信地址）。
 
