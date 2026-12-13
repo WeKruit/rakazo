@@ -113,7 +113,9 @@ async function lockScope(
       archivedAt: null,
     },
   });
-  if (!thread || !role) throw new IsolationError();
+  if (!thread) throw new IsolationError();
+  if (!role)
+    throw new IsolationError(`The role is not at revision ${input.expectedRoleRevision}, or is archived.`);
 }
 async function effect(tx: Tx, actor: Actor, threadId: string, id: string) {
   const row = await tx.externalEffect.findFirst({
@@ -124,7 +126,7 @@ async function effect(tx: Tx, actor: Actor, threadId: string, id: string) {
     },
     include: { run: true },
   });
-  if (!row) throw new IsolationError();
+  if (!row) throw new IsolationError(`No tool result ${id} exists in this conversation.`);
   return row;
 }
 /** The bot holds these tools on this exact, enabled source of its owner. */
@@ -579,7 +581,8 @@ async function verify(
       const candidate = await tx.recruitingCandidate.findUnique({
         where: { roleId_candidateKey: { roleId: input.roleId, candidateKey: key } },
       });
-      if (!candidate) throw new IsolationError();
+      if (!candidate)
+        throw new IsolationError(`No person with candidateKey ${key} is saved in this role.`);
     }
     if (key !== input.candidate.email.toLowerCase()) {
       const id = key ? await importedCandidate(tx, actor, input, workspace) : null;
@@ -645,7 +648,7 @@ async function verify(
       enabled: true,
     },
   });
-  if (!displaySource) throw new IsolationError();
+  if (!displaySource) throw new IsolationError(`The mailbox ${original.sourceId} is not connected or is disabled.`);
   const originalEmail = {
     ...original,
     subject: typeof email.subject === "string" ? email.subject : "",
