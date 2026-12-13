@@ -122,8 +122,9 @@ export function client() {
     if (!response.ok) {
       const detail =
         body?.json?.message ?? body?.message ?? body?.error?.message ?? JSON.stringify(body);
-      throw new Error(
-        `${route} ${response.status}${detail ? `: ${String(detail).slice(0, 160)}` : ""}`,
+      throw Object.assign(
+        new Error(`${route} ${response.status}${detail ? `: ${String(detail).slice(0, 160)}` : ""}`),
+        { status: response.status },
       );
     }
     return body.json;
