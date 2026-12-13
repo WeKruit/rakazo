@@ -396,20 +396,25 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
             )
             .map(({ organizationId }) => organizationId);
 
-          await prisma.$transaction(async (tx) => {
-            await tx.deploymentSettings.updateMany({
-              where: { ownerUserId: user.id },
-              data: { ownerUserId: null },
-            });
-            // Messaging identities are deliberately FK-free, so clear them
-            // here or the unique address would point at a deleted bot forever.
-            await tx.messagingIdentity.deleteMany({
-              where: { userId: user.id },
-            });
-            await tx.organization.deleteMany({
-              where: { id: { in: personalOrganizationIds } },
-            });
-          });
+          await prisma.$transaction(
+            async (tx) => {
+              await tx.deploymentSettings.updateMany({
+                where: { ownerUserId: user.id },
+                data: { ownerUserId: null },
+              });
+              // Messaging identities are deliberately FK-free, so clear them
+              // here or the unique address would point at a deleted bot forever.
+              await tx.messagingIdentity.deleteMany({
+                where: { userId: user.id },
+              });
+              await tx.organization.deleteMany({
+                where: { id: { in: personalOrganizationIds } },
+              });
+              // A personal organization's cascade can remove hundreds of thousands
+              // of synced CRM rows; the default 15 s would roll the delete back.
+            },
+            { timeout: 120_000 },
+          );
         },
       },
     },
