@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountOwnsEmail,
   classifyInstantlyReplyReceipt,
   instantReplyAnchorMatches,
   readInstantlyEmail,
@@ -329,5 +330,31 @@ describe("Instantly existing-thread reply proof", () => {
       "sent_recorded",
     );
     expect(frozenRequest).toEqual(request);
+  });
+});
+
+describe("mail an account owns in its sending mailboxes", () => {
+  const mailbox = "liu@pool.example";
+  const at = (time: string, campaign_id: string | null = null) => ({
+    campaign_id,
+    eaccount: mailbox,
+    timestamp_created: time,
+  });
+
+  it("keeps a pool mailbox's earlier users' untagged mail away from the account that took it", () => {
+    const scope = {
+      campaignIds: ["own-campaign"],
+      mailboxes: [mailbox],
+      mailboxSince: { [mailbox]: "2026-12-13T15:00:00.000Z" },
+    };
+    expect(accountOwnsEmail(at("2026-12-11T16:00:00Z"), scope)).toBe(false);
+    expect(accountOwnsEmail(at("2026-12-13T15:05:00Z"), scope)).toBe(true);
+    expect(accountOwnsEmail(at("2026-12-13T15:05:00Z", "old-tool-campaign"), scope)).toBe(false);
+    expect(accountOwnsEmail(at("2026-12-11T16:00:00Z", "own-campaign"), scope)).toBe(true);
+    // A mailbox the owner assigned outright carries no start: all its untagged mail is the account's.
+    expect(accountOwnsEmail(at("2026-12-11T16:00:00Z"), { ...scope, mailboxSince: {} })).toBe(true);
+    expect(
+      accountOwnsEmail({ ...at("2026-12-13T15:05:00Z"), eaccount: "x@y.example" }, scope),
+    ).toBe(false);
   });
 });

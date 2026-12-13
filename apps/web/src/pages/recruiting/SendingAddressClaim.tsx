@@ -2,7 +2,15 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { FreeAddressRequest } from "@rakazo/contracts";
 import { Button, Input, Spinner } from "@rakazo/ui-web";
 import { type FormEvent, useState } from "react";
+import { authClient } from "../../lib/auth";
 import { rpc } from "../../lib/rpc";
+
+/** The name the person gave at sign-up, as first and last name; nothing when it is an address. */
+function signUpName(name: string | null | undefined): [string, string] {
+  const words = (name ?? "").trim().split(" ").filter(Boolean);
+  if (!words.length || words.some((word) => word.includes("@"))) return ["", ""];
+  return [words[0]!, words.slice(1).join(" ")];
+}
 
 /**
  * The account's one free sending address (docs/superpowers/plans/2026-12-13-free-sending-address.md):
@@ -16,8 +24,9 @@ export function SendingAddressClaim({
   onRequested: (request: FreeAddressRequest) => void;
 }) {
   const { t } = useLingui();
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
+  const [given, family] = signUpName(authClient.useSession().data?.user.name);
+  const [firstName, setFirstName] = useState(given);
+  const [lastName, setLastName] = useState(family);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

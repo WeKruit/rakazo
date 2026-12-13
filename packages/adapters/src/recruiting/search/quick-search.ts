@@ -8,7 +8,7 @@ import type { ExaAssessmentEvidence, RunTrigger } from "@rakazo/contracts";
 import { ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { readOriginalExaGrades, roleRequestFacts, submitConversationWakeOnce } from "@rakazo/db";
+import { roleRequestFacts, submitConversationWakeOnce } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   completedSearchFacts,
@@ -40,15 +40,8 @@ const PROFILE_TEXT_MAX = 12_000;
 const QUICK_PEOPLE_MAX = 25;
 export const QUICK_SEARCH_TOOL = "web_search_advanced_exa";
 const WAKE_PREFIX = "recruiting-quick-search:";
-const OPENING_PREFIX = "recruiting-quick-opening:";
 /** How much of a chosen passage the reason quotes per requirement. */
 const REASON_PASSAGE_MAX = 160;
-/**
- * People the opening search saves before the role has saved its requirements: half the first
- * ten, so the role's first deep search still starts for the rest of the sample (roleDiscoveryGate
- * refuses a discovery while unshown saved people already fill the first ten).
- */
-const OPENING_PEOPLE = 5;
 
 type Finding = ExaAssessmentEvidence["hardCriteria"][number];
 export type QuickGrade = { tier: "Strong" | "Promising" | "Partial" | "Uncertain"; score: number };
@@ -269,13 +262,6 @@ export async function runQuickPeopleSearch(
       if (!reused.length) return;
     }
   }
-  // People the opening search saved before the requirements existed get their grade here, from
-  // the same judge read, as the first grade they receive (P2).
-  const opening = await openingPeople(deps.prisma, run.spaceId, scope.roleId);
-  const ungraded = opening.length
-    ? await readOriginalExaGrades(deps.prisma, scope.roleId, opening.map((person) => person.key))
-    : new Map();
-  const toGrade = opening.filter((person) => !ungraded.has(person.key));
   const fresh = found.results
     .flatMap((item) => {
       const key = linkedinPersonKey(item.url);
@@ -287,7 +273,7 @@ export async function runQuickPeopleSearch(
     .slice(0, Math.max(stillWanted, 0));
   fresh.unshift(...reused.map(({ item, key, url }) => ({ item, key, url })));
   const poolAnswers = new Map(reused.map((person) => [person.key, person.answer]));
-  const people = [...toGrade, ...fresh];
+  const people = fresh;
   await recordSearchCost(deps.prisma, run, creation.id, found.costUsd + pool.costUsd);
   if (pool.people.length)
     log.info("recruiting.quick_search.pool", {
@@ -478,7 +464,7 @@ export async function runQuickPeopleSearch(
     waves: wave,
     ms: Date.now() - startedAt,
   });
-  if (!toGrade.length && !rows.some((row) => !row.alreadyInPool)) return;
+  if (!rows.some((row) => !row.alreadyInPool)) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
   const requestId = binding.requestId;
   const sessionId = await deps.prisma.$transaction(async (tx) => {
@@ -518,132 +504,6 @@ export async function runQuickPeopleSearch(
   // People verified after the target is met are posted by the system before the role wakes.
   await postPeopleBeyondTarget({ prisma: deps.prisma }, key);
   if (sessionId) await deps.events.wakeSessions([sessionId]);
-}
-
-/** The people the role's opening search returned, with the profile text it saved. */
-async function openingPeople(prisma: PrismaClient, spaceId: string, roleId: string) {
-  const effect = await prisma.externalEffect.findFirst({
-    where: { idempotencyKey: `${OPENING_PREFIX}${roleId}`, spaceId, status: "completed" },
-    select: { result: true },
-  });
-  const content = record(effect?.result)?.content;
-  const text = Array.isArray(content) ? record(content[0])?.text : undefined;
-  let results: unknown;
-  try {
-    results = typeof text === "string" ? record(JSON.parse(text))?.results : undefined;
-  } catch {
-    return [];
-  }
-  return (Array.isArray(results) ? (results as Row[]) : []).flatMap((item) => {
-    const key = linkedinPersonKey(item.url);
-    return key && typeof item.text === "string" && item.text.trim()
-      ? [{ item: { ...item }, key, url: String(item.url) }]
-      : [];
-  });
-}
-
-/**
- * The first people for a new role, from the recruiter's own words, as soon as Kruit opens it
- * (recruiter's standard 2026-12-10: the first person within about 15 s, then more one by one).
- * The provider's people index answers in one to two seconds with each full profile; the rows are
- * saved at once with their profile fields and no grade. The role's own quick search grades them
- * against the requirements it saves (above), so each keeps one first grade (P2). The query is the
- * recruiter's message as written, with no condition added (P1, P4).
- */
-export async function runOpeningPeopleSearch(
-  deps: Deps,
-  payload: BackgroundJobPayloads["recruiting_quick_search.opening"],
-): Promise<void> {
-  const log = getLogger();
-  const startedAt = Date.now();
-  const role = await deps.prisma.recruitingRole.findFirst({
-    where: { id: payload.roleId, sourceThreadId: payload.threadId, archivedAt: null },
-    select: { id: true, spaceId: true, userId: true },
-  });
-  if (!role) return log.info("recruiting.quick_search.skipped", { ...payload, query: undefined, reason: "no role" });
-  const servers = await deps.prisma.mcpServer.findMany({
-    where: { spaceId: role.spaceId, userId: role.userId, enabled: true },
-    select: { id: true, endpoint: true },
-  });
-  const resourceId = servers.find((server) => server.endpoint && isPeopleSearchEndpoint(server.endpoint))?.id;
-  if (!resourceId)
-    return log.info("recruiting.quick_search.skipped", { roleId: role.id, reason: "no people search" });
-  const query = payload.query.trim().slice(0, 2_000);
-  const history = await roleExclusionSource(deps.prisma, role, role.id);
-  const excluded = new Set(history?.keys ?? []);
-  let found: Awaited<ReturnType<typeof searchPeople>>;
-  try {
-    found = await searchPeople(query, OPENING_PEOPLE + excluded.size, deps);
-  } catch (error) {
-    return log.warn("recruiting.quick_search.failed", { roleId: role.id, error: String(error) });
-  }
-  const people = found.results
-    .flatMap((item) => {
-      const key = linkedinPersonKey(item.url);
-      return key && !excluded.has(key) && typeof item.text === "string" && item.text.trim()
-        ? // No evidence line until the judge picks a passage (never the profile's opening).
-          [{ ...item, highlights: [] }]
-        : [];
-    })
-    .slice(0, OPENING_PEOPLE);
-  // The save belongs to a run of the role's own conversation, as every people-search save does.
-  const run = await deps.prisma.run.create({
-    data: {
-      spaceId: role.spaceId,
-      userId: role.userId,
-      botId: payload.botId,
-      threadId: payload.threadId,
-      status: "completed",
-      trigger: "recruiting_research" satisfies RunTrigger,
-      sourceMessageId: payload.messageId,
-      completedAt: new Date(),
-    },
-    select: { id: true, spaceId: true, userId: true, botId: true, threadId: true, sourceMessageId: true },
-  });
-  await recordSearchCost(deps.prisma, run, `opening:${role.id}`, found.costUsd);
-  if (!people.length)
-    return log.info("recruiting.quick_search.skipped", { roleId: role.id, reason: "nobody new" });
-  const effectId = randomUUID();
-  const created = await deps.prisma.externalEffect.createMany({
-    data: [
-      {
-        id: effectId,
-        idempotencyKey: `${OPENING_PREFIX}${role.id}`,
-        spaceId: role.spaceId,
-        runId: run.id,
-        kind: "mcp__people-search__agent_run",
-        status: "completed",
-        recruitingExaSource: true,
-        request: [
-          "__rakazoCatalogTool",
-          "direct",
-          {
-            route: { connectorId: "mcp", resourceId, toolName: QUICK_SEARCH_TOOL },
-            args: { query, category: "people", numResults: OPENING_PEOPLE },
-          },
-        ],
-        result: { content: [{ type: "text", text: JSON.stringify({ results: people }) }] },
-      },
-    ],
-    skipDuplicates: true,
-  });
-  if (!created.count)
-    return log.info("recruiting.quick_search.skipped", { roleId: role.id, reason: "already run" });
-  const context = {
-    spaceId: run.spaceId,
-    userId: run.userId,
-    botId: run.botId,
-    runId: run.id,
-    operationId: run.id,
-    traceId: run.id,
-    signal: new AbortController().signal,
-  };
-  await saveReturnedPeopleReceipt(deps, run, role.id, effectId, context);
-  log.info("recruiting.quick_search.opening_saved", {
-    roleId: role.id,
-    people: people.length,
-    ms: Date.now() - startedAt,
-  });
 }
 
 /** Read the quick search's grade and findings for one saved call, when it is one. */

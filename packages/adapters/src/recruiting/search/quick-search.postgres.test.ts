@@ -7,7 +7,7 @@ import * as recruiting from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../artifacts.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
-import { runOpeningPeopleSearch, runQuickPeopleSearch } from "./quick-search.js";
+import { runQuickPeopleSearch } from "./quick-search.js";
 import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
 
 const databaseUrl = process.env.DATABASE_URL;

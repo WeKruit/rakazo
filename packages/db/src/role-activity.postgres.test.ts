@@ -1089,7 +1089,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     expect(await prisma.message.count({ where: { threadId: key.threadId, role: "user" } })).toBe(2);
   });
 
-  it("uses unshown verified inventory first and respects actual account and prior sourcing-run limits", async () => {
+  it("uses unshown verified inventory first and respects the account limit but not a model run's own limit", async () => {
     const role = await openRole("Bounded spend");
     const scope = { ...actor, roleId: role.roleId };
     const request = await target(role, 1, 2);
@@ -1122,12 +1122,10 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       where: { id: role.runId },
       data: { stopKind: "cost", completedAt: new Date() },
     });
-    expect(await roleRequestProgress(prisma, scope)).toMatchObject({
-      counted: 1,
-      target: 2,
-      limit: "cost",
-    });
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("cost limit");
+    // A model run's own spending limit ends that run, not the find-N request (user 12-13 14:58).
+    const limited = await roleRequestProgress(prisma, scope);
+    expect(limited).toMatchObject({ counted: 1, target: 2 });
+    expect(limited.limit).toBeUndefined();
     await prisma.run.update({ where: { id: role.runId }, data: { stopKind: null } });
     const usage = await prisma.usageRecord.create({
       data: {
