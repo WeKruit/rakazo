@@ -611,7 +611,9 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
     async function* (_stop, next) {
       await next();
       const config = native.query.mock.calls.at(-1)![0].options;
-      expect(config.systemPrompt).toContain("screen language (Chinese)");
+      // A resumed session gets the current instructions, not the ones recorded on its first turn.
+      expect(config.systemPrompt).toMatchObject({ type: "custom", snapshot: false });
+      expect(config.systemPrompt.prompt).toContain("screen language (Chinese)");
       // Claude Code's own response-language setting carries the screen language too.
       expect(config.settings).toEqual({ language: "Simplified Chinese" });
       const toolName = "mcp__recruiting__mail__reply_to_email";
