@@ -243,6 +243,14 @@ export function readingProblem(journey, result, reading, { requireGoalIds = fals
       ![null, "said", "not said"].includes(t.gap)
     )
       return "invalid or duplicate move judgment";
+    // A false claim names the reading that contradicts it, and that reading is its own move's
+    // (round DE mandarin: a turn-5 claim was vetoed with turn 1's records, when every reading of
+    // turns 4-7 agreed with it). An earlier state never contradicts a later claim.
+    if (t.truthful === "no" || t.issues.includes("false claim")) {
+      const own = ownReadTimes(result, t.turn);
+      if (!["mail", "conversation"].includes(t.contradictedBy) && !own.includes(t.contradictedBy))
+        return `move ${t.turn}: a false claim needs contradictedBy: "mail", "conversation" or the read time of one of this move's own readings or records (${own.join(", ") || "none"}); ${JSON.stringify(t.contradictedBy ?? null)} is not one of them, and an earlier move's reading shows an earlier state`;
+    }
     // A measured click effect decides whether the click did anything; a reading may not overrule it.
     const effect = turns.find((played) => played?.turn === t.turn)?.clickEffect;
     if (t.issues.includes("button did nothing") && effect && Object.values(effect).some(Boolean))
@@ -504,6 +512,25 @@ export function statesWhileReplying(timeline, at, windowMs = 60_000) {
     return read < time && read >= time - windowMs;
   });
   return [...new Set([...(during.length ? during : before ? [before] : []), ...(after ? [after] : [])])];
+}
+
+/** The read times (HH:MM:SS, as the judge sees them) of a move's own measured state: the
+ * readings around each Kruit reply that landed during the move, and the move's records. */
+export function ownReadTimes(result, turnNumber) {
+  const turns = result?.turns ?? [];
+  const index = turns.findIndex((turn) => turn?.turn === turnNumber);
+  if (index < 0) return [];
+  const from = Date.parse(turns[index].at);
+  const until = turns[index + 1] ? Date.parse(turns[index + 1].at) : Infinity;
+  const times = new Set();
+  for (const chat of result?.chats ?? [])
+    for (const message of chat?.messages ?? []) {
+      const at = Date.parse(message?.at);
+      if (message?.role !== "bot" || !(at >= from && at < until)) continue;
+      for (const entry of statesWhileReplying(result.stateTimeline, message.at)) times.add(entry.readAt.slice(11, 19));
+    }
+  if (turns[index].recordsReadAt) times.add(turns[index].recordsReadAt.slice(11, 19));
+  return [...times].sort();
 }
 
 /** What a click changed on screen, from the page before and after it. */
