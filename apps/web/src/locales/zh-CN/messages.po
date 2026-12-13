@@ -774,9 +774,6 @@ msgstr "后端工程师 · 柏林"
 msgid "Bearer token"
 msgstr "Bearer token"
 
-#: src/pages/recruiting/SetupChecklist.tsx
-msgid "Being prepared. It is ready before your first email."
-msgstr "正在准备，第一封邮件前就会好。"
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
@@ -7003,3 +7000,7 @@ msgstr "无法读取长期选择"
 #: src/components/StandingChoicesSettings.tsx
 msgid "Could not remove it"
 msgstr "无法移除"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "The name candidates see"
+msgstr "候选人看到的名字"

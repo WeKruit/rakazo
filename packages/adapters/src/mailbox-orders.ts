@@ -18,8 +18,13 @@ type Prisma = Pick<
 type Deps = {
   prisma: Prisma;
   rest: InstantlyRest;
-  /** The shared stage shares production's mail-service workspace: it only asks for quotes. */
+  /**
+   * Only quotes: the shared stage shares production's mail-service workspace, and production
+   * places real orders only once the deployment turns them on.
+   */
   simulate: boolean;
+  /** Our domains to open, in order, once every ordered one is full (free addresses only). */
+  ownDomains?: string[];
   now?: () => Date;
 };
 
@@ -42,7 +47,7 @@ export async function paidPacks(
  */
 function liveOrders(prisma: Pick<PrismaClient, "accountMailboxOrder">, userId: string) {
   return prisma.accountMailboxOrder.findMany({
-    where: { userId, status: { not: "released" } },
+    where: { userId, pack: { gt: FREE_ADDRESS_PACK }, status: { not: "released" } },
     orderBy: { pack: "asc" },
   });
 }
@@ -54,7 +59,9 @@ export async function mailboxOrderDue(
 ): Promise<boolean> {
   const [packs, live] = await Promise.all([
     paidPacks(prisma, userId),
-    prisma.accountMailboxOrder.count({ where: { userId, status: { not: "released" } } }),
+    prisma.accountMailboxOrder.count({
+      where: { userId, pack: { gt: FREE_ADDRESS_PACK }, status: { not: "released" } },
+    }),
   ]);
   return live !== packs;
 }
@@ -71,6 +78,217 @@ export async function paidMailboxesHeld(
   return prisma.sendingMailboxAssignment.count({
     where: { userId, OR: domains.map((domain) => ({ email: { endsWith: `@${domain}` } })) },
   });
+}
+
+export type OrderedAccount = { email: string; domain: string; emailProvider: number; displayName: string };
+/** Every address the mail service set up for us, with its domain (cancelled ones left out). */
+export async function orderedAccounts(rest: InstantlyRest) {
+  const items: OrderedAccount[] = [];
+  let cursor: string | undefined;
+  const seen = new Set<string>();
+  for (let page = 0; page < 100; page++) {
+    const result = await rest(
+      "GET",
+      `/dfy-email-account-orders/accounts?limit=100${cursor ? `&starting_after=${encodeURIComponent(cursor)}` : ""}`,
+    );
+    if (!Array.isArray(result.items)) throw new Error("The sending domains could not be checked.");
+    for (const raw of result.items) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const row = raw as Record<string, unknown>;
+      if (
+        !row.timestamp_cancelled &&
+        typeof row.email === "string" &&
+        typeof row.domain === "string" &&
+        typeof row.email_provider === "number" &&
+        [1, 2, 3].includes(row.email_provider)
+      )
+        items.push({
+          email: row.email.toLowerCase(),
+          domain: row.domain.toLowerCase(),
+          emailProvider: Number(row.email_provider),
+          displayName: [row.first_name, row.last_name]
+            .filter((part) => typeof part === "string" && part.trim())
+            .join(" "),
+        });
+    }
+    if (!result.next_starting_after) return items;
+    if (typeof result.next_starting_after !== "string" || seen.has(result.next_starting_after))
+      throw new Error("The sending domains could not be checked completely.");
+    cursor = result.next_starting_after;
+    seen.add(cursor);
+  }
+  throw new Error("The sending domains could not be checked completely.");
+}
+
+/** The order row of an account's one free sending address (paid packs are 1, 2, ...). */
+export const FREE_ADDRESS_PACK = 0;
+/** Google holds at most this many addresses on one domain. */
+const ADDRESSES_PER_DOMAIN = 5;
+
+/** The local part for a recruiter's names: `first.last`, ASCII letters and digits only. */
+export function addressLocalPart(firstName: string, lastName: string): string {
+  const part = (value: string) =>
+    value
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "");
+  return [part(firstName), part(lastName)].filter(Boolean).join(".") || "recruiter";
+}
+
+/**
+ * The account's free address (docs/superpowers/plans/2026-12-13-free-sending-address.md): places
+ * the one order on one of our domains with room, else on the next of our domains to open, then
+ * assigns the address once the mail service lists it. True while it should be looked at again.
+ */
+async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
+  const { prisma, rest } = deps;
+  const now = deps.now ?? (() => new Date());
+  const where = { userId_pack: { userId, pack: FREE_ADDRESS_PACK } };
+  const order = await prisma.accountMailboxOrder.findUnique({ where });
+  if (!order) return false;
+  const fail = (error: string) =>
+    prisma.accountMailboxOrder.updateMany({
+      where: { userId, pack: FREE_ADDRESS_PACK, status: { in: ["pending", "ordering", "ordered"] } },
+      data: { status: "failed", error },
+    });
+  const displayName = [order.firstName, order.lastName].filter(Boolean).join(" ");
+
+  if (order.status === "pending") {
+    const accounts = await orderedAccounts(rest);
+    const byDomain = new Map<string, OrderedAccount[]>();
+    for (const account of accounts)
+      byDomain.set(account.domain, [...(byDomain.get(account.domain) ?? []), account]);
+    // Addresses other free claims are taking but the mail service does not list yet.
+    const claimed = await prisma.accountMailboxOrder.findMany({
+      where: { pack: FREE_ADDRESS_PACK, email: { not: null }, status: { in: ["ordering", "ordered"] } },
+      select: { email: true },
+    });
+    const taken = new Set([
+      ...accounts.map((account) => account.email),
+      ...claimed.flatMap((row) => (row.email ? [row.email] : [])),
+    ]);
+    const used = (domain: string) =>
+      (byDomain.get(domain)?.length ?? 0) +
+      claimed.filter((row) => row.email?.endsWith(`@${domain}`)).length;
+    const roomy = [...byDomain.entries()]
+      .filter(
+        ([domain, rows]) =>
+          used(domain) < ADDRESSES_PER_DOMAIN &&
+          [1, 2].includes(rows[0]!.emailProvider) &&
+          rows.every((row) => row.emailProvider === rows[0]!.emailProvider),
+      )
+      .map(([domain, rows]) => ({ domain, provider: rows[0]!.emailProvider, opens: false }));
+    let target = roomy.sort((a, b) => a.domain.localeCompare(b.domain))[0];
+    if (!target) {
+      const candidates = (deps.ownDomains ?? [])
+        .map((domain) => domain.trim().toLowerCase())
+        .filter((domain) => domain && !byDomain.has(domain));
+      if (candidates.length) {
+        const checked = await rest("POST", "/dfy-email-account-orders/domains/check", {
+          domains: candidates,
+        });
+        const available = new Set(
+          (Array.isArray(checked.results) ? checked.results : []).flatMap((row) => {
+            const result = row as { domain?: unknown; available?: unknown };
+            return result.available === true && typeof result.domain === "string"
+              ? [result.domain.toLowerCase()]
+              : [];
+          }),
+        );
+        const domain = candidates.find((candidate) => available.has(candidate));
+        // Google Workspace, as on every domain of ours.
+        if (domain) target = { domain, provider: 1, opens: true };
+      }
+    }
+    if (!target) {
+      await fail("No sending domain of ours has room, and none is set to open.");
+      return false;
+    }
+    const local = addressLocalPart(order.firstName ?? "", order.lastName ?? "");
+    let email = `${local}@${target.domain}`;
+    for (let n = 2; taken.has(email); n++) email = `${local}${n}@${target.domain}`;
+    let claimedRow: { count: number };
+    try {
+      claimedRow = await prisma.accountMailboxOrder.updateMany({
+        where: { userId, pack: FREE_ADDRESS_PACK, status: "pending" },
+        data: { status: "ordering", email },
+      });
+    } catch (error) {
+      // Another account took the same address a moment ago: pick again on the next run.
+      if (isUniqueViolation(error)) return true;
+      throw error;
+    }
+    if (!claimedRow.count) return true;
+    let result: { status: string; error?: string; orderedAt?: Date };
+    try {
+      const placed = await rest("POST", "/dfy-email-account-orders", {
+        order_type: target.opens ? "dfy" : "extra_accounts",
+        items: [
+          {
+            domain: target.domain,
+            email_provider: target.provider,
+            accounts: [
+              {
+                email_address_prefix: email.split("@")[0],
+                first_name: order.firstName ?? "",
+                last_name: order.lastName ?? "",
+              },
+            ],
+          },
+        ],
+        simulation: deps.simulate,
+      });
+      result =
+        placed.order_is_valid !== true
+          ? { status: "failed", error: `The order was refused: ${String(placed.order_error ?? "invalid")}.` }
+          : deps.simulate
+            ? { status: "simulated", orderedAt: now() }
+            : placed.order_placed === true
+              ? { status: "ordered", orderedAt: now() }
+              : { status: "failed", error: "The order was not placed." };
+    } catch (error) {
+      getLogger().error("free address order failed", { userId, error: String(error) });
+      result = { status: "failed", error: String(error).slice(0, 500) };
+    }
+    await prisma.accountMailboxOrder.updateMany({
+      where: { userId, pack: FREE_ADDRESS_PACK, status: "ordering" },
+      data: result,
+    });
+    return result.status === "ordered";
+  }
+
+  if (order.status === "ordered" && order.email) {
+    let listed = false;
+    try {
+      const account = await rest("GET", `/accounts/${encodeURIComponent(order.email)}`);
+      listed = typeof account.email === "string" && account.email.toLowerCase() === order.email;
+    } catch (error) {
+      if ((error as { status?: unknown } | null)?.status !== 404) throw error;
+    }
+    if (listed) {
+      await prisma.sendingMailboxAssignment.createMany({
+        data: [{ email: order.email, userId, displayName, assignedByUserId: userId }],
+        skipDuplicates: true,
+      });
+      const held = await prisma.sendingMailboxAssignment.count({
+        where: { userId, email: order.email },
+      });
+      if (held)
+        await prisma.accountMailboxOrder.updateMany({
+          where: where.userId_pack,
+          data: { status: "delivered", deliveredAt: now() },
+        });
+      else await fail("The address is held by another account.");
+      return false;
+    }
+    if (now().getTime() - (order.orderedAt ?? now()).getTime() > DELIVERY_GIVE_UP_MS) {
+      await fail("The address did not arrive.");
+      return false;
+    }
+    return true;
+  }
+  return false;
 }
 
 function domainsOf(list: Record<string, unknown>): string[] {
@@ -104,8 +322,8 @@ function isUniqueViolation(error: unknown) {
 export async function fulfilMailboxOrders(deps: Deps, userId: string): Promise<Date | null> {
   const { prisma, rest } = deps;
   const now = deps.now ?? (() => new Date());
+  let later = await fulfilFreeAddress(deps, userId);
   const packs = await paidPacks(prisma, userId);
-  let later = false;
 
   const live = await liveOrders(prisma, userId);
   for (const order of live.slice(packs).reverse()) {
@@ -230,4 +448,39 @@ export async function fulfilMailboxOrders(deps: Deps, userId: string): Promise<D
     } else later = true;
   }
   return later ? new Date(now().getTime() + DELIVERY_CHECK_MS) : null;
+}
+
+/** The account's request for its free address, as the recruiter sees it; null before one. */
+export async function freeAddressRequest(
+  prisma: Pick<PrismaClient, "accountMailboxOrder">,
+  userId: string,
+): Promise<{ state: "setting_up" | "ready" | "failed"; email: string | null } | null> {
+  const order = await prisma.accountMailboxOrder.findUnique({
+    where: { userId_pack: { userId, pack: FREE_ADDRESS_PACK } },
+    select: { status: true, email: true },
+  });
+  if (!order) return null;
+  const state =
+    order.status === "delivered"
+      ? "ready"
+      : order.status === "failed" || order.status === "released"
+        ? "failed"
+        : "setting_up";
+  return { state, email: order.email };
+}
+
+/**
+ * Records the account's one free address request; the primary key (account, pack 0) refuses a
+ * second. True when this call made it (the caller then starts the order job).
+ */
+export async function requestFreeAddress(
+  prisma: Pick<PrismaClient, "accountMailboxOrder">,
+  userId: string,
+  names: { firstName: string; lastName: string },
+): Promise<boolean> {
+  const made = await prisma.accountMailboxOrder.createMany({
+    data: [{ userId, pack: FREE_ADDRESS_PACK, firstName: names.firstName, lastName: names.lastName }],
+    skipDuplicates: true,
+  });
+  return made.count === 1;
 }

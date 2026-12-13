@@ -774,9 +774,6 @@ msgstr "Backend engineer · Berlin"
 msgid "Bearer token"
 msgstr "Bearer token"
 
-#: src/pages/recruiting/SetupChecklist.tsx
-msgid "Being prepared. It is ready before your first email."
-msgstr "Being prepared. It is ready before your first email."
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
@@ -6975,3 +6972,7 @@ msgstr "Sent without asking, as you chose for this role"
 #: src/components/AskCard.tsx
 msgid "Sent; this role won't ask again"
 msgstr "Sent; this role won't ask again"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "The name candidates see"
+msgstr "The name candidates see"
