@@ -192,7 +192,6 @@ export type RoleRequestFacts = {
   grades: Map<string, string | null>;
   usedByAnotherRequest: Set<string>;
   availableForCalibration: number;
-  limitedAt: Date | null;
   hasRound: boolean;
   /** Distinct people shown in this role's rounds so far: the first sample fills across rounds. */
   sampleShown: number;
@@ -219,7 +218,6 @@ function emptyFacts(): RoleRequestFacts {
     grades: new Map(),
     usedByAnotherRequest: new Set(),
     availableForCalibration: 0,
-    limitedAt: null,
     hasRound: false,
     sampleShown: 0,
     awaitingCalibration: false,
@@ -324,7 +322,7 @@ export async function roleRequestFacts(
   };
   const historical = await historicalRequestOwners(db, actor, roleIds);
   const rows = await db.$queryRaw<
-    (Row & { limit: "cost" | "time" | null; limitedAt: Date | null })[]
+    Row[]
   >(Prisma.sql`
     WITH roles AS (
       SELECT r.id, ${hardRevision(Prisma.sql`r.id`, Prisma.sql`rev.revision`)} AS revision, r."sourceThreadId", rev.criteria,
@@ -340,19 +338,6 @@ export async function roleRequestFacts(
     ), requests AS (
       SELECT DISTINCT ON (q."roleId") q.* FROM recruiting_search_requests q
         JOIN roles r ON r.id=q."roleId" ORDER BY q."roleId", q."sourceSeq" DESC
-    ), limited AS (
-      SELECT DISTINCT ON (r.id) r.id,n."stopKind",COALESCE(n."completedAt",n."createdAt") AS at
-      FROM requests q JOIN roles r ON r.id=q."roleId" JOIN runs n ON n."threadId"=r."sourceThreadId"
-      WHERE n."stopKind" IN ('cost','time')
-        AND COALESCE(n."completedAt",CURRENT_TIMESTAMP) > COALESCE((
-          SELECT max(e."updatedAt") FROM external_effects e JOIN runs owner ON owner.id=e."runId"
-          WHERE owner."threadId"=r."sourceThreadId" AND e.kind='recruiting_research' AND e.status='completed'
-          AND e.request->>'operation'='resume_search' AND e.result->>'requestId'=q."sourceMessageId"
-        ),q."createdAt")
-        AND (EXISTS(SELECT 1 FROM session_inputs i WHERE i."operationId"=n.id AND i.payload->>'recruitingRequestId'=q."sourceMessageId")
-          OR EXISTS(SELECT 1 FROM external_effects e WHERE e."runId"=n.id AND e.status='completed'
-            AND (e.result->>'requestId'=q."sourceMessageId" OR e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId")))
-      ORDER BY r.id, COALESCE(n."completedAt",n."createdAt") DESC
     ), rounds AS (
       SELECT c.* FROM recruiting_calibration_rounds c JOIN roles r ON r.id=c."roleId"
     ), sample AS (
@@ -435,7 +420,7 @@ export async function roleRequestFacts(
       }
     )
     SELECT r.id AS "roleId", r.criteria, r."shortlistedCount", r."hasSavedCandidates", q."sourceMessageId" AS "requestId", q.target,
-      q."stoppedAt" IS NOT NULL AS stopped, q."providerRefusal", l."stopKind" AS "limit",l.at AS "limitedAt",
+      q."stoppedAt" IS NOT NULL AS stopped, q."providerRefusal",
       latest.round IS NOT NULL AS "hasRound",
       (latest.round IS NOT NULL AND NOT latest.rejected AND latest."approvedAt" IS NULL
         AND COALESCE(sample.shown,0)>=${RECRUITING_CALIBRATION_ROUND_SIZE})
@@ -471,7 +456,6 @@ export async function roleRequestFacts(
       FROM rounds c WHERE c."roleId"=r.id ORDER BY c.round DESC LIMIT 1) latest ON true
     LEFT JOIN delivery d ON d."roleId"=r.id
     LEFT JOIN sample ON sample."roleId"=r.id
-    LEFT JOIN limited l ON l.id=r.id
     LEFT JOIN people s ON s."roleId"=r.id
     LEFT JOIN queued_languages language ON language."roleId"=r.id AND language."candidateKey"=s.key
     LEFT JOIN owners own ON own."roleId"=r.id AND own."candidateKey"=s.key
@@ -519,12 +503,9 @@ export async function roleRequestFacts(
         ...(row.resultsSaved ? { verifiedAwaitingPresentation: 0 } : {}),
         ...(row.providerRefusal
           ? { limit: "provider", providerRefusal: row.providerRefusal }
-          : row.limit
-            ? { limit: row.limit }
-            : {}),
+          : {}),
         ...(row.unconfirmedSearch ? { unconfirmedSearch: true } : {}),
       };
-      role.limitedAt = row.limitedAt;
       role.hasRound = row.hasRound;
       role.sampleShown = row.sampleShown;
       role.awaitingCalibration = row.awaitingCalibration && !row.calibrated;
@@ -715,10 +696,6 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
     );
-  if (facts.progress.limit)
-    throw new RecruitingDiscoveryDeferred(
-      `The previous sourcing run reached its ${facts.progress.limit} limit (${counted} / ${target} verified in Results). A new recruiter instruction is required to resume.`,
-    );
   if (facts.awaitingCalibration)
     throw new RecruitingDiscoveryDeferred(
       `Awaiting the recruiter's acceptance of the calibration round (${counted} / ${target} verified in Results).`,
@@ -788,7 +765,7 @@ export async function supersededSearch(db: ReadDb, scope: Scope, requestId: stri
 
 /**
  * What is still open on the role's authorized request, as the facts an agent reads: null when
- * nothing is owed (stopped, limited, searching, met, or not yet calibrated). It records the
+ * nothing is owed (stopped, over an account or request spending limit, searching, met, or not yet calibrated). It records the
  * request's owners first, in the caller's transaction. A collected search sends these facts as a
  * notice (continueRoleDiscovery); the role's Stop hook returns them to keep the turn going (P6).
  */
@@ -959,17 +936,6 @@ export async function setRoleSearchTarget(
   });
   if ("resume" in input) {
     if (!latest) throw new Error("This role has no saved search request.");
-    // The whole role read runs only when a run of this role ever stopped at a cost or time limit:
-    // a resume transaction read the role three times and outran its 15 s limit on a busy stage
-    // (round W pause play 12-10: five resumes refused in a row).
-    const everLimited = await tx.$queryRaw<unknown[]>`SELECT 1 FROM runs n
-      JOIN recruiting_roles r ON r."sourceThreadId"=n."threadId" AND r.id=${scope.roleId}
-      WHERE n."stopKind" IN ('cost','time') LIMIT 1`;
-    const limit = everLimited.length
-      ? (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId)?.limitedAt
-      : undefined;
-    if (limit && source.createdAt <= limit)
-      throw new Error("Resuming after a limit requires a new recruiter instruction.");
     if (latest.providerRefusedThroughSeq != null) {
       if (source.seq <= latest.providerRefusedThroughSeq)
         throw new Error("Resuming after a provider refusal requires a new recruiter instruction.");

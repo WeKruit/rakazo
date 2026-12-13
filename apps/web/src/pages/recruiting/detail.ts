@@ -24,7 +24,14 @@ export type RecruitingDetailPerson = {
   profileImageUrl?: string | null;
   companyLogoUrl?: string | null;
   companyWebsiteUrl?: string | null;
-  roles?: readonly { id: string; title: string; shortlisted?: boolean }[];
+  /** Every role the person is in; groupId and candidateKey open their records in that role. */
+  roles?: readonly {
+    id: string;
+    title: string;
+    shortlisted?: boolean;
+    groupId?: string | null;
+    candidateKey?: string | null;
+  }[];
   name: string;
   email?: string | null;
   phone?: string | null;

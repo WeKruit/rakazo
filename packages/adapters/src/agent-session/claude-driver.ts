@@ -291,6 +291,8 @@ async function runClaudeQuery(
   const observedMailInputs = new Map<string, Input>();
   let lastAnswer: { uuid: string; text: string } | undefined;
   let withheld: { uuid: string; text: string }[] = [];
+  // Answers a role already posted when its Stop hook continued the turn.
+  const postedAtStop = new Set<string>();
   const seenWhenConsumed = new Map<string, number>();
   let resumeInput: Input | undefined;
   let humanDecisionSent = false;
@@ -747,7 +749,17 @@ async function runClaudeQuery(
       // hook's block reason (agent-sdk/hooks), not a separate wake after the turn (P6).
       if (roleAgent && !event.stop_hook_active) {
         const open = await openRequestAtStop(db, key);
-        if (open) reasons.push(open);
+        if (open) {
+          reasons.push(open);
+          // The text the role stopped with is its answer to this turn; the continuation follows it
+          // and may end with the silent reply (round DC 12-13: a draft and two questions erased).
+          const answer = lastAnswer;
+          if (answer && run && !activeMailInput() && !isExactNoResponse(answer.text) && !postedAtStop.has(answer.uuid)) {
+            postedAtStop.add(answer.uuid);
+            withheld = withheld.filter((frame) => frame.uuid !== answer.uuid);
+            await projection.postText(run.id, answer.text, answer.uuid);
+          }
+        }
       }
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};
@@ -2072,7 +2084,8 @@ async function runClaudeQuery(
           const silentReply = m.subtype === "success" && isExactNoResponse(m.result);
           const publicAnswer = !cardOnlyCancellation && !silentReply && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
-          if (publicAnswer && m.subtype === "success" && m.result.trim()) {
+          if (publicAnswer && m.subtype === "success" && m.result.trim() &&
+            !postedAtStop.has(lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid)) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
             // An approved card's send result is the paused tool call's result; the agent reports
             // it in its own words (Agent SDK, "Handle approvals and user input").
