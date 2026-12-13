@@ -98,6 +98,14 @@ export async function readSentPeople(
   nextOffset: number | null;
   counts: { emailed: number; waiting: number; replied: number };
 }> {
+  // The role whose conversation this is (an agent reading from a role chat).
+  const threadRole = input.threadId
+    ? ((
+        await prisma.$queryRaw<{ role_id: string | null }[]>(Prisma.sql`
+          SELECT t."activeRecruitingRoleId" AS role_id FROM threads t
+          WHERE t.id = ${input.threadId} AND t."userId" = ${actor.userId} AND t."spaceId" = ${actor.spaceId}`)
+      )[0]?.role_id ?? "")
+    : null;
   const rows = await prisma.$queryRaw<
     {
       email: string;
@@ -115,40 +123,73 @@ export async function readSentPeople(
       replied: bigint;
     }[]
   >(Prisma.sql`
-    SELECT *, count(*) FILTER (WHERE last_sent_at IS NOT NULL) OVER () AS emailed,
-      count(*) FILTER (WHERE status = 'waiting') OVER () AS waiting,
-      count(*) FILTER (WHERE status = 'replied') OVER () AS replied
-    FROM (
-      SELECT DISTINCT ON (o.email, o."roleId") o.email, person.name, o."roleId" AS role_id, r.title AS role_title,
-        -- The same test as an open role: neither the role nor its chat is archived.
-        (r.id IS NOT NULL AND (r."archivedAt" IS NOT NULL OR NOT EXISTS (
-          SELECT 1 FROM threads t LEFT JOIN chat_groups g ON g.id = t."groupId"
-            LEFT JOIN bots b ON b.id = t."botId"
-          WHERE t.id = r."sourceThreadId" AND (g."archivedAt" IS NULL AND g.id IS NOT NULL
-            OR b."archivedAt" IS NULL AND b.id IS NOT NULL)))) AS role_archived,
-        o.status, o."lastSentAt" AS last_sent_at, o."lastReplyAt" AS last_reply_at,
-        o."nextAt" AS next_at, o."observedAt" AS observed_at
+    WITH outreach AS (
+      SELECT DISTINCT ON (o.email, o."roleId") o.email, o."roleId" AS role_id, o.status,
+        o."lastSentAt" AS last_sent_at, o."lastReplyAt" AS last_reply_at, o."nextAt" AS next_at,
+        o."observedAt" AS observed_at, NULL::text AS name
       FROM recruiting_outreach_people o
-      LEFT JOIN recruiting_roles r ON r.id = o."roleId"
-      LEFT JOIN LATERAL (
-        SELECT cp.name FROM recruiting_contact_people cp
-        WHERE cp.user_id = o."userId" AND cp.space_id = o."spaceId" AND lower(cp.email) = o.email
-          AND cp.name IS NOT NULL
-        ORDER BY (o."roleId" = ANY(cp.role_ids)) DESC LIMIT 1
-      ) person ON true
       WHERE o."userId" = ${actor.userId} AND o."spaceId" = ${actor.spaceId}
         ${input.roleId ? Prisma.sql`AND (o."roleId" = ${input.roleId} OR 'role-' || o."roleId" = ${input.roleId})` : Prisma.empty}
-        ${
-          input.threadId
-            ? Prisma.sql`AND o."roleId" = (SELECT t."activeRecruitingRoleId" FROM threads t
-                WHERE t.id = ${input.threadId} AND t."userId" = ${actor.userId} AND t."spaceId" = ${actor.spaceId})`
-            : Prisma.empty
-        }
+        ${threadRole !== null ? Prisma.sql`AND o."roleId" = ${threadRole}` : Prisma.empty}
         ${input.email ? Prisma.sql`AND o.email = lower(${input.email})` : Prisma.empty}
       ORDER BY o.email, o."roleId", o."observedAt" DESC
-    ) people
-    ORDER BY GREATEST(last_reply_at, last_sent_at, next_at) DESC NULLS LAST, email
-    OFFSET ${input.offset} LIMIT ${input.limit + 1}
+    ), contacted AS (
+      -- People emailed outside this product's own sends (a role's CRM-imported email sets) are on
+      -- the stored Contacts record with their last email and reply; the mail connection cannot
+      -- read those campaigns. A person the observation above already lists is not repeated.
+      SELECT DISTINCT ON (lower(cp.email)) lower(cp.email) AS email,
+        ${
+          input.roleId
+            ? Prisma.sql`(SELECT id FROM recruiting_roles WHERE id = ${input.roleId} OR 'role-' || id = ${input.roleId} LIMIT 1)`
+            : threadRole !== null
+              ? Prisma.sql`${threadRole}::text`
+              : Prisma.sql`cp.role_ids[1]`
+        } AS role_id,
+        CASE WHEN cp.last_replied IS NOT NULL THEN 'replied' ELSE 'sent' END AS status,
+        cp.last_contacted AS last_sent_at, cp.last_replied AS last_reply_at, NULL::timestamp AS next_at,
+        GREATEST(cp.last_replied, cp.last_contacted) AS observed_at, cp.name
+      FROM recruiting_contact_people cp
+      WHERE cp.user_id = ${actor.userId} AND cp.space_id = ${actor.spaceId}
+        AND cp.email LIKE '%@%' AND (cp.last_contacted IS NOT NULL OR cp.last_replied IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM outreach o WHERE o.email = lower(cp.email))
+        ${
+          input.roleId
+            ? Prisma.sql`AND EXISTS (SELECT 1 FROM unnest(cp.role_ids) rid WHERE rid = ${input.roleId} OR 'role-' || rid = ${input.roleId})`
+            : Prisma.empty
+        }
+        ${threadRole !== null ? Prisma.sql`AND ${threadRole} = ANY(cp.role_ids)` : Prisma.empty}
+        ${input.email ? Prisma.sql`AND lower(cp.email) = lower(${input.email})` : Prisma.empty}
+      ORDER BY lower(cp.email), GREATEST(cp.last_replied, cp.last_contacted) DESC
+    ), page AS (
+      -- Counts cover everyone the read matches; names, roles and archive state only the page shown
+      -- (an account can hold 170k+ Contacts rows, so nothing per person runs before the limit).
+      SELECT people.*,
+        count(*) FILTER (WHERE last_sent_at IS NOT NULL) OVER () AS emailed,
+        count(*) FILTER (WHERE status = 'waiting') OVER () AS waiting,
+        count(*) FILTER (WHERE status = 'replied') OVER () AS replied
+      FROM (SELECT * FROM outreach UNION ALL SELECT * FROM contacted) people
+      ORDER BY GREATEST(last_reply_at, last_sent_at, next_at) DESC NULLS LAST, email
+      OFFSET ${input.offset} LIMIT ${input.limit + 1}
+    ), names AS (
+      SELECT DISTINCT ON (p.email, p.role_id) p.email, p.role_id, cp.name
+      FROM page p JOIN recruiting_contact_people cp ON lower(cp.email) = p.email
+      WHERE p.name IS NULL AND cp.user_id = ${actor.userId} AND cp.space_id = ${actor.spaceId}
+        AND cp.name IS NOT NULL
+      ORDER BY p.email, p.role_id, (p.role_id = ANY(cp.role_ids)) DESC
+    )
+    SELECT p.email, p.role_id, p.status, p.last_sent_at, p.last_reply_at, p.next_at, p.observed_at,
+      p.emailed, p.waiting, p.replied, COALESCE(p.name, n.name) AS name, r.title AS role_title,
+      -- The same test as an open role: neither the role nor its chat is archived.
+      (r.id IS NOT NULL AND (r."archivedAt" IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM threads t LEFT JOIN chat_groups g ON g.id = t."groupId"
+          LEFT JOIN bots b ON b.id = t."botId"
+        WHERE t.id = r."sourceThreadId" AND (g."archivedAt" IS NULL AND g.id IS NOT NULL
+          OR b."archivedAt" IS NULL AND b.id IS NOT NULL)))) AS role_archived
+    FROM page p
+    LEFT JOIN names n ON n.email = p.email AND n.role_id IS NOT DISTINCT FROM p.role_id
+    LEFT JOIN recruiting_roles r ON r.id = p.role_id
+      AND r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}
+    ORDER BY GREATEST(p.last_reply_at, p.last_sent_at, p.next_at) DESC NULLS LAST, p.email
   `);
   const iso = (value: Date | null) => value?.toISOString() ?? null;
   return {
