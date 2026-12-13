@@ -26,7 +26,6 @@ import {
   listRoutinesDto,
   Prisma,
   readSavedInterviews,
-  readSavedRecruitingSequences,
   roleRequestFacts,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -195,11 +194,6 @@ export async function readRecruitingAccountView(
       }))
     )
       throw new ORPCError("NOT_FOUND");
-    if (input.view === "sequence" && input.sequenceSummary) {
-      const page = await readSavedRecruitingSequences(deps.prisma, actor, input);
-      await guard();
-      return page;
-    }
     if (
       (input.itemCursor && !input.roleId) ||
       (input.cursor && input.roleId && input.view !== "routines") ||
