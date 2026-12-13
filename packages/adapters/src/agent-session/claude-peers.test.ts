@@ -80,7 +80,7 @@ async function fixture() {
     },
     message: {
       findMany: vi.fn(async () => [message]),
-      findFirst: vi.fn(async () => ({ id: "local-source" })),
+      findFirst: vi.fn(async (): Promise<{ id: string; blocks?: unknown[] }> => ({ id: "local-source" })),
     },
     $transaction: vi.fn(async (fn) =>
       fn({
