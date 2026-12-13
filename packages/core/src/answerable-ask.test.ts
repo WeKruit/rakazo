@@ -353,4 +353,9 @@ describe("closeEndedAsks", () => {
     const answered = { ...connect, status: "answered" };
     expect(closeEndedAsks([answered], false)).toEqual([answered]);
   });
+  // Rounds AQ-BF: a question the role asked while it kept searching must outlive its run.
+  it("keeps a held-open question open after its run ends", () => {
+    const held = { kind: "ask", status: "pending", heldOpen: true as const };
+    expect(closeEndedAsks([held], false)).toEqual([held]);
+  });
 });

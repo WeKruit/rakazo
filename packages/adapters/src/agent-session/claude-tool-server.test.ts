@@ -630,6 +630,29 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  // Rounds AQ-BF: a role that waited on its question stalled its own search; a held-open
+  // question posts its card and the step goes on.
+  it("lets a held-open question card continue the step instead of pausing it", async () => {
+    const f = await fixture();
+    try {
+      const posted = "The card is posted and stays open until the user answers.";
+      f.execute.mockResolvedValueOnce({
+        content: [{ type: "text", text: posted }],
+        details: { heldOpen: true },
+      } as never);
+      const tool_input = { question: "Count only confirmed?", options: ["Yes", "No"], keepWorking: true };
+      expect(await f.before("held", { tool_name: "mcp__recruiting__ask_user", tool_input }))
+        .toMatchObject({ permissionDecision: "allow" });
+      const reply = await f.client.callTool({
+        name: "ask_user", arguments: tool_input, _meta: { "claudecode/toolUseId": "held" },
+      });
+      expect(reply.content).toEqual([expect.objectContaining({ text: posted })]);
+      expect(f.pauseApproval).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
   it("delivers an independent recruiter request in chat while a clarification is open", async () => {
     const words = "Show me the original for the other candidate.";
     const f = await fixture({ toolCallId: "toolu_original", typed: true, text: words });

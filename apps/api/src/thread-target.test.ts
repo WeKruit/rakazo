@@ -100,6 +100,7 @@ describe("reaction messages", () => {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([]),
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue({ id: "parent" }),
         findUnique: vi.fn(
           async ({ where }: { where: { threadId_clientNonce: { clientNonce: string } } }) =>
@@ -335,6 +336,7 @@ describe("sendThreadMessage", () => {
         update: vi.fn(),
       },
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(async ({ data }) => ({ ...data, id: "message-1", seq: 1 })),
         update: vi.fn(),
       },
@@ -416,6 +418,7 @@ describe("sendThreadMessage", () => {
           update: vi.fn(),
         },
         message: {
+          findMany: vi.fn().mockResolvedValue([]),
           create: vi.fn(async ({ data }) => ({ ...data, id: "message-1", seq: 1 })),
           update: vi.fn(),
         },
@@ -560,6 +563,7 @@ describe("sendThreadMessage", () => {
           update: vi.fn(),
         },
         message: {
+          findMany: vi.fn().mockResolvedValue([]),
           create: vi.fn(
             async ({ data }: { data: { threadId: string; blocks: MessageBlock[] } }) => ({
               ...data,
@@ -734,6 +738,7 @@ describe("sendThreadMessage", () => {
         ),
       },
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue({
           id: "parent",
           role: "bot",
@@ -815,6 +820,7 @@ describe("sendThreadMessage", () => {
         ),
       },
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue(null),
         update: vi.fn(),
         create: vi.fn().mockResolvedValue({
@@ -875,6 +881,7 @@ describe("sendThreadMessage", () => {
           ),
         },
         message: {
+          findMany: vi.fn().mockResolvedValue([]),
           findFirst: vi.fn().mockResolvedValue({
             id: "parent",
             role: "bot",
@@ -955,6 +962,7 @@ describe("sendThreadMessage", () => {
       message: {
         // The parent was deleted (or paged out) between arming and send.
         findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
         update: vi.fn(),
         create: vi.fn().mockResolvedValue({
           id: "msg-1",
@@ -1027,6 +1035,7 @@ describe("sendThreadMessage", () => {
         ),
       },
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue({
           id: "parent",
           role: "bot",
@@ -1128,6 +1137,7 @@ describe("sendThreadMessage", () => {
           ),
         },
         message: {
+          findMany: vi.fn().mockResolvedValue([]),
           findFirst: vi.fn().mockResolvedValue({
             id: "parent",
             role: "bot",
@@ -1237,6 +1247,7 @@ describe("sendThreadMessage", () => {
           ),
         },
         message: {
+          findMany: vi.fn().mockResolvedValue([]),
           findFirst: vi.fn().mockResolvedValue({
             id: "parent",
             role: "bot",
@@ -1321,6 +1332,7 @@ describe("sendThreadMessage", () => {
         ),
       },
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue({
           id: "parent",
           role: "bot",
@@ -1408,6 +1420,7 @@ describe("sendThreadMessage", () => {
         ),
       },
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue({
           id: "parent",
           role: "bot",
@@ -1480,6 +1493,7 @@ describe("sendThreadMessage", () => {
         ),
       },
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue({
           id: "parent",
           role: "bot",
@@ -2130,6 +2144,7 @@ describe("stopThreadRuns", () => {
       },
       user: { findUnique: vi.fn().mockResolvedValue({ name: "Dana" }) },
       message: {
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           messages.push(data);
           return { id: "message-1", ...data };
@@ -2409,6 +2424,7 @@ describe("send path round trips", () => {
     const impl: Record<string, Record<string, (args: never) => unknown>> = {
       message: {
         findUnique: async () => null,
+        findMany: async () => [],
         create: async ({ data }: { data: object }) => ({ ...data, id: "message-1", seq: 1 }),
         update: async () => ({}),
       },
@@ -2463,6 +2479,8 @@ describe("send path round trips", () => {
       "message.create",
       "thread.update",
       "event.create",
+      // The typed words answer any question the agent left open while it kept working.
+      "message.findMany",
     ]);
     expect(sessions.inputs).toEqual([
       expect.objectContaining({
