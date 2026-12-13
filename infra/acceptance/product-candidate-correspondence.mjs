@@ -147,7 +147,7 @@ async function wait(label, read, milliseconds = 140000) {
 async function agent(task, context) {
   assert.ok(!controlled, "The controlled mail fixtures use only the local simulator.");
   // The reschedule play adds the recruiter's own move and cancel decisions.
-  if (evidence.actors.length >= (rescheduling ? 7 : 5))
+  if (evidence.actors.length >= (rescheduling ? 9 : 5))
     throw Error("Actor call limit");
   const input =
     task +
@@ -447,6 +447,15 @@ async function runJourney() {
       startWorker,
       wait,
       log,
+      ingress: () =>
+        app.app.request("/api/v1/mail-push/instantly", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + instantlyPushToken("internal-emulator"),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ event_type: "reply_received", email_account: sender }),
+        }),
     });
     return;
   }
