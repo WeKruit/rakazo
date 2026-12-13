@@ -576,12 +576,16 @@ async function verify(
         throw new IsolationError("The selected original email is not saved for this CRM role");
     }
   } else {
-    const key = input.candidate.candidateKey;
+    let key = input.candidate.candidateKey;
     if (key) {
       const candidate = await tx.recruitingCandidate.findUnique({
         where: { roleId_candidateKey: { roleId: input.roleId, candidateKey: key } },
       });
-      if (!candidate)
+      // "sourced:email:<address>" is how correspondence names a person who reached the role by
+      // email (candidate-mail-materials); for that address it is the same person as no key.
+      if (!candidate && key.toLowerCase() === `sourced:email:${input.candidate.email.toLowerCase()}`)
+        key = undefined;
+      else if (!candidate)
         throw new IsolationError(`No person with candidateKey ${key} is saved in this role.`);
     }
     if (key !== input.candidate.email.toLowerCase()) {
