@@ -158,5 +158,38 @@ describePostgres("outreach people (PostgreSQL)", () => {
     await prisma.recruitingRole.update({ where: { id: roleId }, data: { archivedAt: new Date() } });
     const archived = await db.readSentPeople(prisma, actor, { roleId, offset: 0, limit: 5 });
     expect(archived.items.map((person) => person.roleArchived)).toEqual([true, true]);
+    await prisma.recruitingRole.update({ where: { id: roleId }, data: { archivedAt: null } });
+
+    // People emailed through the role's CRM-imported email sets come from the stored Contacts
+    // record; someone the observation already lists is not repeated.
+    await prisma.$executeRaw`
+      INSERT INTO recruiting_contact_people (user_id, space_id, person_key, name, email, status,
+        role_ids, last_contacted, last_replied)
+      VALUES (${userId}, ${spaceId}, 'crm:1', 'Cy', 'Cy@X.test', 'contacted', ARRAY[${roleId}],
+          '2026-12-01T10:00:00Z', '2026-12-02T10:00:00Z'),
+        (${userId}, ${spaceId}, 'crm:2', 'Ann', 'ann@x.test', 'contacted', ARRAY[${roleId}],
+          '2026-12-01T10:00:00Z', NULL),
+        (${userId}, ${spaceId}, 'crm:3', 'Never', 'never@x.test', 'saved', ARRAY[${roleId}], NULL, NULL)`;
+    const withContacts = await db.readSentPeople(prisma, actor, { offset: 0, limit: 10 });
+    expect(withContacts.items.map((person) => [person.email, person.status])).toEqual([
+      ["ann@x.test", "waiting"],
+      ["bo@x.test", "replied"],
+      ["cy@x.test", "replied"],
+    ]);
+    expect(withContacts.items[2]).toMatchObject({
+      name: "Cy",
+      roleId,
+      roleTitle: "Quality manager",
+      lastSentAt: "2026-12-01T10:00:00.000Z",
+      lastReplyAt: "2026-12-02T10:00:00.000Z",
+    });
+    expect(withContacts.counts).toEqual({ emailed: 2, waiting: 1, replied: 2 });
+    const contactByThread = await db.readSentPeople(prisma, actor, {
+      threadId,
+      email: "cy@x.test",
+      offset: 0,
+      limit: 5,
+    });
+    expect(contactByThread.items.map((person) => person.roleId)).toEqual([roleId]);
   });
 });
