@@ -144,6 +144,10 @@ export const ArchiveMailMaterialInput = original
     "Omit channel, address and preferredContact for this category, then retry filing the original with its unchanged source and owner.",
   )
   .refine(
+    (x) => x.preferredContact !== false || Boolean(x.address),
+    "A purpose-limited contact (preferredContact false) carries its address exactly as the original writes it.",
+  )
+  .refine(
     (x) => x.category !== "resume" || x.source.kind !== "text",
     "Use a text_range covering every section of an inline résumé in the original email.",
   )
