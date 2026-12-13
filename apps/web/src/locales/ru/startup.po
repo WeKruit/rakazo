@@ -47,6 +47,11 @@ msgstr "{0, plural, one {# пункт требует внимания} few {# п
 msgid "{0, plural, one {# person with email} other {# people with email}}"
 msgstr ""
 
+#. placeholder {0}: row.name
+#: src/components/StandingChoicesSettings.tsx
+msgid "{0} (paused)"
+msgstr ""
+
 #. placeholder {0}: campaign.leads.length
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "{0} contacts loaded · coverage incomplete"
@@ -129,10 +134,6 @@ msgstr ""
 #. placeholder {0}: people.length
 #. placeholder {0}: progress.shortlistedCount
 #: src/pages/recruiting/CalibrationRound.tsx
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{found} of {target} found"
-msgstr "Найдено {found} из {target}"
-
 #: src/pages/recruiting/SearchRequestProgress.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
@@ -220,6 +221,10 @@ msgstr ""
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days} дн. назад"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{found} of {target} found"
+msgstr "Найдено {found} из {target}"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "{hidden, plural, one {+# earlier step} other {+# earlier steps}}"
@@ -486,6 +491,7 @@ msgstr ""
 msgid "All role match grades"
 msgstr "Все оценки соответствия вакансии"
 
+#: src/components/StandingChoicesSettings.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
@@ -509,7 +515,6 @@ msgid "All statuses"
 msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
-#: src/pages/recruiting/AccountSequences.tsx
 msgid "All time"
 msgstr ""
 
@@ -782,6 +787,7 @@ msgid "Bounce rate"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
@@ -1243,7 +1249,6 @@ msgid "Contacts"
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Continue"
 msgstr "Продолжить"
@@ -1471,6 +1476,10 @@ msgstr "Не удалось загрузить результаты поиска
 msgid "Could not load sign-in options"
 msgstr "Не удалось загрузить способы входа"
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not load standing choices"
+msgstr ""
+
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Could not load the complete message."
 msgstr ""
@@ -1545,8 +1554,16 @@ msgstr ""
 msgid "Could not read this cohort."
 msgstr ""
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not remove it"
+msgstr ""
+
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Could not reopen this role."
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not request your address. Try again."
 msgstr ""
 
 #: src/pages/Auth.tsx
@@ -1595,6 +1612,10 @@ msgstr "Не удалось отправить это"
 
 #: src/pages/Auth.tsx
 msgid "Could not send. Try again in a minute."
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Could not set up your address. We are on it."
 msgstr ""
 
 #: src/components/ArtifactFileCard.tsx
@@ -1990,6 +2011,7 @@ msgstr ""
 msgid "Earliest observed contact in period"
 msgstr ""
 
+#: src/components/StandingChoicesSettings.tsx
 #: src/pages/recruiting/NotesTab.tsx
 #: src/pages/recruiting/TasksTab.tsx
 msgid "Edit"
@@ -2036,6 +2058,7 @@ msgid "Email content unavailable."
 msgstr ""
 
 #: src/pages/recruiting/ContactsTab.tsx
+#: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email draft"
 msgstr ""
 
@@ -2114,6 +2137,10 @@ msgstr ""
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Emails sent"
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Emails to candidates go out from {email}"
 msgstr ""
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
@@ -2331,6 +2358,10 @@ msgstr "Завершено."
 msgid "Fired"
 msgstr ""
 
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "First name"
+msgstr ""
+
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "First page"
 msgstr ""
@@ -2400,6 +2431,10 @@ msgstr ""
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Get credentials"
 msgstr "Получить учетные данные"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Get my address"
+msgstr ""
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Global search"
@@ -2700,6 +2735,10 @@ msgstr ""
 msgid "Last email"
 msgstr ""
 
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Last name"
+msgstr ""
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Last replied"
 msgstr ""
@@ -2809,6 +2848,7 @@ msgstr ""
 #: src/components/BackgroundTasks.tsx
 #: src/components/markdown-link-prompt.tsx
 #: src/components/StageTranscript.tsx
+#: src/components/StandingChoicesSettings.tsx
 #: src/pages/Auth.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SendQueue.tsx
@@ -3033,6 +3073,7 @@ msgstr ""
 msgid "months"
 msgstr ""
 
+#: src/pages/recruiting/ProfileSequenceHistory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "More"
 msgstr "Ещё"
@@ -3071,6 +3112,7 @@ msgstr "Выключить микрофон"
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Name"
 msgstr "Имя"
@@ -3402,6 +3444,10 @@ msgstr ""
 msgid "None"
 msgstr "Нет"
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "None yet."
+msgstr ""
+
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
 msgstr ""
@@ -3511,6 +3557,7 @@ msgid "Only the start of this email is shown."
 msgstr ""
 
 #: src/components/markdown-link-prompt.tsx
+#: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/shell/KruitDock.tsx
 #: src/pages/shell/ShellPanelContent.tsx
 #: src/pages/ShellMessage.tsx
@@ -3788,6 +3835,7 @@ msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Paused"
@@ -3797,6 +3845,7 @@ msgstr "Приостановлено"
 msgid "People"
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "People emailed"
 msgstr ""
@@ -3833,6 +3882,10 @@ msgstr "Выберите модель из каталога."
 #: src/lib/model-connection-preflight.ts
 msgid "Pick a model from the list or enter a model id served by this endpoint."
 msgstr "Выберите модель из списка или введите id модели, который обслуживает этот адрес."
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Preferences"
+msgstr ""
 
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Preferred"
@@ -4130,6 +4183,7 @@ msgstr "Передать управление"
 msgid "Reminder"
 msgstr ""
 
+#: src/components/StandingChoicesSettings.tsx
 #: src/pages/recruiting/NotesTab.tsx
 msgid "Remove"
 msgstr "Удалить"
@@ -4198,6 +4252,7 @@ msgstr ""
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Replied"
@@ -4459,6 +4514,7 @@ msgstr ""
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4803,6 +4859,17 @@ msgstr "Обновление поиска задерживается. Прове
 msgid "Search…"
 msgstr ""
 
+#. placeholder {0}: progress.sourceProgress.sources
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Searching, {0} profiles read"
+msgstr "Поиск, прочитано профилей: {0}"
+
+#. placeholder {0}: progress.sourceProgress.steps
+#. placeholder {1}: progress.sourceProgress.sources
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Searching, step {0}, {1} profiles read"
+msgstr "Поиск, шаг {0}, прочитано профилей: {1}"
+
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Searching…"
@@ -4874,6 +4941,10 @@ msgstr "Отправить код удаления"
 msgid "Send feedback"
 msgstr ""
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "Send first emails without asking"
+msgstr ""
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Send now"
 msgstr ""
@@ -4884,6 +4955,10 @@ msgstr ""
 
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Send recorded"
+msgstr ""
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Send replies without asking"
 msgstr ""
 
 #: src/pages/Auth.tsx
@@ -4911,6 +4986,10 @@ msgstr ""
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Sender unavailable"
 msgstr ""
+
+#: src/components/MailReplyAskContent.tsx
+msgid "Sending also holds these times on your calendar, privately, until they choose:"
+msgstr "При отправке эти слоты также будут скрыто заняты в вашем календаре, пока человек не выберет:"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Sending hours and time zone apply to every email here."
@@ -4947,6 +5026,7 @@ msgstr "Отправка…"
 #: src/pages/Auth.tsx
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/EmailConversation.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Sent"
 msgstr ""
@@ -4976,6 +5056,14 @@ msgstr "URL-адрес сервера"
 
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Set up this CRM role’s recruiting workspace so I can manage its shortlist."
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up {email}"
+msgstr ""
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Setting up your address"
 msgstr ""
 
 #: src/components/call/CallCard.tsx
@@ -5069,6 +5157,7 @@ msgstr ""
 
 #: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Show more"
 msgstr "Показать ещё"
@@ -5194,17 +5283,6 @@ msgstr ""
 msgid "Source unavailable"
 msgstr ""
 
-#. placeholder {0}: progress.sourceProgress.sources
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Searching, {0} profiles read"
-msgstr "Поиск, прочитано профилей: {0}"
-
-#. placeholder {0}: progress.sourceProgress.steps
-#. placeholder {1}: progress.sourceProgress.sources
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Searching, step {0}, {1} profiles read"
-msgstr "Поиск, шаг {0}, прочитано профилей: {1}"
-
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Sources"
 msgstr ""
@@ -5224,6 +5302,10 @@ msgstr ""
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO временно недоступен. Попробуйте снова."
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Standing choices"
+msgstr ""
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Start"
@@ -5252,6 +5334,7 @@ msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr ""
@@ -5319,6 +5402,7 @@ msgstr "Остановить обучение"
 msgid "Stop-on-reply behavior is not reported."
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Stopped"
 msgstr ""
@@ -5564,10 +5648,6 @@ msgstr "Этот бот работает на этом компьютере, а 
 msgid "This email has instructions aimed at the assistant. None were followed:"
 msgstr "В этом письме есть указания для ассистента. Ни одно не выполнено:"
 
-#: src/components/MailReplyAskContent.tsx
-msgid "Sending also holds these times on your calendar, privately, until they choose:"
-msgstr "При отправке эти слоты также будут скрыто заняты в вашем календаре, пока человек не выберет:"
-
 #: src/components/ArtifactFileCard.tsx
 msgid "This file is not valid UTF-8 text."
 msgstr ""
@@ -5810,6 +5890,7 @@ msgstr "Не определено"
 msgid "Unsaved changes"
 msgstr ""
 
+#: src/pages/recruiting/SentPeople.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Unsubscribed"
@@ -5998,6 +6079,7 @@ msgid "Waiting on you"
 msgstr ""
 
 #: src/pages/recruiting/SendQueue.tsx
+#: src/pages/recruiting/SentPeople.tsx
 msgid "Waiting to send"
 msgstr ""
 
@@ -6144,36 +6226,4 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved emails stay unchanged."
-msgstr ""
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Could not request your address. Try again."
-msgstr ""
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Could not set up your address. We are on it."
-msgstr ""
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "First name"
-msgstr ""
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Get my address"
-msgstr ""
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Last name"
-msgstr ""
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Setting up {email}"
-msgstr ""
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Setting up your address"
-msgstr ""
-
-#: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Emails to candidates go out from {email}"
 msgstr ""

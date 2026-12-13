@@ -112,7 +112,7 @@ export const RecruitingRequestProgressSchema = z.object({
   stopped: z.boolean(),
   searchBudget: RecruitingRequestBudgetSchema.optional(),
   providerRefusal: z.string().optional(),
-  limit: z.enum(["cost", "time", "account", "provider", "request_budget"]).optional(),
+  limit: z.enum(["account", "provider", "request_budget"]).optional(),
 });
 
 export type RecruitingRequestProgress = z.infer<typeof RecruitingRequestProgressSchema>;
