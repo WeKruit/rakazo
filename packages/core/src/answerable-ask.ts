@@ -35,16 +35,16 @@ export function connectCardOpen(block: {
 /**
  * A card still marked pending whose run no longer waits (stopped, failed or finished) reads as
  * closed, the way an expired card reads, so history never presents it as waiting. A connect card
- * stays pressable after its wait ends (`openAskMessageIds`), so it reads as open until answered.
+ * stays pressable after its wait ends (`openAskMessageIds`), so it reads as open until answered;
+ * so does a held-open question, which no run ever waited on.
  */
-export function closeEndedAsks<T extends { kind: string; status?: string; connection?: unknown }>(
-  blocks: readonly T[],
-  runWaits: boolean,
-): T[] {
+export function closeEndedAsks<
+  T extends { kind: string; status?: string; connection?: unknown; heldOpen?: true },
+>(blocks: readonly T[], runWaits: boolean): T[] {
   return blocks.map((block) =>
     block.kind === "ask" && block.connection && block.status === "expired"
       ? { ...block, status: "pending" }
-      : !runWaits && isOpenAskBlock(block) && !block.connection
+      : !runWaits && isOpenAskBlock(block) && !block.connection && !block.heldOpen
         ? { ...block, status: "expired" }
         : block,
   );

@@ -27,10 +27,10 @@ export async function closeRunAsksInTransaction(
   let closed = 0;
   for (const message of messages) {
     const parsed = MessageBlockSchema.array().safeParse(message.blocks);
-    if (!parsed.success || !parsed.data.some(isOpenAskBlock)) continue;
+    if (!parsed.success || !parsed.data.some(waitedOn)) continue;
     if (input.cancelIntendedApprovals) {
       const ids = parsed.data.flatMap((block) =>
-        block.kind === "ask" && isOpenAskBlock(block) && block.approvalEffectId
+        block.kind === "ask" && waitedOn(block) && block.approvalEffectId
           ? [block.approvalEffectId]
           : [],
       );
@@ -46,7 +46,7 @@ export async function closeRunAsksInTransaction(
         });
     }
     const blocks = parsed.data.map((block) =>
-      isOpenAskBlock(block) && block.kind === "ask"
+      waitedOn(block) && block.kind === "ask"
         ? { ...block, status: "expired" as const }
         : block,
     );
@@ -63,6 +63,61 @@ export async function closeRunAsksInTransaction(
     closed += 1;
   }
   return closed;
+}
+
+/** An open card its run waits on; a held-open question outlives the run that posted it. */
+function waitedOn(block: MessageBlock): boolean {
+  return isOpenAskBlock(block) && !(block.kind === "ask" && block.heldOpen);
+}
+
+/**
+ * A message the person typed answers the held-open questions posted before it (Claude Code
+ * AskUserQuestion takes typed text as the answer; here the agent kept working, so the message
+ * itself reaches the agent as usual). The card records the typed words. Returns the last event's
+ * seq, or null when no card changed. The caller holds the thread lock.
+ */
+export async function answerHeldOpenCardsInTransaction(
+  tx: Prisma.TransactionClient,
+  input: { spaceId: string; threadId: string; text: string; beforeSeq: number },
+): Promise<number | null> {
+  const text = input.text.trim();
+  if (!text) return null;
+  const cards = await tx.message.findMany({
+    where: {
+      threadId: input.threadId,
+      role: "bot",
+      seq: { lt: input.beforeSeq },
+      blocks: { array_contains: [{ kind: "ask", heldOpen: true, status: "pending" }] },
+    },
+    select: { id: true, botId: true, runId: true, blocks: true },
+  });
+  let seq: number | null = null;
+  for (const card of cards) {
+    const parsed = MessageBlockSchema.array().safeParse(card.blocks);
+    if (!parsed.success || !card.botId) continue;
+    let changed = false;
+    const blocks: MessageBlock[] = parsed.data.map((block) => {
+      if (block.kind !== "ask" || !block.heldOpen || !isOpenAskBlock(block)) return block;
+      const answer = closedAskAnswer(block, text);
+      if (!answer) return block;
+      changed = true;
+      return { ...block, status: "answered" as const, answer: answer.recorded, answeredInChat: true as const };
+    });
+    if (!changed) continue;
+    await tx.message.update({ where: { id: card.id }, data: { blocks } });
+    seq = (
+      await appendEventInTransaction(tx, {
+        spaceId: input.spaceId,
+        threadId: input.threadId,
+        botId: card.botId,
+        type: "thread.message.updated",
+        runId: card.runId ?? undefined,
+        allowCancelledRun: true,
+        payload: { messageId: card.id, role: "bot", blocks },
+      })
+    ).seq;
+  }
+  return seq;
 }
 
 /**
@@ -171,6 +226,32 @@ export async function waitingCardBlocks(
     select: { blocks: true },
   });
   return cards.map((card) => card.blocks);
+}
+
+/** The held-open questions of a thread nobody has answered yet, oldest first. */
+export async function heldOpenQuestions(
+  prisma: Pick<PrismaClient, "message">,
+  threadId: string,
+): Promise<{ text: string; postedAt: Date }[]> {
+  const cards = await prisma.message.findMany({
+    where: {
+      threadId,
+      role: "bot",
+      blocks: { array_contains: [{ kind: "ask", heldOpen: true, status: "pending" }] },
+    },
+    orderBy: { seq: "asc" },
+    take: 10,
+    select: { blocks: true, createdAt: true },
+  });
+  return cards.flatMap((card) => {
+    const parsed = MessageBlockSchema.array().safeParse(card.blocks);
+    if (!parsed.success) return [];
+    return parsed.data.flatMap((block) =>
+      block.kind === "ask" && block.heldOpen && isOpenAskBlock(block)
+        ? [{ text: block.text, postedAt: card.createdAt }]
+        : [],
+    );
+  });
 }
 
 export interface ClosedAskInput {
