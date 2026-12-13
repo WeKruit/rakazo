@@ -1195,6 +1195,7 @@ model TaughtSkill {
   @@index([spaceId, botId, status])
   // Partial unique index taught_skills_botId_recording_key is created in SQL:
   // one recording session per bot.
+  @@index([botId])
   @@map("taught_skills")
 }
 
@@ -2250,6 +2251,7 @@ model RecruitingCrmContact {
 
   @@unique([userId, spaceId, mcpServerId, organizationId, crmCandidateId])
   @@index([userId, spaceId, identityKey])
+  @@index([spaceId])
   @@map("recruiting_crm_contacts")
   @@index([mcpServerId])
 }
