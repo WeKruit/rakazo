@@ -118,7 +118,6 @@ type Input = SessionInputRow & {
     answeredCardId?: string;
     cancellationShownOnCard?: boolean;
     wakeKey?: string;
-    candidateMailChoice?: unknown;
     nativePeer?: NativePeerReceipt;
   } & ClaudeCardAnswer;
 };
@@ -194,7 +193,6 @@ function roleMailInputId(input: Input | undefined) {
     input?.kind === "followUp" &&
     input.trigger === "recruiting_checkin" &&
     input.payload.internal === true &&
-    !input.payload.candidateMailChoice &&
     input.payload.wakeKey?.startsWith("inbound-mail:")
   )
     return input.id;

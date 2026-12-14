@@ -299,7 +299,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.$disconnect();
     await pool.end();
   });
-  it("files from the reviewed person's delivered forwarding address and preserves ambiguity", async () => {
+  it("files from the reviewed person's delivered forwarding address", async () => {
     const gmail = await prisma.mcpServer.create({
       data: {
         ...scope,
@@ -582,7 +582,10 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       alias,
     );
     await sendIn("other-subject");
-    await expect(file("other-subject")).rejects.toThrow(/unique readable/);
+    // A sender tied to several roles belongs to the one that wrote to them last, never to Kruit.
+    await expect(file("other-subject")).resolves.toMatchObject({
+      candidateKey: "sourced:" + profileKey("reviewed-first"),
+    });
     await deliverOriginals(roleId, ["other-subject-in-" + alias], gmail.id);
     await expect(file("other-subject")).resolves.toMatchObject({
       candidateKey: "sourced:" + profileKey("reviewed-first"),

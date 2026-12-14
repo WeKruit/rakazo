@@ -815,7 +815,9 @@ export async function openRequestFacts(
   const { requestId, remaining } = facts.progress;
   if (
     !requestId ||
-    (!remaining && !facts.needsNewCalibrationSample) ||
+    // A met target closes the request even before ten are shown; only a rejected sample owes a
+    // replacement (stage 12-13: target 5, 8 shown, the role was continued and repeated its close).
+    (!remaining && !facts.replacementCalibration) ||
     (expectedRequestId && expectedRequestId !== requestId)
   )
     return null;

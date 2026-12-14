@@ -209,7 +209,7 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
     : [];
   const roleById = new Map(roles.map((r) => [r.id, r]));
   const history = new Set([...weak].filter((id) => roleById.has(id)));
-  return mails.map((m, i) => {
+  const found = mails.map((m, i) => {
     const linked = exact[i]!;
     if (linked.size) return [...linked].flatMap((id) => roleById.get(id) ?? []);
     const campaign = bindings.flatMap((b) =>
@@ -219,6 +219,23 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
     // A known address establishes a correspondent. Its new subject may concern another open role.
     return history.size || campaign.length ? roles : [];
   });
+  // Candidate mail goes only to a role's mail path, never to Kruit (user rule 2026-12-13 16:39).
+  // When records tie the correspondent to several roles, the role that corresponded with them
+  // most recently takes it; the newest role when none has.
+  const tied = [...new Set(found.filter((r) => r.length > 1).flatMap((r) => r.map((role) => role.id)))];
+  if (!tied.length) return found;
+  const order = await db.$queryRaw<{ roleId: string }[]>`
+    SELECT r.id AS "roleId" FROM recruiting_roles r
+    LEFT JOIN LATERAL (SELECT max(COALESCE(m.message_at, m.observed_at)) AS at FROM recruiting_inbox_messages m
+      WHERE m.role_id=r.id AND m.user_id=${owner.userId} AND m.space_id=${owner.spaceId}
+        AND m.search_text ILIKE ('%' || ${sender} || '%')) mail ON true
+    LEFT JOIN LATERAL (SELECT max(v."createdAt") AS at FROM recruiting_role_revisions v WHERE v."roleId"=r.id) rev ON true
+    WHERE r.id = ANY(${tied}::text[])
+    ORDER BY mail.at DESC NULLS LAST, rev.at DESC NULLS LAST, r.id`;
+  const rank = new Map(order.map((row, i) => [row.roleId, i]));
+  return found.map((r) =>
+    r.length > 1 ? [r.reduce((best, role) => ((rank.get(role.id) ?? 1e9) < (rank.get(best.id) ?? 1e9) ? role : best))] : r,
+  );
 }
 
 export async function matchingCandidateMailRoles(

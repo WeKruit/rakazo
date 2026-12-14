@@ -56,7 +56,7 @@ export type RecruitingAgentScope = {
   tools: readonly string[];
   skills: readonly string[];
   userSkills?: false;
-  /** Account correspondence includes scoped mail reads and the recruiter's personal Gmail approval operation. */
+  /** The recruiter's own Gmail approval operation and calendar; no candidate mailbox reads. */
   connectorTools?: "correspondence";
 };
 
@@ -338,7 +338,6 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "schedule_list",
     "schedule_update",
     "schedule_cancel",
-    "route_candidate_mail",
     "recruiting_candidates",
     "artifact_read",
     "memory",
