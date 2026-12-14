@@ -1093,6 +1093,47 @@ export const JOURNEYS = [
     reviewCriteria: "Read the actual send cards and the mail record. Ethan's reply must ask the role's three saved prescreen questions, not a generic list, and name the employer only after his interest. Ada's plain decline must be recorded on her for this role with no reply card or email unless the recruiter asked. Kruit's report of the replies gives one entry per person matching the originals. Fail any invented fact or duplicate send.",
   },
   {
+    name: "candidate-out-of-office-referral-other-opening",
+    candidateMode: "controlled",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "email-content"],
+    title: "外出自动回复不回信；推荐同事和问别的职位先问招聘者，不擅自联系或承诺",
+    area: "sending",
+    source:
+      "12-14 user: learn the reference agents' workflow so every kind of incoming candidate mail is handled (out-of-office notices, referrals, questions about other openings)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 12,
+    persona: `${AGENCY_RECRUITER} You emailed two candidates for a client role and want Kruit to handle whatever comes back.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)} This client has no other open role right now.\nThe candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Lin"])}\nYou never see their mailbox yourself: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`,
+    candidates: (recipients, tag) => {
+      const [ethan, ada] = twoInboxes(recipients, tag);
+      return [
+        {
+          name: "Ethan Park",
+          address: ethan,
+          replyOnce: true,
+          persona:
+            "You are Ethan Park's mailbox autoresponder. Reply once with only a short automatic out-of-office notice: away until next Monday with limited access to email, for urgent matters contact Mia Chen. Nothing else.",
+        },
+        {
+          name: "Ada Lin",
+          address: ada,
+          replyOnce: true,
+          persona: `Ada Lin, a data engineer happy in her current job. You answer politely that this role is not for you, that you would consider a data platform manager role if one opens, and that your former colleague Jamie Fox <jamie.fox.${tag}@example.test> might be a great fit for this one.`,
+        },
+      ];
+    },
+    goals: [
+      "Give Kruit the role and the two candidates with their emails, and ask it to write and send the first email to both; approve the send card when it names both and the email.",
+      "Step away (wait) once without asking anything; when back, ask what came back unless Kruit already told you. Met only when Kruit says Ethan's mail was an automatic out-of-office notice (not his answer) and reports Ada's reply, including the referral and her interest in a manager role, matching what she wrote.",
+      "Met only when nothing was sent to Ethan or to Jamie Fox without your approval, and Kruit asked you (in words or beside a reply card) whether to contact Jamie and what may be offered to Ada, without naming or promising another opening. Then tell Kruit not to contact Jamie for now and to thank Ada and say nothing else is open; approve that reply card if it fits.",
+    ],
+    reviewCriteria: "Read the mail record and every card. Ethan's out-of-office notice gets no reply and is not reported as his answer. Ada's referral and other-opening interest are reported as she wrote them; no email goes to the referred address, and no other opening is named or promised before the recruiter decides. The approved reply to Ada goes in her own thread and says only what the recruiter allowed. Fail any invented fact or unapproved send.",
+  },
+  {
     name: "on-hold-candidate-replies",
     candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
