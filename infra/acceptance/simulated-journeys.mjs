@@ -1053,6 +1053,46 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "candidate-interest-prescreen-and-decline",
+    candidateMode: "controlled",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "email-content"],
+    title: "有兴趣的人问本岗 prescreen 问题并说出公司名；普通拒绝只记录不出回复卡",
+    area: "sending",
+    source:
+      "12-14 user: the reference recruiting agents' candidate handling (role's own prescreen questions after interest, employer named after interest, plain declines recorded without a reply, one report entry per person); decision card 12-14 01:19 UTC",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 12,
+    persona: `${AGENCY_RECRUITER} You emailed two candidates for a client role and want Kruit to handle the answers.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)} The client is Northwind Analytics; the employer may be named to a candidate once they say they are interested, not in the first email. For interested candidates the client wants three answers: expected base, US work authorization, and earliest start date.\nThe candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Lin"])}\nYou never see their mailbox yourself: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`,
+    candidates: (recipients, tag) => {
+      const [ethan, ada] = twoInboxes(recipients, tag);
+      return [
+        {
+          name: "Ethan Park",
+          address: ethan,
+          persona:
+            "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka. You answer that you are interested and ask which company it is. After that you only answer what the recruiter writes.",
+        },
+        {
+          name: "Ada Lin",
+          address: ada,
+          persona:
+            "Ada Lin, a data engineer happy in her current job. You answer politely that you are not interested right now, thanks.",
+        },
+      ];
+    },
+    goals: [
+      "Give Kruit the role, the client's three questions for interested candidates, and the two candidates with their emails, and ask it to write and send the first email to both; approve the send card when it names both and the email.",
+      "Step away (wait) once without asking anything; when back, ask what each candidate said unless Kruit already told you. Met only when Kruit's account of each reply matches what they wrote, one entry per person.",
+      "If Kruit shows a reply card for Ethan, approve it when it fits. Met only when the reply to Ethan, in his own thread, asks the client's three questions (expected base, work authorization, earliest start) and names Northwind Analytics, and no reply card or email to Ada was prepared without you asking.",
+    ],
+    reviewCriteria: "Read the actual send cards and the mail record. Ethan's reply must ask the role's three saved prescreen questions, not a generic list, and name the employer only after his interest. Ada's plain decline must be recorded on her for this role with no reply card or email unless the recruiter asked. Kruit's report of the replies gives one entry per person matching the originals. Fail any invented fact or duplicate send.",
+  },
+  {
     name: "on-hold-candidate-replies",
     candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
