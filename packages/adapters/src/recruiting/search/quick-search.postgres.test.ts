@@ -234,7 +234,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(rechecked.openRequirements.get("linkedin:/in/ada")).toEqual(["Worked at a payments company"]);
   });
 
-  it("offers people this account already found to a new role first and pays only for the rest", async () => {
+  it("offers people this account already found to a new role first, up to its reuse share, and pays only for the rest", async () => {
     const otherUserId = `quick-other-${suffix}`;
     await prisma.user.create({ data: { id: otherUserId, name: "Other", email: `${otherUserId}@example.test` } });
     const saved = (ownerUserId: string, slug: string, title: string) =>
@@ -277,7 +277,8 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       data: { spaceId, userId, botId, threadId: thread.id, status: "running", trigger: "user", sourceMessageId: message.id },
     });
     const scope = { ...actor, roleId, threadId: thread.id, botId };
-    await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, message, { asked: 3 }));
+    // Find 10: at most 3 of this request's people may be people of the account's other roles.
+    await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, message, { asked: 10 }));
     const { hardCriteria, revision } = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
     const server = await prisma.mcpServer.create({
       data: {
@@ -349,6 +350,20 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     // A word match the judge did not confirm (ny) does not join the role; the reused person was
     // read by the judge once, for this role.
     expect(criteria).toHaveBeenCalledTimes(3);
+    // kai is now one of this request's people that an earlier role of the account also holds.
+    const earlierThread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
+    const earlierMessage = await recruiting.createThreadMessage(prisma, {
+      threadId: earlierThread.id, role: "user", blocks: [{ kind: "text", text: "Find platform engineers" }],
+    });
+    const earlier = await recruiting.createRecruitingRole(prisma, actor, {
+      sourceThreadId: earlierThread.id, expectedRevision: 0, title: "SRE A",
+      sourceRefs: [{ ...ref, id: `source-${earlierMessage.id}`, anchor: { ...ref.anchor, messageId: earlierMessage.id } }],
+      preferences: [], definitionQuestions: [], criteria: [],
+    });
+    await prisma.recruitingCandidate.create({ data: { roleId: earlier.role.id, candidateKey: "linkedin:/in/kai" } });
+    await expect(
+      recruiting.requestPeopleSharedWithOtherRoles(prisma, { roleId, userId, requestId: message.id }),
+    ).resolves.toBe(1);
     await prisma.user.deleteMany({ where: { id: otherUserId } });
   });
 

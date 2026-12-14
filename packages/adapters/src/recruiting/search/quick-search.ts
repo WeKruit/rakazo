@@ -8,7 +8,7 @@ import type { ExaAssessmentEvidence, RunTrigger } from "@rakazo/contracts";
 import { ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { roleRequestFacts, submitConversationWakeOnce } from "@rakazo/db";
+import { requestPeopleSharedWithOtherRoles, roleRequestFacts, submitConversationWakeOnce } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   completedSearchFacts,
@@ -45,6 +45,12 @@ const QUICK_PEOPLE_MAX = 25;
  * the full number wanted (recruiter 2026-12-13).
  */
 const QUICK_FRESH_MAX = 4;
+/**
+ * The most of one request's people that may be people of the account's other roles (recruiter
+ * 2026-12-14: reuse only some of a new role's list, the very strong; a list made mostly of people
+ * the recruiter saw elsewhere reads as repeats). Find 10 reuses at most 3, find 50 at most 15.
+ */
+const REUSED_SHARE_MAX = 0.3;
 export const QUICK_SEARCH_TOOL = "web_search_advanced_exa";
 const WAKE_PREFIX = "recruiting-quick-search:";
 /** How much of a chosen passage the reason quotes per requirement. */
@@ -238,26 +244,40 @@ export async function runQuickPeopleSearch(
   const questions = binding.hardCriteria
     .filter((criterion) => criterion.verificationMethod !== "spoken_language")
     .map(({ id, statement }) => ({ id, statement }));
-  // People this account already found for other roles come first; only those the judge confirms
-  // shrink the paid search (recruiter 2026-12-13: people already searched must be reused).
+  // People this account already found for other roles come first, up to the request's reuse share;
+  // only those the judge confirms shrink the paid search (recruiter 2026-12-13, 2026-12-14).
   const criteria = judge?.criteria?.bind(judge);
+  const reuseRoom =
+    criteria && questions.length && progress.target
+      ? Math.min(
+          wanted,
+          Math.floor(progress.target * REUSED_SHARE_MAX) -
+            (await requestPeopleSharedWithOtherRoles(deps.prisma, {
+              roleId: scope.roleId,
+              userId: run.userId,
+              requestId: binding.requestId,
+            })),
+        )
+      : 0;
   const pool =
-    criteria && questions.length
+    criteria && reuseRoom > 0
       ? await accountPoolPeople(
           deps,
           { spaceId: run.spaceId, userId: run.userId },
-          { query, excluded, limit: wanted, judge: { criteria }, questions },
+          { query, excluded, limit: Math.min(wanted, reuseRoom * 2), judge: { criteria }, questions },
         ).catch((error: unknown) => {
           log.warn("recruiting.quick_search.pool_failed", { ...payload, error: String(error) });
           return { people: [], costUsd: 0 };
         })
       : { people: [], costUsd: 0 };
-  // Only people the judge confirms for this role join it: a word match alone is not a fit, and an
-  // unconfirmed match stays in the account for a role it does fit.
-  const reused = pool.people.filter((person) => {
-    const { tier } = quickGrade(quickFindings(binding.hardCriteria, person.answer, person.url));
-    return tier === "Strong" || tier === "Promising";
-  });
+  // Only people the judge confirms on every hard requirement join this role, up to its share: a word
+  // match alone is not a fit, and the rest stay in the account for a role they do fit.
+  const reused = pool.people
+    .filter(
+      (person) =>
+        quickGrade(quickFindings(binding.hardCriteria, person.answer, person.url)).tier === "Strong",
+    )
+    .slice(0, Math.max(reuseRoom, 0));
   for (const person of reused) excluded.add(person.key);
   const stillWanted = Math.min(QUICK_FRESH_MAX, wanted - reused.length);
   let found: Awaited<ReturnType<typeof searchPeople>> = { results: [], costUsd: 0 };

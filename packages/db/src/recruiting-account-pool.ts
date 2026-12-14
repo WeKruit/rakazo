@@ -33,3 +33,25 @@ export async function accountPoolPersonKeys(
     LIMIT ${limit}`;
   return rows.map((row) => row.personKey);
 }
+
+/**
+ * How many people credited to this request of a role are also people of the same owner's other
+ * roles: the share of a role's list the recruiter has already seen elsewhere.
+ */
+export async function requestPeopleSharedWithOtherRoles(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  scope: { roleId: string; userId: string; requestId: string },
+): Promise<number> {
+  const [row] = await prisma.$queryRaw<{ shared: bigint }[]>`
+    SELECT count(*) AS shared
+    FROM recruiting_candidates c
+    WHERE c."roleId" = ${scope.roleId}
+      AND c."creditedRequestId" = ${scope.requestId}
+      AND EXISTS (
+        SELECT 1
+        FROM recruiting_roles r
+        JOIN recruiting_candidates o ON o."roleId" = r.id AND o."candidateKey" = c."candidateKey"
+        WHERE r."userId" = ${scope.userId} AND r.id <> c."roleId"
+      )`;
+  return Number(row?.shared ?? 0);
+}
