@@ -6256,3 +6256,12 @@ msgstr "你已保存的邮件不会改变。"
 #: src/pages/shell/ShellSidebar.tsx
 msgid "Admin view"
 msgstr "管理员视图"
+
+#. placeholder {0}: qualification.unconfirmed
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "{0, plural, one {# requirement not yet confirmed} other {# requirements not yet confirmed}}"
+msgstr "{0, plural, other {# 项要求尚未核实}}"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Counts toward your target"
+msgstr "计入目标人数"

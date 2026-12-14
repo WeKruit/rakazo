@@ -1229,6 +1229,8 @@ export type RecruitingProfilesToolInput = z.infer<typeof RecruitingProfilesToolI
 export const RecruitingCandidateQualificationSchema = z.strictObject({
   state: z.enum(["verified", "pending", "ineligible"]),
   reason: z.string(),
+  /** Counted by the search's grade: how many current hard requirements have no sourced confirmation. */
+  unconfirmed: z.number().int().positive().optional(),
 });
 export type RecruitingCandidateQualification = z.infer<
   typeof RecruitingCandidateQualificationSchema

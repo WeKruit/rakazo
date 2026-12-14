@@ -167,11 +167,19 @@ export function currentCandidateQualification(
   // a person out. A requirement the recruiter said counts only once confirmed is not covered by the
   // grade (user card 12-11 12:52: the count follows the recruiter's words).
   const mustConfirm = hardCriteria.filter((criterion) => criterion.confirmationRequired);
-  return qualification.state === "pending" &&
-    (grade === "Strong" || grade === "Promising") &&
-    !unconfirmedRequirements(evidence, mustConfirm).length
-    ? { state: "verified", reason: `The search graded this person ${grade}.` }
-    : qualification;
+  if (
+    qualification.state !== "pending" ||
+    (grade !== "Strong" && grade !== "Promising") ||
+    unconfirmedRequirements(evidence, mustConfirm).length
+  )
+    return qualification;
+  // Counting by the grade is not confirmation: say how many requirements still lack a source.
+  const unconfirmed = unconfirmedRequirements(evidence, hardCriteria).length;
+  return {
+    state: "verified",
+    reason: `The search graded this person ${grade}.`,
+    ...(unconfirmed ? { unconfirmed } : {}),
+  };
 }
 
 export type RecruitingRequestProgress = import("@rakazo/contracts").RecruitingRequestProgress;
