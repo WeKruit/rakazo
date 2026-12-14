@@ -35,8 +35,8 @@ export function PlanUsage({ plan, onChanged }: { plan: Plan; onChanged?: () => v
 }
 
 /**
- * An account without a sending address asks for its free one here too (as on Home); after asking,
- * it sees the addresses it got.
+ * The addresses the account's candidate emails go out from, always listed here; an account
+ * without one asks for its free one here too (as on Home).
  */
 function FreeAddress({ held, onChanged }: { held: number; onChanged?: () => void }) {
   const [request, setRequest] = useState<FreeAddressRequest | null | undefined>(undefined);
@@ -44,15 +44,23 @@ function FreeAddress({ held, onChanged }: { held: number; onChanged?: () => void
     let active = true;
     rpc.onboarding
       .setup({})
-      .then(
-        (setup) => active && setRequest(setup.sendingIncluded ? setup.addressRequest : undefined),
-      )
+      .then((setup) => {
+        if (!active) return;
+        if (setup.addressRequest) setRequest(setup.addressRequest);
+        else if (setup.sendingAddresses.length)
+          setRequest({
+            state: "ready",
+            email: setup.sendingAddresses[0]!,
+            addresses: setup.sendingAddresses,
+          });
+        else setRequest(setup.sendingIncluded && held === 0 ? null : undefined);
+      })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, []);
-  if (request === undefined || (request === null && held > 0)) return null;
+  }, [held]);
+  if (request === undefined) return null;
   return (
     <SendingAddressClaim
       request={request}
