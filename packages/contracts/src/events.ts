@@ -360,18 +360,6 @@ const askQuestion = {
 export const AskUserInputSchema = z.union([
   z.strictObject({
     ...askQuestion,
-    candidateMailInboxId: Id.describe(
-      "To let the recruiter identify the person and role of an incoming email, use the inbox ID from its notification. For an unknown or changed sender, first read the original using list_mailbox_emails in this request, then use its provider email ID here. The chosen role receives the original only after the recruiter chooses.",
-    ),
-    supersedesCandidateMailInboxId: Id.optional().describe(
-      "Only when this incoming letter explicitly corrects an earlier role assignment, identify that earlier email by the inbox ID on its answered role-choice card in this conversation. Omit for an independent email.",
-    ),
-    sourceMessageId: Id.optional().describe(
-      "If the recruiter gave instructions for this email, use that exact recruiter message ID from conversation history. The role choice shares the displayed request and its attached files with the chosen role.",
-    ),
-  }),
-  z.strictObject({
-    ...askQuestion,
     options: z
       .array(z.string().trim().min(1).max(80))
       .min(2)
@@ -536,6 +524,7 @@ export const AskBlockSchema = z
      * from now on ("always" action; their standing approval, decided 2026-12-12).
      */
     standingSend: z.enum(["first_email", "reply"]).optional(),
+    /** Retired main-chat role choice for a candidate email; kept so stored cards still read. */
     candidateMailInboxId: Id.optional(),
     supersedesCandidateMailInboxId: Id.optional(),
     approvalEvidenceHash: z

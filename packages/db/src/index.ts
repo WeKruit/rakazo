@@ -12,7 +12,6 @@ export * from "./bootstrap-user.js";
 export * from "./cancel-runs.js";
 export * from "./candidate-mail-approval.js";
 export { readRoleMailWork } from "./role-mail-work.js";
-export * from "./candidate-mail-choice.js";
 export * from "./canvases.js";
 export * from "./client.js";
 export * from "./closed-asks.js";

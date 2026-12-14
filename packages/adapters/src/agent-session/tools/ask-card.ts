@@ -9,12 +9,8 @@ import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
 // `cardAnswerPrompt`; Claude Code AskUserQuestion).
 
 export interface AskCard {
-  candidateMailInboxId?: string;
-  supersedesCandidateMailInboxId?: string;
-  replyToMessageId?: string;
   toolCallId?: string;
   text: string;
-  detail?: string;
   actions?: { id: string; label: string }[];
   multiple?: boolean;
   requestedSchema?: AskRequestedSchema;
@@ -38,7 +34,6 @@ export async function showAskCard(
   if (card.requestedSchema && containsSecret(JSON.stringify(card.requestedSchema), secrets.values))
     throw new Error("Ask form contains protected input");
   const safeText = redactSecrets(card.text, secrets.values);
-  const safeDetail = card.detail ? redactSecrets(card.detail, secrets.values) : card.detail;
   const safeActions = card.actions?.map((action) => ({
     id: action.id,
     label: redactSecrets(action.label, secrets.values),
@@ -49,17 +44,11 @@ export async function showAskCard(
     threadId: run.threadId,
     botId: run.botId,
     runId: run.id,
-    ...(card.replyToMessageId ? { replyToMessageId: card.replyToMessageId } : {}),
     blocks: [
       {
         kind: "ask",
-        ...(card.candidateMailInboxId ? { candidateMailInboxId: card.candidateMailInboxId } : {}),
-        ...(card.supersedesCandidateMailInboxId
-          ? { supersedesCandidateMailInboxId: card.supersedesCandidateMailInboxId }
-          : {}),
         ...(card.toolCallId ? { toolCallId: card.toolCallId } : {}),
         text: safeText,
-        detail: safeDetail,
         status: "pending",
         actions: safeActions,
         ...(card.multiple && safeActions?.length ? { multiple: true } : {}),

@@ -290,14 +290,9 @@ it("delivers the original inbound email and facts as ordinary SDK input for the 
     trigger: "recruiting_checkin" as const,
     payload: { internal: true, checkinReplyIds: ["incoming-1"], text },
   };
-  for (const input of [
-    inbound,
-    { ...inbound, payload: { ...inbound.payload, candidateMailChoice: {} } },
-  ]) {
-    const message = claudeUserInput(input, "native", context);
-    expect(message.message.content).toEqual([...context, { type: "text", text }]);
-    expect(message).not.toHaveProperty("origin");
-  }
+  const message = claudeUserInput(inbound, "native", context);
+  expect(message.message.content).toEqual([...context, { type: "text", text }]);
+  expect(message).not.toHaveProperty("origin");
   const human = { ...inbound, trigger: "user" as const, messageId: "human", payload: { text } };
   expect(claudeUserInput(human, "native", [])).toMatchObject({ origin: { kind: "human" } });
 });

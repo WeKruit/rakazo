@@ -1,9 +1,7 @@
 import { AskUserInputSchema } from "@rakazo/contracts";
 import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
-import { candidateMailChoices, selectCandidateMailRole } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
-import { resolveCandidateMailInboxId } from "../../../candidate-mail-choice-read.js";
 import { prepareRequestSecretArguments } from "../../../pi-runtime.js";
 import { requestConnection } from "../../../request-connection.js";
 import {
@@ -40,23 +38,6 @@ const tool = (name: string) => sourceTool(builtinAgentTools, name);
 
 export function cardTools(services: BuiltinServices): ToolDefinition[] {
   return [
-    defineBuiltin(tool("route_candidate_mail"), "internal", async (args, call) => {
-      const { run } = await services.operation(call);
-      const { inboxId, roleId, sourceQuote } = args;
-      if (typeof inboxId !== "string" || typeof roleId !== "string" || typeof sourceQuote !== "string" || !sourceQuote.trim())
-        throw Error("Select a role and quote the exact original.");
-      const arrival = await services.deps.prisma.sessionInput.findFirst({
-        where: { ...(run.trigger === "user" ? {} : { operationId: run.id }), trigger: "recruiting_checkin",
-          session: { threadId: run.threadId, botId: run.botId, spaceId: run.spaceId, userId: run.userId },
-          payload: { path: ["candidateMailChoice", "inboxId"], equals: inboxId } },
-        select: { id: true },
-      });
-      if (!arrival) throw Error("This original is not the current Kruit mailbox review.");
-      const { sessionId, receipt } = await services.deps.prisma.$transaction((tx) =>
-        selectCandidateMailRole(tx, run, inboxId, roleId, undefined, undefined, sourceQuote));
-      if (sessionId) await services.deps.events.wakeSessions([sessionId]);
-      return { content: [{ type: "text", text: JSON.stringify(receipt) }] };
-    }),
     defineBuiltin(
       tool("ask_user"),
       "internal",
@@ -89,55 +70,18 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             details: { ...args, heldOpen: true },
           };
         }
-        const mail =
-          "candidateMailInboxId" in parsed.data
-            ? await candidateMailChoices(
-                services.deps.prisma,
-                env.run,
-                await resolveCandidateMailInboxId(
-                  services.deps.prisma,
-                  env.run,
-                  parsed.data.candidateMailInboxId,
-                ),
-                parsed.data.sourceMessageId ??
-                  (env.run.trigger === "user" ? env.run.sourceMessageId : null),
-                parsed.data.supersedesCandidateMailInboxId,
-              )
-            : undefined;
         const shown = await showAskCard(services, env, {
           toolCallId: call.toolCallId,
           text: question,
-          ...(mail && "candidateMailInboxId" in parsed.data
-            ? {
-                candidateMailInboxId: mail.inboxId,
-                ...(mail.supersedes
-                  ? { supersedesCandidateMailInboxId: mail.supersedes.inboxId }
-                  : {}),
-                ...(mail.request ? { replyToMessageId: mail.request.id } : {}),
-                detail: [
-                  mail.email.sender,
-                  ...(mail.supersedes
-                    ? [
-                        `Earlier assignment to ${mail.supersedes.roleTitle}: ${mail.supersedes.subject}`,
-                        `Message correcting that assignment: ${mail.email.subject}`,
-                      ]
-                    : [mail.email.subject]),
-                  mail.email.body,
-                  mail.request?.description,
-                ]
-                  .filter(Boolean)
-                  .join("\n"),
-                actions: mail.roles.map((role) => ({ id: role.id, label: role.title })),
-              }
-            : requestedSchema
-              ? { requestedSchema }
-              : {
-                  actions: (options ?? []).map((label, index) => ({
-                    id: `choice-${index + 1}`,
-                    label,
-                  })),
-                  ...("multiple" in parsed.data && parsed.data.multiple ? { multiple: true } : {}),
-                }),
+          ...(requestedSchema
+            ? { requestedSchema }
+            : {
+                actions: (options ?? []).map((label, index) => ({
+                  id: `choice-${index + 1}`,
+                  label,
+                })),
+                ...("multiple" in parsed.data && parsed.data.multiple ? { multiple: true } : {}),
+              }),
         });
         if (!shown) throw new Error("The card was not shown: this run is no longer live.");
         return {
@@ -160,13 +104,6 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             question: shortQuestion(String(raw.question ?? "What should I use?")),
             // A missing or invalid options value stays as it is, so the schema can reject it.
             ...(options === undefined ? {} : { options }),
-            ...(raw.sourceMessageId === undefined ? {} : { sourceMessageId: raw.sourceMessageId }),
-            ...(raw.candidateMailInboxId === undefined
-              ? {}
-              : { candidateMailInboxId: raw.candidateMailInboxId }),
-            ...(raw.supersedesCandidateMailInboxId === undefined
-              ? {}
-              : { supersedesCandidateMailInboxId: raw.supersedesCandidateMailInboxId }),
             ...(raw.multiple === undefined ? {} : { multiple: raw.multiple }),
             ...(raw.keepWorking === undefined ? {} : { keepWorking: raw.keepWorking }),
             ...(raw.requestedSchema === undefined ? {} : { requestedSchema: raw.requestedSchema }),
