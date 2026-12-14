@@ -16,6 +16,7 @@ import { CandidateDirectory } from "./CandidateDirectory";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
 import { candidateSections } from "./profile";
+import { SelectedCandidatesBar } from "./SelectedCandidatesBar";
 import { ShortlistSaveError } from "./ShortlistSaveError";
 import type { useRecruitingWorkspace } from "./useRecruitingWorkspace";
 import type { RoleCandidate } from "./useRoleCandidates";
@@ -112,34 +113,6 @@ export function ShortlistDirectory({
   const names = chosen
     .map((row) => [row.name ?? row.email ?? t`Unnamed candidate`, row.linkedinUrl].filter(Boolean).join(" · "))
     .join("\n");
-  const ask = (message: string) => onAskChat?.(`${workspace.role.title}\n${message}\n${names}`);
-  const exportSelected = () => {
-    const csv = [
-      [t`Name`, t`Current role`, t`Company`, t`Location`, t`LinkedIn`],
-      ...chosen.map((row) => [
-        row.name,
-        row.title,
-        row.sourced?.company,
-        row.location,
-        row.linkedinUrl,
-      ]),
-    ]
-      .map((line) =>
-        line
-          .map(
-            (value) =>
-              `"${(/^[\s]*[=+\-@]/.test(String(value ?? "")) ? `'${value}` : String(value ?? "")).replaceAll('"', '""')}"`,
-          )
-          .join(","),
-      )
-      .join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "selected-candidates.csv";
-    link.click();
-    URL.revokeObjectURL(url);
-  };
   return (
     <section
       className="min-w-0 space-y-3"
@@ -164,75 +137,29 @@ export function ShortlistDirectory({
           </Button>
         ) : null}
       </header>
-      {chosen.length ? (
-        <div
-          role="toolbar"
-          aria-label={t`Selected candidates`}
-          className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2"
+      <SelectedCandidatesBar
+        chosen={chosen}
+        roleTitle={workspace.role.title}
+        onAskChat={onAskChat}
+        onClear={() => setSelected(new Set())}
+      >
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!onAskChat || !candidateFresh}
+          onClick={() => setEnroll(true)}
         >
-          <span className="text-sm">
-            <Trans>{chosen.length} selected</Trans>
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!onAskChat || !candidateFresh}
-            onClick={() => setEnroll(true)}
-          >
-            <Trans>Email them</Trans>
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!onAskChat || !candidateFresh}
-            onClick={() => setReview("selected")}
-          >
-            <Trans>Request review</Trans>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!onAskChat}
-            onClick={() =>
-              ask(
-                t`Find people similar to these ${chosen.length} selected candidates for this role.`,
-              )
-            }
-          >
-            <Trans>Find similar</Trans>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!onAskChat}
-            onClick={() =>
-              ask(
-                t`Prepare a shortlist PDF I can send to the client for these ${chosen.length} selected candidates: each person's name, current title and company, location, LinkedIn and two lines on why they fit. Leave out grades, contact details and costs.`,
-              )
-            }
-          >
-            <Trans>Shortlist for client</Trans>
-          </Button>
-          <Button size="sm" variant="ghost" onClick={exportSelected}>
-            <Trans>Export selected</Trans>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!onAskChat}
-            onClick={() =>
-              ask(
-                t`Help me change the status of only these ${chosen.length} selected candidates. Ask which status I want.`,
-              )
-            }
-          >
-            <Trans>Change status</Trans>
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
-            <Trans>Clear selection</Trans>
-          </Button>
-        </div>
-      ) : null}
+          <Trans>Email them</Trans>
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!onAskChat || !candidateFresh}
+          onClick={() => setReview("selected")}
+        >
+          <Trans>Request review</Trans>
+        </Button>
+      </SelectedCandidatesBar>
       {!rows.length ? (
         <div className="space-y-3 py-8 text-sm text-muted-foreground">
           <p>

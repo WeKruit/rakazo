@@ -257,6 +257,7 @@ export function RecruitingEvidenceTab({
           ) : null}
           {contactsView ? (
             <ContactsTab
+              selectionActions={{ roleTitle: workspace.role.title, onAskChat: model.onAskChat }}
               onImport={onImportFile}
               shortlistWeekFilter={shortlistWeekFilter}
               onClearShortlistWeekFilter={onClearShortlistWeekFilter}
