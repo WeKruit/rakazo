@@ -558,7 +558,8 @@ suite("first-batch RLS with a real restricted role", () => {
             personKey: "synthetic",
             provider: "synthetic",
             sourceEffectId: `${id}-read`,
-            profile: {},
+            // Both accounts' profiles name one shared company: the link rows stay per account.
+            profile: { experience: [{ title: "Synthetic", company_name: "Synthetic Co", company_id: "synthetic-company" }] },
             fetchedAt: now,
           },
         });
@@ -939,6 +940,7 @@ suite("first-batch RLS with a real restricted role", () => {
             row.user_id ??
             row.userId ??
             row.ownerUserId ??
+            row.profileId ??
             row.roleId ??
             row.id ??
             row.effectId ??
@@ -962,6 +964,22 @@ suite("first-batch RLS with a real restricted role", () => {
       }
     }
   });
+  it("links both accounts' saved jobs to one shared company and keeps each account's links its own", async () => {
+    const companies = await admin.prisma.recruitingCompany.findMany({
+      where: { sourceId: "synthetic-company" },
+      select: { id: true, name: true, _count: { select: { profiles: true } } },
+    });
+    expect(companies).toEqual([{ id: expect.any(String), name: "Synthetic Co", _count: { profiles: 2 } }]);
+    for (const index of [0, 1]) {
+      const links = await run(index, () =>
+        restricted.prisma.recruitingProfileCompany.findMany({ include: { company: { select: { name: true } } } }),
+      );
+      expect(links).toEqual([
+        expect.objectContaining({ profileId: expect.stringContaining(actors[index]!.userId), company: { name: "Synthetic Co" } }),
+      ]);
+    }
+  });
+
   it("requires both owner and active Space even when the actor belongs to both Spaces", async () => {
     const id = `cross-membership-${suffix}`;
     await admin.prisma.member.create({

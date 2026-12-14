@@ -1144,6 +1144,8 @@ const ProfileText = z.string().max(4000).nullable();
 export const RecruitingProfileExperienceSchema = z.strictObject({
   title: ProfileText,
   company_name: ProfileText,
+  /** The people search's stable id for the company, when it gave one. */
+  company_id: ProfileText.optional(),
   company_url: ProfileText,
   company_linkedin_url: ProfileText,
   company_logo_url: ProfileText,
