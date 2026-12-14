@@ -64,7 +64,10 @@ describePostgres("outreach people (PostgreSQL)", () => {
       },
     );
     roleId = role.role.id;
-    await prisma.thread.update({ where: { id: threadId }, data: { activeRecruitingRoleId: roleId } });
+    await prisma.thread.update({
+      where: { id: threadId },
+      data: { activeRecruitingRoleId: roleId },
+    });
     serverId = (
       await prisma.mcpServer.create({
         data: {
@@ -123,6 +126,14 @@ describePostgres("outreach people (PostgreSQL)", () => {
     expect(page.nextOffset).toBe(1);
     // Counts cover everyone the read matches, not only the page shown.
     expect(page.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
+    // Only the people still waiting to be emailed, with counts over everyone.
+    const waiting = await db.readSentPeople(prisma, actor, {
+      status: "waiting",
+      offset: 0,
+      limit: 5,
+    });
+    expect(waiting.items.map((person) => person.email)).toEqual(["ann@x.test"]);
+    expect(waiting.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
     // The role's sends not observed since a time, for this account only.
     const bound = await Promise.all(
       ["c-1", "c-none"].map((campaignId) =>
@@ -146,9 +157,9 @@ describePostgres("outreach people (PostgreSQL)", () => {
     expect(
       new Set(await db.staleRoleCampaigns(prisma, actor, new Date("2026-12-12T12:00:00Z"))),
     ).toEqual(new Set(bound.map((row) => row.id)));
-    expect(
-      await db.staleRoleCampaigns(prisma, { userId: otherId, spaceId }, new Date(0)),
-    ).toEqual([]);
+    expect(await db.staleRoleCampaigns(prisma, { userId: otherId, spaceId }, new Date(0))).toEqual(
+      [],
+    );
     const next = await db.readSentPeople(prisma, actor, { roleId, offset: 1, limit: 5 });
     expect(next.items).toEqual([
       expect.objectContaining({

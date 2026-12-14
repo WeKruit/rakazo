@@ -394,7 +394,12 @@ suite("stored global Inbox projection", () => {
       where: { id: effect.id },
       data: { result: { emails: deliveries } },
     });
-    const indexed = { id: "second-indexed-file", name: "Details.csv", size: 42, mimeType: "text/csv" };
+    const indexed = {
+      id: "second-indexed-file",
+      name: "Details.csv",
+      size: 42,
+      mimeType: "text/csv",
+    };
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId,
       observedAt: new Date(),
@@ -685,6 +690,41 @@ suite("stored global Inbox projection", () => {
         (row) => row.email.id,
       ),
     ).not.toContain("search-sent-only");
+  });
+  it("splits threads by who wrote last: the person (needs a reply) or us (awaiting one)", async () => {
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      observedAt: new Date(),
+      emails: [
+        message("state-ours", {
+          providerThreadId: "state-a",
+          direction: "sent",
+          body: "stateNeedle",
+        }),
+        message("state-theirs", {
+          providerThreadId: "state-a",
+          body: "stateNeedle",
+          date: "2026-10-02T00:00:00Z",
+        }),
+        message("state-reply", {
+          providerThreadId: "state-b",
+          body: "stateNeedle",
+          date: "2026-10-01T00:00:00Z",
+        }),
+        message("state-answered", {
+          providerThreadId: "state-b",
+          direction: "sent",
+          body: "stateNeedle",
+          date: "2026-10-03T00:00:00Z",
+        }),
+        message("state-unanswered", { direction: "sent", body: "stateNeedle" }),
+      ],
+    });
+    const ids = async (state: "needs_reply" | "awaiting") =>
+      (await read({ query: "stateNeedle", state })).items.map((row) => row.email.id).sort();
+    expect(await ids("needs_reply")).toEqual(["state-theirs"]);
+    // Threads list their latest incoming message; a sent-only thread lists its sent email.
+    expect(await ids("awaiting")).toEqual(["state-reply", "state-unanswered"]);
   });
   it("never returns another owner or space, and rolls back a projection whose authorization was revoked", async () => {
     expect((await read({}, actors[1]!)).items).toEqual([]);
@@ -1488,9 +1528,17 @@ suite("stored global Inbox projection", () => {
   it("names observed mail by the role's person at the correspondent's address", async () => {
     // Prod 12-13: a reply from a person the recruiter added by email was listed under the address.
     await prisma.recruitingCandidate.create({
-      data: { roleId, candidateKey: `contact:sam-${suffix}@example.test`, contactName: "Sam Park", contactEmail: `sam-${suffix}@example.test` },
+      data: {
+        roleId,
+        candidateKey: `contact:sam-${suffix}@example.test`,
+        contactName: "Sam Park",
+        contactEmail: `sam-${suffix}@example.test`,
+      },
     });
-    const email = message("addressed-reply", { subject: "Addressed reply", sender: `sam-${suffix}@example.test` });
+    const email = message("addressed-reply", {
+      subject: "Addressed reply",
+      sender: `sam-${suffix}@example.test`,
+    });
     await prisma.$executeRaw`INSERT INTO recruiting_inbox_messages
       (id,user_id,space_id,role_id,origin_key,dedupe_key,source_id,source_kind,observed_at,message_at,direction,search_text,email)
       VALUES (${`addressed-${suffix}`},${actor.userId},${actor.spaceId},${roleId},'["source",null,"addressed-reply"]',${`addressed-dedupe-${suffix}`},'source','observed',now(),now(),'received','Addressed reply',${JSON.stringify(email)}::jsonb)`;
