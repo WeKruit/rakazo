@@ -61,7 +61,7 @@ describe("maintained recruiting defaults", () => {
           .map((line) => line.slice(line.startsWith("> ") ? 2 : 1))
           .join("\n"),
     );
-    expect(english).toHaveLength(17);
+    expect(english).toHaveLength(18);
     expect([
       RECRUITING_SHARED_INSTRUCTIONS,
       RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
