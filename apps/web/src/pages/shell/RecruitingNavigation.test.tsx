@@ -613,9 +613,9 @@ it("gives each role one line of what it is doing, from the same facts as the cha
     );
     expect(lines).toEqual({
       // Gap board S15: the line shows the request's one count (P5), not the recruiter's shortlist.
-      Designer: "Needs confirmation · 1 of 10 found",
-      Analyst: "Needs input · 0 of 5 found",
-      Engineer: "Searching… · 12 of 20 found",
+      Designer: "Needs confirmation · 1 found · target 10",
+      Analyst: "Needs input · 0 found · target 5",
+      Engineer: "Searching… · 12 found · target 20",
       Writer: null,
     });
   } finally {

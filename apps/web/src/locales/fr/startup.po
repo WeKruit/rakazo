@@ -223,8 +223,8 @@ msgid "{days}d ago"
 msgstr "il y a {days} j"
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{found} of {target} found"
-msgstr "{found} sur {target} trouvés"
+msgid "{found} found · target {target}"
+msgstr "{found} trouvés · objectif {target}"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "{hidden, plural, one {+# earlier step} other {+# earlier steps}}"
