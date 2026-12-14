@@ -33,6 +33,10 @@ function handlers(): BackgroundJobHandlers {
     "poll.close": vi.fn(async () => undefined),
     "discovery.warm": vi.fn(async () => undefined),
     "session.drive": vi.fn(async () => undefined),
+    "recruiting_companies.read": vi.fn(async () => undefined),
+    "recruiting_outreach.sync": vi.fn(async () => undefined),
+    "recruiting_quick_search.run": vi.fn(async () => undefined),
+    "recruiting_supplied_people.grade": vi.fn(async () => undefined),
     "session.cutover": vi.fn(async () => undefined),
   };
 }

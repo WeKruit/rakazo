@@ -2374,10 +2374,48 @@ model RecruitingSavedProfile {
   /// Generated words of the headline, roles and skills, so a new role can reuse people this account
   /// already found before a paid search; GIN-indexed in SQL; never written.
   searchDoc Unsupported("tsvector")? @map("search_doc")
+  /// The profile's jobs, each linked to its company; written by a trigger on every profile write.
+  companies RecruitingProfileCompany[]
 
   @@unique([spaceId, ownerUserId, personKey])
   @@map("recruiting_saved_profiles")
   @@index([ownerUserId])
+}
+
+/// A company people worked at, identified by the people search's own stable id. Public facts shared
+/// by every account; which account found a person stays on RecruitingSavedProfile.
+model RecruitingCompany {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// The people search's stable company id, e.g. its organization URL.
+  sourceId String @unique
+  name String
+  linkedinUrl String?
+  industry String?
+  description String?
+  /// When the company's own page was read for its industry and description; null until then.
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Generated words of the industry and summary, GIN-indexed in SQL; never written.
+  searchDoc Unsupported("tsvector")? @map("search_doc")
+  profiles RecruitingProfileCompany[]
+
+  @@map("recruiting_companies")
+}
+
+/// One job of a saved profile linked to its company (many people per company, many per person).
+model RecruitingProfileCompany {
+  profileId String
+  profile RecruitingSavedProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  /// The job's place in the profile's experience list.
+  position Int
+  companyId String @db.Uuid
+  company RecruitingCompany @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  title String?
+
+  @@id([profileId, position])
+  @@index([companyId])
+  @@map("recruiting_profile_companies")
 }
 
 /// A recruiter's own label on one person across all roles, owner-scoped like notes.
