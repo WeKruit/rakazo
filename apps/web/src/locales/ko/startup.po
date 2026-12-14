@@ -223,8 +223,8 @@ msgid "{days}d ago"
 msgstr "{days}일 전"
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{found} of {target} found"
-msgstr "{target}명 중 {found}명 찾음"
+msgid "{found} found · target {target}"
+msgstr "{found}명 찾음 · 목표 {target}명"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "{hidden, plural, one {+# earlier step} other {+# earlier steps}}"

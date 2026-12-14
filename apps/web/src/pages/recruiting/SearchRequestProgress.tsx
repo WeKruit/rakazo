@@ -19,7 +19,7 @@ export function SearchRequestProgress({
       {target !== null ? (
         <span data-count="request" data-count-value={found} data-count-scope="role">
           <Trans>
-            {found} of {target} found
+            {found} found · target {target}
           </Trans>
         </span>
       ) : hasCount ? (
