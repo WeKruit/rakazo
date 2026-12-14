@@ -693,7 +693,7 @@ export function useShellRecruiting({
       candidate.intent === "email_draft"
         ? `${candidateReferenceText(candidate)}${t`Prepare a personalized first email and follow-ups for this person using our saved evidence and playbook. Keep unknown facts marked, do not invent an email address, and save the drafts here without sending.`}`
         : candidate.intent === "contact_lookup"
-          ? `${candidateReferenceText(candidate)}${t`Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save where it was found and whether the lookup worked, do not invent contact details, and do not send a message.`}`
+          ? `${candidateReferenceText(candidate)}${t`Find an email for this person, starting with an address on their saved profile, then the connected contact lookup. If a connection is missing, explain what needs connecting. Save where it was found, its kind and whether the lookup worked, do not invent contact details, and do not send a message.`}`
           : candidateReferenceText(candidate);
     if (!candidate.intent) {
       composerRef.current?.insertContext({ draftKey: composerDraftKey, text });

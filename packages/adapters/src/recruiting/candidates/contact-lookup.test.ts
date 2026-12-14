@@ -83,6 +83,102 @@ describe("findEmails", () => {
     expect(calls.filter((call) => call.includes("leadmagic"))).toHaveLength(1);
   });
 
+  it("keeps looking for the kind asked for and never counts the other kind as found", async () => {
+    const { fetch, calls } = provider({
+      "https://app.fullenrich.com/api/v1/contact/enrich/bulk/": () =>
+        ok({
+          status: "FINISHED",
+          datas: [
+            {
+              custom: { person: "linkedin:/in/ada-example" },
+              contact: { emails: [], personal_emails: [{ email: "ada@gmail.com", status: null }] },
+            },
+            {
+              custom: { person: "linkedin:/in/bo-sample" },
+              contact: { emails: [], personal_emails: [{ email: "bo@gmail.com", status: null }] },
+            },
+          ],
+        }),
+      "https://app.fullenrich.com/api/v1/contact/enrich/bulk": () => ok({ enrichment_id: "job-1" }),
+      "https://api.contactout.com/": (url) =>
+        url.searchParams.get("profile")?.includes("ada-example")
+          ? ok({
+              profile: {
+                personal_email: [],
+                work_email: ["ada@acme.com"],
+                work_email_status: { "ada@acme.com": "Verified" },
+              },
+            })
+          : new Response("{}", { status: 404 }),
+      "https://api.leadmagic.io/": () => ok({ personal_emails: ["never@example.org"] }),
+    });
+    const result = await findEmails(
+      { people: people.slice(0, 2), want: "work" },
+      { ...options, fetch, keys: { fullenrich: "k1", contactout: "k2", leadmagic: "k3" } },
+    );
+    expect(result.summary).toEqual({
+      looked_up: 2,
+      found: 1,
+      verified: 0,
+      other_type_only: 1,
+      paid_lookups: 2,
+    });
+    // The work address leads; the personal one is kept beside it, typed.
+    expect(result.people[0]!.emails.map((email) => [email.address, email.type])).toEqual([
+      ["ada@acme.com", "work"],
+      ["ada@gmail.com", "personal"],
+    ]);
+    // A source that only finds personal addresses is not paid for a work-address ask.
+    expect(result.people[1]!.lookups.at(-1)).toEqual({
+      source: 3,
+      outcome: "skipped",
+      detail: "finds personal addresses only",
+    });
+    expect(calls.filter((call) => call.includes("leadmagic"))).toHaveLength(0);
+  });
+
+  it("uses an address the person published on their profile before any paid source", async () => {
+    const { fetch, calls } = provider({});
+    const result = await findEmails(
+      {
+        people: [
+          { ...people[0]!, published_email: { address: "Ada@Example.org", type: "personal" } },
+        ],
+      },
+      { ...options, fetch, keys: { fullenrich: "k1", contactout: "k2", leadmagic: "k3" } },
+    );
+    expect(calls).toEqual([]);
+    expect(result.summary.paid_lookups).toBe(0);
+    expect(result.people[0]).toMatchObject({
+      emails: [{ address: "ada@example.org", type: "personal", status: null, origin: "profile" }],
+      lookups: [{ source: "profile", outcome: "found" }],
+    });
+  });
+
+  it("does not pay a source again that already answered, when asked for another kind", async () => {
+    const { fetch, calls } = provider({
+      "https://api.contactout.com/": () => new Response("{}", { status: 404 }),
+    });
+    const result = await findEmails(
+      { people: people.slice(0, 1), want: "work" },
+      {
+        ...options,
+        fetch,
+        keys: { fullenrich: "k1", contactout: "k2" },
+        emails: new Map([
+          ["linkedin:/in/ada-example", [{ address: "ada@gmail.com", type: "personal" as const, status: null }]],
+        ]),
+        searched: new Map([["linkedin:/in/ada-example", new Set([1] as const)]]),
+      },
+    );
+    expect(calls).toEqual(["GET api.contactout.com/v1/people/linkedin"]);
+    expect(result.people[0]!.lookups.slice(0, 2)).toEqual([
+      { source: "saved", outcome: "found" },
+      { source: 1, outcome: "skipped", detail: "searched before; no other kind of address" },
+    ]);
+    expect(result.summary).toMatchObject({ found: 0, other_type_only: 1 });
+  });
+
   it("skips sources without a key, reuses saved emails and keeps going when one fails", async () => {
     const { fetch, calls } = provider({
       "https://app.fullenrich.com/": () => {
