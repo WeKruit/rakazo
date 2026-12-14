@@ -328,7 +328,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
         costDollars: { total: 0.01 },
       });
     });
-    const criteria = vi.fn(async (state: Record<string, unknown>, questions: { id: string }[]) => {
+    const criteria = vi.fn(async (state: Record<string, unknown>, questions: readonly { id: string }[]) => {
       const profile = String(state.profile);
       const answers = new Map<string, CriterionVerdict>([["k8s", profile.includes("Kubernetes")
         ? { level: "strong", confidence: 0.9, against: 0, evidence: "Kubernetes in production" }
