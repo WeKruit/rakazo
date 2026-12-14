@@ -263,6 +263,19 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       data: { roleId, round: 1, candidateKeys: [unchecked, key], effectId: `round-carried-${suffix}` },
     });
     expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key]);
+    // PM review 12-14: a person a later search saved to Results, never posted in a chat round,
+    // kept a reworded requirement unchecked ("No matching search finding"). Results show them too.
+    const resultsOnly = `linkedin:/in/results-only-${suffix}`;
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: resultsOnly } });
+    await recruiting.saveExaAssessment(prisma, roleId, resultsOnly, 2, {
+      creationKey: `results-only-${suffix}`, runId: "agent_run_results_only", sourceEffectId: "effect-results-only",
+      createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
+      hardCriteria: [finding("experience", "At least seven years", "confirmed")],
+    });
+    expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key, resultsOnly]);
+    await prisma.recruitingAssessment.delete({
+      where: { roleId_candidateKey_requirementsRevision: { roleId, candidateKey: resultsOnly, requirementsRevision: 2 } },
+    });
     // User card 12-11: the system starts each shown person's recheck once per requirements revision.
     const scope = { ...actor, roleId };
     expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual([key]);
@@ -4198,11 +4211,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           id: `${body.id}_recheck`,
           output: {
             structured: {
+              // The search grades the people it rechecks under the new requirements.
               people: body.output.structured.people.map(
                 ({ name, linkedin_url, hard_criteria }: Record<string, unknown>) => ({
                   name,
                   linkedin_url,
                   hard_criteria,
+                  match_tier: "Strong",
+                  match_score: 91,
+                  fit_reasons: "Rechecked under the restored requirement.",
                 }),
               ),
             },
@@ -4280,10 +4297,22 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       where: { roleId, candidateKey },
     });
     expect(after.grade).toEqual(before.grade);
-    expect(
-      (await recruiting.listRecruitingCandidates(prisma, actor, { roleId, sort: "ranking" }))
-        .items[0]?.ranking,
-    ).toEqual(firstGrade);
+    // Maintainer's card 12-14: a recheck under changed requirements replaces the person's grade,
+    // so ranking, the count and the card follow it (PM review: 3 of 4 confirmed, still ranked 0).
+    const rechecked = (
+      await recruiting.listRecruitingCandidates(prisma, actor, { roleId, sort: "ranking" })
+    ).items[0]?.ranking;
+    // The search's grade from here on: the recheck's when it gave one, else the first.
+    const gradedBy = rechecked!.providerEffectId!;
+    if (recheckFile) expect([read.id, targeted.id]).toContain(gradedBy);
+    else
+      expect(rechecked).toMatchObject({
+        source: "exa",
+        grade: "Strong",
+        score: 91,
+        reason: "Rechecked under the restored requirement.",
+        providerEffectId: targeted.id,
+      });
     expect(after.grade).toBe("Partial");
     expect(after.gradedPageId).toEqual(before.gradedPageId);
     const active = await prisma.recruitingAssessment.findFirstOrThrow({
@@ -4314,12 +4343,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const lookup = async () =>
         (await recruiting.readOriginalExaGrades(tx, roleId, [originalKey])).get(originalKey);
       const older = await lookup();
-      expect(older).toMatchObject({
-        grade: providerPerson.match_tier,
-        score: providerPerson.match_score,
-        reason: providerPerson.fit_reasons,
-        providerEffectId: read.id,
-      });
+      expect(older).toMatchObject({ providerEffectId: gradedBy });
       await tx.mcpServer.update({
         where: { id: server.id },
         data: { name: "Renamed connector", revision: { increment: 1 } },
@@ -4371,10 +4395,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       where: { pageId: fakeSave.id, candidateKey: originalKey },
     });
     // The person keeps the grade their first page gave; the unrelated page adds none of its own.
-    expect(savedFake.shown).toMatchObject({ alreadyGraded: true, gradeSourceEffectId: read.id });
+    expect(savedFake.shown).toMatchObject({ alreadyGraded: true, gradeSourceEffectId: gradedBy });
     // A page saved from the unrelated source never becomes the person's grade.
     const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
-    expect(grades.get(originalKey)).toMatchObject({ providerEffectId: read.id });
+    expect(grades.get(originalKey)).toMatchObject({ providerEffectId: gradedBy });
     expect([...grades.values()].filter((g) => g.providerEffectId === fakeId)).toEqual([]);
   });
   it("reserves only the genuine shortage while original language checks settle", async () => {

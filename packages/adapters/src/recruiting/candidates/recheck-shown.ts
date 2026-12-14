@@ -7,8 +7,8 @@ import { getLogger } from "@rakazo/logging";
 const RECHECK_BATCH = 20;
 
 /**
- * Starts the recheck of the people already shown in the role's chat whose findings predate the
- * current hard requirements. User card 12-11 12:52: after a hard requirement is added the system
+ * Starts the recheck of the people already shown in the role's Results whose findings predate
+ * the current hard requirements. User card 12-11 12:52: after a hard requirement is added the system
  * re-checks already-shown people itself; the role neither starts it nor asks (rounds AT–AY: roles
  * asked "start now?" or rechecked only the first twenty). It runs as the role's turn ends, the same
  * place the system posts people found beyond the target, so a change saved in chat, a role page
