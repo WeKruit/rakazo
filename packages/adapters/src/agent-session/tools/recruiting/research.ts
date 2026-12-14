@@ -1,6 +1,10 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
-import { recruitingAgentRunWaitJob, recruitingQuickSearchJob } from "@rakazo/adapter-kit";
+import {
+  recruitingAgentRunWaitJob,
+  recruitingQuickSearchJob,
+  recruitingSuppliedPeopleJob,
+} from "@rakazo/adapter-kit";
 import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus } from "@rakazo/contracts";
 import { isBackgroundRunTrigger } from "@rakazo/core";
 import type { PlannedCalibrationRound, Prisma } from "@rakazo/db";
@@ -412,21 +416,26 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           }
           return output;
         }
-        if (input.operation === "save_contact")
-          return withEffect(
+        if (input.operation === "save_contact") {
+          let savedEffectId: string | undefined;
+          const output = await withEffect(
             call,
             NAME,
             asRequest(args),
-            async (effect) =>
-              (await saveRecruiterSuppliedContact(
+            async (effect) => {
+              savedEffectId = effect.effectId;
+              return (await saveRecruiterSuppliedContact(
                 deps.prisma,
                 turn.actor,
                 turn.run.id,
                 effect.effectId,
                 input,
-              )) as ToolOutput,
+              )) as ToolOutput;
+            },
             { atomic: deps.prisma },
           );
+          return input.linkedinUrl ? withSuppliedProfiles(deps, call, savedEffectId, output) : output;
+        }
         if (!deps.artifacts) throw new Error("Recruiting research requires artifact storage.");
         const artifacts = deps.artifacts;
         if (input.operation === "set_exclusion_sources") {
@@ -437,6 +446,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
         }
         const research = actorOf(turn);
         let postedSeq: number | undefined;
+        let importEffectId: string | undefined;
         const output = await withEffect(
           call,
           NAME,
@@ -498,6 +508,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                 input,
                 turn.context,
               )) as ToolOutput;
+            importEffectId = effect.effectId;
             return (await importRecruitingCandidateCsv(
               { prisma: deps.prisma, artifacts },
               trusted,
@@ -507,6 +518,8 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           },
           { atomic: deps.prisma },
         );
+        if (input.operation === "import_csv" && input.mapping.linkedinUrl)
+          return withSuppliedProfiles(deps, call, importEffectId, output);
         if (input.operation === "calibration_round") {
           if (postedSeq === undefined)
             return replayRound(deps, turn, await storedRoundCall(deps, turn, call));
@@ -728,4 +741,28 @@ export function searchRequestSteps(deps: RecruitingToolDeps) {
       await research.run({ operation: "set_search_target", ...(searchTarget as Record<string, unknown>) }, step("target"));
     return search;
   };
+}
+
+/**
+ * People the recruiter supplied by LinkedIn link get their public profile read and graded in the
+ * background, through the same save as searched people (supplied-people.ts). The result says so as
+ * a fact; the role is told what was read when it lands.
+ */
+async function withSuppliedProfiles(
+  deps: RecruitingToolDeps,
+  call: ToolCall,
+  effectId: string | undefined,
+  output: ToolOutput,
+): Promise<ToolOutput> {
+  if (!effectId || !deps.jobs || !output || typeof output !== "object" || Array.isArray(output))
+    return output;
+  try {
+    await deps.jobs.enqueue(
+      recruitingSuppliedPeopleJob({ threadId: call.scope.threadId, botId: call.scope.botId, effectId }),
+    );
+  } catch (error) {
+    getLogger().warn("supplied profiles not scheduled", { error: String(error) });
+    return output;
+  }
+  return { ...output, profileRead: "started" } as ToolOutput;
 }
