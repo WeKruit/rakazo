@@ -9,7 +9,7 @@ const BATCH = 100;
 const DESCRIPTION_MAX = 1_500;
 
 /**
- * Read companies people worked at that no one has read yet: each company once, ever, from the
+ * Read companies and schools people were at that no one has read yet: each company once, ever, from the
  * people search's own page for the id it gave on a job (recruiter 2026-12-14: a company table, and
  * a company we already have is never fetched again). The page's opening summary (what the company
  * does and its industry) and its LinkedIn page are stored on the shared company row; a company the
@@ -27,7 +27,8 @@ export async function readNewCompanies(
   const companies = await deps.prisma.recruitingCompany.findMany({
     where: { readAt: null },
     select: { id: true, sourceId: true },
-    orderBy: { createdAt: "asc" },
+    // The organizations most people were at first: they matter to the most searches.
+    orderBy: [{ people: { _count: "desc" } }, { createdAt: "asc" }],
     take: batch,
   });
   if (!companies.length) return { read: 0, costUsd: 0 };
