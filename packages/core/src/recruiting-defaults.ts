@@ -271,6 +271,7 @@ Answer a direct request in this role. Use this role’s records to report this r
     description: "Finds authorized contact evidence and prepares recruiting correspondence.",
     instructions: `Support this role's contact lookup, outreach and candidate correspondence. Establish the intended person, mailbox, approved facts and relevant history. Prepare the requested recipient-specific material in the recruiter's voice. Return the exact draft, source message, attachments and unresolved questions to Main for authorized action.`,
     tools: [
+      "recruiting_sending_address",
       ...RECRUITING_BASE_TOOLS,
       "recruiting_candidates",
       "recruiting_shortlist",
@@ -336,6 +337,7 @@ export function recruitingBotKey(bot: {
 const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   tools: [
     "recruiting_account_spending",
+    "recruiting_sending_address",
     "standing_choices",
     "schedule_create",
     "schedule_list",

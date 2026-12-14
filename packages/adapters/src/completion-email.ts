@@ -1,173 +1,45 @@
-import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
-import { truncatedPlainText } from "@rakazo/core";
+import type { WorkEstimate } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { chooseLongSearch } from "./recruiting/search/long-search-notice.js";
 
 /**
- * "Email me when this finishes": the recruiter's answer to an agent's offer on long work is
- * kept as an effect row on the turn that recorded it, and the server sends one email to the
- * recruiter's own account address when a later turn ends with nothing else still running in
- * the conversation. Nothing else is sent, so no approval card is involved.
+ * "Email me when the search finishes", said in chat: the same choice the search's countdown card
+ * records (chooseLongSearch), so the card shows the answer and the one long-search mailer sends
+ * one email. There is no second record or mailer for the agent.
  */
 export const COMPLETION_EMAIL_TOOL = "email_when_done";
-export const COMPLETION_EMAIL_KIND = "completion_email";
-const BODY_MAX_CHARS = 3_000;
-const BUSY = ["queued", "leased", "running"];
-/** Grading and reply check-ins run on their own and never report back as the end of a task. */
-const SIDE_TRIGGERS = ["recruiting_grade", "recruiting_checkin"];
 
 export const completionEmailTool = {
   name: COMPLETION_EMAIL_TOOL,
   description:
-    "When work you start or hand off will likely take more than five to ten minutes (for example a large or hard search), offer once, in the recruiter's language, in the same reply that says how long it takes, as one plain line and never as an ask_user card. Nothing waits for the answer: carry on with the work. When the recruiter answers, call this with their answer. Never offer again in this conversation once they answered. With email true the server emails the recruiter's own account address once all of this work has finished, with your final message; it goes only to them, so it needs no approval card.",
+    "Record the recruiter's answer, given in chat, to being emailed when the people search running in this conversation finishes. It is the same choice as the search card's email option: the card shows it and one email goes to the recruiter's own account address when the search ends. remember true applies the answer to every later long search too. The card offers this itself once a search runs past a minute, so call this only when the recruiter answers or asks in chat. The result is the conversation's current work; work null means no search is running here, so nothing was recorded for this one.",
   inputSchema: {
     type: "object",
     properties: {
       email: { type: "boolean", description: "The recruiter's answer: true for yes." },
+      remember: {
+        type: "boolean",
+        description: "True when the recruiter wants the same for every later long search.",
+      },
     },
     required: ["email"],
     additionalProperties: false,
   },
 };
 
-type Turn = { id: string; spaceId: string; threadId: string; botId: string; userId: string };
-
-/** Record the recruiter's answer; a later yes replaces an earlier one still waiting. */
 export async function recordCompletionEmailChoice(
   prisma: PrismaClient,
-  run: Turn,
+  owner: { spaceId: string; userId: string },
+  threadId: string,
   args: Record<string, unknown>,
-): Promise<{ ok: true; email: boolean } | { error: string }> {
+): Promise<{ email: boolean; remember: boolean; work: WorkEstimate | null } | { error: string }> {
   if (typeof args.email !== "boolean") return { error: "email must be true or false." };
-  await prisma.externalEffect.updateMany({
-    where: {
-      kind: COMPLETION_EMAIL_KIND,
-      status: "armed",
-      spaceId: run.spaceId,
-      run: { threadId: run.threadId },
-    },
-    data: { status: "replaced" },
+  if (args.remember !== undefined && typeof args.remember !== "boolean")
+    return { error: "remember must be true or false." };
+  const remember = args.remember === true;
+  const work = await chooseLongSearch(prisma, owner, threadId, {
+    choice: args.email ? "email" : "wait",
+    remember,
   });
-  await prisma.externalEffect.upsert({
-    where: { idempotencyKey: `${COMPLETION_EMAIL_KIND}:${run.id}` },
-    create: {
-      spaceId: run.spaceId,
-      runId: run.id,
-      kind: COMPLETION_EMAIL_KIND,
-      idempotencyKey: `${COMPLETION_EMAIL_KIND}:${run.id}`,
-      status: args.email ? "armed" : "declined",
-      request: { botId: run.botId, threadId: run.threadId },
-    },
-    update: { status: args.email ? "armed" : "declined" },
-  });
-  return { ok: true, email: args.email };
-}
-
-/**
- * Called when a turn ends (or stops on a question). Sends the waiting email when the yes was
- * recorded on an earlier turn and no other turn or role research is still running here. The
- * body is what the turn said, else the conversation's latest reply (a coordinator that only
- * checked a teammate's result says nothing itself). Never throws: the turn is already over.
- */
-export async function sendCompletionEmailIfDone(
-  deps: { prisma: PrismaClient; email?: TransactionalEmailProvider; webOrigin?: string },
-  run: Turn,
-  ended: { text: string; groupId: string | null; continuing: boolean; question?: boolean },
-): Promise<void> {
-  if (!deps.email || ended.continuing) return;
-  try {
-    const armed = await deps.prisma.externalEffect.findFirst({
-      where: {
-        kind: COMPLETION_EMAIL_KIND,
-        status: "armed",
-        spaceId: run.spaceId,
-        run: { threadId: run.threadId },
-      },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, runId: true, request: true },
-    });
-    if (!armed || armed.runId === run.id) return;
-    const busy = await deps.prisma.run.count({
-      where: {
-        threadId: run.threadId,
-        id: { not: run.id },
-        status: { in: BUSY },
-        trigger: { notIn: SIDE_TRIGGERS },
-      },
-    });
-    if (busy) return;
-    const thread = await deps.prisma.thread.findUnique({
-      where: { id: run.threadId },
-      select: { activeRecruitingRole: { select: { id: true, title: true } } },
-    });
-    const role = thread?.activeRecruitingRole;
-    const body = ended.text.trim() || (await latestReply(deps.prisma, run.threadId));
-    if (!body) return;
-    const claimed = await deps.prisma.externalEffect.updateMany({
-      where: { id: armed.id, status: "armed" },
-      data: { status: "sending" },
-    });
-    if (claimed.count !== 1) return;
-    const user = await deps.prisma.user.findUnique({
-      where: { id: run.userId },
-      select: { email: true },
-    });
-    if (!user?.email) {
-      await settle(deps.prisma, armed.id, "failed", { error: "no account email" });
-      return;
-    }
-    const title = role?.title?.trim() || "Your task";
-    const link = deps.webOrigin
-      ? new URL(ended.groupId ? `/app/g/${ended.groupId}` : `/app/${run.botId}`, deps.webOrigin)
-          .href
-      : undefined;
-    try {
-      await deps.email.send({
-        to: user.email,
-        subject: ended.question ? `${title}: your answer is needed` : `${title} is done`,
-        text: [truncatedPlainText(body, BODY_MAX_CHARS), link ? `Open it: ${link}` : ""]
-          .filter(Boolean)
-          .join("\n\n"),
-      });
-      await settle(deps.prisma, armed.id, "sent", { sentByRunId: run.id });
-    } catch (error) {
-      await settle(deps.prisma, armed.id, "failed", { error: String(error).slice(0, 300) });
-      getLogger().error("completion email", error);
-    }
-  } catch (error) {
-    getLogger().error("completion email check", error);
-  }
-}
-
-/** The text of the newest agent message the recruiter sees in this conversation. */
-async function latestReply(prisma: PrismaClient, threadId: string): Promise<string> {
-  const messages = await prisma.message.findMany({
-    where: { threadId, role: "bot" },
-    orderBy: { seq: "desc" },
-    take: 10,
-    select: { blocks: true },
-  });
-  for (const message of messages) {
-    const blocks = Array.isArray(message.blocks) ? message.blocks : [];
-    const text = blocks
-      .flatMap((block) => {
-        const value = block as { kind?: unknown; text?: unknown };
-        return value.kind === "text" && typeof value.text === "string" ? [value.text] : [];
-      })
-      .join("\n")
-      .trim();
-    if (text) return text;
-  }
-  return "";
-}
-
-async function settle(
-  prisma: PrismaClient,
-  id: string,
-  status: "sent" | "failed",
-  result: Record<string, string>,
-) {
-  await prisma.externalEffect
-    .update({ where: { id }, data: { status, result } })
-    .catch((error) => getLogger().error("completion email status", error));
+  return { email: args.email, remember, work };
 }

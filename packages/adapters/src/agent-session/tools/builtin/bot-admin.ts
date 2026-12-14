@@ -98,7 +98,8 @@ export function botAdminTools(services: BuiltinServices): ToolDefinition[] {
       const { run, thread } = await services.operation(call);
       return await recordCompletionEmailChoice(
         deps.prisma,
-        { ...run, id: run.id, threadId: thread.id },
+        { spaceId: run.spaceId, userId: run.userId },
+        thread.id,
         args,
       );
     }),
