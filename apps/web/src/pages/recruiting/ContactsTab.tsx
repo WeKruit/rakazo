@@ -16,6 +16,7 @@ import type { ProfileCriterionRevision } from "./profile";
 import { candidateSections } from "./profile";
 import { RetryNotice } from "./RetryNotice";
 import { linkedinIdentity } from "./roleCandidates";
+import { SelectedCandidatesBar } from "./SelectedCandidatesBar";
 import { ShortlistSaveError } from "./ShortlistSaveError";
 import type { RecruitingTabProps } from "./shared";
 import {
@@ -60,6 +61,8 @@ export function ContactsTab(
     criterionRevision?: ProfileCriterionRevision;
     onRefine?: () => void;
     onImport?: (files: FileList) => void;
+    /** The role's ticked people and what can be asked about them in its chat. */
+    selectionActions?: { roleTitle: string; onAskChat?: (message: string) => void };
   },
 ) {
   const { t } = useLingui();
@@ -103,6 +106,10 @@ export function ContactsTab(
     [list.rows, filter, props.roleId],
   );
   const loadedCount = rows.length;
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const selectionScope = JSON.stringify([props.roleId, sourced?.query]);
+  useEffect(() => setSelected(new Set()), [selectionScope]);
+  const chosen = rows.filter((row) => selected.has(row.key));
   const total = filter
     ? list.more.hasMore || list.sourced?.loading || list.sourced?.failed
       ? null
@@ -326,8 +333,17 @@ export function ContactsTab(
           <Trans>{loadedCount} loaded</Trans>
         </p>
       ) : null}
+      {props.selectionActions ? (
+        <SelectedCandidatesBar
+          chosen={chosen}
+          roleTitle={props.selectionActions.roleTitle}
+          onAskChat={props.selectionActions.onAskChat}
+          onClear={() => setSelected(new Set())}
+        />
+      ) : null}
       {rows.length ? (
         <CandidateDirectory
+          selection={props.selectionActions ? { keys: selected, set: setSelected } : undefined}
           showQualification={Boolean(sourced)}
           rows={rows}
           footer={loading ? null : <LoadMore pages={list.more} />}

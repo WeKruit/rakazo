@@ -1695,6 +1695,7 @@ it.each(["results", "shortlist", "contacts"] as const)(
       expect(
         [...view.container.querySelectorAll("thead th")].map((cell) => cell.textContent),
       ).toEqual([
+        "",
         "Name",
         "Role match grade",
         "Current hard requirements",
@@ -7387,6 +7388,7 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
   );
   expect(view.container.querySelector("tbody")?.textContent).toContain("Nav Person");
   expect([...view.container.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
+    "",
     "Name",
     "Role match grade",
     "Current hard requirements",
