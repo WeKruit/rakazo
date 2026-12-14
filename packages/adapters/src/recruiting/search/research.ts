@@ -140,6 +140,65 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
     },
   },
 } as const;
+type GradeCriterion = { id: string; statement: string; verificationMethod?: string; confirmationRequired?: true };
+
+/**
+ * One finding per supplied requirement, under its own ID: the provider cannot rename a requirement,
+ * so every finding can be matched to the requirement it judges.
+ */
+export function findingsSchema(hardCriteria: readonly GradeCriterion[]) {
+  const baseFindings = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria;
+  return hardCriteria.length
+    ? {
+        ...baseFindings,
+        minItems: hardCriteria.length,
+        maxItems: hardCriteria.length,
+        items: {
+          ...baseFindings.items,
+          properties: {
+            ...baseFindings.items.properties,
+            id: { type: "string", enum: hardCriteria.map((c) => c.id) },
+          },
+        },
+      }
+    : { ...baseFindings, maxItems: 0 };
+}
+
+/** The grading part of a people-search query: the saved hard requirements and the current brief. */
+export function gradeQuery(query: unknown, hardCriteria: readonly GradeCriterion[], searchBrief?: string | null) {
+  let text = `${query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria.map(({ confirmationRequired: _count, ...criterion }) => criterion))}`;
+  if (searchBrief) text += `\nUse this current role brief when earlier search wording conflicts. Preferences guide discovery only.\n${searchBrief}`;
+  return text;
+}
+
+/** What a targeted re-check returns: the named people only, graded under the current requirements. */
+export function recheckSchema(hard_criteria: ReturnType<typeof findingsSchema>, people: number) {
+  const properties = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties;
+  return {
+    type: "object",
+    required: ["people"],
+    properties: {
+      people: {
+        type: "array",
+        maxItems: people,
+        items: {
+          type: "object",
+          // The search grades the people it re-checks under the current requirements; that
+          // grade replaces their earlier one (maintainer's card 12-14).
+          required: ["name", "linkedin_url", "hard_criteria", "match_score", "match_tier", "fit_reasons"],
+          properties: {
+            name: properties.name,
+            linkedin_url: properties.linkedin_url,
+            hard_criteria,
+            match_score: properties.match_score,
+            match_tier: properties.match_tier,
+            fit_reasons: properties.fit_reasons,
+          },
+        },
+      },
+    },
+  };
+}
 // Fixed Agent research fees (https://exa.ai/docs/admin/pricing).
 const FIXED_EFFORT_PRICE: Record<string, number> = {
   minimal: MIN_SEARCH_RUN_USD,
@@ -564,25 +623,8 @@ export async function prepareAgentRun(
   const maxPeople = Math.min(requestedPeople ?? admission.maxPeople, admission.maxPeople);
   const { hardCriteria, revision, searchBrief } =
     "hardCriteria" in admission ? admission : await roleSearchRequirementsSnapshot(prisma, scope);
-  // One finding per supplied requirement, under its own ID: the provider cannot rename a requirement,
-  // so every finding can be matched to the requirement it judges.
-  const baseFindings = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria;
-  const hard_criteria = hardCriteria.length
-    ? {
-        ...baseFindings,
-        minItems: hardCriteria.length,
-        maxItems: hardCriteria.length,
-        items: {
-          ...baseFindings.items,
-          properties: {
-            ...baseFindings.items.properties,
-            id: { type: "string", enum: hardCriteria.map((c) => c.id) },
-          },
-        },
-      }
-    : { ...baseFindings, maxItems: 0 };
-  prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria.map(({ confirmationRequired: _count, ...criterion }) => criterion))}`;
-  if (searchBrief) prepared.query += `\nUse this current role brief when earlier search wording conflicts. Preferences guide discovery only.\n${searchBrief}`;
+  const hard_criteria = findingsSchema(hardCriteria);
+  prepared.query = gradeQuery(args.query, hardCriteria, searchBrief);
   const roundDirections = "roundDirections" in admission ? admission.roundDirections : [];
   if (roundDirections.length) {
     prepared.query += `\nRecruiter direction for this discovery only, in chronological order. Later corrections supersede earlier wording on the same point. Keep the saved hard requirements for grading.\n${JSON.stringify(roundDirections.map(({ quote, summary }) => ({ recruiterWords: quote, direction: summary })))}`;
@@ -624,37 +666,7 @@ export async function prepareAgentRun(
     }
     receipt.bind(binding);
   }
-  if (targeted) {
-    const properties = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties;
-    return {
-      ...prepared,
-      input: { data: exclusion },
-      outputSchema: {
-        type: "object",
-        required: ["people"],
-        properties: {
-          people: {
-            type: "array",
-            maxItems: keys.length,
-            items: {
-              type: "object",
-              // The search grades the people it re-checks under the current requirements; that
-              // grade replaces their earlier one (maintainer's card 12-14).
-              required: ["name", "linkedin_url", "hard_criteria", "match_score", "match_tier", "fit_reasons"],
-              properties: {
-                name: properties.name,
-                linkedin_url: properties.linkedin_url,
-                hard_criteria,
-                match_score: properties.match_score,
-                match_tier: properties.match_tier,
-                fit_reasons: properties.fit_reasons,
-              },
-            },
-          },
-        },
-      },
-    };
-  }
+  if (targeted) return { ...prepared, input: { data: exclusion }, outputSchema: recheckSchema(hard_criteria, keys.length) };
   prepared.query += `\nRequested list size for this search: ${maxPeople} distinct people. Return the people supported by the evidence within the authorized budget.`;
   prepared.outputSchema = {
     ...AGENT_RUN_PEOPLE_SCHEMA,
