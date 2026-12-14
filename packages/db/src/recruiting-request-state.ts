@@ -66,11 +66,13 @@ export async function roleRequestState(
     // already confirmed-only, but no read said so and Kruit told them the rule was not applied yet.
     ...(facts.countedOnlyOnceConfirmed.length ? { countedOnlyOnceConfirmed: facts.countedOnlyOnceConfirmed } : {}),
     ...(superseded ? { runningSearchForEarlierRequirements: true } : {}),
+    // People in Results, not only those shown in chat (stage PM14 12-14: a field named "shown…"
+    // listed ten while the chat showed nine, and the role told the recruiter "all ten shown").
     ...(recheck.notStarted.length || recheck.running.length
-      ? { shownNeedingRecheck: [...recheck.notStarted, ...recheck.running] }
+      ? { needingRecheck: [...recheck.notStarted, ...recheck.running] }
       : {}),
     ...(recheck.finishedWithoutResult.length
-      ? { shownRecheckedWithoutResult: recheck.finishedWithoutResult }
+      ? { recheckedWithoutResult: recheck.finishedWithoutResult }
       : {}),
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),

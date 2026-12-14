@@ -69,7 +69,7 @@ describe("roleRequestState", () => {
       // Round AM change-mid: the role waited for a search started before a must-have was added,
       // and people saved after the change were never re-checked.
       runningSearchForEarlierRequirements: true,
-      shownNeedingRecheck: ["shown"],
+      needingRecheck: ["shown"],
       countedOnlyOnceConfirmed: ["Fluent Mandarin"],
     });
     expect(state?.countedPeople).toHaveLength(state!.counted);
