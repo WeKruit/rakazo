@@ -6,7 +6,7 @@ import type {
   RecruitingCrmSyncedRoles,
 } from "@rakazo/contracts";
 import { RecruitingCrmProfileSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "./client.js";
+import type { Prisma, PrismaClient } from "./client.js";
 
 /** One CRM organization of one CRM connection, as the acting user sees it. */
 export type CrmSyncScope = { mcpServerId: string; organizationId: string };
@@ -203,6 +203,94 @@ export async function syncRecruitingCrmRoles(
         })
       ).count;
   return counts;
+}
+
+/**
+ * A complete pass reads every organization the owner belongs to now. The copy of an organization
+ * it did not read (the owner left it, or its connection went away) is archived, never deleted, so
+ * no page shows people the owner can no longer reach; a later pass that reads it again restores it.
+ * Each call archives at most `limit` rows (links, then contacts, then roles: a link's filter reads
+ * the contact and role that are still active) and says whether rows remain, so the pass stays open
+ * across slices instead of one transaction archiving a whole organization.
+ */
+export async function archiveRecruitingCrmOutsideOrganizations(
+  prisma: PrismaClient,
+  actor: Actor,
+  read: CrmSyncScope[],
+  options: Options & { limit: number },
+) {
+  const outside = {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    archivedAt: null,
+    NOT: { OR: read.map((scope) => ({ ...scope })) },
+  };
+  const links = { archivedAt: null, OR: [{ role: outside }, { contact: outside }] };
+  if (options.dryRun)
+    return {
+      roles: await prisma.recruitingCrmRole.count({ where: outside }),
+      contacts: await prisma.recruitingCrmContact.count({ where: outside }),
+      links: await prisma.recruitingCrmRoleContact.count({ where: links }),
+      more: false,
+    };
+  const archived = { archivedAt: options.now, syncedAt: options.now };
+  const counts = { roles: 0, contacts: 0, links: 0, more: false };
+  const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+  const page = { select: { id: true }, take: options.limit, orderBy: { id: "asc" as const } };
+  const linkKeys = await prisma.recruitingCrmRoleContact.findMany({
+    where: links,
+    select: { roleId: true, contactId: true },
+    take: options.limit,
+    orderBy: [{ roleId: "asc" }, { contactId: "asc" }],
+  });
+  if (linkKeys.length) {
+    counts.links = await bulkArchive(prisma, actor, "recruiting_crm_role_contacts", (tx) =>
+      tx.recruitingCrmRoleContact.updateMany({ where: { OR: linkKeys }, data: archived }),
+    );
+    counts.more = true;
+    return counts;
+  }
+  const contactIds = ids(await prisma.recruitingCrmContact.findMany({ where: outside, ...page }));
+  if (contactIds.length) {
+    counts.contacts = await bulkArchive(prisma, actor, "recruiting_crm_contacts", (tx) =>
+      tx.recruitingCrmContact.updateMany({ where: { id: { in: contactIds } }, data: archived }),
+    );
+    counts.more = true;
+    return counts;
+  }
+  const roleIds = ids(await prisma.recruitingCrmRole.findMany({ where: outside, ...page }));
+  if (roleIds.length) {
+    counts.roles = await bulkArchive(prisma, actor, "recruiting_crm_roles", (tx) =>
+      tx.recruitingCrmRole.updateMany({ where: { id: { in: roleIds } }, data: archived }),
+    );
+    counts.more = true;
+  }
+  return counts;
+}
+
+/**
+ * One archive batch with the change signal taken over: the per-row trigger stays quiet
+ * (rakazo.contacts_bulk), and the batch queues one whole-account Contacts build and one change
+ * notice instead. Per-row signals made a 2,000-row batch take 10-30 s on stage.
+ */
+async function bulkArchive(
+  prisma: PrismaClient,
+  actor: Actor,
+  table: string,
+  write: (tx: Prisma.TransactionClient) => Promise<{ count: number }>,
+) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('rakazo.contacts_bulk', 'on', true)`;
+    const { count } = await write(tx);
+    if (count) {
+      await tx.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId})`;
+      await tx.$executeRaw`SELECT pg_notify('rakazo_events', json_build_object(
+        'topic', 'space:' || ${actor.spaceId} || ':user:' || ${actor.userId},
+        'payload', json_build_object('type', 'recruiting.changed', 'roleId', NULL, 'table', ${table}::text)
+      )::text)`;
+    }
+    return count;
+  });
 }
 
 /** Upserts a page of contacts; archiving needs a complete pass (see archive below). */

@@ -409,20 +409,6 @@ for (const width of [390, 1440]) {
   });
 }
 
-for (const source of ["native", "crm"]) {
-  test(`search sequence deep link selects the exact ${source} campaign`, async ({ page }) => {
-    const fixture = await mockRecruitingApp(page, { multipleCampaigns: true });
-    const query = new URLSearchParams({ view: "sequence", campaign: "fixture-second-campaign" });
-    if (source === "native") query.set("campaignServer", "fixture-campaign-source");
-    await page.goto(`/app/g/${appGroupId}?${query}`);
-    await expect(
-      page.getByRole("heading", { name: "Platform follow-up", exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Emails", exact: true })).toBeVisible();
-    expect(fixture.unknown).toEqual([]);
-  });
-}
-
 test("a search needing more budget keeps the role Results open without showing money", async ({
   page,
 }) => {
@@ -496,9 +482,9 @@ test("collapsed recruiting navigation retains destinations, unread, search and a
   const sidebar = page.getByTestId("bots-sidebar");
   await expect(sidebar).toHaveCSS("width", "64px");
   const nav = sidebar.getByRole("navigation", { name: "Recruiting workspace", exact: true });
-  for (const name of ["Kruit", "Candidates", "Sent emails", "Inbox", "Interview"])
+  for (const name of ["Kruit", "Candidates", "Emails", "Interview"])
     await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Inbox", exact: true })).toHaveAttribute(
+  await expect(nav.getByRole("link", { name: "Emails", exact: true })).toHaveAttribute(
     "aria-description",
     /1 unread/,
   );
@@ -509,15 +495,15 @@ test("collapsed recruiting navigation retains destinations, unread, search and a
     body: await page.screenshot({ path: info.outputPath("navigation-collapsed-1440.png") }),
     contentType: "image/png",
   });
-  await nav.getByRole("link", { name: "Inbox", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/app\\?view=inbox&role=${appRoleId}$`));
+  await nav.getByRole("link", { name: "Emails", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\?view=inbox&role=all$/);
   await sidebar.getByRole("button", { name: "Expand navigation", exact: true }).click();
   await expect(sidebar.getByRole("button", { name: "All roles", exact: true })).toBeVisible();
   expect(fixture.unknown).toEqual([]);
 });
 
 for (const width of [320, 1440]) {
-  test(`five primary destinations retain scope and old actions at ${width}px`, async ({
+  test(`four primary destinations retain scope and old actions at ${width}px`, async ({
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 900 });
@@ -532,17 +518,16 @@ for (const width of [320, 1440]) {
     await expect(nav.getByRole("link")).toHaveText([
       "Kruit",
       "Candidates",
-      "Sent emails",
-      "Inbox1+",
+      "Emails1+",
       "Interview",
     ]);
-    await expect(nav.getByRole("link", { name: "Inbox", exact: true })).toHaveAttribute(
+    await expect(nav.getByRole("link", { name: "Emails", exact: true })).toHaveAttribute(
       "aria-description",
       /saved.*mail|stored.*mail/i,
     );
     await expect(page.getByRole("button", { name: "New role", exact: true }).first()).toBeVisible();
-    await nav.getByRole("link", { name: "Inbox", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/app\\?view=inbox&role=${appRoleId}$`));
+    await nav.getByRole("link", { name: "Emails", exact: true }).click();
+    await expect(page).toHaveURL(/\/app\?view=inbox&role=all$/);
     if (width < 768)
       await page
         .getByRole("button", { name: /^(Show|Open) navigation$/ })

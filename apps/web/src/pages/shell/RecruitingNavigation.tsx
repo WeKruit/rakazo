@@ -4,13 +4,12 @@ import { RECRUITING_GLOBAL_AGENT_NAME } from "@rakazo/core";
 import { Button, cn, Input, Skeleton } from "@rakazo/ui-web";
 import {
   CalendarDays,
-  Inbox,
+  Mail,
   MessageSquare,
   MoreHorizontal,
   PanelLeft,
   PlusCircle,
   Search,
-  Send,
   Users,
 } from "lucide-react";
 import { Fragment, useRef, useState } from "react";
@@ -335,8 +334,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   }
   const destinations = [
     { view: "contacts", label: t`Candidates`, Icon: Users },
-    { view: "sequence", label: t`Sent emails`, Icon: Send },
-    { view: "inbox", label: t`Inbox`, Icon: Inbox },
+    // Sent mail and replies are one Emails page, one row per person (decided 2026-12-14).
+    { view: "inbox", label: t`Emails`, Icon: Mail },
     { view: "interview", label: t`Interview`, Icon: CalendarDays },
   ] as const;
   // A role is open: the top destinations still mean every role, so only its own links are current.
@@ -344,7 +343,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   const matches = (target: RecruitingWorkspaceView, current: RecruitingWorkspaceView) =>
     current === target ||
     (target === "contacts" && ["shortlist", "results"].includes(current)) ||
-    (target === "sequence" && current === "analytics");
+    (target === "inbox" && ["sequence", "analytics"].includes(current));
   // Kruit and "All roles" each mark a different kind of page, so only one is ever current.
   const workspaceView = [
     "roles",

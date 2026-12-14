@@ -822,6 +822,8 @@ export async function mockRecruitingApp(
             (row.roleId === (input.thread as { roleId: string }).roleId &&
               row.key === (input.thread as { key: string }).key)) &&
           (!input.unreadOnly || isUnread(row)) &&
+          (input.state !== "needs_reply" || !!row.latestIncomingAt) &&
+          (input.state !== "awaiting" || !row.latestIncomingAt) &&
           (!input.query ||
             [row.email.subject, row.email.sender, row.email.body].some((value) =>
               value?.toLowerCase().includes(String(input.query).toLowerCase()),
@@ -921,6 +923,7 @@ export async function mockRecruitingApp(
       value = {
         items: people
           .filter(() => !input.roleId || input.roleId === role?.id)
+          .filter((person) => !input.status || person.status === input.status)
           .map((person) => ({
             ...person,
             roleId: role?.id ?? null,

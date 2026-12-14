@@ -662,7 +662,6 @@ try {
     const pages = [
       ["home", `${ORIGIN}/app`],
       ["contacts", `${ORIGIN}/app?view=contacts&role=all`],
-      ["sequence", `${ORIGIN}/app?view=sequence&role=all`],
       ["inbox", `${ORIGIN}/app?view=inbox&role=all`],
       ["interview", `${ORIGIN}/app?view=interview&role=all`],
       ["role chat", role],
