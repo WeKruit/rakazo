@@ -20,6 +20,13 @@ import { RECRUITING_OPERATOR_EMAIL_DOMAIN } from "./recruiting-bootstrap.js";
  */
 type Db = Pick<PrismaClient, "$queryRaw" | "$executeRaw" | "$transaction">;
 
+/**
+ * People per set: a labeller reads about one profile a minute, and the holdout plan is 30–50
+ * people a role. A larger Results list is sampled at random (a hash of role and person), so the
+ * sample does not follow the search's order.
+ */
+export const LABEL_SET_SIZE = 40;
+
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
 const list = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value)
@@ -91,9 +98,9 @@ export async function adminLabelOverview(db: Db, labellerId: string): Promise<Ad
 }
 
 /**
- * Freeze a staff test role's Results people and current requirements. A role already frozen keeps
- * its first set (the holdout never changes under its labels). Null when the role is missing or not
- * owned by a staff account.
+ * Freeze a staff test role's Results people (a random sample of at most LABEL_SET_SIZE) and its
+ * current requirements. A role already frozen keeps its first set (the holdout never changes under
+ * its labels). Null when the role is missing or not owned by a staff account.
  */
 export async function freezeAdminLabelSet(
   db: Db,
@@ -119,7 +126,9 @@ export async function freezeAdminLabelSet(
       WHERE s."roleId" = ${roleId}
         AND NOT EXISTS (SELECT 1 FROM recruiting_label_set_people p WHERE p."setId" = s.id)
         AND EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o
-          WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey")`,
+          WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey")
+      ORDER BY md5(s."roleId" || c."candidateKey")
+      LIMIT ${LABEL_SET_SIZE}`,
   ]);
   const [summary] = await summaries(db, labellerId, roleId);
   return summary ?? null;
