@@ -1054,7 +1054,9 @@ export function useShellController(visit: string | null) {
     if (!groups.some((group) => group.id === id)) void refreshBots().catch(() => undefined);
     setPanel(null);
     setMobileSidebarOpen(false);
-    navigate(`/app/g/${encodeURIComponent(id)}?view=conversation`);
+    // The role opens on its candidate table, with its chat beside it.
+    setRoleChatOpen(true);
+    navigate(`/app/g/${encodeURIComponent(id)}?view=results`);
   };
   const followRoleOpening = useRoleOpening(visit, activeSnapshot, openDeliveredRole);
   const shellMessages = useShellMessages({

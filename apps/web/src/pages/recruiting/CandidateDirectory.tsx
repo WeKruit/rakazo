@@ -57,7 +57,10 @@ export type CandidateDirectoryProps = {
 const hasRoleAssessment = (row: RoleCandidate) =>
   row.sourced ? row.sourced.origin !== "recruiter_outreach" : row.roleRanking !== undefined;
 
-function directoryProfile(row: RoleCandidate, revision?: ProfileCriterionRevision) {
+export function directoryProfile(
+  row: Pick<RoleCandidate, "sourced" | "crm" | "roleRanking" | "linkedinUrl">,
+  revision?: ProfileCriterionRevision,
+) {
   const fields = withSavedProfile(
     row.sourced?.savedProfile,
     row.sourced?.latestSource?.report?.fields ?? [],
@@ -199,7 +202,7 @@ const Education = memo(function Education({
   );
 });
 
-const Fit = memo(function Fit({
+export const Fit = memo(function Fit({
   sections,
   compact = false,
   expandEvidence = false,
@@ -592,6 +595,16 @@ export function CandidateDirectory({
                 >
                   <Trans>Name</Trans>
                 </th>
+                {showFit ? (
+                  <th scope="col" className="w-64 px-3 py-2 font-medium">
+                    <Trans>Role match grade</Trans>
+                  </th>
+                ) : null}
+                {showQualification ? (
+                  <th scope="col" className="w-48 px-3 py-2 font-medium">
+                    <Trans>Current hard requirements</Trans>
+                  </th>
+                ) : null}
                 <th scope="col" className="w-52 px-3 py-2 font-medium">
                   <Trans>Current role</Trans>
                 </th>
@@ -620,16 +633,6 @@ export function CandidateDirectory({
                 <th scope="col" className="w-28 px-3 py-2 font-medium">
                   <Trans>Date added</Trans>
                 </th>
-                {showQualification ? (
-                  <th scope="col" className="w-48 px-3 py-2 font-medium">
-                    <Trans>Current hard requirements</Trans>
-                  </th>
-                ) : null}
-                {showFit ? (
-                  <th scope="col" className="w-40 px-3 py-2 font-medium">
-                    <Trans>Role match grade</Trans>
-                  </th>
-                ) : null}
                 {renderActions ? (
                   <th scope="col" className="w-56 px-3 py-2 font-medium">
                     <Trans>Actions</Trans>
@@ -674,6 +677,26 @@ export function CandidateDirectory({
                     </div>
                   </div>
                 </th>
+                {showFit ? (
+                  <td className="px-3 py-2">
+                    {hasRoleAssessment(row) ? (
+                      <Fit
+                        ranking={profile.ranking}
+                        sections={profile.sections}
+                        compact
+                        expandEvidence={expandEvidence}
+                      />
+                    ) : null}
+                  </td>
+                ) : null}
+                {showQualification ? (
+                  <td className="px-3 py-2">
+                    <CurrentHardRequirements
+                      qualification={row.sourced?.qualification}
+                      clamp={!expandEvidence}
+                    />
+                  </td>
+                ) : null}
                 <td className="truncate px-3 py-2" title={row.title ?? undefined}>
                   {row.title ?? "—"}
                 </td>
@@ -711,26 +734,6 @@ export function CandidateDirectory({
                     ? new Date(row.sourced.firstDiscoveredAt).toLocaleDateString()
                     : "—"}
                 </td>
-                {showQualification ? (
-                  <td className="px-3 py-2">
-                    <CurrentHardRequirements
-                      qualification={row.sourced?.qualification}
-                      clamp={!expandEvidence}
-                    />
-                  </td>
-                ) : null}
-                {showFit ? (
-                  <td className="px-3 py-2">
-                    {hasRoleAssessment(row) ? (
-                      <Fit
-                        ranking={profile.ranking}
-                        sections={profile.sections}
-                        compact
-                        expandEvidence={expandEvidence}
-                      />
-                    ) : null}
-                  </td>
-                ) : null}
                 {renderActions ? (
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-2">
