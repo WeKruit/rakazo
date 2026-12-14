@@ -692,6 +692,17 @@ export function createGroupRepos(prisma: PrismaClient) {
             where: { id: groupId },
             data: { archivedAt: now, pinned: false },
           });
+          // A role's conversation and its role record are archived together, from the page or
+          // from chat (recruiting.ts archiveRoleInTransaction), so lists and agents agree.
+          await tx.recruitingRole.updateMany({
+            where: {
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              sourceThreadId: current.thread.id,
+              archivedAt: null,
+            },
+            data: { archivedAt: now },
+          });
 
           return { cancelledRunIds: runIds, computers: targets };
         }),
@@ -713,11 +724,22 @@ export function createGroupRepos(prisma: PrismaClient) {
     },
 
     async restoreGroup(actor: Actor, groupId: string) {
-      const restored = await prisma.chatGroup.updateMany({
-        where: { id: groupId, spaceId: actor.spaceId, userId: actor.userId },
-        data: { archivedAt: null },
+      await prisma.$transaction(async (tx) => {
+        const restored = await tx.chatGroup.updateMany({
+          where: { id: groupId, spaceId: actor.spaceId, userId: actor.userId },
+          data: { archivedAt: null },
+        });
+        if (restored.count !== 1) throw new IsolationError();
+        await tx.recruitingRole.updateMany({
+          where: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            sourceThread: { groupId },
+            archivedAt: { not: null },
+          },
+          data: { archivedAt: null },
+        });
       });
-      if (restored.count !== 1) throw new IsolationError();
     },
 
     async removeGroup(actor: Actor, groupId: string) {

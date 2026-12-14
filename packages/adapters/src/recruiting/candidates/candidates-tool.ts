@@ -594,6 +594,7 @@ export async function executeRecruitingCandidatesTool(
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({
+          personKey: person.personKey,
           name: person.name,
           title: person.title,
           company: person.company,
@@ -601,6 +602,7 @@ export async function executeRecruitingCandidatesTool(
           roles: person.roles.map((role) => ({ roleId: role.id, title: role.title })),
           lastContactedAt: person.lastContactedAt,
           lastRepliedAt: person.lastRepliedAt,
+          tags: person.tags,
         })),
       };
     }

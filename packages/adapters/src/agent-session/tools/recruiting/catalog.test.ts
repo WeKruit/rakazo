@@ -217,6 +217,7 @@ describe("recruitingCatalog", () => {
       "recruiting_research",
       "recruiting_role",
       "recruiting_scheduling",
+      "recruiting_sending_address",
       "recruiting_shortlist",
     ]);
   });
