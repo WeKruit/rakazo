@@ -4124,6 +4124,9 @@ function scoreCell(fields: Prisma.Sql) {
     THEN ${fields}->'match_score' ELSE ${fields}->'score' END AS c) cell)`;
 }
 
+/** Added to a declined person's grade order; grade orders themselves stay within 0–6000. */
+const RECRUITER_DECLINED_OFFSET = 10_000;
+
 /** Nonce prefix of the run that grades a conversation's people already saved in Results. */
 export const RECRUITING_GRADE_NONCE_PREFIX = "recruiting-grade:";
 
@@ -4179,13 +4182,17 @@ export function candidateIndexQuery(
   const displayMatches = explicitSource
     ? Prisma.sql`match."rankValue",match."tierValue",match."scoreValue"`
     : Prisma.sql`NULL::bigint AS "rankValue",CASE reviewer.grade WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1 WHEN 'Partial' THEN 2 WHEN 'Uncertain' THEN 3 END AS "tierValue",reviewer.score AS "scoreValue"`;
+  // A person the recruiter turned down for this role (not a fit, or passed) sorts after everyone
+  // else in the grade orders; the grade itself and its group stay as the search gave them (P2).
+  const recruiterOrdered = Prisma.sql`(${rankingValue} + CASE WHEN c.verdict->>'fit' = 'not_fit'
+      OR c.consideration->>'operation' = 'pass' THEN ${RECRUITER_DECLINED_OFFSET} ELSE 0 END)`;
   const sortMatch =
     sort === "ranking"
-      ? rankingValue
+      ? recruiterOrdered
       : !explicitSource && sort === "score"
         ? Prisma.sql`reviewer.score`
         : !explicitSource && sort === "tier"
-          ? rankingValue
+          ? recruiterOrdered
           : !explicitSource && sort === "rank"
             ? Prisma.sql`NULL::bigint`
             : Prisma.sql`match.${Prisma.raw('"' + sort + 'Value"')}`;
@@ -6769,7 +6776,7 @@ export async function listRecruitingCandidates(
         roleId: role.id,
         roleRevisionId: role.currentRevisionId,
         sort: input.sort ?? "ranking",
-        ...(sort === "ranking" ? { rankingProjection: 2 } : {}),
+        ...(sort === "ranking" ? { rankingProjection: 3 } : {}),
         ...(sort === "rank" ? { rankProjection: 3 } : {}),
         ...(sort === "score" ? { scoreProjection: 1 } : {}),
         ...(input.rankingGroup ? { rankingGroup: input.rankingGroup } : {}),
@@ -6789,7 +6796,8 @@ export async function listRecruitingCandidates(
         matchSort &&
         cursor?.value &&
         (sort === "ranking"
-          ? !/^\d+(?:\.\d+)?$/.test(cursor.value) || Number(cursor.value) > 6000
+          ? !/^\d+(?:\.\d+)?$/.test(cursor.value) ||
+            Number(cursor.value) > 6000 + RECRUITER_DECLINED_OFFSET
           : sort === "score"
             ? !/^-?\d+(?:\.\d+)?$/.test(cursor.value) || !Number.isFinite(Number(cursor.value))
             : !/^\d+$/.test(cursor.value) ||
