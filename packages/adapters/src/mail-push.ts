@@ -19,6 +19,15 @@ import { gmailSendersInThreads } from "./recruiting-checkin-mail.js";
 export const INSTANTLY_PUSH_PATH = "/api/v1/mail-push/instantly";
 const INSTANTLY_WEBHOOKS = "https://api.instantly.ai/api/v2/webhooks";
 const REPLY_EVENT = "reply_received";
+/**
+ * The webhook subscribes each own campaign to all of its events (Instantly's documented
+ * "all_events"): replies start the reply check-in, and the events that change a person's row on the
+ * Sent emails page (sent, bounced, unsubscribed) refresh that row at once instead of at the next
+ * 15-minute read. Other events (opens, clicks) are ignored.
+ * https://developer.instantly.ai/guides/webhook-events
+ */
+const HOOK_EVENT = "all_events";
+const OUTREACH_EVENTS = new Set(["email_sent", "email_bounced", "lead_unsubscribed"]);
 
 /** The bearer Instantly sends with each delivery, derived from the deployment's own key. */
 export function instantlyPushToken(apiKey: string): string {
@@ -70,6 +79,10 @@ export async function receiveInstantlyPush(
   payload: unknown,
 ): Promise<number> {
   const event = payload as { event_type?: unknown; campaign_id?: unknown } | null;
+  if (typeof event?.event_type === "string" && OUTREACH_EVENTS.has(event.event_type))
+    return typeof event.campaign_id === "string"
+      ? refreshOutreachPeople(deps, event.campaign_id)
+      : 0;
   if (event?.event_type !== REPLY_EVENT) return 0;
   if (typeof event.campaign_id !== "string") {
     const mailbox = (event as { email_account?: unknown }).email_account;
@@ -101,14 +114,7 @@ export async function receiveInstantlyPush(
   const threads = await checkinThreadsForCampaign(deps.prisma, event.campaign_id);
   for (const threadId of threads) await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
   // The reply also changes that person's row on the Sent emails page.
-  const roleCampaigns = await deps.prisma.recruitingRoleCampaign.findMany({
-    where: { campaignId: event.campaign_id },
-    select: { id: true, userId: true, spaceId: true },
-  });
-  for (const row of roleCampaigns)
-    await deps.jobs.enqueue(
-      outreachSyncJob({ userId: row.userId, spaceId: row.spaceId, roleCampaignId: row.id }),
-    );
+  await refreshOutreachPeople(deps, event.campaign_id);
   // Only owners established by this deployment's campaign can admit an account-mailbox scan.
   const owners = threads.length ? await deps.prisma.thread.findMany({
     where: { id: { in: threads } }, select: { userId: true, spaceId: true }, distinct: ["userId", "spaceId"],
@@ -116,6 +122,22 @@ export async function receiveInstantlyPush(
   const accounts = owners.length ? await offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners, threads) : 0;
   getLogger().info("mail_push.instantly", { campaigns: 1, conversations: threads.length, accounts });
   return threads.length + accounts;
+}
+
+/** Re-reads the Sent emails rows of the roles bound to this campaign; other deployments' are skipped. */
+async function refreshOutreachPeople(
+  deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
+  campaignId: string,
+): Promise<number> {
+  const roleCampaigns = await deps.prisma.recruitingRoleCampaign.findMany({
+    where: { campaignId },
+    select: { id: true, userId: true, spaceId: true },
+  });
+  for (const row of roleCampaigns)
+    await deps.jobs.enqueue(
+      outreachSyncJob({ userId: row.userId, spaceId: row.spaceId, roleCampaignId: row.id }),
+    );
+  return roleCampaigns.length;
 }
 
 /** Campaigns this deployment set up that a reply check-in still reads (as the sweep counts them). */
@@ -146,7 +168,8 @@ export async function recentInstantlyCampaigns(prisma: PrismaClient, now: Date):
 }
 
 /**
- * Keeps one reply webhook per campaign of this deployment, pointed at this deployment, and removes
+ * Keeps one webhook per campaign of this deployment (all its events; an older reply-only one is
+ * replaced), pointed at this deployment, and removes
  * its webhooks for campaigns no longer read. The workspace can be shared with another deployment,
  * so a webhook is always scoped to a campaign: replies to other deployments' campaigns never reach
  * this one. Webhooks pointed elsewhere are left as they are.
@@ -199,7 +222,7 @@ export async function syncInstantlyReplyWebhooks(input: {
     const keep =
       typeof hook.campaign === "string" &&
       wanted.has(hook.campaign) &&
-      hook.event_type === REPLY_EVENT &&
+      hook.event_type === HOOK_EVENT &&
       !kept.has(hook.campaign);
     if (keep) {
       kept.add(hook.campaign as string);
@@ -230,9 +253,9 @@ export async function syncInstantlyReplyWebhooks(input: {
       headers,
       signal: input.signal,
       body: JSON.stringify({
-        name: "Rakazo candidate replies",
+        name: "Rakazo campaign events",
         target_hook_url: target,
-        event_type: REPLY_EVENT,
+        event_type: HOOK_EVENT,
         campaign,
         headers: { authorization: `Bearer ${instantlyPushToken(input.apiKey)}` },
       }),
