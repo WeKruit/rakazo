@@ -4198,6 +4198,30 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       cursor: first.nextCursor!,
     });
     expect(second.items[0]?.candidateKey).toBe("linkedin:/in/ranking-b");
+    // A person the recruiter turned down sorts last in Best match, also across pages
+    // (production review 12-14: a rejected person still led the list).
+    await prisma.recruitingCandidate.update({
+      where: {
+        roleId_candidateKey: { roleId: f.role.role.id, candidateKey: "linkedin:/in/ranking-a" },
+      },
+      data: { verdict: { fit: "not_fit" } },
+    });
+    const declinedFirst = await recruiting.listRecruitingCandidates(prisma, actor, {
+      roleId: f.role.role.id,
+      sort: "ranking",
+      limit: 1,
+    });
+    expect(declinedFirst.items[0]?.candidateKey).toBe("linkedin:/in/ranking-b");
+    const declinedSecond = await recruiting.listRecruitingCandidates(prisma, actor, {
+      roleId: f.role.role.id,
+      sort: "ranking",
+      limit: 1,
+      cursor: declinedFirst.nextCursor!,
+    });
+    expect(declinedSecond.items[0]).toMatchObject({
+      candidateKey: "linkedin:/in/ranking-a",
+      ranking: { group: "unscored" },
+    });
   });
 
   it("sorts a result answered on 0–10 by the score the search sent, unconverted", async () => {

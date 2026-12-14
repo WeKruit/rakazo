@@ -405,7 +405,12 @@ export async function workEstimateAfterAgentRun(
     const started = await startWorkEstimate(prisma, run, {
       ref: id,
       kind: "search",
-      people: binding?.runId === id && binding.maxPeople ? binding.maxPeople : WORK_DEFAULT_PEOPLE,
+      // A re-check of named people carries no list size: its size is the people named (a re-check
+      // of two people showed "Finding about 100 people", production review 12-14).
+      people:
+        binding?.runId === id
+          ? (binding.maxPeople ?? (binding.candidateKeys.length || WORK_DEFAULT_PEOPLE))
+          : WORK_DEFAULT_PEOPLE,
     });
     return started?.estimateMs ? workStartNote("search", started.estimateMs) : null;
   } catch {
