@@ -1,5 +1,7 @@
 # WeKruit 完整产品范围与验收矩阵
 
+> Superseded: the current scope (done, in progress, not done, as verified on production) is [PRODUCT-SCOPE-2026-12.md](PRODUCT-SCOPE-2026-12.md). This file is the 2026-10-19 matrix, kept for history.
+
 更新：2026-10-19。本文与 GOAL.md、PLAN.md 共同定义最终交付。**P0–P6 是第一个闭环里程碑，不能作为整个 Goal 的完成线。** Juicebox、Metix、Grok Bot 研究得到的用户能力都要进入本表、实现与验收；不能仅交付某一个岗位示范、聊天壳或工程检查。
 
 本表原 A–I 139 个动作 ID 与补充动作合计 181 项，是当前完整范围的权威矩阵。M1–M5 均未完成。最新发布与逐项实证以 [PLAN.md](PLAN.md) 和本表末尾为准；历史失败和未收尾回执保留，不用工程检查替代真实验收。
