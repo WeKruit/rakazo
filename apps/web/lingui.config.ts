@@ -37,6 +37,7 @@ const deferredPages = [
   "src/pages/recruiting/CandidateDetailDialog.tsx",
 
   "src/pages/AccountSettingsOverlay.tsx",
+  "src/pages/AdminPage.tsx",
   "src/pages/ActivityList.tsx",
   "src/pages/ArtifactFolders.tsx",
   "src/pages/Artifacts.tsx",
