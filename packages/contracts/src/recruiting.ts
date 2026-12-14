@@ -1646,6 +1646,8 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
   z.strictObject({
     operation: z.literal("contacts"),
     roleId: RecruitingId.optional(),
+    /** The Contacts page's search box: name, title, company or location contains this. */
+    query: z.string().trim().min(1).max(200).optional(),
     contacted: z.boolean().optional(),
     replied: z.boolean().optional(),
     cursor: z

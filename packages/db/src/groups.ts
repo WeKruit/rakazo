@@ -19,9 +19,8 @@ import {
   openRecruitingRoleInTransaction,
   recruitingCrmConversationId,
 } from "./recruiting.js";
-import { roleRequestFacts } from "./recruiting-request-progress.js";
+import { confirmedSearchRunning, roleRequestFacts } from "./recruiting-request-progress.js";
 import { deleteRecruitingRoles } from "./recruiting-role-delete.js";
-import { roleSearch } from "./role-activity.js";
 import { IsolationError } from "./scope.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 import {
@@ -462,11 +461,11 @@ export function createGroupRepos(prisma: PrismaClient) {
         ...(roleOf(group) && !withoutProgress
           ? {
               progress: requestFacts.get(roleOf(group)!)?.progress,
-              searching:
-                !requestFacts.get(roleOf(group)!)?.progress.unconfirmedSearch &&
-                !requestFacts.get(roleOf(group)!)?.progress.searchReadIssue &&
-                (Boolean(requestFacts.get(roleOf(group)!)?.progress.activeSearchRunId) ||
-                  roleSearch(work.get(group.thread!.id)) !== null),
+              searching: ((facts) =>
+                Boolean(facts) &&
+                !facts!.progress.unconfirmedSearch &&
+                !facts!.progress.searchReadIssue &&
+                confirmedSearchRunning(facts!))(requestFacts.get(roleOf(group)!)),
             }
           : {}),
       }));
