@@ -177,11 +177,16 @@ export function approvalVerificationJob(
   };
 }
 
-/** One company-read job at a time; asking again while one waits leaves it as it is. */
-export function recruitingCompaniesReadJob(): BackgroundJob {
+/**
+ * One company-read job at a time; asking again while one waits leaves it as it is. It starts a
+ * minute later, after the save that asked for it has committed its new companies (stage 12-14: a
+ * job that ran at once missed the companies of the save still in progress).
+ */
+export function recruitingCompaniesReadJob(now = Date.now()): BackgroundJob {
   return {
     name: "recruiting_companies.read",
     payload: {},
+    availableAt: new Date(now + 60_000),
     replaceKey: "recruiting_companies.read",
     keepExisting: true,
   };
