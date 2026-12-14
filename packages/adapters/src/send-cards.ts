@@ -12,9 +12,9 @@ import {
   earlierConfirmedSends,
 } from "@rakazo/db";
 import { calendarGuests, type SendCardDisplay } from "./approval-ask.js";
-import { describeSend, sendCard } from "./campaign-send-card.js";
+import { connectorRead, describeSend, sendCard } from "./campaign-send-card.js";
 import { recruiterScreenLanguage } from "./recruiter-language.js";
-import { repeatedSendRefusal } from "./campaign-send-record.js";
+import { sendingElsewhere } from "./campaign-send-record.js";
 import { gmailReplyCard, gmailSenderForCard, isGmailReplySend } from "./gmail-reply-approval.js";
 import {
   GOOGLE_CALENDAR_EVENT_WRITES,
@@ -157,17 +157,18 @@ async function activationCard(
       "No campaign_id, and this conversation has no role campaign. Nothing was sent.",
     );
   const emails = display.recipients.map((recipient) => recipient.email);
-  // Someone this account already sent a first email from another campaign: refused without
-  // resend; with it, the card shows when.
-  const repeats = emails.length
-    ? await earlierConfirmedSends(input.prisma, input.context.spaceId, campaignId, emails, {
-        userId: input.context.userId,
-        roleId: input.roleId,
-      })
-    : new Map<string, string>();
+  // People already emailed a first email (by this role's earlier sends, or by another role's
+  // email that is sending or has sent) are shown as such on this one card; confirming it
+  // confirms emailing them again (P17: one confirmation per send).
+  const { repeats, elsewhere } = await earlierFirstEmails(input, campaignId, emails);
   display.recipients = display.recipients.map((recipient) => {
     const at = repeats.get(recipient.email.toLowerCase());
-    return at ? { ...recipient, alreadyEmailedAt: at } : recipient;
+    const from = elsewhere.get(recipient.email.toLowerCase());
+    return {
+      ...recipient,
+      ...(at ? { alreadyEmailedAt: at } : {}),
+      ...(from ? { alreadyEmailedFrom: from } : {}),
+    };
   });
   const stops = emails.length
     ? await outreachStops(input.prisma, input.context, input.roleId, emails)
@@ -182,7 +183,6 @@ async function activationCard(
   ];
   const refusal =
     (stops.size ? outreachStopRefusal(stops) : undefined) ??
-    (repeats.size && args.resend !== true ? repeatedSendRefusal(repeats) : undefined) ??
     display.refusal ??
     (display.firstEmail === null
       ? "Nothing was sent: this role has no email saved yet."
@@ -195,13 +195,16 @@ async function activationCard(
       : undefined);
   if (refusal) throw new Error(refusal);
   const card = sendCard(display, args.send_now === true);
+  const repeated = [...new Set([...repeats.keys(), ...elsewhere.keys()])].sort();
   return {
-    request: args,
+    // The card shows who was already emailed, so its approval is the recruiter's resend.
+    request: repeated.length ? { ...args, resend: true } : args,
     display: { instantlyActivation: display, language: await recruiterScreenLanguage(input.prisma, input.context) },
     // The executor's keys: the send checks this hash, and a waiting card is found by it.
     evidence: {
       instantlyActivationCard: campaignSendCardHash(card),
       instantlyActivationShown: card,
+      instantlyActivationRepeats: repeated,
       instantlyActivationTarget: {
         campaignId,
         roleId: input.roleId,
@@ -212,6 +215,32 @@ async function activationCard(
       },
     },
   };
+}
+
+/** Who of a send already got a first email: when (this role's sends) and from which other role. */
+async function earlierFirstEmails(
+  input: SendCardInput & { route: ConnectorRoute & { resourceId: string } },
+  campaignId: string,
+  emails: string[],
+): Promise<{ repeats: Map<string, string>; elsewhere: Map<string, string> }> {
+  if (!emails.length) return { repeats: new Map(), elsewhere: new Map() };
+  const read = connectorRead(input.connector, input.route, input.executionId, input.context);
+  const [repeats, elsewhere] = await Promise.all([
+    earlierConfirmedSends(input.prisma, input.context.spaceId, campaignId, emails, {
+      userId: input.context.userId,
+      roleId: input.roleId,
+    }),
+    sendingElsewhere(
+      input.prisma,
+      async (id) => {
+        const campaign = await read("native_instantly_get_campaign", { campaign_id: id });
+        if (!campaign) throw new Error("unread");
+        return campaign;
+      },
+      { spaceId: input.context.spaceId, serverId: input.route.resourceId, campaignId, emails },
+    ),
+  ]);
+  return { repeats, elsewhere };
 }
 
 /**
@@ -268,6 +297,22 @@ export async function activationCardChanged(
   )
     return "Nothing was sent: the role's email, sender, connection or sending status changed after approval.";
   if (display.refusal) return display.refusal;
+  const shownRepeats = (shown as { instantlyActivationRepeats?: unknown } | null)
+    ?.instantlyActivationRepeats;
+  if (input.args.resend === true && campaignId) {
+    // The approval covers the repeats its card showed; anyone emailed since needs a new card.
+    const { repeats, elsewhere } = await earlierFirstEmails(
+      { ...input, route: { ...route, resourceId: route.resourceId } },
+      campaignId,
+      display.recipients.map((recipient) => recipient.email),
+    );
+    const known = new Set(Array.isArray(shownRepeats) ? shownRepeats : []);
+    const fresh = [...new Set([...repeats.keys(), ...elsewhere.keys()])].filter(
+      (email) => !known.has(email),
+    );
+    if (fresh.length)
+      return `Nothing was sent: ${fresh.join(", ")} got a first email from another send after this card was shown.`;
+  }
   return campaignSendCardHash(sendCard(display, input.args.send_now === true)) === saved
     ? undefined
     : "Nothing was sent: the emails or people changed after this card was shown, so it no longer shows what would go out.";

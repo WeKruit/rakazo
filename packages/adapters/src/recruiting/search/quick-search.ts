@@ -38,6 +38,13 @@ const TIMEOUT_MS = 15_000;
 const PROFILE_TEXT_MAX = 12_000;
 /** The most people one quick search returns before exclusions; the per-run paid-test cap. */
 const QUICK_PEOPLE_MAX = 25;
+/**
+ * The most new people one quick search pays for (recruiter 2026-12-14: the quick search shows the
+ * first three or four so the start feels fast; most people, the first ten included, come from the
+ * deep search for quality). People already found for this account's other roles are reused up to
+ * the full number wanted (recruiter 2026-12-13).
+ */
+const QUICK_FRESH_MAX = 4;
 export const QUICK_SEARCH_TOOL = "web_search_advanced_exa";
 const WAKE_PREFIX = "recruiting-quick-search:";
 /** How much of a chosen passage the reason quotes per requirement. */
@@ -252,7 +259,7 @@ export async function runQuickPeopleSearch(
     return tier === "Strong" || tier === "Promising";
   });
   for (const person of reused) excluded.add(person.key);
-  const stillWanted = wanted - reused.length;
+  const stillWanted = Math.min(QUICK_FRESH_MAX, wanted - reused.length);
   let found: Awaited<ReturnType<typeof searchPeople>> = { results: [], costUsd: 0 };
   if (stillWanted > 0) {
     try {

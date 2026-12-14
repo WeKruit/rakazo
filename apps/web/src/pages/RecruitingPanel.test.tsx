@@ -1696,6 +1696,8 @@ it.each(["results", "shortlist", "contacts"] as const)(
         [...view.container.querySelectorAll("thead th")].map((cell) => cell.textContent),
       ).toEqual([
         "Name",
+        "Role match grade",
+        "Current hard requirements",
         "Current role",
         "Company",
         "Location",
@@ -1703,8 +1705,6 @@ it.each(["results", "shortlist", "contacts"] as const)(
         "Outreach",
         "Owner",
         "Date added",
-        "Current hard requirements",
-        "Role match grade",
         "Actions",
       ]);
       expect(api.correspondence).toHaveBeenCalledExactlyOnceWith({
@@ -7388,6 +7388,8 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
   expect(view.container.querySelector("tbody")?.textContent).toContain("Nav Person");
   expect([...view.container.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
     "Name",
+    "Role match grade",
+    "Current hard requirements",
     "Current role",
     "Company",
     "Location",
@@ -7395,8 +7397,6 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
     "Outreach",
     "Owner",
     "Date added",
-    "Current hard requirements",
-    "Role match grade",
     "Actions",
   ]);
   expect(api.setCandidateShortlist).not.toHaveBeenCalled();

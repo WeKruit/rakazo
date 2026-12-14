@@ -58,14 +58,6 @@ export async function confirmedRecipients(
   );
 }
 
-/** What the agent is told instead of a card when people were already emailed elsewhere. */
-export function repeatedSendRefusal(repeats: Map<string, string>): string {
-  const who = [...repeats].map(
-    ([email, at]) => `${email} (${at.slice(0, 16).replace("T", " ")} UTC)`,
-  );
-  return `Nothing was sent and no card was shown: the recruiter already approved a first email to ${who.join(", ")} from another role, queued or sent.`;
-}
-
 /**
  * People of a send whom another of this account's role campaigns already holds while it is
  * sending or has sent, so they are or were emailed from it; keyed by email, valued by its name.
@@ -101,7 +93,11 @@ export async function sendingElsewhere(
     });
     // Active (1) or completed (3): its people are being or have been emailed.
     if (campaign?.status !== 1 && campaign?.status !== 3) continue;
-    const name = typeof campaign.name === "string" ? campaign.name : "another role";
+    // Role emails are named after their role; a legacy "[role <id>]" tag is not for people.
+    const name =
+      typeof campaign.name === "string"
+        ? campaign.name.replace(/\s*\[role [^\]]*\]\s*/gi, " ").trim() || campaign.name
+        : "another role";
     for (const email of held) if (!found.has(email)) found.set(email, name);
   }
   return found;

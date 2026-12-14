@@ -80,6 +80,9 @@ export function formatCampaignApproval(
               ),
           ]
         : []),
+      ...(r.alreadyEmailedFrom
+        ? ["  " + field("Already gets a first email from", "已在其他职位收到首封邮件", r.alreadyEmailedFrom)]
+        : []),
       ...(r.firstEmail ? emailLines(r.firstEmail, "  ") : []),
       ...(r.followUps ? followUps(r.followUps, "  ") : []),
     ]),
