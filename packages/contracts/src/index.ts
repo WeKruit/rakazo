@@ -1,3 +1,4 @@
+export * from "./admin-labels.js";
 export * from "./admin-pool.js";
 export * from "./ai-consent.js";
 export * from "./attachments.js";
