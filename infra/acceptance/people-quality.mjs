@@ -9,7 +9,10 @@
 export const PEOPLE_LABELS = ["contact_now", "explore", "verify_first", "do_not_contact"];
 const VALUABLE = new Set(["contact_now", "explore"]);
 const PER_CALL = 15;
-const MAX_PEOPLE = 60;
+const PROFILE_CHARS = 8000;
+/** How many people a recruiter reads in their ten minutes: the PM's fixed read (fieldbook 12-14 §03),
+ * kept apart from the search target. 10 and 20 are reported beside it. */
+export const READ_K = 12;
 
 export const peopleQualityRules = `You are a senior agency headhunter reviewing the people an AI sourcer found for a client role. For each person decide whether you would reach out, reading their saved profile the way an experienced recruiter would:
 - Judge real work: projects, responsibilities, systems built, results, seniority. Infer reasonably from adjacent experience (a vLLM core contributor fits an inference-optimization role even without the word "latency"; an engineer who led Mandarin-speaking enterprise deals likely works in Mandarin). Unknowns are allowed: a strong profile silent on one requirement is still worth a conversation.
@@ -34,14 +37,17 @@ export function personForReview(person) {
     education: saved.education?.map(({ school_name, degree, field_of_study, end_date }) => ({ school_name, degree, field_of_study, end_date })),
     stated: saved.profileEvidence?.map(({ section, value }) => ({ section, value })),
   };
+  // Without a saved full profile, the fields the search saved about the person, as the drawer shows them.
+  const text = JSON.stringify(profile ?? person.sourceFields ?? null);
   return {
     key: person.candidateKey,
     name: person.name,
     title: person.title,
     company: person.company,
     location: person.location,
-    // Without a saved full profile, the fields the search saved about the person, as the drawer shows them.
-    profile: JSON.stringify(profile ?? person.sourceFields ?? null).slice(0, 8000),
+    profile: text.slice(0, PROFILE_CHARS),
+    // A cut profile is the eval's blind spot, not the product's: reported so it is never read as a miss.
+    truncated: text.length > PROFILE_CHARS,
   };
 }
 
@@ -62,13 +68,42 @@ export function validLabels(keys) {
 }
 
 const rate = (part, whole) => (whole ? Math.round((part / whole) * 100) / 100 : null);
+const labelOf = (labels, key) => {
+  const entry = labels.get(key);
+  return typeof entry === "string" ? entry : entry?.label;
+};
 
 /**
- * The PM's measures over one role's labelled people. `people` is the role's Results in its default
- * Best match order, each with firstDiscoveredAt; `labels` maps a person's key to the judge's label.
+ * What a recruiter reading the first `k` people in this order sees. `order` is every saved person's
+ * key in Best match order, judged or not: a person without a label still takes a reading place.
+ * `labels` maps a key to a label (or a judge entry with one). The ceiling is how many people worth
+ * contacting first could fit in k places at all, so a short read is not scored against a long list.
+ */
+export function readingCoverage(order, labels, k) {
+  const read = order.slice(0, k);
+  const contactNow = (key) => labelOf(labels, key) === "contact_now";
+  const contactNowTotal = order.filter(contactNow).length;
+  const contactNowSeen = read.filter(contactNow).length;
+  return {
+    k,
+    read: read.length,
+    judged: read.filter((key) => labels.has(key)).length,
+    contactNowSeen,
+    contactNowTotal,
+    ceiling: Math.min(k, contactNowTotal),
+    valuableSeen: read.filter((key) => VALUABLE.has(labelOf(labels, key))).length,
+    density: rate(contactNowSeen, read.length),
+  };
+}
+
+/**
+ * The PM's measures over one role's labelled people. `people` is the role's whole Results list in its
+ * default Best match order, each with firstDiscoveredAt; `labels` maps a person's key to the judge's
+ * label. `target` is the search target and `readK` the recruiter's fixed read; they are kept apart
+ * (fieldbook 12-14 §03: the target as the read cut made every miss vanish once it reached 60).
  * The feedback split is the recruiter's own first decision on a person (decisionAt), from the records.
  */
-export function peopleQualityMetrics({ people, labels, target, requestedAt }) {
+export function peopleQualityMetrics({ people, labels, target, readK = READ_K, requestedAt }) {
   const labelled = people.filter((person) => labels.has(person.candidateKey));
   const label = (person) => labels.get(person.candidateKey);
   const valuable = labelled.filter((person) => VALUABLE.has(label(person).label));
@@ -85,14 +120,19 @@ export function peopleQualityMetrics({ people, labels, target, requestedAt }) {
     rate(group.filter((person) => VALUABLE.has(label(person).label)).length, group.length);
   const before = feedbackAt ? labelled.filter((p) => p.firstDiscoveredAt && p.firstDiscoveredAt <= feedbackAt) : [];
   const after = feedbackAt ? labelled.filter((p) => p.firstDiscoveredAt && p.firstDiscoveredAt > feedbackAt) : [];
-  // Best match order as the recruiter reads it: stopping after `target` people, who worth
-  // contacting first is never seen (PM v2: 7 of 22 priority people below the cut).
-  const cut = target ?? labelled.length;
-  const belowCut = labelled
-    .filter((person, index) => index >= cut && label(person).label === "contact_now")
+  const order = people.map((person) => person.candidateKey);
+  const unreviewed = people.length - labelled.length;
+  // Who worth contacting first sits below the recruiter's read, by place in the whole list. With an
+  // unjudged tail this is a lower bound and belowCutComplete says so.
+  const belowCut = people
+    .filter((person, index) => index >= readK && label(person)?.label === "contact_now")
     .map((person) => person.name ?? person.candidateKey);
   return {
+    searchTarget: target ?? null,
+    readK,
+    totalSaved: people.length,
     reviewed: labelled.length,
+    unreviewed,
     counts: Object.fromEntries(PEOPLE_LABELS.map((name) => [name, labelled.filter((p) => label(p).label === name).length])),
     wouldContactRate: contactRate(labelled),
     obviousMismatchRate: rate(labelled.filter((p) => label(p).obviousMismatch).length, labelled.length),
@@ -100,7 +140,9 @@ export function peopleQualityMetrics({ people, labels, target, requestedAt }) {
     firstValuableSeconds: seconds(firstValuable),
     feedbackImprovement:
       before.length && after.length ? Math.round((contactRate(after) - contactRate(before)) * 100) / 100 : null,
+    reading: Object.fromEntries([10, readK, 20].map((k) => [`k${k}`, readingCoverage(order, labels, k)])),
     priorityBelowCut: belowCut,
+    belowCutComplete: unreviewed === 0,
   };
 }
 
@@ -108,21 +150,30 @@ export function peopleQualityMetrics({ people, labels, target, requestedAt }) {
  * Reads the role's Results in Best match order and has the judge label each person. `rpc` is the
  * play's signed-in client, `ask(system, prompt, validate)` the judge model.
  */
-export async function peopleQuality({ rpc, ask, role, target, requestedAt }) {
+export async function peopleQuality({ rpc, ask, role, target, readK, requestedAt }) {
+  // The whole list, not the first 60 (fieldbook 12-14 §03): a target of 200 read only to 60 reported
+  // no one missed. A key seen twice means the order moved while paging; that is reported, never merged.
   const people = [];
+  const seen = new Set();
+  const repeatedKeys = [];
   let cursor;
-  while (people.length < MAX_PEOPLE) {
+  do {
     const page = await rpc("recruiting/listCandidates", {
       roleId: role.roleId,
       sort: "ranking",
       kind: "candidate",
-      limit: Math.min(100, MAX_PEOPLE - people.length),
+      limit: 100,
       ...(cursor ? { cursor } : {}),
     });
-    people.push(...page.items);
+    for (const item of page.items) {
+      if (seen.has(item.candidateKey)) repeatedKeys.push(item.candidateKey);
+      else {
+        seen.add(item.candidateKey);
+        people.push(item);
+      }
+    }
     cursor = page.nextCursor;
-    if (!cursor) break;
-  }
+  } while (cursor);
   if (!people.length) return null;
   for (const person of people) {
     if (person.savedProfile) continue;
@@ -142,12 +193,63 @@ export async function peopleQuality({ rpc, ask, role, target, requestedAt }) {
   }
   return {
     role: role.name,
-    ...peopleQualityMetrics({ people, labels, target, requestedAt }),
+    ...peopleQualityMetrics({ people, labels, target, readK, requestedAt }),
+    snapshot: { stable: repeatedKeys.length === 0, repeatedKeys },
     // Judged on name and title alone: their labels say little about the search.
     withoutProfileText: people.filter((person) => !person.savedProfile && !person.sourceFields).length,
+    truncatedProfiles: people.filter((person) => personForReview(person).truncated).length,
     people: people.map((person) => ({
       name: person.name ?? person.candidateKey,
       ...labels.get(person.candidateKey),
     })),
   };
+}
+
+/**
+ * Two orders of the same people under the same labels and read K (an experiment against its
+ * baseline, fieldbook 12-14 §08.1): who entered the read, who was pushed out, and the net change in
+ * people worth contacting first. Reasons travel with each person when the variant gives one.
+ */
+export function compareOrders({ baseline, variant, labels, k, reasons = new Map() }) {
+  const before = new Set(baseline.slice(0, k));
+  const after = new Set(variant.slice(0, k));
+  const describe = (key) => ({ key, label: labelOf(labels, key) ?? null, ...(reasons.has(key) ? { why: reasons.get(key) } : {}) });
+  const base = readingCoverage(baseline, labels, k);
+  const next = readingCoverage(variant, labels, k);
+  return {
+    k,
+    entered: variant.slice(0, k).filter((key) => !before.has(key)).map(describe),
+    pushedOut: baseline.slice(0, k).filter((key) => !after.has(key)).map(describe),
+    contactNowSeen: { baseline: base.contactNowSeen, variant: next.contactNowSeen, ceiling: next.ceiling },
+    netContactNow: next.contactNowSeen - base.contactNowSeen,
+  };
+}
+
+/**
+ * A frozen set replayed without any model or search call: each role's (or snapshot's) order read at
+ * its K against the frozen labels. Same input, same numbers, every time.
+ */
+export function replayFrozen(set) {
+  const labels = new Map((set.people ?? set.roles.flatMap((role) => role.people)).map((p) => [p.key, p.label]));
+  const lists = set.roles ?? set.snapshots;
+  return lists.map((list) => ({
+    role: list.role,
+    ...(list.snapshot ? { snapshot: list.snapshot } : {}),
+    total: list.order.length,
+    ...readingCoverage(list.order, labels, list.readK),
+    // The whole list in blocks of the read, so a long tail's quality is visible, not just the head.
+    blocks: list.order.length > list.readK * 3
+      ? [[0, 12], [12, 24], [24, 36], [36, 60], [60, 100], [100, list.order.length]]
+          .filter(([from]) => from < list.order.length)
+          .map(([from, to]) => {
+            const slice = list.order.slice(from, to);
+            return { places: `${from + 1}-${from + slice.length}`, contactNow: slice.filter((key) => labels.get(key) === "contact_now").length, of: slice.length };
+          })
+      : undefined,
+  }));
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href && process.argv[2] === "--replay") {
+  const { readFile } = await import("node:fs/promises");
+  for (const file of process.argv.slice(3)) console.log(JSON.stringify(replayFrozen(JSON.parse(await readFile(file, "utf8"))), null, 1));
 }
