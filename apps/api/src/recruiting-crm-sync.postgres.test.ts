@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { Actor, RecruitingCrmDataInput, RecruitingCrmDataOutput } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  archiveRecruitingCrmOutsideOrganizations,
   createDb,
   listSyncedRecruitingCrmRoleContacts,
   listSyncedRecruitingSequenceStats,
@@ -818,6 +819,62 @@ describePostgres("CRM sync (PostgreSQL)", () => {
     expect(
       await prisma.recruitingCrmContact.count({ where: { ...scoped(actor), archivedAt: null } }),
     ).toBe(3);
+  });
+
+  it("archives the copy of an organization the owner left and restores it when they return", async () => {
+    await runAll(actor, crm.read);
+    const active = async () => ({
+      contacts: await prisma.recruitingCrmContact.count({ where: { ...scoped(actor), archivedAt: null } }),
+      roles: await prisma.recruitingCrmRole.count({ where: { ...scoped(actor), archivedAt: null } }),
+      links: await prisma.recruitingCrmRoleContact.count({
+        where: { archivedAt: null, role: scoped(actor) },
+      }),
+    });
+    const before = await active();
+    expect(before.contacts).toBeGreaterThan(0);
+    expect(before.links).toBeGreaterThan(0);
+    const leftEveryOrganization: typeof crm.read = async (request) => {
+      const result = await crm.read(request);
+      return result.operation === "memberships"
+        ? { ...result, sources: result.sources.map((source) => ({ ...source, memberships: [] })) }
+        : result;
+    };
+    expect(await runAll(actor, leftEveryOrganization, true)).toMatchObject({
+      contacts: { archived: before.contacts },
+    });
+    expect(await active()).toEqual(before);
+    await prisma.$executeRaw`DELETE FROM recruiting_contact_people_pending
+      WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+    expect(await runAll(actor, leftEveryOrganization)).toMatchObject({
+      roles: { archived: before.roles },
+      contacts: { archived: before.contacts },
+      links: { archived: before.links },
+    });
+    expect(await active()).toEqual({ contacts: 0, roles: 0, links: 0 });
+    // Archiving signals the account once (a whole Contacts build), never per archived row.
+    const queued = await prisma.$queryRaw<{ person_key: string }[]>`
+      SELECT DISTINCT person_key FROM recruiting_contact_people_pending
+      WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+    expect(queued).toEqual([{ person_key: "*" }]);
+    expect(await prisma.recruitingCrmContact.count({ where: scoped(actor) })).toBe(before.contacts);
+    await runAll(actor, crm.read);
+    expect(await active()).toEqual(before);
+    // One bounded batch per call, links before contacts before roles, until nothing is left.
+    const batch = () =>
+      archiveRecruitingCrmOutsideOrganizations(prisma, actor, [], {
+        dryRun: false,
+        now: new Date(),
+        limit: 1,
+      });
+    const order: string[] = [];
+    for (let left = await batch(); left.more; left = await batch())
+      order.push(left.links ? "link" : left.contacts ? "contact" : "role");
+    expect(order).toEqual([
+      ...Array(before.links).fill("link"),
+      ...Array(before.contacts).fill("contact"),
+      ...Array(before.roles).fill("role"),
+    ]);
+    expect(await active()).toEqual({ contacts: 0, roles: 0, links: 0 });
   });
 
   it("leaves a role's links alone when its read fails", async () => {

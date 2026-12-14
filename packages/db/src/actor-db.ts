@@ -56,6 +56,7 @@ export const actorRlsTables = [
   "recruiting_reminders",
   "recruiting_candidate_notes",
   "recruiting_saved_profiles",
+  "recruiting_profile_companies",
   "recruiting_contact_tags",
   "recruiting_contact_people",
   "recruiting_contact_person_roles",
