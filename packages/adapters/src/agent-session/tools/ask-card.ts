@@ -1,6 +1,5 @@
 import type { AskRequestedSchema } from "@rakazo/contracts";
 import { containsSecret, redactSecrets } from "@rakazo/core";
-import { sendCompletionEmailIfDone } from "../../completion-email.js";
 import { notifyRun, publishMessage } from "../run-projection.js";
 import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
 
@@ -66,11 +65,6 @@ export async function showAskCard(
     botId: bot.id,
     threadId: thread.id,
   });
-  await sendCompletionEmailIfDone(
-    deps,
-    { ...run, threadId: thread.id },
-    { text: safeText, groupId: thread.groupId, continuing: false, question: true },
-  );
   return true;
 }
 

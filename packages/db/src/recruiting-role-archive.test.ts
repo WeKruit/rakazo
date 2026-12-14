@@ -79,6 +79,8 @@ function fake(counts = { candidates: 0 }) {
     },
     recruitingRoleRevision: { findFirst: async () => ({ ...revision }) },
     recruitingCandidate: { count: async () => counts.candidates },
+    // The role's conversation follows its archive state (role-activity.postgres.test.ts).
+    chatGroup: { updateMany: async () => ({ count: 1 }) },
   };
   const prisma = {
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),

@@ -4,7 +4,7 @@ import type { PrismaClient } from "./client.js";
 import type { RoleRequestFacts } from "./recruiting-request-progress.js";
 import { shownPeopleRecheck } from "./recruiting-assessments.js";
 import { requestPeople } from "./recruiting-request-count.js";
-import { roleRequestFacts, supersededSearch } from "./recruiting-request-progress.js";
+import { requestSearchRunning, roleRequestFacts, supersededSearch } from "./recruiting-request-progress.js";
 
 type StateDb = Pick<PrismaClient, "$queryRaw" | "user" | "recruitingCandidateOccurrence">;
 
@@ -39,7 +39,7 @@ export async function roleRequestState(
     grade: facts.grades.get(key) ?? null,
     shownInList: facts.shownInList.get(key) ?? null,
   });
-  const searching = !progress.stopped && (facts.searching || Boolean(progress.activeSearchRunId));
+  const searching = requestSearchRunning(facts);
   // Round AM change-mid: with only `searching`, the role waited for a search started before a
   // must-have was added (the gate lets the search for the current requirements start), and people
   // that search saved afterwards were never re-checked because only the save listed who needs it.
@@ -66,11 +66,13 @@ export async function roleRequestState(
     // already confirmed-only, but no read said so and Kruit told them the rule was not applied yet.
     ...(facts.countedOnlyOnceConfirmed.length ? { countedOnlyOnceConfirmed: facts.countedOnlyOnceConfirmed } : {}),
     ...(superseded ? { runningSearchForEarlierRequirements: true } : {}),
+    // People in Results, not only those shown in chat (stage PM14 12-14: a field named "shown…"
+    // listed ten while the chat showed nine, and the role told the recruiter "all ten shown").
     ...(recheck.notStarted.length || recheck.running.length
-      ? { shownNeedingRecheck: [...recheck.notStarted, ...recheck.running] }
+      ? { needingRecheck: [...recheck.notStarted, ...recheck.running] }
       : {}),
     ...(recheck.finishedWithoutResult.length
-      ? { shownRecheckedWithoutResult: recheck.finishedWithoutResult }
+      ? { recheckedWithoutResult: recheck.finishedWithoutResult }
       : {}),
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),

@@ -1621,6 +1621,13 @@ async function archiveRoleInTransaction(
     data: { archivedAt: archiving ? new Date() : null },
   });
   if (changed.count !== 1) throw new RecruitingConflictError();
+  // The role's conversation follows, as the page's Archive and Restore do (groups.ts
+  // archiveGroup / restoreGroup), so role lists, chat lists and agents read one state. Runs keep
+  // going: the asking turn is one of them and ends on its own reply.
+  await tx.chatGroup.updateMany({
+    where: { thread: { id: role.sourceThreadId }, spaceId: actor.spaceId, userId: actor.userId },
+    data: archiving ? { archivedAt: new Date(), pinned: false } : { archivedAt: null },
+  });
   return {
     workspace: await roleSnapshot(tx, await requireRole(tx, actor, role.id)),
     changed: true,

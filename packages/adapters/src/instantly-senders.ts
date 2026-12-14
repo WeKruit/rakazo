@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
+import { mailboxOrderJob } from "@rakazo/adapter-kit";
 import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
@@ -18,7 +19,13 @@ import {
 } from "@rakazo/db";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import { freeAddressRequest, orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
+import {
+  freeAddressFromPool,
+  freeAddressRequest,
+  orderedAccounts,
+  paidMailboxesHeld,
+  requestFreeAddress,
+} from "./mailbox-orders.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -65,7 +72,7 @@ export function isSenderRead(name: string, args: Record<string, unknown>): boole
 export function noSelfSetup(ownEmail: boolean) {
   return ownEmail
     ? "No outreach mailbox: this account sends from the recruiter's own Gmail."
-    : "No sending email yet. The account's free sending address is requested on Home (Get set up) or in Settings, Usage.";
+    : "No sending email yet. The account's free sending address is requested on Home (Get set up), in Settings, Usage, or with recruiting_sending_address claim.";
 }
 
 /**
@@ -502,6 +509,46 @@ export async function accountSendingAddress(
     select: { email: true },
   });
   return assigned?.email ?? null;
+}
+
+/** Why an account cannot ask for its free sending address. */
+export class FreeAddressRefused extends Error {
+  constructor(
+    readonly reason: "no_plan" | "has_address",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * The account's one free sending address, asked for with the name candidates see on it: from the
+ * Home setup and Usage pages (onboarding.claimAddress) and from chat (recruiting_sending_address),
+ * one write either way. A second call returns the first request. Ready pool mailboxes first, up to
+ * the plan's allowance; else one is ordered on our domain (docs/superpowers/plans/
+ * 2026-12-13-free-sending-address.md).
+ */
+export async function claimFreeSendingAddress(
+  deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+  names: { firstName: string; lastName: string },
+) {
+  const { prisma } = deps;
+  const existing = await freeAddressRequest(prisma, context.userId);
+  if (existing) return existing;
+  if (!(await accountPlan(prisma, context.userId)))
+    throw new FreeAddressRefused("no_plan", "This account's sending is set up by us.");
+  if (await accountSendingAddress(prisma, context))
+    throw new FreeAddressRefused("has_address", "This account already has a sending address.");
+  if (!(await requestFreeAddress(prisma, context.userId, names)))
+    return (await freeAddressRequest(prisma, context.userId))!;
+  // The confirmed name is the one candidates see on every address and in the signature.
+  const name = [names.firstName, names.lastName].filter(Boolean).join(" ");
+  await prisma.user.update({ where: { id: context.userId }, data: { name } });
+  const [first] = await claimPlanPoolMailboxes(prisma, context);
+  if (first) await freeAddressFromPool(prisma, context.userId, first);
+  else await deps.jobs.enqueue(mailboxOrderJob(context.userId));
+  return (await freeAddressRequest(prisma, context.userId))!;
 }
 
 /**

@@ -293,6 +293,18 @@ export function createClaudeToolServer(
             },
             {
               _meta: { "anthropic/alwaysLoad": true },
+              name: "archive_role",
+              description:
+                "Archive an open role and its conversation, as the sidebar's Archive does; restore_role brings it back. Pass its exact roleId.",
+              inputSchema: {
+                type: "object" as const,
+                properties: { roleId: { type: "string", minLength: 1 } },
+                required: ["roleId"],
+                additionalProperties: false,
+              },
+            },
+            {
+              _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
                 "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. It delivers the original assignment to the role (assignmentDispatched); when that is false, send it to the returned role address with native SendMessage.",
@@ -474,7 +486,7 @@ export function createClaudeToolServer(
       });
       return decision("allow");
     }
-    if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
+    if ((name === "new_role" || name === "restore_role" || name === "archive_role") && peer.title === "kruit") {
       const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string; originalTermsUnchanged?: unknown };
       const original = source(args.recruiterMessageId);
       if (!original)
@@ -716,6 +728,11 @@ export function createClaudeToolServer(
           },
         ],
       };
+    }
+    if (item.name === "archive_role") {
+      const { roleId } = item.args;
+      if (typeof roleId !== "string" || !roleId) throw new Error("A saved role ID is required.");
+      return { content: [{ type: "text", text: JSON.stringify(await peer.archiveRole(roleId)) }] };
     }
     if (item.name === "restore_role") {
       const { roleId } = item.args;

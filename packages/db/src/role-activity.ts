@@ -5,7 +5,7 @@ import type { PrismaClient } from "./client.js";
 import { originalRecruiterMessageId } from "./messages.js";
 import { gmailDelivery } from "./recruiting-gmail-send-records.js";
 import { campaignSendReceipt } from "./mail-replies.js";
-import { type RecruitingRequestProgress, roleRequestFacts } from "./recruiting-request-progress.js";
+import { type RecruitingRequestProgress, confirmedSearchRunning, roleRequestFacts } from "./recruiting-request-progress.js";
 
 // What each role is doing and what changed in it, as counts read from its records (P9: no stage
 // is derived, nothing reads words). The run facts and the role link read this one source, so
@@ -265,12 +265,10 @@ export async function readRoleActivity(
             search:
               facts.progress.unconfirmedSearch ||
               facts.progress.searchDelivery ||
-              facts.progress.searchReadIssue
+              facts.progress.searchReadIssue ||
+              !confirmedSearchRunning(facts)
                 ? null
-                : (roleSearch(conversation) ??
-                  (facts.progress.activeSearchRunId
-                    ? { startedAt: null, estimateMs: null }
-                    : null)),
+                : (roleSearch(conversation) ?? { startedAt: null, estimateMs: null }),
             waitingOnRecruiter: conversation?.waitingInput ?? false,
             ...(input.since
               ? {
