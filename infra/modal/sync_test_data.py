@@ -1,4 +1,5 @@
-"""Copy the production database into the test environment's database.
+"""Copy the production database into the test environment's database, or sync only our internal
+people pool and organization table both ways (`modal run infra/modal/sync_test_data.py::pool`).
 
 Run through docs/deploy/sync-test-data.sh, which stops the test app first and redeploys it after.
 Production is only read (read-only transaction). The test copy is made safe to run: scheduled
@@ -134,3 +135,111 @@ def main():
     dumped = dump_production.remote()
     print(f"production read: {dumped['bytes'] // 1_000_000} MB")
     print("test copy:", restore_into_test.remote(dumped["user"], dumped["first_party_mcp_url"]))
+
+
+# Our internal people pool and its organizations (companies and schools) are shared facts, not an
+# account's data (recruiter 2026-12-14): both environments keep the union. An organization keeps the
+# facts it already has and takes the other side's for what it lacks; a pool person takes the other
+# side's profile when that copy is newer. Accounts, saved profiles and everything done with people
+# stay where they are and are never copied by this sync.
+POOL = "/dumps/pool-{env}.jsonl"
+# One JSON document per line, copied verbatim: CSV with quote and delimiter bytes JSON never holds.
+VERBATIM = "(format csv, quote e'\\x01', delimiter e'\\x02')"
+POOL_EXPORT = (
+    "copy (select jsonb_build_object('kind', 'organization', 'row', to_jsonb(c) - 'search_doc' - 'id') "
+    "from recruiting_companies c union all "
+    "select jsonb_build_object('kind', 'person', 'row', jsonb_build_object("
+    "'personKey', p.\"personKey\", 'profile', p.profile, 'updatedAt', p.\"updatedAt\")) "
+    f"from recruiting_pool_people p) to stdout with {VERBATIM}"
+)
+
+
+def database_url():
+    import os
+    return os.environ.get("REALTIME_DATABASE_URL") or os.environ["DATABASE_URL"]
+
+
+def export_pool(env):
+    import os, psycopg2
+    connection = psycopg2.connect(database_url())
+    connection.set_session(readonly=True)
+    with connection.cursor() as cursor, open(POOL.format(env=env), "w") as out:
+        cursor.copy_expert(POOL_EXPORT, out)
+    connection.close()
+    dumps.commit()
+    return {"user": user_of(database_url()), "bytes": os.path.getsize(POOL.format(env=env))}
+
+
+def import_pool(source_env, source_user):
+    import psycopg2
+    if user_of(database_url()) == source_user:
+        raise RuntimeError("source and target are the same database; refusing to sync")
+    dumps.reload()
+    connection = psycopg2.connect(database_url())
+    cursor = connection.cursor()
+    cursor.execute("set transaction read write")
+    cursor.execute("create temp table incoming (doc jsonb) on commit drop")
+    with open(POOL.format(env=source_env)) as rows:
+        cursor.copy_expert(f"copy incoming (doc) from stdin with {VERBATIM}", rows)
+    cursor.execute(
+        'insert into recruiting_companies ("sourceId", "name", "linkedinUrl", "industry", "description", "readAt") '
+        "select r->>'sourceId', r->>'name', r->>'linkedinUrl', r->>'industry', r->>'description', "
+        "(r->>'readAt')::timestamp from (select doc->'row' as r from incoming where doc->>'kind' = 'organization') o "
+        'on conflict ("sourceId") do update set '
+        '"linkedinUrl" = coalesce(recruiting_companies."linkedinUrl", excluded."linkedinUrl"), '
+        '"industry" = coalesce(recruiting_companies."industry", excluded."industry"), '
+        '"description" = coalesce(recruiting_companies."description", excluded."description"), '
+        '"readAt" = coalesce(recruiting_companies."readAt", excluded."readAt"), "updatedAt" = now() '
+        'where (recruiting_companies."industry" is null and excluded."industry" is not null) '
+        'or (recruiting_companies."description" is null and excluded."description" is not null) '
+        'or (recruiting_companies."linkedinUrl" is null and excluded."linkedinUrl" is not null) '
+        'or (recruiting_companies."readAt" is null and excluded."readAt" is not null)')
+    counts = {"organizations_changed": cursor.rowcount}
+    cursor.execute(
+        'insert into recruiting_pool_people ("personKey", "profile", "updatedAt") '
+        "select r->>'personKey', r->'profile', (r->>'updatedAt')::timestamp "
+        "from (select doc->'row' as r from incoming where doc->>'kind' = 'person') p "
+        'on conflict ("personKey") do update set "profile" = excluded."profile", "updatedAt" = excluded."updatedAt" '
+        'where excluded."updatedAt" > recruiting_pool_people."updatedAt" '
+        'and excluded."profile" is distinct from recruiting_pool_people."profile"')
+    counts["people_changed"] = cursor.rowcount
+    connection.commit()
+    cursor.execute("select (select count(*) from recruiting_pool_people), (select count(*) from recruiting_companies)")
+    counts["people"], counts["organizations"] = cursor.fetchone()
+    connection.close()
+    return counts
+
+
+PRODUCTION = [modal.Secret.from_name("wekruit-recruiting-config", environment_name="main")]
+TEST = [modal.Secret.from_name("wekruit-recruiting-test-db", environment_name="test"),
+        modal.Secret.from_name("wekruit-recruiting-test-config", environment_name="test")]
+POOL_FUNCTION = dict(image=image, volumes={"/dumps": dumps}, timeout=3600, cpu=2, memory=4096)
+
+
+@app.function(**POOL_FUNCTION, secrets=PRODUCTION)
+def export_production_pool():
+    return export_pool("main")
+
+
+@app.function(**POOL_FUNCTION, secrets=TEST)
+def export_test_pool():
+    return export_pool("test")
+
+
+@app.function(**POOL_FUNCTION, secrets=PRODUCTION)
+def import_into_production_pool(test_user):
+    return import_pool("test", test_user)
+
+
+@app.function(**POOL_FUNCTION, secrets=TEST)
+def import_into_test_pool(production_user):
+    return import_pool("main", production_user)
+
+
+@app.local_entrypoint()
+def pool():
+    production = export_production_pool.remote()
+    test = export_test_pool.remote()
+    print(f"read: production {production['bytes'] // 1_000_000} MB, test {test['bytes'] // 1_000_000} MB")
+    print("production:", import_into_production_pool.remote(test["user"]))
+    print("test:", import_into_test_pool.remote(production["user"]))

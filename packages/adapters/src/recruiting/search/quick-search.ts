@@ -19,7 +19,7 @@ import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
 import { isPeopleSearchEndpoint, linkedinPersonKey } from "../candidates/profiles.js";
 import type { CriterionVerdict, TextJudge } from "../judge/judge.js";
 import type { PoolPerson } from "./account-pool.js";
-import { accountPoolPeople } from "./account-pool.js";
+import { poolPeople } from "./account-pool.js";
 import { roleExclusionSource } from "./source-exclusions.js";
 import { saveReturnedPeopleReceipt } from "./terminal-collection.js";
 
@@ -241,21 +241,20 @@ export async function runQuickPeopleSearch(
   const questions = binding.hardCriteria
     .filter((criterion) => criterion.verificationMethod !== "spoken_language")
     .map(({ id, statement }) => ({ id, statement }));
-  // People this account already found for its other roles compete with this round's new people on
+  // People already in our pool (found by any account) compete with this round's new people on
   // one ranking: the same judge reads each full profile against this role's requirements, and a
   // found person joins when they rank no lower than the new people this round brings and at least
   // Promising, without contradicting a nice-to-have the recruiter named (recruiter 2026-12-13: reuse
   // people already found; 2026-12-14: only people who really fit, relative to the rest, no fixed
-  // share). The rest stay in the account for a role they fit.
+  // share). The rest stay in the pool for a role they fit.
   const criteria = judge?.criteria?.bind(judge);
   const preferred =
     criteria && questions.length ? await rolePreferredCriteria(deps.prisma, scope.roleId) : [];
   const freshWanted = Math.min(QUICK_FRESH_MAX, wanted);
   const [pool, found] = await Promise.all([
     criteria && questions.length
-      ? accountPoolPeople(
+      ? poolPeople(
           deps,
-          { spaceId: run.spaceId, userId: run.userId },
           { query, excluded, limit: wanted, judge: { criteria }, questions: [...questions, ...preferred] },
         ).catch((error: unknown) => {
           log.warn("recruiting.quick_search.pool_failed", { ...payload, error: String(error) });
