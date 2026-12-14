@@ -112,7 +112,11 @@ export const RecruitingRequestProgressSchema = z.object({
   stopped: z.boolean(),
   searchBudget: RecruitingRequestBudgetSchema.optional(),
   providerRefusal: z.string().optional(),
-  limit: z.enum(["account", "provider", "request_budget"]).optional(),
+  /** low_yield: the last two collected rounds each added at most two counted people; paused once
+   * until the recruiter answers (maintainer card 2026-12-14). */
+  limit: z.enum(["account", "provider", "request_budget", "low_yield"]).optional(),
+  /** Counted people each collected round of this request added, oldest first (latest three). */
+  roundsAdded: z.array(z.number().int().nonnegative()).optional(),
 });
 
 export type RecruitingRequestProgress = z.infer<typeof RecruitingRequestProgressSchema>;

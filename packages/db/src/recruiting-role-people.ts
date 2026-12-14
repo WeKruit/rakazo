@@ -149,6 +149,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
     countedForRequest: 0,
     qualifyingOutsideRequest: 0,
     countedUnconfirmed: 0,
+    countedConfirmed: 0,
     distinctLinkedIn: 0,
   };
   const linkedin = new Set<string>();
@@ -172,6 +173,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
       counts.countedByGrade[grade] = (counts.countedByGrade[grade] ?? 0) + 1;
     }
     if (person.counted && person.unconfirmed.length) counts.countedUnconfirmed += 1;
+    if (person.counted && !person.unconfirmed.length && !person.beingChecked.length) counts.countedConfirmed += 1;
     if (person.counted)
       for (const requirement of new Set(person.beingChecked))
         countedBeingChecked[requirement] = (countedBeingChecked[requirement] ?? 0) + 1;

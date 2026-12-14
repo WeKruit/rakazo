@@ -723,4 +723,48 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       }),
     ).toBe(1);
   });
+
+  it("pauses a request once when two collected rounds in a row each add at most two counted people", async () => {
+    // Maintainer card 12-14 (prod 115 / 200: rounds added 8, 2, 3, 1 and the role called the pool
+    // exhausted, then searched again, then stopped).
+    const requestId = `yield-request-${suffix}`;
+    const round = async (index: number, added: number) => {
+      const search = await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId,
+          kind: "mcp__people-search__agent_run",
+          idempotencyKey: `recruiting-terminal:yield${index}-${suffix}`,
+          status: "completed",
+          request: {},
+          result: { recruitingSearchBinding: { roleId, requestId } },
+        },
+      });
+      const keys = Array.from({ length: added }, (_, i) => `yield-${index}-${i}`);
+      if (keys.length) {
+        await savePage(keys);
+        await prisma.recruitingCandidateOccurrence.updateMany({
+          where: { roleId, candidateKey: { in: keys } },
+          data: { profileSourceEffectId: search.id },
+        });
+      }
+      return keys;
+    };
+    const counted: string[] = [];
+    for (const [index, added] of [8, 2, 3, 1].entries()) counted.push(...(await round(index, added)));
+    expect(await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).toMatchObject({
+      rounds: [{ added: 8 }, { added: 2 }, { added: 3 }, { added: 1 }],
+      lowYield: false,
+    });
+    counted.push(...(await round(4, 2)));
+    expect((await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).lowYield).toBe(true);
+    // A person saved but not counted is not a round's yield.
+    const uncounted = await round(5, 3);
+    expect((await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).lowYield).toBe(true);
+    counted.push(...uncounted.slice(0, 1));
+    await liveRun("Keep going with the same requirements.");
+    // The recruiter answered: asked once, so a later low round does not pause again.
+    await round(6, 0);
+    expect((await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).lowYield).toBe(false);
+  });
 });
