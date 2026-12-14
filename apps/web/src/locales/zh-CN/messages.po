@@ -7038,3 +7038,55 @@ msgstr "未找到"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Checks their profile first. A lookup uses credits, also when it finds nothing."
 msgstr "先查本人资料。额外查找会消耗额度，查不到也会扣。"
+
+#: src/pages/AdminPage.tsx
+msgid "Labels"
+msgstr "标注"
+
+#: src/pages/AdminLabels.tsx
+msgid "Test roles"
+msgstr "测试岗位"
+
+#: src/pages/AdminLabels.tsx
+msgid "Label"
+msgstr "标注"
+
+#: src/pages/AdminLabels.tsx
+msgid "Contact first"
+msgstr "先联系"
+
+#: src/pages/AdminLabels.tsx
+msgid "Worth exploring"
+msgstr "值得看"
+
+#: src/pages/AdminLabels.tsx
+msgid "Verify a key fact first"
+msgstr "先核实关键事实"
+
+#: src/pages/AdminLabels.tsx
+msgid "Not for this role"
+msgstr "不适合这个岗位"
+
+#: src/pages/AdminLabels.tsx
+msgid "Must:"
+msgstr "必须："
+
+#: src/pages/AdminLabels.tsx
+msgid "Nice:"
+msgstr "加分："
+
+#: src/pages/AdminLabels.tsx
+msgid "{labelled} labelled"
+msgstr "已标 {labelled} 人"
+
+#: src/pages/AdminLabels.tsx
+msgid "What fact would change your mind"
+msgstr "什么事实会让你改主意"
+
+#: src/pages/AdminLabels.tsx
+msgid "Save and next"
+msgstr "保存并下一个"
+
+#: src/pages/AdminLabels.tsx
+msgid "Could not save. Try again."
+msgstr "保存失败，请重试。"

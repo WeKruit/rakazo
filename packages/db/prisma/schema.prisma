@@ -1900,6 +1900,7 @@ model RecruitingRole {
   candidateNotes RecruitingCandidateNote[]
   searchRequests RecruitingSearchRequest[]
   calibrationRounds RecruitingCalibrationRound[]
+  labelSet RecruitingLabelSet?
 
   @@index([spaceId, userId])
   @@index([userId])
@@ -2403,6 +2404,49 @@ model RecruitingCompany {
 /// trigger on saved-profile writes and synced between deployments. Which account found a person,
 /// and everything an account did with them, stays on RecruitingSavedProfile; recruiters never see
 /// the pool, only people the judge graded for their role.
+/// A staff test role's Results people frozen for blind labelling (the evaluation holdout). Only the
+/// staff admin view reads or writes it; nothing in the role reads it.
+model RecruitingLabelSet {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roleId String @unique
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  createdBy String
+  frozenAt DateTime @default(now())
+  /// The role's requirements version, criteria and preferences when the set was frozen.
+  revision Int
+  criteria Json
+  preferences Json
+  people RecruitingLabelSetPerson[]
+
+  @@map("recruiting_label_sets")
+}
+
+model RecruitingLabelSetPerson {
+  setId String @db.Uuid
+  set RecruitingLabelSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  candidateKey String
+  labels RecruitingLabel[]
+
+  @@id([setId, candidateKey])
+  @@map("recruiting_label_set_people")
+}
+
+/// One staff labeller's label on one person of a set: A contact first, B worth exploring,
+/// C verify a key fact first, D not for this role.
+model RecruitingLabel {
+  setId String @db.Uuid
+  candidateKey String
+  person RecruitingLabelSetPerson @relation(fields: [setId, candidateKey], references: [setId, candidateKey], onDelete: Cascade, map: "recruiting_labels_person_fkey")
+  labellerId String
+  grade String
+  reason String
+  changeMind String?
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@id([setId, candidateKey, labellerId])
+  @@map("recruiting_labels")
+}
+
 model RecruitingPoolPerson {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// "linkedin:/in/<handle>".
