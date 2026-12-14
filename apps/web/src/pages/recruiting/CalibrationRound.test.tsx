@@ -17,6 +17,7 @@ import type { RecruitingCalibrationRound } from "@rakazo/contracts";
 vi.mock("../../lib/rpc", () => ({ rpc: {} }));
 
 import { CalibrationRoundView } from "./CalibrationRound";
+import { reviewFeedbackText } from "./FirstTenReview";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement | undefined;
@@ -40,13 +41,13 @@ const round = (approvedAt: string | null = null): RecruitingCalibrationRound => 
 
 async function mount(value: RecruitingCalibrationRound, groupId?: string) {
   const onSendFeedback = vi.fn(async (_text: string) => true);
-  const onApprove = vi.fn(async (_text: string) => true);
+  const onApprove = vi.fn(async () => undefined);
   container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <CalibrationRoundView groupId={groupId} published={Boolean(groupId)} round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} />,
+      <CalibrationRoundView roleId="role-1" groupId={groupId} published={Boolean(groupId)} round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} />,
     ),
   );
   return { onSendFeedback, onApprove };
@@ -57,56 +58,50 @@ const button = (label: string) =>
     (item) => item.getAttribute("aria-label") === label || item.textContent === label,
   )!;
 
-function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!;
-  setter.call(element, value);
-  element.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-it("sends feedback on a few people and the direction as one message", async () => {
-  const { onSendFeedback } = await mount(round());
-  const send = button("Send feedback");
-  expect(send.disabled).toBe(true);
-  await act(async () => button("Good example: Person 1").click());
-  await act(async () => button("Not a fit: Person 4").click());
-  await act(async () => {
-    type(
-      container!.querySelector<HTMLInputElement>('input[aria-label="Reason: Person 4"]')!,
-      "Too retail",
-    );
-  });
-  await act(async () => {
-    type(container!.querySelector("textarea")!, "More cross-dock sites");
-  });
-  expect(send.disabled).toBe(false);
-  await act(async () => send.click());
-  expect(onSendFeedback).toHaveBeenCalledTimes(1);
-  expect(onSendFeedback.mock.calls[0]![0]).toBe(
-    "Feedback on these people:\n👍 Person 1\n👎 Person 4: Too retail\nOverall: More cross-dock sites",
-  );
+it("holds the first ten for review and skipping all accepts the round before the message", async () => {
+  const { onApprove, onSendFeedback } = await mount(round());
+  expect(container!.querySelector("h2")!.textContent).toBe("Review these 10 people first");
+  expect(button("Start review")).toBeDefined();
+  expect(container!.querySelector('button[aria-label^="Good example"]')).toBeNull();
+  await act(async () => button("Skip all").click());
+  expect(onApprove).toHaveBeenCalledTimes(1);
+  expect(onSendFeedback).toHaveBeenCalledWith("Skip the review of these people and find the rest.");
+  expect(onApprove.mock.invocationCallOrder[0]!).toBeLessThan(onSendFeedback.mock.invocationCallOrder[0]!);
+  expect(button("Skip all")).toBeUndefined();
   expect(container!.textContent).toContain("Feedback sent");
 });
 
-it("accepts the round with the recruiter's words", async () => {
-  const { onApprove, onSendFeedback } = await mount(round());
-  await act(async () => button("Looks good, find more").click());
-  expect(onApprove).toHaveBeenCalledWith("These people look good. Find more.");
-  expect(onSendFeedback).not.toHaveBeenCalled();
-});
-
-it("shows an accepted round without feedback controls", async () => {
+it("shows an accepted round without review controls", async () => {
   await mount(round("2026-10-23T17:00:00.000Z"));
-  expect(container!.textContent).toContain("Calibration accepted.");
-  expect(container!.querySelector("form")).toBeNull();
+  expect(container!.querySelector("h2")!.textContent).toBe("Candidates");
+  expect(button("Start review")).toBeUndefined();
   expect(container!.querySelectorAll("a")).toHaveLength(10);
 });
 
-it("presents a later round of a calibrated role as candidates, still open to feedback", async () => {
-  await mount({ ...round(), expansionAuthorized: true });
+it("presents a later round of a calibrated role as a plain list", async () => {
+  const value = { ...round(), expansionAuthorized: true };
+  value.candidates[2] = { ...value.candidates[2]!, recruiterVerdict: "not_fit" as const };
+  await mount(value);
   expect(container!.querySelector("h2")!.textContent).toBe("Candidates");
-  expect(container!.textContent).toContain("Calibration accepted.");
-  expect(button("Looks good, find more")).toBeUndefined();
-  expect(button("Send feedback")).toBeDefined();
+  expect(button("Skip all")).toBeUndefined();
+  expect([...container!.querySelectorAll("li")][2]!.textContent).toContain("Not a fit");
+});
+
+it("writes the review as one message, leaving skipped and unmarked people out", () => {
+  const value = round();
+  expect(
+    reviewFeedbackText(
+      value.candidates,
+      {
+        "person-1": { mark: "good" },
+        "person-4": { mark: "not_fit", reason: " Too retail " },
+        "person-5": { mark: "skip" },
+      },
+      { heading: "My review:", unnamed: "Unnamed" },
+    ),
+  ).toBe(
+    "My review:\n👍 Person 1 (https://www.linkedin.com/in/person-1)\n👎 Person 4 (https://www.linkedin.com/in/person-4): Too retail",
+  );
 });
 
 it("marks a person the recruiter already passed on", async () => {
@@ -133,7 +128,7 @@ it("shows the role shortlist count and a concise status for unverified candidate
 it("shows a rejected calibration and prevents approval of the superseded sample", async () => {
   await mount({ ...round(), rejected: true });
   expect(container?.textContent).toContain("A replacement calibration sample was requested.");
-  expect(button("Looks good, find more")).toBeUndefined();
+  expect(button("Start review")).toBeUndefined();
   expect(container?.textContent).toContain("Person 0");
 });
 
@@ -216,27 +211,21 @@ it("keeps the shortlist count visible when search status is unavailable", async 
   expect(container!.textContent).not.toContain("Search in progress");
 });
 
-it("opens the role's exact profile and can send feedback after an earlier published round was accepted", async () => {
+it("opens the role's exact profile with no review controls after an earlier published round was accepted", async () => {
   const value = round("2026-10-23T17:00:00.000Z");
-  const { onSendFeedback } = await mount(value, "role-group");
+  await mount(value, "role-group");
   const link = container!.querySelector("a")!;
   expect(link.pathname).toBe("/app/g/role-group");
   expect(new URL(link.href).searchParams.get("detail")).toBe(
     "contact.sourced:person-0",
   );
-  await act(async () => button("Not a fit: Person 0").click());
-  await act(async () => button("Send feedback").click());
-  expect(onSendFeedback.mock.calls[0]?.[0]).toContain(
-    "👎 Person 0 (https://www.linkedin.com/in/person-0)",
-  );
+  expect(container!.textContent).not.toContain("Skip all");
 });
 
 it("shows an interactive table from the first batch of a large request", async () => {
-  const { onSendFeedback } = await mount({ ...round(), requestTable: true }, "role-group");
+  await mount({ ...round(), requestTable: true }, "role-group");
   const table = container!.querySelector("table")!;
   expect(table.querySelectorAll("tbody tr")).toHaveLength(10);
   expect(table.querySelectorAll("tbody a")).toHaveLength(10);
-  await act(async () => button("Good example: Person 9").click());
-  await act(async () => button("Send feedback").click());
-  expect(onSendFeedback.mock.calls[0]?.[0]).toContain("👍 Person 9 (https://www.linkedin.com/in/person-9)");
+  expect(container!.querySelector('[aria-label^="Good example"]')).toBeNull();
 });

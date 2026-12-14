@@ -281,9 +281,17 @@ export function ShellConversation({
       transcriptAskIds.includes(message.id) &&
       block.actions?.length &&
       !isApprovalAskBlock(block) ? (
-        <CalibrationRoundView round={calibrationRound} onSendFeedback={answer} />
+        <CalibrationRoundView
+          round={calibrationRound}
+          roleId={calibration.data?.roleId ?? undefined}
+          groupId={groupId}
+          onSendFeedback={answer}
+          onApprove={() =>
+            rpc.recruiting.approveCalibrationRound({ groupId: groupId!, round: calibrationRound.round })
+          }
+        />
       ) : null,
-    [calibrationRound, calibrationRunId, transcriptAskIds, transcriptMessages],
+    [calibrationRound, calibrationRunId, transcriptAskIds, transcriptMessages, calibration.data?.roleId, groupId],
   );
   // The same gray suggestion fills the newest card's answer box with Tab.
   const composerSuggestion =

@@ -944,7 +944,9 @@ function RoleLinkCard({
               ? `/app/g/${encodeURIComponent(groupId)}?view=contacts&detail=${encodeURIComponent(person.detail)}`
               : view
                 ? `/app/g/${encodeURIComponent(groupId)}?view=${view}`
-                : `/app/g/${encodeURIComponent(groupId)}?view=conversation${messageId ? `&m=${encodeURIComponent(messageId)}` : ""}`
+                : messageId
+                  ? `/app/g/${encodeURIComponent(groupId)}?view=conversation&m=${encodeURIComponent(messageId)}`
+                  : `/app/g/${encodeURIComponent(groupId)}?view=results`
           }
           className={buttonVariants({ size: "sm" })}
         >

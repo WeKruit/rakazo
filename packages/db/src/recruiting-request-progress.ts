@@ -352,13 +352,9 @@ export async function roleRequestFacts(
       SELECT c."roleId", count(DISTINCT p.key)::int AS shown
       FROM rounds c CROSS JOIN LATERAL unnest(c."candidateKeys") AS p(key) GROUP BY c."roleId"
     ), expansion AS (
-      SELECT DISTINCT c."roleId" FROM rounds c LEFT JOIN requests q ON q."roleId"=c."roleId"
-      WHERE c."approvedAt" IS NOT NULL OR (
-        q.target > ${RECRUITING_CALIBRATION_ROUND_SIZE}
-        AND (SELECT n.shown FROM sample n WHERE n."roleId"=c."roleId")>=${RECRUITING_CALIBRATION_ROUND_SIZE}
-        AND NOT EXISTS (SELECT 1 FROM rounds later WHERE later."roleId"=c."roleId" AND later.round>=c.round
-          AND ${calibrationRoundRejected(Prisma.sql`later."effectId"`)})
-      )
+      -- Only the recruiter's review of the first ten (feedback sent or skipped) lets the search go
+      -- on past them (maintainer 2026-12-14: the first ten get feedback unless the recruiter skips).
+      SELECT DISTINCT c."roleId" FROM rounds c WHERE c."approvedAt" IS NOT NULL
     ), shown AS (
       SELECT c."roleId", p.key, min(c.round) AS first_round, min(c."createdAt") AS first_shown
       FROM rounds c CROSS JOIN LATERAL unnest(c."candidateKeys") AS p(key) GROUP BY c."roleId",p.key
@@ -749,12 +745,9 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
       `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
     );
   const calibrationPlaces = sampleOpen - facts.availableForCalibration;
-  // The first search asks for the ten of the sample, so the first people arrive quickly. Once some
-  // are shown, a larger request continues for its whole outstanding number.
-  const continuing =
-    !facts.replacementCalibration && facts.sampleShown > 0 && target > RECRUITING_CALIBRATION_ROUND_SIZE;
+  // Until the recruiter has reviewed the first ten, a search asks only for the places left in them.
   const maxPeople =
-    facts.calibrated || continuing
+    facts.calibrated
       ? outstandingDiscoveryPlaces(facts)
       : Math.min(facts.replacementCalibration ? calibrationPlaces : remaining, calibrationPlaces);
   if (maxPeople <= 0)
