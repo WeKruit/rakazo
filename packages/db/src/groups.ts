@@ -19,9 +19,8 @@ import {
   openRecruitingRoleInTransaction,
   recruitingCrmConversationId,
 } from "./recruiting.js";
-import { roleRequestFacts } from "./recruiting-request-progress.js";
+import { confirmedSearchRunning, roleRequestFacts } from "./recruiting-request-progress.js";
 import { deleteRecruitingRoles } from "./recruiting-role-delete.js";
-import { roleSearch } from "./role-activity.js";
 import { IsolationError } from "./scope.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 import {
@@ -462,11 +461,11 @@ export function createGroupRepos(prisma: PrismaClient) {
         ...(roleOf(group) && !withoutProgress
           ? {
               progress: requestFacts.get(roleOf(group)!)?.progress,
-              searching:
-                !requestFacts.get(roleOf(group)!)?.progress.unconfirmedSearch &&
-                !requestFacts.get(roleOf(group)!)?.progress.searchReadIssue &&
-                (Boolean(requestFacts.get(roleOf(group)!)?.progress.activeSearchRunId) ||
-                  roleSearch(work.get(group.thread!.id)) !== null),
+              searching: ((facts) =>
+                Boolean(facts) &&
+                !facts!.progress.unconfirmedSearch &&
+                !facts!.progress.searchReadIssue &&
+                confirmedSearchRunning(facts!))(requestFacts.get(roleOf(group)!)),
             }
           : {}),
       }));
@@ -692,6 +691,17 @@ export function createGroupRepos(prisma: PrismaClient) {
             where: { id: groupId },
             data: { archivedAt: now, pinned: false },
           });
+          // A role's conversation and its role record are archived together, from the page or
+          // from chat (recruiting.ts archiveRoleInTransaction), so lists and agents agree.
+          await tx.recruitingRole.updateMany({
+            where: {
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              sourceThreadId: current.thread.id,
+              archivedAt: null,
+            },
+            data: { archivedAt: now },
+          });
 
           return { cancelledRunIds: runIds, computers: targets };
         }),
@@ -713,11 +723,22 @@ export function createGroupRepos(prisma: PrismaClient) {
     },
 
     async restoreGroup(actor: Actor, groupId: string) {
-      const restored = await prisma.chatGroup.updateMany({
-        where: { id: groupId, spaceId: actor.spaceId, userId: actor.userId },
-        data: { archivedAt: null },
+      await prisma.$transaction(async (tx) => {
+        const restored = await tx.chatGroup.updateMany({
+          where: { id: groupId, spaceId: actor.spaceId, userId: actor.userId },
+          data: { archivedAt: null },
+        });
+        if (restored.count !== 1) throw new IsolationError();
+        await tx.recruitingRole.updateMany({
+          where: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            sourceThread: { groupId },
+            archivedAt: { not: null },
+          },
+          data: { archivedAt: null },
+        });
       });
-      if (restored.count !== 1) throw new IsolationError();
     },
 
     async removeGroup(actor: Actor, groupId: string) {

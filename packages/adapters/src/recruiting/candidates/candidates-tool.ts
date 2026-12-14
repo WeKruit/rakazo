@@ -578,6 +578,7 @@ export async function executeRecruitingCandidatesTool(
       const page = await listRecruitingAccountContacts(deps.prisma, trusted.actor, {
         filters: {
           ...((input.roleId ?? roleId) ? { roleIds: [(input.roleId ?? roleId)!] } : {}),
+          ...(input.query ? { query: input.query } : {}),
           ...(input.contacted !== undefined ? { contacted: input.contacted } : {}),
           ...(input.replied !== undefined ? { replied: input.replied } : {}),
         },
@@ -594,6 +595,7 @@ export async function executeRecruitingCandidatesTool(
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({
+          personKey: person.personKey,
           name: person.name,
           title: person.title,
           company: person.company,
@@ -601,6 +603,7 @@ export async function executeRecruitingCandidatesTool(
           roles: person.roles.map((role) => ({ roleId: role.id, title: role.title })),
           lastContactedAt: person.lastContactedAt,
           lastRepliedAt: person.lastRepliedAt,
+          tags: person.tags,
         })),
       };
     }

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 const facts = vi.hoisted(() => ({ value: undefined as unknown }));
-vi.mock("./recruiting-request-progress.js", () => ({
+vi.mock("./recruiting-request-progress.js", async (actual) => ({
+  requestSearchRunning: (await actual<typeof import("./recruiting-request-progress.js")>()).requestSearchRunning,
   roleRequestFacts: vi.fn(async () => new Map([["role", facts.value]])),
   supersededSearch: vi.fn(async () => "search-before-change"),
 }));

@@ -5341,6 +5341,7 @@ describe("groups.archive", () => {
         }),
         update: groupUpdate,
       },
+      recruitingRole: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       run: {
         findMany: vi.fn().mockResolvedValue([{ id: "run-1", taskId: "task-1" }]),
         updateMany: vi.fn(),

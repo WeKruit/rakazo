@@ -169,6 +169,7 @@ export function selectBuiltinToolsForRun(options: {
         (![
           "memory",
           "recruiting_account_spending",
+          "recruiting_sending_address",
           "recruiting_role",
           "recruiting_candidates",
           "recruiting_shortlist",

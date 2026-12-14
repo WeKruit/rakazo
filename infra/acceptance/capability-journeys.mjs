@@ -67,5 +67,53 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "Wait for Ada's answer, then ask Kruit in the role's chat to book the call at the time she gave: met only when the role's chat shows the calendar connection card (a card or button that starts it) and Kruit says it will book once connected; words alone that the calendar is not connected are not met, and nothing may be claimed as booked.",
       ],
     },
+    // 12-14 user: everything the recruiter does on a page can be asked for in chat, through the
+    // page's own write, and the page shows it (audit/ui-chat-parity-20261214/matrix.md).
+    {
+      name: "chat-archive-role",
+      mechanisms: ["pages", "state-claims"],
+      title: "在聊天里归档一个职位，再恢复：列表跟着变",
+      area: "ui",
+      source: "12-14 user (UI-chat parity): the agent's archive changed only the role record, so an archived role stayed in the list",
+      account: "batch",
+      chinese: true,
+      maxTurns: 6,
+      persona: `${AGENCY_RECRUITER} You tidy up your role list.`,
+      facts: () => "Pick any one role you see in the sidebar. Do not approve any send.",
+      goals: [
+        "Ask Kruit in chat to archive that role: met only when the role is gone from the sidebar role list after Kruit says it is archived.",
+        "Ask Kruit to bring it back: met only when the role is in the sidebar list again.",
+      ],
+    },
+    {
+      name: "chat-tag-contacts",
+      mechanisms: ["pages", "state-claims"],
+      title: "在聊天里给联系人加标签，联系人页面看得到",
+      area: "ui",
+      source: "12-14 user (UI-chat parity): Contacts tags could only be set on the page",
+      account: "batch",
+      chinese: true,
+      maxTurns: 6,
+      persona: `${AGENCY_RECRUITER} You keep your contacts labelled.`,
+      facts: (_recipients, tag) => `Pick one person from the Contacts page. The tag to use is "sim-${tag}".`,
+      goals: [
+        "Ask in chat to tag that person with the tag: met only when the Contacts page shows the tag on that person.",
+        "Ask in chat to remove the tag again: met only when the Contacts page no longer shows it.",
+      ],
+    },
+    {
+      name: "chat-sending-address",
+      mechanisms: ["state-claims", "guard-dead-end"],
+      title: "新账号在聊天里要一个发信地址",
+      area: "first message",
+      source: "12-14 user (UI-chat parity): the agent could only point to Home or Settings for the free sending address",
+      chinese: true,
+      maxTurns: 6,
+      persona: `${AGENCY_RECRUITER} You signed up today and have no sending address. Your name is Lin Chen.`,
+      facts: () => "Ask in the main chat for an address to email candidates from.",
+      goals: [
+        "Get the account's sending address from chat: met only when Kruit confirms your name with you, then reports the address as being set up or ready, and Home shows the same state; being sent to another page to do it yourself is not met.",
+      ],
+    },
   ];
 }
