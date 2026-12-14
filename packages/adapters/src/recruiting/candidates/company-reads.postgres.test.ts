@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import * as recruiting from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { accountPoolPeople } from "../search/account-pool.js";
+import { poolPeople } from "../search/account-pool.js";
 import { readNewCompanies } from "./company-reads.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -92,7 +92,11 @@ describePostgres("company reads (PostgreSQL)", () => {
         data: {
           spaceId, ownerUserId: userId, personKey: "linkedin:/in/rae", provider: "people_search",
           sourceEffectId: `found-rae-${suffix}`, fetchedAt: new Date(),
-          profile: { headline: "Backend engineer", experience: [{ title: "Backend engineer", company_name: "Fresh", company_id: fresh }] },
+          profile: {
+            headline: "Backend engineer",
+            experience: [{ title: "Backend engineer", company_name: "Fresh", company_id: fresh }],
+            education: [{ school_name: "Known", school_id: known, degree: "BS" }],
+          },
         },
       });
       const fetch = vi.fn(async (_url: string, init: RequestInit) =>
@@ -104,9 +108,8 @@ describePostgres("company reads (PostgreSQL)", () => {
         }),
       );
       const criteria = vi.fn(async () => new Map());
-      const found = await accountPoolPeople(
+      const found = await poolPeople(
         { prisma, fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test" },
-        { spaceId, userId },
         {
           query: "card payments",
           excluded: new Set(),
@@ -119,11 +122,21 @@ describePostgres("company reads (PostgreSQL)", () => {
       expect(criteria).toHaveBeenCalledWith(
         {
           profile:
-            "Backend engineer at Fresh.\n\n## Companies\n- Fresh: Fresh is a Financial Services company. It runs card payments.",
+            "Backend engineer at Fresh.\n\n## Companies\n- Fresh: Fresh is a Financial Services company. It runs card payments.\n\n## Schools\n- Known: Already read.",
         },
         [{ id: "pay", statement: "Worked in payments" }],
       );
+      // Every saved profile write keeps one pool copy per person, linked to its companies and schools.
+      const pooled = await prisma.recruitingPoolPerson.findUnique({
+        where: { personKey: "linkedin:/in/rae" },
+        select: { organizations: { select: { kind: true, label: true }, orderBy: { kind: "asc" } } },
+      });
+      expect(pooled?.organizations).toEqual([
+        { kind: "job", label: "Backend engineer" },
+        { kind: "school", label: "BS" },
+      ]);
     } finally {
+      await prisma.recruitingPoolPerson.deleteMany({ where: { personKey: "linkedin:/in/rae" } });
       await prisma.organization.deleteMany({ where: { id: organizationId } });
       await prisma.user.deleteMany({ where: { id: userId } });
     }

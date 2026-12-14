@@ -29,5 +29,6 @@ GRANT SELECT (id, "ownerUserId", "computerHost", "defaultModelProvider", "defaul
   ON public.deployment_settings TO rakazo_actor;
 GRANT SELECT ON public.recruiting_contact_lookup_facts TO rakazo_actor;
 GRANT SELECT ON public.recruiting_companies TO rakazo_actor;
+GRANT SELECT ON public.recruiting_pool_people, public.recruiting_pool_organizations TO rakazo_actor;
 GRANT SELECT ON public.recruiting_sequence_receipts TO rakazo_actor;
 COMMIT;

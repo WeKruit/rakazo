@@ -235,7 +235,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(rechecked.openRequirements.get("linkedin:/in/ada")).toEqual(["Worked at a payments company"]);
   });
 
-  it("offers people this account already found to a new role first, reuses only those who really fit, and pays only for the rest", async () => {
+  it("offers people already in our pool (any account's) to a new role first, reuses only those who really fit, and pays only for the rest", async () => {
     const otherUserId = `quick-other-${suffix}`;
     await prisma.user.create({ data: { id: otherUserId, name: "Other", email: `${otherUserId}@example.test` } });
     const saved = (ownerUserId: string, slug: string, title: string) =>
@@ -246,7 +246,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
           profile: { headline: null, experience: [{ title, company_name: "Acme" }], education: [] },
         },
       });
-    // Found for an earlier role of this account; another account's profile is never offered (P20).
+    // Found for earlier roles, by this account or another: the pool is ours, shared across accounts.
     await saved(userId, "kai", "Kubernetes Site Reliability Engineer");
     await saved(userId, "lu", "Pastry chef");
     await saved(userId, "ny", "Site Reliability Engineer");
@@ -347,12 +347,12 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       },
       { threadId: thread.id, botId, creationEffectId: creation.id },
     );
-    // Only this account's matching profile was offered and re-read; the paid search was asked for
-    // the two people still missing (plus the people it must skip), not for three.
+    // The pool's matching profiles were offered and re-read, whichever account found them; the paid
+    // search was asked for the people still missing (plus the people it must skip).
     const contents = bodies.filter((b) => String(b.url).endsWith("/contents"));
     expect(contents.flatMap((b) => b.urls as string[]).sort()).toEqual([
       "https://www.linkedin.com/in/kai",
-      "https://www.linkedin.com/in/ny",
+      "https://www.linkedin.com/in/mo",
       "https://www.linkedin.com/in/zed",
     ]);
     const search = bodies.find((b) => String(b.url).endsWith("/search"));
