@@ -5,9 +5,10 @@ import { ExternalLink, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { rpc } from "../lib/rpc";
+import { LabelSets, LabelSetView } from "./AdminLabels";
 import { WindowChrome } from "./WindowChrome";
 
-type Tab = "people" | "companies" | "schools";
+type Tab = "people" | "companies" | "schools" | "labels";
 type Page<T> = { items: T[]; nextPageToken?: string };
 
 const count = (value: number) => new Intl.NumberFormat().format(value);
@@ -216,10 +217,11 @@ export function AdminPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab: Tab =
-    (["companies", "schools"] as const).find((v) => v === params.get("tab")) ?? "people";
+    (["companies", "schools", "labels"] as const).find((v) => v === params.get("tab")) ?? "people";
   const query = params.get("q") ?? "";
   const organizationId = params.get("org") ?? undefined;
   const organizationName = params.get("orgName") ?? "";
+  const labelSetId = params.get("set") ?? undefined;
   const [draft, setDraft] = useState(query);
   useEffect(() => setDraft(query), [query]);
   const update = (next: Record<string, string | undefined>) => {
@@ -252,6 +254,7 @@ export function AdminPage() {
                 q: undefined,
                 org: undefined,
                 orgName: undefined,
+                set: undefined,
               })
             }
           >
@@ -265,9 +268,25 @@ export function AdminPage() {
               <TabsTrigger value="schools">
                 <Trans>Schools</Trans>
               </TabsTrigger>
+              <TabsTrigger value="labels">
+                <Trans>Labels</Trans>
+              </TabsTrigger>
             </TabsList>
           </Tabs>
+          {tab === "labels" ? (
+            labelSetId ? (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => update({ set: undefined })}>
+                  <Trans>All roles</Trans>
+                </Button>
+                <LabelSetView setId={labelSetId} />
+              </>
+            ) : (
+              <LabelSets onOpen={(setId) => update({ set: setId })} />
+            )
+          ) : null}
           <form
+            hidden={tab === "labels"}
             onSubmit={(event) => {
               event.preventDefault();
               update({ q: draft.trim() || undefined });
@@ -293,7 +312,7 @@ export function AdminPage() {
               </button>
             </Badge>
           ) : null}
-          {tab === "people" ? (
+          {tab === "labels" ? null : tab === "people" ? (
             <PeopleList query={query} organizationId={organizationId} />
           ) : (
             <OrganizationList
