@@ -1523,17 +1523,9 @@ suite("stored global Inbox projection", () => {
   it("names observed mail by the role's person at the correspondent's address", async () => {
     // Prod 12-13: a reply from a person the recruiter added by email was listed under the address.
     await prisma.recruitingCandidate.create({
-      data: {
-        roleId,
-        candidateKey: `contact:sam-${suffix}@example.test`,
-        contactName: "Sam Park",
-        contactEmail: `sam-${suffix}@example.test`,
-      },
+      data: { roleId, candidateKey: `contact:sam-${suffix}@example.test`, contactName: "Sam Park", contactEmail: `sam-${suffix}@example.test` },
     });
-    const email = message("addressed-reply", {
-      subject: "Addressed reply",
-      sender: `sam-${suffix}@example.test`,
-    });
+    const email = message("addressed-reply", { subject: "Addressed reply", sender: `sam-${suffix}@example.test` });
     await prisma.$executeRaw`INSERT INTO recruiting_inbox_messages
       (id,user_id,space_id,role_id,origin_key,dedupe_key,source_id,source_kind,observed_at,message_at,direction,search_text,email)
       VALUES (${`addressed-${suffix}`},${actor.userId},${actor.spaceId},${roleId},'["source",null,"addressed-reply"]',${`addressed-dedupe-${suffix}`},'source','observed',now(),now(),'received','Addressed reply',${JSON.stringify(email)}::jsonb)`;
