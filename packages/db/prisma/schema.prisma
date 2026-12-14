@@ -2371,13 +2371,67 @@ model RecruitingSavedProfile {
   updatedAt DateTime @updatedAt
   /// Generated from profile.email (lowercased, trimmed) for mail counts; never written.
   email Unsupported("text")?
-  /// Generated words of the headline, roles and skills, so a new role can reuse people this account
-  /// already found before a paid search; GIN-indexed in SQL; never written.
-  searchDoc Unsupported("tsvector")? @map("search_doc")
 
   @@unique([spaceId, ownerUserId, personKey])
   @@map("recruiting_saved_profiles")
   @@index([ownerUserId])
+}
+
+/// A company or school (the people search calls both organizations), identified by the search's own
+/// stable id. Internal public facts shared by every account and synced between deployments; never
+/// shown to recruiters as a list.
+model RecruitingCompany {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// The people search's stable organization id, e.g. its organization URL.
+  sourceId String @unique
+  name String
+  linkedinUrl String?
+  industry String?
+  description String?
+  /// When the organization's own page was read for its industry and description; null until then.
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Generated words of the industry and summary, GIN-indexed in SQL; never written.
+  searchDoc Unsupported("tsvector")? @map("search_doc")
+  people RecruitingPoolOrganization[]
+
+  @@map("recruiting_companies")
+}
+
+/// Our internal people pool: one public profile per person any account has found, kept current by a
+/// trigger on saved-profile writes and synced between deployments. Which account found a person,
+/// and everything an account did with them, stays on RecruitingSavedProfile; recruiters never see
+/// the pool, only people the judge graded for their role.
+model RecruitingPoolPerson {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// "linkedin:/in/<handle>".
+  personKey String @unique
+  profile Json
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Generated words of headline, jobs, schools and skills, GIN-indexed in SQL; never written.
+  searchDoc Unsupported("tsvector")? @map("search_doc")
+  organizations RecruitingPoolOrganization[]
+
+  @@map("recruiting_pool_people")
+}
+
+/// One job or school of a pool person linked to its organization; written by a trigger.
+model RecruitingPoolOrganization {
+  personId String @db.Uuid
+  person RecruitingPoolPerson @relation(fields: [personId], references: [id], onDelete: Cascade)
+  /// "job" or "school".
+  kind String
+  /// The entry's place in the profile's experience or education list.
+  position Int
+  organizationId String @db.Uuid
+  organization RecruitingCompany @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  /// The job title or the degree.
+  label String?
+
+  @@id([personId, kind, position])
+  @@index([organizationId])
+  @@map("recruiting_pool_organizations")
 }
 
 /// A recruiter's own label on one person across all roles, owner-scoped like notes.

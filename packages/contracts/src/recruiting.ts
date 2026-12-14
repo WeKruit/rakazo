@@ -1144,6 +1144,8 @@ const ProfileText = z.string().max(4000).nullable();
 export const RecruitingProfileExperienceSchema = z.strictObject({
   title: ProfileText,
   company_name: ProfileText,
+  /** The people search's stable id for the company, when it gave one. */
+  company_id: ProfileText.optional(),
   company_url: ProfileText,
   company_linkedin_url: ProfileText,
   company_logo_url: ProfileText,
@@ -1157,6 +1159,8 @@ export const RecruitingProfileExperienceSchema = z.strictObject({
 });
 export const RecruitingProfileEducationSchema = z.strictObject({
   school_name: ProfileText,
+  /** The people search's stable id for the school (the same id space as companies), when given. */
+  school_id: ProfileText.optional(),
   degree: ProfileText,
   field_of_study: ProfileText,
   school_url: ProfileText,
