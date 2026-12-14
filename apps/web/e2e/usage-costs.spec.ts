@@ -152,7 +152,7 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await signup(page, `admin-customer-${stamp}@example.test`, "password12", "Customer");
     await completeOnboarding(page);
     // The internal pools are staff-only: a customer has no admin view and every read is refused.
-    for (const procedure of ["admin/poolPeople", "admin/organizations"]) {
+    for (const procedure of ["admin/poolPeople", "admin/organizations", "admin/labelOverview"]) {
       const response = await page.request.post(`/rpc/${procedure}`, {
         data: { json: { kind: "company" } },
       });
@@ -194,10 +194,132 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await expect(admin).toContainText(`Inference engineer ${stamp}`);
     await expect(admin).toContainText("State University");
     await captureScreenshot(operator, testInfo, "admin-view-pool");
+
+    // Blind labelling: a staff test role's Results people, profile only, never the search's grade.
+    const thread = await prisma.thread.findFirstOrThrow({
+      where: { userId: staff.userId, spaceId: staff.spaceId, botId: { not: null } },
+    });
+    const roleId = `label-role-${stamp}`;
+    await prisma.$transaction(async (tx) => {
+      await tx.recruitingRole.create({
+        data: {
+          id: roleId,
+          spaceId: staff.spaceId,
+          userId: staff.userId,
+          sourceThreadId: thread.id,
+          title: `Label test role ${stamp}`,
+          revision: 1,
+          currentRevisionId: `${roleId}-rev`,
+        },
+      });
+      await tx.recruitingRoleRevision.create({
+        data: {
+          id: `${roleId}-rev`,
+          roleId,
+          revision: 1,
+          criteria: [
+            {
+              id: "serving",
+              priority: "hard",
+              expression: { id: "serving-atom", kind: "atom", statement: "Production LLM serving" },
+              sourceRefs: [],
+              definitionQuestions: [],
+            },
+          ],
+          sourceRefs: [],
+          preferences: [],
+          definitionQuestions: [],
+        },
+      });
+    });
+    await prisma.run.create({
+      data: {
+        id: `${roleId}-run`,
+        spaceId: staff.spaceId,
+        botId: thread.botId!,
+        threadId: thread.id,
+        userId: staff.userId,
+        status: "completed",
+        trigger: "user",
+      },
+    });
+    await prisma.artifact.create({
+      data: {
+        id: `${roleId}-artifact`,
+        spaceId: staff.spaceId,
+        userId: staff.userId,
+        name: "rows",
+        mimeType: "application/json",
+        size: 1,
+        hash: "a".repeat(64),
+        storageKey: `${roleId}-artifact`,
+      },
+    });
+    await prisma.externalEffect.create({
+      data: {
+        id: `${roleId}-page`,
+        spaceId: staff.spaceId,
+        runId: `${roleId}-run`,
+        kind: "recruiting_rows",
+        idempotencyKey: `${roleId}-page`,
+        status: "completed",
+        request: {},
+      },
+    });
+    await prisma.recruitingCandidatePage.create({
+      data: {
+        effectId: `${roleId}-page`,
+        roleId,
+        roleRevisionId: `${roleId}-rev`,
+        artifactId: `${roleId}-artifact`,
+        artifactHash: "a".repeat(64),
+        observedAt: new Date(),
+        rowCount: 1,
+      },
+    });
+    await prisma.recruitingCandidate.create({
+      data: {
+        roleId,
+        candidateKey: personKey,
+        grade: "Strong",
+        sourcingName: `Label Person ${stamp}`,
+      },
+    });
+    await prisma.recruitingCandidateOccurrence.create({
+      data: {
+        pageId: `${roleId}-page`,
+        rowIndex: 0,
+        roleId,
+        candidateKey: personKey,
+        name: `Label Person ${stamp}`,
+        issues: [],
+        reason: `Search reason ${stamp}`,
+      },
+    });
+    await admin.getByRole("tab", { name: "Labels" }).click();
+    await admin
+      .getByRole("listitem")
+      .filter({ hasText: `Label test role ${stamp}` })
+      .getByRole("button", { name: "Label" })
+      .click();
+    await expect(admin).toContainText("Production LLM serving");
+    await expect(admin).toContainText(`Inference engineer ${stamp}`);
+    await expect(admin).not.toContainText(`Search reason ${stamp}`);
+    await expect(admin).not.toContainText("Strong");
+    await admin.getByRole("radio", { name: /^A/ }).click();
+    await admin.getByRole("textbox", { name: "Reason" }).fill("Owns serving latency work");
+    await captureScreenshot(operator, testInfo, "admin-view-labels");
+    await admin.getByRole("button", { name: "Save and next" }).click();
+    await expect(admin).toContainText("1 labelled");
+    const [label] = await prisma.$queryRaw<{ grade: string }[]>`
+      SELECT l.grade FROM recruiting_labels l JOIN recruiting_label_sets s ON s.id = l."setId"
+      WHERE s."roleId" = ${roleId}`;
+    expect(label?.grade).toBe("A");
     await admin.getByRole("button", { name: "Customer view" }).click();
     await expect(operator.getByTestId("recruiting-navigation")).toBeVisible();
     await expect(admin).toHaveCount(0);
   } finally {
+    await prisma.$executeRaw`DELETE FROM recruiting_roles WHERE id = ${`label-role-${stamp}`}`;
     await prisma.$executeRaw`DELETE FROM recruiting_pool_people WHERE "personKey" = ${personKey}`;
     await prisma.$executeRaw`DELETE FROM recruiting_companies WHERE name = ${companyName}`;
     await operatorContext.close();

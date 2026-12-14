@@ -1,6 +1,14 @@
 import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
 import {
+  AdminFreezeLabelSetInput,
+  AdminLabelOverviewSchema,
+  AdminLabelSetInput,
+  AdminLabelSetSchema,
+  AdminLabelSetSummarySchema,
+  AdminSaveLabelInput,
+} from "./admin-labels.js";
+import {
   AdminOrganizationsInput,
   AdminOrganizationsPageSchema,
   AdminPoolPeopleInput,
@@ -1596,6 +1604,14 @@ export const appContract = {
     poolPeople: oc.input(AdminPoolPeopleInput).output(AdminPoolPeoplePageSchema),
     /** Companies or schools of the pool, most pool people first. */
     organizations: oc.input(AdminOrganizationsInput).output(AdminOrganizationsPageSchema),
+    /** Blind holdout labelling: frozen staff test roles and staff test roles not frozen yet. */
+    labelOverview: oc.input(z.object({})).output(AdminLabelOverviewSchema),
+    /** Freeze a staff test role's Results people as a label set (one set per role, kept). */
+    freezeLabelSet: oc.input(AdminFreezeLabelSetInput).output(AdminLabelSetSummarySchema),
+    /** One set's people in the caller's own order, profile only, with the caller's labels. */
+    labelSet: oc.input(AdminLabelSetInput).output(AdminLabelSetSchema),
+    /** Save or replace the caller's label on one person of a set. */
+    saveLabel: oc.input(AdminSaveLabelInput).output(z.object({ labelled: z.number().int() })),
   },
   export: {
     bot: oc.input(botId).output(ExportManifestSchema),

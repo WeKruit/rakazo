@@ -526,14 +526,23 @@ describe("admin view", () => {
     return { queryRaw, client: createRouterClient(createRouter(deps), { context: { actor } }) };
   }
 
-  it("refuses the internal pools to anyone outside WeKruit staff", async () => {
+  it("refuses the internal pools and labels to anyone outside WeKruit staff", async () => {
     const { client, queryRaw } = adminClient(false);
     await expect(client.admin.poolPeople({})).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(client.admin.organizations({ kind: "company" })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    // Only the staff check ran; no pool read.
-    expect(queryRaw).toHaveBeenCalledTimes(2);
+    await expect(client.admin.labelOverview({})).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      client.admin.saveLabel({
+        setId: "00000000-0000-4000-8000-000000000001",
+        candidateKey: "linkedin:/in/a",
+        grade: "A",
+        reason: "r",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Only the staff check ran; no pool or label read or write.
+    expect(queryRaw).toHaveBeenCalledTimes(4);
   });
 
   it("lets staff read the pool", async () => {
