@@ -394,12 +394,7 @@ suite("stored global Inbox projection", () => {
       where: { id: effect.id },
       data: { result: { emails: deliveries } },
     });
-    const indexed = {
-      id: "second-indexed-file",
-      name: "Details.csv",
-      size: 42,
-      mimeType: "text/csv",
-    };
+    const indexed = { id: "second-indexed-file", name: "Details.csv", size: 42, mimeType: "text/csv" };
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId,
       observedAt: new Date(),

@@ -64,10 +64,7 @@ describePostgres("outreach people (PostgreSQL)", () => {
       },
     );
     roleId = role.role.id;
-    await prisma.thread.update({
-      where: { id: threadId },
-      data: { activeRecruitingRoleId: roleId },
-    });
+    await prisma.thread.update({ where: { id: threadId }, data: { activeRecruitingRoleId: roleId } });
     serverId = (
       await prisma.mcpServer.create({
         data: {
@@ -157,9 +154,9 @@ describePostgres("outreach people (PostgreSQL)", () => {
     expect(
       new Set(await db.staleRoleCampaigns(prisma, actor, new Date("2026-12-12T12:00:00Z"))),
     ).toEqual(new Set(bound.map((row) => row.id)));
-    expect(await db.staleRoleCampaigns(prisma, { userId: otherId, spaceId }, new Date(0))).toEqual(
-      [],
-    );
+    expect(
+      await db.staleRoleCampaigns(prisma, { userId: otherId, spaceId }, new Date(0)),
+    ).toEqual([]);
     const next = await db.readSentPeople(prisma, actor, { roleId, offset: 1, limit: 5 });
     expect(next.items).toEqual([
       expect.objectContaining({
