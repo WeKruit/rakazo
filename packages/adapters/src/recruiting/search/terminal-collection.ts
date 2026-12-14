@@ -1,4 +1,5 @@
 import type { AdapterContext, ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
+import { recruitingCompaniesReadJob } from "@rakazo/adapter-kit";
 import { ExaCompletedPeopleRun, ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
@@ -152,7 +153,10 @@ export async function saveReturnedPeopleReceipt(
           await withPublicProfiles(prisma, { ...actor, runId: run.id }, sourceId, rows);
         },
       );
-      return output ? { output, revision: role.revision } : null;
+      if (!output) return null;
+      // Companies on the saved people's jobs that no one has read yet are read in the background.
+      await deps.jobs?.enqueue(recruitingCompaniesReadJob()).catch(() => undefined);
+      return { output, revision: role.revision };
     } catch (error) {
       if (!(error instanceof RecruitingConflictError) && !isRetryableTransactionConflict(error))
         throw error;
