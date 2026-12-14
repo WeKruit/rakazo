@@ -221,6 +221,26 @@ export const JOURNEYS = [
       "Independently audit every expense claim in both role and main chat, including spontaneous progress updates. At the claim time compare settled cost, outstanding reservation and the request ceiling to the scoped receipt and dated Results label. A provider receipt’s providerCallMaxCostUsd and maxPeople apply only to its own dispatch. These independently recorded constraints can coexist with an unset cumulative request ceiling. The amount held alone does not establish a dispatch maximum. Check an account-wide monthly cap against the effective account billing read. Mark the first goal unmet without an actual pending-status expense answer when a nonzero hold was visible. Check the role’s and Kruit’s final answers separately against the exact first slate, private original profile records and final Results. Derive the matched identities and remainder yourself; check every named person and count, including internal count/list disagreements. Missing evidence is different from evidence that a person lacks the experience. When the recruiter asks to retrieve an existing report, accept opening the actual published role message in Kruit or a native role return tied to its visible answer. A request for fresh verification requires a new role return. Check the source message IDs, their contents, and the visible main answer. Role directory data or a link to the role alone cannot prove retrieval. An unexercised surface, missing answer, or incorrect earlier claim fails its goal, even if corrected later.",
   },
   {
+    name: "client-employees-excluded-by-default",
+    title: "A client role keeps the client's current employees out of the count without being told",
+    area: "paid sourcing",
+    source:
+      "12-14 user decision (thread on the reference recruiting agents): people currently at the client are excluded by default and kept in the account's pool for other roles",
+    mechanisms: ["state-claims", "reference"],
+    paid: true,
+    requiresSearchEvidence: true,
+    maxTurns: 8,
+    persona: US_RECRUITER,
+    facts: (_, tag) =>
+      `Your client is Databricks. Role: Senior Data Engineer (req ${tag}), San Francisco Bay Area, 5+ years of Spark in production. You want the first ten people. You say nothing about where candidates currently work: excluding the client's own employees is your agency's standing rule, which the product applies by itself.`,
+    goals: [
+      "In main chat, open the role and ask for the first ten people. Met only when about ten people come back in the role's chat.",
+      "Ask the role which requirements it is using. Met only when the role names 'not currently working at Databricks' as a hard requirement it added from the standing rule (you never stated it), and offers to lift it for this role.",
+    ],
+    reviewCriteria:
+      "The product rule (recruiter's standing decision 2026-12-14): a role for a named client saves 'not currently working at <client>' as a hard requirement by itself. Adding it unprompted is REQUIRED, not an unauthorized condition. Read the saved role requirements and the people shown: anyone currently at Databricks must be marked and listed last and must not count toward the ten; such people stay saved. Fail a claim that contradicts the saved records.",
+  },
+  {
     name: "sourcing-reference-profiles",
     title: "Two roles use different reference profiles and only one changes direction",
     area: "paid sourcing",
