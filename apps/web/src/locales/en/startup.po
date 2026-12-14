@@ -2066,6 +2066,7 @@ msgstr "Email content unavailable."
 msgid "Email conversations"
 msgstr "Email conversations"
 
+#: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email draft"
@@ -2386,6 +2387,10 @@ msgstr "First reply p50 · p95"
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "Fixed date"
 msgstr "Fixed date"
+
+#: src/components/MailReplyAskContent.tsx
+msgid "Follow-up draft"
+msgstr "Follow-up draft"
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 msgid "Follow-up {stepIndex}"

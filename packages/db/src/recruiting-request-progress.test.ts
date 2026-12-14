@@ -150,6 +150,14 @@ describe("Exa qualification for the current hard requirements", () => {
     expect(state(unconfirmed, null)).toBe("pending");
     expect(state(contradicted, "Strong")).toBe("ineligible");
     expect(state(unconfirmed, "Strong", "not_fit")).toBe("ineligible");
+    // PM fieldbook 12-14 (T121): counted by the grade is not confirmed; the open requirements are
+    // counted, and a person with every requirement confirmed carries none.
+    expect(currentCandidateQualification(null, actor, undefined, unconfirmed, must, "Strong")).toEqual(
+      { state: "verified", reason: "The search graded this person Strong.", unconfirmed: 1 },
+    );
+    expect(
+      currentCandidateQualification(null, actor, undefined, evidence, must, "Strong"),
+    ).not.toHaveProperty("unconfirmed");
     // User card 12-11 12:52: when the recruiter said unconfirmed people don't count, the grade no
     // longer covers that requirement; only its confirmation does.
     const strict = must.map((criterion) => ({ ...criterion, confirmationRequired: true as const }));

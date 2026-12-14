@@ -106,6 +106,7 @@ const SEARCH_PAUSE_REASON: Record<NonNullable<RoleActivity["progress"]["limit"]>
   account: "the monthly account spending cap has been reached",
   request_budget: "the current search request reached its authorized spending ceiling",
   provider: "the search provider declined the request",
+  low_yield: "its last two collected rounds each added at most two people who count, and the recruiter has not written since",
 };
 
 /** One role's line: counts and states read from its records, never a stage (P9). */
@@ -118,7 +119,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
           // The count moves within a turn; it comes only from request_state (user decision
           // 2026-12-09: one role-state read; round J: Kruit repeated this snapshot as 19 while the
           // request counted 10).
-          `asked for ${role.progress.target} on its current request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}`,
+          `asked for ${role.progress.target} on its current request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}${role.progress.roundsAdded?.length ? `; its latest collected rounds added ${role.progress.roundsAdded.join(", ")} people who count (oldest first)` : ""}`,
         ]),
     ...(budget?.firstStartedAt
       ? [`first accepted search ${minute(budget.firstStartedAt)} (${Math.max(0, Math.floor((asOf.getTime() - Date.parse(budget.firstStartedAt)) / 60000))} min elapsed since then)`]

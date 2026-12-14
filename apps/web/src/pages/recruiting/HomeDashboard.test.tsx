@@ -269,6 +269,23 @@ it("opens a recent role, newest first", async () => {
   expect(onOpenRole).toHaveBeenCalledWith("g2");
 });
 
+it("lists the roles waiting on the recruiter and opens one", async () => {
+  await render();
+  expect(container.querySelector('[aria-label="Needs your attention"]')).toBeNull();
+  const waiting = [
+    { ...groups[0]!, attention: "approval" as const },
+    { ...groups[1]!, attention: "question" as const },
+  ];
+  await render({ groups: waiting });
+  const rows = [...container.querySelectorAll('[aria-label="Needs your attention"] button')];
+  expect(rows.map((item) => item.textContent)).toEqual([
+    expect.stringContaining("Needs approval"),
+    expect.stringContaining("Needs your response"),
+  ]);
+  await act(async () => (rows[0] as HTMLButtonElement).click());
+  expect(onOpenRole).toHaveBeenCalledWith("g1");
+});
+
 it("shows an error with retry when no role can be read", async () => {
   getWorkspace.mockRejectedValue(new Error("down"));
   await render();

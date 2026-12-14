@@ -65,6 +65,7 @@ export * from "./recruiting-referents.js";
 export * from "./recruiting-reminders.js";
 export { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
 export * from "./recruiting-request-progress.js";
+export * from "./recruiting-round-yield.js";
 export * from "./recruiting-request-state.js";
 export * from "./recruiting-role-people.js";
 export { countRoleResults } from "./recruiting-role-results-count.js";

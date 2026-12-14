@@ -1,5 +1,6 @@
 import { requestPeople } from "./recruiting-request-count.js";
 import { pendingRoundDirections } from "./recruiting-round-direction.js";
+import { requestRoundYield } from "./recruiting-round-yield.js";
 import type { RecruitingBriefDraft, RecruitingCriterion, Actor, ExaRunBinding, RecruitingCandidateQualification } from "@rakazo/contracts";
 import {
   recruitingSearchBriefMarkdown,
@@ -167,11 +168,19 @@ export function currentCandidateQualification(
   // a person out. A requirement the recruiter said counts only once confirmed is not covered by the
   // grade (user card 12-11 12:52: the count follows the recruiter's words).
   const mustConfirm = hardCriteria.filter((criterion) => criterion.confirmationRequired);
-  return qualification.state === "pending" &&
-    (grade === "Strong" || grade === "Promising") &&
-    !unconfirmedRequirements(evidence, mustConfirm).length
-    ? { state: "verified", reason: `The search graded this person ${grade}.` }
-    : qualification;
+  if (
+    qualification.state !== "pending" ||
+    (grade !== "Strong" && grade !== "Promising") ||
+    unconfirmedRequirements(evidence, mustConfirm).length
+  )
+    return qualification;
+  // Counting by the grade is not confirmation: say how many requirements still lack a source.
+  const unconfirmed = unconfirmedRequirements(evidence, hardCriteria).length;
+  return {
+    state: "verified",
+    reason: `The search graded this person ${grade}.`,
+    ...(unconfirmed ? { unconfirmed } : {}),
+  };
 }
 
 export type RecruitingRequestProgress = import("@rakazo/contracts").RecruitingRequestProgress;
@@ -391,7 +400,10 @@ export async function roleRequestFacts(
     ), delivery AS (
       SELECT DISTINCT ON (a."roleId") a."roleId",CASE WHEN (w.status IN ('failed','completed') AND (w.blocked OR w."stopKind" IS NOT NULL))
         OR (w.id IS NULL AND ${priorModelBlockSql(Prisma.sql`a."threadId"`, Prisma.sql`a."botId"`, Prisma.sql`a."createdAt"`)})
-        THEN 'blocked' ELSE 'pending' END AS state
+        THEN 'blocked'
+        -- A notice is delivered once (nextTerminalDeliveryKey): after the role's turn on it
+        -- completes, no chat update is coming (prod 12-14: "Preparing chat update" beside a stop).
+        WHEN w.status='completed' THEN NULL ELSE 'pending' END AS state
       FROM observed a LEFT JOIN LATERAL (${terminalDeliveryAttemptSql(Prisma.sql`a."threadId"`, Prisma.sql`a."botId"`, Prisma.sql`a.key`)}) w ON true
       WHERE a.active OR EXISTS(SELECT 1 FROM awaiting p WHERE p.receipt=a.receipt)
       ORDER BY a."roleId",a."createdAt" DESC
@@ -607,6 +619,20 @@ export async function roleRequestFacts(
     )
       progress.limit = "request_budget";
   }
+  for (const [roleId, role] of facts) {
+    const { progress } = role;
+    // Only an open request with nothing running can be paused for low yield.
+    if (!progress.requestId || !role.calibrated || !progress.remaining || role.searching || progress.stopped || progress.limit)
+      continue;
+    const { rounds, lowYield } = await requestRoundYield(
+      db,
+      { roleId },
+      progress.requestId,
+      requestPeople(role).counted,
+    );
+    if (rounds.length) progress.roundsAdded = rounds.slice(-3).map((round) => round.added);
+    if (lowYield) progress.limit = "low_yield";
+  }
   const open = [...facts.values()].filter(
     ({ progress, needsNewCalibrationSample }) =>
       (progress.remaining || needsNewCalibrationSample) && !progress.stopped && !progress.limit,
@@ -713,6 +739,10 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   if (facts.progress.limit === "request_budget")
     throw new RecruitingDiscoveryDeferred(
       "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
+    );
+  if (facts.progress.limit === "low_yield")
+    throw new RecruitingDiscoveryDeferred(
+      `Paused for low yield: the last collected rounds of this request added ${JSON.stringify(facts.progress.roundsAdded ?? [])} counted people (oldest first), and the recruiter has not written since this first happened (${counted} / ${target} counted).`,
     );
   if (facts.awaitingCalibration)
     throw new RecruitingDiscoveryDeferred(

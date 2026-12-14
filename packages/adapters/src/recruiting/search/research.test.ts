@@ -1088,7 +1088,8 @@ describe("foldContactLookups", () => {
     expect(saved.searched.get("linkedin:/in/no-match")).toEqual(new Set([2, 3]));
     expect(saved.emails.get("linkedin:/in/found")).toEqual([
       { address: "a@x.test", type: "work", status: null },
-    ]);
+    ]);    // A source that answered gave every address it had, so it is not asked again either.
+    expect(saved.searched.get("linkedin:/in/found")).toEqual(new Set([1]));
   });
 
   it("keeps a lookup still running when its call ended, unless a newer one answered", () => {
