@@ -28,27 +28,38 @@ export function PlanUsage({ plan, onChanged }: { plan: Plan; onChanged?: () => v
           <PlanMeter key={meter.key} name={meter.name} value={meter.value} />
         ))}
       </ul>
-      {plan.mailboxes.used === 0 ? <FreeAddress onChanged={onChanged} /> : null}
+      <FreeAddress held={plan.mailboxes.used} onChanged={onChanged} />
       <MailboxPurchase onChanged={onChanged} />
     </section>
   );
 }
 
-/** An account without a sending address asks for its free one here too (as on Home). */
-function FreeAddress({ onChanged }: { onChanged?: () => void }) {
+/**
+ * The addresses the account's candidate emails go out from, always listed here; an account
+ * without one asks for its free one here too (as on Home).
+ */
+function FreeAddress({ held, onChanged }: { held: number; onChanged?: () => void }) {
   const [request, setRequest] = useState<FreeAddressRequest | null | undefined>(undefined);
   useEffect(() => {
     let active = true;
     rpc.onboarding
       .setup({})
-      .then(
-        (setup) => active && setRequest(setup.sendingIncluded ? setup.addressRequest : undefined),
-      )
+      .then((setup) => {
+        if (!active) return;
+        if (setup.addressRequest) setRequest(setup.addressRequest);
+        else if (setup.sendingAddresses.length)
+          setRequest({
+            state: "ready",
+            email: setup.sendingAddresses[0]!,
+            addresses: setup.sendingAddresses,
+          });
+        else setRequest(setup.sendingIncluded && held === 0 ? null : undefined);
+      })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, []);
+  }, [held]);
   if (request === undefined) return null;
   return (
     <SendingAddressClaim

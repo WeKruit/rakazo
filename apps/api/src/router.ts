@@ -5713,6 +5713,13 @@ export function createRouter(deps: RouterDeps) {
           sendingAddress: await accountSendingAddress(deps.prisma, scope),
           sendingIncluded: plan !== null,
           addressRequest: await freeAddressRequest(deps.prisma, scope.userId),
+          sendingAddresses: (
+            await deps.prisma.sendingMailboxAssignment.findMany({
+              where: { userId: scope.userId },
+              orderBy: [{ createdAt: "asc" }, { email: "asc" }],
+              select: { email: true },
+            })
+          ).map((row) => row.email),
         };
       }),
       claimAddress: authed.onboarding.claimAddress.handler(async ({ context, input }) => {

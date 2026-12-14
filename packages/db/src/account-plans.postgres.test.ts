@@ -197,6 +197,31 @@ describePostgres("account plans (PostgreSQL)", () => {
     ).toEqual({ userId: null, pooledAt: null });
   });
 
+  it("gives any plan at most the free plan's addresses from the pool", async () => {
+    const bigId = `plan-big-${suffix}`;
+    await prisma.user.create({ data: { id: bigId, name: "Big", email: `${bigId}@x.test` } });
+    await prisma.accountPlanAssignment.create({
+      data: { userId: bigId, planId: "existing", assignedByUserId: otherId },
+    });
+    const free = (await prisma.accountPlan.findUniqueOrThrow({ where: { id: "free" } }))
+      .mailboxLimit;
+    await prisma.sendingMailboxAssignment.createMany({
+      data: Array.from({ length: free + 2 }, (_, index) => ({
+        email: `big${index}-${suffix}`,
+        userId: null,
+        assignedByUserId: otherId,
+        pooledAt: new Date(),
+      })),
+    });
+    const taken: string[] = [];
+    for (let i = 0; i < free + 2; i++) {
+      const claim = await db.claimPoolMailbox(prisma, bigId, 1000);
+      if (claim) taken.push(claim.email);
+    }
+    expect(taken).toHaveLength(free);
+    await prisma.user.delete({ where: { id: bigId } });
+  });
+
   it("returns a deleted account's pool mailbox to the pool", async () => {
     const goneId = `plan-gone-${suffix}`;
     const email = `p4-${suffix}`;
