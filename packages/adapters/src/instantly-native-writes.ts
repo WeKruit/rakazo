@@ -207,7 +207,7 @@ const ActivateCampaignInput = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "true only when the recruiter asked to email again people the recruiter already confirmed a first email to from another campaign; their card shows when.",
+      "Leave out: the send card sets it when it shows people who already got a first email, and confirming that card confirms emailing them again.",
     ),
 });
 const EnsureRoleCampaignInput = z.strictObject({
@@ -1000,6 +1000,8 @@ export type InstantlyActivationDisplay = {
     followUps?: FollowUp[];
     /** When this account already sent them a first email from another campaign. */
     alreadyEmailedAt?: string;
+    /** The name of another role's email that is sending or has sent them a first email. */
+    alreadyEmailedFrom?: string;
   }[];
   /** null when the leads could not be read; the list itself is capped at 100. */
   recipientCount: number | null;

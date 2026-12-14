@@ -45,6 +45,7 @@ import { createEffectLedger, effectKey } from "../effects.js";
 import { buildToolSet, dispatchApproved } from "../factory.js";
 import { createReplySteps, type ReplyStepsDeps } from "../connector-reply.js";
 import { fileLinkKey, openFileLink } from "../../../file-link.js";
+import { activationCardChanged } from "../../../send-cards.js";
 import { connectorDefinitions, createConnectorSend } from "./catalog.js";
 
 // The send path of the runner on a real database (plan step 5, workstream C): a connector write
@@ -68,7 +69,9 @@ const unknownWrite: ConnectorTool = {
 describe.skipIf(skip)("connector sends (Postgres)", () => {
   let db: ReturnType<typeof createDb>;
   let p: PrismaClient;
-  const id = `connector-sends-${randomUUID()}`;
+  // Short enough that the job queue names built from it (user + space, 128 characters at most)
+  // fit: with "connector-sends-<uuid>" every Contacts rebuild an effect queues was refused.
+  const id = `cs-${randomUUID()}`;
   const scope: ToolScope = {
     spaceId: id,
     userId: id,
@@ -156,7 +159,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       endpoints,
     );
     const set = buildToolSet(definitions, { services });
-    return { set, execute, services, definitions };
+    return { set, execute, services, definitions, connector };
   }
 
   const invocation = (operationId: string, invocationId = randomUUID()) =>
@@ -473,6 +476,121 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
         ],
       }),
     ]);
+  });
+  it("shows a person another role already emailed on the one send card, and its approval covers them", async () => {
+    // Prod 12-13: approving a first email to someone another role had emailed was refused at
+    // send time, then the recruiter was asked again and shown a second card (three confirmations).
+    const serverId = `${id}-mail`;
+    await p.mcpServer.create({
+      data: {
+        id: serverId,
+        spaceId: id,
+        userId: id,
+        name: "mail",
+        slug: "instantly",
+        transport: "streamable_http",
+        endpoint: "https://mail.test/mcp",
+      },
+    });
+    const otherCampaign = randomUUID();
+    await p.recruitingRoleCampaign.create({
+      data: {
+        key: `${id}:other`,
+        spaceId: id,
+        userId: id,
+        mcpServerId: serverId,
+        link: "test",
+        campaignId: otherCampaign,
+        state: { leads: { ada: { leadId: "other-ada", email: "ada@example.test" } } },
+      },
+    });
+    const activate: ConnectorTool = {
+      name: "native_instantly_activate_campaign",
+      description: "Sends the campaign's first email.",
+      inputSchema: { type: "object", properties: { campaign_id: { type: "string" } } },
+      route: {
+        connectorId: "mcp",
+        toolName: "native_instantly_activate_campaign",
+        resourceId: serverId,
+      },
+    };
+    const campaignId = randomUUID();
+    const leads = [
+      { id: randomUUID(), email: "ada@example.test", first_name: "Ada" },
+      { id: randomUUID(), email: "bo@example.test", first_name: "Bo" },
+    ];
+    const read = (data: unknown): ConnectorEvent[] => [
+      { type: "result", data: { structuredContent: { result: data } } },
+    ];
+    const { set, connector } = harness(
+      (connectorCall) =>
+        connectorCall.tool === "native_instantly_get_campaign"
+          ? read(
+              connectorCall.args.campaign_id === otherCampaign
+                ? { id: otherCampaign, name: "Data Engineer Seattle [role r2]", status: 1 }
+                : {
+                    id: campaignId,
+                    name: "Backend role",
+                    status: 0,
+                    email_list: ["sender@send.example.test"],
+                    sequences: [{ steps: [{ variants: [{ subject: "Hi", body: "<p>Hello</p>" }] }] }],
+                  },
+            )
+          : read({ items: leads }),
+      activate,
+    );
+    const current = await run();
+    const shown = await set.tools[0]!.execute(
+      "call",
+      { campaign_id: campaignId },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(shown.terminate).toBe(true);
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    expect(effect.request).toMatchObject({ resend: true });
+    expect(effect.result).toMatchObject({ instantlyActivationRepeats: ["ada@example.test"] });
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    const [block] = card.blocks as { text: string; detail: string }[];
+    expect(block!.text).toBe("Confirm sending the first email");
+    expect(block!.detail).toContain("Already gets a first email from: Data Engineer Seattle");
+    expect(block!.detail).not.toContain("[role");
+    // Confirming that card covers Ada; someone emailed by another role after it was shown is not.
+    const recheck = () =>
+      activationCardChanged(
+        {
+          prisma: p,
+          connector,
+          context: { operationId: "op", traceId: "t", spaceId: id, userId: id, signal: new AbortController().signal } as never,
+          route: activate.route,
+          args: effect.request as Record<string, unknown>,
+          threadId: scope.threadId,
+          roleId: null,
+          executionId: "recheck",
+        },
+        effect.result,
+      );
+    await expect(recheck()).resolves.toBeUndefined();
+    await p.recruitingRoleCampaign.update({
+      where: { key: `${id}:other` },
+      data: {
+        state: {
+          leads: {
+            ada: { leadId: "other-ada", email: "ada@example.test" },
+            bo: { leadId: "other-bo", email: "bo@example.test" },
+          },
+        },
+      },
+    });
+    await expect(recheck()).resolves.toBe(
+      "Nothing was sent: bo@example.test got a first email from another send after this card was shown.",
+    );
+    await p.recruitingRoleCampaign.deleteMany({ where: { spaceId: id } });
+    await p.mcpServer.deleteMany({ where: { id: serverId } });
   });
   it.each([
     "recovered",

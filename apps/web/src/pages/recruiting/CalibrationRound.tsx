@@ -1,124 +1,85 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCalibrationRound } from "@rakazo/contracts";
-import { Badge, Button, Input, Textarea, Toggle } from "@rakazo/ui-web";
-import { ThumbsDown, ThumbsUp } from "lucide-react";
+import { Badge, Button } from "@rakazo/ui-web";
 import { type ReactNode, useEffect, useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { FirstTenReview, reviewFeedbackText } from "./FirstTenReview";
 import { roleCandidateProfilePath } from "./roleCandidates";
 import { SearchRequestProgress } from "./SearchRequestProgress";
 import type { RecruitingTabProps } from "./shared";
 import { tabCacheSlot, useKeyedRead } from "./shared";
 
-type Vote = "up" | "down";
-type Draft = {
-  votes: Record<string, Vote>;
-  notes: Record<string, string>;
-  direction: string;
-};
-const emptyDraft: Draft = { votes: {}, notes: {}, direction: "" };
-
 /**
- * One calibration round: the ten people it showed. Feedback on any of them, or only on the
- * direction, goes out as a single message; accepting the round moves the role on to finding more
- * people. The search does the matching, so nothing here scores or ranks anyone.
+ * One calibration round: the people it showed. Until the recruiter has reviewed the first ten (or
+ * skipped the review) the role's search waits; the review opens one person at a time. Later rounds
+ * are a plain list: feedback on them is ordinary chat. The search does the matching, so nothing here
+ * scores or ranks anyone.
  */
 export function CalibrationRoundView({
   round,
+  roleId,
   groupId,
   published,
   onSendFeedback,
   onApprove,
 }: {
   round: RecruitingCalibrationRound;
+  /** The role whose saved people the review reads; without it the review cannot open. */
+  roleId?: string;
   groupId?: string;
   published?: boolean;
   onSendFeedback: (text: string) => Promise<boolean>;
-  /** Left out where the surrounding card already offers the next step. */
-  onApprove?: (approvalText: string) => Promise<boolean>;
+  /** Accepts the round on the server before the review's message goes to the role. */
+  onApprove?: () => Promise<unknown>;
 }) {
   const { t } = useLingui();
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
-  const [pending, setPending] = useState<"feedback" | "approve" | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [failed, setFailed] = useState(false);
   const [sent, setSent] = useState(false);
-  // A new round starts a fresh draft.
   useEffect(() => {
-    setDraft(emptyDraft);
     setSent(false);
     setFailed(false);
   }, [round.round]);
-  const approved = round.approvedAt !== null;
-  // A later round of a role whose calibration was accepted is not another sample to approve.
-  const calibrated = approved || round.expansionAuthorized === true;
-  const lines = round.candidates.flatMap((candidate) => {
-    const vote = draft.votes[candidate.candidateKey];
-    const note = draft.notes[candidate.candidateKey]?.trim();
-    if (!vote && !note) return [];
-    const name = candidate.name ?? candidate.linkedinUrl ?? t`Unnamed candidate`;
-    const mark = vote === "up" ? "👍" : vote === "down" ? "👎" : "•";
-    const identity = published ? ` (${candidate.linkedinUrl ?? candidate.candidateKey})` : "";
-    return [`${mark} ${name}${identity}${note ? `: ${note}` : ""}`];
-  });
-  const direction = draft.direction.trim();
-  const canReview = published || !approved;
-  const canSend = canReview && pending === null && (lines.length > 0 || direction.length > 0);
+  // A later round of a role whose calibration was accepted is not another sample to review.
+  const calibrated = round.approvedAt !== null || round.expansionAuthorized === true;
+  const awaitingReview = !calibrated && !round.rejected && !sent;
 
-  async function run(kind: "feedback" | "approve", action: () => Promise<boolean>) {
-    setPending(kind);
+  async function submit(text: string) {
     setFailed(false);
     try {
-      const ok = await action();
-      if (!ok) setFailed(true);
-      else if (kind === "feedback") {
-        setDraft(emptyDraft);
-        setSent(true);
-      }
+      await onApprove?.();
+      const ok = await onSendFeedback(text);
+      if (ok) setSent(true);
+      else setFailed(true);
+      return ok;
     } catch {
       setFailed(true);
-    } finally {
-      setPending(null);
+      return false;
     }
   }
 
   const people = round.candidates.map((candidate) => {
     const key = candidate.candidateKey;
-    const vote = draft.votes[key];
     const name = candidate.name ?? t`Unnamed candidate`;
     const detail = [candidate.title, candidate.company].filter(Boolean).join(" · ");
-    const setVote = (next: Vote, pressed: boolean) =>
-      setDraft((current) => {
-        const votes = { ...current.votes };
-        if (pressed) votes[key] = next;
-        else delete votes[key];
-        return { ...current, votes };
-      });
-    const profile = (
-      <>
-        {" "}
-        {groupId ? (
-          <a
-            className="font-medium underline underline-offset-2"
-            href={roleCandidateProfilePath(groupId, key)}
-          >
-            {name}
-          </a>
-        ) : candidate.linkedinUrl ? (
-          <a
-            href={candidate.linkedinUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium underline-offset-2 hover:underline"
-          >
-            {name}
-          </a>
-        ) : (
-          <span className="font-medium">{name}</span>
-        )}
-      </>
+    const profile = groupId ? (
+      <a className="font-medium underline underline-offset-2" href={roleCandidateProfilePath(groupId, key)}>
+        {name}
+      </a>
+    ) : candidate.linkedinUrl ? (
+      <a
+        href={candidate.linkedinUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="font-medium underline-offset-2 hover:underline"
+      >
+        {name}
+      </a>
+    ) : (
+      <span className="font-medium">{name}</span>
     );
     const details = (
       <>
-        {" "}
         {candidate.qualification && candidate.qualification.state !== "verified" ? (
           <p className="text-muted-foreground">
             {candidate.qualification.state === "pending" ? (
@@ -131,52 +92,17 @@ export function CalibrationRoundView({
         {detail ? <p className="truncate text-muted-foreground">{detail}</p> : null}
       </>
     );
-    const feedback = (
+    const marks = (
       <>
-        {" "}
+        {candidate.recruiterVerdict ? (
+          <Badge variant="outline" className="ml-auto shrink-0">
+            {candidate.recruiterVerdict === "good_example" ? <Trans>Good fit</Trans> : <Trans>Not a fit</Trans>}
+          </Badge>
+        ) : null}
         {candidate.decision ? (
           <Badge variant="outline" className="ml-auto shrink-0">
             {candidate.decision === "pass" ? <Trans>Passed</Trans> : <Trans>On hold</Trans>}
           </Badge>
-        ) : null}
-        {!canReview ? null : (
-          <div className="flex shrink-0 gap-1">
-            <Toggle
-              size="sm"
-              aria-label={t`Good example: ${name}`}
-              pressed={vote === "up" || (!vote && candidate.recruiterVerdict === "good_example")}
-              onPressedChange={(pressed) => setVote("up", pressed)}
-            >
-              <ThumbsUp aria-hidden />
-            </Toggle>
-            <Toggle
-              size="sm"
-              aria-label={t`Not a fit: ${name}`}
-              pressed={vote === "down" || (!vote && candidate.recruiterVerdict === "not_fit")}
-              onPressedChange={(pressed) => setVote("down", pressed)}
-            >
-              <ThumbsDown aria-hidden />
-            </Toggle>
-          </div>
-        )}
-      </>
-    );
-    const reason = (
-      <>
-        {" "}
-        {vote ? (
-          <Input
-            className="text-base md:text-sm"
-            aria-label={t`Reason: ${name}`}
-            placeholder={t`Reason`}
-            value={draft.notes[key] ?? ""}
-            onChange={(event) =>
-              setDraft((current) => ({
-                ...current,
-                notes: { ...current.notes, [key]: event.target.value },
-              }))
-            }
-          />
         ) : null}
       </>
     );
@@ -186,21 +112,15 @@ export function CalibrationRoundView({
           {profile}
           {details}
         </td>
-        <td className="w-24 px-1 py-2">
-          {feedback}
-          {reason}
-        </td>
+        <td className="w-24 px-1 py-2">{marks}</td>
       </tr>
     ) : (
-      <li key={key} className="space-y-2 py-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            {profile}
-            {details}
-          </div>
-          {feedback}
+      <li key={key} className="flex items-start justify-between gap-2 py-2">
+        <div className="min-w-0">
+          {profile}
+          {details}
         </div>
-        {reason}
+        {marks}
       </li>
     );
   });
@@ -208,11 +128,10 @@ export function CalibrationRoundView({
   return (
     <section aria-label={t`People to review`} className="space-y-3 text-sm">
       <h2 className="text-base font-medium">
-        {/* The round is a sample to react to; the role's full list can be longer. */}
-        {published || calibrated ? (
-          <Trans>Candidates</Trans>
-        ) : (
+        {awaitingReview ? (
           <Trans>Review these {round.candidates.length} people first</Trans>
+        ) : (
+          <Trans>Candidates</Trans>
         )}
       </h2>
       {round.shortlistedCount !== undefined ? (
@@ -220,14 +139,27 @@ export function CalibrationRoundView({
           <Trans>{round.shortlistedCount} shortlisted candidates</Trans>
         </p>
       ) : null}
-      {calibrated ? (
-        <p role="status" className="text-muted-foreground">
-          <Trans>Calibration accepted.</Trans>
-        </p>
-      ) : round.rejected ? (
+      {round.rejected ? (
         <p role="status" className="text-muted-foreground">
           <Trans>A replacement calibration sample was requested.</Trans>
         </p>
+      ) : null}
+      {awaitingReview ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-primary p-4 text-primary-foreground">
+          <p className="min-w-0 flex-1 font-medium">
+            <Trans>The search waits for your review of these people before finding the rest.</Trans>
+          </p>
+          <Button variant="secondary" disabled={!roleId} onClick={() => setReviewing(true)}>
+            <Trans>Review the first {round.candidates.length}</Trans>
+          </Button>
+          <Button
+            variant="ghost"
+            className="text-primary-foreground"
+            onClick={() => void submit(t`Skip the review of these people and find the rest.`)}
+          >
+            <Trans>Skip all</Trans>
+          </Button>
+        </div>
       ) : null}
       {round.requestTable ? (
         <table className="w-full table-fixed text-left text-sm">
@@ -246,64 +178,33 @@ export function CalibrationRoundView({
       ) : (
         <ol className="divide-y divide-border">{people}</ol>
       )}
-      {!canReview ? null : (
-        <form
-          className="space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!canSend) return;
-            const text = [
-              t`Feedback on these people:`,
-              ...lines,
-              ...(direction ? [t`Overall: ${direction}`] : []),
-            ].join("\n");
-            void run("feedback", () => onSendFeedback(text));
-          }}
-        >
-          <Textarea
-            className="text-base md:text-sm"
-            aria-label={t`Overall direction`}
-            placeholder={t`Overall direction`}
-            value={draft.direction}
-            onChange={(event) =>
-              setDraft((current) => ({
-                ...current,
-                direction: event.target.value,
-              }))
-            }
-          />
-          <div className="flex flex-wrap justify-end gap-2">
-            {onApprove && !round.expansionAuthorized && !round.rejected ? (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending !== null}
-                onClick={() =>
-                  void run("approve", () => onApprove(t`These people look good. Find more.`))
-                }
-              >
-                {pending === "approve" ? (
-                  <Trans>Sending…</Trans>
-                ) : (
-                  <Trans>Looks good, find more</Trans>
-                )}
-              </Button>
-            ) : null}
-            <Button type="submit" disabled={!canSend}>
-              {pending === "feedback" ? <Trans>Sending…</Trans> : <Trans>Send feedback</Trans>}
-            </Button>
-          </div>
-          {failed ? (
-            <p role="alert">
-              <Trans>Could not confirm feedback. Try again.</Trans>
-            </p>
-          ) : sent ? (
-            <p role="status" className="text-muted-foreground">
-              <Trans>Feedback sent</Trans>
-            </p>
-          ) : null}
-        </form>
-      )}
+      {failed ? (
+        <p role="alert">
+          <Trans>Could not confirm feedback. Try again.</Trans>
+        </p>
+      ) : sent ? (
+        <p role="status" className="text-muted-foreground">
+          <Trans>Feedback sent</Trans>
+        </p>
+      ) : null}
+      {roleId && reviewing ? (
+        <FirstTenReview
+          round={round}
+          roleId={roleId}
+          groupId={groupId}
+          open={reviewing}
+          onOpenChange={setReviewing}
+          onSkipAll={() => submit(t`Skip the review of these people and find the rest.`)}
+          onSend={(draft) =>
+            submit(
+              reviewFeedbackText(round, draft, {
+                heading: t`My review of these people (find the rest):`,
+                unnamed: t`Unnamed candidate`,
+              }),
+            )
+          }
+        />
+      ) : null}
     </section>
   );
 }
@@ -352,21 +253,14 @@ export function CalibrationRoundCard({
     <>
       <CalibrationRoundView
         groupId={"groupId" in conversation ? conversation.groupId : undefined}
+        roleId={read.data?.roleId ?? undefined}
         published={Boolean(roundId)}
         round={round}
         onSendFeedback={onSend}
-        onApprove={
-          roundId
-            ? undefined
-            : async (text) => {
-                await rpc.recruiting.approveCalibrationRound({
-                  ...target,
-                  round: round.round,
-                });
-                setApprovals((value) => value + 1);
-                return onSend(text);
-              }
-        }
+        onApprove={async () => {
+          await rpc.recruiting.approveCalibrationRound({ ...target, round: round.round });
+          setApprovals((value) => value + 1);
+        }}
       />
       {roundId && (
         <Button
