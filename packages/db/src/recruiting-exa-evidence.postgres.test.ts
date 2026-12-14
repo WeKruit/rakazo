@@ -1539,6 +1539,30 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           remaining: 2,
           searchDelivery: "pending",
         });
+        // A notice is delivered once (nextTerminalDeliveryKey): once the role's turn on it has
+        // completed, no chat update is coming, and the request reads as open, not "preparing"
+        // (prod 12-14: "Preparing chat update" beside a stopped 115 / 200, and the collected
+        // search's continuation was skipped because a delivery still read as pending).
+        const delivered = (await wakes()).at(-1)!;
+        await prisma.run.create({
+          data: {
+            id: delivered.id,
+            userId,
+            spaceId,
+            botId,
+            threadId: f.thread.id,
+            status: "completed",
+            trigger: "recruiting_research",
+            modelId: "local-protocol",
+            modelProvider: "anthropic",
+            completedAt: new Date(start + 900_001),
+          },
+        });
+        await prisma.sessionInput.update({
+          where: { id: delivered.id },
+          data: { operationId: delivered.id, deliveredAt: new Date() },
+        });
+        expect((await roleRequestProgress(prisma, scope)).searchDelivery).toBeUndefined();
         expect(methods.filter((m) => m === "POST")).toHaveLength(1);
         expect(methods.filter((m) => m === "GET")).toHaveLength(1);
         expect(

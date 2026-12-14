@@ -391,7 +391,10 @@ export async function roleRequestFacts(
     ), delivery AS (
       SELECT DISTINCT ON (a."roleId") a."roleId",CASE WHEN (w.status IN ('failed','completed') AND (w.blocked OR w."stopKind" IS NOT NULL))
         OR (w.id IS NULL AND ${priorModelBlockSql(Prisma.sql`a."threadId"`, Prisma.sql`a."botId"`, Prisma.sql`a."createdAt"`)})
-        THEN 'blocked' ELSE 'pending' END AS state
+        THEN 'blocked'
+        -- A notice is delivered once (nextTerminalDeliveryKey): after the role's turn on it
+        -- completes, no chat update is coming (prod 12-14: "Preparing chat update" beside a stop).
+        WHEN w.status='completed' THEN NULL ELSE 'pending' END AS state
       FROM observed a LEFT JOIN LATERAL (${terminalDeliveryAttemptSql(Prisma.sql`a."threadId"`, Prisma.sql`a."botId"`, Prisma.sql`a.key`)}) w ON true
       WHERE a.active OR EXISTS(SELECT 1 FROM awaiting p WHERE p.receipt=a.receipt)
       ORDER BY a."roleId",a."createdAt" DESC
