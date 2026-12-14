@@ -263,6 +263,19 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       data: { roleId, round: 1, candidateKeys: [unchecked, key], effectId: `round-carried-${suffix}` },
     });
     expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key]);
+    // PM review 12-14: a person a later search saved to Results, never posted in a chat round,
+    // kept a reworded requirement unchecked ("No matching search finding"). Results show them too.
+    const resultsOnly = `linkedin:/in/results-only-${suffix}`;
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: resultsOnly } });
+    await recruiting.saveExaAssessment(prisma, roleId, resultsOnly, 2, {
+      creationKey: `results-only-${suffix}`, runId: "agent_run_results_only", sourceEffectId: "effect-results-only",
+      createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
+      hardCriteria: [finding("experience", "At least seven years", "confirmed")],
+    });
+    expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key, resultsOnly]);
+    await prisma.recruitingAssessment.delete({
+      where: { roleId_candidateKey_requirementsRevision: { roleId, candidateKey: resultsOnly, requirementsRevision: 2 } },
+    });
     // User card 12-11: the system starts each shown person's recheck once per requirements revision.
     const scope = { ...actor, roleId };
     expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual([key]);
