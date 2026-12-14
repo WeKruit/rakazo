@@ -150,7 +150,7 @@ export function CalibrationRoundView({
             <Trans>The search waits for your review of these people before finding the rest.</Trans>
           </p>
           <Button variant="secondary" disabled={!roleId} onClick={() => setReviewing(true)}>
-            <Trans>Review the first {round.candidates.length}</Trans>
+            <Trans>Start review</Trans>
           </Button>
           <Button
             variant="ghost"
@@ -195,9 +195,9 @@ export function CalibrationRoundView({
           open={reviewing}
           onOpenChange={setReviewing}
           onSkipAll={() => submit(t`Skip the review of these people and find the rest.`)}
-          onSend={(draft) =>
+          onSend={(draft, people) =>
             submit(
-              reviewFeedbackText(round, draft, {
+              reviewFeedbackText(people, draft, {
                 heading: t`My review of these people (find the rest):`,
                 unnamed: t`Unnamed candidate`,
               }),

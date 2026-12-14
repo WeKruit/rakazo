@@ -61,7 +61,7 @@ const button = (label: string) =>
 it("holds the first ten for review and skipping all accepts the round before the message", async () => {
   const { onApprove, onSendFeedback } = await mount(round());
   expect(container!.querySelector("h2")!.textContent).toBe("Review these 10 people first");
-  expect(button("Review the first 10")).toBeDefined();
+  expect(button("Start review")).toBeDefined();
   expect(container!.querySelector('button[aria-label^="Good example"]')).toBeNull();
   await act(async () => button("Skip all").click());
   expect(onApprove).toHaveBeenCalledTimes(1);
@@ -74,7 +74,7 @@ it("holds the first ten for review and skipping all accepts the round before the
 it("shows an accepted round without review controls", async () => {
   await mount(round("2026-10-23T17:00:00.000Z"));
   expect(container!.querySelector("h2")!.textContent).toBe("Candidates");
-  expect(button("Review the first 10")).toBeUndefined();
+  expect(button("Start review")).toBeUndefined();
   expect(container!.querySelectorAll("a")).toHaveLength(10);
 });
 
@@ -91,7 +91,7 @@ it("writes the review as one message, leaving skipped and unmarked people out", 
   const value = round();
   expect(
     reviewFeedbackText(
-      value,
+      value.candidates,
       {
         "person-1": { mark: "good" },
         "person-4": { mark: "not_fit", reason: " Too retail " },
@@ -128,7 +128,7 @@ it("shows the role shortlist count and a concise status for unverified candidate
 it("shows a rejected calibration and prevents approval of the superseded sample", async () => {
   await mount({ ...round(), rejected: true });
   expect(container?.textContent).toContain("A replacement calibration sample was requested.");
-  expect(button("Review the first 10")).toBeUndefined();
+  expect(button("Start review")).toBeUndefined();
   expect(container?.textContent).toContain("Person 0");
 });
 
