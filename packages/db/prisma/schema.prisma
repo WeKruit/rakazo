@@ -2396,6 +2396,8 @@ model RecruitingCompany {
   readAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
+  /// Generated words of the industry and summary, GIN-indexed in SQL; never written.
+  searchDoc Unsupported("tsvector")? @map("search_doc")
   profiles RecruitingProfileCompany[]
 
   @@map("recruiting_companies")

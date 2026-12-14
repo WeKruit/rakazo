@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import { accountPoolPersonKeys } from "@rakazo/db";
+import { accountPoolCompanyFacts, accountPoolPersonKeys } from "@rakazo/db";
 import { readProfileRows } from "../candidates/profile-contents.js";
 import { linkedinPersonKey } from "../candidates/profiles.js";
 import type { CriterionVerdict, TextJudge } from "../judge/judge.js";
@@ -39,6 +39,9 @@ export async function accountPoolPeople(
     input.limit,
   );
   if (!keys.length) return { people: [], costUsd: 0 };
+  // What the person's companies do, from the shared company table: the judge reads it beside the
+  // profile, so a nice-to-have like an industry is judged on facts the profile itself may not state.
+  const companies = await accountPoolCompanyFacts(deps.prisma, owner, keys);
   const urls = keys.map((key) => `https://www.linkedin.com${key.slice("linkedin:".length)}`);
   const { results, costUsd } = await readProfileRows(urls, deps);
   const byKey = new Map<string, Row>();
@@ -52,11 +55,18 @@ export async function accountPoolPeople(
       if (!item || input.excluded.has(key)) return [];
       return [
         input.judge
-          .criteria({ profile: item.text as string }, input.questions)
+          .criteria({ profile: withCompanies(item.text as string, companies.get(key)) }, input.questions)
           .catch(() => undefined)
           .then((answer) => ({ item, key, url: String(item.url), answer })),
       ];
     }),
   );
   return { people, costUsd };
+}
+
+/** The profile text, then what each company the person worked at does. */
+function withCompanies(profile: string, companies: readonly string[] | undefined): string {
+  return companies?.length
+    ? `${profile}\n\n## Companies\n${companies.map((line) => `- ${line}`).join("\n")}`
+    : profile;
 }

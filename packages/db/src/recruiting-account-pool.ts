@@ -7,7 +7,10 @@ import type { PrismaClient } from "./client.js";
  * counts (P3). Any word of the query may match (Postgres full-text search, the lexemes OR-ed);
  * titles and headline weigh ten times job descriptions and long profiles are length-normalised, so
  * a title match outranks a description that repeats many of the search's words (stage check
- * 12-13: unweighted, recruiters and interns outranked ML engineers for an inference search).
+ * 12-13: unweighted, recruiters and interns outranked ML engineers for an inference search). The
+ * industry and summary of the companies a person worked at match too, at half a profile match's
+ * weight, so a search naming an industry finds people whose own profile never names it (recruiter
+ * 2026-12-14: "preferably worked in industry X").
  */
 export async function accountPoolPersonKeys(
   prisma: Pick<PrismaClient, "$queryRaw">,
@@ -19,17 +22,59 @@ export async function accountPoolPersonKeys(
   if (!query.trim() || limit <= 0) return [];
   const rows = await prisma.$queryRaw<{ personKey: string }[]>`
     WITH q AS (
-      SELECT nullif(replace(plainto_tsquery('english', ${query})::text, ' & ', ' | '), '') AS text
+      SELECT to_tsquery('english', nullif(replace(plainto_tsquery('english', ${query})::text, ' & ', ' | '), '')) AS tq
+    ), owned AS (
+      SELECT p.id, p."personKey", p.search_doc
+      FROM recruiting_saved_profiles p
+      WHERE p."spaceId" = ${owner.spaceId}
+        AND p."ownerUserId" = ${owner.userId}
+        AND p."personKey" LIKE 'linkedin:%'
+        AND NOT (p."personKey" = ANY(${[...excluded]}::text[]))
+    ), by_company AS (
+      SELECT pc."profileId", max(ts_rank(c.search_doc, q.tq, 1)) AS rank
+      FROM q, recruiting_companies c
+      JOIN recruiting_profile_companies pc ON pc."companyId" = c.id
+      JOIN owned o ON o.id = pc."profileId"
+      WHERE c.search_doc @@ q.tq
+      GROUP BY pc."profileId"
     )
-    SELECT p."personKey"
-    FROM recruiting_saved_profiles p, q
-    WHERE q.text IS NOT NULL
-      AND p."spaceId" = ${owner.spaceId}
-      AND p."ownerUserId" = ${owner.userId}
-      AND p."personKey" LIKE 'linkedin:%'
-      AND NOT (p."personKey" = ANY(${[...excluded]}::text[]))
-      AND p.search_doc @@ to_tsquery('english', q.text)
-    ORDER BY ts_rank('{0,0,0.1,1}', p.search_doc, to_tsquery('english', q.text), 1) DESC, p."personKey"
+    SELECT o."personKey"
+    FROM owned o CROSS JOIN q
+    LEFT JOIN by_company bc ON bc."profileId" = o.id
+    WHERE q.tq IS NOT NULL AND (o.search_doc @@ q.tq OR bc."profileId" IS NOT NULL)
+    ORDER BY
+      (CASE WHEN o.search_doc @@ q.tq THEN ts_rank('{0,0,0.1,1}', o.search_doc, q.tq, 1) ELSE 0 END)
+        + coalesce(bc.rank, 0) * 0.5 DESC,
+      o."personKey"
     LIMIT ${limit}`;
   return rows.map((row) => row.personKey);
+}
+
+/**
+ * What each person's companies do, from the shared company table, for the judge to read beside the
+ * profile: one line per job whose company has been read, in the profile's order.
+ */
+export async function accountPoolCompanyFacts(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  owner: { spaceId: string; userId: string },
+  personKeys: readonly string[],
+): Promise<Map<string, string[]>> {
+  if (!personKeys.length) return new Map();
+  const rows = await prisma.$queryRaw<{ personKey: string; name: string; facts: string }[]>`
+    SELECT p."personKey", c.name, concat_ws(' ', c.industry, c.description) AS facts
+    FROM recruiting_saved_profiles p
+    JOIN recruiting_profile_companies pc ON pc."profileId" = p.id
+    JOIN recruiting_companies c ON c.id = pc."companyId"
+    WHERE p."spaceId" = ${owner.spaceId} AND p."ownerUserId" = ${owner.userId}
+      AND p."personKey" = ANY(${[...personKeys]}::text[])
+      AND (c.industry IS NOT NULL OR c.description IS NOT NULL)
+    ORDER BY p."personKey", pc.position`;
+  const facts = new Map<string, string[]>();
+  for (const row of rows) {
+    const line = `${row.name}: ${row.facts}`;
+    const lines = facts.get(row.personKey) ?? [];
+    if (!lines.includes(line)) lines.push(line);
+    facts.set(row.personKey, lines);
+  }
+  return facts;
 }

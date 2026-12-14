@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import * as recruiting from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { accountPoolPeople } from "../search/account-pool.js";
 import { readNewCompanies } from "./company-reads.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -74,5 +75,57 @@ describePostgres("company reads (PostgreSQL)", () => {
     expect(jobs.enqueue).not.toHaveBeenCalled();
     await expect(readNewCompanies(deps)).resolves.toEqual({ read: 0, costUsd: 0 });
     expect(asked).toHaveLength(1);
+  });
+
+  it("finds a person by what their company does and gives the judge the company's facts", async () => {
+    const userId = `company-owner-${suffix}`;
+    const spaceId = `company-space-${suffix}`;
+    const organizationId = `company-org-${suffix}`;
+    await prisma.user.create({ data: { id: userId, name: "Owner", email: `${userId}@example.test` } });
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Synthetic", slug: organizationId, createdAt: new Date() },
+    });
+    await prisma.space.create({ data: { id: spaceId, organizationId, name: "Space" } });
+    try {
+      // The profile never says "payments"; the company it worked at does.
+      await prisma.recruitingSavedProfile.create({
+        data: {
+          spaceId, ownerUserId: userId, personKey: "linkedin:/in/rae", provider: "people_search",
+          sourceEffectId: `found-rae-${suffix}`, fetchedAt: new Date(),
+          profile: { headline: "Backend engineer", experience: [{ title: "Backend engineer", company_name: "Fresh", company_id: fresh }] },
+        },
+      });
+      const fetch = vi.fn(async (_url: string, init: RequestInit) =>
+        Response.json({
+          results: (JSON.parse(String(init.body)) as { urls: string[] }).urls.map((url) => ({
+            url, title: "Rae", text: "Backend engineer at Fresh.",
+          })),
+          costDollars: { total: 0.001 },
+        }),
+      );
+      const criteria = vi.fn(async () => new Map());
+      const found = await accountPoolPeople(
+        { prisma, fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test" },
+        { spaceId, userId },
+        {
+          query: "card payments",
+          excluded: new Set(),
+          limit: 5,
+          judge: { criteria },
+          questions: [{ id: "pay", statement: "Worked in payments" }],
+        },
+      );
+      expect(found.people.map((person) => person.key)).toEqual(["linkedin:/in/rae"]);
+      expect(criteria).toHaveBeenCalledWith(
+        {
+          profile:
+            "Backend engineer at Fresh.\n\n## Companies\n- Fresh: Fresh is a Financial Services company. It runs card payments.",
+        },
+        [{ id: "pay", statement: "Worked in payments" }],
+      );
+    } finally {
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
+      await prisma.user.deleteMany({ where: { id: userId } });
+    }
   });
 });
