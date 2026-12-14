@@ -83,7 +83,7 @@ export async function wakeRoleOnPageEdit(
 
 /**
  * A requirements save on the role page, as the same brief the role agent and search read. It
- * carries shownNeedingRecheck exactly as the role agent's own save returns it, so a change made on
+ * carries needingRecheck exactly as the role agent's own save returns it, so a change made on
  * the page leads to the same re-check as one made in chat (stage 12-08: without it the role asked
  * the recruiter whether to re-check).
  */
@@ -99,6 +99,6 @@ export async function requirementsEdit(
     key: after.revision.id,
     before: before ? recruitingSearchBriefMarkdown(before.revision) : "",
     after: recruitingSearchBriefMarkdown(after.revision),
-    ...(recheck.length ? { facts: [`shownNeedingRecheck: ${JSON.stringify(recheck)}`] } : {}),
+    ...(recheck.length ? { facts: [`needingRecheck: ${JSON.stringify(recheck)}`] } : {}),
   };
 }

@@ -359,7 +359,7 @@ export async function executeRecruitingRoleTool(
 ): Promise<
   RecruitingRoleToolResult & {
     progress?: Awaited<ReturnType<typeof roleRequestProgress>>;
-    shownNeedingRecheck?: string[];
+    needingRecheck?: string[];
     countedLacking?: Record<string, number>;
   }
 > {
@@ -390,7 +390,7 @@ export async function executeRecruitingRoleTool(
     return {
       ...saved,
       ...(progress ? { progress } : {}),
-      ...(recheck.length ? { shownNeedingRecheck: recheck } : {}),
+      ...(recheck.length ? { needingRecheck: recheck } : {}),
       ...(counts?.countedLacking ? { countedLacking: counts.countedLacking } : {}),
     };
   }

@@ -289,7 +289,19 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     expect(await recruiting.shownPeopleRecheck(prisma, scope)).toEqual({ notStarted: [], running: [key], finishedWithoutResult: [] });
     // Round CP 12-12: a recheck that ended without current evidence for the person is finished, not
     // "not done yet".
-    await prisma.externalEffect.updateMany({ where: { idempotencyKey: creationKey }, data: { status: "completed" } });
+    // Stage PM14 12-14: the re-check's provider run was still live after its dispatch completed,
+    // yet the person read as re-checked without a result and the recheck read as "searching".
+    const recheckRun = `agent_run_recheck_${suffix}`;
+    await prisma.externalEffect.updateMany({ where: { idempotencyKey: creationKey }, data: {
+      status: "completed",
+      result: { recruitingSearchBinding: { roleId, requirementsRevision: 4, candidateKeys: [key], creationKey, runId: recheckRun } },
+    }});
+    await prisma.externalEffect.create({ data: {
+      spaceId, runId: f.run.id, kind: "work_estimate", idempotencyKey: `work_estimate:${recheckRun}`, request: {}, status: "running",
+    }});
+    expect(await recruiting.shownPeopleRecheck(prisma, scope)).toEqual({ notStarted: [], running: [key], finishedWithoutResult: [] });
+    expect((await recruiting.roleRequestState(prisma, actor, roleId))?.searching).toBe(false);
+    await prisma.externalEffect.updateMany({ where: { idempotencyKey: `work_estimate:${recheckRun}` }, data: { status: "done" } });
     expect(await recruiting.shownPeopleRecheck(prisma, scope)).toEqual({ notStarted: [], running: [], finishedWithoutResult: [key] });
     await recruiting.saveExaAssessment(prisma, roleId, key, 4, {
       creationKey: `rechecked-${suffix}`, runId: "agent_run_rechecked", sourceEffectId: "effect-rechecked",
