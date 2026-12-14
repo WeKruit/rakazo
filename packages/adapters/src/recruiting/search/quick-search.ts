@@ -18,6 +18,7 @@ import {
 import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
 import { isPeopleSearchEndpoint, linkedinPersonKey } from "../candidates/profiles.js";
 import type { CriterionVerdict, TextJudge } from "../judge/judge.js";
+import type { PoolPerson } from "./account-pool.js";
 import { accountPoolPeople } from "./account-pool.js";
 import { roleExclusionSource } from "./source-exclusions.js";
 import { saveReturnedPeopleReceipt } from "./terminal-collection.js";
@@ -52,6 +53,8 @@ const REASON_PASSAGE_MAX = 160;
 
 type Finding = ExaAssessmentEvidence["hardCriteria"][number];
 export type QuickGrade = { tier: "Strong" | "Promising" | "Partial" | "Uncertain"; score: number };
+/** The order of the grade words, best last, for ranking people of one round together. */
+const TIER_RANK: Record<QuickGrade["tier"], number> = { Uncertain: 0, Partial: 1, Promising: 2, Strong: 3 };
 type Row = Record<string, unknown>;
 const record = (v: unknown): Row | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Row) : undefined;
@@ -238,43 +241,33 @@ export async function runQuickPeopleSearch(
   const questions = binding.hardCriteria
     .filter((criterion) => criterion.verificationMethod !== "spoken_language")
     .map(({ id, statement }) => ({ id, statement }));
-  // People this account already found for other roles come first. One of them joins only when the
-  // judge, reading the full profile against this role's hard requirements and the recruiter's
-  // nice-to-haves, confirms every hard requirement and finds the nice-to-haves mostly shown and none
-  // contradicted (recruiter 2026-12-13: reuse people already found; 2026-12-14: a reused person must
-  // really fit and be really good, no fixed share). The rest stay in the account for a role they fit.
+  // People this account already found for its other roles compete with this round's new people on
+  // one ranking: the same judge reads each full profile against this role's requirements, and a
+  // found person joins when they rank no lower than the new people this round brings and at least
+  // Promising, without contradicting a nice-to-have the recruiter named (recruiter 2026-12-13: reuse
+  // people already found; 2026-12-14: only people who really fit, relative to the rest, no fixed
+  // share). The rest stay in the account for a role they fit.
   const criteria = judge?.criteria?.bind(judge);
   const preferred =
     criteria && questions.length ? await rolePreferredCriteria(deps.prisma, scope.roleId) : [];
-  const pool =
+  const freshWanted = Math.min(QUICK_FRESH_MAX, wanted);
+  const [pool, found] = await Promise.all([
     criteria && questions.length
-      ? await accountPoolPeople(
+      ? accountPoolPeople(
           deps,
           { spaceId: run.spaceId, userId: run.userId },
           { query, excluded, limit: wanted, judge: { criteria }, questions: [...questions, ...preferred] },
         ).catch((error: unknown) => {
           log.warn("recruiting.quick_search.pool_failed", { ...payload, error: String(error) });
-          return { people: [], costUsd: 0 };
+          return { people: [] as PoolPerson[], costUsd: 0 };
         })
-      : { people: [], costUsd: 0 };
-  const reused = pool.people.filter((person) => {
-    if (quickGrade(quickFindings(binding.hardCriteria, person.answer, person.url)).tier !== "Strong")
-      return false;
-    const levels = preferred.map(({ id }) => person.answer?.get(id)?.level);
-    return !levels.includes("opposite") && levels.filter((level) => level === "strong").length * 2 >= levels.length;
-  });
-  for (const person of reused) excluded.add(person.key);
-  const stillWanted = Math.min(QUICK_FRESH_MAX, wanted - reused.length);
-  let found: Awaited<ReturnType<typeof searchPeople>> = { results: [], costUsd: 0 };
-  if (stillWanted > 0) {
-    try {
-      found = await searchPeople(query, Math.min(100, stillWanted + excluded.size), deps);
-    } catch (error) {
+      : { people: [] as PoolPerson[], costUsd: 0 },
+    searchPeople(query, Math.min(100, freshWanted + excluded.size), deps).catch((error: unknown) => {
       log.warn("recruiting.quick_search.failed", { ...payload, error: String(error) });
-      if (!reused.length) return;
-    }
-  }
-  const fresh = found.results
+      return undefined;
+    }),
+  ]);
+  const people = (found?.results ?? [])
     .flatMap((item) => {
       const key = linkedinPersonKey(item.url);
       return key && !excluded.has(key) && typeof item.text === "string" && item.text.trim()
@@ -282,19 +275,9 @@ export async function runQuickPeopleSearch(
         : [];
     })
     .filter((person, index, all) => all.findIndex((other) => other.key === person.key) === index)
-    .slice(0, Math.max(stillWanted, 0));
-  fresh.unshift(...reused.map(({ item, key, url }) => ({ item, key, url })));
-  const poolAnswers = new Map(reused.map((person) => [person.key, person.answer]));
-  const people = fresh;
-  await recordSearchCost(deps.prisma, run, creation.id, found.costUsd + pool.costUsd);
-  if (pool.people.length)
-    log.info("recruiting.quick_search.pool", {
-      ...payload,
-      offered: pool.people.length,
-      confirmed: reused.length,
-      paidFor: Math.max(stillWanted, 0),
-    });
-  if (!people.length)
+    .slice(0, freshWanted);
+  await recordSearchCost(deps.prisma, run, creation.id, (found?.costUsd ?? 0) + pool.costUsd);
+  if (!people.length && !pool.people.length)
     return log.info("recruiting.quick_search.skipped", { ...payload, reason: "nobody new" });
 
   // A pause during the search call saves nothing new (round X 12-10: a pause landed while the
@@ -305,32 +288,71 @@ export async function runQuickPeopleSearch(
   });
   if (request?.stoppedAt)
     return log.info("recruiting.quick_search.skipped", { ...payload, reason: "request stopped" });
-  const judged = await saveJudgedPeople(
-    deps,
-    {
-      run: { ...run, botId: run.botId },
-      roleId: scope.roleId,
-      kind: creation.kind,
-      resourceId,
-      args: { query, category: "people", numResults: wanted },
-      binding: { ...binding, creationKey: quickCreationKey(binding.creationKey) },
-      idempotencyPrefix: `${WAKE_PREFIX}${creation.id}`,
-    },
-    people,
-    (person) =>
-      poolAnswers.has(person.key)
-        ? Promise.resolve(poolAnswers.get(person.key))
-        : judge?.criteria && questions.length
-          ? judge.criteria({ profile: person.item.text }, questions).catch(() => undefined)
-          : Promise.resolve(undefined),
-  );
+  const saveScope = {
+    run: { ...run, botId: run.botId },
+    roleId: scope.roleId,
+    kind: creation.kind,
+    resourceId,
+    args: { query, category: "people", numResults: wanted },
+    binding: { ...binding, creationKey: quickCreationKey(binding.creationKey) },
+    idempotencyPrefix: `${WAKE_PREFIX}${creation.id}`,
+  };
+  const freshAnswers = new Map<string, Answer>();
+  const judged = await saveJudgedPeople(deps, saveScope, people, async (person) => {
+    const answer =
+      judge?.criteria && questions.length
+        ? await judge.criteria({ profile: person.item.text }, questions).catch(() => undefined)
+        : undefined;
+    freshAnswers.set(person.key, answer);
+    return answer;
+  });
   if (!judged)
     return log.info("recruiting.quick_search.skipped", { ...payload, reason: "already run" });
-  const { rows } = judged;
+  const freshKeys = new Set(people.map((person) => person.key));
+  const rankOf = (answer: Answer, url: string) => {
+    const { tier, score } = quickGrade(quickFindings(binding.hardCriteria, answer, url));
+    return TIER_RANK[tier] * 1_000 + score;
+  };
+  const bar = Math.min(
+    ...people.flatMap((person) =>
+      freshAnswers.get(person.key) ? [rankOf(freshAnswers.get(person.key), person.url)] : [],
+    ),
+    Number.POSITIVE_INFINITY,
+  );
+  const floor = TIER_RANK.Promising * 1_000;
+  const reused = pool.people
+    .filter((person) => !freshKeys.has(person.key))
+    .map((person) => ({ person, rank: rankOf(person.answer, person.url) }))
+    .filter(
+      ({ person, rank }) =>
+        rank >= floor &&
+        (bar === Number.POSITIVE_INFINITY || rank >= bar) &&
+        !preferred.some(({ id }) => person.answer?.get(id)?.level === "opposite"),
+    )
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, Math.max(0, wanted - people.length))
+    .map(({ person }) => person);
+  const poolAnswers = new Map(reused.map((person) => [person.key, person.answer]));
+  const reusedSaved = reused.length
+    ? await saveJudgedPeople(
+        deps,
+        { ...saveScope, idempotencyPrefix: `${saveScope.idempotencyPrefix}:pool` },
+        reused.map(({ item, key, url }) => ({ item, key, url })),
+        async (person) => poolAnswers.get(person.key),
+      )
+    : undefined;
+  if (pool.people.length)
+    log.info("recruiting.quick_search.pool", {
+      ...payload,
+      offered: pool.people.length,
+      confirmed: reused.length,
+      paidFor: people.length,
+    });
+  const rows = [...judged.rows, ...(reusedSaved?.rows ?? [])];
   log.info("recruiting.quick_search.saved", {
     ...payload,
-    people: people.length,
-    judged: judged.judged,
+    people: people.length + reused.length,
+    judged: judged.judged + (reusedSaved?.judged ?? 0),
     waves: judged.waves,
     ms: Date.now() - startedAt,
   });
