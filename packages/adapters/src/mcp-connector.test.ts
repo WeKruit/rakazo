@@ -5465,7 +5465,11 @@ describe("local native Instantly campaign and lead tools", () => {
       const again = f.result(
         await f.run("activate_campaign", { recipients: ["Abe Stone"], resend: true }),
       );
-      expect(again).toMatchObject({ activated: true, recipients: ["abe@x.test"] });
+      expect(again).toMatchObject({
+        activated: true,
+        recipients: ["abe@x.test"],
+        alreadyGetsFirstEmailFrom: { "abe@x.test": "Senior Data Engineer Seattle" },
+      });
     });
 
     it("says a draft's person is emailed from another campaign instead of calling it unsent", async () => {
