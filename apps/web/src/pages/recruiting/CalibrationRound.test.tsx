@@ -14,7 +14,9 @@ vi.mock("@lingui/react/macro", () => ({
 
 import type { RecruitingCalibrationRound } from "@rakazo/contracts";
 
-vi.mock("../../lib/rpc", () => ({ rpc: {} }));
+vi.mock("../../lib/rpc", () => ({
+  rpc: { recruiting: { listCandidates: vi.fn(async () => ({ items: [] })) } },
+}));
 
 import { CalibrationRoundView } from "./CalibrationRound";
 import { reviewFeedbackText } from "./FirstTenReview";
@@ -39,7 +41,11 @@ const round = (approvedAt: string | null = null): RecruitingCalibrationRound => 
   })),
 });
 
-async function mount(value: RecruitingCalibrationRound, groupId?: string) {
+async function mount(
+  value: RecruitingCalibrationRound,
+  groupId?: string,
+  above?: { searchDone: boolean },
+) {
   const onSendFeedback = vi.fn(async (_text: string) => true);
   const onApprove = vi.fn(async () => undefined);
   container = document.createElement("div");
@@ -47,7 +53,7 @@ async function mount(value: RecruitingCalibrationRound, groupId?: string) {
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <CalibrationRoundView roleId="role-1" groupId={groupId} published={Boolean(groupId)} round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} />,
+      <CalibrationRoundView roleId="role-1" groupId={groupId} published={Boolean(groupId)} round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} compact={Boolean(above)} searchDone={above?.searchDone} />,
     ),
   );
   return { onSendFeedback, onApprove };
@@ -228,4 +234,17 @@ it("shows an interactive table from the first batch of a large request", async (
   expect(table.querySelectorAll("tbody tr")).toHaveLength(10);
   expect(table.querySelectorAll("tbody a")).toHaveLength(10);
   expect(container!.querySelector('[aria-label^="Good example"]')).toBeNull();
+});
+
+it("above the table shows only the review prompt and opens the review once the first search is done", async () => {
+  sessionStorage.clear();
+  await mount(round(), "role-group", { searchDone: false });
+  expect(container!.querySelector("h2")).toBeNull();
+  expect(container!.querySelectorAll("a")).toHaveLength(0);
+  expect(button("Start review")).toBeDefined();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  container!.remove();
+  await mount(round(), "role-group", { searchDone: true });
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(sessionStorage.getItem("firstTenReview:role-1:2")).toBe("1");
 });
