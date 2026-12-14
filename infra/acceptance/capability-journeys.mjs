@@ -93,12 +93,13 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       source: "12-14 user (UI-chat parity): Contacts tags could only be set on the page",
       account: "batch",
       chinese: true,
-      maxTurns: 6,
+      maxTurns: 8,
       persona: `${AGENCY_RECRUITER} You keep your contacts labelled.`,
-      facts: (_recipients, tag) => `Pick one person from the Contacts page. The tag to use is "sim-${tag}".`,
+      facts: (_recipients, tag) =>
+        `Look at the Contacts page and note one person's name, then go back to the main Kruit chat and write your asks there by that name. The tag to use is "sim-${tag}".`,
       goals: [
-        "Ask in chat to tag that person with the tag: met only when the Contacts page shows the tag on that person (tags show in the Tags column, turned on under Display columns, and in the Filter menu's tags).",
-        "Ask in chat to remove the tag again: met only when the Contacts page no longer shows it there.",
+        "In the main Kruit chat, ask to tag that person with the tag: met only when the Contacts page shows the tag on that person (tags show in the Tags column, turned on under Display columns, and in the Filter menu's tags).",
+        "In the main Kruit chat, ask to remove the tag again: met only when the Contacts page no longer shows it there.",
       ],
     },
     {
