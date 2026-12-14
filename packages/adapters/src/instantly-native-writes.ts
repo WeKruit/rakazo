@@ -3100,8 +3100,21 @@ async function activateCampaign(
     if (method === "POST" && path.endsWith("/activate")) paused = undefined;
     return result;
   };
+  // People the approved card showed as already getting a first email from another role.
+  const repeats = new Map<string, string>();
   try {
-    return await sendCampaign(prisma, tracked, context, serverId, input, confirmedSenderRequired);
+    const result = await sendCampaign(
+      prisma,
+      tracked,
+      context,
+      serverId,
+      input,
+      confirmedSenderRequired,
+      repeats,
+    );
+    return repeats.size
+      ? { ...result, alreadyGetsFirstEmailFrom: Object.fromEntries(repeats) }
+      : result;
   } catch (error) {
     if (paused) await rest("POST", `${paused}/activate`);
     throw error;
@@ -3115,6 +3128,7 @@ async function sendCampaign(
   serverId: string,
   input: z.output<typeof ActivateCampaignInput>,
   confirmedSenderRequired: boolean,
+  repeats: Map<string, string>,
 ) {
   if (!input.campaign_id && !(await activeRoleId(prisma, context)))
     throw new Error("This conversation has no linked role and no campaign_id was given.");
@@ -3173,18 +3187,17 @@ async function sendCampaign(
     plan.recipients.map((person) => person.email),
   );
   if (stops.size) throw new Error(outreachStopRefusal(stops, true));
-  if (input.resend !== true) {
-    const elsewhere = await sendingElsewhere(prisma, (id) => rest("GET", `/campaigns/${id}`), {
-      spaceId: context.spaceId,
-      serverId,
-      campaignId,
-      emails: plan.recipients.map((person) => person.email),
-    });
-    if (elsewhere.size)
-      throw new Error(
-        `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's roles, which is sending or has sent.`,
-      );
-  }
+  const elsewhere = await sendingElsewhere(prisma, (id) => rest("GET", `/campaigns/${id}`), {
+    spaceId: context.spaceId,
+    serverId,
+    campaignId,
+    emails: plan.recipients.map((person) => person.email),
+  });
+  if (elsewhere.size && input.resend !== true)
+    throw new Error(
+      `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's roles, which is sending or has sent.`,
+    );
+  for (const [email, name] of elsewhere) repeats.set(email, name);
   // The approved card showed each lead's saved email: the mail service holds exactly that first.
   if (templated && plan.send === "activate")
     for (const person of plan.recipients) {
