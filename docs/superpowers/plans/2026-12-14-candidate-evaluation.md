@@ -131,7 +131,7 @@ inference top 12 and top 36 do not drop; revised results coverage 100%; stale gr
 result credited to a person < 2%; cost per accepted person not higher at equal quality. The 36 rows
 are regression and exploration only; promotion needs the blind holdout.
 
-## Results, first round (2026-12-14, offline, about $25 of search spend)
+## Results, first round (2026-12-14, offline, $11 of search spend)
 
 First-choice people (PM label A) seen in the recruiter's read, mean of repeats; "stored" is the
 production order at export time. Re-grades send the production re-check request for the whole list.
