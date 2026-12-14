@@ -936,54 +936,7 @@ it("maps the current role Contacts to its bound CRM while preserving search resu
   expect(shellApi.createGroup).not.toHaveBeenCalled();
 });
 
-it("asks the role to draft a reply to the selected Inbox email without touching the composer draft", async () => {
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    crmTarget: boundCrmTarget,
-  });
-  shellApi.recruiting.correspondence.mockResolvedValue({
-    roleId: "internal-role",
-    status: "ready",
-    checkedAt: null,
-    connections: [],
-    events: [],
-    contacts: [],
-    partial: false,
-    emails: [
-      {
-        id: "crm-email",
-        sourceId: "crm-source",
-        sourceName: "CRM",
-        providerMessageId: "mail-1",
-        savedRead: null,
-        sender: "person@example.test",
-        recipients: [],
-        subject: "Available Thursday",
-        body: "Thursday works",
-        snippet: false,
-        date: "2026-10-22T00:00:00Z",
-        url: null,
-      },
-    ],
-  });
-  await view.navigate("/app/g/group-1?view=inbox");
-  await view.openRoleChat();
-  const draft = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
-  type(draft, "Keep my separate draft");
-  await view.click("Draft reply");
-  expect(draft.value).toBe("Keep my separate draft");
-  expect(shellApi.send).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      text: "Draft a reply to this email.",
-      correspondenceReference: expect.objectContaining({ emailId: "crm-email" }),
-    }),
-  );
-  expect(shellApi.followUp).not.toHaveBeenCalled();
-  expect(container?.textContent).not.toContain("Earlier history");
-});
-
-it.each(["inbox", "feedback", "sequence"])(
+it.each(["feedback"])(
   "keeps CRM history and the current native %s task in the same role",
   async (section) => {
     shellApi.recruiting.crmData.mockResolvedValue({
@@ -1415,7 +1368,7 @@ it("re-reads the role list and inbox once when the stream recovers from an outag
   await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,
     openFeedback: false,
-    initialPath: "/app/g/group-1?view=inbox",
+    initialPath: "/app/g/group-1?view=interview",
   });
   const text = () => document.body.textContent ?? "";
   expect(text()).toContain("Existing role · Client");
@@ -3208,67 +3161,6 @@ it("never drops a message typed while the role chat is closed", async () => {
   expect(view.getPath()).toBe("/app/g/group-1?view=results");
 });
 
-it("sends the currently selected saved email as separate native context and drops it on view changes", async () => {
-  setToolActivityPreference("off");
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-  });
-  const email = {
-    id: "opaque-selected-email",
-    sourceName: "Actual saved mailbox",
-    sourceId: "mailbox-1",
-    providerMessageId: "exact-provider-message",
-    savedRead: { messageId: "saved-source", linkedRunId: "saved-run", effectId: "saved-effect" },
-    sender: "person@example.test",
-    recipients: [],
-    subject: "Available Thursday",
-    body: "Private original body",
-    snippet: true,
-    date: "2026-10-22T01:00:00Z",
-    url: null,
-  };
-  shellApi.recruiting.correspondence.mockResolvedValue({
-    roleId: "internal-role",
-    status: "ready",
-    checkedAt: null,
-    connections: [{ name: "Unrelated account", status: "configured" }],
-    emails: [email],
-    events: [],
-    contacts: [],
-    partial: false,
-  });
-  await view.navigate("/app/g/group-1?view=inbox");
-  await view.openRoleChat();
-  const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
-  type(composer, "Read this reply; don't send anything.");
-  shellApi.send.mockResolvedValue({ runId: "same-role-run" });
-  await view.click("Send");
-  expect(shellApi.send).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      text: "Read this reply; don't send anything.",
-      correspondenceReference: {
-        threadId: "thread-1",
-        roleId: "internal-role",
-        emailId: email.id,
-        sourceName: email.sourceName,
-        sourceId: email.sourceId,
-        providerMessageId: email.providerMessageId,
-        savedRead: email.savedRead,
-        sender: email.sender,
-        subject: email.subject,
-        date: email.date,
-        snippet: true,
-      },
-    }),
-  );
-  expect(JSON.stringify(shellApi.send.mock.calls[0])).not.toContain(email.body);
-  await view.navigate("/app/g/group-1?view=results");
-  type(composer, "Find more candidates.");
-  await view.click("Send");
-  expect(shellApi.send.mock.calls.at(-1)![0].correspondenceReference).toBeUndefined();
-});
-
 it("sends the open role and the person selected in the workbench as bounded chat context", async () => {
   setToolActivityPreference("off");
   const view = await renderFeedbackShell("group", undefined, {
@@ -3412,130 +3304,6 @@ it("renders a saved email business reference outside the original human quote wi
     /hidden-display-id|hidden-source-id|hidden-provider-id|internal-role/,
   );
 });
-
-it("keeps an uncertain email retry nonce across metadata refresh but renews it for another selected message", async () => {
-  setToolActivityPreference("off");
-  let props!: ComponentProps<typeof RecruitingCorrespondenceModule.RecruitingCorrespondence>;
-  vi.spyOn(RecruitingCorrespondenceModule, "RecruitingCorrespondence").mockImplementation(
-    (next) => {
-      props = next;
-      return <div />;
-    },
-  );
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    initialPath: "/app/g/group-1?view=inbox",
-  });
-  const reference = {
-    threadId: "thread-1",
-    roleId: "internal-role",
-    emailId: "selected-email",
-    sourceId: "source",
-    providerMessageId: "exact-original",
-    savedRead: null,
-    sourceName: "Mailbox",
-    sender: null,
-    subject: "Original subject",
-    date: null,
-    snippet: true,
-  };
-  await act(async () => props.onEmailSelection?.(reference));
-  await view.openRoleChat();
-  const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
-  type(composer, "Read this, don't send.");
-  shellApi.send.mockRejectedValue(new Error("Unknown acceptance"));
-  await view.click("Send");
-  await act(async () =>
-    props.onEmailSelection?.({
-      ...reference,
-      subject: "Refreshed subject",
-      snippet: false,
-      savedRead: { messageId: "new-source", linkedRunId: "new-run", effectId: "new-effect" },
-    }),
-  );
-  expect(composer.value).toBe("Read this, don't send.");
-  await view.click("Send");
-  expect(shellApi.send.mock.calls[1]![0].clientNonce).toBe(
-    shellApi.send.mock.calls[0]![0].clientNonce,
-  );
-  await act(async () =>
-    props.onEmailSelection?.({
-      ...reference,
-      emailId: "different-email",
-      providerMessageId: "different-original",
-    }),
-  );
-  await view.click("Send");
-  expect(shellApi.send.mock.calls[2]![0].clientNonce).not.toBe(
-    shellApi.send.mock.calls[1]![0].clientNonce,
-  );
-});
-
-it.each(["view", "thread", "user", "space", "unmount"] as const)(
-  "does not submit an old selected email after %s changes during upload",
-  async (change) => {
-    setToolActivityPreference("off");
-    let props!: ComponentProps<typeof RecruitingCorrespondenceModule.RecruitingCorrespondence>;
-    vi.spyOn(RecruitingCorrespondenceModule, "RecruitingCorrespondence").mockImplementation(
-      (next) => {
-        props = next;
-        return <div />;
-      },
-    );
-    const view = await renderFeedbackShell("group", undefined, {
-      isDeploymentOwner: false,
-      openFeedback: false,
-      initialPath: "/app/g/group-1?view=inbox",
-    });
-    await act(async () => vi.dynamicImportSettled());
-    await act(async () =>
-      props.onEmailSelection?.({
-        threadId: "thread-1",
-        roleId: "internal-role",
-        emailId: "selected-email",
-        sourceId: "source",
-        providerMessageId: "exact-original",
-        savedRead: null,
-        sourceName: "Mailbox",
-        sender: null,
-        subject: "Selected reply",
-        date: null,
-        snippet: true,
-      }),
-    );
-    await view.openRoleChat();
-    pickAttachment();
-    type(
-      container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!,
-      "Read this, don't send.",
-    );
-    let finish!: (value: { id: string }) => void;
-    shellApi.createArtifact.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    await view.click("Send");
-    await vi.waitFor(() => expect(shellApi.createArtifact).toHaveBeenCalledOnce());
-    if (change === "view") await view.navigate("/app/g/group-1?view=interview");
-    else if (change === "thread") await view.navigate("/app/bot-2");
-    else if (change === "space") localStorage.setItem("rakazo:space-id", "different-space");
-    else if (change === "user") {
-      shellApi.session = {
-        data: { user: { id: "different-user", name: "Other", email: "other@example.test" } },
-      };
-      await view.render();
-    } else {
-      await act(async () => root!.unmount());
-      root = null;
-    }
-    await act(async () => finish({ id: "uploaded-original" }));
-    expect(shellApi.send).not.toHaveBeenCalled();
-    expect(shellApi.answer).not.toHaveBeenCalled();
-  },
-);
 
 it("uses the narrow role column without the desktop metadata gutter and preserves the same chat", async () => {
   setToolActivityPreference("off");
@@ -3743,7 +3511,7 @@ it("opens a normal recruiting role on native candidate results and restores coll
   const labels = [...navigation.querySelectorAll(".hire-nav > :is(button,a)")].map(
     (button) => button.textContent,
   );
-  expect(labels).toEqual(["Kruit", "Candidates", "Sent emails", "Inbox", "Interview"]);
+  expect(labels).toEqual(["Kruit", "Candidates", "Emails", "Interview"]);
   const card = document.body.querySelector('[data-message-id="pending-main"]');
   await view.click("Collapse navigation");
   expect(
@@ -5696,133 +5464,6 @@ it("preserves edits made after returning, even when the text matches the submiss
   expect(localStorage.getItem(`rakazo.composerDraft.${draftKey}`)).toBe("submitted text");
 });
 
-it.each(["normal", "retry", "switch", "missing-source"] as const)(
-  "saves an edited sequence through the original non-answering thread (%s)",
-  async (mode) => {
-    setToolActivityPreference("off");
-    let props: ComponentProps<typeof RecruitingCorrespondenceModule.RecruitingCorrespondence>;
-    vi.spyOn(RecruitingCorrespondenceModule, "RecruitingCorrespondence").mockImplementation(
-      (value) => {
-        props = value;
-        return <div />;
-      },
-    );
-    const view = await renderFeedbackShell("group", undefined, {
-      isDeploymentOwner: false,
-      openFeedback: false,
-      initialPath: "/app/g/group-1?view=sequence",
-      messages: [
-        {
-          id: "draft-file-message",
-          threadId: "thread-1",
-          seq: 2,
-          role: "user",
-          createdAt: "2026-01-01T00:00:00Z",
-          blocks: [
-            {
-              kind: "file",
-              artifactId: "draft-original",
-              name: "sequence.json",
-              mimeType: "application/json",
-              size: 1,
-            },
-          ],
-        },
-      ],
-    });
-    const drafts = [...container!.querySelectorAll<HTMLDetailsElement>("details")].find(
-      (node) => node.querySelector("summary")?.textContent === "Outreach drafts",
-    )!;
-    expect(props!).toBeUndefined();
-    await act(async () => {
-      drafts.open = true;
-      drafts.dispatchEvent(new Event("toggle"));
-    });
-    const save = props!.onSaveDraft!;
-    const input: RecruitingCorrespondenceModule.RecruitingSequenceSaveInput = {
-      sourceArtifactId: "draft-original",
-      name: "sequence.json",
-      clientNonce: "exact-edit-nonce",
-      sequence: {
-        kind: "wekruit.outreach-sequence",
-        version: 1,
-        roleTitle: "Systems engineer",
-        recipients: [
-          {
-            name: "Avery",
-            email: null,
-            linkedinUrl: null,
-            steps: [{ dayOffset: null, subject: "A role", body: "Edited draft" }],
-          },
-        ],
-      },
-    };
-    shellApi.createArtifact.mockResolvedValue({ id: "draft-edited" });
-    if (mode === "missing-source") {
-      await act(async () => {
-        await expect(save({ ...input, sourceArtifactId: "foreign-file" })).rejects.toThrow(
-          "Open the saved emails",
-        );
-      });
-      expect(shellApi.createArtifact).not.toHaveBeenCalled();
-      expect(shellApi.followUp).not.toHaveBeenCalled();
-      return;
-    }
-    if (mode === "retry") shellApi.followUp.mockRejectedValueOnce(new Error("Receipt lost"));
-    if (mode === "switch") {
-      let finishUpload: ((value: { id: string }) => void) | undefined;
-      shellApi.createArtifact.mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishUpload = resolve;
-          }),
-      );
-      let pending!: Promise<void>;
-      await act(async () => {
-        pending = save(input);
-        await vi.waitFor(() => expect(finishUpload).toBeTypeOf("function"));
-      });
-      await view.navigate("/app/bot-2?view=conversation");
-      const rejected = expect(pending).rejects.toThrow("file was saved");
-      await act(async () => {
-        finishUpload?.({ id: "draft-edited" });
-        await rejected;
-      });
-      expect(shellApi.followUp).not.toHaveBeenCalled();
-    } else {
-      if (mode === "retry")
-        await act(async () => {
-          await expect(save(input)).rejects.toThrow("Receipt lost");
-        });
-      await act(async () => save(input));
-      expect(shellApi.createArtifact).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          groupId: "group-1",
-          clientNonce: "exact-edit-nonce",
-          mimeType: "application/json",
-        }),
-      );
-      expect(shellApi.followUp).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          groupId: "group-1",
-          mentions: ["bot-1"],
-          artifactIds: ["draft-edited"],
-          clientNonce: "exact-edit-nonce",
-        }),
-      );
-      if (mode === "retry") {
-        expect(shellApi.createArtifact.mock.calls[0]).toEqual(
-          shellApi.createArtifact.mock.calls[1],
-        );
-        expect(shellApi.followUp.mock.calls[0]).toEqual(shellApi.followUp.mock.calls[1]);
-      }
-    }
-    expect(view.pending.blocks[0]).toMatchObject({ status: "pending" });
-    expect(shellApi.answer).not.toHaveBeenCalled();
-    expect(shellApi.send).not.toHaveBeenCalled();
-  },
-);
-
 it("clears accepted saved text when only an attachment was picked during the send", async () => {
   let finishSend = (_accepted: boolean) => {};
   const textarea = renderComposer(
@@ -6480,15 +6121,14 @@ it("keeps the top links on every role and the CRM role context in the open role'
   });
   for (const [label, target] of [
     ["Candidates", "contacts"],
-    ["Sent emails", "sequence"],
-    ["Inbox", "inbox"],
+    ["Emails", "inbox"],
     ["Interview", "interview"],
   ]) {
     const top = [...nav.querySelectorAll("a")].find((item) => item.textContent?.trim() === label)!;
     expect(top.getAttribute("href")).toBe(`/app?view=${target}&role=all`);
     expect(top.getAttribute("aria-current")).toBeNull();
   }
-  for (const label of ["Candidates", "Sent emails", "Interview"]) {
+  for (const label of ["Candidates", "Emails", "Interview"]) {
     const link = [...own.querySelectorAll("a")].find((item) => item.textContent?.trim() === label)!;
     const url = new URL(link.href);
     expect(url.pathname).toBe(new URL(view.getPath(), "http://localhost").pathname);
@@ -6502,7 +6142,7 @@ it("keeps the top links on every role and the CRM role context in the open role'
   ).toBe("page");
 });
 
-it("opens account Sequence and Interview from an account page, not the bot conversation", async () => {
+it("opens account Emails and Interview from an account page, not the bot conversation", async () => {
   await renderFeedbackShell("bot", undefined, {
     isDeploymentOwner: false,
     openFeedback: false,
@@ -6511,7 +6151,7 @@ it("opens account Sequence and Interview from an account page, not the bot conve
   const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
   await vi.waitFor(() => {
     for (const [label, view] of [
-      ["Sent emails", "sequence"],
+      ["Emails", "inbox"],
       ["Interview", "interview"],
     ]) {
       const link = [...nav.querySelectorAll("a")].find(
@@ -6522,7 +6162,7 @@ it("opens account Sequence and Interview from an account page, not the bot conve
   });
 });
 
-it("opens the account Inbox from the top link and the role's Inbox at the role's own address", async () => {
+it("opens the account Emails from the top link and the role's Emails at the role's own address", async () => {
   await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,
     openFeedback: false,
@@ -6531,11 +6171,11 @@ it("opens the account Inbox from the top link and the role's Inbox at the role's
   const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
   await vi.waitFor(() => {
     const top = [...nav.querySelectorAll("a")].find(
-      (item) => item.textContent?.trim() === "Inbox",
+      (item) => item.textContent?.trim() === "Emails",
     )!;
     expect(top.getAttribute("href")).toBe("/app?view=inbox&role=all");
     const own = [...document.querySelectorAll(".hire-role-pages a")].find(
-      (item) => item.textContent?.trim() === "Inbox",
+      (item) => item.textContent?.trim() === "Emails",
     )!;
     expect(own.getAttribute("href")).toBe("/app/g/group-1?view=inbox");
     // Every page of the open role keeps the role's address, so switching never changes route.
@@ -6543,7 +6183,6 @@ it("opens the account Inbox from the top link and the role's Inbox at the role's
       [...document.querySelectorAll(".hire-role-pages a")].map((item) => item.getAttribute("href")),
     ).toEqual([
       "/app/g/group-1?view=results",
-      "/app/g/group-1?view=sequence",
       "/app/g/group-1?view=inbox",
       "/app/g/group-1?view=interview",
     ]);

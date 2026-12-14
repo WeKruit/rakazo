@@ -153,7 +153,7 @@ export function ShellPage() {
     !model.crmMode &&
     Boolean(model.groupId) &&
     !accountParams.has("role") &&
-    model.recruitingWorkspaceView === "inbox";
+    ["inbox", "sequence"].includes(model.recruitingWorkspaceView);
   const { t } = useLingui();
   const openStacked = useCallback(
     (groupId: string, messageId?: string) =>
@@ -385,8 +385,29 @@ export function ShellPage() {
         setMobileSidebarOpen(true);
       }}
       onOpenConnections={openConnections}
-      renderCorrespondence={roleCorrespondencePage ? renderCorrespondence : undefined}
     />
+  );
+  // A role's Emails page is the account's, showing only that role, inside the role's own page.
+  const emailsRoleId = model.currentWorkspaceRead?.workspace?.role.id;
+  const roleEmailsPage = emailsRoleId ? (
+    <AccountRecruitingView
+      key={`${accountKey}:${emailsRoleId}`}
+      accountKey={accountKey}
+      spaceId={accountSpace}
+      groups={groups}
+      bots={bots}
+      roleId={emailsRoleId}
+      refreshSignal={accountRefreshSignal}
+      onOpenNavigation={() => {
+        setBotsSidebarCollapsedPref(false);
+        setMobileSidebarOpen(true);
+      }}
+      onOpenConnections={openConnections}
+    />
+  ) : (
+    <p role="status" className="p-4 text-sm text-muted-foreground md:p-8">
+      <Trans>Loading role…</Trans>
+    </p>
   );
   const shell = (
     <div
@@ -605,8 +626,8 @@ export function ShellPage() {
       ) : analyticsView ? (
         <main className="rk-scroll min-h-0 min-w-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto w-full max-w-[1440px] p-4 md:p-8">
-            <Button variant="ghost" onClick={() => model.openRecruitingView("sequence")}>
-              <Trans>Back to sent emails</Trans>
+            <Button variant="ghost" onClick={() => model.openRecruitingView("inbox")}>
+              <Trans>Back to emails</Trans>
             </Button>
             {model.groupId &&
             !accountParams.has("role") &&
@@ -624,7 +645,7 @@ export function ShellPage() {
                 accountKey={JSON.stringify([userId, bootstrapMe?.spaceId])}
                 load={rpc.recruiting.analytics}
                 onOpenRole={(roleId) =>
-                  navigate(`/app?${new URLSearchParams({ view: "sequence", role: roleId })}`)
+                  navigate(`/app?${new URLSearchParams({ view: "inbox", role: roleId })}`)
                 }
               />
             )}
@@ -656,7 +677,7 @@ export function ShellPage() {
             model={model}
             roleCreationForm={roleCreationForm}
             nativeCorrespondence={renderCorrespondence()}
-            primaryPage={roleCorrespondencePage ? accountPage : undefined}
+            primaryPage={roleCorrespondencePage ? roleEmailsPage : undefined}
           />
         </>
       )}
