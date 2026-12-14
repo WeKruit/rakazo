@@ -97,8 +97,8 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       persona: `${AGENCY_RECRUITER} You keep your contacts labelled.`,
       facts: (_recipients, tag) => `Pick one person from the Contacts page. The tag to use is "sim-${tag}".`,
       goals: [
-        "Ask in chat to tag that person with the tag: met only when the Contacts page shows the tag on that person.",
-        "Ask in chat to remove the tag again: met only when the Contacts page no longer shows it.",
+        "Ask in chat to tag that person with the tag: met only when the Contacts page shows the tag on that person (tags show in the Tags column, turned on under Display columns, and in the Filter menu's tags).",
+        "Ask in chat to remove the tag again: met only when the Contacts page no longer shows it there.",
       ],
     },
     {
