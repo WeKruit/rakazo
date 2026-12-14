@@ -237,8 +237,12 @@ import {
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
   IsolationError,
+  adminLabelOverview,
+  adminLabelSet,
+  freezeAdminLabelSet,
   listAdminOrganizations,
   listAdminPoolPeople,
+  saveAdminLabel,
   listApprovalRules,
   listRecruitingInbox,
   readSyncedCrmRoles,
@@ -6900,6 +6904,35 @@ export function createRouter(deps: RouterDeps) {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");
         return listAdminOrganizations(deps.deploymentOwnerPrisma ?? deps.prisma, input);
+      }),
+      labelOverview: authed.admin.labelOverview.handler(async ({ context }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        return adminLabelOverview(deps.deploymentOwnerPrisma ?? deps.prisma, context.actor.userId);
+      }),
+      freezeLabelSet: authed.admin.freezeLabelSet.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+        const set = await freezeAdminLabelSet(db, context.actor.userId, input.roleId);
+        if (!set) throw new ORPCError("NOT_FOUND");
+        return set;
+      }),
+      labelSet: authed.admin.labelSet.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+        const set = await adminLabelSet(db, context.actor.userId, input.setId);
+        if (!set) throw new ORPCError("NOT_FOUND");
+        return set;
+      }),
+      saveLabel: authed.admin.saveLabel.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+        const saved = await saveAdminLabel(db, context.actor.userId, input);
+        if (!saved) throw new ORPCError("NOT_FOUND");
+        return saved;
       }),
     },
     export: {
