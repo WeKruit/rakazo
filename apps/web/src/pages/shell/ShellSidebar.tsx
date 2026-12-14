@@ -17,6 +17,7 @@ import { savedThreads } from "../../lib/saved-threads";
 import { supportMailto, useSupportEmail } from "../../lib/support";
 import { useKeyedRead } from "../recruiting/shared";
 
+import type { RecruitingWorkspaceView } from "../shell/RecruitingNavigation";
 import { RecruitingNavigation } from "../shell/RecruitingNavigation";
 import type { useShellController } from "../shell/useShellController";
 import { WindowChrome } from "../WindowChrome";
@@ -64,7 +65,6 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     recruitingWorkspaceView,
     recruitingCacheScope,
     effectiveCrmSelection,
-    openRecruitingView,
     recruitingViewHref,
     openAccountView,
     accountViewHref,
@@ -104,6 +104,12 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
       : isRoleConversation(activeGroup)
         ? activeGroup?.id
         : undefined;
+  // A role's own pages share its conversation's address, so moving between them only swaps the
+  // page and never rebuilds the shell from another route.
+  const roleViewHref = (view: RecruitingWorkspaceView) =>
+    roleGroup
+      ? `/app/g/${encodeURIComponent(roleGroup)}?${new URLSearchParams({ view })}`
+      : recruitingViewHref(view);
   const kruitHref = global ? `/app/g/${global.id}?view=conversation` : undefined;
   const newRoleSource =
     activeGroup ?? groups.find((group) => group.id.startsWith("recruiting-global-"));
@@ -192,8 +198,12 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             view={recruitingWorkspaceView}
             onView={openAccountView}
             viewHref={accountViewHref}
-            onRoleView={openRecruitingView}
-            roleViewHref={recruitingViewHref}
+            onRoleView={(view) => {
+              setPanel(null);
+              setMobileSidebarOpen(false);
+              navigate(roleViewHref(view));
+            }}
+            roleViewHref={roleViewHref}
             kruitHref={kruitHref}
             inboxUnread={
               inboxSummary.failed
