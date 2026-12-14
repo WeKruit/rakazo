@@ -636,11 +636,16 @@ export async function prepareAgentRun(
             maxItems: keys.length,
             items: {
               type: "object",
-              required: ["name", "linkedin_url", "hard_criteria"],
+              // The search grades the people it re-checks under the current requirements; that
+              // grade replaces their earlier one (maintainer's card 12-14).
+              required: ["name", "linkedin_url", "hard_criteria", "match_score", "match_tier", "fit_reasons"],
               properties: {
                 name: properties.name,
                 linkedin_url: properties.linkedin_url,
                 hard_criteria,
+                match_score: properties.match_score,
+                match_tier: properties.match_tier,
+                fit_reasons: properties.fit_reasons,
               },
             },
           },

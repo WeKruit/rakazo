@@ -425,6 +425,25 @@ describe("people-search agent runs", () => {
     expect(exhausted.recruitingCandidate.findMany).not.toHaveBeenCalled();
   });
 
+  it("asks a re-check for the search's grade of the people it names", async () => {
+    // Maintainer's card 12-14: a re-check's grade replaces the earlier one, so the re-check
+    // must return one (it returned only findings, and a 3-of-4 person kept an old 0).
+    const db = fixture("role-1");
+    db.recruitingCandidate.findMany.mockResolvedValue([{ candidateKey: "linkedin:/in/saved-person" }]);
+    const args = await prepare(db, {
+      query: "recheck",
+      effort: "low",
+      recheckCandidateKeys: ["linkedin:/in/saved-person"],
+    });
+    expect(args).toMatchObject({
+      outputSchema: {
+        properties: {
+          people: { items: { required: expect.arrayContaining(["match_score", "match_tier"]) } },
+        },
+      },
+    });
+  });
+
   it("runs people searches only inside a saved role", async () => {
     // Staging 14d33ed1: a role chat searched before its role was saved. (The main chat is not
     // offered the people search at all.)
