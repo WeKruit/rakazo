@@ -9,6 +9,7 @@ import { LocalArtifactStore } from "../../artifacts.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { runQuickPeopleSearch } from "./quick-search.js";
 import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
+import { gradeSuppliedPeople } from "../candidates/supplied-people.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -453,4 +454,89 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(await prisma.recruitingCalibrationRound.count({ where: { roleId } })).toBe(1);
     expect(await prisma.message.count({ where: { threadId: thread.id, role: "bot" } })).toBe(1);
   });
+  it("reads and grades a person the recruiter added by LinkedIn link, as a searched person", async () => {
+    // Prod 12-14: a person added from a pasted link showed as "Unnamed candidate" with no grade.
+    const group = await prisma.chatGroup.create({
+      data: { spaceId, userId, name: "Supplied", members: { create: { botId } } },
+    });
+    const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
+    const message = await recruiting.createThreadMessage(prisma, {
+      threadId: thread.id,
+      role: "user",
+      blocks: [{ kind: "text", text: "Add this person https://www.linkedin.com/in/zoe-supplied" }],
+    });
+    const ref = {
+      id: `source-${message.id}`, kind: "original_material" as const,
+      anchor: { kind: "message" as const, messageId: message.id, locator: "text:0" },
+      readState: "read" as const, readAt: "2026-12-14T00:00:00.000Z",
+    };
+    const role = await recruiting.createRecruitingRole(prisma, actor, {
+      sourceThreadId: thread.id, expectedRevision: 0, title: "SRE", sourceRefs: [ref], preferences: [],
+      definitionQuestions: [],
+      criteria: [{
+        id: "k8s", verificationMethod: "profile", priority: "hard",
+        expression: { kind: "atom", id: "k8s", statement: "Kubernetes in production" },
+        sourceRefs: [ref], definitionQuestions: [],
+      }],
+    });
+    const roleId = role.role.id;
+    const run = await prisma.run.create({
+      data: { spaceId, userId, botId, threadId: thread.id, status: "running", trigger: "user", sourceMessageId: message.id },
+    });
+    await prisma.mcpServer.create({
+      data: {
+        spaceId, userId, name: "Exa", slug: `exa-supplied-${suffix}`, transport: "streamable_http",
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+      },
+    });
+    const key = "linkedin:/in/zoe-supplied";
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: key } });
+    const effect = await prisma.externalEffect.create({
+      data: {
+        spaceId, runId: run.id, kind: "recruiting_research", idempotencyKey: `supplied-${suffix}`, status: "completed",
+        request: { operation: "save_contact", linkedinUrl: "https://www.linkedin.com/in/zoe-supplied" },
+        result: { roleId, candidateKey: key, sourceMessageId: message.id, linkedinUrl: "https://www.linkedin.com/in/zoe-supplied" },
+      },
+    });
+    const fetch = vi.fn(async () =>
+      Response.json({
+        results: [{
+          url: "https://www.linkedin.com/in/zoe-supplied",
+          title: "Zoe Supplied",
+          text: "Ran Kubernetes clusters in production at Acme.",
+          entities: [{ properties: { name: "Zoe Supplied", location: "Austin, TX", workHistory: [{ title: "Staff SRE", company: { name: "Acme" } }] } }],
+        }],
+        costDollars: { total: 0.001 },
+      }),
+    );
+    const criteria = vi.fn(async () =>
+      new Map([["k8s", { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Ran Kubernetes clusters in production at Acme." }]]),
+    );
+    const wakeSessions = vi.fn(async () => undefined);
+    const deps = {
+      prisma, artifacts: new LocalArtifactStore(dir), events: { wakeSessions },
+      judge: { resolve: async () => ({ criteria }) },
+      fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test",
+    };
+    const payload = { threadId: thread.id, botId, effectId: effect.id };
+    await gradeSuppliedPeople(deps, payload);
+
+    // The person shows with their profile, as searched people do, and has one grade.
+    const page = await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 10 } as never);
+    expect(page.items.find((item) => item.candidateKey === key)).toMatchObject({ name: "Zoe Supplied" });
+    const grades = await recruiting.readOriginalExaGrades(prisma, roleId, [key]);
+    expect(grades.get(key)).toMatchObject({ grade: "Strong", score: 100 });
+    // The role is told what was read, once.
+    const wakes = await prisma.sessionInput.findMany({
+      where: { session: { threadId: thread.id }, payload: { path: ["wakeKey"], equals: `recruiting-supplied-people:${effect.id}` } },
+    });
+    expect(wakes).toHaveLength(1);
+    expect(JSON.stringify(wakes[0]!.payload)).toContain("Zoe Supplied");
+
+    // A replayed job, or one for someone already graded, reads nothing again.
+    await gradeSuppliedPeople(deps, payload);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(wakeSessions).toHaveBeenCalledTimes(1);
+  });
 });
+

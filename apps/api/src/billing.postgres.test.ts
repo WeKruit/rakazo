@@ -396,11 +396,13 @@ describePostgres("free sending address (PostgreSQL)", () => {
     expect(await freeAddressRequest(prisma, a)).toEqual({
       state: "setting_up",
       email: `jose.nunez@${roomy}`,
+      addresses: [],
     });
     expect(await fulfilMailboxOrders(deps, a)).toBeNull();
     expect(await freeAddressRequest(prisma, a)).toEqual({
       state: "ready",
       email: `jose.nunez@${roomy}`,
+      addresses: [`jose.nunez@${roomy}`],
     });
     expect(
       await prisma.sendingMailboxAssignment.findMany({

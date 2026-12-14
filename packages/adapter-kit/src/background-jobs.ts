@@ -47,6 +47,11 @@ const payloadSchemas = {
     botId: z.string().min(1),
     creationEffectId: z.string().min(1),
   }),
+  "recruiting_supplied_people.grade": z.object({
+    threadId: z.string().min(1),
+    botId: z.string().min(1),
+    effectId: z.string().min(1),
+  }),
   "recruiting_agent_run.wait": z.object({
     threadId: z.string().min(1),
     botId: z.string().min(1),
@@ -271,6 +276,18 @@ export function recruitingQuickSearchJob(
     name: "recruiting_quick_search.run",
     payload,
     replaceKey: `recruiting_quick_search.run:${payload.creationEffectId}`,
+    keepExisting: true,
+  };
+}
+
+/** One read and grade per save of recruiter-supplied people. */
+export function recruitingSuppliedPeopleJob(
+  payload: BackgroundJobPayloads["recruiting_supplied_people.grade"],
+): BackgroundJob {
+  return {
+    name: "recruiting_supplied_people.grade",
+    payload,
+    replaceKey: `recruiting_supplied_people.grade:${payload.effectId}`,
     keepExisting: true,
   };
 }

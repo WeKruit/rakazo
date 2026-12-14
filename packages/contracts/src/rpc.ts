@@ -366,6 +366,8 @@ export const FreeAddressRequest = z.object({
   state: z.enum(["setting_up", "ready", "failed"]),
   /** The address, once chosen. */
   email: z.string().nullable(),
+  /** Every sending address the account holds once ready, oldest first. */
+  addresses: z.array(z.string()),
 });
 export type FreeAddressRequest = z.infer<typeof FreeAddressRequest>;
 
