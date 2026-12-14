@@ -13,11 +13,11 @@ export type OriginalExaGrade = {
   providerEffectId: string;
 };
 
-/** Each person's original search grade on these roles, as saved when the page that gave it
- * completed (recruiting_candidate_exa_grades, kept by the recruiting_project_exa_grades trigger
- * from the immutable occurrences). The report retains the provider's score even where a legacy
- * self-grade already occupied grade; a named recheck or an old save_grades page cannot become a
- * person's discovery grade. */
+/** Each person's search grade on these roles, as saved when the page that gave it completed
+ * (recruiting_candidate_exa_grades, kept by the recruiting_project_exa_grades trigger from the
+ * immutable occurrences): the grade from their newest re-check after the requirements changed,
+ * else the first grade a search gave them (maintainer's card 12-14). A re-check grades only the
+ * people it names; an old save_grades page never grades anyone. */
 export function originalExaGradesSql(roleIds: readonly string[], keys?: readonly string[]) {
   return Prisma.sql`SELECT g."roleId",g."candidateKey",g.grade,g.score,g.reason,
     g."pageId",g."roleRevisionId",g."providerEffectId"
