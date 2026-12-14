@@ -15,7 +15,6 @@ import {
   ByteLimitError,
   computerControlExpireJobKey,
   discoveryWarmJob,
-  mailboxOrderJob,
   pollCloseJob,
   routineJobKey,
   routineWakeupJob,
@@ -39,6 +38,8 @@ import type {
 } from "@rakazo/adapters";
 import {
   accountSendingAddress,
+  claimFreeSendingAddress,
+  FreeAddressRefused,
   recruitingRoundCsv,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
@@ -55,7 +56,6 @@ import {
   cancelComputerRunWork,
   checkpointAndStopComputerWorkspace,
   claimComputerWorkspaceMaintenance,
-  claimPlanPoolMailboxes,
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
@@ -82,7 +82,6 @@ import {
   executeRecruitingSequence,
   expireComputerControl,
   fillRecruitingRoleProfiles,
-  freeAddressFromPool,
   freeAddressRequest,
   getGlobalRecruitingInbox,
   getGlobalRecruitingInboxSummary,
@@ -121,7 +120,6 @@ import {
   readRecruitingAccountView,
   releaseComputerExecutionLease,
   replaceComputer,
-  requestFreeAddress,
   requirementsEdit,
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
@@ -5730,25 +5728,14 @@ export function createRouter(deps: RouterDeps) {
         };
       }),
       claimAddress: authed.onboarding.claimAddress.handler(async ({ context, input }) => {
-        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
-        const existing = await freeAddressRequest(deps.prisma, scope.userId);
-        if (existing) return existing;
-        // Accounts we provide sending for, while they hold no address (docs/superpowers/plans/
-        // 2026-12-13-free-sending-address.md).
-        if (!(await accountPlan(deps.prisma, scope.userId)))
-          throw new ORPCError("FORBIDDEN", { message: "This account's sending is set up by us." });
-        if (await accountSendingAddress(deps.prisma, scope))
-          throw new ORPCError("CONFLICT", { message: "This account already has a sending address." });
-        if (!(await requestFreeAddress(deps.prisma, scope.userId, input)))
-          return (await freeAddressRequest(deps.prisma, scope.userId))!;
-        // The confirmed name is the one candidates see on every address and in the signature.
-        const name = [input.firstName, input.lastName].filter(Boolean).join(" ");
-        await ownProfile.setName(context.actor, name);
-        // Ready addresses first, up to the plan's own allowance; else one is ordered on our domain.
-        const [first] = await claimPlanPoolMailboxes(deps.prisma, scope);
-        if (first) await freeAddressFromPool(deps.prisma, scope.userId, first);
-        else await deps.jobs.enqueue(mailboxOrderJob(scope.userId));
-        return (await freeAddressRequest(deps.prisma, scope.userId))!;
+        try {
+          return await claimFreeSendingAddress(deps, context.actor, input);
+        } catch (error) {
+          if (!(error instanceof FreeAddressRefused)) throw error;
+          throw new ORPCError(error.reason === "no_plan" ? "FORBIDDEN" : "CONFLICT", {
+            message: error.message,
+          });
+        }
       }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);

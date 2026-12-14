@@ -597,7 +597,12 @@ export async function shownPeopleRecheck(
   if (!keys.length) return { notStarted: [], running: [], finishedWithoutResult: [] };
   const { revision } = await roleHardRequirementsSnapshot(db, scope);
   const named = await db.$queryRaw<{ key: string; running: boolean }[]>(Prisma.sql`
-    SELECT k.key, bool_or(e.status='executing') AS running FROM external_effects e
+    -- A re-check runs until its provider run ends, not only while it is being dispatched (stage
+    -- PM14 12-14: five people read as "re-checked without a result" 20 s before it answered).
+    SELECT k.key, bool_or(e.status='executing' OR EXISTS (SELECT 1 FROM external_effects w
+      WHERE w."runId"=e."runId" AND w.kind='work_estimate' AND w.status='running'
+        AND w."idempotencyKey"=concat('work_estimate:', bound.b->>'runId'))) AS running
+    FROM external_effects e
     JOIN runs r ON r.id=e."runId" AND r."userId"=${scope.userId}
     CROSS JOIN LATERAL (SELECT COALESCE(e.result->'recruitingSearchBinding',
       e.result #> '{pendingRecruitingSearch,binding}') AS b) bound
