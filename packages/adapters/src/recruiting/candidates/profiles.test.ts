@@ -677,7 +677,11 @@ describe("profile lookups through the people search", () => {
               properties: {
                 name: "Cara",
                 workHistory: [
-                  { title: "Lead", company: { name: "Delta" }, dates: { from: "2021-05" } },
+                  {
+                    title: "Lead",
+                    company: { id: "https://exa.ai/library/organization/delta1", name: "Delta" },
+                    dates: { from: "2021-05" },
+                  },
                 ],
               },
             },
@@ -718,7 +722,17 @@ describe("profile lookups through the people search", () => {
     expect(db.saveRecruitingSavedProfile.mock.calls[0]![3]).toMatchObject({
       provider: "people_search",
       sourceEffectId: "e1",
-      profile: { experience: [{ title: "Lead", company_name: "Delta", start_date: "May 2021" }] },
+      // The search's company id is kept so the job links to its company row.
+      profile: {
+        experience: [
+          {
+            title: "Lead",
+            company_name: "Delta",
+            company_id: "https://exa.ai/library/organization/delta1",
+            start_date: "May 2021",
+          },
+        ],
+      },
     });
   });
 });
