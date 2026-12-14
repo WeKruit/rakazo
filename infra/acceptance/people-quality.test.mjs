@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { peopleQuality, peopleQualityMetrics, personForReview, readingCoverage, validLabels } from "./people-quality.mjs";
+import { feedbackSet, peopleQuality, peopleQualityMetrics, personForReview, readingCoverage, recruiterLabel, validLabels } from "./people-quality.mjs";
 
 const person = (key, firstDiscoveredAt, decisionAt = null) => ({ candidateKey: key, name: key, firstDiscoveredAt, decisionAt });
 const labelled = (entries) => new Map(entries.map(([key, label, extra = {}]) => [key, { key, label, ...extra }]));
@@ -111,4 +111,27 @@ test("says when the judge saw a profile cut short", () => {
   const long = { candidateKey: "a", savedProfile: { summary: "x".repeat(9000) } };
   assert.equal(personForReview(long).truncated, true);
   assert.equal(personForReview({ candidateKey: "b", savedProfile: { summary: "short" } }).truncated, false);
+});
+
+test("turns the recruiter's own decisions into labels and never reads silence as a no", () => {
+  const base = { shortlisted: false, decision: null, recruiterVerdict: null, decisionReason: null };
+  assert.deepEqual(recruiterLabel({ ...base, recruiterVerdict: "good_example" }), { label: "contact_now", signal: "good_fit" });
+  assert.deepEqual(recruiterLabel({ ...base, shortlisted: true }), { label: "contact_now", signal: "shortlist" });
+  assert.deepEqual(recruiterLabel({ ...base, recruiterVerdict: "not_fit", decisionReason: "only SFT" }), { label: "do_not_contact", signal: "not_fit", reason: "only SFT" });
+  assert.deepEqual(recruiterLabel({ ...base, decision: "pass" }), { label: "do_not_contact", signal: "pass" });
+  assert.equal(recruiterLabel({ ...base, decision: "hold" }), null);
+  assert.equal(recruiterLabel(base), null);
+});
+
+test("lists where the search's grade and the recruiter disagree, for the weekly error review", () => {
+  const people = [
+    { candidateKey: "a", name: "a", match: { tier: "Strong", score: 95 }, recruiterVerdict: "not_fit", decisionReason: "team result only", shortlisted: false, decision: null },
+    { candidateKey: "b", name: "b", match: { tier: "Uncertain", score: 40 }, recruiterVerdict: "good_example", shortlisted: false, decision: null },
+    { candidateKey: "c", name: "c", match: { tier: "Strong", score: 90 }, recruiterVerdict: null, shortlisted: false, decision: null },
+  ];
+  const set = feedbackSet({ role: "R", readK: 12, people });
+  assert.deepEqual(set.order, ["a", "b", "c"]);
+  assert.deepEqual(set.people.map((p) => p.key), ["a", "b"]);
+  assert.deepEqual(set.disagreements.highGradeDeclined.map((p) => p.key), ["a"]);
+  assert.deepEqual(set.disagreements.lowGradeApproved.map((p) => p.key), ["b"]);
 });

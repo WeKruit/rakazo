@@ -195,6 +195,12 @@ export async function peopleQuality({ rpc, ask, role, target, readK, requestedAt
     role: role.name,
     ...peopleQualityMetrics({ people, labels, target, readK, requestedAt }),
     snapshot: { stable: repeatedKeys.length === 0, repeatedKeys },
+    // The recruiter's own decisions as labels, beside the judge's (P2-2).
+    recruiterFeedback: (({ people: own, disagreements }) => ({
+      labelled: own.length,
+      highGradeDeclined: disagreements.highGradeDeclined.length,
+      lowGradeApproved: disagreements.lowGradeApproved.length,
+    }))(feedbackSet({ role: role.name, readK, people })),
     // Judged on name and title alone: their labels say little about the search.
     withoutProfileText: people.filter((person) => !person.savedProfile && !person.sourceFields).length,
     truncatedProfiles: people.filter((person) => personForReview(person).truncated).length,
@@ -231,7 +237,7 @@ export function compareOrders({ baseline, variant, labels, k, reasons = new Map(
  */
 export function replayFrozen(set) {
   const labels = new Map((set.people ?? set.roles.flatMap((role) => role.people)).map((p) => [p.key, p.label]));
-  const lists = set.roles ?? set.snapshots;
+  const lists = set.roles ?? set.snapshots ?? [set];
   return lists.map((list) => ({
     role: list.role,
     ...(list.snapshot ? { snapshot: list.snapshot } : {}),
@@ -247,6 +253,44 @@ export function replayFrozen(set) {
           })
       : undefined,
   }));
+}
+
+/**
+ * The recruiter's own decision on a person as an eval label (maintainer 12-14, P2-2). Good fit and a
+ * shortlist are positives, not a fit and pass are negatives with their reason. A hold, no decision,
+ * an unopened profile or an unanswered email say nothing about fit and give no label.
+ */
+export function recruiterLabel(person) {
+  if (person.recruiterVerdict === "not_fit")
+    return { label: "do_not_contact", signal: "not_fit", ...(person.decisionReason ? { reason: person.decisionReason } : {}) };
+  if (person.decision === "pass")
+    return { label: "do_not_contact", signal: "pass", ...(person.decisionReason ? { reason: person.decisionReason } : {}) };
+  if (person.recruiterVerdict === "good_example") return { label: "contact_now", signal: "good_fit" };
+  if (person.shortlisted) return { label: "contact_now", signal: "shortlist" };
+  return null;
+}
+
+const HIGH_TIERS = new Set(["Strong", "Promising"]);
+
+/**
+ * A role's Results with the recruiter's decisions, in the frozen-set format replayFrozen reads, plus
+ * the two error classes the weekly review studies: graded high but declined, graded low but approved.
+ */
+export function feedbackSet({ role, readK = READ_K, people }) {
+  const labelled = people.flatMap((person) => {
+    const own = recruiterLabel(person);
+    return own ? [{ key: person.candidateKey, ...own, tier: person.match?.tier ?? null, score: person.match?.score ?? null }] : [];
+  });
+  return {
+    role,
+    readK,
+    order: people.map((person) => person.candidateKey),
+    people: labelled,
+    disagreements: {
+      highGradeDeclined: labelled.filter((p) => p.label === "do_not_contact" && HIGH_TIERS.has(p.tier)),
+      lowGradeApproved: labelled.filter((p) => p.label === "contact_now" && !HIGH_TIERS.has(p.tier)),
+    },
+  };
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href && process.argv[2] === "--replay") {
