@@ -31,7 +31,7 @@ export function CurrentHardRequirements({
       ) : null}
       <p className="font-medium">
         {qualification?.state === "verified" && qualification.unconfirmed
-          ? t`Counts toward your target`
+          ? t`Qualifies by the search grade`
           : qualification?.state === "verified"
             ? t`Meets requirements`
             : qualification?.state === "ineligible"
