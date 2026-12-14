@@ -1748,6 +1748,8 @@ export const MeSchema = z.object({
   avatarStyle: AvatarStyleSchema,
   /** True when this deployment bills and the user is not the deployment owner. */
   billingEnabled: z.boolean(),
+  /** WeKruit staff (a verified @wekruit.com mailbox): may open the admin view. Absent means no. */
+  isAdmin: z.boolean().optional(),
 });
 export type Me = z.infer<typeof MeSchema>;
 
