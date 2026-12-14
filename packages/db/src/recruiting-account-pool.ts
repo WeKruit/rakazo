@@ -1,3 +1,5 @@
+import type { RecruitingCriterion } from "@rakazo/contracts";
+import { recruitingCriterionText } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 
 /**
@@ -35,23 +37,21 @@ export async function accountPoolPersonKeys(
 }
 
 /**
- * How many people credited to this request of a role are also people of the same owner's other
- * roles: the share of a role's list the recruiter has already seen elsewhere.
+ * The recruiter's nice-to-haves for a role, as its current requirements state them. A person found
+ * for another role is reused only when the judge reads these too (recruiter 2026-12-14: a reused
+ * person must really fit and be really good, e.g. "preferably worked in industry X").
  */
-export async function requestPeopleSharedWithOtherRoles(
-  prisma: Pick<PrismaClient, "$queryRaw">,
-  scope: { roleId: string; userId: string; requestId: string },
-): Promise<number> {
-  const [row] = await prisma.$queryRaw<{ shared: bigint }[]>`
-    SELECT count(*) AS shared
-    FROM recruiting_candidates c
-    WHERE c."roleId" = ${scope.roleId}
-      AND c."creditedRequestId" = ${scope.requestId}
-      AND EXISTS (
-        SELECT 1
-        FROM recruiting_roles r
-        JOIN recruiting_candidates o ON o."roleId" = r.id AND o."candidateKey" = c."candidateKey"
-        WHERE r."userId" = ${scope.userId} AND r.id <> c."roleId"
-      )`;
-  return Number(row?.shared ?? 0);
+export async function rolePreferredCriteria(
+  prisma: Pick<PrismaClient, "recruitingRole">,
+  roleId: string,
+): Promise<{ id: string; statement: string }[]> {
+  const role = await prisma.recruitingRole.findUnique({
+    where: { id: roleId },
+    select: { currentRevision: { select: { criteria: true } } },
+  });
+  const criteria = role?.currentRevision?.criteria;
+  if (!Array.isArray(criteria)) return [];
+  return (criteria as unknown as RecruitingCriterion[])
+    .filter((item) => item.priority === "preferred" && item.verificationMethod !== "spoken_language")
+    .map((item) => ({ id: item.id, statement: recruitingCriterionText(item.expression) }));
 }

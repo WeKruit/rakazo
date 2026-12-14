@@ -6,6 +6,7 @@ import type { PrismaClient } from "@rakazo/db";
 import * as recruiting from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../artifacts.js";
+import type { CriterionVerdict } from "../judge/judge.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { runQuickPeopleSearch } from "./quick-search.js";
 import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
@@ -234,7 +235,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(rechecked.openRequirements.get("linkedin:/in/ada")).toEqual(["Worked at a payments company"]);
   });
 
-  it("offers people this account already found to a new role first, up to its reuse share, and pays only for the rest", async () => {
+  it("offers people this account already found to a new role first, reuses only those who really fit, and pays only for the rest", async () => {
     const otherUserId = `quick-other-${suffix}`;
     await prisma.user.create({ data: { id: otherUserId, name: "Other", email: `${otherUserId}@example.test` } });
     const saved = (ownerUserId: string, slug: string, title: string) =>
@@ -249,6 +250,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     await saved(userId, "kai", "Kubernetes Site Reliability Engineer");
     await saved(userId, "lu", "Pastry chef");
     await saved(userId, "ny", "Site Reliability Engineer");
+    await saved(userId, "zed", "Kubernetes Site Reliability Engineer");
     await saved(otherUserId, "mo", "Kubernetes Site Reliability Engineer");
 
     const group = await prisma.chatGroup.create({
@@ -270,6 +272,10 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
         id: "k8s", verificationMethod: "profile", priority: "hard",
         expression: { kind: "atom", id: "k8s", statement: "Kubernetes in production" },
         sourceRefs: [ref], definitionQuestions: [],
+      }, {
+        id: "fintech", verificationMethod: "profile", priority: "preferred",
+        expression: { kind: "atom", id: "fintech", statement: "Worked in fintech" },
+        sourceRefs: [ref], definitionQuestions: [],
       }],
     });
     const roleId = role.role.id;
@@ -277,8 +283,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       data: { spaceId, userId, botId, threadId: thread.id, status: "running", trigger: "user", sourceMessageId: message.id },
     });
     const scope = { ...actor, roleId, threadId: thread.id, botId };
-    // Find 10: at most 3 of this request's people may be people of the account's other roles.
-    await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, message, { asked: 10 }));
+    await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, message, { asked: 3 }));
     const { hardCriteria, revision } = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
     const server = await prisma.mcpServer.create({
       data: {
@@ -312,7 +317,9 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       if (url.endsWith("/contents"))
         return Response.json({
           results: (body.urls as string[]).map((u) => ({
-            url: u, title: u, text: u.includes("kai") ? "Ran Kubernetes in production at Acme." : "Bakes bread.",
+            url: u, title: u, text: u.includes("kai")
+              ? "Ran Kubernetes in production at a payments company."
+              : u.includes("zed") ? "Ran Kubernetes in production at a game studio." : "Bakes bread.",
           })),
           costDollars: { total: 0.002 },
         });
@@ -321,11 +328,17 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
         costDollars: { total: 0.01 },
       });
     });
-    const criteria = vi.fn(async (state: Record<string, unknown>) =>
-      new Map([["k8s", String(state.profile).includes("Kubernetes")
-        ? { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Kubernetes in production" }
-        : { level: "silent" as const, confidence: 0.8, against: 0 }]]),
-    );
+    const criteria = vi.fn(async (state: Record<string, unknown>, questions: { id: string }[]) => {
+      const profile = String(state.profile);
+      const answers = new Map<string, CriterionVerdict>([["k8s", profile.includes("Kubernetes")
+        ? { level: "strong", confidence: 0.9, against: 0, evidence: "Kubernetes in production" }
+        : { level: "silent", confidence: 0.8, against: 0 }]]);
+      if (questions.some((q) => q.id === "fintech"))
+        answers.set("fintech", profile.includes("payments")
+          ? { level: "strong", confidence: 0.9, against: 0, evidence: "a payments company" }
+          : { level: "opposite", confidence: 0.8, against: 1, evidence: "a game studio" });
+      return answers;
+    });
     await runQuickPeopleSearch(
       {
         prisma, artifacts: new LocalArtifactStore(dir), events: { wakeSessions: vi.fn(async () => undefined) },
@@ -340,6 +353,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(contents.flatMap((b) => b.urls as string[]).sort()).toEqual([
       "https://www.linkedin.com/in/kai",
       "https://www.linkedin.com/in/ny",
+      "https://www.linkedin.com/in/zed",
     ]);
     const search = bodies.find((b) => String(b.url).endsWith("/search"));
     expect(search?.numResults).toBe(3);
@@ -347,23 +361,11 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(rows.map((row) => row.candidateKey).sort()).toEqual(["linkedin:/in/kai", "linkedin:/in/new"]);
     const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
     expect(grades.get("linkedin:/in/kai")).toMatchObject({ grade: "Strong" });
-    // A word match the judge did not confirm (ny) does not join the role; the reused person was
-    // read by the judge once, for this role.
-    expect(criteria).toHaveBeenCalledTimes(3);
-    // kai is now one of this request's people that an earlier role of the account also holds.
-    const earlierThread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
-    const earlierMessage = await recruiting.createThreadMessage(prisma, {
-      threadId: earlierThread.id, role: "user", blocks: [{ kind: "text", text: "Find platform engineers" }],
-    });
-    const earlier = await recruiting.createRecruitingRole(prisma, actor, {
-      sourceThreadId: earlierThread.id, expectedRevision: 0, title: "SRE A",
-      sourceRefs: [{ ...ref, id: `source-${earlierMessage.id}`, anchor: { ...ref.anchor, messageId: earlierMessage.id } }],
-      preferences: [], definitionQuestions: [], criteria: [],
-    });
-    await prisma.recruitingCandidate.create({ data: { roleId: earlier.role.id, candidateKey: "linkedin:/in/kai" } });
-    await expect(
-      recruiting.requestPeopleSharedWithOtherRoles(prisma, { roleId, userId, requestId: message.id }),
-    ).resolves.toBe(1);
+    // A word match the judge did not confirm (ny) and a person who meets the hard requirement but
+    // contradicts the recruiter's nice-to-have (zed) do not join the role; each pool person was read
+    // once against the hard requirements and the nice-to-haves, the new person once.
+    expect(criteria).toHaveBeenCalledTimes(4);
+    expect(criteria.mock.calls[0]?.[1].map((q) => q.id)).toEqual(["k8s", "fintech"]);
     await prisma.user.deleteMany({ where: { id: otherUserId } });
   });
 
@@ -491,6 +493,10 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       criteria: [{
         id: "k8s", verificationMethod: "profile", priority: "hard",
         expression: { kind: "atom", id: "k8s", statement: "Kubernetes in production" },
+        sourceRefs: [ref], definitionQuestions: [],
+      }, {
+        id: "fintech", verificationMethod: "profile", priority: "preferred",
+        expression: { kind: "atom", id: "fintech", statement: "Worked in fintech" },
         sourceRefs: [ref], definitionQuestions: [],
       }],
     });
