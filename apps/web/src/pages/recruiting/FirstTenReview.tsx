@@ -11,16 +11,20 @@ import { useKeyedRead } from "./shared";
 
 export type ReviewMark = "good" | "not_fit" | "skip";
 export type ReviewDraft = Record<string, { mark?: ReviewMark; reason?: string }>;
+export type ReviewPerson = Pick<
+  RecruitingCalibrationRound["candidates"][number],
+  "candidateKey" | "name" | "title" | "company" | "location" | "linkedinUrl"
+>;
 
 const NoSources = () => null;
 
 /** The recruiter's review as one message to the role, in the shape the round list already sends. */
 export function reviewFeedbackText(
-  round: RecruitingCalibrationRound,
+  people: readonly ReviewPerson[],
   draft: ReviewDraft,
   labels: { heading: string; unnamed: string },
 ): string {
-  const lines = round.candidates.flatMap((candidate) => {
+  const lines = people.flatMap((candidate) => {
     const entry = draft[candidate.candidateKey];
     if (!entry?.mark || entry.mark === "skip") return [];
     const name = candidate.name ?? candidate.linkedinUrl ?? labels.unnamed;
@@ -51,7 +55,7 @@ export function FirstTenReview({
   groupId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSend: (draft: ReviewDraft) => Promise<boolean>;
+  onSend: (draft: ReviewDraft, people: readonly ReviewPerson[]) => Promise<boolean>;
   onSkipAll: () => Promise<boolean>;
 }) {
   const { t } = useLingui();
@@ -63,7 +67,13 @@ export function FirstTenReview({
     open ? JSON.stringify(["firstTenReview", roleId, round.round]) : null,
     () => rpc.recruiting.listCandidates({ roleId, shownInChat: true, limit: 50 }),
   );
-  const people = round.candidates;
+  // The first ten can span several rounds (a quick search's few, then the deep search's): the
+  // review covers everyone shown so far, with this round's people while the list loads.
+  const shown: ReviewPerson[] = read.data?.items ?? [];
+  const people: ReviewPerson[] = [
+    ...shown,
+    ...round.candidates.filter((c) => !shown.some((item) => item.candidateKey === c.candidateKey)),
+  ];
   const person = people[Math.min(index, people.length - 1)];
   if (!person) return null;
   const saved = read.data?.items.find((item) => item.candidateKey === person.candidateKey);
@@ -83,7 +93,7 @@ export function FirstTenReview({
       ...current,
       [person.candidateKey]: { ...current[person.candidateKey], mark },
     }));
-    if (mark === "skip" && index < people.length - 1) setIndex(index + 1);
+    if (index < people.length - 1) setIndex(index + 1);
   };
   async function finish(action: () => Promise<boolean>) {
     setPending(true);
@@ -101,7 +111,7 @@ export function FirstTenReview({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[min(92vh,900px)] w-[min(96vw,1200px)] max-w-none flex-col gap-0 p-0 sm:max-w-none">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3 pr-14 pl-5">
           <DialogTitle className="text-base font-medium">
             <Trans>Review the first {people.length}</Trans>
           </DialogTitle>
@@ -122,7 +132,7 @@ export function FirstTenReview({
             <Button
               size="sm"
               disabled={pending || reviewed < people.length}
-              onClick={() => void finish(() => onSend(draft))}
+              onClick={() => void finish(() => onSend(draft, people))}
             >
               <Trans>Send feedback, find the rest</Trans>
             </Button>
