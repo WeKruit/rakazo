@@ -324,6 +324,16 @@ export function RecruitingDetailPanel({
     organizationLogo(company ?? undefined, assets.companyLink) ??
     (sections.company.host ? `https://${sections.company.host}/` : null);
   const email = person.email ?? savedProfile?.email ?? sections.email;
+  // What the contact lookup knows about the shown address: its kind, where it came from, its check.
+  const lookup = candidate?.contactLookup;
+  const found = typeof lookup === "object" && lookup.address === email ? lookup : null;
+  const emailFacts = found
+    ? [
+        found.type === "work" ? t`Work` : found.type === "personal" ? t`Personal` : null,
+        found.origin === "profile" ? t`From their profile` : t`Lookup`,
+        found.status ? statusText(found.status) : t`Not checked`,
+      ].filter(Boolean)
+    : [];
   const socialLinks = new Map<string, string>();
   for (const [label, value] of [
     ["GitHub", savedProfile?.githubUrl],
@@ -616,7 +626,10 @@ export function RecruitingDetailPanel({
               </dt>
               <dd className="flex items-center justify-between gap-2 break-all">
                 <span>
-                  {email || "—"}
+                  {email || (lookup === "none_found" ? t`None found` : "—")}
+                  {emailFacts.length ? (
+                    <small className="ms-2 text-muted-foreground">{emailFacts.join(" · ")}</small>
+                  ) : null}
                   {sections.contactStatus ? (
                     <small className="ms-2 text-muted-foreground">
                       {statusText(sections.contactStatus)}
@@ -629,6 +642,11 @@ export function RecruitingDetailPanel({
                   </Button>
                 ) : null}
               </dd>
+              {!email && actions?.findEmail ? (
+                <dd className="col-start-2 -mt-1 text-xs text-muted-foreground">
+                  <Trans>Checks their profile first. A lookup uses credits, also when it finds nothing.</Trans>
+                </dd>
+              ) : null}
               {(directoryPhones.length > 0 || !mailContacts.length) && (
                 <>
                   <dt className="flex items-center gap-1.5 text-muted-foreground">

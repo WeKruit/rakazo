@@ -248,6 +248,7 @@ describe("mail reply provenance", () => {
     );
     expect(draft.to).toEqual(["candidate@example.test"]);
     expect(draft.from).toBe("team@example.test");
+    expect(draft.inReplyTo.direction).toBe("sent");
   });
 
   it("retains actual native mailbox/recipient/body/Cc and derives only the exact Inbox identity", () => {
@@ -276,6 +277,7 @@ describe("mail reply provenance", () => {
       body: "Full draft",
       inReplyTo: {
         emailId: "email",
+        direction: "received",
         receivedContent: { text: "Only the provider preview is available", isSnippet: true },
         inboxKey: JSON.stringify(["source", null, "sender@example.test", "provider-thread"]),
       },

@@ -3,7 +3,7 @@ import type { MailReply, RecruitingCorrespondence } from "@rakazo/contracts";
 import { inboxThreadKey, MailReplySchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
-import { instantlyThreadCorrespondent } from "./instantly-reply.js";
+import { instantlyThreadCorrespondent, receivedInstantlyAnchor } from "./instantly-reply.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
@@ -124,6 +124,7 @@ export function mailReplyFromAnchor(
       threadId,
       subject: typeof original.subject === "string" ? original.subject : null,
       sender: typeof original.from_address_email === "string" ? original.from_address_email : null,
+      direction: receivedInstantlyAnchor(original) ? "received" : "sent",
       ...receivedMailContent(
         object(original.body)?.text,
         object(original.body)?.html,

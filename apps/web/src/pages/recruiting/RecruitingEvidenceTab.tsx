@@ -144,6 +144,32 @@ export function RecruitingEvidenceTab({
                 <Trans>No search grade recorded</Trans>
               </NativeSelectOption>
             </NativeSelect>
+            <NativeSelect
+              aria-label={t`Current hard requirements`}
+              value={candidateFilters.state ?? "all"}
+              onChange={(event) =>
+                setCandidateFilters((current) => ({
+                  ...current,
+                  state:
+                    event.target.value === "all"
+                      ? undefined
+                      : (event.target.value as ListRecruitingCandidatesInput["state"]),
+                }))
+              }
+            >
+              <NativeSelectOption value="all">
+                <Trans>All requirement states</Trans>
+              </NativeSelectOption>
+              <NativeSelectOption value="verified">
+                <Trans>Meets requirements</Trans>
+              </NativeSelectOption>
+              <NativeSelectOption value="pending">
+                <Trans>More evidence needed</Trans>
+              </NativeSelectOption>
+              <NativeSelectOption value="ineligible">
+                <Trans>Ineligible</Trans>
+              </NativeSelectOption>
+            </NativeSelect>
             {candidatePage ? (
               <NativeSelect
                 aria-label={t`Candidate sort`}

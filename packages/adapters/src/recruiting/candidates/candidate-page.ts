@@ -116,7 +116,12 @@ export async function readRecruitingCandidatePage(
       ),
     );
     if (found) {
-      candidate.contactLookup = { address: found.address, type: found.type, status: found.status };
+      candidate.contactLookup = {
+        address: found.address,
+        type: found.type,
+        status: found.status,
+        ...(found.origin === "profile" ? { origin: found.origin } : {}),
+      };
     } else {
       const searched = [linkedinPersonKey(candidate.linkedinUrl), candidate.candidateKey].some(
         (key) => key && lookups.searched.has(key),

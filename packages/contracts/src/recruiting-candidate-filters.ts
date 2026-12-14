@@ -72,6 +72,8 @@ export const RolePeopleCountsSchema = z.strictObject({
    * 12-10 16:01: the count stays, the role says how many of it are unconfirmed).
    */
   countedUnconfirmed: z.number().int().nonnegative(),
+  /** Counted people with every current hard requirement confirmed and no check still running. */
+  countedConfirmed: z.number().int().nonnegative(),
   /**
    * The countedUnconfirmed people in groups by the exact set of current hard requirements each
    * leaves unconfirmed, every person in one group, so any sum over groups is a count of distinct

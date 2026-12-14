@@ -1691,7 +1691,11 @@ async function play(journey, label, owner, mailbox, out) {
         if (action.length === 1 && Number.isFinite(action[0].requestedAt) && Number.isFinite(firstSeconds)) {
           turn.requestToUsableReplySeconds = Math.max(0, (at + firstSeconds * 1000 - action[0].requestedAt) / 1000);
         }
-        if (firstSeconds === null) turn.replyEvidenceMissing = true;
+        if (firstSeconds === null) {
+          turn.replyEvidenceMissing = true;
+          const composerError = ui ? (await view()).composerError : undefined;
+          if (composerError) turn.composerError = composerError;
+        }
         turn.firstTextSeconds = firstTextSeconds;
         turn.doneSeconds = doneSeconds;
         log(

@@ -31,6 +31,9 @@ describe("role people", () => {
       qualifyingOutsideRequest: 1,
       // User decision 12-10 16:01: the count keeps people with a must-have unconfirmed and says how many.
       countedUnconfirmed: 1,
+      // Prod 12-14 (fieldbook PM13): with only countedUnconfirmed 14 of 51, the role reported
+      // "37 aren't confirmed"; the confirmed part is its own number, not a subtraction.
+      countedConfirmed: 1,
       // Rounds BA–BB 12-11: a question about one requirement is answered from this, not a recount.
       countedUnconfirmedByMissing: [{ missing: ["Fintech"], people: 1 }],
       // Round BR 12-12: with only a total, Kruit said people with a requirement unconfirmed "do not meet" it.
@@ -44,6 +47,7 @@ describe("role people", () => {
     expect(
       counts.countedForRequest + counts.qualifyingOutsideRequest + counts.notCounting + counts.ineligible + counts.contacts,
     ).toBe(counts.total);
+    expect(counts.countedConfirmed + counts.countedUnconfirmed).toBe(counts.countedForRequest);
   });
 
   it("groups counted unconfirmed people so the groups sum to distinct people", () => {
