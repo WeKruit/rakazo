@@ -130,3 +130,38 @@ gained. Paid runs stay within the test limits (≤ 25 people / 4 searches per ru
 inference top 12 and top 36 do not drop; revised results coverage 100%; stale grade over new 0; team
 result credited to a person < 2%; cost per accepted person not higher at equal quality. The 36 rows
 are regression and exploration only; promotion needs the blind holdout.
+
+## Results, first round (2026-12-14, offline, about $25 of search spend)
+
+First-choice people (PM label A) seen in the recruiter's read, mean of repeats; "stored" is the
+production order at export time. Re-grades send the production re-check request for the whole list.
+
+| Run (repeats) | Inference K=12 (ceiling 12) | Inference K=36 | Sales K=5 (ceiling 5) | RL K=7 (ceiling 7) |
+|---|---:|---:|---:|---:|
+| Stored production order | 11 | 32 | 2 | 6 |
+| V0 re-grade, default effort (3) | 7.7 | 27.7 | 3 | 6.7 |
+| V2 + rubric in brief (3) | 7.7 | 28.7 | 4.7 | 6.3 |
+| V3 + evidence states, five questions (3) | 8.7 | 29 | 3.7 | 6.3 |
+| V4 = V2 + second look for triggers (3) | 8.3 | 28.3 | 4 | 7 |
+| V0m re-grade, medium effort (2) | 9 | 24.5 | 4 | 7 |
+| V2m + rubric, medium (2) | 10.5 | 29.5 | 3.5 | 7 |
+| V3m + states, medium (2) | 9 | 27.5 | 4 | 7 |
+| V5 tie order by supported requirements | no change on any role | | | |
+| V1 stale-revision grades after #2363 | 0 of 185 | | | |
+
+What it says:
+- One re-grade of the same people moves the top-12 count by about ±1; single runs prove nothing.
+- For the inference role no re-grade beats the stored order, which came from discovery-time grading
+  and #2363's re-checks. A cheaper re-grade loses most (11 → 7.7): scores saturate at Strong 99 and
+  ties fall back to the candidate key, and "Python or C++" left literally unstated demotes kernel
+  engineers. A re-check must not run cheaper than the discovery that produced the grade.
+- For sales and RL every re-grade of the whole list under the current requirements beats the stored
+  order (sales 2 → 3–4.7, RL 6 → 7).
+- The rubric in the brief (V2) is the most consistent change: it never loses more than noise against
+  the same-effort re-grade and gains on inference at K=36 (+1 default, +5 medium) and sales at
+  default effort (+1.7). It needs no code: it is three brief fields the role agent writes.
+- Evidence states and the five questions (V3) are mixed (inference K=12 +1 every repeat at default
+  effort, nothing at medium, sales worse than V2) and change the contract; they stay offline.
+- The second-look triggers as specified select about half of the inference role (a high grade with
+  any unconfirmed requirement is common there), so they are not "targeted" there; no consistent gain.
+- These sets saw system scores and tuned the rubric; promotion waits for the blind holdout.
