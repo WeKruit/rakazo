@@ -18,7 +18,10 @@ describe("preload recovery", () => {
       },
       clearTimeout: vi.fn(),
       removeEventListener: vi.fn(),
-      fetch: vi.fn(async () => ({ ok: serverOk() })),
+      // As the server does: an app address answers with the page only for a navigation.
+      fetch: vi.fn(async (_url: string, init?: RequestInit) => ({
+        ok: serverOk() && !!new Headers(init?.headers).get("accept")?.includes("text/html"),
+      })),
       location: { reload, href: "https://app.test/app" },
       navigator: { onLine },
       sessionStorage: {

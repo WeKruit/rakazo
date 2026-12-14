@@ -22,8 +22,14 @@ export function CalibrationRoundView({
   published,
   onSendFeedback,
   onApprove,
+  compact = false,
+  searchDone = false,
 }: {
   round: RecruitingCalibrationRound;
+  /** Above the role's table: only the review prompt, since the table already lists the people. */
+  compact?: boolean;
+  /** The first search has finished: the review opens by itself once (maintainer, 2026-12-14). */
+  searchDone?: boolean;
   /** The role whose saved people the review reads; without it the review cannot open. */
   roleId?: string;
   groupId?: string;
@@ -43,6 +49,13 @@ export function CalibrationRoundView({
   // A later round of a role whose calibration was accepted is not another sample to review.
   const calibrated = round.approvedAt !== null || round.expansionAuthorized === true;
   const awaitingReview = !calibrated && !round.rejected && !sent;
+  const opened = `firstTenReview:${roleId}:${round.round}`;
+  useEffect(() => {
+    if (!compact || !searchDone || !awaitingReview || !roleId) return;
+    if (sessionStorage.getItem(opened)) return;
+    sessionStorage.setItem(opened, "1");
+    setReviewing(true);
+  }, [compact, searchDone, awaitingReview, roleId, opened]);
 
   async function submit(text: string) {
     setFailed(false);
@@ -125,6 +138,60 @@ export function CalibrationRoundView({
     );
   });
 
+  const review =
+    roleId && reviewing ? (
+      <FirstTenReview
+        round={round}
+        roleId={roleId}
+        groupId={groupId}
+        open={reviewing}
+        onOpenChange={setReviewing}
+        onSkipAll={() => submit(t`Skip the review of these people and find the rest.`)}
+        onSend={(draft, people) =>
+          submit(
+            reviewFeedbackText(people, draft, {
+              heading: t`My review of these people (find the rest):`,
+              unnamed: t`Unnamed candidate`,
+            }),
+          )
+        }
+      />
+    ) : null;
+  const prompt = awaitingReview ? (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg bg-primary p-4 text-primary-foreground">
+      <p className="min-w-0 flex-1 font-medium">
+        <Trans>The search waits for your review of these people before finding the rest.</Trans>
+      </p>
+      <Button variant="secondary" disabled={!roleId} onClick={() => setReviewing(true)}>
+        <Trans>Start review</Trans>
+      </Button>
+      <Button
+        variant="ghost"
+        className="text-primary-foreground"
+        onClick={() => void submit(t`Skip the review of these people and find the rest.`)}
+      >
+        <Trans>Skip all</Trans>
+      </Button>
+    </div>
+  ) : null;
+  const outcome = failed ? (
+    <p role="alert">
+      <Trans>Could not confirm feedback. Try again.</Trans>
+    </p>
+  ) : sent ? (
+    <p role="status" className="text-muted-foreground">
+      <Trans>Feedback sent</Trans>
+    </p>
+  ) : null;
+  if (compact)
+    return prompt || outcome || review ? (
+      <section aria-label={t`People to review`} className="space-y-3 text-sm">
+        {prompt}
+        {outcome}
+        {review}
+      </section>
+    ) : null;
+
   return (
     <section aria-label={t`People to review`} className="space-y-3 text-sm">
       <h2 className="text-base font-medium">
@@ -144,23 +211,7 @@ export function CalibrationRoundView({
           <Trans>A replacement calibration sample was requested.</Trans>
         </p>
       ) : null}
-      {awaitingReview ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-primary p-4 text-primary-foreground">
-          <p className="min-w-0 flex-1 font-medium">
-            <Trans>The search waits for your review of these people before finding the rest.</Trans>
-          </p>
-          <Button variant="secondary" disabled={!roleId} onClick={() => setReviewing(true)}>
-            <Trans>Start review</Trans>
-          </Button>
-          <Button
-            variant="ghost"
-            className="text-primary-foreground"
-            onClick={() => void submit(t`Skip the review of these people and find the rest.`)}
-          >
-            <Trans>Skip all</Trans>
-          </Button>
-        </div>
-      ) : null}
+      {prompt}
       {round.requestTable ? (
         <table className="w-full table-fixed text-left text-sm">
           <thead>
@@ -178,33 +229,8 @@ export function CalibrationRoundView({
       ) : (
         <ol className="divide-y divide-border">{people}</ol>
       )}
-      {failed ? (
-        <p role="alert">
-          <Trans>Could not confirm feedback. Try again.</Trans>
-        </p>
-      ) : sent ? (
-        <p role="status" className="text-muted-foreground">
-          <Trans>Feedback sent</Trans>
-        </p>
-      ) : null}
-      {roleId && reviewing ? (
-        <FirstTenReview
-          round={round}
-          roleId={roleId}
-          groupId={groupId}
-          open={reviewing}
-          onOpenChange={setReviewing}
-          onSkipAll={() => submit(t`Skip the review of these people and find the rest.`)}
-          onSend={(draft, people) =>
-            submit(
-              reviewFeedbackText(people, draft, {
-                heading: t`My review of these people (find the rest):`,
-                unnamed: t`Unnamed candidate`,
-              }),
-            )
-          }
-        />
-      ) : null}
+      {outcome}
+      {review}
     </section>
   );
 }
@@ -256,6 +282,8 @@ export function CalibrationRoundCard({
         roleId={read.data?.roleId ?? undefined}
         published={Boolean(roundId)}
         round={round}
+        compact={hideWhenAccepted}
+        searchDone={(read.data?.progress ?? round.progress)?.activeSearchRunId === null}
         onSendFeedback={onSend}
         onApprove={async () => {
           await rpc.recruiting.approveCalibrationRound({ ...target, round: round.round });
