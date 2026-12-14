@@ -509,6 +509,40 @@ describe("billing", () => {
   });
 });
 
+describe("admin view", () => {
+  function adminClient(operator: boolean) {
+    const queryRaw = vi.fn().mockResolvedValue([{ operator }]);
+    const deps = {
+      prisma: { $queryRaw: queryRaw } as unknown as PrismaClient,
+      env: { webOrigin: "http://127.0.0.1:5173", sandboxProvider: "fake" },
+      dataDir: "/tmp/rakazo-router-test",
+    } as unknown as RouterDeps;
+    const actor = {
+      spaceId: "workspace-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: false,
+    } satisfies Actor;
+    return { queryRaw, client: createRouterClient(createRouter(deps), { context: { actor } }) };
+  }
+
+  it("refuses the internal pools to anyone outside WeKruit staff", async () => {
+    const { client, queryRaw } = adminClient(false);
+    await expect(client.admin.poolPeople({})).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(client.admin.organizations({ kind: "company" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    // Only the staff check ran; no pool read.
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets staff read the pool", async () => {
+    const { client, queryRaw } = adminClient(true);
+    queryRaw.mockResolvedValueOnce([{ operator: true }]).mockResolvedValueOnce([]);
+    await expect(client.admin.poolPeople({})).resolves.toEqual({ people: [] });
+  });
+});
+
 describe("model setup gate", () => {
   function modelGateDeps(options: {
     agentRuntime: string;

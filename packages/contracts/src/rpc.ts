@@ -1,5 +1,11 @@
 import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
+import {
+  AdminOrganizationsInput,
+  AdminOrganizationsPageSchema,
+  AdminPoolPeopleInput,
+  AdminPoolPeoplePageSchema,
+} from "./admin-pool.js";
 import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
@@ -1583,6 +1589,13 @@ export const appContract = {
     feedback: oc
       .input(z.object({ pageToken: z.string().max(200).optional() }))
       .output(MessageFeedbackReportSchema),
+  },
+  /** WeKruit staff only (verified @wekruit.com accounts); FORBIDDEN for everyone else. */
+  admin: {
+    /** The internal people pool, most recently updated first. */
+    poolPeople: oc.input(AdminPoolPeopleInput).output(AdminPoolPeoplePageSchema),
+    /** Companies or schools of the pool, most pool people first. */
+    organizations: oc.input(AdminOrganizationsInput).output(AdminOrganizationsPageSchema),
   },
   export: {
     bot: oc.input(botId).output(ExportManifestSchema),

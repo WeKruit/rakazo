@@ -237,6 +237,8 @@ import {
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
   IsolationError,
+  listAdminOrganizations,
+  listAdminPoolPeople,
   listApprovalRules,
   listRecruitingInbox,
   readSyncedCrmRoles,
@@ -1492,8 +1494,8 @@ export function createRouter(deps: RouterDeps) {
           sandboxKind: deps.env.sandboxProvider,
           firstPartyMcpUrl: deps.env.firstPartyMcpUrl,
         });
-      const [me, navigation, archivedBots, archivedGroups, groupThread, active] = await Promise.all(
-        [
+      const [me, navigation, archivedBots, archivedGroups, groupThread, active, isAdmin] =
+        await Promise.all([
           meDto(deps, actor, ownProfile),
           spaceNavigationDto(deps, actor, repos, groupRepos, input.offset ?? 0, input.deferRoleProgress),
           input.activeOnly
@@ -1522,8 +1524,9 @@ export function createRouter(deps: RouterDeps) {
                 },
               })
             : Promise.resolve(null),
-        ],
-      );
+          // WeKruit staff open the admin view; later navigation pages discard it.
+          input.offset ? false : seesOperatorSpend(deps.prisma, actor.userId).catch(() => false),
+        ]);
       const { bots, groups, botSections } = navigation.current;
       const [thread, routines] = input.groupId
         ? [groupThread, []]
@@ -1539,7 +1542,7 @@ export function createRouter(deps: RouterDeps) {
           : [null, []];
       const result = {
         ...(input.deferRoleProgress && groups.length ? { roleProgressDeferred: true } : {}),
-        me,
+        me: isAdmin ? { ...me, isAdmin } : me,
         bots,
         groups,
         botSections,
@@ -6885,6 +6888,18 @@ export function createRouter(deps: RouterDeps) {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");
         return summarizeMessageFeedback(deps.deploymentOwnerPrisma ?? deps.prisma, input);
+      }),
+    },
+    admin: {
+      poolPeople: authed.admin.poolPeople.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        return listAdminPoolPeople(deps.deploymentOwnerPrisma ?? deps.prisma, input);
+      }),
+      organizations: authed.admin.organizations.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        return listAdminOrganizations(deps.deploymentOwnerPrisma ?? deps.prisma, input);
       }),
     },
     export: {

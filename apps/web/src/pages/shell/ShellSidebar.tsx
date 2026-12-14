@@ -1,6 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
-import { FolderOpen, Gauge, LayoutGrid, LifeBuoy, LogOut, Settings } from "lucide-react";
+import {
+  FolderOpen,
+  Gauge,
+  LayoutGrid,
+  LifeBuoy,
+  LogOut,
+  Settings,
+  ShieldCheck,
+} from "lucide-react";
 import type { CSSProperties } from "react";
 import { useMemo } from "react";
 import { DeferredPopover } from "../../components/DeferredPopover";
@@ -345,6 +353,20 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
           <Gauge className="text-muted-foreground" strokeWidth={1.75} />
           <Trans>Usage</Trans>
         </Button>
+        {bootstrapMe?.isAdmin ? (
+          <Button
+            variant="ghost"
+            className="w-full justify-start font-normal"
+            onClick={() => {
+              setMenuOpen(false);
+              setMobileSidebarOpen(false);
+              navigate("/app/admin");
+            }}
+          >
+            <ShieldCheck className="text-muted-foreground" strokeWidth={1.75} />
+            <Trans>Admin view</Trans>
+          </Button>
+        ) : null}
         {supportEmail ? (
           <Button
             variant="ghost"
