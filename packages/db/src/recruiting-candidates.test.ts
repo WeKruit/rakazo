@@ -337,7 +337,7 @@ describe("candidate listing and shortlist boundaries", () => {
               roleId: "role",
               roleRevisionId: "revision",
               sort: "ranking",
-              rankingProjection: 2,
+              rankingProjection: 3,
               rankingGroup: "worth_talking",
               query: "",
               shortlisted: null,

@@ -151,13 +151,42 @@ describe("Instantly reply push", () => {
       { userId: "u", spaceId: "s", roleCampaignId: "rc-1" },
       { threadId: "account-thread" },
     ]);
+    // A sent email only refreshes the Sent emails rows (the page showed "Waiting to send" for up
+    // to 15 minutes after delivery); an open changes nothing.
+    jobs.enqueue.mockClear();
     expect(
       await receiveInstantlyPush(
         { prisma, jobs },
         { event_type: "email_sent", campaign_id: "c-1" },
       ),
+    ).toBe(1);
+    expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([
+      { userId: "u", spaceId: "s", roleCampaignId: "rc-1" },
+    ]);
+    expect(
+      await receiveInstantlyPush(
+        { prisma, jobs },
+        { event_type: "email_opened", campaign_id: "c-1" },
+      ),
     ).toBe(0);
-    expect(jobs.enqueue).toHaveBeenCalledTimes(4);
+    expect(jobs.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces an older reply-only webhook with one for all of the campaign's events", async () => {
+    const mail = new InstantlyEmulator([]);
+    const fetch = (url: URL, init: RequestInit) => mail.fetch(url, init);
+    const target = `${API_URL}${INSTANTLY_PUSH_PATH}`;
+    await mail.fetch(new URL("https://api.instantly.ai/api/v2/webhooks"), {
+      method: "POST",
+      body: JSON.stringify({ target_hook_url: target, event_type: "reply_received", campaign: "c1" }),
+    });
+    expect(
+      await syncInstantlyReplyWebhooks({ fetch, apiKey: "k", apiUrl: API_URL, campaignIds: ["c1"] }),
+    ).toEqual({ added: 1, removed: 1, resumed: 0 });
+    const listed = (await (
+      await mail.fetch(new URL("https://api.instantly.ai/api/v2/webhooks"), { method: "GET" })
+    ).json()) as { items: { event_type: string; campaign: string }[] };
+    expect(listed.items).toMatchObject([{ event_type: "all_events", campaign: "c1" }]);
   });
 });
 

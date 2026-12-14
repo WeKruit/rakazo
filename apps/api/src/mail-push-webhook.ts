@@ -50,7 +50,7 @@ async function jsonBody(c: Context): Promise<unknown | Response> {
 
 /**
  * Mail services' reply notices. Each one starts the reply check-in of the conversations it names,
- * and the services are kept pointed at this deployment: one Instantly reply webhook per campaign of
+ * and the services are kept pointed at this deployment: one Instantly webhook (all events) per campaign of
  * its own, and a Gmail watch on each connected recruiter mailbox when it has a Pub/Sub topic.
  */
 export function mountMailPush(app: Hono, deps: Deps): void {
