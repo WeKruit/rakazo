@@ -256,6 +256,18 @@ export function FirstTenReview({
               ) : null}
             </div>
             <footer className="space-y-3 border-t border-border px-6 py-4">
+              <Input
+                className="text-base md:text-sm"
+                aria-label={t`Why: ${name}`}
+                placeholder={t`Why (optional)`}
+                value={entry.reason ?? ""}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    [person.candidateKey]: { ...entry, reason: event.target.value },
+                  }))
+                }
+              />
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant={entry.mark === "good" ? "default" : "outline"}
@@ -287,20 +299,6 @@ export function FirstTenReview({
                   <Trans>Next person</Trans>
                 </Button>
               </div>
-              {entry.mark === "good" || entry.mark === "not_fit" ? (
-                <Input
-                  className="text-base md:text-sm"
-                  aria-label={t`Why: ${name}`}
-                  placeholder={t`Why (optional)`}
-                  value={entry.reason ?? ""}
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      [person.candidateKey]: { ...entry, reason: event.target.value },
-                    }))
-                  }
-                />
-              ) : null}
             </footer>
           </section>
         </div>
