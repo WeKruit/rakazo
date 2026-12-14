@@ -226,14 +226,15 @@ def export_test_pool():
     return export_pool("test")
 
 
+# `source` names another pool file on the volume, e.g. organization facts gathered elsewhere once.
 @app.function(**POOL_FUNCTION, secrets=PRODUCTION)
-def import_into_production_pool(test_user):
-    return import_pool("test", test_user)
+def import_into_production_pool(test_user, source="test"):
+    return import_pool(source, test_user)
 
 
 @app.function(**POOL_FUNCTION, secrets=TEST)
-def import_into_test_pool(production_user):
-    return import_pool("main", production_user)
+def import_into_test_pool(production_user, source="main"):
+    return import_pool(source, production_user)
 
 
 @app.local_entrypoint()
