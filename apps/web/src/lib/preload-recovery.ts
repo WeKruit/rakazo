@@ -45,9 +45,9 @@ export function installPreloadRecovery(
         headers: { accept: "text/html" },
       })
       .then(
-      (response) => response.ok,
-      () => false,
-    );
+        (response) => response.ok,
+        () => false,
+      );
   const recoverWhenIdle = async () => {
     pendingRecovery = undefined;
     if (disposed) return;
