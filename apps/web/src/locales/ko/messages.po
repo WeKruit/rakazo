@@ -3886,6 +3886,10 @@ msgid "No emails sent yet."
 msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No emails yet"
+msgstr ""
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No emails yet."
 msgstr ""
@@ -3946,6 +3950,10 @@ msgstr "이 서버에는 관리형 앱 목록이 설정되지 않았습니다."
 msgid "No matching artifacts on this page."
 msgstr ""
 
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No matching emails"
+msgstr ""
+
 #: src/pages/ModelSettingsControls.tsx
 msgid "No matching models"
 msgstr "일치하는 모델 없음"
@@ -3961,6 +3969,10 @@ msgstr "{peerBotName}와의 메시지가 아직 없습니다."
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
 msgstr "사용 가능한 모델 목록이 없습니다."
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No one to hear back from"
+msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -4213,6 +4225,10 @@ msgstr ""
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Nothing is still running"
 msgstr "실행 중인 작업 없음"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Nothing needs your reply"
+msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"

@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingAccountViewOutput, RecruitingRoleCandidate } from "@rakazo/contracts";
 import { Badge, Button, Input } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { isTransientReadError } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
@@ -10,6 +11,7 @@ import { EmailConversation } from "./EmailConversation";
 import { MailReplyCards } from "./MailReplyCards";
 import { ProfileImage } from "./ProfileImage";
 import { initials, storedProfileFields } from "./profile";
+import type { MailState } from "./AccountRecruitingView";
 import { RetryNotice } from "./RetryNotice";
 import { formatDate, TabLoading, useKeyedPages } from "./shared";
 import { emailThreadIdentity, useInboxReadState } from "./useInboxReadState";
@@ -42,7 +44,11 @@ type Props = {
   requestedEmail?: string | null;
   query?: string;
   onQueryChange?: (value: string) => void;
-  onFilterChange?: (value: string) => void;
+  onFilterChange?: (value: MailState) => void;
+  /** Shown in place of the conversations when the chosen list has none. */
+  empty?: ReactNode;
+  /** The people whose email has not gone out yet, for the Scheduled list. */
+  scheduled?: ReactNode;
   onOpenProfile?: (roleId: string, person: RecruitingRoleCandidate) => void;
 };
 
@@ -168,6 +174,8 @@ export function AccountInbox({
   query,
   onQueryChange,
   onFilterChange,
+  empty,
+  scheduled,
 }: Props) {
   const { t } = useLingui();
   // A conversation's mail shows its name and opens its reply cards; only a role opens a role.
@@ -188,7 +196,7 @@ export function AccountInbox({
     );
     if (saved?.person) row.person = saved.person;
   }
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<MailState>("all");
   const [chosen, setChosen] = useState<string>();
   const [selectedEmail, setSelectedEmail] = useState<string>();
   const [mobileDetail, setMobileDetail] = useState(Boolean(requestedThread));
@@ -324,9 +332,10 @@ export function AccountInbox({
     [...rows.flatMap((row) => row.emails), ...detailEmails],
     authoritativeThreads,
   );
-  const visible = rows.filter(
-    (row) => filter === "all" || row.emails.some((email) => readState.unread(email) === true),
-  );
+  const visible = filter === "scheduled" ? [] : rows;
+  // The Scheduled list and an empty list take the whole card: there is no conversation to open.
+  const fullWidth =
+    filter === "scheduled" || (!rows.length && !pending.length && !requestedEmail);
   const email =
     conversationEmails.find((item) => item.id === selectedEmail) ??
     selected?.emails.find((item) => item.id === selectedEmail) ??
@@ -339,35 +348,34 @@ export function AccountInbox({
   return (
     <div
       data-testid="account-inbox"
-      className="grid min-w-0 grid-cols-1 overflow-hidden rounded-xl border bg-card lg:h-[calc(100dvh-11rem)] lg:grid-cols-[minmax(20rem,31.25rem)_minmax(0,1fr)]"
+      className={`grid min-w-0 grid-cols-1 overflow-hidden rounded-xl border bg-card lg:h-[calc(100dvh-11rem)] ${fullWidth ? "" : "lg:grid-cols-[minmax(20rem,31.25rem)_minmax(0,1fr)]"}`}
     >
       <section
-        aria-label={t`Inbox conversations`}
-        className={`${mobileDetail ? "hidden lg:flex" : "flex"} min-h-0 min-w-0 flex-col bg-muted/20 lg:border-r`}
+        aria-label={t`Email conversations`}
+        className={`${mobileDetail && !fullWidth ? "hidden lg:flex" : "flex"} min-h-0 min-w-0 flex-col bg-muted/20 ${fullWidth ? "" : "lg:border-r"}`}
       >
         <div className="flex h-16 shrink-0 items-center gap-1 border-b bg-card px-5">
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-pressed={filter === "all"}
-            onClick={() => {
-              setFilter("all");
-              onFilterChange?.("all");
-            }}
-          >
-            <Trans>All</Trans>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-pressed={filter === "unread"}
-            onClick={() => {
-              setFilter("unread");
-              onFilterChange?.("unread");
-            }}
-          >
-            <Trans>Unread</Trans>
-          </Button>
+          {(
+            [
+              ["all", t`All`],
+              ["needs_reply", t`Needs your reply`],
+              ["awaiting", t`Waiting for reply`],
+              ["scheduled", t`Scheduled`],
+            ] as const
+          ).map(([value, label]) => (
+            <Button
+              key={value}
+              size="sm"
+              variant={filter === value ? "secondary" : "ghost"}
+              aria-pressed={filter === value}
+              onClick={() => {
+                setFilter(value);
+                onFilterChange?.(value);
+              }}
+            >
+              {label}
+            </Button>
+          ))}
           {onQueryChange ? (
             <Input
               className="ml-2 min-w-0 flex-1"
@@ -379,7 +387,8 @@ export function AccountInbox({
           ) : null}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-          <ul aria-label={t`Email threads`} className="space-y-2.5 p-5">
+          {filter === "scheduled" ? scheduled : !rows.length && !pending.length ? empty : null}
+          <ul aria-label={t`Email threads`} className="space-y-2.5 p-5" hidden={!visible.length}>
             {visible.map((row) => {
               const latest = row.emails[0]!;
               const incoming =
@@ -549,12 +558,8 @@ export function AccountInbox({
               );
             })}
           </ul>
-          {!visible.length && rows.length ? (
-            <p className="p-4 text-sm text-muted-foreground">
-              <Trans>No unread conversations in loaded mail.</Trans>
-            </p>
-          ) : null}
           {!serverThreads &&
+            filter !== "scheduled" &&
             items.map((item) => {
               const mail = item.correspondence;
               const replies =
@@ -608,6 +613,7 @@ export function AccountInbox({
         </div>
       </section>
       <div
+        hidden={fullWidth}
         className={`${mobileDetail ? "block" : "hidden lg:block"} min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-muted/20`}
       >
         <Button
@@ -621,7 +627,7 @@ export function AccountInbox({
           }}
         >
           <ArrowLeft size={14} aria-hidden />
-          <Trans>Back to inbox</Trans>
+          <Trans>Back to emails</Trans>
         </Button>
         {selected && email ? (
           <>

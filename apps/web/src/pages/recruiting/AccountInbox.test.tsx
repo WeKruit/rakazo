@@ -129,7 +129,7 @@ it("switches one selected detail atomically while keeping role and mailbox attri
     expect(next.closest("section")?.className).toContain("hidden lg:flex");
     await act(async () =>
       [...rootHost.querySelectorAll("button")]
-        .find((button) => button.textContent === "Back to inbox")!
+        .find((button) => button.textContent === "Back to emails")!
         .click(),
     );
     expect(next.closest("section")?.className).not.toContain("hidden lg:flex");
@@ -264,7 +264,7 @@ it("joins one explicit email to saved summary facts and never joins mismatched C
         />,
       ),
     );
-    const rail = host.querySelector('section[aria-label="Inbox conversations"]')!;
+    const rail = host.querySelector('section[aria-label="Email conversations"]')!;
     expect([...rail.querySelectorAll("*")].some((node) => node.textContent === "Strong")).toBe(
       true,
     );

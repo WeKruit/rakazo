@@ -637,6 +637,7 @@ export async function readGlobalRecruitingInbox(
     roleId: raw.roleId,
     sourceId: raw.sourceId,
     unreadOnly: raw.unreadOnly,
+    state: raw.state,
     thread: raw.thread,
     cursor: raw.cursor,
     offset: raw.offset,
@@ -704,13 +705,15 @@ export async function readGlobalRecruitingInbox(
         ${searchPattern ? Prisma.sql`bool_or(search_text ILIKE ${searchPattern}) OVER(PARTITION BY view_key,role_id)` : Prisma.sql`true`} AS matches,
         bool_or(direction IS NULL OR (direction='received' AND (message_at IS NULL OR message_at>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))) OVER(PARTITION BY view_key) AS unknown,
         CASE WHEN bool_or(direction IS NULL OR (direction='received' AND message_at IS NULL)) OVER(PARTITION BY view_key) THEN NULL
-          ELSE max(message_at) FILTER(WHERE direction='received') OVER(PARTITION BY view_key) END AS latest_incoming_at
+          ELSE max(message_at) FILTER(WHERE direction='received') OVER(PARTITION BY view_key) END AS latest_incoming_at,
+        max(message_at) OVER(PARTITION BY view_key) AS latest_at
       FROM mail ${thread ? Prisma.sql`WHERE view_key=${thread.key}` : Prisma.empty}
     ), eligible AS (
       SELECT mail.* FROM annotated mail ${input.unreadOnly ? Prisma.sql`LEFT JOIN recruiting_inbox_cursors c ON c.user_id=${actor.userId} AND c.space_id=${actor.spaceId} AND c.thread_key=mail.thread_key` : Prisma.empty}
       WHERE true ${filter}
       ${thread ? Prisma.sql`AND role_id=${thread.roleId}` : Prisma.empty}
       ${thread?.emailId ? Prisma.sql`AND mail.provider_message_id=${thread.emailId}` : Prisma.empty}
+      ${input.state === "needs_reply" ? Prisma.sql`AND NOT unknown AND latest_incoming_at IS NOT NULL AND latest_incoming_at>=latest_at` : input.state === "awaiting" ? Prisma.sql`AND NOT unknown AND (latest_incoming_at IS NULL OR latest_incoming_at<latest_at)` : Prisma.empty}
       ${input.unreadOnly ? Prisma.sql`AND mail.thread_key IS NOT NULL AND NOT unknown AND latest_incoming_at IS NOT NULL AND (COALESCE(c.unread,false) OR latest_incoming_at>COALESCE(c.last_read_at,${baseline.initializedAt}))` : Prisma.empty}
     ), selected AS (
       ${thread ? Prisma.sql`SELECT * FROM eligible` : Prisma.sql`SELECT DISTINCT ON(role_id,view_key) * FROM eligible WHERE matches ORDER BY role_id,view_key,(direction='received') DESC NULLS LAST,message_at DESC NULLS LAST,id DESC`}

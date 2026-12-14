@@ -1,20 +1,27 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group } from "@rakazo/contracts";
-import { Button, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
-import { PanelLeftOpen } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  Button,
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  NativeSelect,
+  NativeSelectOption,
+} from "@rakazo/ui-web";
+import { ArrowUpRight, Mail, PanelLeftOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
 import { AccountInbox } from "./AccountInbox";
-import { AccountSequences } from "./AccountSequences";
 import { AllContacts } from "./AllContacts";
 import { InterviewCalendar } from "./InterviewCalendar";
 import { InterviewSchedule } from "./InterviewSchedule";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
+import { SentPeople } from "./SentPeople";
 import { formatDate, TabLoading, useKeyedRead } from "./shared";
 
 
@@ -89,6 +96,9 @@ function withMoreRows(item: AccountItem, update: AccountItem): AccountItem {
   };
 }
 
+/** Which conversations the Emails page lists. */
+export type MailState = "all" | "needs_reply" | "awaiting" | "scheduled";
+
 /** One account-scoped server read; changing a role never opens its conversation. */
 export function AccountRecruitingView({
   accountKey,
@@ -99,7 +109,7 @@ export function AccountRecruitingView({
   refreshSignal,
   onOpenNavigation,
   onOpenConnections,
-  renderCorrespondence,
+  roleId,
 }: {
   accountKey: string;
   spaceId?: string;
@@ -109,18 +119,25 @@ export function AccountRecruitingView({
   refreshSignal: number;
   onOpenNavigation: () => void;
   onOpenConnections: () => void;
-  renderCorrespondence?: (item: AccountPage["items"][number]) => ReactNode;
+  /** The page opened from a role's own navigation: it shows only that role. */
+  roleId?: string;
 }) {
   const { t } = useLingui();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const requested = params.get("view");
-  const view = isAccountRecruitingView(requested) ? requested : "shortlist";
-  const role = params.get("role") ?? "all";
-  const scopedGroupId = params.has("role") ? undefined : groupId;
+  // Sent emails and Inbox are one Emails page (decided 2026-12-14); old links still open it.
+  const view =
+    requested === "sequence"
+      ? "inbox"
+      : isAccountRecruitingView(requested)
+        ? requested
+        : "shortlist";
+  const role = params.get("role") ?? roleId ?? "all";
+  const scopedGroupId = params.has("role") || roleId ? undefined : groupId;
   // Every role's people in one list, filtered and paged by the server.
-  const globalInbox = view === "inbox" && !renderCorrespondence;
+  const globalInbox = view === "inbox";
   const mailAnchor =
     globalInbox && role !== "all" && params.get("mailThread") && params.get("mailMessage")
       ? { roleId: role, key: params.get("mailThread")!, emailId: params.get("mailMessage")! }
@@ -136,12 +153,12 @@ export function AccountRecruitingView({
   const [mailQuery, setMailQuery] = useState(urlQuery);
   const [mailSearch, setMailSearch] = useState(urlQuery.trim());
   useEffect(() => setMailQuery(urlQuery), [urlQuery]);
-  const [mailUnread, setMailUnread] = useState(false);
+  const [mailState, setMailState] = useState<MailState>("all");
   useEffect(() => {
     if (!location.state?.recruitingSearch) return;
     setMailQuery(urlQuery);
     setMailSearch(urlQuery.trim());
-    setMailUnread(false);
+    setMailState("all");
   }, [location.key]);
   useEffect(() => {
     const timer = setTimeout(() => setMailSearch(mailQuery.trim()), 300);
@@ -157,7 +174,7 @@ export function AccountRecruitingView({
     view,
     role,
     scopedGroupId,
-    globalInbox ? [mailSearch, mailUnread, mailAnchor] : null,
+    globalInbox ? [mailSearch, mailState, mailAnchor] : null,
   ]);
   // Mail and role lists page by number; routines keep their forward cursor.
   const numbered =
@@ -174,7 +191,7 @@ export function AccountRecruitingView({
     page: AccountPage;
     mail?: Awaited<ReturnType<typeof rpc.recruiting.globalInbox>>;
   }>(
-    view === "routines" || view === "sequence" || allContacts || (globalInbox && !spaceId)
+    view === "routines" || allContacts || (globalInbox && (!spaceId || mailState === "scheduled"))
       ? null
       : readKey,
     async (signal) => {
@@ -187,7 +204,9 @@ export function AccountRecruitingView({
               : {
                   ...(role !== "all" ? { roleId: role } : {}),
                   ...(mailSearch ? { query: mailSearch } : {}),
-                  unreadOnly: mailUnread,
+                  ...(mailState === "needs_reply" || mailState === "awaiting"
+                    ? { state: mailState }
+                    : {}),
                   ...(pageIndex ? { offset: pageIndex * MAIL_PER_PAGE } : {}),
                 }),
             limit: MAIL_PER_PAGE,
@@ -431,8 +450,8 @@ export function AccountRecruitingView({
     feedback: t`Client feedback`,
     shortlist: t`Shortlist`,
     contacts: t`Contacts`,
-    sequence: t`Sent emails`,
-    inbox: t`Inbox`,
+    sequence: t`Emails`,
+    inbox: t`Emails`,
     interview: t`Interview`,
     tasks: t`Tasks`,
     routines: t`Routines`,
@@ -445,15 +464,7 @@ export function AccountRecruitingView({
     next.set("view", nextView);
     return { search: `?${next}` };
   };
-  if (view === "sequence")
-    return (
-      <AccountSequences
-        spaceId={spaceId}
-        refreshSignal={refreshSignal}
-        onOpenNavigation={onOpenNavigation}
-      />
-    );
-  const Page = renderCorrespondence ? "section" : "main";
+  const Page = roleId ? "section" : "main";
   return (
     <Page
       className={`recruiting-workspace-main rk-scroll min-w-0 flex-1 overflow-y-auto p-4 md:p-8 ${view === "contacts" ? "hire-contacts-view" : ""}`}
@@ -471,7 +482,17 @@ export function AccountRecruitingView({
         <h1 className="flex-1 text-xl font-semibold">
           {candidateView ? <Trans>Candidates</Trans> : titles[view]}
         </h1>
-        {view !== "routines" && !allContacts ? (
+        {view === "inbox" ? (
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link to={`/app?${new URLSearchParams({ view: "analytics", role })}`} />}
+          >
+            {t`View analytics`}
+            <ArrowUpRight size={14} aria-hidden />
+          </Button>
+        ) : null}
+        {view !== "routines" && !allContacts && !roleId ? (
           <NativeSelect
             aria-label={t`Role`}
             value={
@@ -496,7 +517,7 @@ export function AccountRecruitingView({
           </NativeSelect>
         ) : null}
       </header>
-      {candidateView || workView || role !== "all" || scopedGroupId ? (
+      {candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId) ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {candidateView ? (
             <nav aria-label={t`Candidate views`} className="flex gap-1">
@@ -576,7 +597,7 @@ export function AccountRecruitingView({
           ) : (
             <span />
           )}
-          {role !== "all" || scopedGroupId ? (
+          {(role !== "all" || scopedGroupId) && !roleId ? (
             <nav aria-label={t`Role context`} className="flex gap-1">
               {!candidateView ? (
                 <Button
@@ -691,25 +712,21 @@ export function AccountRecruitingView({
                   <InterviewCalendar events={events} />
                 </>
               ) : null}
-              {!renderCorrespondence
-                ? page.items
-                    .filter((item) => item.correspondence?.nextCursor)
-                    .map((item) => (
-                      <div key={item.roleId} className="mt-3 flex items-center gap-3 text-sm">
-                        <span>{page.roles.find((entry) => entry.id === item.roleId)?.title}</span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={Boolean(loadingMore)}
-                          onClick={() =>
-                            void loadMore(item.roleId, item.correspondence!.nextCursor!)
-                          }
-                        >
-                          <Trans>Load more</Trans>
-                        </Button>
-                      </div>
-                    ))
-                : null}
+              {page.items
+                .filter((item) => item.correspondence?.nextCursor)
+                .map((item) => (
+                  <div key={item.roleId} className="mt-3 flex items-center gap-3 text-sm">
+                    <span>{page.roles.find((entry) => entry.id === item.roleId)?.title}</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={Boolean(loadingMore)}
+                      onClick={() => void loadMore(item.roleId, item.correspondence!.nextCursor!)}
+                    >
+                      <Trans>Load more</Trans>
+                    </Button>
+                  </div>
+                ))}
             </>
           ) : null}
           {view === "tasks" &&
@@ -757,7 +774,7 @@ export function AccountRecruitingView({
             </section>
           ) : null}
           <div className="space-y-6">
-            {view === "inbox" && !renderCorrespondence ? (
+            {view === "inbox" ? (
               <>
                 {indexedMail ? (
                   <div
@@ -769,26 +786,6 @@ export function AccountRecruitingView({
                       <span role="status">
                         <Trans>Older mail is still loading.</Trans>
                       </span>
-                    ) : null}
-                  </div>
-                ) : null}
-                {indexedMail &&
-                !indexedMail.items.length &&
-                indexedMail.coverage.importsComplete &&
-                indexedMail.coverage.crmComplete ? (
-                  <div data-dock-avoid className="mb-3 space-y-3 text-sm text-muted-foreground">
-                    <p>
-                      <Trans>No emails yet.</Trans>
-                    </p>
-                    {!mailSearch && !mailUnread && globalChat ? (
-                      <Button
-                        variant="outline"
-                        onClick={() =>
-                          navigate(`/app/g/${encodeURIComponent(globalChat.id)}?view=conversation`)
-                        }
-                      >
-                        <Trans>Find candidates with Kruit</Trans>
-                      </Button>
                     ) : null}
                   </div>
                 ) : null}
@@ -826,9 +823,50 @@ export function AccountRecruitingView({
                     clearMailAnchor();
                   }}
                   onFilterChange={(value) => {
-                    setMailUnread(value === "unread");
+                    setMailState(value);
                     clearMailAnchor();
                   }}
+                  empty={
+                    indexedMail?.coverage.importsComplete &&
+                    indexedMail.coverage.crmComplete ? (
+                      <Empty className="py-16">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <Mail aria-hidden />
+                          </EmptyMedia>
+                          <EmptyTitle>
+                            {mailSearch
+                              ? t`No matching emails`
+                              : mailState === "needs_reply"
+                                ? t`Nothing needs your reply`
+                                : mailState === "awaiting"
+                                  ? t`No one to hear back from`
+                                  : t`No emails yet`}
+                          </EmptyTitle>
+                        </EmptyHeader>
+                        {!mailSearch && mailState === "all" && globalChat && !roleId ? (
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              navigate(
+                                `/app/g/${encodeURIComponent(globalChat.id)}?view=conversation`,
+                              )
+                            }
+                          >
+                            <Trans>Find candidates with Kruit</Trans>
+                          </Button>
+                        ) : null}
+                      </Empty>
+                    ) : undefined
+                  }
+                  scheduled={
+                    <SentPeople
+                      spaceId={spaceId}
+                      {...(role !== "all" ? { roleId: role } : {})}
+                      status="waiting"
+                      refreshSignal={revision}
+                    />
+                  }
                   pending={pending}
                   loadingMore={loadingMore}
                   onRetry={() => setReload((value) => value + 1)}
@@ -848,10 +886,7 @@ export function AccountRecruitingView({
                 />
               </>
             ) : null}
-            {((view === "interview" || view === "inbox") && !renderCorrespondence
-              ? []
-              : (page?.items ?? [])
-            ).map((item) => {
+            {(view === "interview" || view === "inbox" ? [] : (page?.items ?? [])).map((item) => {
               const info = page?.roles.find((entry) => entry.id === item.roleId);
               return (
                 <section
@@ -950,9 +985,6 @@ export function AccountRecruitingView({
                       </ul>
                     </>
                   ) : null}
-                  {(view === "interview" || view === "inbox") && renderCorrespondence
-                    ? renderCorrespondence(item)
-                    : null}
                   {view === "feedback" && item.feedback?.nextCursor ? (
                     <Button
                       size="sm"
@@ -1023,7 +1055,7 @@ export function AccountRecruitingView({
                 </section>
               );
             })}
-            {(view !== "interview" && view !== "inbox") || renderCorrespondence
+            {view !== "interview" && view !== "inbox"
               ? pending.map((roleId) => {
                   const title = page?.roles.find((entry) => entry.id === roleId)?.title;
                   return (

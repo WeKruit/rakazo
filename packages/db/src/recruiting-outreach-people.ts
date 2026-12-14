@@ -90,6 +90,8 @@ export async function readSentPeople(
     /** The role whose conversation this is, for an agent reading from a role chat. */
     threadId?: string;
     email?: string;
+    /** Only people in this state; the counts still cover everyone the read matches. */
+    status?: OutreachPersonStatus;
     offset: number;
     limit: number;
   },
@@ -164,14 +166,19 @@ export async function readSentPeople(
         ${threadRole !== null ? Prisma.sql`AND ${threadRole} = ANY(cp.role_ids)` : Prisma.empty}
         ${input.email ? Prisma.sql`AND lower(cp.email) = lower(${input.email})` : Prisma.empty}
       ORDER BY lower(cp.email), GREATEST(cp.last_replied, cp.last_contacted) DESC
+    ), people AS (
+      SELECT * FROM outreach UNION ALL SELECT * FROM contacted
+    ), totals AS (
+      SELECT count(*) FILTER (WHERE last_sent_at IS NOT NULL) AS emailed,
+        count(*) FILTER (WHERE status = 'waiting') AS waiting,
+        count(*) FILTER (WHERE status = 'replied') AS replied
+      FROM people
     ), page AS (
       -- Counts cover everyone the read matches; names, roles and archive state only the page shown
       -- (an account can hold 170k+ Contacts rows, so nothing per person runs before the limit).
-      SELECT people.*,
-        count(*) FILTER (WHERE last_sent_at IS NOT NULL) OVER () AS emailed,
-        count(*) FILTER (WHERE status = 'waiting') OVER () AS waiting,
-        count(*) FILTER (WHERE status = 'replied') OVER () AS replied
-      FROM (SELECT * FROM outreach UNION ALL SELECT * FROM contacted) people
+      SELECT people.*, totals.emailed, totals.waiting, totals.replied
+      FROM people CROSS JOIN totals
+      ${input.status ? Prisma.sql`WHERE people.status = ${input.status}` : Prisma.empty}
       ORDER BY GREATEST(last_reply_at, last_sent_at, next_at) DESC NULLS LAST, email
       OFFSET ${input.offset} LIMIT ${input.limit + 1}
     ), names AS (

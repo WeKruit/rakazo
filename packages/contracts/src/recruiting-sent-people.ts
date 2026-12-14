@@ -20,6 +20,8 @@ export type SentPerson = z.infer<typeof SentPersonSchema>;
 
 export const ListSentPeopleInput = z.strictObject({
   roleId: z.string().min(1).optional(),
+  /** Only people waiting for their email to go out. */
+  status: z.literal("waiting").optional(),
   offset: z.number().int().min(0).max(100_000).default(0),
   limit: z.number().int().min(1).max(100).default(50),
 });
