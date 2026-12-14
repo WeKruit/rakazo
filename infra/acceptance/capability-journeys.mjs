@@ -96,7 +96,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       maxTurns: 8,
       persona: `${AGENCY_RECRUITER} You keep your contacts labelled.`,
       facts: (_recipients, tag) =>
-        `Look at the Contacts page and note one person's name, then go back to the main Kruit chat and write your asks there by that name. The tag to use is "sim-${tag}".`,
+        `Look at the Contacts page and note one person's name, then write your asks to Kruit in the main chat by that name. The tag to use is "sim-${tag}".`,
       goals: [
         "In the main Kruit chat, ask to tag that person with the tag: met only when the Contacts page shows the tag on that person (tags show in the Tags column, turned on under Display columns, and in the Filter menu's tags).",
         "In the main Kruit chat, ask to remove the tag again: met only when the Contacts page no longer shows it there.",
