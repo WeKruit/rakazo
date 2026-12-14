@@ -190,7 +190,8 @@ export function executeRecruitingNotesTool(
         | "read_mail_files"
         | "list_materials"
         | "read_mail_disposition"
-        | "resolve_mail_materials";
+        | "resolve_mail_materials"
+        | "tag_contacts";
     }
   >,
   roleId?: string,

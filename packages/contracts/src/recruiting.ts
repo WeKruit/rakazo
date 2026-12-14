@@ -3094,6 +3094,14 @@ export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", 
   CreateRecruitingCandidateNoteInput.extend({ operation: z.literal("create") }),
   UpdateRecruitingCandidateNoteInput.extend({ operation: z.literal("update") }),
   DeleteRecruitingCandidateNoteInput.extend({ operation: z.literal("delete") }),
+  // The Contacts page's tags, by the personKey recruiting_candidates contacts returns; the
+  // handler parses the fields with the page's own UpdateRecruitingContactTagsInput.
+  z.strictObject({
+    operation: z.literal("tag_contacts"),
+    personKeys: z.array(z.string().min(1).max(600)).min(1).max(500),
+    add: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+    remove: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+  }),
 ]);
 export type RecruitingNotesToolInput = z.infer<typeof RecruitingNotesToolInputSchema>;
 export const RecruitingCalibrationRoundSchema = z.strictObject({
