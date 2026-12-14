@@ -8,6 +8,8 @@ export const GlobalRecruitingInboxInputSchema = z.strictObject({
   roleId: z.string().min(1).max(512).optional(),
   sourceId: z.string().min(1).max(512).optional(),
   unreadOnly: z.boolean().optional(),
+  /** Threads whose latest message is the person's (needs_reply) or ours (awaiting). */
+  state: z.enum(["needs_reply", "awaiting"]).optional(),
   thread: z
     .strictObject({
       /** The thread's owner: a role, or a conversation from `conversations`. */

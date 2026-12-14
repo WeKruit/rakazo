@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SentPerson } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
+import { Clock } from "lucide-react";
 import { useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { useKeyedRead } from "./shared";
@@ -14,25 +15,35 @@ const PAGE = 50;
 export function SentPeople({
   spaceId,
   roleId,
+  status,
   refreshSignal,
 }: {
   spaceId: string | undefined;
   roleId?: string;
+  /** Only the people whose email has not gone out yet: the Emails page's Scheduled list. */
+  status?: "waiting";
   refreshSignal?: unknown;
 }) {
   const { t, i18n } = useLingui();
   const [pages, setPages] = useState(1);
   const read = useKeyedRead(
-    spaceId ? JSON.stringify(["sent-people", spaceId, roleId ?? null, pages]) : null,
+    spaceId
+      ? JSON.stringify(["sent-people", spaceId, roleId ?? null, status ?? null, pages])
+      : null,
     (signal?: AbortSignal) =>
       rpc.recruiting.sentPeople(
-        { ...(roleId ? { roleId } : {}), offset: 0, limit: PAGE * pages },
+        {
+          ...(roleId ? { roleId } : {}),
+          ...(status ? { status } : {}),
+          offset: 0,
+          limit: PAGE * pages,
+        },
         { ...(signal ? { signal } : {}), context: { spaceId: spaceId! } },
       ),
     {},
     refreshSignal,
   );
-  const status: Record<SentPerson["status"], string> = {
+  const statusLabel: Record<SentPerson["status"], string> = {
     waiting: t`Waiting to send`,
     sent: t`Sent`,
     replied: t`Replied`,
@@ -52,11 +63,22 @@ export function SentPeople({
       : "—";
   const people = read.data?.items ?? [];
   if (!read.data) return null;
+  if (status && !people.length)
+    return (
+      <Empty className="py-16">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Clock aria-hidden />
+          </EmptyMedia>
+          <EmptyTitle>{t`Nothing scheduled to send`}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    );
   return (
-    <section className="mt-7 min-w-0" aria-label={t`People emailed`}>
-      <h2 className="mb-3 text-base font-semibold">{t`People emailed`}</h2>
+    <section className={status ? "min-w-0 p-5" : "mt-7 min-w-0"} aria-label={t`People emailed`}>
+      {status ? null : <h2 className="mb-3 text-base font-semibold">{t`People emailed`}</h2>}
       {/* The role tab keeps its own batch overview above; the account page has only these. */}
-      {people.length && !roleId ? (
+      {people.length && !roleId && !status ? (
         <dl className="mb-4 grid grid-cols-3 gap-2">
           {(
             [
@@ -110,7 +132,7 @@ export function SentPeople({
                         ? when(person.nextAt)
                         : t`Going out now`}
                   </td>
-                  <td className="px-3 py-2">{status[person.status]}</td>
+                  <td className="px-3 py-2">{statusLabel[person.status]}</td>
                 </tr>
               ))}
             </tbody>

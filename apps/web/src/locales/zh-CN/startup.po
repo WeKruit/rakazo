@@ -692,6 +692,11 @@ msgid "Back"
 msgstr "返回"
 
 #: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/Shell.tsx
+msgid "Back to emails"
+msgstr "返回邮件"
+
+#: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/InboxTab.tsx
 msgid "Back to inbox"
 msgstr "返回收件箱"
@@ -2057,6 +2062,10 @@ msgstr "{name} 的邮件联系权限"
 msgid "Email content unavailable."
 msgstr "暂无邮件内容。"
 
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Email conversations"
+msgstr "邮件往来"
+
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email draft"
@@ -3165,6 +3174,10 @@ msgstr "需要你处理"
 msgid "Needs your attention"
 msgstr "需要你处理"
 
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Needs your reply"
+msgstr "待你回复"
+
 #: src/pages/shell/KruitDock.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Needs your response"
@@ -3499,6 +3512,10 @@ msgstr "备注"
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Nothing has been sent or scheduled yet."
 msgstr "还没有发送，也没有定时。"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Nothing scheduled to send"
+msgstr "没有排期待发的邮件"
 
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "Nothing matches these filters."
@@ -6065,6 +6082,10 @@ msgstr "等待天数"
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Wait for this role to finish loading before saving."
 msgstr "保存前请等待这个岗位加载完成。"
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Waiting for reply"
+msgstr "等对方回复"
 
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Waiting for resume"

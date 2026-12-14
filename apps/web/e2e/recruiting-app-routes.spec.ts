@@ -220,20 +220,11 @@ for (const width of [1440, 390]) {
       if (width === 1440) {
         await page
           .getByRole("navigation", { name: "Recruiting workspace" })
-          .getByRole("link", { name: "Sent emails", exact: true })
+          .getByRole("link", { name: "Emails", exact: true })
           .click();
-        await expect(page).toHaveURL(/view=sequence/);
-        await expect(page.getByTestId("account-sequences")).toBeVisible();
+        await expect(page).toHaveURL(/view=inbox/);
+        await expect(page.getByTestId("account-recruiting-view")).toBeVisible();
       }
-      await openRoute(page, "sequence");
-      const sequence = page.getByRole("region", { name: "Emails", exact: true });
-      // The role's own emails and who got them show on the tab itself; no batch to choose.
-      await expect(sequence.getByRole("combobox", { name: "Email batch" })).toHaveCount(0);
-      await expect(
-        sequence.getByRole("combobox", { name: "Response for avery@example.test", exact: true }),
-      ).toBeVisible();
-      await expect(sequence.getByText("No candidate records for this role yet.")).toHaveCount(0);
-      await capture(page, testInfo, `app-sequence-${width}`);
       await openRoute(page, "inbox");
       const inbox = page.getByTestId("account-recruiting-view");
       const conversation = inbox.getByTestId("email-conversation");
@@ -326,7 +317,7 @@ for (const width of [1440, 390]) {
     const fixture = await mockRecruitingApp(page, { emptyCalendar: true, emptyMail: true });
     await openRoute(page, "inbox");
     const inbox = page.getByTestId("account-recruiting-view");
-    await expect(inbox.getByText("No replies yet.", { exact: true })).toBeVisible();
+    await expect(inbox.getByText("No emails yet", { exact: true })).toBeVisible();
     await capture(page, testInfo, `app-inbox-empty-${width}`);
     await openRoute(page, "interview");
     const calendar = page.getByTestId("interview-calendar");
@@ -383,11 +374,6 @@ for (const width of [1440, 390]) {
       inbox.getByText("Tuesday afternoon works", { exact: false }).first(),
     ).toBeVisible();
     await capture(page, testInfo, `app-inbox-observed-${width}`);
-    await page.goto("/app?view=sequence&role=all");
-    await expect(
-      page.getByTestId("account-sequences").getByRole("region", { name: "People emailed" }),
-    ).toBeVisible();
-    await capture(page, testInfo, `app-sequence-observed-${width}`);
     await openRoute(page, "home");
     const bookings = page.getByRole("list", { name: "Upcoming interviews", exact: true });
     await expect(bookings.getByRole("button")).toHaveCount(1);
