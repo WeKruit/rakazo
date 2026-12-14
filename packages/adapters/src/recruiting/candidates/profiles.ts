@@ -168,6 +168,7 @@ function coresignalProfile(record: Record_): Facts | null {
     return {
       title: first(job, ["position_title", "title"]),
       company_name: first(job, ["company_name"]),
+      ...(first(job, ["company_source_id"]) ? { company_id: first(job, ["company_source_id"]) } : {}),
       company_url: link(job.company_website ?? job.company_url),
       company_linkedin_url: link(job.company_linkedin_url ?? job.company_url),
       company_logo_url: link(job.company_logo_url ?? job.companyLogoUrl),
@@ -760,6 +761,7 @@ export function peopleFromResults(body: string): Record_[] {
       workHistory?: Array<{
         title?: unknown;
         company?: {
+          id?: unknown;
           name?: unknown;
           website?: unknown;
           url?: unknown;
@@ -799,6 +801,7 @@ export function peopleFromResults(body: string): Record_[] {
       experience: jobs.map((entry) => ({
         position_title: entry.title,
         company_name: entry.company?.name,
+        company_source_id: entry.company?.id,
         company_website: entry.company?.website ?? entry.company?.url,
         company_linkedin_url: entry.company?.linkedin_url,
         company_logo_url:
