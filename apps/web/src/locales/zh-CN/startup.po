@@ -2140,8 +2140,12 @@ msgid "Emails sent"
 msgstr "已发送的邮件"
 
 #: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Emails to candidates go out from {email}"
-msgstr "发给候选人的邮件从 {email} 发出"
+msgid "Emails to candidates go out from"
+msgstr "发给候选人的邮件从这个地址发出"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Emails to candidates go out from these {0} addresses"
+msgstr "发给候选人的邮件从这 {0} 个地址发出"
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Emails to send"

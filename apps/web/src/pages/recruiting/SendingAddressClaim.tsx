@@ -24,7 +24,8 @@ export function SendingAddressClaim({
   onRequested: (request: FreeAddressRequest) => void;
 }) {
   const { t } = useLingui();
-  const [given, family] = signUpName(authClient.useSession().data?.user.name);
+  const session = authClient.useSession();
+  const [given, family] = signUpName(session.data?.user.name);
   const [firstName, setFirstName] = useState(given);
   const [lastName, setLastName] = useState(family);
   const [pending, setPending] = useState(false);
@@ -32,18 +33,44 @@ export function SendingAddressClaim({
 
   if (request) {
     const email = request.email;
+    const addresses = request.addresses.length
+      ? request.addresses
+      : email
+        ? [email]
+        : [];
     return (
-      <p data-testid="sending-address-request" className="text-[12px] text-muted-foreground">
-        {request.state === "ready" && email ? (
-          <Trans>Emails to candidates go out from {email}</Trans>
+      <div data-testid="sending-address-request" className="text-[12px] text-muted-foreground">
+        {request.state === "ready" && addresses.length ? (
+          <>
+            <p>
+              {addresses.length === 1 ? (
+                <Trans>Emails to candidates go out from</Trans>
+              ) : (
+                <Trans>Emails to candidates go out from these {addresses.length} addresses</Trans>
+              )}
+            </p>
+            <ul className="mt-0.5">
+              {addresses.map((address) => (
+                <li key={address} className="truncate text-foreground">
+                  {address}
+                </li>
+              ))}
+            </ul>
+          </>
         ) : request.state === "failed" ? (
-          <Trans>Could not set up your address. We are on it.</Trans>
+          <p>
+            <Trans>Could not set up your address. We are on it.</Trans>
+          </p>
         ) : email ? (
-          <Trans>Setting up {email}</Trans>
+          <p>
+            <Trans>Setting up {email}</Trans>
+          </p>
         ) : (
-          <Trans>Setting up your address</Trans>
+          <p>
+            <Trans>Setting up your address</Trans>
+          </p>
         )}
-      </p>
+      </div>
     );
   }
 
@@ -54,6 +81,8 @@ export function SendingAddressClaim({
     setError(null);
     try {
       onRequested(await rpc.onboarding.claimAddress({ firstName, lastName }));
+      // The claim saves this name on the account; read the session again so the app shows it.
+      void session.refetch();
     } catch {
       setError(t`Could not request your address. Try again.`);
     } finally {
@@ -65,25 +94,19 @@ export function SendingAddressClaim({
     <form
       data-testid="sending-address-claim"
       onSubmit={(event) => void submit(event)}
-      className="flex flex-wrap items-center gap-2 pt-1"
+      className="flex flex-wrap items-end gap-2 pt-1"
     >
-      <Input
-        aria-label={t`First name`}
-        placeholder={t`First name`}
+      <NameField
+        label={t`First name`}
         autoComplete="given-name"
         value={firstName}
-        maxLength={60}
-        onChange={(event) => setFirstName(event.target.value)}
-        className="h-8 w-32"
+        onChange={setFirstName}
       />
-      <Input
-        aria-label={t`Last name`}
-        placeholder={t`Last name`}
+      <NameField
+        label={t`Last name`}
         autoComplete="family-name"
         value={lastName}
-        maxLength={60}
-        onChange={(event) => setLastName(event.target.value)}
-        className="h-8 w-32"
+        onChange={setLastName}
       />
       <Button type="submit" size="sm" disabled={pending || !firstName.trim()}>
         {pending ? <Spinner /> : null}
@@ -91,5 +114,30 @@ export function SendingAddressClaim({
       </Button>
       {error ? <p className="w-full text-[12px] text-destructive">{error}</p> : null}
     </form>
+  );
+}
+
+function NameField({
+  label,
+  autoComplete,
+  value,
+  onChange,
+}: {
+  label: string;
+  autoComplete: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-[11.5px] text-muted-foreground">
+      {label}
+      <Input
+        autoComplete={autoComplete}
+        value={value}
+        maxLength={60}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-8 w-32"
+      />
+    </label>
   );
 }
