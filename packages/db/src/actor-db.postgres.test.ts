@@ -75,6 +75,17 @@ suite("first-batch RLS with a real restricted role", () => {
         "utf8",
       ),
     );
+    await sql.query("DROP POLICY rakazo_actor_isolation ON recruiting_profile_companies");
+    await sql.query("ALTER TABLE recruiting_profile_companies DISABLE ROW LEVEL SECURITY");
+    await sql.query(
+      await readFile(
+        new URL(
+          "../prisma/migrations/20261214140002_recruiting_companies_actor_access/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     await sql.query("DROP POLICY rakazo_actor_isolation ON recruiting_inbox_messages");
     await sql.query("ALTER TABLE recruiting_inbox_messages DISABLE ROW LEVEL SECURITY");
     const projectionMigration = await readFile(
