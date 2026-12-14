@@ -6,7 +6,7 @@ import type {
   RecruitingCrmSyncedRoles,
 } from "@rakazo/contracts";
 import { RecruitingCrmProfileSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "./client.js";
+import type { Prisma, PrismaClient } from "./client.js";
 
 /** One CRM organization of one CRM connection, as the acting user sees it. */
 export type CrmSyncScope = { mcpServerId: string; organizationId: string };
@@ -244,28 +244,53 @@ export async function archiveRecruitingCrmOutsideOrganizations(
     orderBy: [{ roleId: "asc" }, { contactId: "asc" }],
   });
   if (linkKeys.length) {
-    counts.links = (
-      await prisma.recruitingCrmRoleContact.updateMany({ where: { OR: linkKeys }, data: archived })
-    ).count;
+    counts.links = await bulkArchive(prisma, actor, "recruiting_crm_role_contacts", (tx) =>
+      tx.recruitingCrmRoleContact.updateMany({ where: { OR: linkKeys }, data: archived }),
+    );
     counts.more = true;
     return counts;
   }
   const contactIds = ids(await prisma.recruitingCrmContact.findMany({ where: outside, ...page }));
   if (contactIds.length) {
-    counts.contacts = (
-      await prisma.recruitingCrmContact.updateMany({ where: { id: { in: contactIds } }, data: archived })
-    ).count;
+    counts.contacts = await bulkArchive(prisma, actor, "recruiting_crm_contacts", (tx) =>
+      tx.recruitingCrmContact.updateMany({ where: { id: { in: contactIds } }, data: archived }),
+    );
     counts.more = true;
     return counts;
   }
   const roleIds = ids(await prisma.recruitingCrmRole.findMany({ where: outside, ...page }));
   if (roleIds.length) {
-    counts.roles = (
-      await prisma.recruitingCrmRole.updateMany({ where: { id: { in: roleIds } }, data: archived })
-    ).count;
+    counts.roles = await bulkArchive(prisma, actor, "recruiting_crm_roles", (tx) =>
+      tx.recruitingCrmRole.updateMany({ where: { id: { in: roleIds } }, data: archived }),
+    );
     counts.more = true;
   }
   return counts;
+}
+
+/**
+ * One archive batch with the change signal taken over: the per-row trigger stays quiet
+ * (rakazo.contacts_bulk), and the batch queues one whole-account Contacts build and one change
+ * notice instead. Per-row signals made a 2,000-row batch take 10-30 s on stage.
+ */
+async function bulkArchive(
+  prisma: PrismaClient,
+  actor: Actor,
+  table: string,
+  write: (tx: Prisma.TransactionClient) => Promise<{ count: number }>,
+) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('rakazo.contacts_bulk', 'on', true)`;
+    const { count } = await write(tx);
+    if (count) {
+      await tx.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId})`;
+      await tx.$executeRaw`SELECT pg_notify('rakazo_events', json_build_object(
+        'topic', 'space:' || ${actor.spaceId} || ':user:' || ${actor.userId},
+        'payload', json_build_object('type', 'recruiting.changed', 'roleId', NULL, 'table', ${table}::text)
+      )::text)`;
+    }
+    return count;
+  });
 }
 
 /** Upserts a page of contacts; archiving needs a complete pass (see archive below). */

@@ -843,12 +843,19 @@ describePostgres("CRM sync (PostgreSQL)", () => {
       contacts: { archived: before.contacts },
     });
     expect(await active()).toEqual(before);
+    await prisma.$executeRaw`DELETE FROM recruiting_contact_people_pending
+      WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
     expect(await runAll(actor, leftEveryOrganization)).toMatchObject({
       roles: { archived: before.roles },
       contacts: { archived: before.contacts },
       links: { archived: before.links },
     });
     expect(await active()).toEqual({ contacts: 0, roles: 0, links: 0 });
+    // Archiving signals the account once (a whole Contacts build), never per archived row.
+    const queued = await prisma.$queryRaw<{ person_key: string }[]>`
+      SELECT DISTINCT person_key FROM recruiting_contact_people_pending
+      WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+    expect(queued).toEqual([{ person_key: "*" }]);
     expect(await prisma.recruitingCrmContact.count({ where: scoped(actor) })).toBe(before.contacts);
     await runAll(actor, crm.read);
     expect(await active()).toEqual(before);

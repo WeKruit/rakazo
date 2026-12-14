@@ -17,7 +17,7 @@ import { getRecruitingCrmData } from "./recruiting.js";
 import type { ThreadTarget } from "./thread-target.js";
 
 const PAGE = 50;
-/** Rows archived per slice once every organization is read (about 1 s of trigger work). */
+/** Rows archived per slice once every organization is read (one short transaction each). */
 const ARCHIVE_BATCH = 2_000;
 const CURSOR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
