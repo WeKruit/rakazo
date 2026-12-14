@@ -36,8 +36,12 @@ import { saveReturnedPeopleReceipt } from "./terminal-collection.js";
 const SEARCH = "https://api.exa.ai/search";
 const TIMEOUT_MS = 15_000;
 const PROFILE_TEXT_MAX = 12_000;
-/** The most people one quick search returns before exclusions; the per-run paid-test cap. */
-const QUICK_PEOPLE_MAX = 25;
+/**
+ * The most people one quick search brings (recruiter 2026-12-14: the quick search shows the first
+ * three or four so the start feels fast; most people, the first ten included, come from the deep
+ * search for quality).
+ */
+const QUICK_PEOPLE_MAX = 4;
 export const QUICK_SEARCH_TOOL = "web_search_advanced_exa";
 const WAKE_PREFIX = "recruiting-quick-search:";
 /** How much of a chosen passage the reason quotes per requirement. */
