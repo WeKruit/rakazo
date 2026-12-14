@@ -1,13 +1,21 @@
 import { createHash } from "node:crypto";
 import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
-import type { Actor, ExaRunBinding, RecruitingSavedProfile } from "@rakazo/contracts";
+import type { Actor, ExaRunBinding, RecruitingSavedProfile, RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { listRunToolResults, roleSearchRequirementsSnapshot } from "@rakazo/db";
+import {
+  continueRoleDiscovery,
+  listRunToolResults,
+  roleRequestFacts,
+  roleSearchRequirementsSnapshot,
+  submitConversationWakeOnce,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { recruiterRequestText, recruitingCompletionMessage } from "../../recruiting-agent-run-wait.js";
 import type { TextJudge } from "../judge/judge.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../search/people-search-runs.js";
 import type { JudgedPerson } from "../search/quick-search.js";
 import { QUICK_SEARCH_TOOL, saveJudgedPeople } from "../search/quick-search.js";
+import { postPeopleBeyondTarget } from "./post-beyond-target.js";
 import { linkedinPersonKey, peopleFromSearch } from "./profiles.js";
 
 /*
@@ -16,7 +24,10 @@ import { linkedinPersonKey, peopleFromSearch } from "./profiles.js";
  * reads the full profile the product already holds against the current hard requirements, through
  * the same save and grade as the quick search and recruiter-supplied people (saveJudgedPeople), so
  * the re-check's grade replaces the earlier one (P2, migration 20261214190000). Nothing is paid for
- * here: a person with no saved profile is left to the search's own re-check.
+ * here. Only the full profile text the search returned is enough to re-read (P3: never a snippet or
+ * a cut profile; stage 53dd7f03: people re-read from their bare saved job list lost a Strong grade
+ * the search had sourced elsewhere), so anyone without it is left to the search's own re-check.
+ * When the re-check is saved the role gets the same facts the search's re-check delivers.
  */
 
 type Row = Record<string, unknown>;
@@ -27,54 +38,37 @@ type Deps = Parameters<typeof saveJudgedPeople>[0] & {
   judge?: { resolve(): Promise<Pick<TextJudge, "criteria"> | undefined> };
 };
 
-/** The people among these whose saved profile can be re-read: a stored profile or its full text. */
-export async function peopleWithSavedProfiles(
-  prisma: Pick<PrismaClient, "recruitingCandidateOccurrence">,
+/** The full profile text the search returned for each of these people, where it was kept. */
+export async function savedProfileTexts(
+  prisma: PrismaClient,
+  actor: { spaceId: string; userId: string },
   roleId: string,
   candidateKeys: readonly string[],
-): Promise<string[]> {
-  if (!candidateKeys.length) return [];
+): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  if (!candidateKeys.length) return texts;
   const rows = await prisma.recruitingCandidateOccurrence.findMany({
-    where: { roleId, candidateKey: { in: [...candidateKeys] } },
-    select: { candidateKey: true, profileFacts: true },
+    where: { roleId, candidateKey: { in: [...candidateKeys] }, profileSourceEffectId: { not: null } },
+    select: { profileSourceEffectId: true },
   });
-  return [
-    ...new Set(
-      rows.flatMap((row) =>
-        Array.isArray(record(row.profileFacts)?.experience) ? [row.candidateKey] : [],
-      ),
-    ),
-  ];
-}
-
-/** The saved profile as text the judge reads: every section the profile holds, nothing cut. */
-export function savedProfileText(name: string | null, profile: RecruitingSavedProfile): string {
-  const span = (from: string | null, to: string | null) =>
-    from || to ? ` (${from ?? "?"} – ${to ?? "present"})` : "";
-  return [
-    name,
-    profile.headline,
-    profile.summary,
-    profile.skills?.length ? `Skills: ${profile.skills.join(", ")}` : null,
-    profile.experience.length ? "Experience:" : null,
-    ...profile.experience.map((job) =>
-      [
-        `- ${[job.title, job.company_name].filter(Boolean).join(" at ")}${span(job.start_date, job.end_date)}`,
-        job.location,
-        job.description,
-      ]
-        .filter(Boolean)
-        .join("\n  "),
-    ),
-    profile.education.length ? "Education:" : null,
-    ...profile.education.map(
-      (school) =>
-        `- ${[school.degree, school.field_of_study, school.school_name].filter(Boolean).join(", ")}${span(school.start_date, school.end_date)}`,
-    ),
-    ...(profile.profileEvidence ?? []).map((item) => JSON.stringify(item)),
-  ]
-    .filter((line): line is string => typeof line === "string" && line.trim().length > 0)
-    .join("\n");
+  const sources = await prisma.externalEffect.findMany({
+    where: {
+      id: { in: [...new Set(rows.flatMap((row) => row.profileSourceEffectId ?? []))] },
+      spaceId: actor.spaceId,
+      status: "completed",
+    },
+    select: { id: true, runId: true },
+  });
+  for (const source of sources) {
+    const [call] = await listRunToolResults(prisma, actor as Actor, source.runId, 1, 0, source.id).catch(() => []);
+    if (!call) continue;
+    for (const person of peopleFromSearch(call.result, call.endpoint, call.toolName)) {
+      const key = linkedinPersonKey(person.linkedin_url);
+      if (key && candidateKeys.includes(key) && person._profile_text?.trim() && !texts.has(key))
+        texts.set(key, person._profile_text);
+    }
+  }
+  return texts;
 }
 
 /** One person's saved row in the contents shape the quick search saves, with the text read. */
@@ -167,9 +161,10 @@ export async function rejudgeSavedPeople(
   if (!server)
     return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no people-search connection" });
 
-  // Each person's newest saved row, and the full text the search returned for them, if any.
+  // Each person's newest saved row, and the full text the search returned for them.
+  const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys);
   const occurrences = await deps.prisma.recruitingCandidateOccurrence.findMany({
-    where: { roleId: scope.roleId, candidateKey: { in: keys } },
+    where: { roleId: scope.roleId, candidateKey: { in: [...texts.keys()] } },
     select: {
       candidateKey: true,
       name: true,
@@ -177,30 +172,10 @@ export async function rejudgeSavedPeople(
       company: true,
       location: true,
       profileFacts: true,
-      profileSourceEffectId: true,
       page: { select: { observedAt: true } },
     },
   });
   occurrences.sort((a, b) => b.page.observedAt.getTime() - a.page.observedAt.getTime());
-  const actor = { spaceId: run.spaceId, userId: run.userId } as Actor;
-  const sources = await deps.prisma.externalEffect.findMany({
-    where: {
-      id: { in: [...new Set(occurrences.flatMap((o) => o.profileSourceEffectId ?? []))] },
-      spaceId: run.spaceId,
-      status: "completed",
-    },
-    select: { id: true, runId: true },
-  });
-  const texts = new Map<string, string>();
-  for (const source of sources) {
-    const [call] = await listRunToolResults(deps.prisma, actor, source.runId, 1, 0, source.id).catch(() => []);
-    if (!call) continue;
-    for (const person of peopleFromSearch(call.result, call.endpoint, call.toolName)) {
-      const key = linkedinPersonKey(person.linkedin_url);
-      if (key && keys.includes(key) && person._profile_text && !texts.has(key))
-        texts.set(key, person._profile_text);
-    }
-  }
   const people = keys.flatMap((key) => {
     const rows = occurrences.filter((o) => o.candidateKey === key);
     const latest = rows[0];
@@ -209,11 +184,11 @@ export async function rejudgeSavedPeople(
       .map((o) => record(o.profileFacts) as RecruitingSavedProfile | undefined)
       .find((facts) => Array.isArray(facts?.experience));
     const name = rows.find((o) => o.name)?.name ?? null;
-    const text = texts.get(key) ?? (profile ? savedProfileText(name, profile) : undefined);
-    return text?.trim() ? [judgedPerson(key, { ...latest, name }, profile, text)] : [];
+    const text = texts.get(key);
+    return text ? [judgedPerson(key, { ...latest, name }, profile, text)] : [];
   });
   if (!people.length)
-    return log.info("recruiting.rejudge.skipped", { ...payload, reason: "no saved profile" });
+    return log.info("recruiting.rejudge.skipped", { ...payload, reason: "no saved profile text" });
 
   const judge = await deps.judge?.resolve().catch(() => undefined);
   const questions = hardCriteria
@@ -223,9 +198,12 @@ export async function rejudgeSavedPeople(
     return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no judge" });
   const named = people.map((person) => person.key).sort().join(",");
   const creationKey = `rejudge:${scope.roleId}:${revision}:${createHash("sha256").update(named).digest("hex").slice(0, 24)}`;
+  // The role's open request, so a finished re-check continues it as the search's re-check does.
+  const requestId =
+    (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;
   const binding: ExaRunBinding = {
     roleId: scope.roleId,
-    requestId: null,
+    requestId,
     requirementsRevision: revision,
     hardCriteria,
     // Named people: the save and the grade read this as a re-check of them (P2).
@@ -253,8 +231,33 @@ export async function rejudgeSavedPeople(
   log.info("recruiting.rejudge.saved", {
     ...payload,
     people: people.length,
-    fullText: people.filter((person) => texts.has(person.key)).length,
     judged: saved?.judged ?? 0,
     ms: Date.now() - startedAt,
   });
+  if (!saved?.judged) return;
+  const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
+  const sessions = await deps.prisma.$transaction(async (tx) => {
+    const facts = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId);
+    if (!facts) return [];
+    // Facts only, the same ones a finished search re-check delivers (recruiting-agent-run-wait.ts).
+    const text = `The re-check of ${binding.candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile the search had returned for each. Re-checked people, as saved in Results: ${JSON.stringify(
+      binding.candidateKeys.map((candidateKey) => ({
+        candidateKey,
+        qualification: facts.candidates.get(candidateKey)?.state ?? "unknown",
+        unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
+      })),
+    )}. ${recruitingCompletionMessage(undefined, requestId ? await recruiterRequestText(tx, run.threadId, requestId) : "")}`;
+    const notice = await submitConversationWakeOnce(tx, key, {
+      kind: "followUp",
+      trigger: "recruiting_research" satisfies RunTrigger,
+      payload: { text, internal: true, wakeKey: `recruiting-rejudge:${creationKey}`, ...(requestId ? { recruitingRequestId: requestId } : {}) },
+    });
+    const continued = requestId
+      ? await continueRoleDiscovery(tx, { ...key, roleId: scope.roleId }, `rechecked:${creationKey}`, requestId)
+      : null;
+    return [notice?.sessionId, continued].filter((id): id is string => Boolean(id));
+  });
+  // People verified after the target is met are posted by the system before the role wakes.
+  await postPeopleBeyondTarget({ prisma: deps.prisma }, key);
+  if (sessions.length) await deps.events.wakeSessions([...new Set(sessions)]);
 }

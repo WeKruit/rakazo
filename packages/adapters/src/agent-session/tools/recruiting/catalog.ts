@@ -2,7 +2,7 @@ import { disabledBuiltinToolSet } from "@rakazo/contracts";
 import { recruitingAgentScope, roleLeadManagesSkills } from "@rakazo/core";
 import { recruitingRecheckRejudgeJob } from "@rakazo/adapter-kit";
 import { isDeploymentOwnerUser, roleSearchRequirementsSnapshot } from "@rakazo/db";
-import { peopleWithSavedProfiles } from "../../../recruiting/candidates/rejudge-saved.js";
+import { savedProfileTexts } from "../../../recruiting/candidates/rejudge-saved.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
 import { type ConnectorCatalogDeps, readDefinition } from "../connector/catalog.js";
 import type { ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
@@ -58,13 +58,13 @@ export function recruitingCatalog(
       const allowed = recruitingAgentScope(bot, thread.groupId, { deploymentOwner })?.tools;
       const disabled = disabledBuiltinToolSet(bot.disabledBuiltinTools);
       const candidates = candidatesTool(deps, async (call, allKeys, evidence) => {
-        // The recruiter's card 2026-12-14: people whose profile is saved are re-read by the judge
-        // from that profile first (rejudge-saved.ts); only the rest go to the paid search re-check.
+        // The recruiter's card 2026-12-14: people whose full profile text is saved are re-read by
+        // the judge first (rejudge-saved.ts); only the rest go to the paid search re-check.
         // Evidence the recruiter supplied is new material, so that re-check stays with the search.
         const roleId = thread.activeRecruitingRoleId;
         const saved =
           !evidence && roleId && deps.jobs
-            ? await peopleWithSavedProfiles(deps.prisma, roleId, allKeys)
+            ? [...(await savedProfileTexts(deps.prisma, scope, roleId, allKeys)).keys()]
             : [];
         if (saved.length) {
           const { revision } = await roleSearchRequirementsSnapshot(deps.prisma, {
