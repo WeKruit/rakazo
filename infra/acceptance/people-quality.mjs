@@ -8,7 +8,7 @@
 
 export const PEOPLE_LABELS = ["contact_now", "explore", "verify_first", "do_not_contact"];
 const VALUABLE = new Set(["contact_now", "explore"]);
-const PER_CALL = 30;
+const PER_CALL = 15;
 const MAX_PEOPLE = 60;
 
 export const peopleQualityRules = `You are a senior agency headhunter reviewing the people an AI sourcer found for a client role. For each person decide whether you would reach out, reading their saved profile the way an experienced recruiter would:
@@ -20,15 +20,28 @@ obviousMismatch: true only when the person plainly should not have been shown fo
 nonObvious: true when the person is worth contacting but a keyword search on the role's literal wording would likely have missed them (an adjacent title, field or stack that still fits).
 Return JSON only: {"people":[{"key":"<the person's key>","label":"contact_now|explore|verify_first|do_not_contact","obviousMismatch":false,"nonObvious":false,"why":"one short sentence"}]} with one entry per person given, in any order.`;
 
-/** One person as the judge reads them: the saved profile only, never the search's own verdict. */
+/** One person as the judge reads them: the saved profile's own text (what a recruiter opening the
+ * profile reads), never the search's own verdict. Logos, links and ids are left out so the text
+ * fits; a long profile is cut at the end. */
 export function personForReview(person) {
+  const saved = person.savedProfile;
+  const profile = saved && {
+    headline: saved.headline,
+    summary: saved.summary,
+    skills: saved.skills,
+    experience: saved.experience?.map(({ title, company_name, location, start_date, end_date, description }) =>
+      ({ title, company_name, location, start_date, end_date, description })),
+    education: saved.education?.map(({ school_name, degree, field_of_study, end_date }) => ({ school_name, degree, field_of_study, end_date })),
+    stated: saved.profileEvidence?.map(({ section, value }) => ({ section, value })),
+  };
   return {
     key: person.candidateKey,
     name: person.name,
     title: person.title,
     company: person.company,
     location: person.location,
-    profile: JSON.stringify(person.savedProfile ?? null).slice(0, 3000),
+    // Without a saved full profile, the fields the search saved about the person, as the drawer shows them.
+    profile: JSON.stringify(profile ?? person.sourceFields ?? null).slice(0, 8000),
   };
 }
 
@@ -111,6 +124,14 @@ export async function peopleQuality({ rpc, ask, role, target, requestedAt }) {
     if (!cursor) break;
   }
   if (!people.length) return null;
+  for (const person of people) {
+    if (person.savedProfile) continue;
+    const sources = await rpc("recruiting/listCandidateSources", {
+      roleId: role.roleId, candidateKey: person.candidateKey, limit: 5,
+    }).catch(() => null);
+    const fields = sources?.items.find((item) => item.report?.fields?.length)?.report.fields;
+    if (fields) person.sourceFields = fields.map(({ label, value }) => ({ label, value }));
+  }
   const labels = new Map();
   const brief = { name: role.name, requirements: role.requirements, preferences: role.preferences, brief: role.brief };
   for (let start = 0; start < people.length; start += PER_CALL) {
@@ -122,6 +143,8 @@ export async function peopleQuality({ rpc, ask, role, target, requestedAt }) {
   return {
     role: role.name,
     ...peopleQualityMetrics({ people, labels, target, requestedAt }),
+    // Judged on name and title alone: their labels say little about the search.
+    withoutProfileText: people.filter((person) => !person.savedProfile && !person.sourceFields).length,
     people: people.map((person) => ({
       name: person.name ?? person.candidateKey,
       ...labels.get(person.candidateKey),
