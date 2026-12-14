@@ -709,6 +709,8 @@ export interface BackgroundJobPayloads {
   "recruiting_checkin.start": { threadId: string };
   /** Run the quick people search beside a started discovery and save its people. */
   "recruiting_quick_search.run": { threadId: string; botId: string; creationEffectId: string };
+  /** Read and grade the people a recruiter supplied by profile link (one link, or a CSV). */
+  "recruiting_supplied_people.grade": { threadId: string; botId: string; effectId: string };
   /** Bring a people-search agent run that outlived its turn back to the agent that started it. */
   "recruiting_agent_run.wait": { threadId: string; botId: string; agentRunId: string };
   /** Tell a conversation once when the sending mailbox a send waited on becomes active. */

@@ -7,7 +7,7 @@ import type {
 import type { ExaAssessmentEvidence, RunTrigger } from "@rakazo/contracts";
 import { ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { roleRequestFacts, submitConversationWakeOnce } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -285,78 +285,6 @@ export async function runQuickPeopleSearch(
   if (!people.length)
     return log.info("recruiting.quick_search.skipped", { ...payload, reason: "nobody new" });
 
-  const owner = { ...run, botId: run.botId };
-  const context = {
-    spaceId: run.spaceId,
-    userId: run.userId,
-    botId: run.botId,
-    runId: run.id,
-    operationId: run.id,
-    traceId: run.id,
-    signal: new AbortController().signal,
-  };
-  type Person = (typeof people)[number];
-  const save = async (
-    key: string,
-    batch: Person[],
-    quick?: object,
-    effectId = randomUUID(),
-  ) => {
-    const created = await deps.prisma.externalEffect.createMany({
-      data: [
-        {
-          id: effectId,
-          idempotencyKey: key,
-          spaceId: run.spaceId,
-          runId: run.id,
-          kind: creation.kind,
-          status: "completed",
-          recruitingExaSource: true,
-          request: [
-            marker,
-            "direct",
-            {
-              route: {
-                connectorId: "mcp",
-                resourceId,
-                toolName: QUICK_SEARCH_TOOL,
-              },
-              args: { query, category: "people", numResults: wanted },
-            },
-          ],
-          result: {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({ results: batch.map((p) => p.item) }),
-              },
-            ],
-            ...(quick ? { recruitingQuickSearch: quick } : {}),
-          },
-        },
-      ],
-      skipDuplicates: true,
-    });
-    if (!created.count) return undefined;
-    const receipt = await saveReturnedPeopleReceipt(
-      deps,
-      owner,
-      scope.roleId,
-      effectId,
-      context,
-    );
-    return (record(receipt?.output)?.candidateRows ?? []) as {
-      candidateKey: string;
-      alreadyInPool: boolean;
-    }[];
-  };
-  // The new people reach Results at once with their profile fields and no grade; their grade
-  // follows as the judge answers for each (recruiter 12-10: people appear one by one, grading
-  // streamed). The first graded save is each person's one grade (P2).
-  const shown = fresh.map((person) => ({
-    ...person,
-    item: { ...person.item, highlights: [] },
-  }));
   // A pause during the search call saves nothing new (round X 12-10: a pause landed while the
   // call ran and 4 people were added after "paused").
   const request = await deps.prisma.recruitingSearchRequest.findFirst({
@@ -365,103 +293,33 @@ export async function runQuickPeopleSearch(
   });
   if (request?.stoppedAt)
     return log.info("recruiting.quick_search.skipped", { ...payload, reason: "request stopped" });
-  const firstRows = shown.length
-    ? await save(`${WAKE_PREFIX}${creation.id}:rows`, shown)
-    : [];
-  if (!firstRows)
-    return log.info("recruiting.quick_search.skipped", {
-      ...payload,
-      reason: "already run",
-    });
-  if (shown.length)
-    log.info("recruiting.quick_search.rows_saved", {
-      ...payload,
-      people: shown.length,
-      ms: Date.now() - startedAt,
-    });
-
-  const quickBinding = {
-    ...binding,
-    creationKey: quickCreationKey(binding.creationKey),
-  };
-  const answered: Person[] = [];
-  const findingsByKey = new Map<string, Finding[]>();
-  const graded = (
-    person: Person,
-    answer: ReadonlyMap<string, CriterionVerdict> | undefined,
-  ) => {
-    if (questions.length && !answer) return;
-    // The row's short evidence line is the passages the judge chose, never the profile's opening
-    // (big-ask play 12-08: rows without a passage quoted the profile header as their reason).
-    const hardCriteria = quickFindings(
-      binding.hardCriteria,
-      answer,
-      person.url,
-    );
-    const passages = [
-      ...new Set(hardCriteria.flatMap((f) => (f.evidence ? [f.evidence] : []))),
-    ];
-    answered.push({
-      ...person,
-      item: { ...person.item, highlights: passages, fit_reasons: quickReason(hardCriteria) },
-    });
-    findingsByKey.set(person.key, hardCriteria);
-  };
-  let wave = 0;
-  let flushing: Promise<void> = Promise.resolve();
-  const rows = [...firstRows];
-  // Each wave saves every grade that landed while the previous wave was saving.
-  const flush = () => {
-    flushing = flushing.then(async () => {
-      const batch = answered.splice(0);
-      if (!batch.length) return;
-      const effectKey = `${WAKE_PREFIX}${creation.id}:grades:${wave++}`;
-      const sourceEffectId = randomUUID();
-      const assessments: Record<string, ExaAssessmentEvidence> = {};
-      const grades: Record<string, QuickGrade> = {};
-      for (const person of batch) {
-        const hardCriteria = findingsByKey.get(person.key)!;
-        assessments[person.key] = {
-          runId: binding.runId,
-          creationKey: quickBinding.creationKey,
-          createdAt: binding.createdAt,
-          requestId: binding.requestId,
-          sourceEffectId,
-          sourceUrls: [person.url],
-          hardCriteria,
-        };
-        grades[person.key] = quickGrade(hardCriteria);
-      }
-      rows.push(
-        ...((await save(
-          effectKey,
-          batch,
-          { binding: quickBinding, assessments, grades },
-          sourceEffectId,
-        )) ?? []),
-      );
-    });
-    return flushing;
-  };
-  await Promise.all(
-    people.map(async (person) => {
-      const answer = poolAnswers.has(person.key)
-        ? poolAnswers.get(person.key)
+  const judged = await saveJudgedPeople(
+    deps,
+    {
+      run: { ...run, botId: run.botId },
+      roleId: scope.roleId,
+      kind: creation.kind,
+      resourceId,
+      args: { query, category: "people", numResults: wanted },
+      binding: { ...binding, creationKey: quickCreationKey(binding.creationKey) },
+      idempotencyPrefix: `${WAKE_PREFIX}${creation.id}`,
+    },
+    people,
+    (person) =>
+      poolAnswers.has(person.key)
+        ? Promise.resolve(poolAnswers.get(person.key))
         : judge?.criteria && questions.length
-          ? await judge
-              .criteria({ profile: person.item.text }, questions)
-              .catch(() => undefined)
-          : undefined;
-      graded(person, answer);
-      await flush();
-    }),
+          ? judge.criteria({ profile: person.item.text }, questions).catch(() => undefined)
+          : Promise.resolve(undefined),
   );
-  await flushing;
+  if (!judged)
+    return log.info("recruiting.quick_search.skipped", { ...payload, reason: "already run" });
+  const { rows } = judged;
   log.info("recruiting.quick_search.saved", {
     ...payload,
     people: people.length,
-    judged: findingsByKey.size,
-    waves: wave,
+    judged: judged.judged,
+    waves: judged.waves,
     ms: Date.now() - startedAt,
   });
   if (!rows.some((row) => !row.alreadyInPool)) return;
@@ -506,6 +364,134 @@ export async function runQuickPeopleSearch(
   if (sessionId) await deps.events.wakeSessions([sessionId]);
 }
 
+export type JudgedPerson = { item: Row; key: string; url: string };
+type Answer = ReadonlyMap<string, CriterionVerdict> | undefined;
+
+/**
+ * Save people whose full profiles are in hand through the one people-search save, then their
+ * grades as the judge answers: each person reaches Results at once with their profile fields, and
+ * the first graded save is their one grade for the role (P2, P3). The quick search's people and
+ * people the recruiter supplied by profile link both come through here. Returns the saved rows,
+ * or undefined when this save already ran.
+ */
+export async function saveJudgedPeople(
+  deps: Pick<Deps, "prisma" | "artifacts" | "jobs" | "events">,
+  scope: {
+    run: { id: string; spaceId: string; userId: string; botId: string; threadId: string; sourceMessageId: string | null };
+    roleId: string;
+    /** The saved call's kind and the people-search connection it is filed under. */
+    kind: string;
+    resourceId: string;
+    args: Prisma.InputJsonObject;
+    binding: ExaRunBinding;
+    idempotencyPrefix: string;
+  },
+  people: readonly JudgedPerson[],
+  answer: (person: JudgedPerson) => Promise<Answer>,
+): Promise<{ rows: { candidateKey: string; alreadyInPool: boolean }[]; judged: number; waves: number } | undefined> {
+  const { run, binding } = scope;
+  const context = {
+    spaceId: run.spaceId,
+    userId: run.userId,
+    botId: run.botId,
+    runId: run.id,
+    operationId: run.id,
+    traceId: run.id,
+    signal: new AbortController().signal,
+  };
+  const save = async (key: string, batch: JudgedPerson[], quick?: object, effectId = randomUUID()) => {
+    const created = await deps.prisma.externalEffect.createMany({
+      data: [
+        {
+          id: effectId,
+          idempotencyKey: key,
+          spaceId: run.spaceId,
+          runId: run.id,
+          kind: scope.kind,
+          status: "completed",
+          recruitingExaSource: true,
+          request: [
+            "__rakazoCatalogTool",
+            "direct",
+            {
+              route: { connectorId: "mcp", resourceId: scope.resourceId, toolName: QUICK_SEARCH_TOOL },
+              args: scope.args,
+            },
+          ],
+          result: {
+            content: [{ type: "text", text: JSON.stringify({ results: batch.map((p) => p.item) }) }],
+            ...(quick ? { recruitingQuickSearch: quick } : {}),
+          },
+        },
+      ],
+      skipDuplicates: true,
+    });
+    if (!created.count) return undefined;
+    const receipt = await saveReturnedPeopleReceipt(deps, run, scope.roleId, effectId, context);
+    return (record(receipt?.output)?.candidateRows ?? []) as {
+      candidateKey: string;
+      alreadyInPool: boolean;
+    }[];
+  };
+  // The people reach Results at once with their profile fields and no grade; their grade follows
+  // as the judge answers for each (recruiter 12-10: people appear one by one, grading streamed).
+  const shown = people.map((person) => ({ ...person, item: { ...person.item, highlights: [] } }));
+  const firstRows = shown.length ? await save(`${scope.idempotencyPrefix}:rows`, shown) : [];
+  if (!firstRows) return undefined;
+  const questions = binding.hardCriteria.filter((c) => c.verificationMethod !== "spoken_language");
+  const answered: JudgedPerson[] = [];
+  const findingsByKey = new Map<string, Finding[]>();
+  const graded = (person: JudgedPerson, verdicts: Answer) => {
+    if (questions.length && !verdicts) return;
+    // The row's short evidence line is the passages the judge chose, never the profile's opening
+    // (big-ask play 12-08: rows without a passage quoted the profile header as their reason).
+    const hardCriteria = quickFindings(binding.hardCriteria, verdicts, person.url);
+    const passages = [...new Set(hardCriteria.flatMap((f) => (f.evidence ? [f.evidence] : [])))];
+    answered.push({
+      ...person,
+      item: { ...person.item, highlights: passages, fit_reasons: quickReason(hardCriteria) },
+    });
+    findingsByKey.set(person.key, hardCriteria);
+  };
+  let wave = 0;
+  let flushing: Promise<void> = Promise.resolve();
+  const rows = [...firstRows];
+  // Each wave saves every grade that landed while the previous wave was saving.
+  const flush = () => {
+    flushing = flushing.then(async () => {
+      const batch = answered.splice(0);
+      if (!batch.length) return;
+      const effectKey = `${scope.idempotencyPrefix}:grades:${wave++}`;
+      const sourceEffectId = randomUUID();
+      const assessments: Record<string, ExaAssessmentEvidence> = {};
+      const grades: Record<string, QuickGrade> = {};
+      for (const person of batch) {
+        const hardCriteria = findingsByKey.get(person.key)!;
+        assessments[person.key] = {
+          runId: binding.runId,
+          creationKey: binding.creationKey,
+          createdAt: binding.createdAt,
+          requestId: binding.requestId,
+          sourceEffectId,
+          sourceUrls: [person.url],
+          hardCriteria,
+        };
+        grades[person.key] = quickGrade(hardCriteria);
+      }
+      rows.push(...((await save(effectKey, batch, { binding, assessments, grades }, sourceEffectId)) ?? []));
+    });
+    return flushing;
+  };
+  await Promise.all(
+    people.map(async (person) => {
+      graded(person, await answer(person));
+      await flush();
+    }),
+  );
+  await flushing;
+  return { rows, judged: findingsByKey.size, waves: wave };
+}
+
 /** Read the quick search's grade and findings for one saved call, when it is one. */
 export function quickSearchResult(result: unknown) {
   const quick = record(record(result)?.recruitingQuickSearch);
@@ -521,7 +507,7 @@ export function quickSearchResult(result: unknown) {
 }
 
 /** The search's cost, once per search, in the usage ledger the account limit reads. */
-async function recordSearchCost(
+export async function recordSearchCost(
   prisma: Pick<PrismaClient, "usageRecord">,
   run: { id: string; spaceId: string; userId: string },
   creationId: string,
