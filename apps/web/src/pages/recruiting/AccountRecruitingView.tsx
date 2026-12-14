@@ -822,6 +822,7 @@ export function AccountRecruitingView({
                     setMailQuery(value);
                     clearMailAnchor();
                   }}
+                  filter={mailState}
                   onFilterChange={(value) => {
                     setMailState(value);
                     clearMailAnchor();

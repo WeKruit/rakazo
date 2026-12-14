@@ -42,6 +42,7 @@ const payloadSchemas = {
       }),
     }),
   ]),
+  "recruiting_companies.read": z.strictObject({}),
   "recruiting_quick_search.run": z.object({
     threadId: z.string().min(1),
     botId: z.string().min(1),
@@ -172,6 +173,16 @@ export function approvalVerificationJob(
     payload: { sessionId, approvalEffectId },
     availableAt,
     replaceKey: `approval-verification:${approvalEffectId}:${availableAt.getTime()}`,
+    keepExisting: true,
+  };
+}
+
+/** One company-read job at a time; asking again while one waits leaves it as it is. */
+export function recruitingCompaniesReadJob(): BackgroundJob {
+  return {
+    name: "recruiting_companies.read",
+    payload: {},
+    replaceKey: "recruiting_companies.read",
     keepExisting: true,
   };
 }

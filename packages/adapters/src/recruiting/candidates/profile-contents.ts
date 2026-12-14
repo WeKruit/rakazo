@@ -63,6 +63,8 @@ const FACTS_SCHEMA = {
 type Facts = Omit<RecruitingSavedProfile, "personKey" | "provider" | "fetchedAt">;
 type Evidence = NonNullable<Facts["profileEvidence"]>;
 type Stated = { evidence: Evidence; education: Facts["education"] };
+/** Enough of a company page for its opening summary (industry, what it does). */
+const COMPANY_TEXT_MAX = 3_000;
 type Row = Record<string, unknown>;
 type ReadOptions = { fetch?: typeof globalThis.fetch; apiKey?: string };
 type Attribution = Pick<AdapterContext, "userId" | "spaceId" | "runId">;
@@ -100,6 +102,11 @@ async function readContents(
 /** The provider's own result rows, with full profile text, for profile links (search row shape). */
 export function readProfileRows(urls: readonly string[], options: ReadOptions = {}) {
   return readContents(urls, { text: { maxCharacters: PROFILE_TEXT_MAX } }, options);
+}
+
+/** The provider's pages for company ids it gave on people's jobs (one contents request per batch). */
+export function readCompanyPages(ids: readonly string[], options: ReadOptions = {}) {
+  return readContents(ids, { text: { maxCharacters: COMPANY_TEXT_MAX } }, options);
 }
 
 /** Each person's structured profile and full text, by profile key. */

@@ -11,7 +11,7 @@ export default defineConfig({
     "recruiting-navigation.spec.ts",
     "interview-calendar-layout.spec.ts",
     "recruiting-app-routes.spec.ts",
-    "recruiting-account-sequences.spec.ts",
+    "recruiting-emails.spec.ts",
     "recruiting-search-focus.spec.ts",
     "mail-reply-cards.spec.ts",
     "sender-confirmation-cards.spec.ts",

@@ -44,6 +44,8 @@ type Props = {
   requestedEmail?: string | null;
   query?: string;
   onQueryChange?: (value: string) => void;
+  /** The chosen tab; the page owns it so a re-read keeps it. */
+  filter?: MailState;
   onFilterChange?: (value: MailState) => void;
   /** Shown in place of the conversations when the chosen list has none. */
   empty?: ReactNode;
@@ -173,6 +175,7 @@ export function AccountInbox({
   requestedEmail,
   query,
   onQueryChange,
+  filter: chosenFilter = "all",
   onFilterChange,
   empty,
   scheduled,
@@ -196,7 +199,7 @@ export function AccountInbox({
     );
     if (saved?.person) row.person = saved.person;
   }
-  const [filter, setFilter] = useState<MailState>("all");
+  const [filter, setFilter] = useState<MailState>(chosenFilter);
   const [chosen, setChosen] = useState<string>();
   const [selectedEmail, setSelectedEmail] = useState<string>();
   const [mobileDetail, setMobileDetail] = useState(Boolean(requestedThread));
