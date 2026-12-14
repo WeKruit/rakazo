@@ -53,26 +53,6 @@ export async function accountPoolPersonKeys(
 }
 
 /**
- * The recruiter's nice-to-haves for a role, as its current requirements state them. A person found
- * for another role is reused only when the judge reads these too (recruiter 2026-12-14: a reused
- * person must really fit and be really good, e.g. "preferably worked in industry X").
- */
-export async function rolePreferredCriteria(
-  prisma: Pick<PrismaClient, "recruitingRole">,
-  roleId: string,
-): Promise<{ id: string; statement: string }[]> {
-  const role = await prisma.recruitingRole.findUnique({
-    where: { id: roleId },
-    select: { currentRevision: { select: { criteria: true } } },
-  });
-  const criteria = role?.currentRevision?.criteria;
-  if (!Array.isArray(criteria)) return [];
-  return (criteria as unknown as RecruitingCriterion[])
-    .filter((item) => item.priority === "preferred" && item.verificationMethod !== "spoken_language")
-    .map((item) => ({ id: item.id, statement: recruitingCriterionText(item.expression) }));
-}
-
-/**
  * What each person's companies do, from the shared company table, for the judge to read beside the
  * profile: one line per job whose company has been read, in the profile's order.
  */
@@ -99,4 +79,24 @@ export async function accountPoolCompanyFacts(
     facts.set(row.personKey, lines);
   }
   return facts;
+}
+
+/**
+ * The recruiter's nice-to-haves for a role, as its current requirements state them. A person found
+ * for another role is reused only when the judge reads these too (recruiter 2026-12-14: a reused
+ * person must really fit and be really good, e.g. "preferably worked in industry X").
+ */
+export async function rolePreferredCriteria(
+  prisma: Pick<PrismaClient, "recruitingRole">,
+  roleId: string,
+): Promise<{ id: string; statement: string }[]> {
+  const role = await prisma.recruitingRole.findUnique({
+    where: { id: roleId },
+    select: { currentRevision: { select: { criteria: true } } },
+  });
+  const criteria = role?.currentRevision?.criteria;
+  if (!Array.isArray(criteria)) return [];
+  return (criteria as unknown as RecruitingCriterion[])
+    .filter((item) => item.priority === "preferred" && item.verificationMethod !== "spoken_language")
+    .map((item) => ({ id: item.id, statement: recruitingCriterionText(item.expression) }));
 }
