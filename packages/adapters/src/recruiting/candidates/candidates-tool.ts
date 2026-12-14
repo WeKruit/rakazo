@@ -578,6 +578,7 @@ export async function executeRecruitingCandidatesTool(
       const page = await listRecruitingAccountContacts(deps.prisma, trusted.actor, {
         filters: {
           ...((input.roleId ?? roleId) ? { roleIds: [(input.roleId ?? roleId)!] } : {}),
+          ...(input.query ? { query: input.query } : {}),
           ...(input.contacted !== undefined ? { contacted: input.contacted } : {}),
           ...(input.replied !== undefined ? { replied: input.replied } : {}),
         },

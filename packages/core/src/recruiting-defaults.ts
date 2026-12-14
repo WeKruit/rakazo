@@ -338,6 +338,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   tools: [
     "recruiting_account_spending",
     "recruiting_sending_address",
+    "recruiting_notes",
     "standing_choices",
     "schedule_create",
     "schedule_list",
