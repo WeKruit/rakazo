@@ -214,8 +214,24 @@ export type RoleRequestFacts = {
   replacementCalibration: boolean;
   /** The request can expand beyond its first sample. Human decisions remain on the round. */
   calibrated: boolean;
+  /** The request holds its search slot or a people search for it is running. */
   searching: boolean;
+  /** A people search (not a re-check of people already shown) is running in the role's chat. */
+  sourcingRun: boolean;
 };
+
+/** request_state's `searching`: the request holds its search slot or a people search runs for it. */
+export function requestSearchRunning(facts: Pick<RoleRequestFacts, "searching" | "progress">) {
+  return !facts.progress.stopped && (facts.searching || Boolean(facts.progress.activeSearchRunId));
+}
+
+/**
+ * A people search with a provider receipt is finding people for the role now, the answer the run
+ * facts and the sidebar share. A re-check of people already shown is not one (stage PM14 12-14).
+ */
+export function confirmedSearchRunning(facts: Pick<RoleRequestFacts, "sourcingRun" | "progress">) {
+  return !facts.progress.stopped && (facts.sourcingRun || Boolean(facts.progress.activeSearchRunId));
+}
 
 function emptyFacts(): RoleRequestFacts {
   return {
@@ -241,6 +257,7 @@ function emptyFacts(): RoleRequestFacts {
     replacementCalibration: false,
     calibrated: false,
     searching: false,
+    sourcingRun: false,
   };
 }
 
@@ -314,7 +331,8 @@ export async function roleRequestFacts(
     sampleShown: number;
     replacementCalibration: boolean;
     calibrated: boolean;
-    searching: boolean;
+    searchSlotHeld: boolean;
+    sourcingRun: boolean;
     activeSearchRunId: string | null;
     searchReadIssue: unknown;
     sourceUpdates: number | null;
@@ -444,9 +462,15 @@ export async function roleRequestFacts(
       EXISTS (SELECT 1 FROM expansion c WHERE c."roleId"=r.id) AS calibrated,
       -- A stopped request adds nobody: its run is being cancelled, so it does not read as searching
       -- (round AS pause: stopped and still "searching" for 80 s, Kruit said the pause was unconfirmed).
-      (q."stoppedAt" IS NULL AND (q."activeSearchKey" IS NOT NULL OR EXISTS (SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
+      (q."stoppedAt" IS NULL AND q."activeSearchKey" IS NOT NULL) AS "searchSlotHeld",
+      (q."stoppedAt" IS NULL AND (EXISTS (SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
         WHERE n."threadId"=r."sourceThreadId" AND e.kind='work_estimate' AND e.status='running'
-          AND starts_with(e."idempotencyKey",'work_estimate:agent_run_')))) AS searching,
+          AND starts_with(e."idempotencyKey",'work_estimate:agent_run_')
+          -- A re-check of people already shown finds nobody new, so it is not a search (stage PM14
+          -- 12-14: the role told the recruiter "the search is still running" during a re-check).
+          AND NOT EXISTS (SELECT 1 FROM external_effects b WHERE b."runId"=e."runId"
+            AND b.result#>>'{recruitingSearchBinding,runId}'=substr(e."idempotencyKey",15)
+            AND COALESCE(b.result#>'{recruitingSearchBinding,candidateKeys}','[]'::jsonb)<>'[]'::jsonb)))) AS "sourcingRun",
       CASE WHEN active.status='completed' AND active."recruitingExaSource"
         AND active.result#>>'{recruitingSearchBinding,roleId}'=q."roleId"
         AND active.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
@@ -527,7 +551,8 @@ export async function roleRequestFacts(
       role.replacementCalibration = row.replacementCalibration && !row.calibrated;
       role.needsNewCalibrationSample = row.hasRound && !row.calibrated && !role.awaitingCalibration;
       role.calibrated = row.calibrated;
-      role.searching = row.searching;
+      role.searching = row.searchSlotHeld || row.sourcingRun;
+      role.sourcingRun = row.sourcingRun;
       facts.set(row.roleId, role);
       criteria.set(row.roleId, savedHardCriteria(row.criteria));
       role.countedOnlyOnceConfirmed = criteria

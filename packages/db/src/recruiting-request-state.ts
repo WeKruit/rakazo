@@ -4,7 +4,7 @@ import type { PrismaClient } from "./client.js";
 import type { RoleRequestFacts } from "./recruiting-request-progress.js";
 import { shownPeopleRecheck } from "./recruiting-assessments.js";
 import { requestPeople } from "./recruiting-request-count.js";
-import { roleRequestFacts, supersededSearch } from "./recruiting-request-progress.js";
+import { requestSearchRunning, roleRequestFacts, supersededSearch } from "./recruiting-request-progress.js";
 
 type StateDb = Pick<PrismaClient, "$queryRaw" | "user" | "recruitingCandidateOccurrence">;
 
@@ -39,7 +39,7 @@ export async function roleRequestState(
     grade: facts.grades.get(key) ?? null,
     shownInList: facts.shownInList.get(key) ?? null,
   });
-  const searching = !progress.stopped && (facts.searching || Boolean(progress.activeSearchRunId));
+  const searching = requestSearchRunning(facts);
   // Round AM change-mid: with only `searching`, the role waited for a search started before a
   // must-have was added (the gate lets the search for the current requirements start), and people
   // that search saved afterwards were never re-checked because only the save listed who needs it.
