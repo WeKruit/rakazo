@@ -6265,3 +6265,7 @@ msgstr "{0, plural, other {# 项要求尚未核实}}"
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "Counts toward your target"
 msgstr "计入目标人数"
+
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+msgid "All requirement states"
+msgstr "全部要求核实状态"
