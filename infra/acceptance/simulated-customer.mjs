@@ -40,6 +40,7 @@ import { observeRecipientInboxes } from "./fixtures/candidate-google-mail.mjs";
 import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
 import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
+import { peopleQuality } from "./people-quality.mjs";
 import { createHash, randomInt } from "node:crypto";
 import fs from "node:fs";
 import { recruiterActionRules, recruiterObservation, reopenSubmittedMailProfile } from "./fixtures/mail-observation.mjs";
@@ -715,7 +716,7 @@ Use "stop" only when a goal tells you to press Stop: name the role chat in "chat
 const UI_RULES = `${SIMULATOR_RULES}
 For a form, use "fields" as a JSON object containing the values you choose for its named fields. Use true/false for switches, numbers for numeric fields, and a list for multiple choices. If you only know part of the answer, say that part in chat.
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
-- {"action": "look", "page": "home" | "contacts" | "shortlist" | "sequence" (the Sent emails page) | "inbox" | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
+- {"action": "look", "page": "home" | "contacts" | "shortlist" | "inbox" (the Emails page: sent mail and replies) | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
 - {"action": "click", "text": "<the exact name of a button or link on your screen>"} presses it.
 Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Press an approval card's buttons (a send's included) only with approve_send / deny_send.`;
 
@@ -1802,6 +1803,7 @@ async function play(journey, label, owner, mailbox, out) {
     const screenFirstSeen = ui ? await ui.firstSeen() : undefined;
     const finalVisibleCards = (await cardsOpen(rpc)).map(cardForReview);
     const leftRunning = await runsLeft(rpc, startedAt);
+    const openedRoles = await rolesOpened(rpc, reviewRole);
     let recoveryObservation;
     if (appliedBlip && journey.sends && credentials.fresh) {
       const until = Date.parse(appliedBlip.until);
@@ -1906,7 +1908,15 @@ async function play(journey, label, owner, mailbox, out) {
         return { ...document, agentReads: await response.json() };
       })),
       ...(candidateCalendarEnabled ? {candidateCalendarDecisions, recruiterCalendarRSVP} : {}),
-      roles: await rolesOpened(rpc, reviewRole),
+      roles: openedRoles,
+      // A find-N play's people judged as a headhunter would (PM review 12-14); reported, not gated.
+      ...(journey.findN
+        ? { peopleQuality: await Promise.all(openedRoles.filter((role) => role.roleId).map((role) => peopleQuality({
+            rpc, role, target: journey.findN,
+            requestedAt: turns.find((turn) => turn.move?.action === "say")?.at,
+            ask: (system, prompt, validate) => askJson(system, prompt, JUDGE, undefined, validate),
+          }).catch((error) => ({ role: role.name, error: error.message })))) }
+        : {}),
       ...(initialRole ? { initialRole, newRoleGroupIds: await newRoleGroups(rpc, groupsBefore) } : {}),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
       ...(mail ? {
@@ -2357,6 +2367,7 @@ async function runOne(journey, sample, owner, mailbox) {
     // The test's own gap, apart from the product's result: goals no move exercised.
     ...(unexercised?.length ? { unexercised: unexercised.map((id) => journey.goals[id - 1]) } : {}),
     ...(result?.findN ? { findN: result.findN } : {}),
+    ...(result?.peopleQuality ? { peopleQuality: result.peopleQuality.map(({ people: _people, ...measures }) => measures) } : {}),
     ...(journey.findN && result?.stateTimeline ? { firstPersonSeconds: firstPersonSeconds(result.stateTimeline, result.turns?.find((turn) => turn.move?.action === "say")?.at, result.screenFirstSeen) } : {}),
     ...(requests.length && verdict ? { requests } : {}),
     ...(result?.leftRunning?.length ? { leftRunning: result.leftRunning } : {}),
@@ -2390,6 +2401,9 @@ async function runOne(journey, sample, owner, mailbox) {
     ...(checks.length ? ["## 规则检查", ...checks.map((c) => `- ${c}`), ""] : []),
     ...(row.unexercised ? ["## 测试没测到（不算产品失败）", ...row.unexercised.map((goal) => `- ${goal}`), ""] : []),
     ...(row.findN ? [`找人结果（记录）：要 ${row.findN.asked}，计入 ${row.findN.countedForRequest ?? "-"}，核实了没发到聊天 ${row.findN.verifiedNotShownInChat ?? "-"}，结束时${row.findN.searching ? "还在搜" : "没在搜"}`, ""] : []),
+    ...(row.peopleQuality ? row.peopleQuality.map((q) => q.error
+      ? `找到的人（猎头视角）：${q.role} 没评成：${q.error}`
+      : `找到的人（猎头视角，参考不卡发布）：${q.role} 看了 ${q.reviewed} 人（${q.withoutProfileText ?? 0} 人没有资料原文），愿意联系 ${q.wouldContactRate ?? "-"}，明显不该出现 ${q.obviousMismatchRate ?? "-"}，关键词搜不到的好人选 ${q.discoveryValue ?? "-"}，第一个值得联系的人 ${q.firstValuableSeconds ?? "-"} 秒，反馈后愿联系比例变化 ${q.feedbackImprovement ?? "-"}，按默认排序只看前 ${row.findN?.asked ?? "-"} 人会漏掉的优先人选：${q.priorityBelowCut?.join("、") || "无"}`).concat("") : []),
     ...(row.firstPersonSeconds ? [`第一个人（从第一句话算）：看得到 ${row.firstPersonSeconds.firstVisible ?? "-"} 秒（结果页 ${row.firstPersonSeconds.inResults ?? "-"} 秒，聊天 ${row.firstPersonSeconds.inChat ?? "-"} 秒），搜索开始回传 ${row.firstPersonSeconds.searchStreaming ?? "-"} 秒；客户屏幕上：聊天表格第一行 ${row.firstPersonSeconds.screenChatTable ?? "-"} 秒，结果表第一行 ${row.firstPersonSeconds.screenResults ?? "-"} 秒（只在当时打开的页面上量得到）${row.firstPersonSeconds.screenResultsOpenToRow !== null && row.firstPersonSeconds.screenResultsOpenToRow !== undefined ? `；打开结果页到第一行 ${row.firstPersonSeconds.screenResultsOpenToRow} 秒` : ""}`, ""] : []),
     ...(row.leftRunning
       ? [

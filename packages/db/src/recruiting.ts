@@ -1305,10 +1305,11 @@ async function carryOntoCurrent(
 
 /**
  * What a requirement change does to the people a role already has (P3: a change does not stale a
- * grade; a new or reworded requirement waits for a recheck of those people). Facts only.
+ * grade by itself; a re-check of those people replaces it, and a new or reworded requirement waits
+ * for that re-check). Facts only.
  */
 export const REQUIREMENT_CHANGE_PEOPLE_FACT =
-  "People already found for this role keep their grades and their findings for requirements that did not change; a new or reworded requirement has no finding for them until a recheck of those people saves one.";
+  "People already found for this role keep their grades and their findings for requirements that did not change until a recheck of them under the new requirements saves new ones; a new or reworded requirement has no finding for them until that recheck.";
 
 /** Human-only edit of existing criteria; native authorship and the role CAS commit together. */
 export async function editRecruitingCriteria(
@@ -3745,8 +3746,10 @@ export async function saveRecruitingCandidatePeopleSearch(
       { run, thread, role, saving, trusted, file },
       {
         references: true,
-        // A person's grade for the role is given once, by the search that found them. The saved
-        // row is what the search returned: the requirement check's verdicts are kept apart.
+        // A person's grade for the role is given by the search that found them, and replaced by
+        // the grade of a re-check of them after the requirements changed (maintainer's card
+        // 12-14). The saved row is what the search returned: the requirement check's verdicts are
+        // kept apart.
         rows: captured.rows.map((entry) => {
           const {
             requirements_assessment: _assessment,
@@ -3755,7 +3758,7 @@ export async function saveRecruitingCandidatePeopleSearch(
           } = entry.row;
           const key = normalizeRecruitingCandidateRow(row, { schemaKnown: true }).candidateKey;
           const { match_tier: tier, match_score: score } = row;
-          return !(key && graded.has(key)) &&
+          return (entry.binding?.recheck || !(key && graded.has(key))) &&
             typeof tier === "string" &&
             SEARCH_MATCH_TIERS.has(tier) &&
             typeof score === "number"
@@ -3801,11 +3804,10 @@ export async function saveRecruitingCandidatePeopleSearch(
                 : {}),
               ...gradeShown(
                 saved,
-                graded.get(row.candidateKey),
-                captured.rows[row.rowIndex]!.binding &&
-                  !captured.rows[row.rowIndex]!.binding!.recheck
-                  ? captured.rows[row.rowIndex]
-                  : undefined,
+                captured.rows[row.rowIndex]!.binding?.recheck
+                  ? undefined
+                  : graded.get(row.candidateKey),
+                captured.rows[row.rowIndex]!.binding ? captured.rows[row.rowIndex] : undefined,
               ),
               email: (saved._profile as { email?: string | null } | undefined)?.email ?? null,
               _profile: saved._profile,
@@ -4124,6 +4126,9 @@ function scoreCell(fields: Prisma.Sql) {
     THEN ${fields}->'match_score' ELSE ${fields}->'score' END AS c) cell)`;
 }
 
+/** Added to a declined person's grade order; grade orders themselves stay within 0–6000. */
+const RECRUITER_DECLINED_OFFSET = 10_000;
+
 /** Nonce prefix of the run that grades a conversation's people already saved in Results. */
 export const RECRUITING_GRADE_NONCE_PREFIX = "recruiting-grade:";
 
@@ -4168,7 +4173,7 @@ export function candidateIndexQuery(
       WHEN source.kind = 'score' THEN ${scoreCell(Prisma.sql`returned.value`)}
       ELSE CASE match."value" #>> '{}'
         WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1 WHEN 'Partial' THEN 2 WHEN 'Uncertain' THEN 3 END END`;
-  // A person keeps their latest Reviewer grade after a brief change: grades are never redone.
+  // A person keeps their grade after a brief change until a re-check of them gives a new one.
   // Grade bands are 1000 apart; within a band the search's own score orders people, bounded
   // to 0–100 here only so an out-of-range score cannot cross into another band.
   const bandScore = (score: Prisma.Sql) => Prisma.sql`(100 - LEAST(100, GREATEST(0, ${score})))`;
@@ -4179,13 +4184,17 @@ export function candidateIndexQuery(
   const displayMatches = explicitSource
     ? Prisma.sql`match."rankValue",match."tierValue",match."scoreValue"`
     : Prisma.sql`NULL::bigint AS "rankValue",CASE reviewer.grade WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1 WHEN 'Partial' THEN 2 WHEN 'Uncertain' THEN 3 END AS "tierValue",reviewer.score AS "scoreValue"`;
+  // A person the recruiter turned down for this role (not a fit, or passed) sorts after everyone
+  // else in the grade orders; the grade itself and its group stay as the search gave them (P2).
+  const recruiterOrdered = Prisma.sql`(${rankingValue} + CASE WHEN c.verdict->>'fit' = 'not_fit'
+      OR c.consideration->>'operation' = 'pass' THEN ${RECRUITER_DECLINED_OFFSET} ELSE 0 END)`;
   const sortMatch =
     sort === "ranking"
-      ? rankingValue
+      ? recruiterOrdered
       : !explicitSource && sort === "score"
         ? Prisma.sql`reviewer.score`
         : !explicitSource && sort === "tier"
-          ? rankingValue
+          ? recruiterOrdered
           : !explicitSource && sort === "rank"
             ? Prisma.sql`NULL::bigint`
             : Prisma.sql`match.${Prisma.raw('"' + sort + 'Value"')}`;
@@ -6769,7 +6778,7 @@ export async function listRecruitingCandidates(
         roleId: role.id,
         roleRevisionId: role.currentRevisionId,
         sort: input.sort ?? "ranking",
-        ...(sort === "ranking" ? { rankingProjection: 2 } : {}),
+        ...(sort === "ranking" ? { rankingProjection: 3 } : {}),
         ...(sort === "rank" ? { rankProjection: 3 } : {}),
         ...(sort === "score" ? { scoreProjection: 1 } : {}),
         ...(input.rankingGroup ? { rankingGroup: input.rankingGroup } : {}),
@@ -6789,7 +6798,8 @@ export async function listRecruitingCandidates(
         matchSort &&
         cursor?.value &&
         (sort === "ranking"
-          ? !/^\d+(?:\.\d+)?$/.test(cursor.value) || Number(cursor.value) > 6000
+          ? !/^\d+(?:\.\d+)?$/.test(cursor.value) ||
+            Number(cursor.value) > 6000 + RECRUITER_DECLINED_OFFSET
           : sort === "score"
             ? !/^-?\d+(?:\.\d+)?$/.test(cursor.value) || !Number.isFinite(Number(cursor.value))
             : !/^\d+$/.test(cursor.value) ||

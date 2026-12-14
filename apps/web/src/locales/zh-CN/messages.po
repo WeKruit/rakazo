@@ -3887,6 +3887,10 @@ msgid "No emails sent yet."
 msgstr "还没有发出邮件。"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No emails yet"
+msgstr "还没有邮件"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No emails yet."
 msgstr "还没有邮件。"
@@ -3947,6 +3951,10 @@ msgstr "此部署未配置托管应用目录。"
 msgid "No matching artifacts on this page."
 msgstr "本页没有匹配的文件。"
 
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No matching emails"
+msgstr "没有匹配的邮件"
+
 #: src/pages/ModelSettingsControls.tsx
 msgid "No matching models"
 msgstr "没有匹配的模型"
@@ -3962,6 +3970,10 @@ msgstr "还没有与 {peerBotName} 的消息。"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
 msgstr "没有可用的模型目录。"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No one to hear back from"
+msgstr "没有在等对方回复的邮件"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -4214,6 +4226,10 @@ msgstr "除了要求，没有别的"
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Nothing is still running"
 msgstr "没有仍在运行的任务"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Nothing needs your reply"
+msgstr "没有需要你回复的邮件"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
@@ -6968,3 +6984,35 @@ msgstr "你的任务"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "未保存的更改将丢失。"
+
+#: src/pages/AdminPage.tsx
+msgid "Admin"
+msgstr "管理员"
+
+#: src/pages/AdminPage.tsx
+msgid "Customer view"
+msgstr "客户视图"
+
+#: src/pages/AdminPage.tsx
+msgid "Companies"
+msgstr "公司"
+
+#: src/pages/AdminPage.tsx
+msgid "People"
+msgstr "候选人"
+
+#: src/pages/AdminPage.tsx
+msgid "Schools"
+msgstr "学校"
+
+#: src/pages/AdminPage.tsx
+msgid "Pools"
+msgstr "人才池"
+
+#: src/pages/AdminPage.tsx
+msgid "No matches"
+msgstr "没有匹配结果"
+
+#: src/pages/AdminPage.tsx
+msgid "Only WeKruit staff can open this view"
+msgstr "只有 WeKruit 员工可以打开此视图"

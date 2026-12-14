@@ -70,6 +70,24 @@ describe("countdowns for big work", () => {
     });
   });
 
+  it("counts a re-check of named people as those people, not the default batch", async () => {
+    const test = store();
+    await workEstimateAfterAgentRun(test.prisma, run, {
+      ...mcp({ id: "agent_run_recheck", status: "running" }),
+      recruitingSearchBinding: {
+        roleId: "role",
+        requestId: "request",
+        requirementsRevision: 1,
+        creationKey: "create",
+        runId: "agent_run_recheck",
+        createdAt: new Date(now).toISOString(),
+        candidateKeys: ["linkedin:/in/a", "linkedin:/in/b"],
+        hardCriteria: [],
+      },
+    });
+    expect(test.create.mock.calls[0]?.[0].data).toMatchObject({ request: { people: 2 } });
+  });
+
   it("ends a search countdown once Results hold the people asked for", async () => {
     const row = {
       id: "e1",

@@ -535,10 +535,12 @@ export async function carryUnchangedExaEvidence(db: Db, roleId: string) {
 }
 
 /**
- * People the recruiter was shown in a round whose sourced findings were made under earlier hard
- * requirements and do not cover every current one: a changed requirement has no finding for them
- * until a recheck of those people (user decision 2026-12-07: re-check shown people automatically
- * when a hard requirement changes). Ordered as shown.
+ * People in the role's Results whose sourced findings were made under earlier hard requirements
+ * and do not cover every current one: a changed requirement has no finding for them until a
+ * recheck of those people (user decision 2026-12-07: re-check shown people automatically when a
+ * hard requirement changes). Results show every saved person, not only those posted in a chat
+ * round (PM review 12-14: a later search's person kept a reworded requirement unchecked). People
+ * posted in rounds come first, as shown, then the rest as they were found.
  */
 export async function shownPeopleNeedingRecheck(db: Db, roleId: string): Promise<string[]> {
   const current = await roleHardRequirementsSnapshot(db, { roleId });
@@ -547,11 +549,11 @@ export async function shownPeopleNeedingRecheck(db: Db, roleId: string): Promise
   const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
     SELECT shown.key AS "candidateKey"
     FROM (
-      SELECT key, min(c.round * 1000 + k.position) AS ord
-      FROM recruiting_calibration_rounds c
-      CROSS JOIN LATERAL unnest(c."candidateKeys") WITH ORDINALITY AS k(key, position)
-      WHERE c."roleId"=${roleId}
-      GROUP BY key
+      SELECT p."candidateKey" AS key, p."sourcingFirstSeenAt" AS seen,
+        (SELECT min(c.round * 1000 + k.position) FROM recruiting_calibration_rounds c
+          CROSS JOIN LATERAL unnest(c."candidateKeys") WITH ORDINALITY AS k(key, position)
+          WHERE c."roleId"=${roleId} AND k.key=p."candidateKey") AS ord
+      FROM recruiting_candidates p WHERE p."roleId"=${roleId}
     ) shown
     WHERE EXISTS (SELECT 1 FROM recruiting_assessments a
         WHERE a."roleId"=${roleId} AND a."candidateKey"=shown.key
@@ -565,7 +567,7 @@ export async function shownPeopleNeedingRecheck(db: Db, roleId: string): Promise
               CASE WHEN jsonb_typeof(a."exaEvidence"->'hardCriteria')='array'
                 THEN a."exaEvidence"->'hardCriteria' ELSE '[]'::jsonb END) f
               WHERE f->>'id'=id)))
-    ORDER BY shown.ord`);
+    ORDER BY shown.ord NULLS LAST, shown.seen NULLS LAST, shown.key`);
   return rows.map((row) => row.candidateKey);
 }
 

@@ -134,3 +134,74 @@ test("customer credits and verified operator model details reconcile to the same
     await pool.end();
   }
 });
+
+test("only verified WeKruit staff open the admin view of the internal pools", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.skip(
+    !process.env.VERIFY_DATABASE || !process.env.DATABASE_URL,
+    "Requires the disposable acceptance database",
+  );
+  const { prisma, pool } = createDb(process.env.DATABASE_URL!);
+  const stamp = `${Date.now()}-${testInfo.workerIndex}`;
+  const operatorContext = await browser.newContext();
+  const personKey = `linkedin:/in/admin-view-${stamp}`;
+  const companyName = `Pool Robotics ${stamp}`;
+  try {
+    await signup(page, `admin-customer-${stamp}@example.test`, "password12", "Customer");
+    await completeOnboarding(page);
+    // The internal pools are staff-only: a customer has no admin view and every read is refused.
+    for (const procedure of ["admin/poolPeople", "admin/organizations"]) {
+      const response = await page.request.post(`/rpc/${procedure}`, {
+        data: { json: { kind: "company" } },
+      });
+      expect(response.status()).toBe(403);
+    }
+    await page.getByTestId("user-menu-trigger").click();
+    await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Admin view" })).toHaveCount(0);
+
+    const operator = await operatorContext.newPage();
+    await signup(operator, `admin-staff-${stamp}@wekruit.com`, "password12", "Staff");
+    await completeOnboarding(operator);
+    const staff = await rpc<Me>(operator, "me", {});
+    await prisma.user.update({ where: { id: staff.userId }, data: { emailVerified: true } });
+    const [company] = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO recruiting_companies ("sourceId", name, industry)
+      VALUES (${`org:admin-view-${stamp}`}, ${companyName}, 'Robotics')
+      RETURNING id::text`;
+    const [person] = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO recruiting_pool_people ("personKey", profile)
+      VALUES (${personKey}, ${JSON.stringify({
+        headline: `Inference engineer ${stamp}`,
+        experience: [{ title: "Staff engineer", company_name: companyName }],
+        education: [{ school_name: "State University" }],
+      })}::jsonb)
+      RETURNING id::text`;
+    await prisma.$executeRaw`
+      INSERT INTO recruiting_pool_organizations ("personId", kind, position, "organizationId")
+      VALUES (${person!.id}::uuid, 'job', 0, ${company!.id}::uuid)`;
+
+    await operator.goto("/app");
+    await operator.getByTestId("user-menu-trigger").click();
+    await operator.getByRole("button", { name: "Admin view" }).click();
+    const admin = operator.getByTestId("admin-page");
+    await admin.getByRole("tab", { name: "Companies" }).click();
+    await admin.getByRole("searchbox", { name: "Search" }).fill(companyName);
+    await admin.getByRole("searchbox", { name: "Search" }).press("Enter");
+    await admin.getByRole("button", { name: companyName }).click();
+    await expect(admin).toContainText(`Inference engineer ${stamp}`);
+    await expect(admin).toContainText("State University");
+    await captureScreenshot(operator, testInfo, "admin-view-pool");
+    await admin.getByRole("button", { name: "Customer view" }).click();
+    await expect(operator.getByTestId("recruiting-navigation")).toBeVisible();
+    await expect(admin).toHaveCount(0);
+  } finally {
+    await prisma.$executeRaw`DELETE FROM recruiting_pool_people WHERE "personKey" = ${personKey}`;
+    await prisma.$executeRaw`DELETE FROM recruiting_companies WHERE name = ${companyName}`;
+    await operatorContext.close();
+    await prisma.$disconnect();
+    await pool.end();
+  }
+});

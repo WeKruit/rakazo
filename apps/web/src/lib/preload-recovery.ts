@@ -35,11 +35,19 @@ export function installPreloadRecovery(
   let pendingRecovery: number | undefined;
   let recovering = false;
   let disposed = false;
+  // The server answers an app address with the page only for a browser navigation (Accept:
+  // text/html); any other request gets 404, so the probe asks the way a navigation does.
   const serverReady = () =>
-    target.fetch(target.location.href, { cache: "no-store", credentials: "same-origin" }).then(
-      (response) => response.ok,
-      () => false,
-    );
+    target
+      .fetch(target.location.href, {
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { accept: "text/html" },
+      })
+      .then(
+        (response) => response.ok,
+        () => false,
+      );
   const recoverWhenIdle = async () => {
     pendingRecovery = undefined;
     if (disposed) return;

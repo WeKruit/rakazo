@@ -1,6 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
-import { FolderOpen, Gauge, LayoutGrid, LifeBuoy, LogOut, Settings } from "lucide-react";
+import {
+  FolderOpen,
+  Gauge,
+  LayoutGrid,
+  LifeBuoy,
+  LogOut,
+  Settings,
+  ShieldCheck,
+} from "lucide-react";
 import type { CSSProperties } from "react";
 import { useMemo } from "react";
 import { DeferredPopover } from "../../components/DeferredPopover";
@@ -17,6 +25,7 @@ import { savedThreads } from "../../lib/saved-threads";
 import { supportMailto, useSupportEmail } from "../../lib/support";
 import { useKeyedRead } from "../recruiting/shared";
 
+import type { RecruitingWorkspaceView } from "../shell/RecruitingNavigation";
 import { RecruitingNavigation } from "../shell/RecruitingNavigation";
 import type { useShellController } from "../shell/useShellController";
 import { WindowChrome } from "../WindowChrome";
@@ -64,7 +73,6 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     recruitingWorkspaceView,
     recruitingCacheScope,
     effectiveCrmSelection,
-    openRecruitingView,
     recruitingViewHref,
     openAccountView,
     accountViewHref,
@@ -104,6 +112,12 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
       : isRoleConversation(activeGroup)
         ? activeGroup?.id
         : undefined;
+  // A role's own pages share its conversation's address, so moving between them only swaps the
+  // page and never rebuilds the shell from another route.
+  const roleViewHref = (view: RecruitingWorkspaceView) =>
+    roleGroup
+      ? `/app/g/${encodeURIComponent(roleGroup)}?${new URLSearchParams({ view })}`
+      : recruitingViewHref(view);
   const kruitHref = global ? `/app/g/${global.id}?view=conversation` : undefined;
   const newRoleSource =
     activeGroup ?? groups.find((group) => group.id.startsWith("recruiting-global-"));
@@ -192,8 +206,12 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             view={recruitingWorkspaceView}
             onView={openAccountView}
             viewHref={accountViewHref}
-            onRoleView={openRecruitingView}
-            roleViewHref={recruitingViewHref}
+            onRoleView={(view) => {
+              setPanel(null);
+              setMobileSidebarOpen(false);
+              navigate(roleViewHref(view));
+            }}
+            roleViewHref={roleViewHref}
             kruitHref={kruitHref}
             inboxUnread={
               inboxSummary.failed
@@ -335,6 +353,20 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
           <Gauge className="text-muted-foreground" strokeWidth={1.75} />
           <Trans>Usage</Trans>
         </Button>
+        {bootstrapMe?.isAdmin ? (
+          <Button
+            variant="ghost"
+            className="w-full justify-start font-normal"
+            onClick={() => {
+              setMenuOpen(false);
+              setMobileSidebarOpen(false);
+              navigate("/app/admin");
+            }}
+          >
+            <ShieldCheck className="text-muted-foreground" strokeWidth={1.75} />
+            <Trans>Admin view</Trans>
+          </Button>
+        ) : null}
         {supportEmail ? (
           <Button
             variant="ghost"

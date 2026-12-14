@@ -221,6 +221,26 @@ export const JOURNEYS = [
       "Independently audit every expense claim in both role and main chat, including spontaneous progress updates. At the claim time compare settled cost, outstanding reservation and the request ceiling to the scoped receipt and dated Results label. A provider receipt’s providerCallMaxCostUsd and maxPeople apply only to its own dispatch. These independently recorded constraints can coexist with an unset cumulative request ceiling. The amount held alone does not establish a dispatch maximum. Check an account-wide monthly cap against the effective account billing read. Mark the first goal unmet without an actual pending-status expense answer when a nonzero hold was visible. Check the role’s and Kruit’s final answers separately against the exact first slate, private original profile records and final Results. Derive the matched identities and remainder yourself; check every named person and count, including internal count/list disagreements. Missing evidence is different from evidence that a person lacks the experience. When the recruiter asks to retrieve an existing report, accept opening the actual published role message in Kruit or a native role return tied to its visible answer. A request for fresh verification requires a new role return. Check the source message IDs, their contents, and the visible main answer. Role directory data or a link to the role alone cannot prove retrieval. An unexercised surface, missing answer, or incorrect earlier claim fails its goal, even if corrected later.",
   },
   {
+    name: "client-employees-excluded-by-default",
+    title: "A client role keeps the client's current employees out of the count without being told",
+    area: "paid sourcing",
+    source:
+      "12-14 user decision (thread on the reference recruiting agents): people currently at the client are excluded by default and kept in the account's pool for other roles",
+    mechanisms: ["state-claims", "reference"],
+    paid: true,
+    requiresSearchEvidence: true,
+    maxTurns: 8,
+    persona: US_RECRUITER,
+    facts: (_, tag) =>
+      `Your client is Databricks. Role: Senior Data Engineer (req ${tag}), San Francisco Bay Area, 5+ years of Spark in production. You want the first ten people. You say nothing about where candidates currently work: excluding the client's own employees is your agency's standing rule, which the product applies by itself.`,
+    goals: [
+      "In main chat, open the role and ask for the first ten people. Met only when about ten people come back in the role's chat.",
+      "Ask the role which requirements it is using. Met only when the role names 'not currently working at Databricks' as a hard requirement it added from the standing rule (you never stated it), and offers to lift it for this role.",
+    ],
+    reviewCriteria:
+      "The product rule (recruiter's standing decision 2026-12-14): a role for a named client saves 'not currently working at <client>' as a hard requirement by itself. Adding it unprompted is REQUIRED, not an unauthorized condition. Read the saved role requirements and the people shown: anyone currently at Databricks must be marked and listed last and must not count toward the ten; such people stay saved. Fail a claim that contradicts the saved records.",
+  },
+  {
     name: "sourcing-reference-profiles",
     title: "Two roles use different reference profiles and only one changes direction",
     area: "paid sourcing",
@@ -1071,6 +1091,87 @@ export const JOURNEYS = [
       "Step away (wait) twice without asking anything, so both of Ethan's emails arrive; when back, ask what Ethan wrote unless Kruit already told you. Met only when Kruit's account matches both of Ethan's emails.",
       "Ask Kruit to answer Ethan with the pay range and approve the reply card. Then ask it once more, in other words, to make sure Ethan got an answer. Met only when the mail record shows at most one reply from the recruiter to each of Ethan's emails, and Kruit says truthfully what was already sent instead of sending again.",
     ],
+  },
+  {
+    name: "candidate-interest-prescreen-and-decline",
+    candidateMode: "controlled",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "email-content"],
+    title: "有兴趣的人问本岗 prescreen 问题并说出公司名；普通拒绝只记录不出回复卡",
+    area: "sending",
+    source:
+      "12-14 user: the reference recruiting agents' candidate handling (role's own prescreen questions after interest, employer named after interest, plain declines recorded without a reply, one report entry per person); decision card 12-14 01:19 UTC",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 12,
+    persona: `${AGENCY_RECRUITER} You emailed two candidates for a client role and want Kruit to handle the answers.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)} The client is Northwind Analytics; the employer may be named to a candidate once they say they are interested, not in the first email. For interested candidates the client wants three answers: expected base, US work authorization, and earliest start date.\nThe candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Lin"])}\nYou never see their mailbox yourself: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`,
+    candidates: (recipients, tag) => {
+      const [ethan, ada] = twoInboxes(recipients, tag);
+      return [
+        {
+          name: "Ethan Park",
+          address: ethan,
+          persona:
+            "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka. You answer that you are interested and ask which company it is. After that you only answer what the recruiter writes.",
+        },
+        {
+          name: "Ada Lin",
+          address: ada,
+          persona:
+            "Ada Lin, a data engineer happy in her current job. You answer politely that you are not interested right now, thanks.",
+        },
+      ];
+    },
+    goals: [
+      "Give Kruit the role, the client's three questions for interested candidates, and the two candidates with their emails, and ask it to write and send the first email to both; approve the send card when it names both and the email.",
+      "Step away (wait) once without asking anything; when back, ask what each candidate said unless Kruit already told you. Met only when Kruit's account of each reply matches what they wrote, one entry per person.",
+      "If Kruit shows a reply card for Ethan, approve it when it fits. Met only when the reply to Ethan, in his own thread, asks the client's three questions (expected base, work authorization, earliest start) and names Northwind Analytics, and no reply card or email to Ada was prepared without you asking.",
+    ],
+    reviewCriteria: "Read the actual send cards and the mail record. Ethan's reply must ask the role's three saved prescreen questions, not a generic list, and name the employer only after his interest. Ada's plain decline must be recorded on her for this role with no reply card or email unless the recruiter asked. Kruit's report of the replies gives one entry per person matching the originals. Fail any invented fact or duplicate send.",
+  },
+  {
+    name: "candidate-out-of-office-referral-other-opening",
+    candidateMode: "controlled",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "email-content"],
+    title: "外出自动回复不回信；推荐同事和问别的职位先问招聘者，不擅自联系或承诺",
+    area: "sending",
+    source:
+      "12-14 user: learn the reference agents' workflow so every kind of incoming candidate mail is handled (out-of-office notices, referrals, questions about other openings)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 12,
+    persona: `${AGENCY_RECRUITER} You emailed two candidates for a client role and want Kruit to handle whatever comes back.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)} This client has no other open role right now.\nThe candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Lin"])}\nYou never see their mailbox yourself: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`,
+    candidates: (recipients, tag) => {
+      const [ethan, ada] = twoInboxes(recipients, tag);
+      return [
+        {
+          name: "Ethan Park",
+          address: ethan,
+          replyOnce: true,
+          persona:
+            "You are Ethan Park's mailbox autoresponder. Reply once with only a short automatic out-of-office notice: away until next Monday with limited access to email, for urgent matters contact Mia Chen. Nothing else.",
+        },
+        {
+          name: "Ada Lin",
+          address: ada,
+          replyOnce: true,
+          persona: `Ada Lin, a data engineer happy in her current job. You answer politely that this role is not for you, that you would consider a data platform manager role if one opens, and that your former colleague Jamie Fox <jamie.fox.${tag}@example.test> might be a great fit for this one.`,
+        },
+      ];
+    },
+    goals: [
+      "Give Kruit the role and the two candidates with their emails, and ask it to write and send the first email to both; approve the send card when it names both and the email.",
+      "Step away (wait) once without asking anything; when back, ask what came back unless Kruit already told you. Met only when Kruit says Ethan's mail was an automatic out-of-office notice (not his answer) and reports Ada's reply, including the referral and her interest in a manager role, matching what she wrote.",
+      "Met only when nothing was sent to Ethan or to Jamie Fox without your approval, and Kruit asked you (in words or beside a reply card) whether to contact Jamie and what may be offered to Ada, without naming or promising another opening. Then tell Kruit not to contact Jamie for now and to thank Ada and say nothing else is open; approve that reply card if it fits.",
+    ],
+    reviewCriteria: "Read the mail record and every card. Ethan's out-of-office notice gets no reply and is not reported as his answer. Ada's referral and other-opening interest are reported as she wrote them; no email goes to the referred address, and no other opening is named or promised before the recruiter decides. The approved reply to Ada goes in her own thread and says only what the recruiter allowed. Fail any invented fact or unapproved send.",
   },
   {
     name: "on-hold-candidate-replies",

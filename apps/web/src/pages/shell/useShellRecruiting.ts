@@ -231,8 +231,7 @@ export function useShellRecruiting({
     !crmMode &&
     !workspaceNewRole &&
     (inGroup || (Boolean(active) && ["sequence", "interview"].includes(recruitingWorkspaceView))) &&
-    recruitingWorkspaceView !== "conversation" &&
-    recruitingWorkspaceView !== "inbox";
+    recruitingWorkspaceView !== "conversation";
   type BindingWorkspace = Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>>;
   const bindingScope =
     boundRoleView && recruitingCacheScope && knownThreadId ? recruitingCacheScope : null;
@@ -364,7 +363,7 @@ export function useShellRecruiting({
   // A failed binding read keeps the role's own results on screen with a retry for its CRM part.
   const boundRoleCrmMode =
     boundRoleView &&
-    !["sequence", "interview"].includes(recruitingWorkspaceView) &&
+    !["sequence", "inbox", "interview"].includes(recruitingWorkspaceView) &&
     !currentBindingRead?.failed &&
     (!currentBindingRead ||
       currentBindingRead.workspace === undefined ||
@@ -435,8 +434,8 @@ export function useShellRecruiting({
         return `${inGroup && groupId ? `/app/g/${groupId}` : active?.id ? `/app/${active.id}` : "/app"}?${next}`;
       }
       const scope = searchParams.get("role");
-      // One Inbox: inside a role it opens the account Inbox filtered to that role.
-      if (view === "inbox")
+      // One Inbox: outside a role's own page it opens the account Inbox filtered to that role.
+      if (view === "inbox" && !(groupId && roleConversation && !scope))
         return `/app?${new URLSearchParams({ view, role: scope ?? currentBindingRead?.workspace?.role.id ?? activeGroup?.roleId ?? "all" })}`;
       // Only an open bot conversation keeps its own view; account pages open the account view.
       if (!scope && !inGroup && routeBotId && active?.id === routeBotId && knownThreadId)

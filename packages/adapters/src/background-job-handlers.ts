@@ -16,6 +16,7 @@ import { buildRecruitingContactPeople, pendingSessionInputs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sendRunNotification } from "./agent-session/run-projection.js";
 import { cutoverToSessions } from "./agent-session/session-cutover.js";
+import { readNewCompanies } from "./recruiting/candidates/company-reads.js";
 import type { DriveSession } from "./agent-session/session-driver.js";
 import { returnChildJob } from "./child-jobs.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
@@ -183,6 +184,9 @@ export function createBackgroundJobHandlers(deps: {
         { prisma: deps.prisma, events: deps.events, artifacts: deps.artifacts, judge: deps.judge },
         payload,
       );
+    },
+    "recruiting_companies.read": async () => {
+      await readNewCompanies({ prisma: deps.prisma, jobs: deps.jobs });
     },
     "recruiting_quick_search.run": async (payload) => {
       if (!deps.artifacts) return;
