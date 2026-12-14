@@ -37,6 +37,13 @@ suite("first-batch RLS with a real restricted role", () => {
   const idle = () => new Promise((resolve) => setTimeout(resolve, READ_BATCH_IDLE_MS + 20));
   const run = async <T>(index: number, action: () => Promise<T>) =>
     (await withDatabaseActor(actors[index]!, async () => ({ output: await action() }))).output;
+  // Every row of a table as JSON: a generated search column (tsvector) has no Prisma decoding.
+  const tableRows = async (table: string) =>
+    (
+      await restricted.prisma.$queryRawUnsafe<{ row: Record<string, unknown> }[]>(
+        `SELECT to_jsonb(t) - 'search_doc' AS row FROM "${table}" t`,
+      )
+    ).map(({ row }) => row);
   beforeAll(async () => {
     const target = new URL(url!);
     if (
@@ -931,9 +938,7 @@ suite("first-batch RLS with a real restricted role", () => {
       (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
     )) {
       for (const index of [0, 1]) {
-        const rows = await run(index, () =>
-          restricted.prisma.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM "${table}"`),
-        );
+        const rows = await run(index, () => tableRows(table));
         expect(rows.length, table).toBeGreaterThan(0);
         for (const row of rows) {
           const ownerKey =
@@ -1006,7 +1011,7 @@ suite("first-batch RLS with a real restricted role", () => {
         const result = await withDatabaseActor(
           { userId: actors[0]!.userId, spaceId: actors[1]!.spaceId },
           async () => ({
-            output: await restricted.prisma.$queryRawUnsafe(`SELECT * FROM "${table}"`),
+            output: await tableRows(table),
           }),
         );
         expect(result.output, table).toEqual([]);
@@ -1223,7 +1228,7 @@ suite("first-batch RLS with a real restricted role", () => {
         (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
       )) {
         expect(
-          await run(0, () => restricted.prisma.$queryRawUnsafe(`SELECT * FROM "${table}"`)),
+          await run(0, () => tableRows(table)),
           table,
         ).toEqual([]);
       }
