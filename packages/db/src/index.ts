@@ -70,6 +70,7 @@ export * from "./recruiting-role-people.js";
 export { countRoleResults } from "./recruiting-role-results-count.js";
 export * from "./recruiting-role-delete.js";
 export * from "./recruiting-account-pool.js";
+export * from "./talent-pool-admin.js";
 export * from "./recruiting-saved-profiles.js";
 export * from "./recruiting-interviews.js";
 export * from "./recruiting-role-fences.js";

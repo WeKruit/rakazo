@@ -6252,3 +6252,7 @@ msgstr "你的套餐最多可加入 {allowed} 位候选名单。"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved emails stay unchanged."
 msgstr "你已保存的邮件不会改变。"
+
+#: src/pages/shell/ShellSidebar.tsx
+msgid "Admin view"
+msgstr "管理员视图"

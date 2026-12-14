@@ -6984,3 +6984,35 @@ msgstr "你的任务"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "未保存的更改将丢失。"
+
+#: src/pages/AdminPage.tsx
+msgid "Admin"
+msgstr "管理员"
+
+#: src/pages/AdminPage.tsx
+msgid "Customer view"
+msgstr "客户视图"
+
+#: src/pages/AdminPage.tsx
+msgid "Companies"
+msgstr "公司"
+
+#: src/pages/AdminPage.tsx
+msgid "People"
+msgstr "候选人"
+
+#: src/pages/AdminPage.tsx
+msgid "Schools"
+msgstr "学校"
+
+#: src/pages/AdminPage.tsx
+msgid "Pools"
+msgstr "人才池"
+
+#: src/pages/AdminPage.tsx
+msgid "No matches"
+msgstr "没有匹配结果"
+
+#: src/pages/AdminPage.tsx
+msgid "Only WeKruit staff can open this view"
+msgstr "只有 WeKruit 员工可以打开此视图"
