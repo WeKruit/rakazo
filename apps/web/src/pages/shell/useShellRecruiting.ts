@@ -435,8 +435,8 @@ export function useShellRecruiting({
         return `${inGroup && groupId ? `/app/g/${groupId}` : active?.id ? `/app/${active.id}` : "/app"}?${next}`;
       }
       const scope = searchParams.get("role");
-      // One Inbox: inside a role it opens the account Inbox filtered to that role.
-      if (view === "inbox")
+      // One Inbox: outside a role's own page it opens the account Inbox filtered to that role.
+      if (view === "inbox" && !(groupId && roleConversation && !scope))
         return `/app?${new URLSearchParams({ view, role: scope ?? currentBindingRead?.workspace?.role.id ?? activeGroup?.roleId ?? "all" })}`;
       // Only an open bot conversation keeps its own view; account pages open the account view.
       if (!scope && !inGroup && routeBotId && active?.id === routeBotId && knownThreadId)

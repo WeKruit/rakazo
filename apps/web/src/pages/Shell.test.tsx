@@ -6522,7 +6522,7 @@ it("opens account Sequence and Interview from an account page, not the bot conve
   });
 });
 
-it("opens the account Inbox for every role from the top link and for the open role from its own link", async () => {
+it("opens the account Inbox from the top link and the role's Inbox at the role's own address", async () => {
   await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,
     openFeedback: false,
@@ -6537,7 +6537,16 @@ it("opens the account Inbox for every role from the top link and for the open ro
     const own = [...document.querySelectorAll(".hire-role-pages a")].find(
       (item) => item.textContent?.trim() === "Inbox",
     )!;
-    expect(own.getAttribute("href")).toBe("/app?view=inbox&role=internal-role");
+    expect(own.getAttribute("href")).toBe("/app/g/group-1?view=inbox");
+    // Every page of the open role keeps the role's address, so switching never changes route.
+    expect(
+      [...document.querySelectorAll(".hire-role-pages a")].map((item) => item.getAttribute("href")),
+    ).toEqual([
+      "/app/g/group-1?view=results",
+      "/app/g/group-1?view=sequence",
+      "/app/g/group-1?view=inbox",
+      "/app/g/group-1?view=interview",
+    ]);
   });
 });
 
