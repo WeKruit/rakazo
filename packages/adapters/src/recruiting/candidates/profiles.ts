@@ -191,6 +191,9 @@ function coresignalProfile(record: Record_): Facts | null {
   const education = schools.map(
     (school): RecruitingProfileEducation => ({
       school_name: first(school, ["institution_name", "school_name", "title"]),
+      ...(first(school, ["institution_source_id"])
+        ? { school_id: first(school, ["institution_source_id"]) }
+        : {}),
       degree: first(school, ["degree"]),
       field_of_study: first(school, ["field_of_study", "major"]),
       school_url: link(school.institution_website ?? school.school_url),
@@ -776,6 +779,7 @@ export function peopleFromResults(body: string): Record_[] {
       educationHistory?: Array<{
         degree?: unknown;
         institution?: {
+          id?: unknown;
           name?: unknown;
           website?: unknown;
           url?: unknown;
@@ -814,6 +818,7 @@ export function peopleFromResults(body: string): Record_[] {
       education: (Array.isArray(person.educationHistory) ? person.educationHistory : []).map(
         (entry) => ({
           institution_name: entry.institution?.name,
+          institution_source_id: entry.institution?.id,
           degree: entry.degree,
           institution_website: entry.institution?.website ?? entry.institution?.url,
           institution_logo_url: entry.institution?.logo_url ?? entry.institution?.logoUrl,

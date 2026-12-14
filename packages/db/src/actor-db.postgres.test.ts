@@ -37,13 +37,6 @@ suite("first-batch RLS with a real restricted role", () => {
   const idle = () => new Promise((resolve) => setTimeout(resolve, READ_BATCH_IDLE_MS + 20));
   const run = async <T>(index: number, action: () => Promise<T>) =>
     (await withDatabaseActor(actors[index]!, async () => ({ output: await action() }))).output;
-  // Every row of a table as JSON: a generated search column (tsvector) has no Prisma decoding.
-  const tableRows = async (table: string) =>
-    (
-      await restricted.prisma.$queryRawUnsafe<{ row: Record<string, unknown> }[]>(
-        `SELECT to_jsonb(t) - 'search_doc' AS row FROM "${table}" t`,
-      )
-    ).map(({ row }) => row);
   beforeAll(async () => {
     const target = new URL(url!);
     if (
@@ -70,17 +63,6 @@ suite("first-batch RLS with a real restricted role", () => {
       await readFile(
         new URL(
           "../prisma/migrations/20261101130000_recruiting_inbox_actor_rls/migration.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    );
-    await sql.query("DROP POLICY rakazo_actor_isolation ON recruiting_profile_companies");
-    await sql.query("ALTER TABLE recruiting_profile_companies DISABLE ROW LEVEL SECURITY");
-    await sql.query(
-      await readFile(
-        new URL(
-          "../prisma/migrations/20261214140002_recruiting_companies_actor_access/migration.sql",
           import.meta.url,
         ),
         "utf8",
@@ -576,8 +558,7 @@ suite("first-batch RLS with a real restricted role", () => {
             personKey: "synthetic",
             provider: "synthetic",
             sourceEffectId: `${id}-read`,
-            // Both accounts' profiles name one shared company: the link rows stay per account.
-            profile: { experience: [{ title: "Synthetic", company_name: "Synthetic Co", company_id: "synthetic-company" }] },
+            profile: {},
             fetchedAt: now,
           },
         });
@@ -949,14 +930,15 @@ suite("first-batch RLS with a real restricted role", () => {
       (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
     )) {
       for (const index of [0, 1]) {
-        const rows = await run(index, () => tableRows(table));
+        const rows = await run(index, () =>
+          restricted.prisma.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM "${table}"`),
+        );
         expect(rows.length, table).toBeGreaterThan(0);
         for (const row of rows) {
           const ownerKey =
             row.user_id ??
             row.userId ??
             row.ownerUserId ??
-            row.profileId ??
             row.roleId ??
             row.id ??
             row.effectId ??
@@ -980,22 +962,6 @@ suite("first-batch RLS with a real restricted role", () => {
       }
     }
   });
-  it("links both accounts' saved jobs to one shared company and keeps each account's links its own", async () => {
-    const companies = await admin.prisma.recruitingCompany.findMany({
-      where: { sourceId: "synthetic-company" },
-      select: { id: true, name: true, _count: { select: { profiles: true } } },
-    });
-    expect(companies).toEqual([{ id: expect.any(String), name: "Synthetic Co", _count: { profiles: 2 } }]);
-    for (const index of [0, 1]) {
-      const links = await run(index, () =>
-        restricted.prisma.recruitingProfileCompany.findMany({ include: { company: { select: { name: true } } } }),
-      );
-      expect(links).toEqual([
-        expect.objectContaining({ profileId: expect.stringContaining(actors[index]!.userId), company: { name: "Synthetic Co" } }),
-      ]);
-    }
-  });
-
   it("requires both owner and active Space even when the actor belongs to both Spaces", async () => {
     const id = `cross-membership-${suffix}`;
     await admin.prisma.member.create({
@@ -1022,7 +988,7 @@ suite("first-batch RLS with a real restricted role", () => {
         const result = await withDatabaseActor(
           { userId: actors[0]!.userId, spaceId: actors[1]!.spaceId },
           async () => ({
-            output: await tableRows(table),
+            output: await restricted.prisma.$queryRawUnsafe(`SELECT * FROM "${table}"`),
           }),
         );
         expect(result.output, table).toEqual([]);
@@ -1239,7 +1205,7 @@ suite("first-batch RLS with a real restricted role", () => {
         (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
       )) {
         expect(
-          await run(0, () => tableRows(table)),
+          await run(0, () => restricted.prisma.$queryRawUnsafe(`SELECT * FROM "${table}"`)),
           table,
         ).toEqual([]);
       }

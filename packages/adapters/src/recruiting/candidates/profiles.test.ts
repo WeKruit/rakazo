@@ -683,6 +683,12 @@ describe("profile lookups through the people search", () => {
                     dates: { from: "2021-05" },
                   },
                 ],
+                educationHistory: [
+                  {
+                    degree: "BS",
+                    institution: { id: "https://exa.ai/library/organization/uni1", name: "Uni" },
+                  },
+                ],
               },
             },
           ],
@@ -731,6 +737,9 @@ describe("profile lookups through the people search", () => {
             company_id: "https://exa.ai/library/organization/delta1",
             start_date: "May 2021",
           },
+        ],
+        education: [
+          { school_name: "Uni", school_id: "https://exa.ai/library/organization/uni1", degree: "BS" },
         ],
       },
     });

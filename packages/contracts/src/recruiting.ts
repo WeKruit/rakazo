@@ -1159,6 +1159,8 @@ export const RecruitingProfileExperienceSchema = z.strictObject({
 });
 export const RecruitingProfileEducationSchema = z.strictObject({
   school_name: ProfileText,
+  /** The people search's stable id for the school (the same id space as companies), when given. */
+  school_id: ProfileText.optional(),
   degree: ProfileText,
   field_of_study: ProfileText,
   school_url: ProfileText,
