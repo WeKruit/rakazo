@@ -512,6 +512,13 @@ describe("people-search agent runs", () => {
     const one = { name: "Ada Fake", linkedin_url: "https://www.linkedin.com/in/ada-fake" };
     expect(searchThatFoundNobody(finished([one]), server.endpoint)).toBeNull();
     expect(searchThatFoundNobody(finished([], "running"), server.endpoint)).toBeNull();
+    // Stage 12-14 thin compiler role: the third round returned one person with no LinkedIn
+    // profile; the save refused it and the collection retried 25 times while the request held its
+    // search slot, so nothing continued.
+    expect(searchThatFoundNobody(finished([{ name: "No Profile" }]), server.endpoint)).toMatchObject({
+      people: [],
+      note: SEARCH_RETURNED_NOBODY,
+    });
     const excluded = new Set(["linkedin:/in/ada-fake"]);
     expect(searchThatFoundNobody(finished([one]), server.endpoint, excluded)).toEqual({
       id: "agent_run_1",

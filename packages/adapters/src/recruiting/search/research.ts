@@ -236,10 +236,12 @@ export function searchThatFoundNobody(
   const people = record(record(body?.output)?.structured)?.people;
   if (body?.status !== "completed" || !Array.isArray(people)) return null;
   if (people.length) {
-    if (!excludedCandidateKeys?.size) return null;
     const found = peopleFromSearch(returned, endpoint, "agent_run");
+    // Only people with a name and LinkedIn profile can be saved; a search that returned none
+    // found nobody (stage 12-14: one profileless person made the save fail on every retry).
+    if (!found.length) return { ...record(returned), people: [], note: SEARCH_RETURNED_NOBODY };
     if (
-      !found.length ||
+      !excludedCandidateKeys?.size ||
       found.some((p) => !excludedCandidateKeys.has(linkedinPersonKey(p.linkedin_url)!))
     )
       return null;
