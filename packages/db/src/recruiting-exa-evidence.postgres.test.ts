@@ -4400,6 +4400,48 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
     expect(grades.get(originalKey)).toMatchObject({ providerEffectId: gradedBy });
     expect([...grades.values()].filter((g) => g.providerEffectId === fakeId)).toEqual([]);
+    if (recheckFile) return;
+    // PM fieldbook 12-14: a re-check bound to earlier requirements that returns after the re-check
+    // under the current ones never replaces the current one's grade.
+    const connector = await prisma.mcpServer.findUniqueOrThrow({ where: { id: server.id } });
+    const staleBody = {
+      ...second,
+      id: `${body.id}_stale`,
+      output: {
+        ...second.output,
+        structured: {
+          people: second.output.structured.people.map((person: Record<string, unknown>) => ({
+            ...person,
+            match_tier: "Uncertain",
+            match_score: 12,
+            fit_reasons: "Rechecked under the removed requirement.",
+          })),
+        },
+      },
+    };
+    const stale = await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: f.run.id,
+        kind: "mcp",
+        status: "completed",
+        idempotencyKey: `stale-recheck-read-${suffix}`,
+        request: boundDirectApprovalRequest(
+          { ...route, resourceRevision: connector.revision },
+          { runId: staleBody.id },
+          "__rakazoCatalogTool",
+        ) as Prisma.InputJsonValue,
+        result: envelope(staleBody, {
+          ...recheck,
+          requirementsRevision: 2,
+          creationKey: `stale-recheck-${suffix}`,
+        }) as Prisma.InputJsonValue,
+      },
+    });
+    await save(stale.id, 3, `stale-recheck-save-${suffix}`);
+    expect(
+      (await recruiting.readOriginalExaGrades(prisma, roleId, [candidateKey])).get(candidateKey),
+    ).toMatchObject({ providerEffectId: targeted.id, grade: "Strong", score: 91 });
   });
   it("reserves only the genuine shortage while original language checks settle", async () => {
     const hard = {
