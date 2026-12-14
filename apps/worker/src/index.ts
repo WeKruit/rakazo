@@ -1,4 +1,5 @@
 import type { JobPublisher, JobWorkerHost } from "@rakazo/adapter-kit";
+import { recruitingCompaniesReadJob } from "@rakazo/adapter-kit";
 import type { RemoteConnectorDependencies } from "@rakazo/adapters";
 import {
   ComposioConnector,
@@ -558,6 +559,9 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
   )
     .then((accounts) => logger.info("recruiting crew backfill done", { accounts }))
     .catch((error) => logger.error("recruiting crew backfill", error));
+  // Organizations a release added (a backfill, a pool sync) are read without waiting for the next
+  // people save; the job reads only unread ones and keeps an already queued run.
+  void jobs.enqueue(recruitingCompaniesReadJob()).catch((error) => logger.error("company reads", error));
 }
 
 if (import.meta.main)

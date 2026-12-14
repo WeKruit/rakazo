@@ -42,6 +42,7 @@ const payloadSchemas = {
       }),
     }),
   ]),
+  "recruiting_companies.read": z.strictObject({}),
   "recruiting_quick_search.run": z.object({
     threadId: z.string().min(1),
     botId: z.string().min(1),
@@ -172,6 +173,21 @@ export function approvalVerificationJob(
     payload: { sessionId, approvalEffectId },
     availableAt,
     replaceKey: `approval-verification:${approvalEffectId}:${availableAt.getTime()}`,
+    keepExisting: true,
+  };
+}
+
+/**
+ * One company-read job at a time; asking again while one waits leaves it as it is. It starts a
+ * minute later, after the save that asked for it has committed its new companies (stage 12-14: a
+ * job that ran at once missed the companies of the save still in progress).
+ */
+export function recruitingCompaniesReadJob(now = Date.now()): BackgroundJob {
+  return {
+    name: "recruiting_companies.read",
+    payload: {},
+    availableAt: new Date(now + 60_000),
+    replaceKey: "recruiting_companies.read",
     keepExisting: true,
   };
 }
