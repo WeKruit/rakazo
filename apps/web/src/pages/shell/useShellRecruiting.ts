@@ -231,8 +231,7 @@ export function useShellRecruiting({
     !crmMode &&
     !workspaceNewRole &&
     (inGroup || (Boolean(active) && ["sequence", "interview"].includes(recruitingWorkspaceView))) &&
-    recruitingWorkspaceView !== "conversation" &&
-    recruitingWorkspaceView !== "inbox";
+    recruitingWorkspaceView !== "conversation";
   type BindingWorkspace = Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>>;
   const bindingScope =
     boundRoleView && recruitingCacheScope && knownThreadId ? recruitingCacheScope : null;
@@ -364,7 +363,7 @@ export function useShellRecruiting({
   // A failed binding read keeps the role's own results on screen with a retry for its CRM part.
   const boundRoleCrmMode =
     boundRoleView &&
-    !["sequence", "interview"].includes(recruitingWorkspaceView) &&
+    !["sequence", "inbox", "interview"].includes(recruitingWorkspaceView) &&
     !currentBindingRead?.failed &&
     (!currentBindingRead ||
       currentBindingRead.workspace === undefined ||

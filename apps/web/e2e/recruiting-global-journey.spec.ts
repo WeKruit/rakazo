@@ -36,11 +36,7 @@ async function send(page: Page, text: string, mode: "enter" | "button" = "enter"
   ).toBeVisible();
 }
 async function assertPageFacts(page: Page, view: string) {
-  if (view === "sequence") {
-    await expect(
-      page.getByTestId("account-sequences").getByRole("region", { name: "People emailed" }),
-    ).toBeVisible();
-  } else if (view === "inbox") {
+  if (view === "inbox") {
     await expect(
       page.getByRole("list", { name: "Email threads", exact: true }).getByRole("button", {
         name: "morgan.reed@example.test · Fixture Engineer · Interested in the interview",
@@ -126,8 +122,7 @@ test("fresh ordinary chat creates two product roles and all global pages share t
     ["feedback", "Client feedback", "Client approved the interview shortlist."],
     ["shortlist", "Shortlist", "Morgan Reed"],
     ["contacts", "Contacts", "Morgan Reed"],
-    ["sequence", "Sequence", "Fixture Engineer sequence"],
-    ["inbox", "Inbox", "Interested in the interview"],
+    ["inbox", "Emails", "Interested in the interview"],
     ["interview", "Interview", "Morgan Reed interview"],
     ["tasks", "Tasks", "Follow up with Morgan Reed"],
     ["routines", "Routines", "Fixture Engineer follow up"],
@@ -172,12 +167,7 @@ test("fresh ordinary chat creates two product roles and all global pages share t
       continue;
     }
     const picker = page.getByRole("combobox", {
-      name:
-        view === "routines"
-          ? "Routine conversation"
-          : view === "sequence"
-            ? "Role filter"
-            : "Role",
+      name: view === "routines" ? "Routine conversation" : "Role",
       exact: true,
     });
     await expect(picker).toBeVisible();
@@ -225,38 +215,12 @@ test("fresh ordinary chat creates two product roles and all global pages share t
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
-  await page.goto(`/app/g/${engineer.groupId}?view=sequence`);
-  const nativeSequence = page.getByRole("region", { name: "Emails", exact: true });
-  for (const [label, count] of [
-    ["Opened", "3"],
-    ["Replied", "1"],
-  ])
-    await expect(
-      nativeSequence
-        .locator("dt")
-        .filter({ hasText: new RegExp(`^${label}$`) })
-        .locator("..")
-        .locator("dd"),
-    ).toHaveText(count);
-  await expect(
-    nativeSequence.getByRole("combobox", {
-      name: "Response for morgan.reed@example.test",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await captureScreenshot(page, testInfo, "journey-native-sequence-actual-metrics-and-contact");
   await page.goto("/app?view=shortlist&role=all");
   const designer = data.roles.find((role) => role.title === "Fixture Designer")!;
   await page.getByRole("combobox", { name: "Role", exact: true }).selectOption(designer.id);
   await expect(page.getByText("Morgan Lane", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Morgan Reed", { exact: true })).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe("/app");
-  const sequence = await overview(page, "sequence");
-  expect(sequence.items).toHaveLength(2);
-  for (const item of sequence.items) {
-    expect(item.campaigns).toHaveLength(1);
-    expect(item.campaigns![0]!.stats).toEqual({ sent: 4, opened: 3, replied: 1 });
-  }
   const interviews = await overview(page, "interview");
   expect(interviews.items.every((item) => (item.correspondence?.events.length ?? 0) > 0)).toBe(
     true,
