@@ -2066,6 +2066,7 @@ msgstr "暂无邮件内容。"
 msgid "Email conversations"
 msgstr "邮件往来"
 
+#: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email draft"
@@ -2386,6 +2387,10 @@ msgstr "首次回复 p50 · p95"
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "Fixed date"
 msgstr "固定日期"
+
+#: src/components/MailReplyAskContent.tsx
+msgid "Follow-up draft"
+msgstr "跟进邮件草稿"
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 msgid "Follow-up {stepIndex}"
@@ -6256,3 +6261,16 @@ msgstr "你已保存的邮件不会改变。"
 #: src/pages/shell/ShellSidebar.tsx
 msgid "Admin view"
 msgstr "管理员视图"
+
+#. placeholder {0}: qualification.unconfirmed
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "{0, plural, one {# requirement not yet confirmed} other {# requirements not yet confirmed}}"
+msgstr "{0, plural, other {# 项要求尚未核实}}"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Qualifies by the search grade"
+msgstr "按搜索评级合格"
+
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+msgid "All requirement states"
+msgstr "全部要求核实状态"

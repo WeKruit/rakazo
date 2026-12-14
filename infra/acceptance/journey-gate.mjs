@@ -339,7 +339,9 @@ export function strictJourneyBar(
       (t.expectsReply && (!t.replyTo?.length || !Number.isFinite(t.firstReplySeconds))) ||
       (t.replyTo?.length && t.firstReplySeconds === null)
     )
-      checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
+      checks.push(t.composerError
+        ? `step ${t.turn}: the turn failed; under the composer the recruiter saw "${t.composerError}" instead of a reply`
+        : `step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
     for (const { count, shown, server } of t?.screen?.countMismatch?.after10s ?? [])

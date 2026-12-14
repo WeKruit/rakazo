@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCandidateQualification } from "@rakazo/contracts";
 
 /** Results and historical result views display the qualification supplied for this role today. */
@@ -30,12 +30,24 @@ export function CurrentHardRequirements({
         </p>
       ) : null}
       <p className="font-medium">
-        {qualification?.state === "verified"
-          ? t`Meets requirements`
-          : qualification?.state === "ineligible"
-            ? t`Ineligible`
-            : t`More evidence needed`}
+        {qualification?.state === "verified" && qualification.unconfirmed
+          ? t`Qualifies by the search grade`
+          : qualification?.state === "verified"
+            ? t`Meets requirements`
+            : qualification?.state === "ineligible"
+              ? t`Ineligible`
+              : t`More evidence needed`}
       </p>
+      {qualification?.state === "verified" && qualification.unconfirmed ? (
+        // Counted by the search's grade: confirmation is still open (PM fieldbook 12-14, T121).
+        <p className="text-muted-foreground">
+          <Plural
+            value={qualification.unconfirmed}
+            one="# requirement not yet confirmed"
+            other="# requirements not yet confirmed"
+          />
+        </p>
+      ) : null}
       {qualification?.state !== "verified" ? (
         <p
           className={clamp ? "line-clamp-2 text-muted-foreground" : "text-muted-foreground"}

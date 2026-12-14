@@ -138,7 +138,15 @@ export function MailReplyAskContent({
     <>
       <Mail className="size-4 shrink-0" aria-hidden="true" />
       <span className="font-medium">
-        {status === "needs_approval" ? <Trans>Candidate replied</Trans> : <Trans>Mail</Trans>}
+        {status !== "needs_approval" ? (
+          <Trans>Mail</Trans>
+        ) : reply.inReplyTo.direction === "received" ? (
+          <Trans>Candidate replied</Trans>
+        ) : reply.inReplyTo.direction === "sent" ? (
+          <Trans>Follow-up draft</Trans>
+        ) : (
+          <Trans>Email draft</Trans>
+        )}
       </span>
       {status === "sent" ? (
         <span className="shrink-0">
@@ -146,7 +154,9 @@ export function MailReplyAskContent({
         </span>
       ) : null}
       <span className="min-w-0 flex-1 truncate text-muted-foreground">
-        {status === "needs_approval" ? reply.inReplyTo.sender : reply.to.join(", ")}
+        {status === "needs_approval" && reply.inReplyTo.direction === "received"
+          ? reply.inReplyTo.sender
+          : reply.to.join(", ")}
       </span>
       <Badge
         variant="outline"

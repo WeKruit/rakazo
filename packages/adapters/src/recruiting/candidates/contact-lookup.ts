@@ -13,6 +13,10 @@ export const FindEmailsInput = z.strictObject({
         name: z.string().trim().min(1).max(200),
         linkedin_url: z.string().trim().min(1).max(500),
         company: z.string().trim().max(200).optional(),
+        /** An address the person published on their own saved profile; used before any lookup. */
+        published_email: z
+          .strictObject({ address: z.string().trim().max(320), type: z.enum(["work", "personal"]) })
+          .optional(),
       }),
     )
     .min(1)
@@ -24,6 +28,11 @@ export const FindEmailsInput = z.strictObject({
   remaining_after: z.number().int().nonnegative().optional(),
   /** Search again people a source already found nothing for; only when the recruiter asks. */
   recheck: z.boolean().optional(),
+  /**
+   * The kind of address the recruiter asked for. Sources keep going for anyone still without
+   * one of this kind; an address of the other kind is kept and reported, never counted as found.
+   */
+  want: z.enum(["work", "personal"]).optional(),
 });
 /** People one call looks up; the rest are named in the result for the next call. */
 export const LOOKUP_BATCH = 50;
@@ -40,7 +49,7 @@ const PROVIDERS: readonly ContactProvider[] = ["fullenrich", "contactout", "lead
 const sourceOf = (provider: ContactProvider) => (PROVIDERS.indexOf(provider) + 1) as ContactSource;
 /** What each source did for this person, in the order they ran. */
 export type SourceAttempt = {
-  source: ContactSource | "saved";
+  source: ContactSource | "saved" | "profile";
   outcome: "found" | "not_found" | "skipped" | "failed" | "pending";
   detail?: string;
   /** A lookup still running: its id, read again by the next ask instead of a new paid lookup. */
@@ -60,6 +69,8 @@ export type FindEmailsResult = {
     verified: number;
     /** People no source was charged for, because every source already searched them before. */
     already_looked_up?: number;
+    /** With want: people who have only the other kind of address. */
+    other_type_only?: number;
     /** People sent to at least one paid source in this call. */
     paid_lookups: number;
     /** People whose lookup is still running; asking again reads the same lookup, unpaid. */
@@ -95,6 +106,7 @@ const CONTACTOUT = "https://api.contactout.com/v1/people/linkedin";
 const LEADMAGIC = "https://api.leadmagic.io/v1/people/personal-email-finder";
 const EMAIL = z.email();
 const SEARCHED_BEFORE = "searched before; nothing found";
+const ANSWERED_BEFORE = "searched before; no other kind of address";
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -166,11 +178,16 @@ export async function findEmails(
 ): Promise<FindEmailsResult> {
   const sleep = options.sleep ?? defaultSleep;
   const asked = input.people ?? [];
+  const want = input.want;
+  /** Whether a person has the kind of address asked for (any address when none was named). */
+  const has = (person: PersonContacts) =>
+    want ? person.emails.some((email) => email.type === want) : person.emails.length > 0;
   const later = asked.slice(LOOKUP_BATCH);
   const people: Person[] = asked.slice(0, LOOKUP_BATCH).map((person) => ({
     name: person.name,
     linkedin_url: person.linkedin_url,
     company: person.company,
+    published: person.published_email,
     key: linkedinPersonKey(person.linkedin_url),
     emails: [],
     lookups: [],
@@ -180,7 +197,12 @@ export async function findEmails(
     const address = email.address.trim().toLowerCase();
     if (!EMAIL.safeParse(address).success) return;
     if (person.emails.some((saved) => saved.address === address)) return;
-    person.emails.push({ address, type: email.type, status: email.status });
+    person.emails.push({
+      address,
+      type: email.type,
+      status: email.status,
+      ...(email.origin === "profile" ? { origin: email.origin } : {}),
+    });
   };
   for (const person of people) {
     if (!person.key)
@@ -194,16 +216,25 @@ export async function findEmails(
       for (const email of saved) add(person, email);
       person.lookups.push({ source: "saved", outcome: "found" });
     }
+    if (person.published) {
+      const before = person.emails.length;
+      add(person, { ...person.published, status: null, origin: "profile" });
+      if (person.emails.length > before) person.lookups.push({ source: "profile", outcome: "found" });
+    }
   }
   // A source that already searched a person and found nothing is never charged for them again.
   const open = (provider: ContactProvider) =>
     people.filter((person) => {
-      if (!person.key || person.emails.length) return false;
+      if (!person.key || has(person)) return false;
       // The next sources wait for a first-source lookup still running.
       if (person.lookups.some((lookup) => lookup.outcome === "pending")) return false;
       const source = sourceOf(provider);
       if (input.recheck || !options.searched?.get(person.key)?.has(source)) return true;
-      person.lookups.push({ source, outcome: "not_found", detail: SEARCHED_BEFORE });
+      person.lookups.push(
+        person.emails.length
+          ? { source, outcome: "skipped", detail: ANSWERED_BEFORE }
+          : { source, outcome: "not_found", detail: SEARCHED_BEFORE },
+      );
       return false;
     });
 
@@ -212,6 +243,10 @@ export async function findEmails(
   for (const provider of ["contactout", "leadmagic"] as const) {
     let down = false;
     for (const person of open(provider)) {
+      if (provider === "leadmagic" && want === "work") {
+        person.lookups.push({ source: 3, outcome: "skipped", detail: "finds personal addresses only" });
+        continue;
+      }
       if (down) {
         person.lookups.push({
           source: sourceOf(provider),
@@ -225,11 +260,12 @@ export async function findEmails(
     }
   }
 
-  const output = people.map(({ key: _key, company: _company, ...person }) => ({
+  const output = people.map(({ key: _key, company: _company, published: _published, ...person }) => ({
     ...person,
-    // Delivery-checked first, then personal before work.
+    // The kind asked for first, then delivery-checked, then personal before work.
     emails: person.emails.sort(
       (a, b) =>
+        Number(b.type === want) - Number(a.type === want) ||
         Number(b.status === "DELIVERABLE") - Number(a.status === "DELIVERABLE") ||
         Number(b.type === "personal") - Number(a.type === "personal"),
     ),
@@ -244,16 +280,22 @@ export async function findEmails(
   ).length;
   const looking = people.filter(
     (person) =>
-      !person.emails.length && person.lookups.some((lookup) => lookup.outcome === "pending"),
+      !has(person) && person.lookups.some((lookup) => lookup.outcome === "pending"),
   ).length;
+  const otherTypeOnly = want
+    ? output.filter((person) => person.emails.length && !has(person)).length
+    : 0;
   return {
     people: output,
     summary: {
       looked_up: output.length,
-      found: output.filter((person) => person.emails.length).length,
+      found: output.filter(has).length,
       verified: output.filter((person) =>
-        person.emails.some((email) => email.status === "DELIVERABLE"),
+        person.emails.some(
+          (email) => email.status === "DELIVERABLE" && (!want || email.type === want),
+        ),
       ).length,
+      ...(otherTypeOnly ? { other_type_only: otherTypeOnly } : {}),
       ...(skipped ? { already_looked_up: skipped } : {}),
       paid_lookups: charged.size,
       ...(looking ? { still_looking: looking } : {}),
@@ -273,7 +315,11 @@ export async function findEmails(
 }
 
 type Add = (person: PersonContacts, email: FoundEmail) => void;
-type Person = PersonContacts & { key: string | null; company?: string };
+type Person = PersonContacts & {
+  key: string | null;
+  company?: string;
+  published?: { address: string; type: "work" | "personal" };
+};
 /** Statuses after which a bulk lookup gives no result. */
 const BULK_ENDED = new Set(["CANCELED", "CREDITS_INSUFFICIENT", "RATE_LIMIT", "UNKNOWN"]);
 

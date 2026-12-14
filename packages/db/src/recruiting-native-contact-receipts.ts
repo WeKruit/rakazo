@@ -12,6 +12,8 @@ export type FoundEmail = {
   type: "work" | "personal";
   /** The source's own delivery check, e.g. DELIVERABLE; null when it gives none. */
   status: string | null;
+  /** Set when the person published it on their own saved profile; otherwise a lookup found it. */
+  origin?: "profile";
 };
 /** Receipts read per page: each holds a full provider answer, so most callers stop early. */
 const RECEIPT_PAGE = 20;
@@ -93,7 +95,7 @@ export async function* nativeMcpCreationReceipts(
 export type SavedContactLookups = {
   /** Emails already found. */
   emails: Map<string, FoundEmail[]>;
-  /** Sources that already searched for a person and found nothing; never charged again. */
+  /** Sources that already answered for a person, found or not; never charged again. */
   searched: Map<string, Set<ContactSource>>;
   /** Lookups still running when their call ended, read again instead of paid again. */
   jobs: Map<string, string>;
@@ -128,7 +130,12 @@ export function foldContactLookups(
     const key = recruitingLinkedinPersonKey(row.linkedinUrl.trim().slice(0, 4000));
     if (!key) continue;
     const emails = Array.isArray(row.emails)
-      ? (row.emails as FoundEmail[]).map(({ address, type, status }) => ({ address, type, status }))
+      ? (row.emails as FoundEmail[]).map(({ address, type, status, origin }) => ({
+          address,
+          type,
+          status,
+          ...(origin === "profile" ? { origin } : {}),
+        }))
       : [];
     if (emails.length && !into.emails.has(key)) into.emails.set(key, emails);
     for (const lookup of Array.isArray(row.lookups) ? row.lookups : []) {
@@ -138,7 +145,9 @@ export function foldContactLookups(
           ? attempt.source
           : EARLIER_SOURCE_NAMES[String(attempt?.provider)];
       if (!source) continue;
-      if (attempt?.outcome === "not_found")
+      // A source returns every address it has for a person at once, so one that answered is
+      // never asked again for another kind of address.
+      if (attempt?.outcome === "not_found" || attempt?.outcome === "found")
         into.searched.set(key, (into.searched.get(key) ?? new Set()).add(source));
       if (source !== 1 || attempt?.detail === "searched before; nothing found") continue;
       if (!firstSourceRead.has(key) && attempt?.outcome === "pending" && nonblank(attempt.job))

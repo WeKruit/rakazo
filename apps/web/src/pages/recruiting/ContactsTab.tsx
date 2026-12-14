@@ -479,7 +479,10 @@ export function ContactsTab(
                 <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
                   {contact.emails.map((email, emailIndex) => (
                     <li key={`${email.address}:${emailIndex}`}>
-                      {email.address} · {statusText(email.status)}
+                      {email.address}
+                      {email.type === "work" ? ` · ${t`Work`}` : email.type === "personal" ? ` · ${t`Personal`}` : ""}
+                      {email.origin === "profile" ? ` · ${t`From their profile`}` : ""} ·{" "}
+                      {email.status ? statusText(email.status) : t`Not checked`}
                     </li>
                   ))}
                   {contact.phones.length ? (
