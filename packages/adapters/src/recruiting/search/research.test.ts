@@ -512,6 +512,13 @@ describe("people-search agent runs", () => {
     const one = { name: "Ada Fake", linkedin_url: "https://www.linkedin.com/in/ada-fake" };
     expect(searchThatFoundNobody(finished([one]), server.endpoint)).toBeNull();
     expect(searchThatFoundNobody(finished([], "running"), server.endpoint)).toBeNull();
+    // Stage 12-14 thin compiler role: the third round returned one person with no LinkedIn
+    // profile; the save refused it and the collection retried 25 times while the request held its
+    // search slot, so nothing continued.
+    expect(searchThatFoundNobody(finished([{ name: "No Profile" }]), server.endpoint)).toMatchObject({
+      people: [],
+      note: SEARCH_RETURNED_NOBODY,
+    });
     const excluded = new Set(["linkedin:/in/ada-fake"]);
     expect(searchThatFoundNobody(finished([one]), server.endpoint, excluded)).toEqual({
       id: "agent_run_1",
@@ -1088,7 +1095,8 @@ describe("foldContactLookups", () => {
     expect(saved.searched.get("linkedin:/in/no-match")).toEqual(new Set([2, 3]));
     expect(saved.emails.get("linkedin:/in/found")).toEqual([
       { address: "a@x.test", type: "work", status: null },
-    ]);
+    ]);    // A source that answered gave every address it had, so it is not asked again either.
+    expect(saved.searched.get("linkedin:/in/found")).toEqual(new Set([1]));
   });
 
   it("keeps a lookup still running when its call ended, unless a newer one answered", () => {

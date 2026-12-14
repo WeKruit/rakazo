@@ -37,6 +37,7 @@ import { projectRecruitingCandidateProfiles } from "./recruiting/candidates/prof
 import type { TextJudge } from "./recruiting/judge/judge.js";
 import type { LanguageService } from "./recruiting/judge/language-evidence.js";
 import { gradeSuppliedPeople } from "./recruiting/candidates/supplied-people.js";
+import { rejudgeSavedPeople } from "./recruiting/candidates/rejudge-saved.js";
 import { runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
 import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
@@ -191,6 +192,19 @@ export function createBackgroundJobHandlers(deps: {
     "recruiting_quick_search.run": async (payload) => {
       if (!deps.artifacts) return;
       await runQuickPeopleSearch(
+        {
+          prisma: deps.prisma,
+          artifacts: deps.artifacts,
+          jobs: deps.jobs,
+          events: deps.events,
+          judge: deps.judge,
+        },
+        payload,
+      );
+    },
+    "recruiting_recheck.rejudge": async (payload) => {
+      if (!deps.artifacts) return;
+      await rejudgeSavedPeople(
         {
           prisma: deps.prisma,
           artifacts: deps.artifacts,

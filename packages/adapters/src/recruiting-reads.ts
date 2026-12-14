@@ -2233,7 +2233,12 @@ export async function getRecruitingCorrespondence(
             linkedinUrl,
             emails: entry.emails.map((email) => {
               const value = correspondenceRecord(email);
-              return { address: value?.address, status: value?.status ?? null };
+              return {
+                address: value?.address,
+                status: value?.status ?? null,
+                type: value?.type === "work" || value?.type === "personal" ? value.type : null,
+                ...(value?.origin === "profile" ? { origin: "profile" as const } : {}),
+              };
             }),
             phones: [],
             source: source.name,
@@ -2301,7 +2306,7 @@ export async function getRecruitingCorrespondence(
             .filter((email) => email !== null && email !== undefined)
             .map((email) => {
               const value = correspondenceRecord(email);
-              return { address: value?.email, status: value?.status };
+              return { address: value?.email, status: value?.status, type: "work" as const };
             });
           const contact = RecruitingCorrespondenceSchema.shape.contacts.element.safeParse({
             candidateKey,

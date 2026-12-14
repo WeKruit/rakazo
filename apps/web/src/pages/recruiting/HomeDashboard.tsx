@@ -639,6 +639,59 @@ function OverviewSkeleton() {
   );
 }
 
+/**
+ * The roles waiting on the recruiter: a send to approve or a question to answer, from the same
+ * pending-card fact the role list and the Kruit dock read (PM fieldbook 12-14: Home should show
+ * what needs a decision). Each row opens the role, where the original card is answered.
+ */
+function NeedsAttention({
+  groups,
+  onOpenRole,
+}: {
+  groups: readonly Group[];
+  onOpenRole: (groupId: string) => void;
+}) {
+  const { t } = useLingui();
+  const waiting = groups.filter((group) => group.attention ?? group.needsInput);
+  if (!waiting.length) return null;
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>
+          <h2>
+            <Trans>Needs your attention</Trans>
+          </h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="px-2">
+        <ul aria-label={t`Needs your attention`}>
+          {waiting.map((group) => (
+            <li key={group.id}>
+              <Button
+                variant="ghost"
+                className="h-auto w-full justify-start gap-3 px-2 py-2 text-start font-normal"
+                onClick={() => onOpenRole(group.id)}
+              >
+                <span className="min-w-0 flex-1 truncate" dir="auto">
+                  {group.name}
+                </span>
+                <Badge variant="secondary" className="shrink-0 font-normal">
+                  {group.attention === "approval" ? (
+                    <Trans>Needs approval</Trans>
+                  ) : (
+                    <Trans>Needs your response</Trans>
+                  )}
+                </Badge>
+                <ChevronRight size={15} aria-hidden="true" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
 /** The recruiting Home: a greeting, shortlist and outreach numbers, and recent roles. */
 export function HomeDashboard({
   userName,
@@ -757,6 +810,7 @@ export function HomeDashboard({
           </div>
         </div>
         <SetupChecklist />
+        <NeedsAttention groups={selectedGroups} onOpenRole={onOpenRole} />
         <div className="grid items-start gap-6 md:grid-cols-2">
           <Card size="sm">
             <CardHeader>

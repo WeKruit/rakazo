@@ -713,6 +713,15 @@ export interface BackgroundJobPayloads {
   "recruiting_companies.read": Record<string, never>;
   /** Read and grade the people a recruiter supplied by profile link (one link, or a CSV). */
   "recruiting_supplied_people.grade": { threadId: string; botId: string; effectId: string };
+  /** Re-read shown people's saved profiles against changed hard requirements (user card 12-14). */
+  "recruiting_recheck.rejudge": {
+    threadId: string;
+    botId: string;
+    runId: string;
+    roleId: string;
+    requirementsRevision: number;
+    candidateKeys: string[];
+  };
   /** Bring a people-search agent run that outlived its turn back to the agent that started it. */
   "recruiting_agent_run.wait": { threadId: string; botId: string; agentRunId: string };
   /** Tell a conversation once when the sending mailbox a send waited on becomes active. */

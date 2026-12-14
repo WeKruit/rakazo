@@ -1229,6 +1229,8 @@ export type RecruitingProfilesToolInput = z.infer<typeof RecruitingProfilesToolI
 export const RecruitingCandidateQualificationSchema = z.strictObject({
   state: z.enum(["verified", "pending", "ineligible"]),
   reason: z.string(),
+  /** Counted by the search's grade: how many current hard requirements have no sourced confirmation. */
+  unconfirmed: z.number().int().positive().optional(),
 });
 export type RecruitingCandidateQualification = z.infer<
   typeof RecruitingCandidateQualificationSchema
@@ -1246,7 +1248,13 @@ export const RecruitingCandidateSchema = z.strictObject({
   email: z.string().nullable().optional(),
   contactLookup: z.union([
     z.enum(["not_looked_up", "none_found"]),
-    z.object({ address: z.string(), type: z.string().nullable(), status: z.string().nullable() }),
+    z.object({
+      address: z.string(),
+      type: z.string().nullable(),
+      status: z.string().nullable(),
+      /** The person published it on their own profile; otherwise a lookup found it. */
+      origin: z.literal("profile").optional(),
+    }),
   ]).optional(),
   qualification: RecruitingCandidateQualificationSchema.optional(),
   ranking: RecruitingCandidateRankingSchema.optional(),
@@ -2050,7 +2058,16 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
       candidateKey: RecruitingId,
       imported: z.literal(true).optional(),
       linkedinUrl: z.httpUrl().nullable(),
-      emails: z.array(z.strictObject({ address: z.email(), status: z.string().nullable() })),
+      emails: z.array(
+        z.strictObject({
+          address: z.email(),
+          status: z.string().nullable(),
+          /** work or personal, as the source said; absent on older and imported records. */
+          type: z.enum(["work", "personal"]).nullable().optional(),
+          /** The person published it on their own profile; otherwise a lookup found it. */
+          origin: z.literal("profile").optional(),
+        }),
+      ),
       phones: z.array(z.strictObject({ number: z.string(), type: z.string().nullable() })),
       source: z.string(),
       checkedAt: IsoDate,

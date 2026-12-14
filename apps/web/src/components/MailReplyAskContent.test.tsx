@@ -87,7 +87,7 @@ async function type(element: HTMLInputElement | HTMLTextAreaElement, value: stri
 }
 it("shows the candidate's reply before approval and links the same original", async () => {
   const view = await mount({ ...reply, inReplyTo: {
-    ...reply.inReplyTo, receivedContent: { text: "Can you share the salary range?", isSnippet: false },
+    ...reply.inReplyTo, direction: "received", receivedContent: { text: "Can you share the salary range?", isSnippet: false },
   } });
   try {
     expect(view.container.textContent).toContain("Candidate replied");
@@ -98,6 +98,29 @@ it("shows the candidate's reply before approval and links the same original", as
     expect(view.onAnswer).not.toHaveBeenCalled();
   } finally {
     await view.close();
+  }
+});
+it("never calls the recruiter's own earlier email a candidate reply", async () => {
+  for (const [direction, heading] of [["sent", "Follow-up draft"], [undefined, "Email draft"]] as const) {
+    const view = await mount({
+      ...reply,
+      to: ["casey@example.test"],
+      inReplyTo: {
+        ...reply.inReplyTo,
+        sender: "team@sender.example",
+        ...(direction ? { direction } : {}),
+        receivedContent: { text: "Our first email.", isSnippet: false },
+      },
+    });
+    try {
+      const header = view.container.querySelector("button[aria-controls]")?.textContent;
+      expect(header).toContain(heading);
+      expect(header).toContain("casey@example.test");
+      expect(header).not.toContain("team@sender.example");
+      expect(view.container.textContent).not.toContain("Candidate replied");
+    } finally {
+      await view.close();
+    }
   }
 });
 it("edits only body and Cc, submits once on Send, then shows actual persisted sent content", async () => {

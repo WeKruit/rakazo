@@ -3576,7 +3576,7 @@ it("opens a normal recruiting role on native candidate results and restores coll
   expect(contactDraft.value).toBe("");
   expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
     groupId: "group-1",
-    text: expect.stringContaining("Find this person's work email from saved evidence"),
+    text: expect.stringContaining("Find an email for this person, starting with an address on their saved profile"),
     recruitingContext: {
       roleTitle: "Systems engineer",
       contact: {

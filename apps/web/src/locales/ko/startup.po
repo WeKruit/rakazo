@@ -2066,6 +2066,7 @@ msgstr ""
 msgid "Email conversations"
 msgstr ""
 
+#: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email draft"
@@ -2385,6 +2386,10 @@ msgstr ""
 
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "Fixed date"
+msgstr ""
+
+#: src/components/MailReplyAskContent.tsx
+msgid "Follow-up draft"
 msgstr ""
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx

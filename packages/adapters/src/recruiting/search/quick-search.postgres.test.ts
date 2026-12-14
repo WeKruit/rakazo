@@ -11,6 +11,7 @@ import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { runQuickPeopleSearch } from "./quick-search.js";
 import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
 import { gradeSuppliedPeople } from "../candidates/supplied-people.js";
+import { rejudgeSavedPeople, savedProfileTexts } from "../candidates/rejudge-saved.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -233,6 +234,44 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     const rechecked = (await recruiting.roleRequestFacts(prisma, scope, [roleId])).get(roleId)!;
     expect(rechecked.candidates.get("linkedin:/in/ada")?.state).toBe("verified");
     expect(rechecked.openRequirements.get("linkedin:/in/ada")).toEqual(["Worked at a payments company"]);
+
+    // PM review 12-14 (T15): after the requirement change, people already shown are re-read from
+    // their saved profile by the judge (the recruiter's card), and that re-check's grade replaces
+    // the first one (P2). Someone already re-checked at these requirements is not read again.
+    const texts = await savedProfileTexts(prisma, actor, roleId, ["linkedin:/in/ada", "linkedin:/in/bo", "linkedin:/in/nobody"]);
+    expect([...texts.keys()].sort()).toEqual(["linkedin:/in/ada", "linkedin:/in/bo"]);
+    expect(texts.get("linkedin:/in/bo")).toBe("Linux admin.");
+    wakeSessions.mockClear();
+    const rejudge = vi.fn(async (_state: Record<string, unknown>, questions: readonly { id: string }[]) =>
+      new Map(questions.map((q) => [q.id, { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Linux admin." }])),
+    );
+    await rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
+      { threadId: thread.id, botId, runId: run.id, roleId, requirementsRevision: after.revision, candidateKeys: ["linkedin:/in/ada", "linkedin:/in/bo"] },
+    );
+    expect(rejudge).toHaveBeenCalledTimes(1);
+    expect(String(rejudge.mock.calls[0]![0].profile)).toContain("Linux admin.");
+    expect(rejudge.mock.calls[0]![1].map((q) => q.id)).toEqual(["k8s", "fintech"]);
+    const regraded = await recruiting.readOriginalExaGrades(prisma, roleId);
+    expect(regraded.get("linkedin:/in/bo")).toMatchObject({ grade: "Strong", score: 100 });
+    // The role is told, with the saved facts, as when the search's own re-check finishes.
+    const notices = await prisma.sessionInput.findMany({
+      where: { session: { threadId: thread.id }, payload: { path: ["wakeKey"], string_starts_with: "recruiting-rejudge:" } },
+      select: { payload: true },
+    });
+    expect(notices).toHaveLength(1);
+    expect(JSON.stringify(notices[0]!.payload)).toContain('\\"candidateKey\\":\\"linkedin:/in/bo\\"');
+    expect(wakeSessions).toHaveBeenCalled();
+    // A replayed job, or one queued under older requirements, reads nobody again.
+    await rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
+      { threadId: thread.id, botId, runId: run.id, roleId, requirementsRevision: after.revision, candidateKeys: ["linkedin:/in/bo"] },
+    );
+    await rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
+      { threadId: thread.id, botId, runId: run.id, roleId, requirementsRevision: after.revision - 1, candidateKeys: ["linkedin:/in/ada"] },
+    );
+    expect(rejudge).toHaveBeenCalledTimes(1);
   });
 
   it("offers people already in our pool (any account's) to a new role first, reuses only those who really fit, and pays only for the rest", async () => {

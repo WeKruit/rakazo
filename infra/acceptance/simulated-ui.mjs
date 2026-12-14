@@ -689,6 +689,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         ...(panel && await panel.evaluate(node => node.matches('[role="dialog"], [role="alertdialog"], dialog[open]'))
           ? { dialogOpen: true } : {}),
         chatComposerVisible: await (panel ?? page).getByTestId("composer-bar").last().isVisible(),
+        // A failed turn shows under the composer, not as a chat message (board T11 12-14: the play
+        // read only messages and reported silence while the strip said the reply stopped).
+        ...await (async () => {
+          const strip = (panel ?? page).getByTestId("composer-error").last();
+          return await strip.isVisible().catch(() => false) ? { composerError: (await strip.innerText()).trim() } : {};
+        })(),
         // The role chat opens beside Results (docked or stacked panel); the address does not change.
         ...(await conversationBeside()),
         ...(openedLink ? { openedLink } : {}),

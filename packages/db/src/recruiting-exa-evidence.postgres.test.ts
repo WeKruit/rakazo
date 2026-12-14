@@ -1539,6 +1539,30 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           remaining: 2,
           searchDelivery: "pending",
         });
+        // A notice is delivered once (nextTerminalDeliveryKey): once the role's turn on it has
+        // completed, no chat update is coming, and the request reads as open, not "preparing"
+        // (prod 12-14: "Preparing chat update" beside a stopped 115 / 200, and the collected
+        // search's continuation was skipped because a delivery still read as pending).
+        const delivered = (await wakes()).at(-1)!;
+        await prisma.run.create({
+          data: {
+            id: delivered.id,
+            userId,
+            spaceId,
+            botId,
+            threadId: f.thread.id,
+            status: "completed",
+            trigger: "recruiting_research",
+            modelId: "local-protocol",
+            modelProvider: "anthropic",
+            completedAt: new Date(start + 900_001),
+          },
+        });
+        await prisma.sessionInput.update({
+          where: { id: delivered.id },
+          data: { operationId: delivered.id, deliveredAt: new Date() },
+        });
+        expect((await roleRequestProgress(prisma, scope)).searchDelivery).toBeUndefined();
         expect(methods.filter((m) => m === "POST")).toHaveLength(1);
         expect(methods.filter((m) => m === "GET")).toHaveLength(1);
         expect(
@@ -4400,6 +4424,48 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
     expect(grades.get(originalKey)).toMatchObject({ providerEffectId: gradedBy });
     expect([...grades.values()].filter((g) => g.providerEffectId === fakeId)).toEqual([]);
+    if (recheckFile) return;
+    // PM fieldbook 12-14: a re-check bound to earlier requirements that returns after the re-check
+    // under the current ones never replaces the current one's grade.
+    const connector = await prisma.mcpServer.findUniqueOrThrow({ where: { id: server.id } });
+    const staleBody = {
+      ...second,
+      id: `${body.id}_stale`,
+      output: {
+        ...second.output,
+        structured: {
+          people: second.output.structured.people.map((person: Record<string, unknown>) => ({
+            ...person,
+            match_tier: "Uncertain",
+            match_score: 12,
+            fit_reasons: "Rechecked under the removed requirement.",
+          })),
+        },
+      },
+    };
+    const stale = await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: f.run.id,
+        kind: "mcp",
+        status: "completed",
+        idempotencyKey: `stale-recheck-read-${suffix}`,
+        request: boundDirectApprovalRequest(
+          { ...route, resourceRevision: connector.revision },
+          { runId: staleBody.id },
+          "__rakazoCatalogTool",
+        ) as Prisma.InputJsonValue,
+        result: envelope(staleBody, {
+          ...recheck,
+          requirementsRevision: 2,
+          creationKey: `stale-recheck-${suffix}`,
+        }) as Prisma.InputJsonValue,
+      },
+    });
+    await save(stale.id, 3, `stale-recheck-save-${suffix}`);
+    expect(
+      (await recruiting.readOriginalExaGrades(prisma, roleId, [candidateKey])).get(candidateKey),
+    ).toMatchObject({ providerEffectId: targeted.id, grade: "Strong", score: 91 });
   });
   it("reserves only the genuine shortage while original language checks settle", async () => {
     const hard = {
