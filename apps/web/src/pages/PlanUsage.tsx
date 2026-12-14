@@ -28,14 +28,17 @@ export function PlanUsage({ plan, onChanged }: { plan: Plan; onChanged?: () => v
           <PlanMeter key={meter.key} name={meter.name} value={meter.value} />
         ))}
       </ul>
-      {plan.mailboxes.used === 0 ? <FreeAddress onChanged={onChanged} /> : null}
+      <FreeAddress held={plan.mailboxes.used} onChanged={onChanged} />
       <MailboxPurchase onChanged={onChanged} />
     </section>
   );
 }
 
-/** An account without a sending address asks for its free one here too (as on Home). */
-function FreeAddress({ onChanged }: { onChanged?: () => void }) {
+/**
+ * An account without a sending address asks for its free one here too (as on Home); after asking,
+ * it sees the addresses it got.
+ */
+function FreeAddress({ held, onChanged }: { held: number; onChanged?: () => void }) {
   const [request, setRequest] = useState<FreeAddressRequest | null | undefined>(undefined);
   useEffect(() => {
     let active = true;
@@ -49,7 +52,7 @@ function FreeAddress({ onChanged }: { onChanged?: () => void }) {
       active = false;
     };
   }, []);
-  if (request === undefined) return null;
+  if (request === undefined || (request === null && held > 0)) return null;
   return (
     <SendingAddressClaim
       request={request}

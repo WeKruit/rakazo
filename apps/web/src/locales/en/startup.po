@@ -2140,8 +2140,12 @@ msgid "Emails sent"
 msgstr "Emails sent"
 
 #: src/pages/recruiting/SendingAddressClaim.tsx
-msgid "Emails to candidates go out from {email}"
-msgstr "Emails to candidates go out from {email}"
+msgid "Emails to candidates go out from"
+msgstr "Emails to candidates go out from"
+
+#: src/pages/recruiting/SendingAddressClaim.tsx
+msgid "Emails to candidates go out from these {0} addresses"
+msgstr "Emails to candidates go out from these {0} addresses"
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Emails to send"

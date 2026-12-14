@@ -471,9 +471,13 @@ export async function fulfilMailboxOrders(deps: Deps, userId: string): Promise<D
 
 /** The account's request for its free address, as the recruiter sees it; null before one. */
 export async function freeAddressRequest(
-  prisma: Pick<PrismaClient, "accountMailboxOrder">,
+  prisma: Pick<PrismaClient, "accountMailboxOrder" | "sendingMailboxAssignment">,
   userId: string,
-): Promise<{ state: "setting_up" | "ready" | "failed"; email: string | null } | null> {
+): Promise<{
+  state: "setting_up" | "ready" | "failed";
+  email: string | null;
+  addresses: string[];
+} | null> {
   const order = await prisma.accountMailboxOrder.findUnique({
     where: { userId_pack: { userId, pack: FREE_ADDRESS_PACK } },
     select: { status: true, email: true },
@@ -485,7 +489,18 @@ export async function freeAddressRequest(
       : order.status === "failed" || order.status === "released"
         ? "failed"
         : "setting_up";
-  return { state, email: order.email };
+  // Every address the account holds once it is ready, so a claim that gave several shows them all.
+  const addresses =
+    state === "ready"
+      ? (
+          await prisma.sendingMailboxAssignment.findMany({
+            where: { userId },
+            orderBy: [{ createdAt: "asc" }, { email: "asc" }],
+            select: { email: true },
+          })
+        ).map((row) => row.email)
+      : [];
+  return { state, email: order.email, addresses };
 }
 
 /**

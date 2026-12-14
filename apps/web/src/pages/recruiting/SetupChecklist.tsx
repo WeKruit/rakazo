@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
 import { Button, cn, Skeleton } from "@rakazo/ui-web";
 import { CheckCircle2, Circle } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { SendingAddressClaim } from "./SendingAddressClaim";
 import { OpenConnectionsContext } from "./shared";
@@ -30,6 +30,8 @@ export function SetupChecklist() {
   const { t } = useLingui();
   const openConnections = useContext(OpenConnectionsContext);
   const [setup, setSetup] = useState<Setup | null | undefined>(undefined);
+  // Finishing the last step here keeps the list on screen, so the recruiter sees what they got.
+  const shownIncomplete = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -52,7 +54,8 @@ export function SetupChecklist() {
   const sending = setup.sendingIncluded || setup.sendingAddress !== null;
   const steps = [...(sending ? [setup.sendingAddress !== null] : []), setup.calendar];
   const done = steps.filter(Boolean).length;
-  if (done === steps.length) return null;
+  if (done === steps.length && !shownIncomplete.current) return null;
+  shownIncomplete.current = true;
 
   return (
     <section
@@ -76,14 +79,14 @@ export function SetupChecklist() {
             done={setup.sendingAddress !== null}
             title={t`Sending address`}
             detail={
-              setup.sendingAddress
-                ? t`Emails to candidates go out from ${setup.sendingAddress}`
-                : setup.addressRequest
-                  ? null
+              setup.addressRequest
+                ? null
+                : setup.sendingAddress
+                  ? t`Emails to candidates go out from ${setup.sendingAddress}`
                   : t`The name candidates see`
             }
           >
-            {setup.sendingAddress ? null : (
+            {setup.sendingAddress && !setup.addressRequest ? null : (
               <SendingAddressClaim
                 request={setup.addressRequest}
                 onRequested={(addressRequest) =>
