@@ -48,6 +48,12 @@ and version of any referenced text file. Only independent reviewers receive thes
 A missing session, unavailable read, or ambiguous role is recorded as unobserved. Existing
 shared and customer accounts are excluded.
 
+Candidate evaluation (who is worth contacting, read at a fixed K): `people-quality.mjs` judges a
+play's Results and replays frozen labelled sets (`node infra/acceptance/people-quality.mjs --replay <set.json>`);
+`grade-experiment.mts` re-grades frozen people with the production re-check request, one change per
+variant, and compares against a baseline (`node --import tsx infra/acceptance/grade-experiment.mts run|report|summary ...`;
+plan and variants in `docs/superpowers/plans/2026-12-14-candidate-evaluation.md`).
+
 Search and latency: `recruiting-latency.mjs`, `first10-suite.mjs`, `global-recruiting.mjs`,
 `global-recruiting-chat.mjs`, `tool-timing.mjs`, `slow-tool.mjs`.
 
