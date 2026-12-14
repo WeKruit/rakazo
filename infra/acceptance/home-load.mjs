@@ -4,7 +4,7 @@
 //
 //   RAKAZO_ORIGIN=<public origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… [RAKAZO_SESSION_FILE=…] \
 //   node infra/acceptance/home-load.mjs [--shell-ms 6000] [--roles-ms 10000] [--overview-ms 15000] \
-//     [--view-ms 15000] [--view-complete-ms 45000] [--views contacts,sequence,inbox,interview]
+//     [--view-ms 15000] [--view-complete-ms 45000] [--views contacts,inbox,interview]
 //
 // Measures, from navigation start: the greeting (page shell), the sidebar's role list, and the
 // first Overview numbers. Then opens Contacts, Sequence, Inbox and Interview for all roles, the
@@ -38,7 +38,7 @@ const viewBudget = option("--view-ms", 15_000);
 const completeBudget = option("--view-complete-ms", 45_000);
 const viewsAt = args.indexOf("--views");
 const views =
-  viewsAt >= 0 ? args[viewsAt + 1].split(",") : ["contacts", "sequence", "inbox", "interview"];
+  viewsAt >= 0 ? args[viewsAt + 1].split(",") : ["contacts", "inbox", "interview"];
 // People and companies on these pages can be called Autumn or Apollo, so only supplier-only names count.
 const VENDORS =
   /\b(?:exa|coresignal|fullenrich|contactout|leadmagic|instantly|composio|juicebox|serper)\b/i;
@@ -152,7 +152,7 @@ try {
   }
   const homeFailed = failed;
   for (const view of views) {
-    const mainTestId = view === "sequence" ? "account-sequences" : "account-recruiting-view";
+    const mainTestId = "account-recruiting-view";
     if (view === "contacts") {
       // Right after a release the account's Contacts list may still be built for the first
       // time; the list answers preparing:true and the page shows its loading state. Wait for

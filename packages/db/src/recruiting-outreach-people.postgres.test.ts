@@ -123,6 +123,14 @@ describePostgres("outreach people (PostgreSQL)", () => {
     expect(page.nextOffset).toBe(1);
     // Counts cover everyone the read matches, not only the page shown.
     expect(page.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
+    // Only the people still waiting to be emailed, with counts over everyone.
+    const waiting = await db.readSentPeople(prisma, actor, {
+      status: "waiting",
+      offset: 0,
+      limit: 5,
+    });
+    expect(waiting.items.map((person) => person.email)).toEqual(["ann@x.test"]);
+    expect(waiting.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
     // The role's sends not observed since a time, for this account only.
     const bound = await Promise.all(
       ["c-1", "c-none"].map((campaignId) =>

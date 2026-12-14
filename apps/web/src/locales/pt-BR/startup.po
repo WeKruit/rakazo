@@ -692,6 +692,11 @@ msgid "Back"
 msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/Shell.tsx
+msgid "Back to emails"
+msgstr ""
+
+#: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/InboxTab.tsx
 msgid "Back to inbox"
 msgstr ""
@@ -2057,6 +2062,10 @@ msgstr "Permissões de contato por e-mail para {name}"
 msgid "Email content unavailable."
 msgstr ""
 
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Email conversations"
+msgstr ""
+
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email draft"
@@ -3165,6 +3174,10 @@ msgstr ""
 msgid "Needs your attention"
 msgstr "Precisa da sua atenção"
 
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Needs your reply"
+msgstr ""
+
 #: src/pages/shell/KruitDock.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Needs your response"
@@ -3498,6 +3511,10 @@ msgstr ""
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Nothing has been sent or scheduled yet."
+msgstr ""
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "Nothing scheduled to send"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
@@ -6064,6 +6081,10 @@ msgstr ""
 
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Wait for this role to finish loading before saving."
+msgstr ""
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Waiting for reply"
 msgstr ""
 
 #: src/pages/recruiting/CrmWorkbench.tsx

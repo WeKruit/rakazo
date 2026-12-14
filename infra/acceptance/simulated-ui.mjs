@@ -51,7 +51,6 @@ export function roleForStop(groups, chat) {
 export const ACCOUNT_PAGES = [
   "contacts",
   "shortlist",
-  "sequence",
   "inbox",
   "interview",
   "analytics",

@@ -3886,6 +3886,10 @@ msgid "No emails sent yet."
 msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No emails yet"
+msgstr ""
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No emails yet."
 msgstr ""
@@ -3946,6 +3950,10 @@ msgstr "В этом развертывании не настроен катал�
 msgid "No matching artifacts on this page."
 msgstr ""
 
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No matching emails"
+msgstr ""
+
 #: src/pages/ModelSettingsControls.tsx
 msgid "No matching models"
 msgstr "Нет подходящих моделей"
@@ -3961,6 +3969,10 @@ msgstr "Сообщений с {peerBotName} пока нет."
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
 msgstr "Каталога моделей нет."
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No one to hear back from"
+msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -4212,6 +4224,10 @@ msgstr ""
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Nothing is still running"
+msgstr ""
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Nothing needs your reply"
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx

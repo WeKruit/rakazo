@@ -3886,6 +3886,10 @@ msgid "No emails sent yet."
 msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No emails yet"
+msgstr ""
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No emails yet."
 msgstr ""
@@ -3946,6 +3950,10 @@ msgstr "इस डिप्लॉयमेंट पर कोई प्रब�
 msgid "No matching artifacts on this page."
 msgstr ""
 
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No matching emails"
+msgstr ""
+
 #: src/pages/ModelSettingsControls.tsx
 msgid "No matching models"
 msgstr ""
@@ -3961,6 +3969,10 @@ msgstr "{peerBotName} के साथ अभी कोई संदेश न�
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "No model catalog is available."
 msgstr "कोई मॉडल कैटलॉग उपलब्ध नहीं है।"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No one to hear back from"
+msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -4213,6 +4225,10 @@ msgstr ""
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Nothing is still running"
 msgstr "कुछ भी नहीं चल रहा"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Nothing needs your reply"
+msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
