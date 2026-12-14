@@ -279,6 +279,8 @@ export const MailReplySchema = z.strictObject({
     threadId: z.string().nullable(),
     subject: z.string().nullable(),
     sender: z.string().nullable(),
+    /** Who wrote the email this card answers: the person ("received") or this mailbox ("sent"). Older cards omit it. */
+    direction: z.enum(["received", "sent"]).optional(),
     receivedContent: z.object({ text: z.string(), isSnippet: z.boolean() }).optional(),
     /** The role's own reading of the original, quoted from it when it addressed the assistant. */
     instructionsToAssistant: z.string().optional(),
