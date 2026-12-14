@@ -1,3 +1,5 @@
+SET statement_timeout = 0;
+
 -- Companies people worked at, one row per company the people search identifies by its own stable
 -- id, linked to each saved profile's jobs (many people per company, many companies per person).
 -- Company facts are public and shared by every account; which account found a person stays on
