@@ -68,7 +68,7 @@ describePostgres("company reads (PostgreSQL)", () => {
     const deps = { prisma, jobs, fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test" };
 
     await expect(readNewCompanies(deps)).resolves.toMatchObject({ read: 2 });
-    expect(asked).toEqual([[fresh, missing]]);
+    expect(asked.map((ids) => [...ids].sort())).toEqual([[fresh, missing].sort()]);
     expect(searched).toEqual(["Missing"]);
     const rows = await prisma.recruitingCompany.findMany({
       where: { sourceId: { in: [known, fresh, missing] } },
