@@ -832,7 +832,7 @@ export function AccountInbox({
               conversationEmails.length > 0 &&
               ownRoles.find((role) => role.id === selected.roleId)?.groupId ? (
                 <ThreadReply
-                  key={selected.key}
+                  key={`reply:${selected.key}`}
                   onSend={(text) => {
                     const incoming =
                       conversationEmails.find((item) => item.direction === "received") ?? email;
