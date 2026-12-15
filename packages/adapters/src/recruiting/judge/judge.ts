@@ -92,7 +92,7 @@ export type CriterionVerdict = {
 };
 
 const CRITERION_CHOICES = {
-  strong: "The profile states it clearly, with detail or years",
+  strong: "The profile clearly shows they meet it: stated with detail or years, or settled by a fact it states",
   partial: "The profile shows it only briefly, partly or by an indirect hint",
   silent: "The profile says nothing either way about it",
   opposite: "The profile shows the person does not meet it",
@@ -237,7 +237,7 @@ export function typeSafeJudge(
                       }
                     : {
                         type: "choice",
-                        instructions: `Does this person's profile show: ${requirement.statement}?`,
+                        instructions: `Does this person's profile show that they meet this requirement: ${requirement.statement}? A requirement that the person is not something, or does not work somewhere, is settled by what the profile states they are or where they work now.`,
                         criteria: CRITERION_CHOICES,
                       },
                 ]),
