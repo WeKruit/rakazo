@@ -617,7 +617,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     async view(limit = 3500) {
       await settle();
       const panel = await activePanel();
-      const surface = panel ?? page.locator("main, body:not(:has(main))").first();
+      // The visible <main>: the conversation shell stays mounted, hidden, under Home (U12).
+      const surface = panel ?? page.locator("main:visible, body:not(:has(main:visible))").first();
       const { text, chatMessage } = await surface.evaluate(async (surface, limit) => {
         const readText = element => {
           let text = element.innerText;
