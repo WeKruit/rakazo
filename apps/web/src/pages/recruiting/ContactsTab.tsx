@@ -4,6 +4,7 @@ import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { Bookmark, Sparkles, Upload, UserPlus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { EmailNotice } from "../../components/EmailNotice";
 import { ListPager } from "../../components/ListPager";
 import { rpc } from "../../lib/rpc";
 import { AddCandidateDialog } from "./AddCandidateDialog";
@@ -536,6 +537,7 @@ export function ContactsTab(
                       {email.type === "work" ? ` · ${t`Work`}` : email.type === "personal" ? ` · ${t`Personal`}` : ""}
                       {email.origin === "profile" ? ` · ${t`From their profile`}` : ""} ·{" "}
                       {email.status ? statusText(email.status) : t`Not checked`}
+                      <EmailNotice notice={email.notice} className="ms-2" />
                     </li>
                   ))}
                   {contact.phones.length ? (

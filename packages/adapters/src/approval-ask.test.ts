@@ -426,6 +426,29 @@ describe("buildApprovalAskBlock", () => {
     expect(block.detail).toContain("To (101)");
     for(const person of recipients) expect(block.detail).toContain(person.firstEmail.body);
   });
+  it("carries each recipient's address notice onto the reviewed emails", () => {
+    const block = buildApprovalAskBlock("e", "instantly__demo__activate_campaign", {}, [], {
+      oneTimeOnly: true,
+      instantlyActivation: {
+        campaignName: "Engineer",
+        status: "Draft",
+        mailbox: "from@example.test",
+        recipients: [
+          { name: "Ada", email: "ada@example.test", addressNotice: "someone_else" },
+          { name: "Bo", email: "bo@example.test" },
+        ],
+        recipientCount: 2,
+        stopOnReply: true,
+        schedule: null,
+        firstEmail: { subject: "Hi", body: "Open to a chat?" },
+      },
+    });
+    expect(block.reviewedEmails?.map(({ to, notice }) => ({ to, notice }))).toEqual([
+      { to: ["ada@example.test"], notice: "someone_else" },
+      { to: ["bo@example.test"], notice: undefined },
+    ]);
+  });
+
   it("shows the first email on the activation card, or that there is none", () => {
     const display = {
       campaignName: "Founding Engineer",

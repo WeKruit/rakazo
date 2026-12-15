@@ -6,6 +6,7 @@ import {
   readRoleCrmDecisionPeople,
   readRolePeople,
   roleRequestState,
+  savedEmailJudgement,
   selectRolePeople,
 } from "@rakazo/db";
 import { bestLookedUpEmail, lookedUpContacts } from "../search/research.js";
@@ -121,6 +122,7 @@ export async function readRecruitingCandidatePage(
         type: found.type,
         status: found.status,
         ...(found.origin === "profile" ? { origin: found.origin } : {}),
+        ...savedEmailJudgement(found),
       };
     } else {
       const searched = [linkedinPersonKey(candidate.linkedinUrl), candidate.candidateKey].some(

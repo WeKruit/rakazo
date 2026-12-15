@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { RecruitingCandidate } from "@rakazo/contracts";
 import {
   Badge,
   Button,
@@ -788,7 +789,11 @@ export function CandidateDirectory({
                 ) : null}
                 {!hiddenColumns.has("contact") ? (
                   <td className="px-3 py-2">
-                    <ContactCell email={row.email} phone={row.crm?.phone} />
+                    <ContactCell
+                      email={row.email}
+                      phone={row.crm?.phone}
+                      notice={lookupNotice(row.sourced?.contactLookup, row.email)}
+                    />
                   </td>
                 ) : null}
                 {!hiddenColumns.has("profiles") ? (
@@ -925,4 +930,9 @@ export function CandidateDirectory({
       {view === "board" ? <CandidateWindowEnd footer={footer} onEndReached={onEndReached} /> : null}
     </div>
   );
+}
+
+/** The lookup's doubt about the address a row shows, when the shown address is the looked-up one. */
+function lookupNotice(lookup: RecruitingCandidate["contactLookup"], email: string | null | undefined) {
+  return typeof lookup === "object" && lookup.address === email ? lookup.notice : undefined;
 }
