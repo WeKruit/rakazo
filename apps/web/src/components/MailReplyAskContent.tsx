@@ -5,7 +5,7 @@ import { Badge, Button, Input, Textarea } from "@rakazo/ui-web";
 import { ChevronDown, Mail } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { readCardDraft, writeCardDraft } from "../lib/composer-draft";
+import { useStoredDraft, writeCardDraft } from "../lib/composer-draft";
 import { EmailBodyContent } from "./EmailBodyContent";
 import { LoadingState } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
@@ -28,28 +28,24 @@ export function MailReplyAskContent({
   const inFlight = useRef(false);
   const original = { body: reply.body, cc: reply.cc.join(", ") };
   const keepKey = reply.status === "needs_approval" ? draftKey : undefined;
-  const [edited] = useState(() => readCardDraft(keepKey ?? "", original));
-  const [body, setBody] = useState(edited.body);
-  const [cc, setCc] = useState(edited.cc);
+  // One stored edit per card: the same card in the role chat and in Emails shows the same text.
+  const [edited, setEdited] = useStoredDraft(keepKey, original);
+  const { body, cc } = edited;
+  const keep = (next: { body: string; cc: string }) =>
+    setEdited(next.body === original.body && next.cc === original.cc ? undefined : next);
+  const setBody = (value: string) => keep({ body: value, cc });
+  const setCc = (value: string) => keep({ body, cc: value });
   const [showCc, setShowCc] = useState(edited.cc.length > 0);
   useEffect(() => {
-    if (!draftKey) return;
-    writeCardDraft(
-      draftKey,
-      keepKey && (body !== original.body || cc !== original.cc) ? { body, cc } : undefined,
-    );
-  }, [draftKey, keepKey, body, cc, original.body, original.cc]);
+    if (draftKey && !keepKey) writeCardDraft(draftKey, undefined);
+  }, [draftKey, keepKey]);
   const [expanded, setExpanded] = useState(reply.status !== "sent" && reply.status !== "discarded");
   const [pending, setPending] = useState<"send" | "discard" | null>(null);
   const [accepted, setAccepted] = useState<"send" | "discard" | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => {
-    if (reply.status !== "needs_approval") {
-      setBody(reply.body);
-      setCc(reply.cc.join(", "));
-      if (reply.status === "sent" || reply.status === "discarded") setExpanded(false);
-    }
-  }, [reply.status, reply.body, reply.cc.join(", ")]);
+    if (reply.status === "sent" || reply.status === "discarded") setExpanded(false);
+  }, [reply.status]);
   const submitted = pending ?? accepted;
   const status =
     reply.status === "needs_approval" && submitted

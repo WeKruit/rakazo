@@ -15,6 +15,7 @@ import { DeferredPopover } from "../../components/DeferredPopover";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { PaneResizeHandle } from "../../components/PaneResizeHandle";
 import { authClient } from "../../lib/auth";
+import { clearStoredDrafts } from "../../lib/composer-draft";
 import { desktopBridge } from "../../lib/desktop";
 import { isRoleConversation } from "../../lib/role-conversation";
 import { withFeatureMessages } from "../../lib/i18n";
@@ -389,6 +390,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
               void savedThreads.clear();
               void forgetSavedRecruitingReads();
               void savedShell.clear();
+              clearStoredDrafts();
               navigate("/");
             })
           }

@@ -818,7 +818,8 @@ export const MessageView = memo(function MessageView({
             <AskCard
               postedAt={message.createdAt}
               key={i}
-              draftKey={`${message.id}:${i}`}
+              // The block's place in the whole message, as Emails keys the same card.
+              draftKey={`${message.id}:${message.blocks.indexOf(block)}`}
               block={block}
               canAnswer={canAnswer}
               onAnswer={(text, username) => onAnswer(message, text, username)}
