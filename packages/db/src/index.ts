@@ -77,6 +77,7 @@ export * from "./talent-pool-admin.js";
 export * from "./recruiting-label-sets.js";
 export * from "./recruiting-saved-profiles.js";
 export * from "./recruiting-interviews.js";
+export * from "./recruiting-interview-outcomes.js";
 export * from "./recruiting-role-fences.js";
 export * from "./recruiting-scheduling.js";
 export { convertInterviewTime } from "./scheduling-clock.js";

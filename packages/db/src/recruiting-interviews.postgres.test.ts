@@ -4,7 +4,15 @@ import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import { provisionMessagingIdentity } from "./messaging.js";
 import { createRecruitingRole } from "./recruiting.js";
+import {
+  endedInterviewsWithoutOutcome,
+  interviewEndedWakeKey,
+  readRecruitingInterviewOutcomes,
+  recordRecruitingInterviewOutcome,
+} from "./recruiting-interview-outcomes.js";
 import { readSavedInterviews, saveRoleInterviews } from "./recruiting-interviews.js";
+import { IsolationError } from "./scope.js";
+import { submitConversationWakeOnce } from "./session-inputs.js";
 
 const url = process.env.DATABASE_URL;
 const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
@@ -153,6 +161,133 @@ database("saved Interview reads (local PostgreSQL)", () => {
     expect(saved.scheduling).toEqual({ plans: [] });
   });
 
+  it("records interview outcomes with their round and lists ended interviews once", async () => {
+    const now = new Date("2026-12-15T18:00:00.000Z");
+    const at = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3_600_000).toISOString();
+    const interview = (id: string, startHoursAgo: number, extra: Record<string, unknown> = {}) => ({
+      id,
+      kind: "event",
+      candidateKey: "sourced:a",
+      title: `Interview ${id}`,
+      start: at(startHoursAgo),
+      end: at(startHoursAgo - 1),
+      timeZone: "UTC",
+      attendees: ["a@example.test"],
+      status: "booked",
+      location: null,
+      url: null,
+      ...extra,
+    });
+    await saveRoleInterviews(prisma, actor, {
+      roleId,
+      threadId,
+      correspondence: read(
+        "2026-12-15T17:00:00.000Z",
+        interview("first", 30),
+        interview("called-off", 20, { status: "cancelled" }),
+        interview("second", 5),
+        interview("third", 3),
+        interview("other-person", 4, { candidateKey: "sourced:b" }),
+        interview("no-candidate", 4, { candidateKey: undefined }),
+        interview("upcoming", -5),
+      ),
+      scheduling: undefined,
+    });
+    const ended = await endedInterviewsWithoutOutcome(prisma, {
+      since: new Date(now.getTime() - 24 * 3_600_000),
+      now,
+      limit: 10,
+    });
+    const mine = ended.filter((item) => item.roleId === roleId);
+    // "first" ended more than a day ago; cancelled, candidate-less and upcoming ones never wait.
+    expect(mine.map((item) => [item.eventId, item.round])).toEqual([
+      ["second", 2],
+      ["other-person", 1],
+      ["third", 3],
+    ]);
+    expect(mine[0]).toMatchObject({ threadId, candidateKey: "sourced:a", end: at(4) });
+
+    const recorded = await recordRecruitingInterviewOutcome(
+      prisma,
+      actor,
+      { roleId, eventId: "second", outcome: "advance", feedback: " Strong system design " },
+      { recordedBy: "recruiter" },
+    );
+    expect(recorded).toMatchObject({
+      candidateKey: "sourced:a",
+      round: 2,
+      outcome: "advance",
+      feedback: "Strong system design",
+      nextStep: null,
+      recordedBy: "recruiter",
+    });
+    // Recording again replaces it; a given round replaces the count.
+    await recordRecruitingInterviewOutcome(
+      prisma,
+      actor,
+      { roleId, eventId: "second", round: 1, outcome: "hold", nextStep: "Wait for the client" },
+      { recordedBy: "agent" },
+    );
+    expect(await readRecruitingInterviewOutcomes(prisma, actor, [roleId])).toEqual([
+      expect.objectContaining({
+        eventId: "second",
+        round: 1,
+        outcome: "hold",
+        feedback: null,
+        recordedBy: "agent",
+      }),
+    ]);
+    await expect(
+      recordRecruitingInterviewOutcome(
+        prisma,
+        actor,
+        { roleId, eventId: "not-an-interview", outcome: "pass" },
+        { recordedBy: "recruiter" },
+      ),
+    ).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      recordRecruitingInterviewOutcome(
+        prisma,
+        { userId: "someone-else", spaceId: actor.spaceId },
+        { roleId, eventId: "third", outcome: "pass" },
+        { recordedBy: "recruiter" },
+      ),
+    ).rejects.toBeInstanceOf(IsolationError);
+    expect(
+      await readRecruitingInterviewOutcomes(
+        prisma,
+        { userId: "someone-else", spaceId: actor.spaceId },
+        [roleId],
+      ),
+    ).toEqual([]);
+
+    // An interview announced to the role's conversation is not listed again.
+    const thread = await prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
+    await prisma.$transaction((tx) =>
+      submitConversationWakeOnce(
+        tx,
+        { spaceId: actor.spaceId, userId: actor.userId, threadId, botId: thread.botId! },
+        {
+          kind: "followUp",
+          trigger: "tool_background",
+          payload: {
+            text: "ended",
+            internal: true,
+            wakeKey: interviewEndedWakeKey(roleId, "third"),
+          },
+        },
+      ),
+    );
+    const left = await endedInterviewsWithoutOutcome(prisma, {
+      since: new Date(now.getTime() - 24 * 3_600_000),
+      now,
+      limit: 10,
+    });
+    expect(left.filter((item) => item.roleId === roleId).map((item) => item.eventId)).toEqual([
+      "other-person",
+    ]);
+  });
+
   it("refuses a save once the conversation no longer has the role", async () => {
     await prisma.thread.update({ where: { id: threadId }, data: { activeRecruitingRoleId: null } });
     const saved = await saveRoleInterviews(prisma, actor, {
@@ -164,6 +299,6 @@ database("saved Interview reads (local PostgreSQL)", () => {
     expect(saved).toBe(false);
     const events = (await readSavedInterviews(prisma, actor, [roleId])).get(roleId)!.correspondence
       .events;
-    expect(events.map((event) => event.id)).toEqual(["booked"]);
+    expect(events.map((event) => event.id)).toContain("third");
   });
 });

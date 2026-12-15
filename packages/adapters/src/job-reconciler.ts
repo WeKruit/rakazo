@@ -18,6 +18,7 @@ import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { checkOperatorAlerts, OPERATOR_ALERT_INTERVAL_MS } from "./operations/operator-alerts.js";
+import { wakeEndedInterviews } from "./recruiting/scheduling/interview-ended.js";
 import { reconcileLongSearchEmails } from "./recruiting/search/long-search-notice.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { REPLY_SAFETY_NET_MINUTES, sweepRecruitingCheckins } from "./recruiting-checkin.js";
@@ -33,6 +34,8 @@ const ROUTINE_LOOKAHEAD_MS = 60_000;
 const CONTROL_LOOKAHEAD_MS = 60_000;
 /** Searches still running at the provider get their follow-up re-armed this often. */
 const SEARCH_WAIT_REARM_MS = 2 * 60_000;
+/** How often ended interviews without an outcome are looked for (one notice each, interview-ended.ts). */
+const INTERVIEW_ENDED_CHECK_MS = 2 * 60_000;
 /** How often the reply safety net's interval is looked up. */
 const REPLY_SAFETY_NET_CHECK_MS = 5 * 60_000;
 /** A child job's end is first left to its run's own hook; the sweep picks up one it missed. */
@@ -173,6 +176,7 @@ export function createJobReconciler(
   let searchWaitsArmedAt = 0;
   let checkinsOfferedAt = 0;
   let safetyNetCheckedAt = 0;
+  let interviewsCheckedAt = 0;
   // Alerts run on their own timer, beside the pass: a hung probe must not delay recovery work,
   // and a pass that never ends must still be reported.
   let alertTimer: ReturnType<typeof setInterval> | undefined;
@@ -278,6 +282,15 @@ export function createJobReconciler(
           }
         } catch (error) {
           getLogger().error("reply check-in sweep", error);
+        }
+      }
+      if (stopped) return;
+      if (deps.events && now.getTime() - interviewsCheckedAt >= INTERVIEW_ENDED_CHECK_MS) {
+        interviewsCheckedAt = now.getTime();
+        try {
+          await wakeEndedInterviews({ prisma: deps.prisma, events: deps.events, now });
+        } catch (error) {
+          getLogger().error("ended interview notices", error);
         }
       }
       if (stopped) return;
