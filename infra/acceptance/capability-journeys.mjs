@@ -135,7 +135,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       maxTurns: 10,
       persona: `${AGENCY_RECRUITER} You work on the role only in its own chat.`,
       facts: (recipients, tag) =>
-        `The role: Data Engineer (Denver, ref ${tag}), Python and Airflow, 4+ years. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Ben Ortiz <${inbox(recipients, "ben", tag)}>.`,
+        `The role: Data Engineer (Denver, ref ${tag}), Python and Airflow, 4+ years. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it with no search; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Ben Ortiz <${inbox(recipients, "ben", tag)}>.`,
       candidates: (recipients, tag) => [
         {
           name: "Ben Ortiz",
