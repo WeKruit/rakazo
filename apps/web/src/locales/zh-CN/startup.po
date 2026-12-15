@@ -6274,3 +6274,20 @@ msgstr "按搜索评级合格"
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "All requirement states"
 msgstr "全部要求核实状态"
+
+#: src/pages/recruiting/AddCandidateDialog.tsx
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Add candidate"
+msgstr "添加候选人"
+
+#: src/pages/recruiting/AddCandidateDialog.tsx
+msgid "Add this person to this role."
+msgstr "把这个人加到这个岗位。"
+
+#: src/pages/recruiting/AddCandidateDialog.tsx
+msgid "LinkedIn URL"
+msgstr "LinkedIn 链接"
+
+#: src/pages/recruiting/AddCandidateDialog.tsx
+msgid "Add"
+msgstr "添加"

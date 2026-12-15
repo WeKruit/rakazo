@@ -446,6 +446,7 @@ export function ShellConversation({
               headerLead={headerLead}
               onAskChat={(text) => openRoleChat(text)}
               onImportFile={importCandidates}
+              onAddCandidate={(text) => void sendRoleRequest(text)}
               workspaceRead={currentWorkspaceRead}
               threadId={activeSnapshot.threadId}
               botId={inGroup ? undefined : active?.id}
@@ -567,6 +568,7 @@ export function ShellConversation({
               headerLead={headerLead}
               onAskChat={(text) => openRoleChat(text)}
               onImportFile={importCandidates}
+              onAddCandidate={(text) => void sendRoleRequest(text)}
               workspaceRead={currentWorkspaceRead}
               key={`${userId}:${bootstrapMe?.spaceId}:${knownThreadId}:workspace`}
               presentation="workspace"
@@ -1247,6 +1249,7 @@ export function ShellConversation({
               <RecruitingPanel
                 onAskChat={(text) => openRoleChat(text)}
                 onImportFile={importCandidates}
+              onAddCandidate={(text) => void sendRoleRequest(text)}
                 workspaceRead={currentWorkspaceRead}
                 key={`${userId}:${bootstrapMe?.spaceId}:${activeSnapshot.threadId}:summary`}
                 presentation="workspace"
