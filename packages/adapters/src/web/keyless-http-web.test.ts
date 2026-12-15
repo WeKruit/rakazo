@@ -92,8 +92,8 @@ describe("keyless HTTP web provider", () => {
     expect(result.title).toBeTruthy();
     expect(result.url).toBe("https://example.test/doc");
     expect(result.truncated).toBe(true);
-    expect(result.text.endsWith("[Content truncated]")).toBe(true);
-    expect(result.text.length).toBeLessThanOrEqual(120 + "\n\n[Content truncated]".length);
+    // The cut says how much is left, so a longer read can be asked for (maxChars up to 50,000).
+    expect(result.text).toMatch(/\n\n\[Content truncated: 120 of \d{3} characters shown\]$/);
   });
 
   // A JD link is often the PDF or Word file itself; without a shell the server reads its text.
@@ -433,9 +433,8 @@ describe("keyless HTTP web provider", () => {
     const result = await provider.fetch({ url: "https://example.test/job", maxChars: 100 }, ctx);
     expect(result.title).toBe(jobPosting.title);
     expect(result.truncated).toBe(true);
-    expect(result.text).toHaveLength(100 + "\n\n[Content truncated]".length);
     expect(result.text).toContain("The Role");
-    expect(result.text).toMatch(/\[Content truncated\]$/);
+    expect(result.text).toMatch(/^[\s\S]{100}\n\n\[Content truncated: 100 of \d+ characters shown\]$/);
   });
 
   it("parses HTML search results with a cap", () => {
@@ -541,6 +540,69 @@ describe("hosted job boards", () => {
     ).toBeUndefined();
     expect(
       await readJobBoard("https://example.ai/careers", "<p>Careers</p>", readJson),
+    ).toBeUndefined();
+  });
+
+  it("reads a Greenhouse posting's description, though the posting names its departments", async () => {
+    const read = await readJobBoard(
+      "https://job-boards.greenhouse.io/exampleco/jobs/8",
+      "",
+      async (url: string) => {
+        if (url.endsWith("/exampleco/departments"))
+          return {
+            departments: [{ name: "Engineering", jobs: [{ id: 8, title: "Backend Engineer" }] }],
+          };
+        if (url.endsWith("/exampleco/jobs/8"))
+          return {
+            id: 8,
+            title: "Backend Engineer",
+            content: "&lt;p&gt;Build the API.&lt;/p&gt;",
+            departments: [{ id: 1, name: "Engineering" }],
+          };
+        throw new Error("404");
+      },
+    );
+    expect(read?.title).toBe("Backend Engineer");
+    expect(read?.text).toContain("Build the API.");
+  });
+
+  it("lists a drawn page's whole board from the job pages it links to", async () => {
+    // Prod 12-15: Datadog's careers page showed 10 of 384 jobs, each linking ?gh_jid= on its own site.
+    const drawn =
+      "384 jobs available\nSales Engineer\nLinks on this page:\n- Sales Engineer: https://careers.examplecohq.com/detail/7/?gh_jid=7";
+    const greenhouse = vi.fn(async (url: string) => {
+      // The departments list carries every job with its department, without descriptions.
+      if (url === "https://boards-api.greenhouse.io/v1/boards/exampleco/departments")
+        return {
+          departments: [
+            { name: "Sales", jobs: [{ id: 7, title: "Sales Engineer" }] },
+            { name: "Engineering", jobs: [{ id: 8, title: "Backend Engineer" }] },
+          ],
+        };
+      throw new Error("404");
+    });
+    const pages: string[] = [];
+    const readPage = async (url: string) => {
+      pages.push(url);
+      return '<script src="https://boards.greenhouse.io/embed/job_board/js?for=exampleco"></script>';
+    };
+    const read = await readJobBoard(
+      "https://careers.examplecohq.com/all-jobs/",
+      drawn,
+      greenhouse,
+      readPage,
+    );
+    expect(read?.title).toBe("2 open jobs on this company's Greenhouse job board");
+    expect(read?.text).toContain("1. Backend Engineer | Engineering");
+    expect(pages).toEqual(["https://careers.examplecohq.com/detail/7/?gh_jid=7"]);
+    // A board that does not hold the linked job is not taken.
+    expect(
+      await readJobBoard(
+        "https://careers.examplecohq.com/all-jobs/",
+        drawn.replaceAll("7", "9"),
+        greenhouse,
+        readPage,
+      ),
     ).toBeUndefined();
   });
 });

@@ -788,7 +788,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         url: { type: "string", description: "Page URL (http or https)." },
         maxChars: {
           type: "number",
-          description: "Max characters of body text (default 8000).",
+          description: "Max characters of body text (default 8000, up to 50000).",
         },
       },
       required: ["url"],

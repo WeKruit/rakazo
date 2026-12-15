@@ -203,7 +203,7 @@ export function createClaudeToolServer(
       result?: CallToolResult;
     }
   >();
-  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier recruiter message (an uploaded brief, or a person's link or details), use read_history to find it. Supply that message ID here so it accompanies the current instruction." };
+  const priorMaterial = { type:"string", description:"The recruiterMessageId of an earlier recruiter message this request continues, retries or refers back to (a brief, a job or careers page link, or a person's link or details); it goes with the current one. Each recruiter turn shows its recruiterMessageId; read_history finds older ones." };
   const withMaterial = async <T extends {messageId:string}>(run: ClaudeToolRun, current: T, earlier:unknown): Promise<T & {materialMessageId?: string}> => {
     if (earlier === undefined) return current;
     if (typeof earlier !== "string") throw new Error("Invalid material message ID.");
