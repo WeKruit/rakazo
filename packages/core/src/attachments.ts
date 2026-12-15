@@ -114,12 +114,10 @@ export function promptTextForAttachments(
       ...(recruitingContext ? { recruitingContext } : {}),
     },
   ]);
-  const notes = artifacts
-    .filter((artifact) => !isAttachmentImageMimeType(artifact.mimeType))
-    .map(
-      (artifact) =>
-        `User attached file ${JSON.stringify(artifact.name)} (${artifact.mimeType}, ${artifact.size} bytes).${artifact.id ? ` Read the original with artifact_read using artifactId ${JSON.stringify(artifact.id)}.` : ""}`,
-    );
+  const notes = artifacts.map(
+    (artifact) =>
+      `User attached file ${JSON.stringify(artifact.name)} (${artifact.mimeType}, ${artifact.size} bytes).${artifact.id ? ` Read the original with artifact_read using artifactId ${JSON.stringify(artifact.id)}.` : ""}`,
+  );
   return [caption, ...notes].filter(Boolean).join("\n\n") || "See attached files.";
 }
 

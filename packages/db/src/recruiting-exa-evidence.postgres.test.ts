@@ -2430,11 +2430,42 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         }),
       ).rejects.toThrow("initialBudget: null");
       expect(await requests(uncapped.role.role.id)).toBe(0);
-      await save(uncapped.run.id, {
-        operation: "set_search_target",
-        asked: 10,
-        initialBudget: null,
+      // A message typed during the turn holds the search back until the agent has taken it in;
+      // the SDK's queued_command attachment records that it has (prod 12-15 "cash base").
+      const typedMidTurn = await recruiting.createThreadMessage(prisma, {
+        threadId: uncapped.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "cash base" }],
       });
+      const session = await prisma.conversationSession.create({
+        data: { id: crypto.randomUUID(), spaceId, userId, threadId: uncapped.thread.id, botId },
+      });
+      const midTurnInput = await prisma.sessionInput.create({
+        data: {
+          sessionId: session.id,
+          seq: 1,
+          kind: "message",
+          trigger: "user",
+          messageId: typedMidTurn.id,
+          payload: {},
+        },
+      });
+      const target = { operation: "set_search_target" as const, asked: 10, initialBudget: null };
+      await expect(save(uncapped.run.id, target)).rejects.toThrow(/newer message/);
+      await prisma.sessionEntry.create({
+        data: {
+          sessionId: session.id,
+          id: crypto.randomUUID(),
+          seq: 1,
+          timestamp: BigInt(Date.now()),
+          type: "claude",
+          body: {
+            type: "attachment",
+            attachment: { type: "queued_command", source_uuid: midTurnInput.id },
+          },
+        },
+      });
+      await save(uncapped.run.id, target);
       expect(await roleRequestProgress(prisma, paidScope(uncapped))).toMatchObject({
         target: 10,
         searchBudget: { approvedTotalUsd: null },

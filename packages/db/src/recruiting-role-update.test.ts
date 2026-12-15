@@ -105,6 +105,7 @@ describe("partial recruiting role update", () => {
       people: [],
       companies: ["Ramp"],
       industries: [],
+      backgrounds: [],
     };
     const withIdeals = { ...current, revision: { ...current.revision, ideals } };
     const kept = mergeRecruitingRoleUpdate(withIdeals, {
@@ -120,7 +121,7 @@ describe("partial recruiting role update", () => {
       roleId: "role",
       expectedRevision: 3,
       intent,
-      ideals: { people: [], companies: [], industries: ["Fintech"] },
+      ideals: { people: [], companies: [], industries: ["Fintech"], backgrounds: [] },
     });
     expect(replaced).toMatchObject({
       ideals: { companies: [], industries: ["Fintech"] },

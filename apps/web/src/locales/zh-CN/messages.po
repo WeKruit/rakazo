@@ -7318,3 +7318,15 @@ msgstr "你的偏好"
 #: src/pages/recruiting/RoleIdeals.tsx
 msgid "Company name"
 msgstr "公司名称"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Backgrounds"
+msgstr "理想背景"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Background (describe)"
+msgstr "背景（文字描述）"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Kind of person or work"
+msgstr "什么样的人或做过什么"

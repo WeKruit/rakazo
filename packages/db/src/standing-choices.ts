@@ -165,11 +165,13 @@ export async function listStandingChoices(prisma: Db, actor: Scope): Promise<Sta
       }));
       const idealCompanies = [...(ideals?.companies ?? [])];
       const idealIndustries = [...(ideals?.industries ?? [])];
+      const idealBackgrounds = [...(ideals?.backgrounds ?? [])];
       if (
         !niceToHaves.length &&
         !idealPeople.length &&
         !idealCompanies.length &&
-        !idealIndustries.length
+        !idealIndustries.length &&
+        !idealBackgrounds.length
       )
         return [];
       return [
@@ -180,6 +182,7 @@ export async function listStandingChoices(prisma: Db, actor: Scope): Promise<Sta
           idealPeople,
           idealCompanies,
           idealIndustries,
+          idealBackgrounds,
         },
       ];
     }),

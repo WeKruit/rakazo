@@ -52,6 +52,7 @@ export function describeIdealsChange(before: RecruitingRoleIdeals, after: Recrui
       .map((p) => `Remove ideal person: ${person(p)}`),
     ...names("company", before.companies, after.companies),
     ...names("industry", before.industries, after.industries),
+    ...names("background", before.backgrounds, after.backgrounds),
   ];
 }
 
@@ -126,7 +127,7 @@ export async function editRecruitingRoleIdeals(prisma: PrismaClient, actor: Acto
   const input = EditRecruitingRoleIdealsInput.parse(raw);
   return saveRolePageEdit(prisma, actor, input, (current) => ({
     heading:
-      "Update the ideal people, companies and industries; they are preferences, not requirements,",
+      "Update the ideal people, companies, industries and backgrounds; they are preferences, not requirements,",
     lines: describeIdealsChange(
       RecruitingRoleIdealsSchema.parse(current.revision.ideals ?? {}),
       input.ideals,

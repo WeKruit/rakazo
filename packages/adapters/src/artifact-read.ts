@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
-import { ArtifactReadInputSchema } from "@rakazo/contracts";
+import { ArtifactReadInputSchema, isAttachmentImageMimeType } from "@rakazo/contracts";
 import { parseCsv, readRecruitingJsonString } from "@rakazo/core";
 import {
   extractArchive,
@@ -11,6 +11,9 @@ import {
 } from "@rakazo/core/node/document-text";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
+
+/** The Claude API's limit for one image (vision docs, "Image size limits"). */
+const MODEL_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 /** A role retains access to exact versions supplied in its recruiter conversation across runs. */
 export function roleArtifactAccess(
@@ -129,6 +132,19 @@ export async function artifactReadFromTool(
     createdAt: row.createdAt.toISOString(),
   };
   const mime = row.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  // An image is read as the image, as Claude Code's Read tool returns an image file.
+  if (isAttachmentImageMimeType(mime)) {
+    if (bytes.byteLength > MODEL_IMAGE_MAX_BYTES)
+      return { artifact: metadata, error: "This image is larger than the model can view (5 MB)." };
+    return {
+      kind: "agent_tool_result" as const,
+      content: [
+        { type: "text" as const, text: JSON.stringify({ artifact: metadata }) },
+        { type: "image" as const, data: Buffer.from(bytes).toString("base64"), mimeType: mime },
+      ],
+      details: { artifact: metadata, sourceMaterial: { artifact: { artifactId: row.id, sha256: row.hash } } },
+    };
+  }
   if (!(
     mime.startsWith("text/") ||
     ["application/json", "application/xml", "application/javascript"].includes(
