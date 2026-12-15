@@ -7,6 +7,7 @@ import {
 } from "@rakazo/adapter-kit";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createPostgresReconciliationLeadership } from "./job-reconciler.js";
 import { GraphileJobPublisher, GraphileJobWorkerHost } from "./wakeup.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -14,13 +15,16 @@ const describePostgres =
   process.env.VERIFY_DATABASE && databaseUrl ? describe.sequential : describe.skip;
 
 let pool: Pool | undefined;
+let leaderPool: Pool | undefined;
 function testPool(): Pool {
   pool ??= new Pool({ connectionString: databaseUrl, max: 4 });
   return pool;
 }
 afterEach(async () => {
   await pool?.end();
+  await leaderPool?.end();
   pool = undefined;
+  leaderPool = undefined;
 });
 
 function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJobHandlers {
@@ -52,6 +56,14 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "session.cutover": vi.fn(async () => undefined),
     ...overrides,
   };
+}
+
+// Each test elects among its own workers.
+let leaderLockId = 1_000 + (Date.now() % 100_000);
+function jobLeader(lockId: number) {
+  // Lock sessions come from their own pool, as in the worker, so they never starve the runner.
+  leaderPool ??= new Pool({ connectionString: databaseUrl, max: 4 });
+  return createPostgresReconciliationLeadership(leaderPool, { lockId });
 }
 
 function deferred() {
@@ -166,7 +178,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
-  it("runs a killed worker's locked job once the sole worker starts", async () => {
+  it("runs a killed worker's locked job once the elected worker starts", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const received: string[] = [];
     const target = handlers({
@@ -188,13 +200,66 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     const host = new GraphileJobWorkerHost(testPool(), {
       concurrency: 1,
       pollInterval: 25,
-      soleWorker: true,
+      leader: jobLeader(++leaderLockId),
     });
     try {
       await host.start(target);
       await waitFor(() => expect(received).toEqual(["held"]));
     } finally {
       await host.stop();
+      await publisher.close();
+    }
+  });
+
+  it("a second worker waits for the leader and leaves the first worker's running job locked", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const lockId = ++leaderLockId;
+    const running = deferred();
+    const finish = deferred();
+    const calls: string[] = [];
+    const target = handlers({
+      "computer.sleep": async ({ computerId }) => {
+        calls.push(computerId);
+        running.resolve();
+        await finish.promise;
+      },
+    });
+    const first = new GraphileJobWorkerHost(testPool(), {
+      concurrency: 1,
+      pollInterval: 25,
+      leader: jobLeader(lockId),
+    });
+    const second = new GraphileJobWorkerHost(testPool(), {
+      concurrency: 1,
+      pollInterval: 25,
+      leader: jobLeader(lockId),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 50))),
+    });
+    const key = `contract:rolling:${Date.now()}`;
+    let secondStarted = false;
+    try {
+      await first.start(target);
+      await publisher.enqueue({ name: "computer.sleep", payload: { computerId: "long" }, replaceKey: key });
+      await running.promise;
+      const starting = second.start(target).then(() => {
+        secondStarted = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(secondStarted).toBe(false);
+      const { rows } = await testPool().query<{ locked_by: string | null }>(
+        "select locked_by from graphile_worker._private_jobs where key = $1",
+        [key],
+      );
+      expect(rows[0]?.locked_by).toBeTruthy();
+      finish.resolve();
+      await first.stop();
+      await starting;
+      expect(secondStarted).toBe(true);
+      expect(calls).toEqual(["long"]);
+    } finally {
+      finish.resolve();
+      await first.stop();
+      await second.stop();
       await publisher.close();
     }
   });
@@ -216,7 +281,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     const worker = new GraphileJobWorkerHost(testPool(), {
       concurrency: 1,
       pollInterval: 25,
-      soleWorker: true,
+      leader: jobLeader(++leaderLockId),
     });
     try {
       await worker.start(
