@@ -159,6 +159,7 @@ function replyBlockText(block: MessageBlock): string {
     case "voice_call":
     case "cloud_agent":
     case "role_link":
+    case "interview_outcome":
       return block.title;
     case "subagent":
       return block.name || "Subagent";

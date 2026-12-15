@@ -58,6 +58,7 @@ export * from "./recruiting-candidates.js";
 export * from "./recruiting-crm.js";
 export * from "./recruiting-defaults.js";
 export * from "./recruiting-exa-evidence.js";
+export * from "./recruiting-interview-rounds.js";
 export type { OverviewGroup, OverviewReads } from "./recruiting-overview.js";
 export {
   campaignInterested,
