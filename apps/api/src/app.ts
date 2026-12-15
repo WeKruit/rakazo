@@ -142,6 +142,7 @@ import {
   wakeMessageRoutines,
 } from "./messaging-inbound.js";
 import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
+import { createPoolQuery } from "./admin-pool-query.js";
 import { startRecruitingCrmAutoSync } from "./recruiting-crm-autosync.js";
 import { mountApiRequestBodyLimits } from "./request-body-limit.js";
 import { createOwnProfile, createProductIdentityStatus, createRouter } from "./router.js";
@@ -692,6 +693,14 @@ export async function createApp(
   });
 
   const router = createRouter({
+    poolQuery:
+      env.agentRuntime !== "scripted" && env.deploymentModelConfigured
+        ? createPoolQuery({
+            provider: env.defaultProvider,
+            id: env.defaultModel,
+            apiKey: env.deploymentModelKey,
+          })
+        : undefined,
     deferSequenceObservation,
     cloudAgent,
     codexCatalog,

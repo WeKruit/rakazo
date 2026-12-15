@@ -1,17 +1,32 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AdminOrganizationKind, AdminOrganizationsOutput, Group } from "@rakazo/contracts";
-import { Button, Input, Tabs, TabsList, TabsTrigger } from "@rakazo/ui-web";
-import { Search } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import type { AdminOrganizationKind, AdminOrganizationsOutput } from "@rakazo/contracts";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Input,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@rakazo/ui-web";
+import { ArrowLeft, Search } from "lucide-react";
+import type { ComponentProps } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
 import { rpc } from "../../lib/rpc";
 import { LabelSets, LabelSetView } from "../AdminLabels";
 import { AllContacts } from "./AllContacts";
 import { CompanyLogo } from "./CompanyLogo";
+import type { RecruitingDetailTarget } from "./detail";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { RetryNotice } from "./RetryNotice";
-import { RecruitingReadCacheContext, TabLoading, useKeyedRead } from "./shared";
+import { RecruitingReadCacheContext, StoredProfilesOnly, TabLoading, useKeyedRead } from "./shared";
+
+const ProfilePanel = lazy(() =>
+  import("./DetailPanel").then(({ RecruitingDetailPanel }) => ({ default: RecruitingDetailPanel })),
+);
 
 const PAGE_SIZE = 50;
 const tabs = ["people", "companies", "schools", "labels"] as const;
@@ -25,12 +40,10 @@ type Tab = (typeof tabs)[number];
 export function AdminPool({
   accountKey,
   spaceId,
-  groups,
   refreshSignal,
 }: {
   accountKey: string;
-  spaceId?: string;
-  groups: readonly Group[];
+  spaceId: string;
   refreshSignal: number;
 }) {
   const { t } = useLingui();
@@ -39,76 +52,147 @@ export function AdminPool({
   const tab: Tab = tabs.find((value) => value === params.get("tab")) ?? "people";
   const company = params.get("company") ?? undefined;
   const school = params.get("school") ?? undefined;
+  const org = params.get("org");
   const labelSetId = params.get("set") ?? undefined;
   const update = (next: Record<string, string | undefined>) => {
-    const merged = new URLSearchParams(params);
+    const merged = new URLSearchParams({ view: "admin" });
     for (const [name, value] of Object.entries(next))
       value ? merged.set(name, value) : merged.delete(name);
     setParams(merged);
   };
-  const reset = { company: undefined, school: undefined, set: undefined };
+  const directory = school ? "schools" : "companies";
+  const organizationName = school || company;
+  const organization =
+    org && organizationName
+      ? {
+          id: org,
+          name: organizationName,
+          kind: school ? ("school" as const) : ("company" as const),
+          clear: () => update({}),
+        }
+      : undefined;
   return (
-    <div className="min-w-0 space-y-3" data-testid="admin-page">
-      <div className="flex flex-wrap items-center gap-2">
-        <Tabs
-          className="flex-1"
-          value={tab}
-          onValueChange={(value) =>
-            update({ ...reset, tab: value === "people" ? undefined : String(value) })
-          }
-        >
-          <TabsList aria-label={t`Pools`}>
-            <TabsTrigger value="people">
-              <Trans>People</Trans>
-            </TabsTrigger>
-            <TabsTrigger value="companies">
-              <Trans>Companies</Trans>
-            </TabsTrigger>
-            <TabsTrigger value="schools">
-              <Trans>Schools</Trans>
-            </TabsTrigger>
-            <TabsTrigger value="labels">
-              <Trans>Labels</Trans>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <Button variant="outline" size="sm" onClick={() => navigate("/app")}>
-          <Trans>Customer view</Trans>
-        </Button>
-      </div>
-      {tab === "people" ? (
-        <AllContacts
-          key={JSON.stringify([company, school])}
-          pool
-          initialText={{ ...(company ? { company } : {}), ...(school ? { school } : {}) }}
-          accountKey={accountKey}
-          spaceId={spaceId}
-          groups={groups}
-          refreshSignal={refreshSignal}
-        />
-      ) : tab === "labels" ? (
-        labelSetId ? (
-          <>
-            <Button variant="ghost" size="sm" onClick={() => update({ set: undefined })}>
-              <Trans>All roles</Trans>
+    <RecruitingReadCacheContext.Provider value={undefined}>
+      <StoredProfilesOnly.Provider value>
+        <div className="min-w-0 space-y-3" data-testid="admin-page">
+          <div className="flex flex-wrap items-center gap-2">
+            <Tabs
+              className="min-w-0 flex-1 basis-64 overflow-x-auto"
+              value={tab}
+              onValueChange={(value) =>
+                update({ tab: value === "people" ? undefined : String(value) })
+              }
+            >
+              <TabsList aria-label={t`Pools`}>
+                <TabsTrigger value="people">
+                  <Trans>People</Trans>
+                </TabsTrigger>
+                <TabsTrigger value="companies">
+                  <Trans>Companies</Trans>
+                </TabsTrigger>
+                <TabsTrigger value="schools">
+                  <Trans>Schools</Trans>
+                </TabsTrigger>
+                <TabsTrigger value="labels">
+                  <Trans>Labels</Trans>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Button variant="outline" size="sm" onClick={() => navigate("/app")}>
+              <Trans>Customer view</Trans>
             </Button>
-            <LabelSetView setId={labelSetId} />
-          </>
-        ) : (
-          <LabelSets onOpen={(setId) => update({ set: setId })} />
-        )
-      ) : (
-        <PoolOrganizations
-          key={tab}
-          accountKey={accountKey}
-          kind={tab === "schools" ? "school" : "company"}
-          refreshSignal={refreshSignal}
-          onOpen={(name) =>
-            update({ ...reset, tab: undefined, [tab === "schools" ? "school" : "company"]: name })
-          }
-        />
-      )}
-    </div>
+          </div>
+          {tab === "people" ? (
+            <PoolPeople
+              key={JSON.stringify([accountKey, company, school, org])}
+              organization={organization}
+              initialText={
+                org ? undefined : { ...(company ? { company } : {}), ...(school ? { school } : {}) }
+              }
+              accountKey={accountKey}
+              spaceId={spaceId}
+              refreshSignal={refreshSignal}
+              onBack={() => update({ tab: directory })}
+            />
+          ) : tab === "labels" ? (
+            labelSetId ? (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => update({ tab: "labels" })}>
+                  <Trans>All roles</Trans>
+                </Button>
+                <LabelSetView setId={labelSetId} />
+              </>
+            ) : (
+              <LabelSets onOpen={(setId) => update({ tab: "labels", set: setId })} />
+            )
+          ) : (
+            <PoolOrganizations
+              key={tab}
+              accountKey={accountKey}
+              kind={tab === "schools" ? "school" : "company"}
+              refreshSignal={refreshSignal}
+              onOpen={(id, name) =>
+                update({ org: id, [tab === "schools" ? "school" : "company"]: name })
+              }
+            />
+          )}
+        </div>
+      </StoredProfilesOnly.Provider>
+    </RecruitingReadCacheContext.Provider>
+  );
+}
+
+/** Reuse the profile panel without touching account history, drafts or pending CRM links. */
+function PoolPeople({
+  organization,
+  onBack,
+  ...props
+}: Pick<
+  ComponentProps<typeof AllContacts>,
+  "accountKey" | "spaceId" | "refreshSignal" | "initialText"
+> & {
+  organization?: NonNullable<ComponentProps<typeof AllContacts>["pool"]>["organization"];
+  onBack: () => void;
+}) {
+  const [preview, open] = useState<RecruitingDetailTarget>();
+  const close = () => open(undefined);
+  return (
+    <>
+      {organization ? (
+        <Button variant="ghost" size="sm" onClick={onBack}>
+          <ArrowLeft size={14} aria-hidden />
+          {organization.kind === "school" ? <Trans>Schools</Trans> : <Trans>Companies</Trans>}
+        </Button>
+      ) : null}
+      <AllContacts {...props} groups={[]} pool={{ organization, open }} />
+      {preview ? (
+        <Dialog
+          open
+          onOpenChange={(value) => {
+            if (!value) close();
+          }}
+        >
+          <DialogContent
+            showCloseButton={false}
+            className="inset-y-0 right-0 left-auto flex h-dvh max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 sm:max-w-2xl"
+          >
+            <DialogTitle className="sr-only">{preview.person.name}</DialogTitle>
+            <Suspense fallback={<TabLoading />}>
+              <ProfilePanel
+                controller={{
+                  current: preview,
+                  stack: [preview],
+                  open,
+                  replace: open,
+                  back: close,
+                  close,
+                }}
+              />
+            </Suspense>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </>
   );
 }
 
@@ -122,10 +206,9 @@ function PoolOrganizations({
   accountKey: string;
   kind: AdminOrganizationKind;
   refreshSignal: number;
-  onOpen: (name: string) => void;
+  onOpen: (id: string, name: string) => void;
 }) {
   const { t } = useLingui();
-  const cache = useContext(RecruitingReadCacheContext);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
@@ -148,7 +231,7 @@ function PoolOrganizations({
         },
         { signal },
       ),
-    { cache, key: `admin-organizations:${key}` },
+    { key: `admin-organizations:${key}` },
     [reload, refreshSignal],
   );
   const rows = data?.items ?? [];
@@ -224,7 +307,7 @@ function PoolOrganizations({
                             type="button"
                             className="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                             title={organization.name}
-                            onClick={() => onOpen(organization.name)}
+                            onClick={() => onOpen(organization.id, organization.name)}
                           >
                             {organization.name}
                           </button>

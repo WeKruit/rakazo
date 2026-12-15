@@ -78,6 +78,9 @@ type CacheSlot = {
  */
 export const RecruitingReadCacheContext = createContext<RecruitingReadCache | undefined>(undefined);
 
+/** Staff pool previews use stored assets only and never select a contact in a role chat. */
+export const StoredProfilesOnly = createContext(false);
+
 /** Attach browser focus and connection events for the lifetime of this cache's observers. */
 export function useRecruitingQueryCache(shared: RecruitingReadCache | undefined) {
   const [local] = useState(createRecruitingReadCache);

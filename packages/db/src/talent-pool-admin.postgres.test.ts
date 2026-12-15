@@ -32,14 +32,18 @@ postgres("talent pool admin listings (PostgreSQL)", () => {
         '{"headline":"Analyst","experience":[{"title":"Analyst","company_name":"Globex"}],"education":[]}',
         timestamp '2026-12-01' + n * interval '1 minute'
       FROM generate_series(1, 51) n;
+      -- An overlapping employer name in a profile must not leak into the exact Acme list.
+      UPDATE recruiting_pool_people
+      SET profile = jsonb_set(profile, '{experience,0,company_name}', '"Acme 100% AI Labs"')
+      WHERE "personKey" = 'linkedin:/in/filler-1';
       INSERT INTO recruiting_pool_people (id, "personKey", profile, "updatedAt") VALUES
         ('00000000-0000-4000-9100-000000000001', 'linkedin:/in/ada', '{"headline":"Inference engineer",
-          "experience":[{"title":"Intern","company_name":"Globex","is_current":false},
-                        {"title":"Staff engineer","company_name":"Acme 100% AI","is_current":true}],
+          "experience":[{"title":"Intern","company_name":"Globex","location":"Boston","is_current":false},
+                        {"title":"Staff engineer","company_name":"Acme 100% AI","location":"Austin","is_current":true}],
           "education":[{"school_name":"State University"},{"school_name":"State University"}]}',
           timestamp '2026-12-10'),
         ('00000000-0000-4000-9100-000000000002', 'crm:42', '{"headline":"Robotics lead",
-          "experience":[{"title":"Lead","company_name":"Acme 100% AI"}],"education":[]}',
+          "experience":[{"title":"Lead","company_name":"Acme 100% AI","location":"Toronto"}],"education":[]}',
           timestamp '2026-12-09');
       INSERT INTO recruiting_pool_organizations ("personId", kind, position, "organizationId")
       SELECT id, 'job', 0, '${GLOBEX}'::uuid FROM recruiting_pool_people WHERE "personKey" LIKE 'linkedin:/in/filler-%';
@@ -47,6 +51,7 @@ postgres("talent pool admin listings (PostgreSQL)", () => {
         ('00000000-0000-4000-9100-000000000001', 'job', 0, '${GLOBEX}'),
         ('00000000-0000-4000-9100-000000000001', 'job', 1, '${ACME}'),
         ('00000000-0000-4000-9100-000000000001', 'school', 0, '${STATE_U}'),
+        ('00000000-0000-4000-9100-000000000001', 'school', 1, '${STATE_U}'),
         ('00000000-0000-4000-9100-000000000002', 'job', 0, '${ACME}');
     `);
   });
@@ -78,12 +83,52 @@ postgres("talent pool admin listings (PostgreSQL)", () => {
     const words = await listAdminPoolPeople(prisma, { filters: { query: "inference" } });
     expect(words.items.map((person) => person.personKey)).toEqual(["linkedin:/in/ada"]);
     const atAcme = await listAdminPoolPeople(prisma, { filters: { company: "100%" } });
-    expect(atAcme.items.map((person) => person.personKey)).toEqual(["linkedin:/in/ada", "crm:42"]);
-    expect(atAcme.total).toBe(2);
+    expect(atAcme.items.map((person) => person.personKey)).toEqual([
+      "linkedin:/in/ada",
+      "crm:42",
+      "linkedin:/in/filler-1",
+    ]);
+    expect(atAcme.total).toBe(3);
     const school = await listAdminPoolPeople(prisma, { filters: { school: "state" } });
     expect(school.items.map((person) => person.personKey)).toEqual(["linkedin:/in/ada"]);
     const title = await listAdminPoolPeople(prisma, { filters: { title: "staff" } });
     expect(title.items.map((person) => person.personKey)).toEqual(["linkedin:/in/ada"]);
+  });
+
+  it("drills into the exact organization and kind with the same distinct people and total", async () => {
+    const organization = { kind: "company" as const, id: ACME };
+    const first = await listAdminPoolPeople(prisma, { organization, limit: 1 });
+    expect(first).toMatchObject({ total: 2, nextCursor: "1" });
+    const second = await listAdminPoolPeople(prisma, { organization, cursor: first.nextCursor! });
+    expect(second.items.map((row) => row.personKey)).toEqual(["crm:42"]);
+    const school = await listAdminPoolPeople(prisma, {
+      organization: { kind: "school", id: STATE_U },
+    });
+    expect(school.total).toBe(1);
+    expect(school.items.map((row) => row.personKey)).toEqual(["linkedin:/in/ada"]);
+    expect(
+      (
+        await listAdminPoolPeople(prisma, {
+          organization: { kind: "company", id: STATE_U },
+        })
+      ).total,
+    ).toBe(0);
+    expect(
+      (
+        await listAdminPoolPeople(prisma, {
+          organization,
+          filters: { location: "Toronto" },
+        })
+      ).items.map((row) => row.personKey),
+    ).toEqual(["crm:42"]);
+  });
+
+  it("finds the public profile and filters by the location shown in the row", async () => {
+    const result = await listAdminPoolPeople(prisma, {
+      filters: { query: "https://www.linkedin.com/in/ada/?trk=demo", location: "aust" },
+    });
+    expect(result.items.map((row) => row.personKey)).toEqual(["linkedin:/in/ada"]);
+    expect((await listAdminPoolPeople(prisma, { filters: { location: "Boston" } })).total).toBe(0);
   });
 
   it("lists companies and schools by how many pool people they have", async () => {

@@ -25,6 +25,7 @@ import { recruitingPresetId } from "@rakazo/db";
 import { withLatestThreadRows } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createPoolQuery } from "./admin-pool-query.js";
 import type { RouterDeps } from "./router.js";
 import {
   createProductIdentityStatus,
@@ -511,9 +512,11 @@ describe("billing", () => {
 
 describe("admin view", () => {
   function adminClient(operator: boolean) {
+    const poolQuery = vi.fn().mockResolvedValue({ kind: "search", filters: { title: "Engineer" } });
     const queryRaw = vi.fn().mockResolvedValue([{ operator }]);
     const deps = {
       prisma: { $queryRaw: queryRaw } as unknown as PrismaClient,
+      poolQuery,
       env: { webOrigin: "http://127.0.0.1:5173", sandboxProvider: "fake" },
       dataDir: "/tmp/rakazo-router-test",
     } as unknown as RouterDeps;
@@ -523,11 +526,14 @@ describe("admin view", () => {
       email: "user@rakazo.test",
       isDeploymentOwner: false,
     } satisfies Actor;
-    return { queryRaw, client: createRouterClient(createRouter(deps), { context: { actor } }) };
+    return { poolQuery, queryRaw, client: createRouterClient(createRouter(deps), { context: { actor } }) };
   }
 
   it("refuses the internal pools and labels to anyone outside WeKruit staff", async () => {
-    const { client, queryRaw } = adminClient(false);
+    const { client, queryRaw, poolQuery } = adminClient(false);
+    await expect(client.admin.createPoolQuery({ message: "Find engineers", filters: {} }))
+      .rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(poolQuery).not.toHaveBeenCalled();
     await expect(client.admin.poolPeople({})).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(client.admin.organizations({ kind: "company" })).rejects.toMatchObject({
       code: "FORBIDDEN",
@@ -542,7 +548,39 @@ describe("admin view", () => {
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     // Only the staff check ran; no pool or label read or write.
-    expect(queryRaw).toHaveBeenCalledTimes(4);
+    expect(queryRaw).toHaveBeenCalledTimes(5);
+  });
+
+  it("accepts only public pool filters, with no thread, account or write target", async () => {
+    const { client, queryRaw, poolQuery } = adminClient(true);
+    const input = { message: "Find engineers", filters: { location: "Toronto" } };
+    await expect(client.admin.createPoolQuery(input)).resolves.toMatchObject({ kind: "search" });
+    expect(poolQuery.mock.calls[0]?.[0]).toEqual(input);
+    expect(queryRaw).toHaveBeenCalledOnce();
+    await expect(client.admin.createPoolQuery({
+      ...input, filters: { ...input.filters, ...{ roleIds: ["private"] } },
+    })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(poolQuery).toHaveBeenCalledOnce();
+  });
+
+  it("runs the pool interpreter without tools and rejects model-supplied account filters", async () => {
+    const request = { message: "Find engineers", filters: { location: "Toronto" } };
+    const observed = vi.fn();
+    let text = '{"kind":"search","filters":{"title":"Engineer","location":"Toronto"}}';
+    const query = createPoolQuery(
+      { provider: "fake", id: "fake" },
+      {
+        async *run(input) {
+          observed(input);
+          yield { type: "done", text };
+        },
+      },
+    );
+    await expect(query(request)).resolves.toEqual(JSON.parse(text));
+    expect(observed.mock.calls[0]?.[0]).toMatchObject({ history: [], tools: [] });
+    expect(JSON.parse(observed.mock.calls[0]?.[0].prompt)).toEqual(request);
+    text = '{"kind":"search","filters":{"roleIds":["private"]}}';
+    await expect(query(request)).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
   });
 
   it("lets staff read the pool", async () => {

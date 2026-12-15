@@ -9,7 +9,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@rakazo/ui-web";
-import { ArrowUpRight, Mail, PanelLeftOpen } from "lucide-react";
+import { ArrowUpRight, Mail, PanelLeftOpen, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
@@ -480,14 +480,18 @@ export function AccountRecruitingView({
       data-testid="account-recruiting-view"
     >
       <header className="mb-6 flex flex-wrap items-center gap-3">
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={t`Show navigation`}
-          onClick={onOpenNavigation}
-        >
-          <PanelLeftOpen size={18} />
-        </Button>
+        {adminView && isAdmin ? (
+          <ShieldCheck size={20} className="text-muted-foreground" aria-hidden />
+        ) : (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t`Show navigation`}
+            onClick={onOpenNavigation}
+          >
+            <PanelLeftOpen size={18} />
+          </Button>
+        )}
         <h1 className="flex-1 text-xl font-semibold">
           {adminView ? (
             <Trans>Admin</Trans>
@@ -659,11 +663,11 @@ export function AccountRecruitingView({
         </div>
       ) : null}
       {adminView ? (
-        isAdmin ? (
+        isAdmin && spaceId ? (
           <AdminPool
+            key={accountKey}
             accountKey={accountKey}
             spaceId={spaceId}
-            groups={groups}
             refreshSignal={refreshSignal}
           />
         ) : (

@@ -6,6 +6,7 @@ import type {
   RecruitingContact,
 } from "@rakazo/contracts";
 import { RecruitingSavedProfileSchema } from "@rakazo/contracts";
+import { recruitingLinkedinPersonKey } from "@rakazo/core";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 
@@ -101,9 +102,33 @@ export async function listAdminPoolPeople(
   input: AdminPoolPeopleInput,
 ): Promise<ListRecruitingContactsOutput> {
   const { offset, limit } = pageOf(input);
-  const { query, company, school, title, skills } = input.filters ?? {};
+  const { query, company, school, title, skills, location } = input.filters ?? {};
+  const { organization } = input;
+  const personKey = query && recruitingLinkedinPersonKey(query);
   const where = Prisma.sql`WHERE TRUE
-    ${query ? Prisma.sql`AND p.search_doc @@ websearch_to_tsquery('english', ${query})` : Prisma.empty}
+    ${
+      personKey
+        ? Prisma.sql`AND p."personKey" = ${personKey}`
+        : query
+          ? Prisma.sql`AND p.search_doc @@ websearch_to_tsquery('english', ${query})`
+          : Prisma.empty
+    }
+    ${
+      organization
+        ? Prisma.sql`AND EXISTS (SELECT 1 FROM recruiting_pool_organizations po
+            WHERE po."personId" = p.id AND po."organizationId" = ${organization.id}::uuid
+              AND po.kind = ${organization.kind === "school" ? "school" : "job"})`
+        : Prisma.empty
+    }
+    ${
+      // Same job as poolContact: first current job, otherwise the first listed job.
+      location
+        ? Prisma.sql`AND (SELECT e.job->>'location'
+            FROM ${entries("experience")} WITH ORDINALITY e(job, pos)
+            ORDER BY coalesce(e.job->'is_current' = 'true'::jsonb, false) DESC, e.pos
+            LIMIT 1) ILIKE ${contains(location)}`
+        : Prisma.empty
+    }
     ${
       company
         ? Prisma.sql`AND EXISTS (SELECT 1 FROM ${entries("experience")} e

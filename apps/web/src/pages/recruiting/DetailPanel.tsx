@@ -64,7 +64,7 @@ import { organizationHosts } from "./quickOutput";
 import { usePersonSequenceFacts } from "./SequenceStats";
 import { ShortlistSaveError } from "./ShortlistSaveError";
 import { SkillEvidence } from "./SkillEvidence";
-import { statusText } from "./shared";
+import { StoredProfilesOnly, statusText } from "./shared";
 import { reminderCandidateKeys, TasksTab } from "./TasksTab";
 import { useProfileView } from "./useProfileView";
 import { useRoleMatchGrade } from "./useRoleMatchGrade";
@@ -224,13 +224,14 @@ export function RecruitingDetailPanel({
   onDraftReply,
   onAskChat,
 }: {
-  controller: RecruitingDetailController;
+  controller: Pick<RecruitingDetailController, "current" | "stack" | "open" | "replace" | "close" | "back">;
   refreshSignal?: number;
   onDraftReply?: (email: RecruitingInboxEmail) => void;
   onAskChat?: (text: string) => void;
 }) {
   const { t } = useLingui();
   const chatContext = useRecruitingChatContext();
+  const storedOnly = useContext(StoredProfilesOnly);
   const panelSize = useContext(SidePanelSizeContext);
   const current = controller.current;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -266,14 +267,14 @@ export function RecruitingDetailPanel({
   const [shortlistFailed, setShortlistFailed] = useState<string>();
 
   useEffect(() => {
-    if (!person) return;
+    if (!person || storedOnly) return;
     chatContext.setSelectedContact({ name: person.name, reference: person.candidateId });
-  }, [person?.candidateId, person?.name]);
+  }, [person?.candidateId, person?.name, storedOnly]);
   const open = Boolean(current);
   useEffect(() => {
-    if (!open) return;
+    if (!open || storedOnly) return;
     return () => chatContext.setSelectedContact(null);
-  }, [open]);
+  }, [open, storedOnly]);
   useEffect(() => {
     if (current) heading.current?.focus({ preventScroll: true });
   }, [depth, person?.candidateId]);
