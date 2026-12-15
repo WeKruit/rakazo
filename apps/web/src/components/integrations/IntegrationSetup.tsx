@@ -262,7 +262,7 @@ export function IntegrationSetup({
                 <Button
                   className="ml-3"
                   disabled={busy || !credentialsReady}
-                  onClick={() => void saveProvider()}
+                  onClick={() => saveProvider()}
                 >
                   {busy ? t`Connecting…` : t`Connect`}
                 </Button>
@@ -288,7 +288,7 @@ export function IntegrationSetup({
                   <Button
                     variant="outline"
                     disabled={busy || connected.includes(app.endpoint)}
-                    onClick={() => void connect(app.name, app.endpoint)}
+                    onClick={() => connect(app.name, app.endpoint)}
                   >
                     {connected.includes(app.endpoint) ? t`Added` : t`Connect`}
                   </Button>
@@ -329,7 +329,7 @@ export function IntegrationSetup({
                   <Button
                     variant="outline"
                     disabled={busy || connected.includes(result.endpoint)}
-                    onClick={() => void connect(result.name, result.endpoint)}
+                    onClick={() => connect(result.name, result.endpoint)}
                   >
                     {connected.includes(result.endpoint) ? t`Connected` : t`Connect`}
                   </Button>
@@ -356,7 +356,7 @@ export function IntegrationSetup({
                 />
                 <Button
                   disabled={busy || !endpoint.trim()}
-                  onClick={() => void connect("MCP server", endpoint.trim())}
+                  onClick={() => connect("MCP server", endpoint.trim())}
                 >
                   <Trans>Connect</Trans>
                 </Button>
@@ -390,7 +390,7 @@ export function IntegrationSetup({
           </label>
           <Button
             disabled={busy || !endpoint.trim()}
-            onClick={() => void connect("Executor", endpoint.trim())}
+            onClick={() => connect("Executor", endpoint.trim())}
           >
             <Trans>Connect</Trans>
           </Button>

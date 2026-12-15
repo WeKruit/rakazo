@@ -189,11 +189,7 @@ export function CreateBotForm({
           privateTestId="create-bot-private"
         />
       </div>
-      <Button
-        className="mt-5"
-        disabled={!name.trim() || submitting}
-        onClick={() => void handleSubmit()}
-      >
+      <Button className="mt-5" disabled={!name.trim() || submitting} onClick={() => handleSubmit()}>
         {submitting ? <Trans>Creating…</Trans> : <Trans>Create</Trans>}
       </Button>
     </div>
@@ -742,7 +738,7 @@ export function BotSettings({
         >
           <Trans>Save</Trans>
         </Button>
-        <Button variant="ghost" size="sm" className="-ms-2.5" onClick={() => void onExport()}>
+        <Button variant="ghost" size="sm" className="-ms-2.5" onClick={() => onExport()}>
           <Trans>Export</Trans>
         </Button>
         <Button

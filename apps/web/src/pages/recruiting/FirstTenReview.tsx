@@ -186,7 +186,7 @@ export function FirstTenReview({
               variant="ghost"
               size="sm"
               disabled={pending}
-              onClick={() => void finish(onSkipAll)}
+              onClick={() => finish(onSkipAll)}
             >
               <Trans>Skip all</Trans>
             </Button>
@@ -194,7 +194,7 @@ export function FirstTenReview({
               size="sm"
               disabled={!canSend}
               aria-keyshortcuts="Meta+Enter Control+Enter"
-              onClick={() => void finish(() => onSend(draft, people))}
+              onClick={() => finish(() => onSend(draft, people))}
             >
               <Trans>Send feedback, find the rest</Trans>
               <Kbd className="bg-primary-foreground/20 text-primary-foreground">

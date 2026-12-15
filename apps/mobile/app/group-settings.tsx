@@ -116,7 +116,7 @@ export default function GroupSettingsScreen() {
             pending
           }
           label={pending ? t("Saving…") : t("Save")}
-          onPress={() => void save()}
+          onPress={() => save()}
           style={{ marginTop: 24 }}
         />
         <NativeActionButton

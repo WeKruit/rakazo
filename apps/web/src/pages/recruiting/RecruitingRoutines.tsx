@@ -237,7 +237,7 @@ export function RecruitingRoutines({
                 size="sm"
                 disabled={busy}
                 onClick={() =>
-                  void mutate(() =>
+                  mutate(() =>
                     rpc.routines.update({ routineId: routine.id, active: !routine.active }),
                   )
                 }
@@ -248,7 +248,7 @@ export function RecruitingRoutines({
                 variant="ghost"
                 size="sm"
                 disabled={busy}
-                onClick={() => void mutate(() => rpc.routines.testRun({ routineId: routine.id }))}
+                onClick={() => mutate(() => rpc.routines.testRun({ routineId: routine.id }))}
               >
                 <Trans>Run now</Trans>
               </Button>

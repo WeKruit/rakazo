@@ -321,7 +321,7 @@ export function EmailConversation({
               variant="outline"
               disabled={!readState.ready || readState.pending}
               onClick={() =>
-                void readState.mark(selectedEvidence, observed, readState.unread(selected) !== true)
+                readState.mark(selectedEvidence, observed, readState.unread(selected) !== true)
               }
             >
               {readState.unread(selected) === true ? (

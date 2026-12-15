@@ -981,7 +981,7 @@ function ThreadReply({ onSend }: { onSend: (text: string) => Promise<boolean> })
             <Trans>Could not send. Try again.</Trans>
           </span>
         ) : null}
-        <Button size="sm" disabled={!text.trim() || state === "sending"} onClick={() => void send()}>
+        <Button size="sm" disabled={!text.trim() || state === "sending"} onClick={() => send()}>
           <Trans>Reply</Trans>
         </Button>
       </div>

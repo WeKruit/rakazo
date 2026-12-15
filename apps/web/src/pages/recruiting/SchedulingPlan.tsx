@@ -1084,10 +1084,7 @@ export function SchedulingPlanForm({
                               <Trans>Draft in role chat</Trans>
                             </Button>
                           ) : (
-                            <Button
-                              disabled={pending || !input.success}
-                              onClick={() => void save()}
-                            >
+                            <Button disabled={pending || !input.success} onClick={() => save()}>
                               {pending ? <Trans>Saving…</Trans> : <Trans>Save plan</Trans>}
                             </Button>
                           )}

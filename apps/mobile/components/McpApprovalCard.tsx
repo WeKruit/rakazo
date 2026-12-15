@@ -114,14 +114,14 @@ export function McpApprovalCard({
                 label={t("Approve")}
                 fill={false}
                 disabled={pendingAction !== null}
-                onPress={() => void submit("approve")}
+                onPress={() => submit("approve")}
               />
             ) : null}
             <NativeActionButton
               label={t("Not now")}
               prominence="secondary"
               disabled={pendingAction !== null}
-              onPress={() => void submit("dismiss")}
+              onPress={() => submit("dismiss")}
             />
           </View>
         </>

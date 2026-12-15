@@ -508,7 +508,7 @@ function ChangePasswordSection({ email }: { email?: string | null }) {
         <Button
           className="rounded-full"
           disabled={pending || currentPassword.length < 8 || newPassword.length < 8}
-          onClick={() => void changePassword()}
+          onClick={() => changePassword()}
         >
           {pending ? <Trans>Changing…</Trans> : <Trans>Change password</Trans>}
         </Button>

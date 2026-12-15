@@ -250,14 +250,14 @@ export function MailReplyAskContent({
             prominence="secondary"
             disabled={Boolean(submitting)}
             busy={submitting === "deny"}
-            onPress={() => void submit("deny")}
+            onPress={() => submit("deny")}
             style={styles.action}
           />
           <NativeActionButton
             label={t("Send")}
             disabled={Boolean(submitting) || !parsed.success}
             busy={submitting === "send"}
-            onPress={() => void submit("send")}
+            onPress={() => submit("send")}
             style={styles.action}
           />
         </View>

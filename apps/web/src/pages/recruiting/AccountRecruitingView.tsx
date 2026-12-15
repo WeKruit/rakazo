@@ -869,7 +869,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(loadingMore)}
-                      onClick={() => void loadMore(item.roleId, item.correspondence!.nextCursor!)}
+                      onClick={() => loadMore(item.roleId, item.correspondence!.nextCursor!)}
                     >
                       <Trans>Load more</Trans>
                     </Button>
@@ -906,7 +906,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       onClick={() =>
-                        void rpc.recruiting.reminders
+                        rpc.recruiting.reminders
                           .update({ id: reminder.id, status: "done" })
                           .then(() => {
                             setTaskError(false);
@@ -1148,7 +1148,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(loadingMore)}
-                      onClick={() => void loadMore(item.roleId, item.feedback!.nextCursor!)}
+                      onClick={() => loadMore(item.roleId, item.feedback!.nextCursor!)}
                     >
                       <Trans>Load more</Trans>
                     </Button>
@@ -1158,7 +1158,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(loadingMore)}
-                      onClick={() => void loadMore(item.roleId, item.candidates!.nextCursor!)}
+                      onClick={() => loadMore(item.roleId, item.candidates!.nextCursor!)}
                     >
                       <Trans>Load more</Trans>
                     </Button>
@@ -1168,7 +1168,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(loadingMore)}
-                      onClick={() => void loadMore(item.roleId, item.correspondence!.nextCursor!)}
+                      onClick={() => loadMore(item.roleId, item.correspondence!.nextCursor!)}
                     >
                       <Trans>Load more</Trans>
                     </Button>
@@ -1195,7 +1195,7 @@ export function AccountRecruitingView({
                               size="sm"
                               variant="outline"
                               onClick={() =>
-                                void rpc.recruiting.reminders
+                                rpc.recruiting.reminders
                                   .update({ id: reminder.id, status: "done" })
                                   .then(() => {
                                     setTaskError(false);

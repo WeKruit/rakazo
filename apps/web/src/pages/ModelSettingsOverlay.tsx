@@ -837,7 +837,7 @@ export function ModelSettingsOverlay({
                       variant="outline"
                       size="sm"
                       disabled={!pasteCode.trim()}
-                      onClick={() => void submitOAuthCode()}
+                      onClick={() => submitOAuthCode()}
                     >
                       <Trans>Submit</Trans>
                     </Button>
@@ -941,7 +941,7 @@ export function ModelSettingsOverlay({
             size="sm"
             className="mt-3"
             disabled={busy || preflightTesting}
-            onClick={() => void testOAuthConnection()}
+            onClick={() => testOAuthConnection()}
           >
             {modelPreflightTestingLabel(
               preflightTesting && preflightTarget === "sign-in",
@@ -1019,7 +1019,7 @@ export function ModelSettingsOverlay({
                 size="sm"
                 className="mt-3 rounded-full"
                 disabled={busy || preflightTesting || apiKey.trim().length < 8}
-                onClick={() => void testApiKeyConnection()}
+                onClick={() => testApiKeyConnection()}
               >
                 {modelPreflightTestingLabel(
                   preflightTesting && preflightTarget === "api-key",
@@ -1039,7 +1039,7 @@ export function ModelSettingsOverlay({
             disabled={
               busy || !cloudflareRoutingReady || (!builtinLimitSave && apiKey.trim().length < 8)
             }
-            onClick={() => void connectKey()}
+            onClick={() => connectKey()}
           >
             {pending === "connect" ? (
               <Trans>Saving…</Trans>
@@ -1088,7 +1088,7 @@ export function ModelSettingsOverlay({
         className="mt-3 rounded-full"
         size="sm"
         disabled={busy || !openAiCompatibleReady}
-        onClick={() => void connectKey()}
+        onClick={() => connectKey()}
       >
         {pending === "connect" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
       </Button>
@@ -1104,7 +1104,7 @@ export function ModelSettingsOverlay({
           className="rounded-full"
           size="sm"
           disabled={busy || (isOpenAiCompatible && !modelId.trim())}
-          onClick={() => void setModelDefault()}
+          onClick={() => setModelDefault()}
         >
           {pending === "default" ? (
             <Trans>Switching…</Trans>
@@ -1250,7 +1250,7 @@ export function ModelSettingsOverlay({
                       variant="outline"
                       size="sm"
                       disabled={busy || probing || !effectiveBaseUrl}
-                      onClick={() => void probeServerModels()}
+                      onClick={() => probeServerModels()}
                     >
                       {probing ? <Trans>Finding…</Trans> : <Trans>Find models</Trans>}
                     </Button>

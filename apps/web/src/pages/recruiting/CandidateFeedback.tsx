@@ -349,7 +349,7 @@ export function FeedbackHistory({
           size="sm"
           variant="outline"
           disabled={pending}
-          onClick={() => void read(cursor ?? undefined)}
+          onClick={() => read(cursor ?? undefined)}
         >
           {failed ? <Trans>Retry</Trans> : <Trans>More</Trans>}
         </Button>

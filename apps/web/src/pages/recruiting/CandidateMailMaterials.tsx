@@ -55,7 +55,7 @@ function ReadResume({ item, candidateName, conversation, roleId, materialReceipt
   }
   return <div>
     {state === "requested" ? <p role="status"><Trans>Requested in role chat</Trans></p> : (
-      <Button size="sm" variant="outline" disabled={state === "sending"} onClick={() => void requestRead()}>
+      <Button size="sm" variant="outline" disabled={state === "sending"} onClick={() => requestRead()}>
         <Trans>Read résumé</Trans>
       </Button>
     )}
