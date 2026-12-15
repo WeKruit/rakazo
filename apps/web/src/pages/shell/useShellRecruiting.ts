@@ -129,7 +129,7 @@ export function useShellRecruiting({
     retry?: boolean,
     options?: { attachments?: false },
   ) => Promise<boolean>;
-  setRoleChatOpen: Dispatch<SetStateAction<boolean>>;
+  setRoleChatOpen: (open: boolean) => void;
   snapshotRef: RefObject<ThreadSnapshot | null>;
   setSendError: Dispatch<SetStateAction<string | null>>;
   activeBotId: RefObject<string | undefined>;
