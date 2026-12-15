@@ -22,7 +22,7 @@ import {
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowDown, TextQuote } from "lucide-react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   Fragment,
   memo,
@@ -129,6 +129,7 @@ export const Transcript = memo(function Transcript({
   onOpenComputer,
   onStopRun,
   workEstimate,
+  liveSearch,
 }: {
   narrow: boolean;
   visible: boolean;
@@ -176,6 +177,8 @@ export const Transcript = memo(function Transcript({
   onStopRun?: (runId: string) => Promise<void>;
   /** Big or background work this conversation is waiting on. */
   workEstimate?: WorkEstimate | null;
+  /** The running search's people, shown after the newest message so they scroll with the chat. */
+  liveSearch?: ReactNode;
 }) {
   const { t } = useLingui();
   const [atEnd, setAtEnd] = useState(true);
@@ -728,6 +731,7 @@ export const Transcript = memo(function Transcript({
               );
             }}
           />
+          {liveSearch}
           {workingLabel &&
           // Streaming reply text is its own progress; the run label steps aside for it.
           !(
