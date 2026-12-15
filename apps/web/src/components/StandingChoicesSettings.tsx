@@ -230,9 +230,12 @@ function RoleSoftRequirements({ role }: { role: RolePreferences }) {
 export function PreferenceFileEditor({
   file,
   onSaved,
+  compact = false,
 }: {
   file: PreferenceFile;
   onSaved: (saved: PreferenceFile) => void;
+  /** Shown beside other work: a long file scrolls inside a short box. */
+  compact?: boolean;
 }) {
   const { t } = useLingui();
   const [draft, setDraft] = useState(file.content);
@@ -271,7 +274,7 @@ export function PreferenceFileEditor({
         aria-label={
           file.roleTitle ? t`Preferences for ${file.roleTitle}` : t`Preferences for all roles`
         }
-        className="min-h-16 text-[13px]"
+        className={compact ? "max-h-48 min-h-16 text-[13px]" : "min-h-16 text-[13px]"}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
       />

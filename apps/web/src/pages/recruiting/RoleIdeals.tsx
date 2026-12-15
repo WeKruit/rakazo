@@ -170,6 +170,13 @@ export function RoleIdeals({
         <Input
           className="h-8 min-w-48 flex-1"
           aria-label={t`Ideal`}
+          placeholder={
+            kind === "people"
+              ? t`Profile link`
+              : kind === "companies"
+                ? t`Company name`
+                : t`Industry`
+          }
           value={text}
           disabled={saving}
           onChange={(event) => setText(event.target.value)}

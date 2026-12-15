@@ -7297,3 +7297,7 @@ msgstr "这个岗位刚被修改过。你的内容已保留，请再保存一次
 #: src/pages/recruiting/RoleRequirements.tsx
 msgid "Your preferences"
 msgstr "你的偏好"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Company name"
+msgstr "公司名称"

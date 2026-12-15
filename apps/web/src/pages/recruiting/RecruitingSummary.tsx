@@ -248,7 +248,7 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
           </BriefSection>
           {roleFile ? (
             <BriefSection title={<Trans>Notes for this role</Trans>}>
-              <PreferenceFileEditor file={roleFile} onSaved={preferenceFiles.replace} />
+              <PreferenceFileEditor file={roleFile} onSaved={preferenceFiles.replace} compact />
             </BriefSection>
           ) : null}
           {roleSources.length ? (
@@ -269,7 +269,7 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
                 <Trans>All your roles</Trans>
               </ScopeHeading>
               <BriefSection title={<Trans>Your preferences</Trans>}>
-                <PreferenceFileEditor file={accountFile} onSaved={preferenceFiles.replace} />
+                <PreferenceFileEditor file={accountFile} onSaved={preferenceFiles.replace} compact />
               </BriefSection>
             </>
           ) : null}
