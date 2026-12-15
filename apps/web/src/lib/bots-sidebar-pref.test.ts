@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   botsSidebarCollapsedStorageKey,
   readBotsSidebarCollapsed,
+  readRoleChatOpen,
   writeBotsSidebarCollapsed,
+  writeRoleChatOpen,
 } from "./bots-sidebar-pref";
 
 describe("bots sidebar collapse preference", () => {
@@ -29,6 +31,14 @@ describe("bots sidebar collapse preference", () => {
     expect(readBotsSidebarCollapsed("user-1")).toBe(true);
     writeBotsSidebarCollapsed("user-1", false);
     expect(readBotsSidebarCollapsed("user-1")).toBe(false);
+    // A reload must reopen the role chat the recruiter left open, per user.
+    expect(readRoleChatOpen("user-1")).toBe(false);
+    writeRoleChatOpen("user-1", true);
+    expect(readRoleChatOpen("user-1")).toBe(true);
+    expect(readRoleChatOpen("user-2")).toBe(false);
+    expect(readBotsSidebarCollapsed("user-1")).toBe(false);
+    writeRoleChatOpen("user-1", false);
+    expect(readRoleChatOpen("user-1")).toBe(false);
     vi.unstubAllGlobals();
   });
 });
