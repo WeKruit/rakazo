@@ -1,4 +1,4 @@
-import type { AskRequestedSchema } from "@rakazo/contracts";
+import type { AskOption, AskRequestedSchema } from "@rakazo/contracts";
 import { containsSecret, redactSecrets } from "@rakazo/core";
 import { notifyRun, publishMessage } from "../run-projection.js";
 import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
@@ -7,10 +7,49 @@ import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
 // while the call pauses, and its answer replaces the call's placeholder result (session-host.ts
 // `cardAnswerPrompt`; Claude Code AskUserQuestion).
 
+type AskAction = { id: string; label: string; description?: string };
+
+/** A card's choices from ask_user options, in order; a description stays with its label. */
+export function askActions(options: readonly AskOption[]): AskAction[] {
+  return options.map((option, index) => ({
+    id: `choice-${index + 1}`,
+    ...(typeof option === "string"
+      ? { label: option }
+      : { label: option.label, ...(option.description ? { description: option.description } : {}) }),
+  }));
+}
+
+/** An over-long option keeps its start instead of failing the card (80-character labels). */
+export function shortAskOptions(raw: unknown): unknown {
+  if (!Array.isArray(raw)) return raw;
+  const short = (value: unknown, max: number) => {
+    const text = String(value).trim();
+    return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+  };
+  return raw.map((option) =>
+    option && typeof option === "object" && "label" in option
+      ? {
+          label: short((option as { label: unknown }).label, 80),
+          ...((option as { description?: unknown }).description === undefined
+            ? {}
+            : { description: short((option as { description: unknown }).description, 160) }),
+        }
+      : short(option, 80),
+  );
+}
+
+function redactedActions(actions: readonly AskAction[], values: Parameters<typeof redactSecrets>[1]) {
+  return actions.map((action) => ({
+    id: action.id,
+    label: redactSecrets(action.label, values),
+    ...(action.description ? { description: redactSecrets(action.description, values) } : {}),
+  }));
+}
+
 export interface AskCard {
   toolCallId?: string;
   text: string;
-  actions?: { id: string; label: string }[];
+  actions?: AskAction[];
   multiple?: boolean;
   requestedSchema?: AskRequestedSchema;
 }
@@ -33,10 +72,7 @@ export async function showAskCard(
   if (card.requestedSchema && containsSecret(JSON.stringify(card.requestedSchema), secrets.values))
     throw new Error("Ask form contains protected input");
   const safeText = redactSecrets(card.text, secrets.values);
-  const safeActions = card.actions?.map((action) => ({
-    id: action.id,
-    label: redactSecrets(action.label, secrets.values),
-  }));
+  const safeActions = card.actions && redactedActions(card.actions, secrets.values);
   await computer.flush();
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
@@ -77,7 +113,7 @@ export async function showAskCard(
 export async function postHeldOpenQuestion(
   services: BuiltinServices,
   env: BuiltinOperation,
-  card: { toolCallId?: string; text: string; actions: { id: string; label: string }[]; multiple?: boolean },
+  card: { toolCallId?: string; text: string; actions: AskAction[]; multiple?: boolean },
 ): Promise<boolean> {
   const { deps } = services;
   const { run, bot, thread, secrets } = env;
@@ -89,10 +125,7 @@ export async function postHeldOpenQuestion(
       text: safeText,
       status: "pending",
       heldOpen: true,
-      actions: card.actions.map((action) => ({
-        id: action.id,
-        label: redactSecrets(action.label, secrets.values),
-      })),
+      actions: redactedActions(card.actions, secrets.values),
       ...(card.multiple ? { multiple: true } : {}),
     },
   ]);
