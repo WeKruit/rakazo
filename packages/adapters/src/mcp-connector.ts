@@ -3213,9 +3213,10 @@ export class McpConnector implements ConnectorProvider {
           ? "REST mailbox page"
           : "REST contact page";
       await assertAuthorized();
-      // An emulated network (tests, the local emulator) has no provider allowance to spread.
+      // An emulated network (tests, the local emulator) has no provider allowance to spread. An
+      // agent run is reading for an answer someone waits on, so it goes ahead of background sweeps.
       if (!this.options.network?.fetch)
-        await this.instantlyEmailListSpacing.take(limitKey, context.signal);
+        await this.instantlyEmailListSpacing.take(limitKey, context.signal, Boolean(context.runId));
       const response = await safeFetch(url, {
         method: "GET",
         headers: { authorization: `Bearer ${credential.key}` },
