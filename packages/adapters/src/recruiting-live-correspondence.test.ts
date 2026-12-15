@@ -103,6 +103,18 @@ describe("live role correspondence", () => {
                 end: { dateTime: "2026-10-31T16:00:00Z" },
                 attendees: [{ email: "other@example.test" }],
               },
+              {
+                // The recruiter's own address is also a saved contact here (as the stage test
+                // contacts are): owning or organizing the calendar does not make the event theirs.
+                id: "own-calendar",
+                summary: "Another role's interview",
+                start: { dateTime: "2026-10-31T17:00:00Z" },
+                end: { dateTime: "2026-10-31T18:00:00Z" },
+                attendees: [
+                  { email: "other@example.test" },
+                  { email: "candidate@example.test", self: true, organizer: true },
+                ],
+              },
             ],
           },
         },

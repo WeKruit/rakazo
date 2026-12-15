@@ -30,6 +30,8 @@ import { formatDate, TabLoading, useKeyedRead } from "./shared";
 // Each role reads its own CRM, mail and calendar records, so a page shows a few roles at a time.
 const ROLES_PER_PAGE = 5;
 const MAIL_PER_PAGE = 30;
+/** Roles per read of the all-roles Interview list, which reads every role (one list of interviews). */
+const INTERVIEW_ROLES_PER_READ = 50;
 // The all-roles Inbox reads each role on its own and shows it when it arrives, so one role with a
 // large CRM never holds back the others. It reads one fewer at a time than the shared recruiting
 // read limit (RECRUITING_READ_LIMIT, 4): with every slot taken, the sidebar's role list waited 4 s
@@ -178,9 +180,12 @@ export function AccountRecruitingView({
     scopedGroupId,
     globalInbox ? [mailSearch, mailState, mailAnchor] : null,
   ]);
+  // One list of interviews across every role: an interview never hides on another page of roles.
+  const allInterviews = view === "interview" && role === "all" && !scopedGroupId;
   // Mail and role lists page by number; routines keep their forward cursor.
   const numbered =
-    (globalInbox && !mailAnchor) || (view !== "routines" && role === "all" && !scopedGroupId);
+    (globalInbox && !mailAnchor) ||
+    (view !== "routines" && !allInterviews && role === "all" && !scopedGroupId);
   const [pagination, setPagination] = useState<{ key: string; cursor?: string; page?: number }>();
   const cursor = pagination?.key === pageKey ? pagination.cursor : undefined;
   const pageIndex = pagination?.key === pageKey ? (pagination.page ?? 0) : 0;
@@ -297,6 +302,27 @@ export function AccountRecruitingView({
             items: items.sort((a, b) => order.indexOf(a.roleId) - order.indexOf(b.roleId)),
           },
         };
+      }
+      if (allInterviews) {
+        let all: AccountPage | undefined;
+        do {
+          const next: AccountPage = await rpc.recruiting.accountView(
+            {
+              view,
+              ...(all?.nextCursor ? { cursor: all.nextCursor } : {}),
+              limit: INTERVIEW_ROLES_PER_READ,
+            },
+            { signal, context: { readPriority: "page" } },
+          );
+          all = all
+            ? {
+                ...next,
+                roles: [...all.roles, ...next.roles],
+                items: [...all.items, ...next.items],
+              }
+            : next;
+        } while (all.nextCursor && !signal?.aborted);
+        return { page: all };
       }
       return {
         page: await rpc.recruiting.accountView(
