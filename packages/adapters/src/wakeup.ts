@@ -121,6 +121,9 @@ function keepExistingMode(existing: KeptJobRow | undefined): "unsafe_dedupe" | "
   return "unsafe_dedupe";
 }
 
+/** How often a waiting worker asks for the job leader lock during a rolling deploy. */
+const LEADER_RETRY_MS = 2_000;
+
 /** Same bounded backoff the worker uses around jobHost.start for 53300. */
 export function databaseCapacityBackoffMs(attempt: number): number {
   return Math.min(30_000, 200 * 2 ** Math.min(attempt, 8));
@@ -141,10 +144,12 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       pollInterval?: number;
       noHandleSignals?: boolean;
       /**
-       * This is the only process running jobs against the database, so before it starts no live
-       * worker holds a lock: any lock left is a killed worker's, and start releases it.
+       * Elects the one process that runs jobs. During a rolling deploy the new container's worker
+       * starts while the old one still runs jobs, so start waits until it holds this lock (the old
+       * worker releases it once its jobs have stopped). Holding it, no other live worker holds a
+       * job lock: any lock left is a killed worker's, and start releases it. stop releases it last.
        */
-      soleWorker?: boolean;
+      leader?: { tryAcquire(): Promise<boolean>; release(): Promise<void> };
       /**
        * One shutdown timeline from stop(): graphile's gracefulShutdown stops fetching and waits;
        * each running job's signal aborts at `abortAfterMs` (gracefulShutdownAbortTimeout); at
@@ -161,7 +166,19 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     if (this.runner || this.superviseTask) return;
     this.stopping = false;
     this.handlers = handlers;
-    if (this.options.soleWorker) await releaseDeadWorkerLocks(this.pgPool);
+    const leader = this.options.leader;
+    if (leader) {
+      let waited = false;
+      while (!(await leader.tryAcquire())) {
+        if (this.stopping) return;
+        if (!waited) getLogger().info("jobs.waiting_for_leader");
+        waited = true;
+        await this.delay(LEADER_RETRY_MS);
+      }
+      if (this.stopping) return void (await leader.release());
+      if (waited) getLogger().info("jobs.leader_acquired");
+      await releaseDeadWorkerLocks(this.pgPool);
+    }
     await this.launchRunner();
     // run() resolves once the runner is up; runner.promise can still reject later
     // (e.g. Postgres 53300). Observe it so a dead runner cannot leave the worker
@@ -200,6 +217,8 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       this.workerPool = undefined;
       this.superviseTask = undefined;
       this.handlers = undefined;
+      // Last: the next worker may release every job lock once it holds this.
+      await this.options.leader?.release();
     }
   }
 
