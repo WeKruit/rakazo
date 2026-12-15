@@ -175,8 +175,34 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
       INSERT INTO recruiting_pool_people ("personKey", profile)
       VALUES (${personKey}, ${JSON.stringify({
         headline: `Inference engineer ${stamp}`,
-        experience: [{ title: "Staff engineer", company_name: companyName }],
-        education: [{ school_name: "State University" }],
+        profileImageUrl: null,
+        experience: [
+          {
+            title: "Staff engineer",
+            company_name: companyName,
+            company_url: null,
+            company_linkedin_url: null,
+            company_logo_url: null,
+            company_industry: "Robotics",
+            company_size: null,
+            location: null,
+            start_date: "2023-01",
+            end_date: null,
+            is_current: true,
+            description: null,
+          },
+        ],
+        education: [
+          {
+            school_name: "State University",
+            degree: null,
+            field_of_study: null,
+            school_url: null,
+            school_logo_url: null,
+            start_date: null,
+            end_date: null,
+          },
+        ],
       })}::jsonb)
       RETURNING id::text`;
     await prisma.$executeRaw`
@@ -194,6 +220,11 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await expect(admin).toContainText(`Inference engineer ${stamp}`);
     await expect(admin).toContainText("State University");
     await captureScreenshot(operator, testInfo, "admin-view-pool");
+    // The pool person opens in the same profile drawer as any candidate.
+    await admin.getByRole("button", { name: `Inference engineer ${stamp}` }).click();
+    await expect(operator.getByRole("heading", { name: "Experience" })).toBeVisible();
+    await captureScreenshot(operator, testInfo, "admin-view-profile");
+    await operator.getByRole("button", { name: "Close", exact: true }).click();
 
     // Blind labelling: a staff test role's Results people, profile only, never the search's grade.
     const thread = await prisma.thread.findFirstOrThrow({

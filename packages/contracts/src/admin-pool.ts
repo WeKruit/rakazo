@@ -1,38 +1,32 @@
 import * as z from "zod";
+import {
+  ListRecruitingContactsInput,
+  ListRecruitingContactsOutput,
+  RecruitingContactFiltersSchema,
+} from "./recruiting-contacts.js";
 
 /**
  * The internal people pool and its companies and schools, as WeKruit staff browse them in the
  * admin view. Recruiters never read these: they only see pool people a search graded for their
- * role.
+ * role. Both lists page like the Contacts list (numbered pages: an opaque cursor, a page size and
+ * the total), so the admin view shows them with the same table and pager.
  */
-const PageToken = z.string().max(400);
-const Query = z.string().trim().max(200);
-
 export const AdminPoolPeopleInput = z.object({
-  /** Words matched against headline, jobs, companies and schools. */
-  query: Query.optional(),
-  /** Only people with a job or school at this organization. */
-  organizationId: z.uuid().optional(),
-  pageToken: PageToken.optional(),
+  /** The Contacts filters the pool has: words, company, school, job title and skills. */
+  filters: RecruitingContactFiltersSchema.pick({
+    query: true,
+    company: true,
+    school: true,
+    title: true,
+    skills: true,
+  }).default({}),
+  cursor: ListRecruitingContactsInput.shape.cursor,
+  limit: ListRecruitingContactsInput.shape.limit,
 });
-export type AdminPoolPeopleInput = z.infer<typeof AdminPoolPeopleInput>;
+export type AdminPoolPeopleInput = z.input<typeof AdminPoolPeopleInput>;
 
-export const AdminPoolPersonSchema = z.object({
-  id: z.uuid(),
-  linkedinUrl: z.string().nullable(),
-  headline: z.string().nullable(),
-  /** The first current job, else the latest one. */
-  job: z.object({ title: z.string().nullable(), company: z.string().nullable() }).nullable(),
-  schools: z.array(z.string()),
-  updatedAt: z.string(),
-});
-export type AdminPoolPerson = z.infer<typeof AdminPoolPersonSchema>;
-
-export const AdminPoolPeoplePageSchema = z.object({
-  people: z.array(AdminPoolPersonSchema),
-  nextPageToken: PageToken.optional(),
-});
-export type AdminPoolPeoplePage = z.infer<typeof AdminPoolPeoplePageSchema>;
+/** Pool people as Contacts rows: no account's roles, tags or outreach. */
+export const AdminPoolPeopleOutput = ListRecruitingContactsOutput;
 
 export const AdminOrganizationKind = z.enum(["company", "school"]);
 export type AdminOrganizationKind = z.infer<typeof AdminOrganizationKind>;
@@ -40,10 +34,11 @@ export type AdminOrganizationKind = z.infer<typeof AdminOrganizationKind>;
 export const AdminOrganizationsInput = z.object({
   kind: AdminOrganizationKind,
   /** Words matched against the name, industry and description. */
-  query: Query.optional(),
-  pageToken: PageToken.optional(),
+  query: z.string().trim().max(200).optional(),
+  cursor: ListRecruitingContactsInput.shape.cursor,
+  limit: ListRecruitingContactsInput.shape.limit,
 });
-export type AdminOrganizationsInput = z.infer<typeof AdminOrganizationsInput>;
+export type AdminOrganizationsInput = z.input<typeof AdminOrganizationsInput>;
 
 export const AdminOrganizationSchema = z.object({
   id: z.uuid(),
@@ -56,8 +51,9 @@ export const AdminOrganizationSchema = z.object({
 });
 export type AdminOrganization = z.infer<typeof AdminOrganizationSchema>;
 
-export const AdminOrganizationsPageSchema = z.object({
-  organizations: z.array(AdminOrganizationSchema),
-  nextPageToken: PageToken.optional(),
+export const AdminOrganizationsOutput = z.object({
+  items: z.array(AdminOrganizationSchema),
+  total: z.number().int().nonnegative(),
+  nextCursor: z.string().nullable(),
 });
-export type AdminOrganizationsPage = z.infer<typeof AdminOrganizationsPageSchema>;
+export type AdminOrganizationsOutput = z.infer<typeof AdminOrganizationsOutput>;

@@ -10,9 +10,9 @@ import {
 } from "./admin-labels.js";
 import {
   AdminOrganizationsInput,
-  AdminOrganizationsPageSchema,
+  AdminOrganizationsOutput,
   AdminPoolPeopleInput,
-  AdminPoolPeoplePageSchema,
+  AdminPoolPeopleOutput,
 } from "./admin-pool.js";
 import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import {
@@ -1605,10 +1605,10 @@ export const appContract = {
   },
   /** WeKruit staff only (verified @wekruit.com accounts); FORBIDDEN for everyone else. */
   admin: {
-    /** The internal people pool, most recently updated first. */
-    poolPeople: oc.input(AdminPoolPeopleInput).output(AdminPoolPeoplePageSchema),
+    /** The internal people pool as Contacts rows, most recently updated first. */
+    poolPeople: oc.input(AdminPoolPeopleInput).output(AdminPoolPeopleOutput),
     /** Companies or schools of the pool, most pool people first. */
-    organizations: oc.input(AdminOrganizationsInput).output(AdminOrganizationsPageSchema),
+    organizations: oc.input(AdminOrganizationsInput).output(AdminOrganizationsOutput),
     /** Blind holdout labelling: frozen staff test roles and staff test roles not frozen yet. */
     labelOverview: oc.input(z.object({})).output(AdminLabelOverviewSchema),
     /** Freeze a staff test role's Results people as a label set (one set per role, kept). */
