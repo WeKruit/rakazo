@@ -16,6 +16,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 import { AskCard } from "./AskCard";
+import { clearStoredDrafts } from "../lib/composer-draft";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const reply: MailReply = {
@@ -37,7 +38,7 @@ const reply: MailReply = {
   status: "needs_approval",
   sentAt: null,
 };
-async function mount(value = reply, onAnswer = vi.fn(async () => {})) {
+async function mount(value = reply, onAnswer = vi.fn(async () => {}), draftKey?: string) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -55,6 +56,7 @@ async function mount(value = reply, onAnswer = vi.fn(async () => {})) {
             }}
             canAnswer
             onAnswer={onAnswer}
+            draftKey={draftKey}
           />
         </MemoryRouter>,
       ),
@@ -267,5 +269,36 @@ it("keeps discarded history collapsed until opened", async () => {
     expect(view.container.textContent).toContain(reply.body);
   } finally {
     await view.close();
+  }
+});
+it("shows one edit in every place the same card appears, and sends that edit", async () => {
+  // Regression: the role chat and Emails each kept their own copy of an edited follow-up.
+  clearStoredDrafts();
+  const chat = await mount(reply, vi.fn(async () => {}), "card-message:0");
+  const emails = await mount(reply, vi.fn(async () => {}), "card-message:0");
+  try {
+    await type(chat.container.querySelector("textarea")!, "Edited in chat.");
+    expect(emails.container.querySelector("textarea")!.value).toBe("Edited in chat.");
+    await act(async () => emails.button("Send").click());
+    expect(JSON.stringify(emails.onAnswer.mock.calls[0])).toContain("Edited in chat.");
+  } finally {
+    await chat.close();
+    await emails.close();
+    clearStoredDrafts();
+  }
+});
+it("keeps typing when the browser refuses to store the draft", async () => {
+  clearStoredDrafts();
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("QuotaExceededError");
+  });
+  const view = await mount(reply, vi.fn(async () => {}), "full-storage:0");
+  try {
+    await type(view.container.querySelector("textarea")!, "Still typing.");
+    expect(view.container.querySelector("textarea")!.value).toBe("Still typing.");
+  } finally {
+    setItem.mockRestore();
+    await view.close();
+    clearStoredDrafts();
   }
 });

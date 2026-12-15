@@ -3,7 +3,7 @@ import { Prisma } from "./client.js";
 /** One search the recruiter started on a role: a new find-N request, or the role's requirements
  * changed and a search ran under them. Its people are the ones first found from its start until
  * the next search started (user 12-15: one tab per search, the newest shown). */
-export type RoleSearch = { id: string; startedAt: Date };
+export type RoleSearch = { id: string; startedAt: Date; people: number };
 
 /** The role's searches, oldest first, from stored records only: search requests, the requirement
  * versions a saved result was searched under, and each person's stored first-seen time. A search
@@ -37,15 +37,18 @@ export async function roleSearches(
     FROM ordered o ORDER BY o.n`);
   return rows
     .filter((row, index) => row.people > 0 || index === rows.length - 1)
-    .map(({ id, startedAt }) => ({ id, startedAt }));
+    .map(({ id, startedAt, people }) => ({ id, startedAt, people }));
 }
 
-/** The search a list shows: "latest" is the newest when the role has more than one; "all", an
- * unknown id or a role with one search shows everyone. */
+/** The search a list shows: "latest" is the newest that found someone when the role has more
+ * than one (PM 12-15: a requirement change that found no one new opened an empty table under a
+ * header counting 11); "all", an unknown id or a role with one search shows everyone. */
 export function selectRoleSearch(searches: readonly RoleSearch[], requested: string | undefined) {
   if (!requested || requested === "all" || searches.length < 2) return null;
   const index =
-    requested === "latest" ? searches.length - 1 : searches.findIndex((s) => s.id === requested);
+    requested === "latest"
+      ? searches.findLastIndex((s) => s.people > 0)
+      : searches.findIndex((s) => s.id === requested);
   if (index < 0) return null;
   // A search left out for having nobody adds no one to the one before it.
   return {

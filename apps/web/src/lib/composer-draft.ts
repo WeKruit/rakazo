@@ -1,5 +1,7 @@
 /** Per-thread composer draft persistence (survives tab reloads and discards). */
 
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+
 export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
 
 type ComposerDraftSubmission = { text: string };
@@ -112,11 +114,117 @@ export function writeCardDraft(
   value: unknown,
   storage: DraftStorage | null = getLocalStorage(),
 ): void {
-  if (!storage || !cardKey) return;
+  if (!cardKey) return;
+  // This tab's copy: what every view of the key reads, also when storage refuses the write.
+  memoryDrafts.set(cardKey, value === undefined ? null : JSON.stringify(value));
   try {
-    if (value === undefined) storage.removeItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`);
+    if (!storage) {
+      // No storage on this device: the draft lives in this tab only.
+    } else if (value === undefined) storage.removeItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`);
     else storage.setItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`, JSON.stringify(value));
   } catch {
-    // Quota or private-mode failures: the card still holds it in memory.
+    // Quota or private-mode failures: the tab still holds it in memory.
   }
+  for (const listener of draftListeners.get(cardKey) ?? []) listener();
+}
+
+const draftListeners = new Map<string, Set<() => void>>();
+const memoryDrafts = new Map<string, string | null>();
+
+/** A short fingerprint of the saved text an edit started from, for edit-draft keys. */
+export function draftBase(text: string): string {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+  return (hash >>> 0).toString(36);
+}
+
+function subscribeDraft(cardKey: string, listener: () => void): () => void {
+  let listeners = draftListeners.get(cardKey);
+  if (!listeners) {
+    listeners = new Set();
+    draftListeners.set(cardKey, listeners);
+  }
+  listeners.add(listener);
+  // Another tab's edit to the same draft arrives as a storage event.
+  const fromOtherTab = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== `${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`) return;
+    memoryDrafts.delete(cardKey);
+    listener();
+  };
+  if (typeof window !== "undefined") window.addEventListener("storage", fromOtherTab);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) draftListeners.delete(cardKey);
+    if (typeof window !== "undefined") window.removeEventListener("storage", fromOtherTab);
+  };
+}
+
+function readStoredDraftRaw(cardKey: string): string | null {
+  if (memoryDrafts.has(cardKey)) return memoryDrafts.get(cardKey) ?? null;
+  try {
+    return getLocalStorage()?.getItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Unsent input the recruiter has started (a card's answer or edited email, a note, a reminder,
+ * a review) as one stored value per key, the React `useSyncExternalStore` way of reading a browser
+ * store: every place that shows the same key shows the same text, it survives switching tabs,
+ * reloads and other tabs, and `undefined` forgets it once it is sent or discarded. Without a key
+ * it is plain component state.
+ */
+export function useStoredDraft<T>(
+  cardKey: string | undefined,
+  fallback: T,
+): [T, (next: T | undefined) => void] {
+  const [local, setLocal] = useState<T | undefined>(undefined);
+  const subscribe = useCallback(
+    (listener: () => void) => (cardKey ? subscribeDraft(cardKey, listener) : () => {}),
+    [cardKey],
+  );
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => (cardKey ? readStoredDraftRaw(cardKey) : null),
+    () => null,
+  );
+  const stored = useMemo(() => {
+    if (raw === null) return undefined;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return undefined;
+    }
+  }, [raw]);
+  const set = useCallback(
+    (next: T | undefined) => {
+      if (cardKey) writeCardDraft(cardKey, next);
+      else setLocal(next);
+    },
+    [cardKey],
+  );
+  return [(cardKey ? stored : local) ?? fallback, set];
+}
+
+/** Forgets every unsent draft on this device, for signing out. */
+export function clearStoredDrafts(storage: Storage | null = null): void {
+  const target = storage ?? (typeof localStorage === "undefined" ? null : localStorage);
+  if (!target) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < target.length; i += 1) {
+      const key = target.key(i);
+      if (
+        key?.startsWith(CARD_DRAFT_STORAGE_PREFIX) ||
+        key?.startsWith(COMPOSER_DRAFT_STORAGE_PREFIX)
+      )
+        keys.push(key);
+    }
+    for (const key of keys) target.removeItem(key);
+  } catch {
+    // Storage unavailable: nothing was kept.
+  }
+  memoryDrafts.clear();
+  for (const listeners of draftListeners.values()) for (const listener of listeners) listener();
 }

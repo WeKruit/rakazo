@@ -22,6 +22,7 @@ import type { InboxReplyThread } from "./AccountInbox";
 import { AccountInbox } from "./AccountInbox";
 import { AdminPool } from "./AdminPool";
 import { AllContacts } from "./AllContacts";
+import { OPEN_PROFILE_FROM_ANOTHER_PAGE } from "./detail";
 import { InterviewCalendar } from "./InterviewCalendar";
 import { useInterviewOutcomes } from "./InterviewOutcome";
 import { InterviewSchedule } from "./InterviewSchedule";
@@ -443,6 +444,7 @@ export function AccountRecruitingView({
     if (groupId && event.candidateKey)
       navigate(
         `/app/g/${encodeURIComponent(groupId)}?${new URLSearchParams({ view: "contacts", detail: `contact.sourced:${event.candidateKey}` })}`,
+        OPEN_PROFILE_FROM_ANOTHER_PAGE,
       );
   };
   // Moving or cancelling happens in the role that owns the interview, at that event.
@@ -925,7 +927,7 @@ export function AccountRecruitingView({
                 ))}
             </section>
           ) : null}
-          <div className="space-y-6">
+          <div className="@container/inbox space-y-6">
             {view === "inbox" ? (
               <>
                 {indexedMail ? (
@@ -968,6 +970,17 @@ export function AccountRecruitingView({
                   }
                   serverRevision={revision}
                   requestedThread={params.get("mailThread")}
+                  openedThread={
+                    typeof location.state?.inboxThread === "string"
+                      ? location.state.inboxThread
+                      : undefined
+                  }
+                  onThreadOpened={(key) =>
+                    navigate(
+                      { search: location.search, hash: location.hash },
+                      { replace: true, state: { inboxThread: key } },
+                    )
+                  }
                   requestedEmail={params.get("mailMessage")}
                   query={mailQuery}
                   onQueryChange={(value) => {
@@ -1039,6 +1052,7 @@ export function AccountRecruitingView({
                     if (role?.groupId)
                       navigate(
                         `/app/g/${encodeURIComponent(role.groupId)}?${new URLSearchParams({ view: "contacts", detail: `contact.${person.crm?.candidateId ?? person.sourced?.candidateKey ?? person.key}` })}`,
+                        OPEN_PROFILE_FROM_ANOTHER_PAGE,
                       );
                   }}
                   onOpenRole={(roleId) => {
@@ -1132,6 +1146,7 @@ export function AccountRecruitingView({
                                   onClick={() =>
                                     navigate(
                                       `/app/g/${encodeURIComponent(info.groupId!)}?${new URLSearchParams({ view: "contacts", detail: `contact.${candidate.crm?.candidateId ?? candidate.sourced?.candidateKey ?? candidate.key}` })}`,
+                                      OPEN_PROFILE_FROM_ANOTHER_PAGE,
                                     )
                                   }
                                 >

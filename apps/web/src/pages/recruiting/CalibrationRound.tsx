@@ -24,8 +24,11 @@ export function CalibrationRoundView({
   onApprove,
   compact = false,
   searchDone = false,
+  roleCalibrated = false,
 }: {
   round: RecruitingCalibrationRound;
+  /** The role's review is done (accepted or skipped on any round), as its latest round says now. */
+  roleCalibrated?: boolean;
   /** Above the role's table: only the review prompt, since the table already lists the people. */
   compact?: boolean;
   /** The first search has finished: the review opens by itself once (maintainer, 2026-12-14). */
@@ -47,7 +50,8 @@ export function CalibrationRoundView({
     setFailed(false);
   }, [round.round]);
   // A later round of a role whose calibration was accepted is not another sample to review.
-  const calibrated = round.approvedAt !== null || round.expansionAuthorized === true;
+  const calibrated =
+    roleCalibrated || round.approvedAt !== null || round.expansionAuthorized === true;
   const awaitingReview = !calibrated && !round.rejected && !sent;
   const opened = `firstTenReview:${roleId}:${round.round}`;
   useEffect(() => {
@@ -244,6 +248,7 @@ type Scope = Pick<RecruitingTabProps, "readCache" | "readCacheScope"> & {
   hideWhenAccepted?: boolean;
   roundId?: string;
   original?: ReactNode;
+  roleCalibrated?: boolean;
 };
 
 /** The role's latest calibration round from `recruiting.calibrationRound`; nothing before one exists. */
@@ -254,6 +259,7 @@ export function CalibrationRoundCard({
   hideWhenAccepted = false,
   roundId,
   original,
+  roleCalibrated,
   ...cache
 }: Scope) {
   const target =
@@ -282,6 +288,7 @@ export function CalibrationRoundCard({
         roleId={read.data?.roleId ?? undefined}
         published={Boolean(roundId)}
         round={round}
+        roleCalibrated={roleCalibrated}
         compact={hideWhenAccepted}
         searchDone={(read.data?.progress ?? round.progress)?.activeSearchRunId === null}
         onSendFeedback={onSend}
