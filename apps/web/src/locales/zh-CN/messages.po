@@ -7090,3 +7090,7 @@ msgstr "保存并下一个"
 #: src/pages/AdminLabels.tsx
 msgid "Could not save. Try again."
 msgstr "保存失败，请重试。"
+
+#: src/pages/recruiting/RoleFunnel.tsx
+msgid "Role progress"
+msgstr "岗位进度"
