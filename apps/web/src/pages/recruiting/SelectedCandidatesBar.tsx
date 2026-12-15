@@ -66,7 +66,7 @@ export function SelectedCandidatesBar({
         disabled={!onAskChat}
         onClick={() =>
           ask(
-            t`Prepare a personalized first email for each of these ${chosen.length} selected candidates using our saved evidence and playbook, and find their email addresses where we have none. Do not invent an address. Show me the emails to confirm before anything is sent.`,
+            t`Prepare the next email for each of these ${chosen.length} selected candidates using our saved evidence and playbook: a first email for anyone not emailed yet, and a reply in their existing thread for anyone we already wrote to or who replied. Find email addresses where we have none and do not invent one. Show me all of them on one card to confirm before anything is sent.`,
           )
         }
       >
