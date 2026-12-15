@@ -52,7 +52,7 @@ export MODAL_VOLUME_NAME=rakazo-recruiting-files
 modal billing summary --json
 modal secret create "$MODAL_SECRET_NAME" --from-dotenv /private/path/runtime.env
 modal run --detach -q infra/modal/migrate.py
-modal deploy --strategy recreate infra/modal/app.py
+RAKAZO_MODAL_MAX_CONTAINERS=2 modal deploy infra/modal/app.py  # rolling; see docs/deploy/release-cloud.sh
 ```
 
 The entrypoint obtains its registered public URL from Modal and gives that same
