@@ -1,8 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group } from "@rakazo/contracts";
+import type { Bot, Group, RecruitingCorrespondenceReference } from "@rakazo/contracts";
 import {
   Button,
   Empty,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -14,6 +15,7 @@ import { useContext, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
 import { writeComposerDraft } from "../../lib/composer-draft";
+import { localTimezone } from "../../lib/local-timezone";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
 import type { InboxReplyThread } from "./AccountInbox";
@@ -25,7 +27,6 @@ import { InterviewSchedule } from "./InterviewSchedule";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
 import { RoleFunnel } from "./RoleFunnel";
-import { SentPeople } from "./SentPeople";
 import { formatDate, RecruitingReadCacheContext, TabLoading, useKeyedRead } from "./shared";
 
 
@@ -142,7 +143,7 @@ export function AccountRecruitingView({
   /** WeKruit staff: the admin view of the internal pools is theirs. */
   isAdmin?: boolean;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -222,7 +223,7 @@ export function AccountRecruitingView({
     view === "routines" ||
       allContacts ||
       adminView ||
-      (globalInbox && (!spaceId || mailState === "scheduled" || mailState === "interested"))
+      (globalInbox && !spaceId)
       ? null
       : readKey,
     async (signal) => {
@@ -235,9 +236,7 @@ export function AccountRecruitingView({
               : {
                   ...(role !== "all" ? { roleId: role } : {}),
                   ...(mailSearch ? { query: mailSearch } : {}),
-                  ...(mailState === "needs_reply" || mailState === "awaiting"
-                    ? { state: mailState }
-                    : {}),
+                  ...(mailState !== "all" ? { state: mailState } : {}),
                   ...(pageIndex ? { offset: pageIndex * MAIL_PER_PAGE } : {}),
                 }),
             limit: MAIL_PER_PAGE,
@@ -536,6 +535,32 @@ export function AccountRecruitingView({
       `${t`Draft replies to the latest emails from these people:`}\n${lines.join("\n")}`,
     );
     navigate(`/app/g/${encodeURIComponent(groupId)}?view=conversation`);
+  };
+  // A reply typed in an email thread is the recruiter's message to that role, carrying the email
+  // it answers, as in the role chat; the role drafts it and its send card shows in the thread.
+  const replyInThread = async (
+    thread: InboxReplyThread,
+    text: string,
+    reference?: RecruitingCorrespondenceReference,
+  ) => {
+    const groupId = page?.roles.find((item) => item.id === thread.roleId)?.groupId;
+    if (!groupId) return false;
+    const heading = [
+      t`Reply to ${thread.name}`,
+      thread.email ? `<${thread.email}>` : "",
+      thread.subject ? `"${thread.subject}"` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    await rpc.threads.send({
+      groupId,
+      clientNonce: crypto.randomUUID(),
+      text: `${heading}:\n\n${text}`,
+      uiLocale: i18n.locale || undefined,
+      timeZone: localTimezone(),
+      ...(reference ? { correspondenceReference: reference } : {}),
+    });
+    return true;
   };
   const candidateView = view === "contacts" || view === "shortlist";
   // A role's own Emails page shows the role's stage counts, as its other pages do.
@@ -940,6 +965,7 @@ export function AccountRecruitingView({
                   }}
                   filter={mailState}
                   onReplyTogether={replyTogether}
+                  onReply={replyInThread}
                   onFilterChange={(value) => {
                     setMailState(value);
                     const next = new URLSearchParams(params);
@@ -964,8 +990,17 @@ export function AccountRecruitingView({
                                 ? t`Nothing needs your reply`
                                 : mailState === "awaiting"
                                   ? t`No one to hear back from`
-                                  : t`No emails yet`}
+                                  : mailState === "scheduled"
+                                    ? t`Nothing waiting to send`
+                                    : mailState === "interested"
+                                      ? t`No one marked interested yet`
+                                      : t`No emails yet`}
                           </EmptyTitle>
+                          {!mailSearch && mailState === "scheduled" ? (
+                            <EmptyDescription>
+                              <Trans>Emails set to go out later show here until they are sent.</Trans>
+                            </EmptyDescription>
+                          ) : null}
                         </EmptyHeader>
                         {!mailSearch && mailState === "all" && globalChat && !roleId ? (
                           <Button
@@ -982,16 +1017,7 @@ export function AccountRecruitingView({
                       </Empty>
                     ) : undefined
                   }
-                  peopleList={
-                    <SentPeople
-                      spaceId={spaceId}
-                      {...(role !== "all" ? { roleId: role } : {})}
-                      {...(mailState === "interested"
-                        ? { interested: true }
-                        : { status: "waiting" as const })}
-                      refreshSignal={revision}
-                    />
-                  }
+                  queued={indexedMail?.queued}
                   pending={pending}
                   loadingMore={loadingMore}
                   onRetry={() => setReload((value) => value + 1)}

@@ -8,8 +8,11 @@ export const GlobalRecruitingInboxInputSchema = z.strictObject({
   roleId: z.string().min(1).max(512).optional(),
   sourceId: z.string().min(1).max(512).optional(),
   unreadOnly: z.boolean().optional(),
-  /** Threads whose latest message is the person's (needs_reply) or ours (awaiting). */
-  state: z.enum(["needs_reply", "awaiting"]).optional(),
+  /**
+   * Threads whose latest message is the person's (needs_reply) or ours (awaiting); threads with
+   * a person the mail service still has an email to send to (scheduled) or marks interested.
+   */
+  state: z.enum(["needs_reply", "awaiting", "scheduled", "interested"]).optional(),
   thread: z
     .strictObject({
       /** The thread's owner: a role, or a conversation from `conversations`. */
@@ -56,6 +59,19 @@ export const GlobalRecruitingInboxOutputSchema = z.strictObject({
       person: RecruitingRoleCandidateSchema.nullable(),
     }),
   ),
+  /**
+   * With state "scheduled": people whose first email has not gone out yet, so they have no
+   * thread. Read from the stored mail-service observation, first page only.
+   */
+  queued: z
+    .array(
+      z.strictObject({
+        roleId: z.string(),
+        email: z.string(),
+        nextAt: z.iso.datetime().nullable(),
+      }),
+    )
+    .optional(),
   nextCursor: z.string().nullable(),
   /** Threads matching the filters; null when read from a cursor. */
   total: z.number().int().nonnegative().nullable(),

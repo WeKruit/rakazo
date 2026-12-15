@@ -737,6 +737,42 @@ suite("stored global Inbox projection", () => {
     // Threads list their latest incoming message; a sent-only thread lists its sent email.
     expect(await ids("awaiting")).toEqual(["state-reply", "state-unanswered"]);
   });
+  it("filters threads by what the mail service says about their person, and lists people not yet emailed as queued", async () => {
+    const owner = { spaceId: actor.spaceId, userId: actor.userId };
+    const server = await prisma.mcpServer.create({
+      data: { ...owner, slug: "outreach-tabs", name: "Mail", transport: "streamable_http", endpoint: "https://mail.example.test/mcp" },
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      observedAt: new Date(),
+      emails: [
+        message("tab-keen", { providerThreadId: "tab-a", sender: "Keen Person <keen@example.test>", body: "tabNeedle" }),
+        message("tab-keen-ours", { providerThreadId: "tab-a", direction: "sent", recipients: ["keen@example.test"], body: "tabNeedle", date: "2026-10-02T00:00:00Z" }),
+        message("tab-later", { providerThreadId: "tab-b", direction: "sent", recipients: ["later@example.test"], body: "tabNeedle" }),
+        message("tab-other", { providerThreadId: "tab-c", sender: "other@example.test", body: "tabNeedle" }),
+      ],
+    });
+    const person = (email: string, status: string, interest: number | null, nextAt: Date | null = null) =>
+      ({ ...owner, mcpServerId: server.id, campaignId: "tabs", email, roleId, status, interest, nextAt, observedAt: new Date() });
+    await prisma.recruitingOutreachPerson.createMany({
+      data: [
+        person("keen@example.test", "replied", 1),
+        person("later@example.test", "sent", null, new Date(Date.now() + 86_400_000)),
+        person("other@example.test", "replied", -1),
+        person("queued@example.test", "waiting", null, new Date("2030-01-01T09:00:00Z")),
+      ],
+    });
+    const ids = async (state: "scheduled" | "interested") =>
+      (await read({ query: "tabNeedle", state })).items.map((row) => row.email.id).sort();
+    expect(await ids("interested")).toEqual(["tab-keen"]);
+    expect(await ids("scheduled")).toEqual(["tab-later"]);
+    const scheduled = await read({ state: "scheduled" });
+    expect(scheduled.queued).toEqual([
+      { roleId, email: "queued@example.test", nextAt: "2030-01-01T09:00:00.000Z" },
+    ]);
+    expect((await read({ state: "interested" })).queued).toBeUndefined();
+    expect((await read({ state: "scheduled" }, actors[1]!)).queued).toEqual([]);
+  });
   it("never returns another owner or space, and rolls back a projection whose authorization was revoked", async () => {
     expect((await read({}, actors[1]!)).items).toEqual([]);
     expect((await read({}, { ...actor, spaceId: actors[1]!.spaceId })).items).toEqual([]);
