@@ -700,3 +700,5 @@ that repeats into the existing line instead of adding another.
 - 2026-12-15: A PR said it added 8 characters to the Main tool budget, measured against a stale base; after the base merged main it added 806 and pushed Main over. Rule: measure a budget change on the current base and the head in the same run, with the generated clients rebuilt, and quote both numbers.
 
 - 12-15: a re-check skipped anyone already graded under the current requirements, so after the judge improved, re-checking a role's people re-read none of them, and its text was the old cut. A re-check is keyed to the call that asked for it: each request re-reads every person it names (whole profile), and only a replay of the same call is skipped.
+
+- 2026-12-15: the post-interview hook filtered threads on a column threads do not have (`archivedAt`); `tsc` passed because Prisma `where` objects in adapters are not checked against the generated client here, and the worker threw on stage every sweep. Rule: a new Prisma query runs in a Postgres test before it ships, or lives in the SQL that test already covers.

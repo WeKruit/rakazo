@@ -210,7 +210,14 @@ database("saved Interview reads (local PostgreSQL)", () => {
       ["typed-address", 1],
       ["third", 3],
     ]);
-    expect(mine[0]).toMatchObject({ threadId, candidateKey: "sourced:a", end: at(4) });
+    const conversation = await prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
+    expect(mine[0]).toMatchObject({
+      threadId,
+      groupId: conversation.groupId,
+      botId: conversation.botId,
+      candidateKey: "sourced:a",
+      end: at(4),
+    });
     // A person the booking invited by address, not saved in the role, still has rounds.
     expect(mine[2]).toMatchObject({ candidateKey: null, candidateEmail: "c@example.test" });
 
@@ -267,6 +274,19 @@ database("saved Interview reads (local PostgreSQL)", () => {
         [roleId],
       ),
     ).toEqual([]);
+
+    // A conversation that has moved to another role hears nothing about this one.
+    await prisma.thread.update({ where: { id: threadId }, data: { activeRecruitingRoleId: null } });
+    const moved = await endedInterviewsWithoutOutcome(prisma, {
+      since: new Date(now.getTime() - 24 * 3_600_000),
+      now,
+      limit: 1000,
+    });
+    expect(moved.filter((item) => item.roleId === roleId)).toEqual([]);
+    await prisma.thread.update({
+      where: { id: threadId },
+      data: { activeRecruitingRoleId: roleId },
+    });
 
     // An interview announced to the role's conversation is not listed again.
     const thread = await prisma.thread.findUniqueOrThrow({ where: { id: threadId } });

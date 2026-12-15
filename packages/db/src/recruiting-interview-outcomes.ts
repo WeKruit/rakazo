@@ -114,6 +114,9 @@ export type EndedInterview = {
   spaceId: string;
   roleId: string;
   threadId: string;
+  /** The role conversation's group and bot, to find who speaks in it. */
+  groupId: string | null;
+  botId: string | null;
   eventId: string;
   /** The role's saved candidate, when the interview is with one. */
   candidateKey: string | null;
@@ -145,15 +148,20 @@ export async function endedInterviewsWithoutOutcome(
       spaceId: string;
       roleId: string;
       threadId: string;
+      groupId: string | null;
+      botId: string | null;
       eventId: string;
       event: InterviewRoundEvent & { end: string; title: string | null; attendees: string[] };
     }[]
   >`
-    SELECT e."userId", e."spaceId", e."roleId", r."threadId", e."eventId", e.event
+    SELECT e."userId", e."spaceId", e."roleId", r."threadId", t."groupId", t."botId", e."eventId", e.event
     FROM recruiting_interview_events e
     JOIN recruiting_interview_reads r ON r."roleId" = e."roleId"
       AND r."userId" = e."userId" AND r."spaceId" = e."spaceId"
     JOIN recruiting_roles role ON role.id = e."roleId" AND role."archivedAt" IS NULL
+    -- The conversation must still be this role's.
+    JOIN threads t ON t.id = r."threadId" AND t."spaceId" = e."spaceId"
+      AND t."userId" = e."userId" AND t."activeRecruitingRoleId" = e."roleId"
     LEFT JOIN recruiting_interview_outcomes o ON o."roleId" = e."roleId" AND o."eventId" = e."eventId"
     WHERE o."roleId" IS NULL
       -- Announced once: the hook's wake key (interview-ended.ts) is on the conversation's inputs.
@@ -189,6 +197,8 @@ export async function endedInterviewsWithoutOutcome(
       spaceId: row.spaceId,
       roleId: row.roleId,
       threadId: row.threadId,
+      groupId: row.groupId,
+      botId: row.botId,
       eventId: row.eventId,
       candidateKey: row.event.candidateKey ?? null,
       candidateEmail: row.event.candidateEmail ?? null,

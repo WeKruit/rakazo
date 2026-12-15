@@ -45,18 +45,7 @@ export async function wakeEndedInterviews(deps: {
   });
   const sessions: string[] = [];
   for (const interview of ended) {
-    const thread = await deps.prisma.thread.findFirst({
-      where: {
-        id: interview.threadId,
-        spaceId: interview.spaceId,
-        userId: interview.userId,
-        activeRecruitingRoleId: interview.roleId,
-        archivedAt: null,
-      },
-      select: { id: true, groupId: true, botId: true },
-    });
-    if (!thread) continue;
-    const bots = await conversationBots(deps.prisma, thread);
+    const bots = await conversationBots(deps.prisma, interview);
     if (!bots) continue;
     const sessionId = await deps.prisma.$transaction(async (tx) => {
       const submitted = await submitConversationWakeOnce(
@@ -64,7 +53,7 @@ export async function wakeEndedInterviews(deps: {
         {
           spaceId: interview.spaceId,
           userId: interview.userId,
-          threadId: thread.id,
+          threadId: interview.threadId,
           botId: bots.speaker,
         },
         {
