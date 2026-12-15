@@ -129,14 +129,14 @@ export default function AiDataSharing() {
                 title={name}
                 accessibilityRole="link"
                 chevron="right"
-                onPress={() => void Linking.openURL(url)}
+                onPress={() => Linking.openURL(url)}
               />
             ))}
             <SettingsRow
               title={t("Rakazo")}
               accessibilityRole="link"
               chevron="right"
-              onPress={() => void Linking.openURL(status.privacyUrl ?? AI_PRIVACY_URL)}
+              onPress={() => Linking.openURL(status.privacyUrl ?? AI_PRIVACY_URL)}
             />
           </SettingsGroup>
           <SettingsGroup>

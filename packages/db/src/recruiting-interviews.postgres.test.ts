@@ -189,6 +189,10 @@ database("saved Interview reads (local PostgreSQL)", () => {
         interview("third", 3),
         interview("other-person", 4, { candidateKey: "sourced:b" }),
         interview("no-candidate", 4, { candidateKey: undefined }),
+        interview("typed-address", 3.5, {
+          candidateKey: undefined,
+          candidateEmail: "c@example.test",
+        }),
         interview("upcoming", -5),
       ),
       scheduling: undefined,
@@ -196,16 +200,19 @@ database("saved Interview reads (local PostgreSQL)", () => {
     const ended = await endedInterviewsWithoutOutcome(prisma, {
       since: new Date(now.getTime() - 24 * 3_600_000),
       now,
-      limit: 10,
+      limit: 1000,
     });
     const mine = ended.filter((item) => item.roleId === roleId);
     // "first" ended more than a day ago; cancelled, candidate-less and upcoming ones never wait.
     expect(mine.map((item) => [item.eventId, item.round])).toEqual([
       ["second", 2],
       ["other-person", 1],
+      ["typed-address", 1],
       ["third", 3],
     ]);
     expect(mine[0]).toMatchObject({ threadId, candidateKey: "sourced:a", end: at(4) });
+    // A person the booking invited by address, not saved in the role, still has rounds.
+    expect(mine[2]).toMatchObject({ candidateKey: null, candidateEmail: "c@example.test" });
 
     const recorded = await recordRecruitingInterviewOutcome(
       prisma,
@@ -281,10 +288,11 @@ database("saved Interview reads (local PostgreSQL)", () => {
     const left = await endedInterviewsWithoutOutcome(prisma, {
       since: new Date(now.getTime() - 24 * 3_600_000),
       now,
-      limit: 10,
+      limit: 1000,
     });
     expect(left.filter((item) => item.roleId === roleId).map((item) => item.eventId)).toEqual([
       "other-person",
+      "typed-address",
     ]);
   });
 

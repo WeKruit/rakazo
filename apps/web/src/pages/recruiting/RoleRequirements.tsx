@@ -6,6 +6,7 @@ import { Badge, Button, Input, Textarea } from "@rakazo/ui-web";
 import { ArrowDown, ArrowUp, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import { CriteriaExpression } from "./CriteriaEditor";
 
 type Edit = Omit<EditRecruitingRequirementsInput, "threadId" | "roleId" | "expectedRevision">;
@@ -37,6 +38,11 @@ export function RoleRequirements({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const items = criteria.filter((criterion) => criterion.priority === priority);
+  const edited = items.find((criterion) => criterion.id === editing);
+  const editedText = edited ? recruitingCriterionText(edited.expression) : undefined;
+  useUnsavedChangesWarning(
+    Boolean(adding.trim()) || (editing !== null && draft.trim() !== (editedText ?? "").trim()),
+  );
   const other = priority === "hard" ? "preferred" : "hard";
 
   async function save(edit: Edit) {
@@ -159,7 +165,7 @@ export function RoleRequirements({
                         title={other === "hard" ? t`Make must-have` : t`Make nice-to-have`}
                         disabled={saving}
                         onClick={() =>
-                          void save({ change: [{ criterionId: criterion.id, priority: other }] })
+                          save({ change: [{ criterionId: criterion.id, priority: other }] })
                         }
                       >
                         {other === "hard" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden />}
@@ -170,7 +176,7 @@ export function RoleRequirements({
                         aria-label={t`Remove ${text}`}
                         title={t`Remove`}
                         disabled={saving}
-                        onClick={() => void save({ remove: [criterion.id] })}
+                        onClick={() => save({ remove: [criterion.id] })}
                       >
                         <X aria-hidden />
                       </Button>

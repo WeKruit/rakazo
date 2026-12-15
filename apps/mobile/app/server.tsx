@@ -146,7 +146,7 @@ export default function ServerScreen() {
             <NativeActionButton
               disabled={pending}
               label={t("Use default server")}
-              onPress={() => void restoreDefault()}
+              onPress={() => restoreDefault()}
               prominence="plain"
               style={{ marginTop: 28, alignSelf: "center" }}
             />

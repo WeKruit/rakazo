@@ -3,6 +3,7 @@ import type { mobileTokens } from "../lib/appearance";
 import { native, useMobileTokens } from "../lib/native";
 import type { ActionProminence, NativeActionButtonProps } from "../lib/native-controls";
 import { actionAccessibilityState, actionFills, actionProminence } from "../lib/native-controls";
+import { usePendingPress } from "../lib/pending-press";
 import { NativeSymbol } from "./native-symbol";
 
 /** Android (and non-iOS) form buttons. iOS uses the SwiftUI button in the platform file. */
@@ -11,7 +12,7 @@ export function NativeActionButton({
   accessibilityLabel,
   onPress,
   disabled = false,
-  busy = false,
+  busy: busyProp = false,
   prominence = "primary",
   fill,
   style,
@@ -20,6 +21,8 @@ export function NativeActionButton({
   selected,
 }: NativeActionButtonProps) {
   const tokens = useMobileTokens();
+  const action = usePendingPress(onPress);
+  const busy = busyProp || action.pending;
   const inactive = disabled || busy;
   const stretches = actionFills(prominence, fill);
   const small = size === "compact";
@@ -33,7 +36,7 @@ export function NativeActionButton({
       accessibilityState={actionAccessibilityState(inactive, selected)}
       disabled={inactive}
       hitSlop={compact ? 8 : undefined}
-      onPress={onPress}
+      onPress={action.onPress}
       style={({ pressed }) => [
         {
           flexDirection: "row",

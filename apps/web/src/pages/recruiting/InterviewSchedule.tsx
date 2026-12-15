@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecordRecruitingInterviewOutcomeInput } from "@rakazo/contracts";
-import { interviewRounds } from "@rakazo/core";
+import { interviewCandidate, interviewRounds } from "@rakazo/core";
 import { Badge, Button } from "@rakazo/ui-web";
 import { useState } from "react";
 import { InterviewAttendees } from "./InterviewAttendees";
@@ -133,7 +133,7 @@ export function InterviewSchedule({
     // An ended interview with a candidate that took place waits for the recruiter's outcome.
     const recordable =
       ended &&
-      Boolean(event.candidateKey && owner) &&
+      Boolean(interviewCandidate(event) && owner) &&
       event.status !== "cancelled" &&
       event.status !== "failed";
     return (

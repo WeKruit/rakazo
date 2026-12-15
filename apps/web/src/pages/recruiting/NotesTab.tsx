@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/artifact-open";
 import { readFileAsBase64 } from "../../lib/pending-attachments";
 import { rpc } from "../../lib/rpc";
+import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import { relativeTime } from "./activity";
 import { RetryNotice } from "./RetryNotice";
 import { formatDate, TabLoading, TabNotice, useKeyedRead } from "./shared";
@@ -44,6 +45,7 @@ function NoteForm({
   const [files, setFiles] = useState<{ file: File; nonce: string }[]>([]);
   const [uploadFailed, setUploadFailed] = useState(false);
   const ready = Boolean(body.trim());
+  useUnsavedChangesWarning(body.trim() !== initial.trim() || files.length > 0);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready || saving) return;
@@ -294,7 +296,7 @@ export function NotesTab({
                           variant="link"
                           className="max-w-full justify-start truncate"
                           onClick={() =>
-                            void (async () => {
+                            (async () => {
                               try {
                                 const saved = await rpc.artifacts.getById({
                                   artifactId: artifact.id,

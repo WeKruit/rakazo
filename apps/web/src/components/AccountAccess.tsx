@@ -136,7 +136,7 @@ export function AccountAccess({
                   variant="outline"
                   disabled={pending}
                   onClick={() =>
-                    void action(async () => {
+                    action(async () => {
                       await requestAccountDeletionCode();
                       setSent(true);
                     })
@@ -169,7 +169,7 @@ export function AccountAccess({
               (!security.hasPassword && !security.freshOidcAuth && !code.trim())
             }
             onClick={() =>
-              void action(async () => {
+              action(async () => {
                 const current = await fetchAccountSecurity();
                 setSecurity(current);
                 onSecurity?.(current);

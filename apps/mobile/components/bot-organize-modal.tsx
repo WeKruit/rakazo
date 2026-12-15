@@ -17,6 +17,7 @@ import { native, useThemedStyles } from "../lib/native";
 import { errorText } from "../lib/user-error";
 import { NativeActionButton } from "./native-action-button";
 import { NativeSymbol } from "./native-symbol";
+import { PendingPressable } from "./pending-pressable";
 
 export type BotOrganizationUpdate = {
   pinned?: boolean;
@@ -89,10 +90,10 @@ export function BotOrganizeModal({
           <Text style={styles.title} numberOfLines={1}>
             {bot.name}
           </Text>
-          <Pressable
+          <PendingPressable
             accessibilityRole="button"
             disabled={saving}
-            onPress={() => void save(() => onUpdate({ pinned: !bot.pinned }))}
+            onPress={() => save(() => onUpdate({ pinned: !bot.pinned }))}
             style={({ pressed }) => [styles.action, pressed && styles.pressed]}
           >
             <NativeSymbol
@@ -101,12 +102,12 @@ export function BotOrganizeModal({
               size={18}
             />
             <Text style={styles.actionLabel}>{bot.pinned ? t("Unpin") : t("Pin")}</Text>
-          </Pressable>
+          </PendingPressable>
           {typeof bot.notifyOnFinish === "boolean" ? (
-            <Pressable
+            <PendingPressable
               accessibilityRole="button"
               disabled={saving}
-              onPress={() => void save(() => onUpdate({ notifyOnFinish: !bot.notifyOnFinish }))}
+              onPress={() => save(() => onUpdate({ notifyOnFinish: !bot.notifyOnFinish }))}
               style={({ pressed }) => [styles.action, pressed && styles.pressed]}
             >
               <NativeSymbol
@@ -117,7 +118,7 @@ export function BotOrganizeModal({
               <Text style={styles.actionLabel}>
                 {bot.notifyOnFinish ? t("Silence notifications") : t("Resume notifications")}
               </Text>
-            </Pressable>
+            </PendingPressable>
           ) : null}
           <Text style={styles.sectionLabel}>{t("Move to")}</Text>
           <ScrollView style={styles.sectionOptions} keyboardShouldPersistTaps="handled">
@@ -127,14 +128,14 @@ export function BotOrganizeModal({
                 label={section.name}
                 selected={bot.sectionId === section.id}
                 disabled={saving || bot.sectionId === section.id}
-                onPress={() => void save(() => onUpdate({ sectionId: section.id }))}
+                onPress={() => save(() => onUpdate({ sectionId: section.id }))}
               />
             ))}
             <SectionOption
               label={t("Unassigned")}
               selected={bot.sectionId === null}
               disabled={saving || bot.sectionId === null}
-              onPress={() => void save(() => onUpdate({ sectionId: null }))}
+              onPress={() => save(() => onUpdate({ sectionId: null }))}
             />
           </ScrollView>
           {mode === "create" || mode === "rename" ? (
@@ -215,11 +216,11 @@ function SectionOption({
   label: string;
   selected: boolean;
   disabled: boolean;
-  onPress: () => void;
+  onPress: () => unknown;
 }) {
   const styles = useThemedStyles(createBotOrganizeStyles);
   return (
-    <Pressable
+    <PendingPressable
       accessibilityRole="button"
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
@@ -231,7 +232,7 @@ function SectionOption({
         {label}
       </Text>
       {selected ? <NativeSymbol ios="checkmark" android="checkmark" size={17} /> : null}
-    </Pressable>
+    </PendingPressable>
   );
 }
 

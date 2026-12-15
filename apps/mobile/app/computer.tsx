@@ -3,7 +3,7 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import * as ScreenOrientation from "expo-screen-orientation";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Modal, ScrollView, Text, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
   initialWindowMetrics,
@@ -16,6 +16,7 @@ import { ComputerMaintenanceActions } from "../components/computer-maintenance-a
 import { ComputerModePicker } from "../components/computer-mode-picker";
 import { GlassIconButton } from "../components/glass-icon-button";
 import { NativeActionButton } from "../components/native-action-button";
+import { PendingPressable } from "../components/pending-pressable";
 import { currentApiBase, rpc } from "../lib/api";
 import type { ComputerStatus } from "../lib/computer";
 import {
@@ -319,10 +320,10 @@ export default function Computer() {
             </Text>
           </View>
         )}
-        <Pressable
+        <PendingPressable
           accessibilityRole="button"
           accessibilityLabel={t("Open computer")}
-          onPress={() => void openComputer({ takeControl: false })}
+          onPress={() => openComputer({ takeControl: false })}
           style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
         />
       </View>
@@ -348,7 +349,7 @@ export default function Computer() {
             label={t("Take control")}
             prominence="secondary"
             style={{ alignSelf: "center" }}
-            onPress={() => void openComputer({ takeControl: true })}
+            onPress={() => openComputer({ takeControl: true })}
           />
         )}
       </View>
@@ -483,9 +484,7 @@ export default function Computer() {
                       fill={false}
                       style={{ alignSelf: "center" }}
                       onPress={() =>
-                        void bootComputer({ takeControl: true, overlay: false }).catch(
-                          () => undefined,
-                        )
+                        bootComputer({ takeControl: true, overlay: false }).catch(() => undefined)
                       }
                     />
                   )}
@@ -568,7 +567,7 @@ function ComputerReleaseActions({
           prominence={action.primary ? "primary" : "secondary"}
           fill={false}
           style={{ alignSelf: "center" }}
-          onPress={() => void onRelease(action.reason)}
+          onPress={() => onRelease(action.reason)}
         />
       ))}
     </View>

@@ -868,7 +868,7 @@ export function PluginsOverlay({
             className="rounded-full"
             size="sm"
             disabled={uninstalling || connecting}
-            onClick={() => void uninstall(item)}
+            onClick={() => uninstall(item)}
           >
             {uninstalling ? <Trans>Removing…</Trans> : <Trans>Uninstall</Trans>}
           </Button>
@@ -903,7 +903,7 @@ export function PluginsOverlay({
                   className="h-9 shrink-0 rounded-full px-2 text-[12px]"
                   size="sm"
                   disabled={pending === row.id || uninstalling}
-                  onClick={() => void revokeAccount(row, item)}
+                  onClick={() => revokeAccount(row, item)}
                 >
                   {pending === row.id ? <Trans>Removing…</Trans> : <Trans>Remove</Trans>}
                 </Button>
@@ -915,7 +915,7 @@ export function PluginsOverlay({
               className="rounded-full"
               size="sm"
               disabled={connecting || uninstalling}
-              onClick={() => void connect(item)}
+              onClick={() => connect(item)}
             >
               {connecting ? <Trans>Adding…</Trans> : <Trans>Add another</Trans>}
             </Button>
@@ -1035,7 +1035,7 @@ export function PluginsOverlay({
               <p role="alert" className="text-sm text-destructive">
                 {catalogError}
               </p>
-              <Button variant="outline" disabled={loading} onClick={() => void retry()}>
+              <Button variant="outline" disabled={loading} onClick={() => retry()}>
                 <Trans>Retry</Trans>
               </Button>
             </div>
@@ -1073,7 +1073,7 @@ export function PluginsOverlay({
                         variant="secondary"
                         size="sm"
                         disabled={pending !== null}
-                        onClick={() => void connectNative(server)}
+                        onClick={() => connectNative(server)}
                       >
                         {pending === server.id ? (
                           <Trans>Connecting…</Trans>
@@ -1088,7 +1088,7 @@ export function PluginsOverlay({
                         variant="ghost"
                         size="sm"
                         disabled={pending !== null}
-                        onClick={() => void disconnectNative(server)}
+                        onClick={() => disconnectNative(server)}
                       >
                         {pending === server.id ? (
                           <Trans>Disconnecting…</Trans>
@@ -1469,7 +1469,7 @@ export function PluginsOverlay({
                               className="rounded-full"
                               size="sm"
                               disabled={pending === "install-source"}
-                              onClick={() => void installSource()}
+                              onClick={() => installSource()}
                             >
                               {pending === "install-source" ? (
                                 <Trans>Verifying…</Trans>
@@ -1527,7 +1527,7 @@ export function PluginsOverlay({
                             className="rounded-full"
                             size="sm"
                             disabled={pending === source.id}
-                            onClick={() => void removeSource(source)}
+                            onClick={() => removeSource(source)}
                           >
                             {pending === source.id ? (
                               <Trans>Removing…</Trans>

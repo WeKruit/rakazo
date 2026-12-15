@@ -422,7 +422,7 @@ export function ShellConversation({
           <p className="text-sm text-muted-foreground">
             <Trans>{archivedRouteGroup.name} is archived.</Trans>
           </p>
-          <Button variant="outline" onClick={() => void restoreGroup(archivedRouteGroup.id)}>
+          <Button variant="outline" onClick={() => restoreGroup(archivedRouteGroup.id)}>
             <Trans>Restore</Trans>
           </Button>
         </div>
@@ -1060,7 +1060,7 @@ export function ShellConversation({
                           size="sm"
                           aria-label={t`Stop ${name}`}
                           disabled={sending}
-                          onClick={() => void stopRun(run.id)}
+                          onClick={() => stopRun(run.id)}
                         >
                           <Trans>Stop {name}</Trans>
                         </Button>

@@ -20,6 +20,7 @@ import { BotAvatar } from "../../components/bot-avatar";
 import { NativeActionButton } from "../../components/native-action-button";
 import { NativeSegmentedControl } from "../../components/native-segmented-control";
 import { NativeSymbol } from "../../components/native-symbol";
+import { PendingPressable } from "../../components/pending-pressable";
 import {
   SettingsGroup,
   SettingsLabel,
@@ -347,7 +348,7 @@ export default function Account() {
                 dimmed={pending}
                 title={t("Link SSO")}
                 onPress={() =>
-                  void securityAction(async () => {
+                  securityAction(async () => {
                     if (await continueWithSso("link")) setSecurity(await fetchAccountSecurity());
                   })
                 }
@@ -385,13 +386,13 @@ export default function Account() {
               const selected = avatarStyle === style;
               const styleLabel = style === "robot" ? t("Robot") : t("Organic");
               return (
-                <Pressable
+                <PendingPressable
                   key={style}
                   accessibilityLabel={t("{style} avatars", { style: styleLabel })}
                   accessibilityRole="button"
                   accessibilityState={{ selected, disabled: avatarPending }}
                   disabled={avatarPending}
-                  onPress={() => void selectAvatarStyle(style)}
+                  onPress={() => selectAvatarStyle(style)}
                   style={({ pressed }) => [
                     styles.option,
                     styles.avatarOption,
@@ -412,7 +413,7 @@ export default function Account() {
                     ios={selected ? "checkmark.circle.fill" : "circle"}
                     size={22}
                   />
-                </Pressable>
+                </PendingPressable>
               );
             })}
           </View>
@@ -475,12 +476,12 @@ export default function Account() {
             />
             <SettingsRow
               accessibilityRole="button"
-              onPress={() => void openPromotedNotificationSettings()}
+              onPress={() => openPromotedNotificationSettings()}
               title={t("Live update settings")}
             />
             <SettingsRow
               accessibilityRole="button"
-              onPress={() => void openLiveNotificationSettings()}
+              onPress={() => openLiveNotificationSettings()}
               title={t("Notification settings")}
             />
             {notificationError ? <Text style={styles.error}>{notificationError}</Text> : null}
@@ -560,7 +561,7 @@ export default function Account() {
             disabled={pending}
             fill
             label={t("Sign out")}
-            onPress={() => void handleSignOut()}
+            onPress={() => handleSignOut()}
             prominence="secondary"
           />
           <SettingsGroup>
@@ -637,7 +638,7 @@ export default function Account() {
                       label={t("Sign in again")}
                       disabled={pending}
                       onPress={() =>
-                        void securityAction(async () => {
+                        securityAction(async () => {
                           setSsoReauthenticated(await continueWithSso("reauthenticate"));
                         })
                       }
@@ -648,7 +649,7 @@ export default function Account() {
                       label={t("Send deletion code")}
                       disabled={pending}
                       onPress={() =>
-                        void securityAction(async () => {
+                        securityAction(async () => {
                           await requestAccountDeletionCode();
                           setDeletionCodeSent(true);
                         })
@@ -691,16 +692,16 @@ export default function Account() {
                 >
                   <Text style={styles.dialogCancel}>{t("Cancel")}</Text>
                 </Pressable>
-                <Pressable
+                <PendingPressable
                   accessibilityRole="button"
                   disabled={deletionDisabled}
-                  onPress={() => void handleDeletion(deletePassword)}
+                  onPress={() => handleDeletion(deletePassword)}
                   style={styles.dialogAction}
                 >
                   <Text style={[styles.dialogDelete, deletionDisabled && styles.disabled]}>
                     {t("Delete")}
                   </Text>
-                </Pressable>
+                </PendingPressable>
               </View>
             </ScrollView>
           </KeyboardAvoidingView>

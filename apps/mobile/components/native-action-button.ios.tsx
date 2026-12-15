@@ -16,6 +16,7 @@ import {
 import { useMobileTokens, useResolvedAppearance } from "../lib/native";
 import type { ActionProminence, NativeActionButtonProps } from "../lib/native-controls";
 import { actionFills, actionProminence, iosAtLeast } from "../lib/native-controls";
+import { usePendingPress } from "../lib/pending-press";
 
 /** SwiftUI button. Glass styles need iOS 26; older iOS uses the bordered system styles. */
 export function NativeActionButton({
@@ -23,7 +24,7 @@ export function NativeActionButton({
   accessibilityLabel,
   onPress,
   disabled = false,
-  busy = false,
+  busy: busyProp = false,
   prominence = "primary",
   fill,
   style,
@@ -32,6 +33,8 @@ export function NativeActionButton({
   selected,
 }: NativeActionButtonProps) {
   const tokens = useMobileTokens();
+  const action = usePendingPress(onPress);
+  const busy = busyProp || action.pending;
   const scheme = useResolvedAppearance();
   const inactive = disabled || busy;
   const stretches = actionFills(prominence, fill);
@@ -66,7 +69,7 @@ export function NativeActionButton({
       <Button
         label={busy || ownLabel ? undefined : (label ?? accessibilityLabel)}
         systemImage={icon?.ios as never}
-        onPress={inactive ? undefined : onPress}
+        onPress={inactive ? undefined : action.onPress}
         role={role}
         modifiers={[
           buttonStyle(swiftStyle(effectiveProminence)),

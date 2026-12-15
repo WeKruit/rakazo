@@ -1,10 +1,10 @@
 import type { ComponentProps } from "react";
 import type { ColorValue, StyleProp, ViewStyle } from "react-native";
-import { Pressable } from "react-native";
 import { useMobileTokens } from "../lib/native";
 import { iosAtLeast } from "../lib/native-controls";
 import { GlassSurface } from "./glass-surface";
 import { NativeSymbol } from "./native-symbol";
+import { PendingPressable } from "./pending-pressable";
 
 /**
  * Round icon button on Liquid Glass (iOS 26); `fallbackStyle` draws it elsewhere. The icon
@@ -24,7 +24,7 @@ export function GlassIconButton({
   fallbackStyle,
 }: {
   accessibilityLabel: string;
-  onPress: () => void;
+  onPress: () => unknown;
   ios: string;
   android: ComponentProps<typeof NativeSymbol>["android"];
   size?: number;
@@ -49,7 +49,7 @@ export function GlassIconButton({
         selected && { backgroundColor: tokens.primary },
       ]}
     >
-      <Pressable
+      <PendingPressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={selected === undefined ? undefined : { selected }}
@@ -63,7 +63,7 @@ export function GlassIconButton({
         })}
       >
         <NativeSymbol ios={ios} android={android} size={iconSize} color={iconColor} />
-      </Pressable>
+      </PendingPressable>
     </GlassSurface>
   );
 }

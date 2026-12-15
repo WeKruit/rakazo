@@ -113,7 +113,7 @@ export function PollCard({
           label={t("Vote")}
           fill={false}
           disabled={busy || selected.length === 0}
-          onPress={() => void submit(selected)}
+          onPress={() => submit(selected)}
         />
       ) : null}
       <Text style={[styles.footer, { color: tokens.mutedForeground }]}>

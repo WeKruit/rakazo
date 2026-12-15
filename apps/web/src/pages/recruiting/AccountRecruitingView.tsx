@@ -799,7 +799,8 @@ export function AccountRecruitingView({
         />
       ) : (
         <>
-          {loading ? <TabLoading /> : null}
+          {/* The inbox shows its own placeholder inside its list, so the page does not jump. */}
+          {loading && view !== "inbox" ? <TabLoading /> : null}
           {taskError ? (
             <p role="alert" className="text-sm text-destructive">
               <Trans>Could not save the reminder.</Trans>
@@ -869,7 +870,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(loadingMore)}
-                      onClick={() => void loadMore(item.roleId, item.correspondence!.nextCursor!)}
+                      onClick={() => loadMore(item.roleId, item.correspondence!.nextCursor!)}
                     >
                       <Trans>Load more</Trans>
                     </Button>
@@ -906,7 +907,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       onClick={() =>
-                        void rpc.recruiting.reminders
+                        rpc.recruiting.reminders
                           .update({ id: reminder.id, status: "done" })
                           .then(() => {
                             setTaskError(false);
@@ -1026,6 +1027,7 @@ export function AccountRecruitingView({
                   }
                   queued={indexedMail?.queued}
                   pending={pending}
+                  loading={loading}
                   loadingMore={loadingMore}
                   onRetry={() => setReload((value) => value + 1)}
                   onLoadMore={(roleId, cursor) => void loadMore(roleId, cursor)}
@@ -1148,7 +1150,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(loadingMore)}
-                      onClick={() => void loadMore(item.roleId, item.feedback!.nextCursor!)}
+                      onClick={() => loadMore(item.roleId, item.feedback!.nextCursor!)}
                     >
                       <Trans>Load more</Trans>
                     </Button>
@@ -1158,7 +1160,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(loadingMore)}
-                      onClick={() => void loadMore(item.roleId, item.candidates!.nextCursor!)}
+                      onClick={() => loadMore(item.roleId, item.candidates!.nextCursor!)}
                     >
                       <Trans>Load more</Trans>
                     </Button>
@@ -1168,7 +1170,7 @@ export function AccountRecruitingView({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(loadingMore)}
-                      onClick={() => void loadMore(item.roleId, item.correspondence!.nextCursor!)}
+                      onClick={() => loadMore(item.roleId, item.correspondence!.nextCursor!)}
                     >
                       <Trans>Load more</Trans>
                     </Button>
@@ -1195,7 +1197,7 @@ export function AccountRecruitingView({
                               size="sm"
                               variant="outline"
                               onClick={() =>
-                                void rpc.recruiting.reminders
+                                rpc.recruiting.reminders
                                   .update({ id: reminder.id, status: "done" })
                                   .then(() => {
                                     setTaskError(false);

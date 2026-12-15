@@ -14,7 +14,8 @@ export function iosAtLeast(major: number) {
 export type ActionProminence = "primary" | "secondary" | "plain" | "quiet" | "destructive";
 
 export type NativeActionButtonProps = {
-  onPress: () => void;
+  /** Return the action's promise: the button is busy and ignores presses until it settles. */
+  onPress: () => unknown;
   disabled?: boolean;
   /** Disables the control. Android shows a spinner; iOS keeps the label on a disabled native button. */
   busy?: boolean;

@@ -119,7 +119,7 @@ export default function ChangePassword() {
             busy={pending}
             disabled={!ready}
             label={t("Change password")}
-            onPress={() => void save()}
+            onPress={() => save()}
           />
         </ScrollView>
       </KeyboardAvoidingView>

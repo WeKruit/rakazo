@@ -120,7 +120,7 @@ export function ComputersUnavailableHint({
             size="sm"
             className="rounded-full"
             disabled={phase === "loading"}
-            onClick={() => void handleCheckAgain()}
+            onClick={() => handleCheckAgain()}
           >
             {phase === "loading" ? <Trans>Checking…</Trans> : <Trans>Check again</Trans>}
           </Button>
@@ -140,7 +140,7 @@ export function ComputersUnavailableHint({
             variant="ghost"
             size="sm"
             className="rounded-full"
-            onClick={() => void handleCopyGuidance()}
+            onClick={() => handleCopyGuidance()}
           >
             {copied ? <Trans>Copied</Trans> : <Trans>Copy .env example</Trans>}
           </Button>
