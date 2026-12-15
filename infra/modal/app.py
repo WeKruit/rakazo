@@ -107,6 +107,11 @@ render_image = (
     .pip_install("playwright==1.66.0", "fastapi[standard]==0.168.1")
     .run_commands("playwright install --with-deps chromium")
     .add_local_file(ROOT / "infra/modal/page_render.py", "/root/page_render.py")
+    # The renderer's container imports this file too: the modules it imports and the file it reads
+    # (stage 12-15: without them the renderer crash-looped on "No module named 'infra'").
+    .add_local_file(ROOT / "infra/modal/release_config.py", "/app/infra/modal/release_config.py")
+    .add_local_file(ROOT / "infra/modal/topology.py", "/app/infra/modal/topology.py")
+    .add_local_file(ROOT / ".dockerignore", "/app/.dockerignore")
 )
 
 
