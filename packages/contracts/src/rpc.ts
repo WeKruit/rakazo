@@ -123,6 +123,7 @@ import {
   DeleteRecruitingCandidateNoteInput,
   DeleteRecruitingReminderInput,
   EditRecruitingCriteriaInput,
+  EditRecruitingRoleIdealsInput,
   ListCandidateMaterialsInput,
   ListCandidateMaterialsOutput,
   ListRoleResumeHoldersInput,
@@ -1133,6 +1134,7 @@ export const appContract = {
         .output(z.strictObject({ ok: z.literal(true) })),
     },
     editCriteria: oc.input(EditRecruitingCriteriaInput).output(recruitingWorkspace),
+    editIdeals: oc.input(EditRecruitingRoleIdealsInput).output(recruitingWorkspace),
     restorePreviousCriteria: oc
       .input(RestorePreviousRecruitingCriteriaInput)
       .output(recruitingWorkspace),
@@ -1515,6 +1517,16 @@ export const appContract = {
   standingChoices: {
     list: oc.output(StandingChoicesSchema),
     remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    /** Writes the account's preferences file (groupId null) or one role's, the files every run loads. */
+    savePreferences: oc
+      .input(
+        z.object({
+          groupId: Id.nullable(),
+          content: z.string(),
+          expectedRevision: z.number().int().nonnegative(),
+        }),
+      )
+      .output(MemoryDocumentSchema),
   },
   artifacts: {
     list: oc
