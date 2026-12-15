@@ -1,0 +1,198 @@
+import type {
+  Actor,
+  RecordRecruitingInterviewOutcomeInput,
+  RecruitingInterviewOutcome,
+  RecruitingInterviewOutcomeRecord,
+} from "@rakazo/contracts";
+import { RecruitingInterviewOutcomeSchema } from "@rakazo/contracts";
+import type { InterviewRoundEvent } from "@rakazo/core";
+import { interviewRounds } from "@rakazo/core";
+import type { PrismaClient } from "./client.js";
+import { IsolationError } from "./scope.js";
+
+type Scope = Pick<Actor, "userId" | "spaceId">;
+
+type Row = {
+  roleId: string;
+  eventId: string;
+  candidateKey: string | null;
+  round: number;
+  outcome: string;
+  feedback: string | null;
+  nextStep: string | null;
+  recordedBy: string;
+  updatedAt: Date;
+};
+
+const view = (row: Row): RecruitingInterviewOutcomeRecord => ({
+  roleId: row.roleId,
+  eventId: row.eventId,
+  candidateKey: row.candidateKey,
+  round: row.round,
+  outcome: RecruitingInterviewOutcomeSchema.parse(row.outcome),
+  feedback: row.feedback,
+  nextStep: row.nextStep,
+  recordedBy: row.recordedBy === "agent" ? "agent" : "recruiter",
+  recordedAt: row.updatedAt.toISOString(),
+});
+
+/** A role's saved interviews (the Interview page's rows), as their rounds are counted from. */
+async function savedRoleEvents(
+  prisma: Pick<PrismaClient, "recruitingInterviewEvent">,
+  scope: Scope,
+  roleIds: readonly string[],
+): Promise<Map<string, InterviewRoundEvent[]>> {
+  const rows = await prisma.recruitingInterviewEvent.findMany({
+    where: { roleId: { in: [...roleIds] }, userId: scope.userId, spaceId: scope.spaceId },
+    select: { roleId: true, event: true },
+  });
+  const byRole = new Map<string, InterviewRoundEvent[]>();
+  for (const row of rows) {
+    const list = byRole.get(row.roleId) ?? [];
+    list.push(row.event as InterviewRoundEvent);
+    byRole.set(row.roleId, list);
+  }
+  return byRole;
+}
+
+/**
+ * Records what came of one of a role's interviews: the Interview page and the role agent call
+ * this same write. The candidate and the counted round come from the role's saved interviews; a
+ * round given here replaces the count. Recording again replaces the earlier record.
+ */
+export async function recordRecruitingInterviewOutcome(
+  prisma: PrismaClient,
+  actor: Scope,
+  input: RecordRecruitingInterviewOutcomeInput,
+  by: { recordedBy: "recruiter" | "agent"; sourceMessageId?: string | null },
+): Promise<RecruitingInterviewOutcomeRecord> {
+  const role = await prisma.recruitingRole.findFirst({
+    where: { id: input.roleId, spaceId: actor.spaceId, userId: actor.userId },
+    select: { id: true },
+  });
+  if (!role) throw new IsolationError();
+  const events = (await savedRoleEvents(prisma, actor, [role.id])).get(role.id) ?? [];
+  const event = events.find((item) => item.id === input.eventId);
+  if (!event) throw new IsolationError("This interview is not one of this role's interviews.");
+  const round = input.round ?? interviewRounds(events).get(event.id) ?? 1;
+  const data = {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    candidateKey: event.candidateKey ?? null,
+    round,
+    outcome: input.outcome satisfies RecruitingInterviewOutcome,
+    feedback: input.feedback?.trim() || null,
+    nextStep: input.nextStep?.trim() || null,
+    recordedBy: by.recordedBy,
+    sourceMessageId: by.sourceMessageId ?? null,
+  };
+  const row = await prisma.recruitingInterviewOutcome.upsert({
+    where: { roleId_eventId: { roleId: role.id, eventId: input.eventId } },
+    create: { roleId: role.id, eventId: input.eventId, ...data },
+    update: data,
+  });
+  return view(row);
+}
+
+/** The recorded outcomes of the listed roles' interviews, in one statement. */
+export async function readRecruitingInterviewOutcomes(
+  prisma: Pick<PrismaClient, "recruitingInterviewOutcome">,
+  actor: Scope,
+  roleIds: readonly string[],
+): Promise<RecruitingInterviewOutcomeRecord[]> {
+  if (!roleIds.length) return [];
+  const rows = await prisma.recruitingInterviewOutcome.findMany({
+    where: { roleId: { in: [...roleIds] }, userId: actor.userId, spaceId: actor.spaceId },
+    orderBy: [{ roleId: "asc" }, { eventId: "asc" }],
+  });
+  return rows.map(view);
+}
+
+/** One ended interview that has no recorded outcome, with what the role's conversation needs. */
+export type EndedInterview = {
+  userId: string;
+  spaceId: string;
+  roleId: string;
+  threadId: string;
+  eventId: string;
+  candidateKey: string;
+  round: number;
+  title: string | null;
+  start: string;
+  end: string;
+  attendees: string[];
+};
+
+/** The wake key of the post-interview notice for one interview (one notice per interview). */
+export const interviewEndedWakeKey = (roleId: string, eventId: string) =>
+  `interview-ended:${roleId}:${eventId}`;
+
+/**
+ * Interviews with a saved candidate that ended between `since` and `now`, were not cancelled,
+ * have no recorded outcome and were not announced yet, across accounts, oldest first: the
+ * post-interview hook's input.
+ */
+export async function endedInterviewsWithoutOutcome(
+  prisma: PrismaClient,
+  window: { since: Date; now: Date; limit: number },
+): Promise<EndedInterview[]> {
+  const due = await prisma.$queryRaw<
+    {
+      userId: string;
+      spaceId: string;
+      roleId: string;
+      threadId: string;
+      eventId: string;
+      event: InterviewRoundEvent & { end: string; title: string | null; attendees: string[] };
+    }[]
+  >`
+    SELECT e."userId", e."spaceId", e."roleId", r."threadId", e."eventId", e.event
+    FROM recruiting_interview_events e
+    JOIN recruiting_interview_reads r ON r."roleId" = e."roleId"
+      AND r."userId" = e."userId" AND r."spaceId" = e."spaceId"
+    JOIN recruiting_roles role ON role.id = e."roleId" AND role."archivedAt" IS NULL
+    LEFT JOIN recruiting_interview_outcomes o ON o."roleId" = e."roleId" AND o."eventId" = e."eventId"
+    WHERE o."roleId" IS NULL
+      -- Announced once: the hook's wake key (interview-ended.ts) is on the conversation's inputs.
+      AND NOT EXISTS (
+        SELECT 1 FROM conversation_sessions s
+        JOIN session_inputs i ON i."sessionId" = s.id
+        WHERE s."threadId" = r."threadId"
+          AND i.payload->>'wakeKey' = 'interview-ended:' || e."roleId" || ':' || e."eventId"
+      )
+      AND e.event->>'kind' = 'event'
+      AND e.event->>'candidateKey' IS NOT NULL
+      AND COALESCE(e.event->>'status', '') NOT IN ('cancelled', 'failed')
+      AND e.event->>'end' IS NOT NULL
+      AND (e.event->>'end')::timestamptz > ${window.since}
+      AND (e.event->>'end')::timestamptz <= ${window.now}
+    ORDER BY (e.event->>'end')::timestamptz, e."eventId"
+    LIMIT ${window.limit}`;
+  if (!due.length) return [];
+  const events = new Map<string, Map<string, InterviewRoundEvent[]>>();
+  for (const row of due) {
+    const key = `${row.spaceId}:${row.userId}`;
+    if (!events.has(key)) {
+      const roleIds = [
+        ...new Set(due.filter((d) => `${d.spaceId}:${d.userId}` === key).map((d) => d.roleId)),
+      ];
+      events.set(key, await savedRoleEvents(prisma, row, roleIds));
+    }
+  }
+  return due.map((row) => {
+    const roleEvents = events.get(`${row.spaceId}:${row.userId}`)?.get(row.roleId) ?? [row.event];
+    return {
+      userId: row.userId,
+      spaceId: row.spaceId,
+      roleId: row.roleId,
+      threadId: row.threadId,
+      eventId: row.eventId,
+      candidateKey: row.event.candidateKey!,
+      round: interviewRounds(roleEvents).get(row.eventId) ?? 1,
+      title: row.event.title,
+      start: row.event.start,
+      end: row.event.end,
+      attendees: row.event.attendees ?? [],
+    };
+  });
+}

@@ -1,8 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { RecordRecruitingInterviewOutcomeInput } from "@rakazo/contracts";
+import { interviewRounds } from "@rakazo/core";
 import { Badge, Button } from "@rakazo/ui-web";
 import { useState } from "react";
 import { InterviewAttendees } from "./InterviewAttendees";
 import { InterviewChange, interviewChangeable } from "./InterviewChange";
+import type { InterviewOutcomes } from "./InterviewOutcome";
+import { InterviewOutcomeForm, outcomeKey, useInterviewOutcomeLabel } from "./InterviewOutcome";
 import type { InterviewCalendarEvent } from "./interviewCalendarModel";
 import { calendarInstant, validCalendarZone } from "./interviewCalendarModel";
 
@@ -40,8 +44,17 @@ export function InterviewSchedule({
   onOpenCandidate,
   onRequest,
   onManage,
+  roleId,
+  outcomes,
+  onRecordOutcome,
 }: {
   events: readonly InterviewScheduleEvent[];
+  /** The role every listed interview belongs to (a role's page); else each event's own roleId. */
+  roleId?: string;
+  /** Recorded outcomes by role and event (outcomeKey). */
+  outcomes?: InterviewOutcomes;
+  /** Saves the recruiter's outcome of an ended interview (the role agent's same write). */
+  onRecordOutcome?: (input: RecordRecruitingInterviewOutcomeInput) => Promise<unknown>;
   now?: Date;
   timeZone?: string;
   /** Opens the saved candidate the event is with; rows without a candidate offer no link. */
@@ -53,7 +66,30 @@ export function InterviewSchedule({
 }) {
   const { t, i18n } = useLingui();
   const statusLabel = useInterviewStatusLabel();
+  const outcomeLabel = useInterviewOutcomeLabel();
   const [showAllPast, setShowAllPast] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const roleOf = (event: InterviewScheduleEvent) => event.roleId ?? roleId;
+  const outcomeOf = (event: InterviewScheduleEvent) => {
+    const owner = roleOf(event);
+    return owner ? outcomes?.get(outcomeKey(owner, event.id)) : undefined;
+  };
+  // Rounds are counted within each role from its interviews with the same candidate.
+  const rounds = new Map<string, number>();
+  const byRole = new Map<string, InterviewScheduleEvent[]>();
+  for (const event of events) {
+    const owner = roleOf(event) ?? "";
+    byRole.set(owner, [...(byRole.get(owner) ?? []), event]);
+  }
+  for (const [owner, list] of byRole) {
+    const recorded = new Map(
+      list.flatMap((event) => {
+        const outcome = owner ? outcomes?.get(outcomeKey(owner, event.id)) : undefined;
+        return outcome ? [[event.id, outcome.round] as const] : [];
+      }),
+    );
+    for (const [id, round] of interviewRounds(list, recorded)) rounds.set(`${owner}:${id}`, round);
+  }
   const locale = i18n?.locale || "en";
   const zone =
     validCalendarZone(timeZone) ||
@@ -90,6 +126,16 @@ export function InterviewSchedule({
       .find((part) => part.type === "timeZoneName")?.value ?? zone;
   const row = ({ event, start, end }: (typeof timed)[number]) => {
     const status = statusLabel(event.status);
+    const owner = roleOf(event);
+    const round = rounds.get(`${owner ?? ""}:${event.id}`);
+    const outcome = outcomeOf(event);
+    const ended = (end ?? start).getTime() < current;
+    // An ended interview with a candidate that took place waits for the recruiter's outcome.
+    const recordable =
+      ended &&
+      Boolean(event.candidateKey && owner) &&
+      event.status !== "cancelled" &&
+      event.status !== "failed";
     return (
       <li key={event.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 py-3">
         <time dateTime={event.start} className="w-36 shrink-0 text-sm">
@@ -120,9 +166,50 @@ export function InterviewSchedule({
                 <Trans>Found on your calendar</Trans>
               </Badge>
             ) : null}
+            {round ? (
+              <Badge variant="outline">
+                <Trans>Round {round}</Trans>
+              </Badge>
+            ) : null}
+            {outcome ? (
+              <Badge variant={outcome.outcome === "pass" ? "outline" : "default"}>
+                {outcomeLabel(outcome.outcome)}
+              </Badge>
+            ) : recordable ? (
+              <Badge variant="destructive">
+                <Trans>Feedback needed</Trans>
+              </Badge>
+            ) : null}
           </div>
+          {outcome?.feedback ? (
+            <p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">
+              {outcome.feedback}
+            </p>
+          ) : null}
+          {outcome?.nextStep ? (
+            <p className="break-words text-xs">
+              <Trans>Next step: {outcome.nextStep}</Trans>
+            </p>
+          ) : null}
+          {editing === event.id && owner && onRecordOutcome ? (
+            <InterviewOutcomeForm
+              round={round}
+              current={outcome}
+              onClose={() => setEditing(null)}
+              onSave={(input) => onRecordOutcome({ ...input, roleId: owner, eventId: event.id })}
+            />
+          ) : null}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
+          {recordable && onRecordOutcome && editing !== event.id ? (
+            <Button
+              size="sm"
+              variant={outcome ? "ghost" : "default"}
+              onClick={() => setEditing(event.id)}
+            >
+              {outcome ? <Trans>Edit outcome</Trans> : <Trans>Record outcome</Trans>}
+            </Button>
+          ) : null}
           {event.candidateKey && onOpenCandidate ? (
             <Button size="sm" variant="outline" onClick={() => onOpenCandidate(event)}>
               <Trans>Open candidate</Trans>

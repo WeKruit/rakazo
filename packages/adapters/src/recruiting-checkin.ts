@@ -211,9 +211,9 @@ const observedInbound = (email: RecruitingCorrespondence["emails"][number]) =>
   email.direction === "received" && Boolean(email.sourceId) && !email.crm && !email.imported;
 
 /** The conversation's active members and the one who speaks to the recruiter (its lead). */
-async function conversationBots(
+export async function conversationBots(
   prisma: PrismaClient,
-  thread: CheckinThread,
+  thread: Pick<CheckinThread, "groupId" | "botId">,
 ): Promise<{ ids: string[]; speaker: string } | null> {
   const members = thread.groupId
     ? await prisma.chatGroupMember.findMany({
