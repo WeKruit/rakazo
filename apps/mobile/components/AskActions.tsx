@@ -1,7 +1,7 @@
 import { multiSelectAskAnswer } from "@rakazo/core";
 import { useEffect, useState } from "react";
 import type { ViewProps } from "react-native";
-import { Alert, Pressable, Text, TextInput, View } from "react-native";
+import { Alert, Text, TextInput, View } from "react-native";
 import { mobileTokens } from "../lib/appearance";
 import { useI18n } from "../lib/i18n";
 import { native } from "../lib/native";
@@ -9,6 +9,7 @@ import { readUnsentInput, writeUnsentInput } from "../lib/unsent-input";
 import { errorText } from "../lib/user-error";
 import { NativeActionButton } from "./native-action-button";
 import { NativeSwitch } from "./native-switch";
+import { PendingPressable } from "./pending-pressable";
 
 type AskAction = { id: string; label: string };
 
@@ -123,12 +124,12 @@ export function AskActions({
       {(multiple ? [] : actions).map((action) => {
         const emphasized = action.id === "allow" || action.id === "always";
         return (
-          <Pressable
+          <PendingPressable
             key={action.id}
             accessibilityActions={accessibilityActions}
             onAccessibilityAction={onAccessibilityAction}
             disabled={disabled || submitting}
-            onPress={() => void submit(action.id)}
+            onPress={() => submit(action.id)}
             style={{
               alignSelf: "stretch",
               borderRadius: 12,
@@ -151,7 +152,7 @@ export function AskActions({
                   ? t(KNOWN_ASK_ACTION_LABELS[action.label]!)
                   : action.label}
             </Text>
-          </Pressable>
+          </PendingPressable>
         );
       })}
       {allowCustomAnswer || multiple ? (
@@ -179,7 +180,7 @@ export function AskActions({
             disabled={disabled || !typedAnswer.trim()}
             busy={submitting}
             fill={false}
-            onPress={() => void submit(typedAnswer)}
+            onPress={() => submit(typedAnswer)}
             style={{ alignSelf: "flex-end" }}
           />
         </>

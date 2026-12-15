@@ -1,5 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import { Skeleton } from "@rakazo/ui-web";
+import { Button, Skeleton } from "@rakazo/ui-web";
 import type { ComponentType, ReactNode } from "react";
 import { Component, lazy, Suspense } from "react";
 
@@ -21,11 +21,22 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, { failed: boole
   }
 }
 
-/** Inline fallback for a lazily loaded section inside an otherwise working panel. */
+/**
+ * Inline fallback for a lazily loaded section inside an otherwise working panel. Browsers keep a
+ * failed module import for the page's lifetime, so the way out is a refresh.
+ */
 export function SectionLoadFailed() {
   return (
-    <div className="px-2.5 pb-2 text-[13px] text-destructive">
+    <div role="alert" className="flex items-center gap-2 px-2.5 pb-2 text-[13px] text-destructive">
       <Trans>Could not load</Trans>
+      <Button
+        variant="link"
+        size="sm"
+        className="h-auto p-0"
+        onClick={() => window.location.reload()}
+      >
+        <Trans>Refresh</Trans>
+      </Button>
     </div>
   );
 }

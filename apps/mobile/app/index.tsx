@@ -33,6 +33,7 @@ import { BotOrganizeModal } from "../components/bot-organize-modal";
 import { GroupAvatar } from "../components/group-avatar";
 import { NativeActionButton } from "../components/native-action-button";
 import { NativeSymbol } from "../components/native-symbol";
+import { PendingPressable } from "../components/pending-pressable";
 import { WorkingIndicator } from "../components/WorkingIndicator";
 import {
   activityStatusLabel,
@@ -841,14 +842,14 @@ function Home() {
             ) : null}
             {error ? <Text style={styles.error}>{error}</Text> : null}
             {spaceRecoveryId ? (
-              <Pressable
+              <PendingPressable
                 accessibilityRole="button"
                 disabled={spaceBusy}
-                onPress={() => void chooseInboxSpace(spaceRecoveryId)}
+                onPress={() => chooseInboxSpace(spaceRecoveryId)}
                 style={styles.recoveryAction}
               >
                 <Text style={styles.spaceTitle}>{t("Try again.")}</Text>
-              </Pressable>
+              </PendingPressable>
             ) : null}
             {activityMode &&
             !searching &&

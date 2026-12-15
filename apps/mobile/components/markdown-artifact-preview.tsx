@@ -110,7 +110,7 @@ export function MarkdownArtifactPreview({
                 ios="square.and.arrow.up"
                 android="share-social-outline"
                 onPress={() =>
-                  void openMobileArtifact(
+                  openMobileArtifact(
                     threadTarget,
                     target.artifactId,
                     target.name,

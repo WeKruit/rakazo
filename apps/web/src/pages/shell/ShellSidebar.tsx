@@ -384,7 +384,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
           variant="ghost"
           className="w-full justify-start font-normal"
           onClick={() =>
-            void authClient.signOut().then(() => {
+            authClient.signOut().then(() => {
               clearSpaceSelection();
               void savedThreads.clear();
               void forgetSavedRecruitingReads();

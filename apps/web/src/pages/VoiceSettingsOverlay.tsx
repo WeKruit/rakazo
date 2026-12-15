@@ -281,7 +281,7 @@ export function VoiceSettingsOverlay({
                 type="button"
                 className="mt-3"
                 disabled={busy || apiKey.trim().length < 8}
-                onClick={() => void connectKey()}
+                onClick={() => connectKey()}
               >
                 {pending === "connect" ? (
                   <Trans>Connecting…</Trans>
@@ -298,7 +298,7 @@ export function VoiceSettingsOverlay({
                   size="sm"
                   className="mt-3"
                   disabled={busy}
-                  onClick={() => void disconnectProvider()}
+                  onClick={() => disconnectProvider()}
                 >
                   {pending === "disconnect" ? (
                     <Trans>Disconnecting…</Trans>
@@ -357,7 +357,7 @@ export function VoiceSettingsOverlay({
                     variant="secondary"
                     className="mt-4 rounded-full"
                     disabled={busy || !status?.ready}
-                    onClick={() => void testVoice()}
+                    onClick={() => testVoice()}
                   >
                     {pending === "test" ? <Trans>Playing…</Trans> : <Trans>Hear a sample</Trans>}
                   </Button>

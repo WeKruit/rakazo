@@ -783,7 +783,7 @@ export function AllContacts({
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog("tag")}>
             <Trans>Add tag</Trans>
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void exportCsv()}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => exportCsv()}>
             <Trans>Export selected</Trans>
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Map())}>
@@ -1282,7 +1282,7 @@ export function AllContacts({
                 />
               )}
               <DialogFooter>
-                <Button disabled={!dialogText.trim() || busy} onClick={() => void applyDialog()}>
+                <Button disabled={!dialogText.trim() || busy} onClick={() => applyDialog()}>
                   <Trans>Save</Trans>
                 </Button>
               </DialogFooter>

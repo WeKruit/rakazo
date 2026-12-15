@@ -1,7 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { useRef, useState } from "react";
 import type { ViewProps } from "react-native";
-import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Alert, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { rpc } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import {
@@ -13,6 +13,7 @@ import { native, useMobileTokens } from "../lib/native";
 import { useThreadReadOnly } from "../lib/thread-read-only";
 import { errorText } from "../lib/user-error";
 import { NativeSymbol } from "./native-symbol";
+import { PendingPressable } from "./pending-pressable";
 
 const styles = StyleSheet.create({
   card: {
@@ -121,31 +122,31 @@ export function ChoiceCard({
           ) : null}
         </View>
         {!readOnly && !answerId ? (
-          <Pressable
+          <PendingPressable
             testID="choice-card-dismiss"
             accessibilityRole="button"
             accessibilityLabel={t("Dismiss")}
             accessibilityState={{ disabled: busy }}
             disabled={busy}
             hitSlop={10}
-            onPress={() => void submit(DISMISSED_CHOICE_ANSWER_ID)}
+            onPress={() => submit(DISMISSED_CHOICE_ANSWER_ID)}
             style={styles.dismiss}
           >
             <NativeSymbol ios="xmark" android="close" size={14} color={tokens.mutedForeground} />
-          </Pressable>
+          </PendingPressable>
         ) : null}
       </View>
       <View style={styles.options}>
         {choiceCardOptions({ ...block, answerId }).map((option) => {
           const chosen = option.id === answerId;
           return (
-            <Pressable
+            <PendingPressable
               key={option.id}
               accessibilityRole="button"
               accessibilityLabel={option.label}
               accessibilityState={{ disabled: readOnly || busy || chosen, selected: chosen }}
               disabled={readOnly || busy || chosen}
-              onPress={() => void submit(option.id)}
+              onPress={() => submit(option.id)}
               style={({ pressed }) => [
                 styles.option,
                 {
@@ -175,7 +176,7 @@ export function ChoiceCard({
                   color={tokens.mutedForeground}
                 />
               ) : null}
-            </Pressable>
+            </PendingPressable>
           );
         })}
       </View>

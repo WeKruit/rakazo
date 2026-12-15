@@ -582,7 +582,7 @@ export default function Integrations() {
         disabled={connecting}
         fill={false}
         label={connecting ? t("Working…") : t("Add")}
-        onPress={() => void connect(item)}
+        onPress={() => connect(item)}
         prominence="secondary"
       />
     );
@@ -650,7 +650,7 @@ export default function Integrations() {
             disabled={uninstalling || connecting}
             fill={false}
             label={uninstalling ? t("Working…") : t("Uninstall")}
-            onPress={() => void uninstall(item)}
+            onPress={() => uninstall(item)}
             prominence="destructive"
           />
         </View>
@@ -673,7 +673,7 @@ export default function Integrations() {
                 disabled={pending === row.id || uninstalling}
                 fill={false}
                 label={pending === row.id ? t("Working…") : t("Remove")}
-                onPress={() => void revokeAccount(row)}
+                onPress={() => revokeAccount(row)}
                 prominence="destructive"
               />
             </View>
@@ -682,7 +682,7 @@ export default function Integrations() {
             accessibilityLabel={t("Add another {name}", { name: item.name })}
             disabled={connecting || uninstalling}
             label={connecting ? t("Working…") : t("Add another")}
-            onPress={() => void connect(item)}
+            onPress={() => connect(item)}
             prominence="secondary"
           />
         </View>
@@ -753,7 +753,7 @@ export default function Integrations() {
             <NativeActionButton
               label={t("Retry")}
               fill={false}
-              onPress={() => void retryRefresh()}
+              onPress={() => retryRefresh()}
               prominence="secondary"
             />
           </View>
@@ -950,7 +950,7 @@ export default function Integrations() {
                       <NativeActionButton
                         busy={pending === "source"}
                         label={t("Verify and add")}
-                        onPress={() => void addSource()}
+                        onPress={() => addSource()}
                         prominence="secondary"
                       />
                       <NativeActionButton
@@ -977,7 +977,7 @@ export default function Integrations() {
                     <NativeActionButton
                       fill={false}
                       label={pending === source.id ? t("Removing…") : t("Remove")}
-                      onPress={() => void removeSource(source)}
+                      onPress={() => removeSource(source)}
                       prominence="destructive"
                     />
                   </View>

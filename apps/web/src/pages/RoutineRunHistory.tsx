@@ -266,7 +266,7 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
           size="xs"
           variant="ghost"
           disabled={loadingMore}
-          onClick={() => void loadMore()}
+          onClick={() => loadMore()}
           className="mt-2"
         >
           <Trans>Load older runs</Trans>

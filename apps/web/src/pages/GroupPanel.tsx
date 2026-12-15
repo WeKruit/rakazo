@@ -259,7 +259,7 @@ export function CreateGroupForm({
                   </Button>
                 </>
               ) : null}
-              <Button disabled={submitting || !canCreate} onClick={() => void create()}>
+              <Button disabled={submitting || !canCreate} onClick={() => create()}>
                 {submitting ? <Trans>Creating…</Trans> : <Trans>Continue</Trans>}
                 <ArrowRight size={15} aria-hidden="true" />
               </Button>
@@ -317,11 +317,7 @@ export function CreateGroupForm({
         onChange={setSelected}
         maxHeight="max-h-[280px]"
       />
-      <Button
-        className="mt-5 w-full"
-        disabled={submitting || !canCreate}
-        onClick={() => void create()}
-      >
+      <Button className="mt-5 w-full" disabled={submitting || !canCreate} onClick={() => create()}>
         {submitting ? <Trans>Creating…</Trans> : <Trans>Create group</Trans>}
       </Button>
     </div>
@@ -444,7 +440,7 @@ export function GroupSettings({
       <Button
         className="mt-5 w-full"
         disabled={saving || !validSelection(name, selected)}
-        onClick={() => void save()}
+        onClick={() => save()}
       >
         {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
       </Button>

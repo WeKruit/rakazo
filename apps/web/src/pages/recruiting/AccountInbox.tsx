@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { isTransientReadError } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
+import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import type { EmailConversationItem } from "./EmailConversation";
 import { EmailConversation } from "./EmailConversation";
 import { MailReplyCards } from "./MailReplyCards";
@@ -30,6 +31,8 @@ type Props = {
   items: AccountItem[];
   spaceId?: string;
   pending: readonly string[];
+  /** The account's mail is still being read; the list holds its place instead of moving. */
+  loading?: boolean;
   loadingMore?: string;
   onLoadMore: (roleId: string, cursor: string) => void;
   onRetry: () => void;
@@ -176,6 +179,7 @@ export function AccountInbox({
   items,
   spaceId,
   pending,
+  loading = false,
   loadingMore,
   onLoadMore,
   onRetry,
@@ -357,7 +361,8 @@ export function AccountInbox({
   );
   const visible = rows;
   // An empty list takes the whole card: there is no conversation to open.
-  const fullWidth = !rows.length && !queued.length && !pending.length && !requestedEmail;
+  const waiting = loading || pending.length > 0;
+  const fullWidth = !rows.length && !queued.length && !waiting && !requestedEmail;
   const email =
     conversationEmails.find((item) => item.id === selectedEmail) ??
     selected?.emails.find((item) => item.id === selectedEmail) ??
@@ -410,7 +415,7 @@ export function AccountInbox({
           ) : null}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-          {!rows.length && !queued.length && !pending.length ? empty : null}
+          {!rows.length && !queued.length && !waiting ? empty : null}
           {onReplyTogether && ticked.size ? (
             <div className="flex flex-wrap items-center gap-2 border-b bg-card px-5 py-2 text-sm">
               <span>
@@ -710,7 +715,7 @@ export function AccountInbox({
                 </div>
               );
             })}
-          {pending.length ? (
+          {waiting ? (
             <div aria-busy="true" className="p-4">
               <TabLoading />
             </div>
@@ -950,6 +955,7 @@ function ThreadReply({ onSend }: { onSend: (text: string) => Promise<boolean> })
   const { t } = useLingui();
   const [text, setText] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  useUnsavedChangesWarning(Boolean(text.trim()));
   const send = async () => {
     if (!text.trim() || state === "sending") return;
     setState("sending");
@@ -981,7 +987,7 @@ function ThreadReply({ onSend }: { onSend: (text: string) => Promise<boolean> })
             <Trans>Could not send. Try again.</Trans>
           </span>
         ) : null}
-        <Button size="sm" disabled={!text.trim() || state === "sending"} onClick={() => void send()}>
+        <Button size="sm" disabled={!text.trim() || state === "sending"} onClick={() => send()}>
           <Trans>Reply</Trans>
         </Button>
       </div>

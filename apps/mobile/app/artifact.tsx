@@ -16,6 +16,7 @@ import {
   View,
 } from "react-native";
 import { NativeSymbol } from "../components/native-symbol";
+import { PendingPressable } from "../components/pending-pressable";
 import { SandboxedHtmlPreview } from "../components/sandboxed-html-preview";
 import { formatActivityRelativeTime } from "../lib/activity";
 import { mobileTokens } from "../lib/appearance";
@@ -179,14 +180,14 @@ export default function ArtifactDetailScreen() {
       headerRight: () =>
         content.status === "ready" ? (
           <View style={styles.headerActions}>
-            <Pressable
+            <PendingPressable
               accessibilityLabel={t("Share")}
               hitSlop={8}
-              onPress={() => void share()}
+              onPress={() => share()}
               style={styles.headerButton}
             >
               <NativeSymbol ios="square.and.arrow.up" android="share-social-outline" size={19} />
-            </Pressable>
+            </PendingPressable>
             <Pressable
               accessibilityLabel={t("Delete")}
               hitSlop={8}

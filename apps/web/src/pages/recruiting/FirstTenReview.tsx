@@ -1,8 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCalibrationRound } from "@rakazo/contracts";
-import { Button, Dialog, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
-import { useState } from "react";
+import { Button, Dialog, DialogContent, DialogTitle, Input, Kbd } from "@rakazo/ui-web";
+import type { KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { isApplePlatform } from "../shell/command-palette";
 import { directoryProfile, Fit } from "./CandidateDirectory";
 import { PersonAvatar } from "./ProfileImage";
 import { CurrentPosition, EducationTimeline, ExperienceTimeline } from "./ProfileTimeline";
@@ -63,6 +65,7 @@ export function FirstTenReview({
   const [draft, setDraft] = useState<ReviewDraft>({});
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const reasonInput = useRef<HTMLInputElement>(null);
   const read = useKeyedRead(
     open ? JSON.stringify(["firstTenReview", roleId, round.round]) : null,
     () => rpc.recruiting.listCandidates({ roleId, shownInChat: true, limit: 50 }),
@@ -74,7 +77,8 @@ export function FirstTenReview({
     ...shown,
     ...round.candidates.filter((c) => !shown.some((item) => item.candidateKey === c.candidateKey)),
   ];
-  const person = people[Math.min(index, people.length - 1)];
+  const position = Math.min(index, people.length - 1);
+  const person = people[position];
   if (!person) return null;
   const saved = read.data?.items.find((item) => item.candidateKey === person.candidateKey);
   const profile = saved
@@ -88,12 +92,55 @@ export function FirstTenReview({
   const reviewed = people.filter((p) => draft[p.candidateKey]?.mark).length;
   const entry = draft[person.candidateKey] ?? {};
   const name = person.name ?? t`Unnamed candidate`;
+  const profilePath = groupId ? roleCandidateProfilePath(groupId, person.candidateKey) : null;
+  const canSend = !pending && reviewed === people.length;
   const setMark = (mark: ReviewMark) => {
-    setDraft((current) => ({
-      ...current,
-      [person.candidateKey]: { ...current[person.candidateKey], mark },
+    setDraft((marks) => ({
+      ...marks,
+      [person.candidateKey]: { ...marks[person.candidateKey], mark },
     }));
-    if (index < people.length - 1) setIndex(index + 1);
+    if (position < people.length - 1) setIndex(position + 1);
+  };
+  // Single-key shortcuts while the profile has focus (Superhuman/Linear style); typing a reason
+  // keeps every key, and Enter there returns to the shortcuts.
+  const shortcut = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.altKey) return;
+    const send = (event.metaKey || event.ctrlKey) && event.key === "Enter";
+    if (event.target === reasonInput.current && !send) {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      event.currentTarget.focus();
+      return;
+    }
+    if (send) {
+      event.preventDefault();
+      if (canSend) void finish(() => onSend(draft, people));
+      return;
+    }
+    if (event.metaKey || event.ctrlKey) return;
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.closest("input, textarea, select, [contenteditable='true']")
+    )
+      return;
+    const actions: Record<string, () => void> = {
+      j: () => setIndex(Math.min(people.length - 1, position + 1)),
+      arrowright: () => setIndex(Math.min(people.length - 1, position + 1)),
+      k: () => setIndex(Math.max(0, position - 1)),
+      arrowleft: () => setIndex(Math.max(0, position - 1)),
+      g: () => setMark("good"),
+      n: () => setMark("not_fit"),
+      s: () => setMark("skip"),
+      r: () => reasonInput.current?.focus(),
+      o: () => {
+        const url = profilePath ?? person.linkedinUrl;
+        if (url) window.open(url, "_blank", "noopener");
+      },
+    };
+    const action = actions[event.key.toLowerCase()];
+    if (!action) return;
+    event.preventDefault();
+    action();
   };
   async function finish(action: () => Promise<boolean>) {
     setPending(true);
@@ -109,8 +156,22 @@ export function FirstTenReview({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(92vh,900px)] w-[min(96vw,1200px)] max-w-none flex-col gap-0 p-0 sm:max-w-none">
+    <Dialog
+      open={open}
+      onOpenChange={(next, details) => {
+        // Escape while typing a reason leaves the field, not the review.
+        if (details.reason === "escape-key" && details.event.target === reasonInput.current) {
+          details.cancel();
+          reasonInput.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+          return;
+        }
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        onKeyDown={shortcut}
+        className="flex h-[min(92vh,900px)] w-[min(96vw,1200px)] max-w-none flex-col gap-0 p-0 sm:max-w-none"
+      >
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3 pr-14 pl-5">
           <DialogTitle className="text-base font-medium">
             <Trans>Review the first {people.length}</Trans>
@@ -125,16 +186,20 @@ export function FirstTenReview({
               variant="ghost"
               size="sm"
               disabled={pending}
-              onClick={() => void finish(onSkipAll)}
+              onClick={() => finish(onSkipAll)}
             >
               <Trans>Skip all</Trans>
             </Button>
             <Button
               size="sm"
-              disabled={pending || reviewed < people.length}
-              onClick={() => void finish(() => onSend(draft, people))}
+              disabled={!canSend}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
+              onClick={() => finish(() => onSend(draft, people))}
             >
               <Trans>Send feedback, find the rest</Trans>
+              <Kbd className="bg-primary-foreground/20 text-primary-foreground">
+                {isApplePlatform() ? "⌘" : "Ctrl"} ↵
+              </Kbd>
             </Button>
           </div>
         </header>
@@ -155,12 +220,14 @@ export function FirstTenReview({
                   <li key={p.candidateKey}>
                     <button
                       type="button"
-                      aria-current={i === index ? "true" : undefined}
+                      aria-current={i === position ? "true" : undefined}
                       onClick={() => setIndex(i)}
                       className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-start text-sm hover:bg-muted aria-[current]:bg-muted"
                     >
                       <span className="w-5 text-xs text-muted-foreground">{i + 1}</span>
-                      <span className="min-w-0 flex-1 truncate">{p.name ?? t`Unnamed candidate`}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {p.name ?? t`Unnamed candidate`}
+                      </span>
                       <span className="text-xs text-muted-foreground">
                         {mark === "good" ? (
                           <Trans>Good fit</Trans>
@@ -189,13 +256,27 @@ export function FirstTenReview({
                     {[
                       person.location,
                       person.linkedinUrl ? (
-                        <a key="li" className="underline" href={person.linkedinUrl} target="_blank" rel="noreferrer">
+                        <a
+                          key="li"
+                          className="underline"
+                          href={person.linkedinUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
                           LinkedIn
                         </a>
                       ) : null,
-                      groupId ? (
-                        <a key="full" className="underline" href={roleCandidateProfilePath(groupId, person.candidateKey)}>
-                          <Trans>Full profile</Trans>
+                      profilePath ? (
+                        // A new tab keeps the unsent review open.
+                        <a
+                          key="full"
+                          className="underline"
+                          href={profilePath}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-keyshortcuts="O"
+                        >
+                          <Trans>Full profile</Trans> <Kbd>O</Kbd>
                         </a>
                       ) : null,
                     ]
@@ -244,7 +325,10 @@ export function FirstTenReview({
                         <h3 className="font-medium">
                           <Trans>Education</Trans>
                         </h3>
-                        <EducationTimeline fields={profile.sections.education} Sources={NoSources} />
+                        <EducationTimeline
+                          fields={profile.sections.education}
+                          Sources={NoSources}
+                        />
                       </div>
                     ) : null}
                   </div>
@@ -256,47 +340,69 @@ export function FirstTenReview({
               ) : null}
             </div>
             <footer className="space-y-3 border-t border-border px-6 py-4">
-              <Input
-                className="text-base md:text-sm"
-                aria-label={t`Why: ${name}`}
-                placeholder={t`Why (optional)`}
-                value={entry.reason ?? ""}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    [person.candidateKey]: { ...entry, reason: event.target.value },
-                  }))
-                }
-              />
+              <div className="relative">
+                <Input
+                  ref={reasonInput}
+                  aria-keyshortcuts="R"
+                  className="pe-10 text-base md:text-sm"
+                  aria-label={t`Why: ${name}`}
+                  placeholder={t`Why (optional)`}
+                  value={entry.reason ?? ""}
+                  onChange={(event) =>
+                    setDraft((marks) => ({
+                      ...marks,
+                      [person.candidateKey]: { ...entry, reason: event.target.value },
+                    }))
+                  }
+                />
+                <Kbd className="absolute end-2 top-1/2 -translate-y-1/2">R</Kbd>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant={entry.mark === "good" ? "default" : "outline"}
                   aria-pressed={entry.mark === "good"}
+                  aria-keyshortcuts="G"
                   onClick={() => setMark("good")}
                 >
                   <Trans>Good fit</Trans>
+                  <Kbd>G</Kbd>
                 </Button>
                 <Button
                   variant={entry.mark === "not_fit" ? "default" : "outline"}
                   aria-pressed={entry.mark === "not_fit"}
+                  aria-keyshortcuts="N"
                   onClick={() => setMark("not_fit")}
                 >
                   <Trans>Not a fit</Trans>
+                  <Kbd>N</Kbd>
                 </Button>
                 <Button
                   variant="ghost"
                   aria-pressed={entry.mark === "skip"}
+                  aria-keyshortcuts="S"
                   onClick={() => setMark("skip")}
                 >
                   <Trans>Skip this</Trans>
+                  <Kbd>S</Kbd>
                 </Button>
                 <span className="flex-1" />
                 <Button
+                  variant="ghost"
+                  aria-label={t`Previous person`}
+                  aria-keyshortcuts="K ArrowLeft"
+                  disabled={position === 0}
+                  onClick={() => setIndex(position - 1)}
+                >
+                  <Kbd>K</Kbd>
+                </Button>
+                <Button
                   variant="outline"
-                  disabled={index >= people.length - 1}
-                  onClick={() => setIndex(index + 1)}
+                  aria-keyshortcuts="J ArrowRight"
+                  disabled={position >= people.length - 1}
+                  onClick={() => setIndex(position + 1)}
                 >
                   <Trans>Next person</Trans>
+                  <Kbd>J</Kbd>
                 </Button>
               </div>
             </footer>
