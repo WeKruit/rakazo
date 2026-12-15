@@ -286,6 +286,7 @@ export function recruitingSearchBriefMarkdown(role: {
     ["Ideal people (find people like them)", ideals.people.map(p => [p.name ? `${p.name}, ${p.linkedinUrl}` : p.linkedinUrl, ...p.reasons].join("; "))],
     ["Ideal companies", ideals.companies],
     ["Ideal industries", ideals.industries],
+    ["Ideal backgrounds (people who have done this)", ideals.backgrounds],
   ] as const;
   return sections.filter(([, lines]) => lines.length).map(([title, lines]) =>
     `## ${title}\n${lines.map(line => `- ${line}`).join("\n")}`
@@ -364,7 +365,8 @@ export type RestorePreviousRecruitingCriteriaInput = z.infer<
 
 /**
  * The recruiter's soft preferences for a role beyond its requirements: people they hold up as
- * ideal (with the concrete reasons, once stated), companies and industries they prefer. They guide
+ * ideal (with the concrete reasons, once stated), companies and industries they prefer, and the
+ * kinds of background or work they describe without naming anyone (backgrounds). They guide
  * the search and the judge's comparison; they never exclude a person or count toward a request.
  */
 export const RecruitingRoleIdealsSchema = z
@@ -380,11 +382,14 @@ export const RecruitingRoleIdealsSchema = z
       .default([]),
     companies: z.array(Text).default([]),
     industries: z.array(Text).default([]),
+    backgrounds: z.array(Text).default([]),
   })
-  .describe("Ideal people (with why), companies and industries: preferences, never requirements.")
+  .describe(
+    "Ideal people (with why), companies, industries and described backgrounds: preferences, never requirements.",
+  )
   .superRefine((ideals, ctx) => {
     const people = ideals.people.map((person) => person.linkedinUrl);
-    for (const list of [people, ideals.companies, ideals.industries])
+    for (const list of [people, ideals.companies, ideals.industries, ideals.backgrounds])
       if (new Set(list).size !== list.length)
         ctx.addIssue({ code: "custom", message: "Each ideal is listed once" });
   });
@@ -393,6 +398,7 @@ export const EMPTY_RECRUITING_ROLE_IDEALS: RecruitingRoleIdeals = {
   people: [],
   companies: [],
   industries: [],
+  backgrounds: [],
 };
 
 /** The page's edit of a role's ideals: the whole set, saved as a new requirements version. */
@@ -887,6 +893,7 @@ const AgentIdeals = z
       .optional(),
     companies: z.array(z.string()).optional(),
     industries: z.array(z.string()).optional(),
+    backgrounds: z.array(z.string()).optional(),
   })
   .optional();
 

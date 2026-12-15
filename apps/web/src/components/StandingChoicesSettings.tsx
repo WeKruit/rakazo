@@ -212,6 +212,7 @@ function RoleSoftRequirements({ role }: { role: RolePreferences }) {
     ],
     [<Trans key="c">Ideal companies</Trans>, role.idealCompanies],
     [<Trans key="i">Ideal industries</Trans>, role.idealIndustries],
+    [<Trans key="b">Ideal backgrounds</Trans>, role.idealBackgrounds],
   ];
   return (
     <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[minmax(7rem,auto)_1fr]">

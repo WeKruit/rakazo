@@ -299,7 +299,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       expectedRevision: 1,
       intent: { basis: "direct", quote },
       preferences: [quote],
-      ideals: { people: [], companies: ["Ramp"], industries: [] },
+      ideals: { people: [], companies: ["Ramp"], industries: [], backgrounds: [] },
     } as recruiting.RecruitingRoleMutationInput;
     await prisma.externalEffect.update({
       where: { id: f.context.effectId },
@@ -2886,6 +2886,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       people: [{ linkedinUrl: "https://www.linkedin.com/in/example-person", name: null, reasons: [] }],
       companies: ["Stripe"],
       industries: ["Fintech"],
+      backgrounds: ["Built a payments ledger from scratch"],
     };
     const saved = await recruiting.editRecruitingRoleIdeals(prisma, actor, {
       threadId: f.thread.id,
@@ -2898,6 +2899,9 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(saved.revision.criteria).toEqual(f.role.revision.criteria);
     expect(await prisma.message.count({ where: { threadId: f.thread.id } })).toBe(before + 1);
     expect(saved.revision.sourceRefs.at(-1)?.quote).toContain("Add ideal company: Stripe");
+    expect(saved.revision.sourceRefs.at(-1)?.quote).toContain(
+      "Add ideal background: Built a payments ledger from scratch",
+    );
     // The same set again saves nothing.
     expect(
       (
