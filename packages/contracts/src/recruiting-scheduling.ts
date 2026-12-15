@@ -1,6 +1,9 @@
 import * as z from "zod";
 import { Id, IsoDate } from "./ids.js";
-import { RecruitingCorrespondenceReferenceSchema } from "./recruiting.js";
+import {
+  RecruitingCorrespondenceReferenceSchema,
+  RecruitingFeedbackInputSchema,
+} from "./recruiting.js";
 
 /** Explicit participant timezone; never inferred from another participant or browser. */
 export const SchedulingTimeZoneSchema = z
@@ -156,6 +159,67 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
 export type RecruitingSchedulingPrepareInput = z.infer<
   typeof RecruitingSchedulingPrepareInputSchema
 >;
+/**
+ * What came of one interview, in the recruiter's words: advance to the next round (or an offer),
+ * hold, pass, the candidate did not show, or the candidate withdrew.
+ */
+export const RecruitingInterviewOutcomeSchema = z.enum([
+  "advance",
+  "offer",
+  "hold",
+  "pass",
+  "no_show",
+  "withdrew",
+]);
+export type RecruitingInterviewOutcome = z.infer<typeof RecruitingInterviewOutcomeSchema>;
+export const RecruitingInterviewOutcomeFields = {
+  eventId: Id.max(1024),
+  // Left out: the round counted from the role's interviews with this candidate.
+  round: z.number().int().min(1).max(20).optional(),
+  outcome: RecruitingInterviewOutcomeSchema,
+  feedback: z.string().trim().max(4000).optional(),
+  nextStep: z.string().trim().max(1000).optional(),
+};
+/** One write for the Interview page and the role agent (recruiting_feedback target interview). */
+export const RecordRecruitingInterviewOutcomeInput = z.strictObject({
+  roleId: Id,
+  ...RecruitingInterviewOutcomeFields,
+});
+export type RecordRecruitingInterviewOutcomeInput = z.infer<
+  typeof RecordRecruitingInterviewOutcomeInput
+>;
+/** The recruiter's outcome of one of the role's interviews, given as feedback by the role agent. */
+export const RecruitingInterviewFeedbackSchema = z.strictObject({
+  target: z.literal("interview"),
+  operation: z.literal("record"),
+  ...RecruitingInterviewOutcomeFields,
+});
+/** recruiting_feedback's input: feedback on people, rounds and the role, or on an interview. */
+export const RecruitingFeedbackToolInputSchema = z.discriminatedUnion("target", [
+  ...RecruitingFeedbackInputSchema.options,
+  RecruitingInterviewFeedbackSchema,
+]);
+export const RecruitingInterviewOutcomeRecordSchema = z.strictObject({
+  roleId: Id,
+  eventId: Id,
+  candidateKey: Id.nullable(),
+  round: z.number().int().min(1),
+  outcome: RecruitingInterviewOutcomeSchema,
+  feedback: z.string().nullable(),
+  nextStep: z.string().nullable(),
+  recordedBy: z.enum(["recruiter", "agent"]),
+  recordedAt: IsoDate,
+});
+export type RecruitingInterviewOutcomeRecord = z.infer<
+  typeof RecruitingInterviewOutcomeRecordSchema
+>;
+export const ListRecruitingInterviewOutcomesInput = z.strictObject({
+  roleIds: z.array(Id).min(1).max(200),
+});
+export const ListRecruitingInterviewOutcomesOutput = z.strictObject({
+  items: z.array(RecruitingInterviewOutcomeRecordSchema),
+});
+
 /** This wrapper selects an existing plan; only native action approval grants dispatch. */
 export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operation", [
   // Without planId: this conversation's plans and the free times its calendar reads returned.
