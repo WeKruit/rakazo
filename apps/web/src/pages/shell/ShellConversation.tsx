@@ -55,7 +55,7 @@ import { KruitWorkMenu } from "../recruiting/KruitWorkMenu";
 import { RetryNotice } from "../recruiting/RetryNotice";
 import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { LiveSearchTable } from "../recruiting/LiveSearchTable";
-import { RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
+import { RoleActionsContext, RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
 import { RoleFunnel } from "../recruiting/RoleFunnel";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
@@ -104,6 +104,14 @@ export function ShellConversation({
 }) {
   const { t } = useLingui();
   const [mountedOutreachThread, setMountedOutreachThread] = useState<string>();
+  // How many page headers show the role's actions; none: the shell shows them itself.
+  const [roleActionClaims, setRoleActionClaims] = useState(0);
+  const roleActionsClaimed = roleActionClaims > 0;
+  const claimRoleActions = useCallback(() => {
+    setRoleActionClaims((count) => count + 1);
+    return () => setRoleActionClaims((count) => count - 1);
+  }, []);
+  const roleActionsSlot = (actions: ReactNode) => ({ actions, claim: claimRoleActions });
   const { setReplyTarget, setReplyQuote, workEstimate, chooseLongSearch } = model;
   const sendingHere = model.sending || (!!model.groupId && model.submittingRoleGroup === model.groupId);
   // Stable handlers keep the memoized transcript from re-rendering when a panel changes.
@@ -196,6 +204,8 @@ export function ShellConversation({
     workspaceFull,
     roleChatWorkspace,
     roleChatHidden,
+    roleBriefOpen,
+    closeRoleBrief,
     workspaceBrief,
     openRecruitingView,
     composerRef,
@@ -342,7 +352,27 @@ export function ShellConversation({
         {resultsRound}
       </>
     ) : null;
+  // The role's main actions: shown in the page header that claims them, else on their own.
+  const roleActions =
+    roleChatWorkspace && roleChatHidden && !archivedRouteGroup ? (
+      <>
+        {roleBriefOpen ? null : <RoleDetailsMenu />}
+        <Button
+          ref={roleChatTrigger}
+          size="sm"
+          className="hire-role-chat-trigger"
+          aria-label={t`Open role chat`}
+          aria-controls={roleChatId}
+          aria-expanded={false}
+          onClick={() => openRoleChat()}
+        >
+          <Sparkles size={15} aria-hidden />
+          <Trans>Open role chat</Trans>
+        </Button>
+      </>
+    ) : null;
   return (
+    <RoleActionsContext.Provider value={roleActionsSlot(roleActions)}>
     <main
       aria-hidden={mobileSidebarOpen || undefined}
       inert={mobileSidebarOpen}
@@ -357,7 +387,7 @@ export function ShellConversation({
         "isolate flex min-w-0 flex-1 flex-col bg-background",
         homeView && "hidden",
         roleChatWorkspace && "hire-role-chat-workspace",
-        roleChatWorkspace && !roleChatHidden && "hire-role-chat-open",
+        roleChatWorkspace && (!roleChatHidden || roleBriefOpen) && "hire-role-chat-open",
       )}
     >
       {workspaceFull ? (
@@ -380,6 +410,9 @@ export function ShellConversation({
             <PanelLeftOpen size={19} aria-hidden="true" />
           </Button>
         </div>
+      ) : null}
+      {roleActions && !roleActionsClaimed ? (
+        <div className="hire-role-actions">{roleActions}</div>
       ) : null}
       {archivedRouteGroup ? (
         <div
@@ -610,19 +643,6 @@ export function ShellConversation({
             ) : null}
           </div>
         </div>
-      ) : null}
-      {roleChatWorkspace && roleChatHidden ? (
-        <Button
-          ref={roleChatTrigger}
-          className="hire-role-chat-trigger absolute bottom-4 end-4 z-20"
-          aria-label={t`Open role chat`}
-          aria-controls={roleChatId}
-          aria-expanded={false}
-          onClick={() => openRoleChat()}
-        >
-          <Sparkles size={17} aria-hidden />
-          <Trans>Open role chat</Trans>
-        </Button>
       ) : null}
       <div
         className={cn(
@@ -1266,7 +1286,39 @@ export function ShellConversation({
           ) : null}
         </div>
       </div>
+      {roleBriefOpen && activeSnapshot?.threadId ? (
+        <aside
+          aria-label={t`Job brief`}
+          className="hire-role-chat hire-role-brief rk-scroll overflow-y-auto"
+        >
+          <PaneResizeHandle
+            label={t`Resize job brief`}
+            edge="start"
+            className="min-[941px]:block"
+            width={clampWidth(roleChatWidth, 320, roleChatMaxWidth)}
+            min={320}
+            max={roleChatMaxWidth}
+            onResize={setRoleChatWidth}
+            onReset={() => setRoleChatWidth(clampWidth(viewportWidth * 0.34, 320, 420))}
+          />
+          <RecruitingPanel
+            key={`${userId}:${bootstrapMe?.spaceId}:${activeSnapshot.threadId}:brief`}
+            onAskChat={(text) => openRoleChat(text)}
+            workspaceRead={currentWorkspaceRead}
+            presentation="workspace"
+            summary="brief"
+            readCache={recruitingReadCache.current}
+            readCacheScope={recruitingCacheScope}
+            threadId={activeSnapshot.threadId}
+            botId={inGroup ? undefined : active?.id}
+            refreshSignal={recruitingRefresh}
+            showDiagnostics={false}
+            onClose={() => closeRoleBrief()}
+          />
+        </aside>
+      ) : null}
     </main>
+    </RoleActionsContext.Provider>
   );
 }
 

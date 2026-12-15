@@ -369,6 +369,7 @@ import {
   deleteRecruitingCandidateNote,
   deleteRecruitingReminder,
   editRecruitingCriteria,
+  editRecruitingRequirements,
   editRecruitingRoleIdeals,
   getRecruitingCorrespondence,
   getRecruitingCrmData,
@@ -4551,6 +4552,15 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         const target = { threadId: input.threadId };
         const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
+        await notifyRecruitingChange(deps, context.actor, input.threadId);
+        const edit = await requirementsEdit(deps.prisma, before, saved);
+        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
+        return saved;
+      }),
+      editRequirements: authed.recruiting.editRequirements.handler(async ({ context, input }) => {
+        const target = { threadId: input.threadId };
+        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
+        const saved = await editRecruitingRequirements(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
         const edit = await requirementsEdit(deps.prisma, before, saved);
         await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
