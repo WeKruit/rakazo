@@ -37,6 +37,7 @@ export const BUILTIN_TOOL_NAMES = [
   "recruiting_role",
   "recruiting_personal_skills",
   "recruiting_candidates",
+  "recruiting_export_people",
   "recruiting_shortlist",
   "recruiting_research",
   "recruiting_crm_target",

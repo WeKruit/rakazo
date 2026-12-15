@@ -56,6 +56,7 @@ import { RetryNotice } from "../recruiting/RetryNotice";
 import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { LiveSearchTable } from "../recruiting/LiveSearchTable";
 import { RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
+import { RoleFunnel } from "../recruiting/RoleFunnel";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
 import { TabLoading, useKeyedRead } from "../recruiting/shared";
@@ -324,6 +325,23 @@ export function ShellConversation({
         hideWhenAccepted
       />
     ) : null;
+  const roleFunnel =
+    inGroup && groupId && userId && bootstrapMe?.spaceId ? (
+      <RoleFunnel
+        groupId={groupId}
+        groups={model.groups}
+        readCache={recruitingReadCache.current}
+        readCacheScope={JSON.stringify([userId, bootstrapMe.spaceId])}
+        refreshSignal={recruitingRefresh}
+      />
+    ) : null;
+  const headerLead =
+    roleFunnel || resultsRound ? (
+      <>
+        {roleFunnel}
+        {resultsRound}
+      </>
+    ) : null;
   return (
     <main
       aria-hidden={mobileSidebarOpen || undefined}
@@ -425,9 +443,10 @@ export function ShellConversation({
         >
           {effectiveCrmSelection ? (
             <RecruitingPanel
-              headerLead={resultsRound}
+              headerLead={headerLead}
               onAskChat={(text) => openRoleChat(text)}
               onImportFile={importCandidates}
+              onAddCandidate={(text) => void sendRoleRequest(text)}
               workspaceRead={currentWorkspaceRead}
               threadId={activeSnapshot.threadId}
               botId={inGroup ? undefined : active?.id}
@@ -546,9 +565,10 @@ export function ShellConversation({
         >
           <div className="recruiting-workspace-content">
             <RecruitingPanel
-              headerLead={resultsRound}
+              headerLead={headerLead}
               onAskChat={(text) => openRoleChat(text)}
               onImportFile={importCandidates}
+              onAddCandidate={(text) => void sendRoleRequest(text)}
               workspaceRead={currentWorkspaceRead}
               key={`${userId}:${bootstrapMe?.spaceId}:${knownThreadId}:workspace`}
               presentation="workspace"
@@ -1229,6 +1249,7 @@ export function ShellConversation({
               <RecruitingPanel
                 onAskChat={(text) => openRoleChat(text)}
                 onImportFile={importCandidates}
+              onAddCandidate={(text) => void sendRoleRequest(text)}
                 workspaceRead={currentWorkspaceRead}
                 key={`${userId}:${bootstrapMe?.spaceId}:${activeSnapshot.threadId}:summary`}
                 presentation="workspace"

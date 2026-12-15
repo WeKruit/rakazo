@@ -434,6 +434,9 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       expect(page.items.map((row) => row.personKey).sort()).toEqual(
         [`crm:${base.id}`, `crm:${extra.id}`].sort(),
       );
+      // Exactly the ticked or named people (export from chat, 12-15).
+      const picked = await listBuilt(prisma, actor, { filters: { personKeys: [`crm:${extra.id}`] } });
+      expect(picked.items.map((row) => row.personKey)).toEqual([`crm:${extra.id}`]);
       const account = await listBuilt(prisma, actor, { filters: {} });
       expect(
         account.items

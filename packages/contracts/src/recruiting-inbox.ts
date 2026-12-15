@@ -99,3 +99,17 @@ export function inboxMessageKey(
 export function inboxMessagePath(ownerId: string, mailThread: string, mailMessage: string) {
   return `/app?${new URLSearchParams({ view: "inbox", role: ownerId, mailThread, mailMessage })}`;
 }
+
+const HTML_MAIL_TAGS = new Set(
+  "html body div p br a span table td b strong i em u ul ol li blockquote font h1 h2 h3 hr".split(" "),
+);
+
+/**
+ * Saved mail keeps whatever body the provider gave: plain text, or HTML in the same field. Only a
+ * formatting tag mail clients write counts, so an address like <name@example.com> stays text.
+ */
+export function isHtmlEmailBody(body: string): boolean {
+  for (const [, tag] of body.matchAll(/<\/?([a-z][a-z0-9]*)[\s/>]/gi))
+    if (HTML_MAIL_TAGS.has(tag!.toLowerCase())) return true;
+  return false;
+}

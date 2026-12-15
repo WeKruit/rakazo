@@ -72,6 +72,7 @@ const ROLE_KEYS = [
   "sourceRefs",
   "criteria",
   "preferences",
+  "ideals",
   "definitionQuestions",
 ] as const;
 

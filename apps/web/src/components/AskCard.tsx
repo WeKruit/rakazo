@@ -52,6 +52,22 @@ function ChoiceLetter({ index }: { index: number }) {
   );
 }
 
+/**
+ * A choice's name, with what picking it means beneath when the question gave one. The
+ * description is the control's description (aria-describedby), never part of its name.
+ */
+function ChoiceText({ action, descriptionId }: { action: { label: string; description?: string }; descriptionId: string }) {
+  if (!action.description) return <>{action.label}</>;
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span>{action.label}</span>
+      <span id={descriptionId} className="text-sm text-muted-foreground">
+        {action.description}
+      </span>
+    </span>
+  );
+}
+
 function formatAnsweredState(
   answer: string | undefined,
   approval: boolean,
@@ -376,6 +392,7 @@ function QuestionAskCard({
   const submitting = pendingAction !== null;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   const askActions = block.actions;
+  const choiceIdBase = useId();
   const multiple = Boolean(
     block.multiple && askActions?.length && !approvalActions && !secretInput,
   );
@@ -704,6 +721,8 @@ function QuestionAskCard({
                 >
                   <Checkbox
                     className="mt-1.5"
+                    aria-label={action.description ? action.label : undefined}
+                    aria-describedby={action.description ? `${choiceIdBase}-${action.id}` : undefined}
                     checked={picked.includes(action.id)}
                     disabled={submitting}
                     onCheckedChange={(checked) =>
@@ -714,7 +733,9 @@ function QuestionAskCard({
                       )
                     }
                   />
-                  <span className="min-w-0">{action.label}</span>
+                  <span className="min-w-0">
+                    <ChoiceText action={action} descriptionId={`${choiceIdBase}-${action.id}`} />
+                  </span>
                 </label>
               ))}
             </div>
@@ -733,6 +754,10 @@ function QuestionAskCard({
                         : "h-auto min-h-10 w-full justify-start whitespace-normal rounded-lg py-1.5 ps-12 pe-1.5 text-start text-base font-normal hover:bg-muted"
                     }
                     disabled={submitting}
+                    aria-label={action.description && !approvalActions ? action.label : undefined}
+                    aria-describedby={
+                      action.description && !approvalActions ? `${choiceIdBase}-${action.id}` : undefined
+                    }
                     onClick={() => void submitAnswer(action.id)}
                   >
                     {pendingAction === action.id ? (
@@ -740,7 +765,7 @@ function QuestionAskCard({
                     ) : approvalActions ? (
                       approvalActionLabel(action.id, action.label, action.outcome)
                     ) : (
-                      action.label
+                      <ChoiceText action={action} descriptionId={`${choiceIdBase}-${action.id}`} />
                     )}
                   </Button>
                 );

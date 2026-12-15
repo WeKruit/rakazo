@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingAccountViewOutput, RecruitingRoleCandidate } from "@rakazo/contracts";
-import { Badge, Button, Input } from "@rakazo/ui-web";
+import { Badge, Button, Checkbox, Input } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -49,10 +49,15 @@ type Props = {
   onFilterChange?: (value: MailState) => void;
   /** Shown in place of the conversations when the chosen list has none. */
   empty?: ReactNode;
-  /** The people whose email has not gone out yet, for the Scheduled list. */
-  scheduled?: ReactNode;
+  /** The emailed people's list for the Scheduled and Interested tabs, in place of conversations. */
+  peopleList?: ReactNode;
   onOpenProfile?: (roleId: string, person: RecruitingRoleCandidate) => void;
+  /** Asks for replies to the ticked threads together: one request for the role's agent. */
+  onReplyTogether?: (threads: readonly InboxReplyThread[]) => void;
 };
+
+/** A ticked thread, as the reply request names it. */
+export type InboxReplyThread = { roleId: string; name: string; email: string | null; subject: string | null };
 
 /** CRM evidence must match its exact binding; native mail may match one explicit email. */
 export function accountInboxPerson(
@@ -178,9 +183,11 @@ export function AccountInbox({
   filter: chosenFilter = "all",
   onFilterChange,
   empty,
-  scheduled,
+  peopleList,
+  onReplyTogether,
 }: Props) {
   const { t } = useLingui();
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   // A conversation's mail shows its name and opens its reply cards; only a role opens a role.
   const roles = conversations?.length ? [...ownRoles, ...conversations] : ownRoles;
   const requestedServerThread = serverThreads?.find((item) => item.key === requestedThread);
@@ -200,6 +207,9 @@ export function AccountInbox({
     if (saved?.person) row.person = saved.person;
   }
   const [filter, setFilter] = useState<MailState>(chosenFilter);
+  useEffect(() => setFilter(chosenFilter), [chosenFilter]);
+  // Scheduled and Interested list people the role emails, not conversations.
+  const listsPeople = filter === "scheduled" || filter === "interested";
   const [chosen, setChosen] = useState<string>();
   const [selectedEmail, setSelectedEmail] = useState<string>();
   const [mobileDetail, setMobileDetail] = useState(Boolean(requestedThread));
@@ -335,10 +345,9 @@ export function AccountInbox({
     [...rows.flatMap((row) => row.emails), ...detailEmails],
     authoritativeThreads,
   );
-  const visible = filter === "scheduled" ? [] : rows;
-  // The Scheduled list and an empty list take the whole card: there is no conversation to open.
-  const fullWidth =
-    filter === "scheduled" || (!rows.length && !pending.length && !requestedEmail);
+  const visible = listsPeople ? [] : rows;
+  // A people list and an empty list take the whole card: there is no conversation to open.
+  const fullWidth = listsPeople || (!rows.length && !pending.length && !requestedEmail);
   const email =
     conversationEmails.find((item) => item.id === selectedEmail) ??
     selected?.emails.find((item) => item.id === selectedEmail) ??
@@ -357,13 +366,14 @@ export function AccountInbox({
         aria-label={t`Email conversations`}
         className={`${mobileDetail && !fullWidth ? "hidden lg:flex" : "flex"} min-h-0 min-w-0 flex-col bg-muted/20 ${fullWidth ? "" : "lg:border-r"}`}
       >
-        <div className="flex h-16 shrink-0 items-center gap-1 border-b bg-card px-5">
+        <div className="flex min-h-16 shrink-0 flex-wrap items-center gap-1 border-b bg-card px-5 py-2">
           {(
             [
               ["all", t`All`],
               ["needs_reply", t`Needs your reply`],
               ["awaiting", t`Waiting for reply`],
               ["scheduled", t`Scheduled`],
+              ["interested", t`Interested`],
             ] as const
           ).map(([value, label]) => (
             <Button
@@ -381,7 +391,7 @@ export function AccountInbox({
           ))}
           {onQueryChange ? (
             <Input
-              className="ml-2 min-w-0 flex-1"
+              className="ml-2 min-w-40 flex-1"
               aria-label={t`Search saved mail`}
               placeholder={t`Search mail…`}
               value={query ?? ""}
@@ -390,7 +400,42 @@ export function AccountInbox({
           ) : null}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-          {filter === "scheduled" ? scheduled : !rows.length && !pending.length ? empty : null}
+          {listsPeople ? peopleList : !rows.length && !pending.length ? empty : null}
+          {onReplyTogether && ticked.size ? (
+            <div className="flex flex-wrap items-center gap-2 border-b bg-card px-5 py-2 text-sm">
+              <span>
+                <Trans>{ticked.size} selected</Trans>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  onReplyTogether(
+                    rows
+                      .filter((row) => ticked.has(row.key))
+                      .map((row) => {
+                        const incoming =
+                          row.emails.find((message) => message.direction === "received") ??
+                          row.emails[0]!;
+                        const address = conversationAddress(incoming);
+                        return {
+                          roleId: row.roleId,
+                          name: row.person?.name || address || t`Sender unavailable`,
+                          email: address ?? null,
+                          subject: incoming.subject ?? null,
+                        };
+                      }),
+                  );
+                  setTicked(new Set());
+                }}
+              >
+                <Trans>Reply together</Trans>
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setTicked(new Set())}>
+                <Trans>Clear selection</Trans>
+              </Button>
+            </div>
+          ) : null}
           <ul aria-label={t`Email threads`} className="space-y-2.5 p-5" hidden={!visible.length}>
             {visible.map((row) => {
               const latest = row.emails[0]!;
@@ -430,7 +475,22 @@ export function AccountInbox({
                 0,
               );
               return (
-                <li key={row.key}>
+                <li key={row.key} className={onReplyTogether ? "flex items-start gap-2" : undefined}>
+                  {onReplyTogether ? (
+                    <Checkbox
+                      className="mt-5"
+                      aria-label={t`Select ${counterpart || t`Sender unavailable`}`}
+                      checked={ticked.has(row.key)}
+                      onCheckedChange={(checked) =>
+                        setTicked((current) => {
+                          const next = new Set(current);
+                          if (checked) next.add(row.key);
+                          else next.delete(row.key);
+                          return next;
+                        })
+                      }
+                    />
+                  ) : null}
                   <button
                     type="button"
                     aria-pressed={selected?.key === row.key}
@@ -562,7 +622,7 @@ export function AccountInbox({
             })}
           </ul>
           {!serverThreads &&
-            filter !== "scheduled" &&
+            !listsPeople &&
             items.map((item) => {
               const mail = item.correspondence;
               const replies =
@@ -687,6 +747,26 @@ export function AccountInbox({
                   }
                   onSelect={(message) => setSelectedEmail(message.id)}
                   readState={readState}
+                  onDraftReply={
+                    onReplyTogether &&
+                    ownRoles.find((role) => role.id === selected.roleId)?.groupId
+                      ? (message) => {
+                          // A reply to one thread is the same request as replying to several.
+                          const address = conversationAddress(
+                            selected.emails.find((item) => item.direction === "received") ??
+                              message,
+                          );
+                          onReplyTogether([
+                            {
+                              roleId: selected.roleId,
+                              name: selected.person?.name || address || t`Sender unavailable`,
+                              email: address ?? null,
+                              subject: message.subject ?? null,
+                            },
+                          ]);
+                        }
+                      : undefined
+                  }
                 />
               ) : null}
               {email.sourceId &&

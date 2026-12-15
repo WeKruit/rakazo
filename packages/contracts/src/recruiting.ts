@@ -275,12 +275,17 @@ export function recruitingCriterionText(expression: RecruitingCriterionExpressio
 export function recruitingSearchBriefMarkdown(role: {
   criteria: readonly RecruitingCriterion[];
   brief?: Pick<RecruitingBriefDraft, "fields" | "searchFilters"> | null;
+  ideals?: unknown;
 }): string {
+  const ideals = RecruitingRoleIdealsSchema.safeParse(role.ideals ?? {}).data ?? EMPTY_RECRUITING_ROLE_IDEALS;
   const sections = [
     ["Requirements", role.criteria.filter(c => c.priority === "hard").map(c => recruitingCriterionText(c.expression))],
     ["Preferences", role.criteria.filter(c => c.priority === "preferred").map(c => recruitingCriterionText(c.expression))],
     ["Search filters", (role.brief?.searchFilters ?? []).map(f => `${f.mode}: ${f.statement}`)],
     ["Search context", (role.brief?.fields ?? []).filter(f => f.consequential && f.state === "known" && f.value).map(f => `${f.key}: ${f.value}`)],
+    ["Ideal people (find people like them)", ideals.people.map(p => [p.name ? `${p.name}, ${p.linkedinUrl}` : p.linkedinUrl, ...p.reasons].join("; "))],
+    ["Ideal companies", ideals.companies],
+    ["Ideal industries", ideals.industries],
   ] as const;
   return sections.filter(([, lines]) => lines.length).map(([title, lines]) =>
     `## ${title}\n${lines.map(line => `- ${line}`).join("\n")}`
@@ -357,8 +362,51 @@ export type RestorePreviousRecruitingCriteriaInput = z.infer<
   typeof RestorePreviousRecruitingCriteriaInput
 >;
 
+/**
+ * The recruiter's soft preferences for a role beyond its requirements: people they hold up as
+ * ideal (with the concrete reasons, once stated), companies and industries they prefer. They guide
+ * the search and the judge's comparison; they never exclude a person or count toward a request.
+ */
+export const RecruitingRoleIdealsSchema = z
+  .strictObject({
+    people: z
+      .array(
+        z.strictObject({
+          linkedinUrl: z.httpUrl(),
+          name: Text.nullable().default(null),
+          reasons: z.array(Text).default([]),
+        }),
+      )
+      .default([]),
+    companies: z.array(Text).default([]),
+    industries: z.array(Text).default([]),
+  })
+  .describe("Ideal people (with why), companies and industries: preferences, never requirements.")
+  .superRefine((ideals, ctx) => {
+    const people = ideals.people.map((person) => person.linkedinUrl);
+    for (const list of [people, ideals.companies, ideals.industries])
+      if (new Set(list).size !== list.length)
+        ctx.addIssue({ code: "custom", message: "Each ideal is listed once" });
+  });
+export type RecruitingRoleIdeals = z.infer<typeof RecruitingRoleIdealsSchema>;
+export const EMPTY_RECRUITING_ROLE_IDEALS: RecruitingRoleIdeals = {
+  people: [],
+  companies: [],
+  industries: [],
+};
+
+/** The page's edit of a role's ideals: the whole set, saved as a new requirements version. */
+export const EditRecruitingRoleIdealsInput = z.strictObject({
+  threadId: RecruitingId,
+  roleId: RecruitingId,
+  expectedRevision: Revision,
+  ideals: RecruitingRoleIdealsSchema,
+});
+export type EditRecruitingRoleIdealsInput = z.infer<typeof EditRecruitingRoleIdealsInput>;
+
 const RoleDefinition = {
   brief: RecruitingBriefDraftSchema.nullable().optional(),
+  ideals: RecruitingRoleIdealsSchema.optional(),
   sourceRefs: z.array(RecruitingSourceRefSchema).readonly(),
   criteria: z.array(RecruitingCriterionSchema).superRefine(validateRoleCriteria).readonly(),
   preferences: z.array(Text).readonly(),
@@ -752,6 +800,7 @@ export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
       })
       .optional(),
     preferences: RoleToolDefinition.preferences.optional(),
+    ideals: RoleToolDefinition.ideals,
     definitionQuestions: RoleToolDefinition.definitionQuestions.optional(),
   }),
   // Reversible hide: sets/clears archivedAt without a new revision; people and research stay.
@@ -798,11 +847,29 @@ const RecruitingAgentCriterionSchema = z.union([
     definitionQuestions: Questions.optional(),
   }),
 ]);
-const AgentIntent = RecruitingHumanIntentSchema.describe(
-  "State whether the recruiter directly requested this change or the agent inferred it, and quote the supporting human words.",
-);
+// The tool text states once what intent carries; repeating it on every operation cost its length five times.
+const AgentIntent = RecruitingHumanIntentSchema;
+
+/** The ideals as the agent writes them: the tool input's schema, without its defaults and bounds. */
+const AgentIdeals = z
+  .object({
+    people: z
+      .array(
+        z.object({
+          linkedinUrl: z.string(),
+          name: z.string().optional(),
+          reasons: z.array(z.string()).optional(),
+        }),
+      )
+      .optional(),
+    companies: z.array(z.string()).optional(),
+    industries: z.array(z.string()).optional(),
+  })
+  .optional();
 
 /** recruiting_role as the agent is offered it; the runtime completes it into the tool input. */
+// A full rewrite keeps the saved ideals; the agent changes them with update.
+const { ideals: _savedIdeals, ...AgentReviseDefinition } = RoleToolDefinition;
 export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("read") }),
   z.strictObject({
@@ -810,7 +877,7 @@ export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", 
     roleId: RecruitingId,
     expectedRevision: Revision,
     title: Text,
-    ...RoleToolDefinition,
+    ...AgentReviseDefinition,
     criteria: z.array(RecruitingAgentCriterionSchema).readonly(),
     intent: AgentIntent,
   }),
@@ -829,6 +896,7 @@ export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", 
       })
       .optional(),
     preferences: RoleToolDefinition.preferences.optional(),
+    ideals: AgentIdeals,
     definitionQuestions: RoleToolDefinition.definitionQuestions.optional(),
   }),
   z.strictObject({
@@ -1226,11 +1294,22 @@ export const RecruitingProfilesToolInputSchema = z.discriminatedUnion("operation
 ]);
 export type RecruitingProfilesToolInput = z.infer<typeof RecruitingProfilesToolInputSchema>;
 
+/** One current hard requirement for one person, from the saved finding the count reads. */
+export const RecruitingRequirementOutcomeSchema = z.strictObject({
+  id: z.string(),
+  statement: z.string(),
+  /** met: sourced confirmation; not_met: sourced contradiction; open: neither yet. */
+  status: z.enum(["met", "open", "not_met"]),
+});
+export type RecruitingRequirementOutcome = z.infer<typeof RecruitingRequirementOutcomeSchema>;
+
 export const RecruitingCandidateQualificationSchema = z.strictObject({
   state: z.enum(["verified", "pending", "ineligible"]),
   reason: z.string(),
   /** Counted by the search's grade: how many current hard requirements have no sourced confirmation. */
   unconfirmed: z.number().int().positive().optional(),
+  /** Each current hard requirement's outcome, in the role's order. */
+  requirements: z.array(RecruitingRequirementOutcomeSchema).optional(),
 });
 export type RecruitingCandidateQualification = z.infer<
   typeof RecruitingCandidateQualificationSchema
@@ -1597,8 +1676,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("roles"),
     /** In Kruit's conversation: the roles your answer is about, each shown as its card that opens it. */
     show: z.array(RecruitingId).min(1).max(10).optional(),
-    // Every active role comes back with its title, so a query is ignored like resolve's limit
-    // (staging 11-27: a read for one role by its number was refused for carrying one).
+    /** A job link or words of a role's title: only the open roles it finds, as the search box finds them. */
     query: Text.max(240).optional(),
   }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("interviews") }),
@@ -1650,6 +1728,10 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     query: z.string().trim().min(1).max(200).optional(),
     contacted: z.boolean().optional(),
     replied: z.boolean().optional(),
+    /** Exactly these people, by the personKey a contacts read returned. */
+    personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
+    /** Post the matching people (every page) to the chat as the Contacts page's CSV export. */
+    export: z.boolean().optional(),
     cursor: z
       .string()
       .regex(/^\d{1,7}$/)
@@ -1658,6 +1740,15 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
   }),
 ]);
 export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesToolInputSchema>;
+
+/** The Contacts page's Export from chat: the same people filter, posted as a CSV file. */
+export const RecruitingExportPeopleInputSchema = z.strictObject({
+  roleId: RecruitingId.optional(),
+  personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
+  query: z.string().trim().min(1).max(200).optional(),
+  contacted: z.boolean().optional(),
+  replied: z.boolean().optional(),
+});
 
 export const ListRecruitingCandidateSourcesOutput = z.strictObject({
   roleId: RecruitingId,

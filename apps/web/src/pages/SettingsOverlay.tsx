@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { AvatarStyle, UsageCosts } from "@rakazo/contracts";
+import type { UsageCosts } from "@rakazo/contracts";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import {
   Activity,
@@ -67,8 +67,6 @@ export function SettingsOverlay({
   onUsageOpen,
   onSkillsChange,
   initialSection = "general",
-  avatarStyle,
-  onAvatarStyleChange,
   isDeploymentOwner = false,
   billingEnabled = false,
   sandboxProvider,
@@ -82,8 +80,6 @@ export function SettingsOverlay({
   onUsageOpen: () => void;
   onSkillsChange?: () => void;
   initialSection?: SettingsSection;
-  avatarStyle: AvatarStyle;
-  onAvatarStyleChange: (style: AvatarStyle) => Promise<void>;
   isDeploymentOwner?: boolean;
   billingEnabled?: boolean;
   sandboxProvider?: string | null;
@@ -280,8 +276,6 @@ export function SettingsOverlay({
                 <GeneralSettingsPanels
                   email={email}
                   name={name}
-                  avatarStyle={avatarStyle}
-                  onAvatarStyleChange={onAvatarStyleChange}
                   isDeploymentOwner={isDeploymentOwner}
                   staff={Boolean(usage?.canViewInternalCosts)}
                 />

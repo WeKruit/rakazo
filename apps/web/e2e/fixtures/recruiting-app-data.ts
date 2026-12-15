@@ -910,6 +910,7 @@ export async function mockRecruitingApp(
           lastSentAt: "2026-12-10T15:00:00.000Z",
           lastReplyAt: "2026-12-11T09:30:00.000Z",
           nextAt: null,
+          interested: true,
         },
         {
           email: "grace@example.com",
@@ -918,12 +919,14 @@ export async function mockRecruitingApp(
           lastSentAt: null,
           lastReplyAt: null,
           nextAt: "2026-12-14T15:00:00.000Z",
+          interested: false,
         },
       ];
       value = {
         items: people
           .filter(() => !input.roleId || input.roleId === role?.id)
           .filter((person) => !input.status || person.status === input.status)
+          .filter((person) => !input.interested || person.interested)
           .map((person) => ({
             ...person,
             roleId: role?.id ?? null,
@@ -932,7 +935,7 @@ export async function mockRecruitingApp(
             observedAt: "2026-12-12T09:00:00.000Z",
           })),
         nextOffset: null,
-        counts: { emailed: 1, waiting: 1, replied: 1 },
+        counts: { emailed: 1, waiting: 1, replied: 1, interested: 1 },
       };
     } else if (method === "recruiting/accountView") {
       const roles = accountRolesData().slice(0, 1);

@@ -10,24 +10,30 @@ import {
   NativeSelectOption,
 } from "@rakazo/ui-web";
 import { ArrowUpRight, Mail, PanelLeftOpen } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
+import { writeComposerDraft } from "../../lib/composer-draft";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
+import type { InboxReplyThread } from "./AccountInbox";
 import { AccountInbox } from "./AccountInbox";
+import { AdminPool } from "./AdminPool";
 import { AllContacts } from "./AllContacts";
 import { InterviewCalendar } from "./InterviewCalendar";
 import { InterviewSchedule } from "./InterviewSchedule";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
+import { RoleFunnel } from "./RoleFunnel";
 import { SentPeople } from "./SentPeople";
-import { formatDate, TabLoading, useKeyedRead } from "./shared";
+import { formatDate, RecruitingReadCacheContext, TabLoading, useKeyedRead } from "./shared";
 
 
 // Each role reads its own CRM, mail and calendar records, so a page shows a few roles at a time.
 const ROLES_PER_PAGE = 5;
 const MAIL_PER_PAGE = 30;
+/** Roles per read of the all-roles Interview list, which reads every role (one list of interviews). */
+const INTERVIEW_ROLES_PER_READ = 50;
 // The all-roles Inbox reads each role on its own and shows it when it arrives, so one role with a
 // large CRM never holds back the others. It reads one fewer at a time than the shared recruiting
 // read limit (RECRUITING_READ_LIMIT, 4): with every slot taken, the sidebar's role list waited 4 s
@@ -97,7 +103,18 @@ function withMoreRows(item: AccountItem, update: AccountItem): AccountItem {
 }
 
 /** Which conversations the Emails page lists. */
-export type MailState = "all" | "needs_reply" | "awaiting" | "scheduled";
+export type MailState = "all" | "needs_reply" | "awaiting" | "scheduled" | "interested";
+const MAIL_STATES: readonly MailState[] = [
+  "all",
+  "needs_reply",
+  "awaiting",
+  "scheduled",
+  "interested",
+];
+/** The Emails page tab a link asks for (`mail=`), so a count elsewhere can open its list. */
+function requestedMailState(value: string | null): MailState {
+  return MAIL_STATES.find((state) => state === value) ?? "all";
+}
 
 /** One account-scoped server read; changing a role never opens its conversation. */
 export function AccountRecruitingView({
@@ -110,6 +127,7 @@ export function AccountRecruitingView({
   onOpenNavigation,
   onOpenConnections,
   roleId,
+  isAdmin = false,
 }: {
   accountKey: string;
   spaceId?: string;
@@ -121,17 +139,22 @@ export function AccountRecruitingView({
   onOpenConnections: () => void;
   /** The page opened from a role's own navigation: it shows only that role. */
   roleId?: string;
+  /** WeKruit staff: the admin view of the internal pools is theirs. */
+  isAdmin?: boolean;
 }) {
   const { t } = useLingui();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
+  const readCache = useContext(RecruitingReadCacheContext);
   const requested = params.get("view");
+  // Staff's admin view of the internal pools reads none of the account's recruiting pages.
+  const adminView = requested === "admin";
   // Sent emails and Inbox are one Emails page (decided 2026-12-14); old links still open it.
   const view =
     requested === "sequence"
       ? "inbox"
-      : isAccountRecruitingView(requested)
+      : isAccountRecruitingView(requested) && requested !== "admin"
         ? requested
         : "shortlist";
   const role = params.get("role") ?? roleId ?? "all";
@@ -153,7 +176,9 @@ export function AccountRecruitingView({
   const [mailQuery, setMailQuery] = useState(urlQuery);
   const [mailSearch, setMailSearch] = useState(urlQuery.trim());
   useEffect(() => setMailQuery(urlQuery), [urlQuery]);
-  const [mailState, setMailState] = useState<MailState>("all");
+  const requestedMail = params.get("mail");
+  const [mailState, setMailState] = useState<MailState>(requestedMailState(requestedMail));
+  useEffect(() => setMailState(requestedMailState(requestedMail)), [requestedMail]);
   useEffect(() => {
     if (!location.state?.recruitingSearch) return;
     setMailQuery(urlQuery);
@@ -176,9 +201,12 @@ export function AccountRecruitingView({
     scopedGroupId,
     globalInbox ? [mailSearch, mailState, mailAnchor] : null,
   ]);
+  // One list of interviews across every role: an interview never hides on another page of roles.
+  const allInterviews = view === "interview" && role === "all" && !scopedGroupId;
   // Mail and role lists page by number; routines keep their forward cursor.
   const numbered =
-    (globalInbox && !mailAnchor) || (view !== "routines" && role === "all" && !scopedGroupId);
+    (globalInbox && !mailAnchor) ||
+    (view !== "routines" && !allInterviews && role === "all" && !scopedGroupId);
   const [pagination, setPagination] = useState<{ key: string; cursor?: string; page?: number }>();
   const cursor = pagination?.key === pageKey ? pagination.cursor : undefined;
   const pageIndex = pagination?.key === pageKey ? (pagination.page ?? 0) : 0;
@@ -191,7 +219,10 @@ export function AccountRecruitingView({
     page: AccountPage;
     mail?: Awaited<ReturnType<typeof rpc.recruiting.globalInbox>>;
   }>(
-    view === "routines" || allContacts || (globalInbox && (!spaceId || mailState === "scheduled"))
+    view === "routines" ||
+      allContacts ||
+      adminView ||
+      (globalInbox && (!spaceId || mailState === "scheduled" || mailState === "interested"))
       ? null
       : readKey,
     async (signal) => {
@@ -295,6 +326,27 @@ export function AccountRecruitingView({
             items: items.sort((a, b) => order.indexOf(a.roleId) - order.indexOf(b.roleId)),
           },
         };
+      }
+      if (allInterviews) {
+        let all: AccountPage | undefined;
+        do {
+          const next: AccountPage = await rpc.recruiting.accountView(
+            {
+              view,
+              ...(all?.nextCursor ? { cursor: all.nextCursor } : {}),
+              limit: INTERVIEW_ROLES_PER_READ,
+            },
+            { signal, context: { readPriority: "page" } },
+          );
+          all = all
+            ? {
+                ...next,
+                roles: [...all.roles, ...next.roles],
+                items: [...all.items, ...next.items],
+              }
+            : next;
+        } while (all.nextCursor && !signal?.aborted);
+        return { page: all };
       }
       return {
         page: await rpc.recruiting.accountView(
@@ -458,7 +510,36 @@ export function AccountRecruitingView({
   };
   const workView = view === "tasks" || view === "routines";
   const globalChat = groups.find((group) => group.id.startsWith("recruiting-global-"));
+  // Replies to several people are one request: in their role's chat when they share one, else in
+  // Kruit's, which hands each role its part. The recruiter reviews and sends the draft.
+  const replyTogether = (threads: readonly InboxReplyThread[]) => {
+    const roleIds = [...new Set(threads.map((thread) => thread.roleId))];
+    const roleGroup =
+      roleIds.length === 1
+        ? page?.roles.find((item) => item.id === roleIds[0])?.groupId
+        : undefined;
+    const groupId = roleGroup ?? globalChat?.id;
+    if (!groupId) return;
+    const titleOf = (id: string) => page?.roles.find((item) => item.id === id)?.title ?? "";
+    const lines = threads.map((thread) =>
+      [
+        `- ${thread.name}`,
+        thread.email ? `<${thread.email}>` : "",
+        thread.subject ? `"${thread.subject}"` : "",
+        roleGroup ? "" : `(${titleOf(thread.roleId)})`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+    writeComposerDraft(
+      `group:${groupId}`,
+      `${t`Draft replies to the latest emails from these people:`}\n${lines.join("\n")}`,
+    );
+    navigate(`/app/g/${encodeURIComponent(groupId)}?view=conversation`);
+  };
   const candidateView = view === "contacts" || view === "shortlist";
+  // A role's own Emails page shows the role's stage counts, as its other pages do.
+  const roleGroupId = roleId ? groups.find((group) => group.roleId === roleId)?.id : undefined;
   const viewLink = (nextView: string) => {
     const next = new URLSearchParams(params);
     next.set("view", nextView);
@@ -480,7 +561,13 @@ export function AccountRecruitingView({
           <PanelLeftOpen size={18} />
         </Button>
         <h1 className="flex-1 text-xl font-semibold">
-          {candidateView ? <Trans>Candidates</Trans> : titles[view]}
+          {adminView ? (
+            <Trans>Admin</Trans>
+          ) : candidateView ? (
+            <Trans>Candidates</Trans>
+          ) : (
+            titles[view]
+          )}
         </h1>
         {view === "inbox" ? (
           <Button
@@ -492,7 +579,7 @@ export function AccountRecruitingView({
             <ArrowUpRight size={14} aria-hidden />
           </Button>
         ) : null}
-        {view !== "routines" && !allContacts && !roleId ? (
+        {view !== "routines" && !allContacts && !adminView && !roleId ? (
           <NativeSelect
             aria-label={t`Role`}
             value={
@@ -517,7 +604,19 @@ export function AccountRecruitingView({
           </NativeSelect>
         ) : null}
       </header>
-      {candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId) ? (
+      {roleId && view === "inbox" && roleGroupId ? (
+        <div className="-mt-3 mb-4">
+          <RoleFunnel
+            groupId={roleGroupId}
+            groups={groups}
+            readCache={readCache}
+            readCacheScope={accountKey}
+            refreshSignal={refreshSignal}
+          />
+        </div>
+      ) : null}
+      {!adminView &&
+      (candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId)) ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {candidateView ? (
             <nav aria-label={t`Candidate views`} className="flex gap-1">
@@ -642,7 +741,20 @@ export function AccountRecruitingView({
           ) : null}
         </div>
       ) : null}
-      {view === "routines" ? (
+      {adminView ? (
+        isAdmin ? (
+          <AdminPool
+            accountKey={accountKey}
+            spaceId={spaceId}
+            groups={groups}
+            refreshSignal={refreshSignal}
+          />
+        ) : (
+          <p role="alert" className="text-sm text-muted-foreground">
+            <Trans>Only WeKruit staff can open this view</Trans>
+          </p>
+        )
+      ) : view === "routines" ? (
         <RecruitingRoutines accountKey={accountKey} groups={groups} bots={bots} />
       ) : allContacts ? (
         <AllContacts
@@ -823,9 +935,15 @@ export function AccountRecruitingView({
                     clearMailAnchor();
                   }}
                   filter={mailState}
+                  onReplyTogether={replyTogether}
                   onFilterChange={(value) => {
                     setMailState(value);
-                    clearMailAnchor();
+                    const next = new URLSearchParams(params);
+                    next.delete("mailThread");
+                    next.delete("mailMessage");
+                    if (value === "all") next.delete("mail");
+                    else next.set("mail", value);
+                    setParams(next, { replace: true });
                   }}
                   empty={
                     indexedMail?.coverage.importsComplete &&
@@ -860,11 +978,13 @@ export function AccountRecruitingView({
                       </Empty>
                     ) : undefined
                   }
-                  scheduled={
+                  peopleList={
                     <SentPeople
                       spaceId={spaceId}
                       {...(role !== "all" ? { roleId: role } : {})}
-                      status="waiting"
+                      {...(mailState === "interested"
+                        ? { interested: true }
+                        : { status: "waiting" as const })}
                       refreshSignal={revision}
                     />
                   }

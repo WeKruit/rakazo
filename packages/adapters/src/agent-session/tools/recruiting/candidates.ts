@@ -19,6 +19,7 @@ import {
 } from "../../../recruiting/roles/role-links.js";
 import { requestCounts } from "../../../recruiting/search/round-check.js";
 import { recruitingRoundListText } from "../../../turn-end-guard.js";
+import { attachWorkspaceFileToThread } from "../../../thread-artifacts.js";
 import { publishMessage } from "../../run-projection.js";
 import { isUniqueViolation } from "../builtin/define.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
@@ -267,6 +268,31 @@ export function candidatesTool(
             }
           }
           return result as ToolOutput;
+        }
+        // The Contacts page's Export, from chat: the same CSV, posted as a file in this chat.
+        if (result && typeof result === "object" && "csv" in result && typeof result.csv === "string") {
+          const { csv, ...exported } = result as { csv: string } & Record<string, unknown>;
+          if (!deps.artifacts) throw new Error("Artifact storage unavailable.");
+          const file = await attachWorkspaceFileToThread(
+            { prisma: deps.prisma, artifacts: deps.artifacts },
+            {
+              spaceId: turn.run.spaceId,
+              userId: turn.run.userId,
+              botId: turn.run.botId,
+              ...(turn.thread.groupId ? { groupId: turn.thread.groupId } : {}),
+              runId: turn.run.id,
+              filePath: "contacts.csv",
+              bytes: new TextEncoder().encode(csv),
+              operationId: call.invocationId,
+            },
+          );
+          try {
+            await publishMessage(deps, turn.run, "bot", [file.block], undefined,
+              `contacts-export:${turn.run.id}:${call.invocationId}`);
+          } catch (error) {
+            if (!isUniqueViolation(error)) throw error;
+          }
+          return { ...exported, file: "contacts.csv", posted: true } as ToolOutput;
         }
         if (
           args.operation === "subset" &&

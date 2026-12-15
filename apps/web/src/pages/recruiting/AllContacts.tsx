@@ -27,6 +27,7 @@ import {
   Input,
   Textarea,
 } from "@rakazo/ui-web";
+import { contactsCsv } from "@rakazo/core";
 import { ChevronDown, Columns3, ListFilter, RefreshCw, Search, X } from "lucide-react";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -34,13 +35,21 @@ import { ListPager } from "../../components/ListPager";
 import { writeComposerDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
 import { AddToSequenceDialog } from "./AddToSequenceDialog";
-import { CompanyLogo } from "./CompanyLogo";
+import { CompanyLogo, useOrganizationHref } from "./CompanyLogo";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
-import { LinkedInIcon } from "./LinkedInIcon";
+import {
+  ContactCell,
+  IndustryCell,
+  personIndustries,
+  personLinks,
+  ProfilesCell,
+  personHonors,
+  personPapers,
+  personSkills,
+  SkillsCell,
+} from "./PersonColumns";
 import { PersonAvatar } from "./ProfileImage";
-import { ProfileMailIcon } from "./ProfileMailIcon";
-import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import { profileImageUrl, profileLinkUrl } from "./profileAssets";
 import { RetryNotice } from "./RetryNotice";
 import { shortlistPlanLimit } from "./ShortlistSaveError";
@@ -49,6 +58,26 @@ import { RecruitingReadCacheContext, statusText, TabLoading, useKeyedRead } from
 const PAGE_SIZE = 50;
 const EXPORT_MAX = 5000;
 const DAY_MS = 86_400_000;
+
+/** An organization name that opens its own site: the saved one, else the one our API found. */
+function OrganizationLink({ name, href }: { name: string; href: string | null }) {
+  const target = useOrganizationHref(name, href);
+  return target ? (
+    <a
+      href={target}
+      target="_blank"
+      rel="noreferrer"
+      className="truncate hover:underline focus-visible:underline"
+      title={name}
+    >
+      {name}
+    </a>
+  ) : (
+    <span className="truncate" title={name}>
+      {name}
+    </span>
+  );
+}
 
 function websiteHost(value: string | null) {
   const url = profileImageUrl(value);
@@ -59,17 +88,26 @@ type TextKey = "location" | "company" | "title" | "school" | "skills";
 type DateKey = "added" | "contacted" | "replied";
 type FlagKey = "contacted" | "replied" | "shortlisted";
 
-/** Everyone across the account's roles and CRM in one filterable list. */
+/**
+ * Everyone across the account's roles and CRM in one filterable list. With `pool`, the same list
+ * shows WeKruit's internal people pool to staff (the admin view): read only, without the
+ * account's roles, outreach or actions.
+ */
 export function AllContacts({
   accountKey,
   groups,
   refreshSignal,
   spaceId,
+  pool = false,
+  initialText,
 }: {
   accountKey: string;
   groups: readonly Group[];
   refreshSignal: number;
   spaceId?: string;
+  pool?: boolean;
+  /** Text filters the list opens with, e.g. a company picked in the admin view. */
+  initialText?: Partial<Record<TextKey, string>>;
 }) {
   const { t } = useLingui();
   const navigate = useNavigate();
@@ -82,11 +120,13 @@ export function AllContacts({
   useEffect(() => setQuery(urlQuery), [urlQuery]);
   const [filterMenuAccount, setFilterMenuAccount] = useState<string>();
   const [filters, setFilters] = useState<RecruitingContactFilters>({});
-  const [text, setText] = useState<Partial<Record<TextKey, string>>>({});
+  const [text, setText] = useState<Partial<Record<TextKey, string>>>(initialText ?? {});
   const [days, setDays] = useState<Partial<Record<DateKey, number>>>({});
   const [page, setPage] = useState<{ filterKey: string; offset: number }>();
   const [reload, setReload] = useState(0);
-  const [extraColumns, setExtraColumns] = useState<ReadonlySet<string>>(new Set(["profiles"]));
+  const [extraColumns, setExtraColumns] = useState<ReadonlySet<string>>(
+    new Set(pool ? ["profiles", "education", "industry", "skills"] : ["contact", "profiles", "industry", "skills"]),
+  );
   const cache = useContext(RecruitingReadCacheContext);
   const [enroll, setEnroll] = useState(false);
   const [selected, setSelected] = useState<Map<string, RecruitingContact>>(new Map());
@@ -144,15 +184,26 @@ export function AllContacts({
   }, [filterKey]);
   const { data, loading, failed } = useKeyedRead(
     spaceId ? readKey : null,
-    (signal) =>
-      rpc.recruiting.contacts.list(
-        { filters: request, limit: PAGE_SIZE, ...(offset ? { cursor: String(offset) } : {}) },
-        { signal, context: { spaceId } },
-      ),
-    { cache, key: `contacts:${JSON.stringify([accountKey, filterKey, offset])}` },
+    (signal) => {
+      const cursor = offset ? { cursor: String(offset) } : {};
+      if (!pool)
+        return rpc.recruiting.contacts.list(
+          { filters: request, limit: PAGE_SIZE, ...cursor },
+          { signal, context: { spaceId } },
+        );
+      const { query, company, school, title, skills } = request;
+      return rpc.admin.poolPeople(
+        { filters: { query, company, school, title, skills }, limit: PAGE_SIZE, ...cursor },
+        { signal },
+      );
+    },
+    {
+      cache,
+      key: `${pool ? "admin-pool" : "contacts"}:${JSON.stringify([accountKey, filterKey, offset])}`,
+    },
     [reload, refreshSignal],
   );
-  const needsFacets = filterMenuAccount === accountKey || selected.size > 0;
+  const needsFacets = !pool && (filterMenuAccount === accountKey || selected.size > 0);
   const facetRead = useKeyedRead(
     spaceId && needsFacets ? JSON.stringify([accountKey]) : null,
     (signal) => rpc.recruiting.contacts.facets({}, { signal, context: { spaceId } }),
@@ -163,6 +214,9 @@ export function AllContacts({
   const facets = facetRead.data;
   const rows = data?.items ?? [];
   const allOnPage = rows.length > 0 && rows.every((row) => selected.has(row.personKey));
+  // Pool profiles carry no name; their headline names them instead.
+  const displayName = (person: RecruitingContact) =>
+    person.name ?? person.email ?? (pool ? person.savedProfile?.headline : null) ?? t`Unnamed`;
   function profileTarget(index: number): RecruitingDetailTarget | undefined {
     const person = rows[index];
     const home = person?.roles.find((role) => role.threadId && role.groupId && role.candidateKey);
@@ -170,7 +224,7 @@ export function AllContacts({
     const crm = Boolean(home?.candidateKey?.startsWith("crm:"));
     return {
       view: "contact",
-      collection: { label: t`Contacts`, index, total: rows.length },
+      collection: { label: pool ? t`People` : t`Contacts`, index, total: rows.length },
       crm,
       role:
         home && spaceId
@@ -180,7 +234,7 @@ export function AllContacts({
         candidateId:
           home?.candidateKey?.replace(/^crm:/, "") ?? person.noteKey.replace(/^crm:/, ""),
         searchCandidateKey: home?.candidateKey && !crm ? home.candidateKey : undefined,
-        name: person.name ?? person.email ?? t`Unnamed`,
+        name: displayName(person),
         email: person.email,
         title: person.title,
         company: person.company,
@@ -230,13 +284,16 @@ export function AllContacts({
       on_hold: t`On hold`,
       passed: t`Passed`,
     })[status] ?? statusText(status);
-  const textLabels: Record<TextKey, string> = {
-    location: t`Location`,
-    company: t`Current company`,
-    title: t`Job title`,
-    school: t`School`,
-    skills: t`Skills`,
-  };
+  // Pool people match any job's company, and the pool has no searchable location.
+  const textLabels: Partial<Record<TextKey, string>> = pool
+    ? { company: t`Company`, title: t`Job title`, school: t`School`, skills: t`Skills` }
+    : {
+        location: t`Location`,
+        company: t`Current company`,
+        title: t`Job title`,
+        school: t`School`,
+        skills: t`Skills`,
+      };
   const dateLabels: Record<DateKey, string> = {
     added: t`Date added`,
     contacted: t`Last contacted`,
@@ -248,13 +305,18 @@ export function AllContacts({
     shortlisted: t`Shortlisted`,
   };
   const optionalColumns = [
-    { key: "profiles", label: t`Profiles`, width: 184 },
-    { key: "tags", label: t`Tags`, width: 160 },
+    { key: "contact", label: t`Contact`, width: 192 },
+    { key: "profiles", label: t`Profiles`, width: 112 },
+    { key: "industry", label: t`Industry`, width: 160 },
+    { key: "skills", label: t`Skills`, width: 192 },
+    { key: "tags", label: t`Tags`, width: 160, account: true },
     { key: "education", label: t`Education`, width: 184 },
     { key: "location", label: t`Location`, width: 176 },
-    { key: "added", label: t`Date added`, width: 128 },
-    { key: "replied", label: t`Last replied`, width: 128 },
-  ];
+    { key: "added", label: t`Date added`, width: 128, account: true },
+    { key: "replied", label: t`Last replied`, width: 128, account: true },
+  ].filter((column) => !pool || !column.account);
+  // Selection, Roles, Status and Last contacted are the account's own columns.
+  const accountColumns = !pool;
   const roleTitle = (id: string) => facets?.roles.find((role) => role.id === id)?.title ?? id;
 
   const people = [...selected.values()];
@@ -329,32 +391,8 @@ export function AllContacts({
         t`Last contacted`,
         t`Last replied`,
       ];
-      const cell = (value: string | null | undefined) => {
-        const plain = value ?? "";
-        // A leading formula character would run in a spreadsheet; quote everything.
-        const safe = /^[=+\-@]/.test(plain) ? `'${plain}` : plain;
-        return `"${safe.replace(/"/g, '""')}"`;
-      };
-      const lines = [
-        header,
-        ...list.map((person) => [
-          person.name,
-          person.title,
-          person.company,
-          person.location,
-          person.school,
-          person.email,
-          person.linkedinUrl,
-          person.roles.map((role) => role.title).join("; "),
-          person.tags.join("; "),
-          statusLabel(person.status),
-          person.addedAt?.slice(0, 10),
-          person.lastContactedAt?.slice(0, 10),
-          person.lastRepliedAt?.slice(0, 10),
-        ]),
-      ].map((line) => line.map(cell).join(","));
       const url = URL.createObjectURL(
-        new Blob([`﻿${lines.join("\r\n")}`], {
+        new Blob([contactsCsv(list, header, (status) => statusLabel(status ?? ""))], {
           type: "text/csv;charset=utf-8",
         }),
       );
@@ -477,65 +515,69 @@ export function AllContacts({
             <Trans>Filter</Trans>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-56">
-            {facetRead.loading && !facets ? (
-              <DropdownMenuItem disabled><Trans>Loading…</Trans></DropdownMenuItem>
-            ) : null}
-            {facetRead.failed ? (
-              <DropdownMenuItem onClick={() => setReload((value) => value + 1)}>
-                <Trans>Retry</Trans>
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <Trans>Status</Trans>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                {(facets?.statuses ?? []).map((status) => (
-                  <DropdownMenuCheckboxItem
-                    key={status}
-                    checked={filters.statuses?.includes(status) ?? false}
-                    onCheckedChange={() => toggle("statuses", status)}
-                  >
-                    {statusLabel(status)}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <Trans>Role</Trans>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
-                {(facets?.roles ?? []).map((role) => (
-                  <DropdownMenuCheckboxItem
-                    key={role.id}
-                    checked={filters.roleIds?.includes(role.id) ?? false}
-                    onCheckedChange={() => toggle("roleIds", role.id)}
-                  >
-                    {role.title}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            {facets?.tags.length ? (
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Trans>Tags</Trans>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  {facets.tags.map((tag) => (
-                    <DropdownMenuCheckboxItem
-                      key={tag}
-                      checked={filters.tags?.includes(tag) ?? false}
-                      onCheckedChange={() => toggle("tags", tag)}
-                    >
-                      {tag}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            ) : null}
-            <DropdownMenuSeparator />
+            {pool ? null : (
+              <>
+                {facetRead.loading && !facets ? (
+                  <DropdownMenuItem disabled><Trans>Loading…</Trans></DropdownMenuItem>
+                ) : null}
+                {facetRead.failed ? (
+                  <DropdownMenuItem onClick={() => setReload((value) => value + 1)}>
+                    <Trans>Retry</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <Trans>Status</Trans>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {(facets?.statuses ?? []).map((status) => (
+                      <DropdownMenuCheckboxItem
+                        key={status}
+                        checked={filters.statuses?.includes(status) ?? false}
+                        onCheckedChange={() => toggle("statuses", status)}
+                      >
+                        {statusLabel(status)}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <Trans>Role</Trans>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                    {(facets?.roles ?? []).map((role) => (
+                      <DropdownMenuCheckboxItem
+                        key={role.id}
+                        checked={filters.roleIds?.includes(role.id) ?? false}
+                        onCheckedChange={() => toggle("roleIds", role.id)}
+                      >
+                        {role.title}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                {facets?.tags.length ? (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Trans>Tags</Trans>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      {facets.tags.map((tag) => (
+                        <DropdownMenuCheckboxItem
+                          key={tag}
+                          checked={filters.tags?.includes(tag) ?? false}
+                          onCheckedChange={() => toggle("tags", tag)}
+                        >
+                          {tag}
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ) : null}
+                <DropdownMenuSeparator />
+              </>
+            )}
             {(Object.keys(textLabels) as TextKey[]).map((key) => (
               <DropdownMenuItem
                 key={key}
@@ -549,46 +591,50 @@ export function AllContacts({
                 {textLabels[key]}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuSeparator />
-            {(Object.keys(dateLabels) as DateKey[]).map((key) => (
-              <DropdownMenuSub key={key}>
-                <DropdownMenuSubTrigger>{dateLabels[key]}</DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={String(days[key] ?? 0)}
-                    onValueChange={(value) =>
-                      setDays((current) => ({
-                        ...current,
-                        [key]: Number(value) || undefined,
-                      }))
-                    }
-                  >
-                    {[7, 30, 90].map((count) => (
-                      <DropdownMenuRadioItem key={count} value={String(count)}>
-                        {t`Last ${count} days`}
-                      </DropdownMenuRadioItem>
-                    ))}
-                    <DropdownMenuRadioItem value="0">{t`Any time`}</DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            ))}
-            <DropdownMenuSeparator />
-            {(Object.keys(flagLabels) as FlagKey[]).map((key) => (
-              <DropdownMenuSub key={key}>
-                <DropdownMenuSubTrigger>{flagLabels[key]}</DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={filters[key] === undefined ? "any" : filters[key] ? "yes" : "no"}
-                    onValueChange={(value) => setFlag(key, String(value))}
-                  >
-                    <DropdownMenuRadioItem value="yes">{t`Yes`}</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="no">{t`No`}</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="any">{t`Any`}</DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            ))}
+            {pool ? null : (
+              <>
+                <DropdownMenuSeparator />
+                {(Object.keys(dateLabels) as DateKey[]).map((key) => (
+                  <DropdownMenuSub key={key}>
+                    <DropdownMenuSubTrigger>{dateLabels[key]}</DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup
+                        value={String(days[key] ?? 0)}
+                        onValueChange={(value) =>
+                          setDays((current) => ({
+                            ...current,
+                            [key]: Number(value) || undefined,
+                          }))
+                        }
+                      >
+                        {[7, 30, 90].map((count) => (
+                          <DropdownMenuRadioItem key={count} value={String(count)}>
+                            {t`Last ${count} days`}
+                          </DropdownMenuRadioItem>
+                        ))}
+                        <DropdownMenuRadioItem value="0">{t`Any time`}</DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ))}
+                <DropdownMenuSeparator />
+                {(Object.keys(flagLabels) as FlagKey[]).map((key) => (
+                  <DropdownMenuSub key={key}>
+                    <DropdownMenuSubTrigger>{flagLabels[key]}</DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup
+                        value={filters[key] === undefined ? "any" : filters[key] ? "yes" : "no"}
+                        onValueChange={(value) => setFlag(key, String(value))}
+                      >
+                        <DropdownMenuRadioItem value="yes">{t`Yes`}</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="no">{t`No`}</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="any">{t`Any`}</DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ))}
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
         <DropdownMenu>
@@ -626,57 +672,60 @@ export function AllContacts({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <span className="flex-1" />
-        {people.length ? (
-          <span className="text-sm text-muted-foreground">
-            <Trans>{people.length} selected</Trans>
-          </span>
-        ) : null}
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" disabled={busy} />}>
-            <Trans>Actions</Trans>
-            <ChevronDown size={15} aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-52">
-            <DropdownMenuItem
-              disabled={!globalGroup}
-              onClick={() =>
-                askAssistant(
-                  t`I want to import a contact list. I'll attach the file; add the people to the role I name.`,
-                )
-              }
-            >
-              <Trans>Import contacts</Trans>
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!data?.total} onClick={() => void exportCsv()}>
-              <Trans>Export</Trans>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={!people.length} onClick={() => setDialog("tag")}>
-              <Trans>Add tag</Trans>
-            </DropdownMenuItem>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger disabled={!people.length || !productRoles.length}>
-                <Trans>Shortlist in role</Trans>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
-                {productRoles.map((role) => (
-                  <DropdownMenuItem key={role.id} onClick={() => void shortlistIn(role.id)}>
-                    {role.title}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuItem disabled={!people.length} onClick={() => setEnroll(true)}>
-              <Trans>Email them</Trans>
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!people.length} onClick={() => setDialog("activity")}>
-              <Trans>Log activity</Trans>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {pool ? null : (
+          <>
+            <span className="flex-1" />
+            {people.length ? (
+              <span className="text-sm text-muted-foreground">
+                <Trans>{people.length} selected</Trans>
+              </span>
+            ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="outline" disabled={busy} />}>
+                <Trans>Actions</Trans>
+                <ChevronDown size={15} aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-52">
+                <DropdownMenuItem
+                  disabled={!globalGroup}
+                  onClick={() =>
+                    askAssistant(
+                      t`I want to import a contact list. I'll attach the file; add the people to the role I name.`,
+                    )
+                  }
+                >
+                  <Trans>Import contacts</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!data?.total} onClick={() => void exportCsv()}>
+                  <Trans>Export</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={!people.length} onClick={() => setDialog("tag")}>
+                  <Trans>Add tag</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger disabled={!people.length || !productRoles.length}>
+                    <Trans>Shortlist in role</Trans>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                    {productRoles.map((role) => (
+                      <DropdownMenuItem key={role.id} onClick={() => void shortlistIn(role.id)}>
+                        {role.title}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuItem disabled={!people.length} onClick={() => setEnroll(true)}>
+                  <Trans>Email them</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!people.length} onClick={() => setDialog("activity")}>
+                  <Trans>Log activity</Trans>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
       </div>
-
       {people.length ? (
         <div
           role="toolbar"
@@ -785,7 +834,7 @@ export function AllContacts({
             )}
           </p>
           {/* A new account's first step is a search; the empty list leads there. */}
-          {!data.total && filterKey === "{}" && globalGroup ? (
+          {!data.total && filterKey === "{}" && globalGroup && !pool ? (
             <Button
               variant="outline"
               className="self-start"
@@ -802,7 +851,7 @@ export function AllContacts({
                 className="w-full table-fixed text-left text-sm"
                 style={{
                   minWidth:
-                    1064 +
+                    (accountColumns ? 1064 : 608) +
                     optionalColumns.reduce(
                       (width, column) => width + (extraColumns.has(column.key) ? column.width : 0),
                       0,
@@ -811,52 +860,66 @@ export function AllContacts({
                 aria-busy={loading}
               >
                 <colgroup>
-                  <col className="w-10" />
+                  {accountColumns ? <col className="w-10" /> : null}
                   <col className="w-56" />
-                  {extraColumns.has("profiles") ? <col className="w-46" /> : null}
-                  <col className="w-44" />
+                  {extraColumns.has("contact") ? <col className="w-48" /> : null}
+                  {extraColumns.has("profiles") ? <col className="w-28" /> : null}
+                  {accountColumns ? <col className="w-44" /> : null}
                   {extraColumns.has("tags") ? <col className="w-40" /> : null}
                   <col className="w-56" />
                   <col className="w-40" />
+                  {extraColumns.has("industry") ? <col className="w-40" /> : null}
                   {extraColumns.has("education") ? <col className="w-46" /> : null}
+                  {extraColumns.has("skills") ? <col className="w-48" /> : null}
                   {extraColumns.has("location") ? <col className="w-44" /> : null}
-                  <col className="w-28" />
-                  <col className="w-32" />
+                  {accountColumns ? <col className="w-28" /> : null}
+                  {accountColumns ? <col className="w-32" /> : null}
                   {extraColumns.has("added") ? <col className="w-32" /> : null}
                   {extraColumns.has("replied") ? <col className="w-32" /> : null}
                 </colgroup>
                 <thead className="sticky top-0 z-20 bg-muted text-xs text-muted-foreground">
                   <tr>
-                    <th className="sticky left-0 z-20 w-10 bg-muted px-3 py-2">
-                      <Checkbox
-                        aria-label={t`Select all on this page`}
-                        checked={allOnPage}
-                        indeterminate={
-                          !allOnPage && rows.some((row) => selected.has(row.personKey))
-                        }
-                        onCheckedChange={(checked) =>
-                          setSelected((current) => {
-                            const next = new Map(current);
-                            for (const row of rows) {
-                              if (checked) next.set(row.personKey, row);
-                              else next.delete(row.personKey);
-                            }
-                            return next;
-                          })
-                        }
-                      />
-                    </th>
-                    <th className="sticky left-10 z-20 bg-muted px-3 py-2 font-medium">
+                    {accountColumns ? (
+                      <th className="sticky left-0 z-20 w-10 bg-muted px-3 py-2">
+                        <Checkbox
+                          aria-label={t`Select all on this page`}
+                          checked={allOnPage}
+                          indeterminate={
+                            !allOnPage && rows.some((row) => selected.has(row.personKey))
+                          }
+                          onCheckedChange={(checked) =>
+                            setSelected((current) => {
+                              const next = new Map(current);
+                              for (const row of rows) {
+                                if (checked) next.set(row.personKey, row);
+                                else next.delete(row.personKey);
+                              }
+                              return next;
+                            })
+                          }
+                        />
+                      </th>
+                    ) : null}
+                    <th
+                      className={`sticky z-20 bg-muted px-3 py-2 font-medium ${accountColumns ? "left-10" : "left-0"}`}
+                    >
                       <Trans>Name</Trans>
                     </th>
+                    {extraColumns.has("contact") ? (
+                      <th className="px-3 py-2 font-medium">
+                        <Trans>Contact</Trans>
+                      </th>
+                    ) : null}
                     {extraColumns.has("profiles") ? (
                       <th className="px-3 py-2 font-medium">
                         <Trans>Profiles</Trans>
                       </th>
                     ) : null}
-                    <th className="px-3 py-2 font-medium">
-                      <Trans>Roles</Trans>
-                    </th>
+                    {accountColumns ? (
+                      <th className="px-3 py-2 font-medium">
+                        <Trans>Roles</Trans>
+                      </th>
+                    ) : null}
                     {extraColumns.has("tags") ? (
                       <th className="px-3 py-2 font-medium">
                         <Trans>Tags</Trans>
@@ -868,9 +931,19 @@ export function AllContacts({
                     <th className="px-3 py-2 font-medium">
                       <Trans>Company</Trans>
                     </th>
+                    {extraColumns.has("industry") ? (
+                      <th className="px-3 py-2 font-medium">
+                        <Trans>Industry</Trans>
+                      </th>
+                    ) : null}
                     {extraColumns.has("education") ? (
                       <th className="px-3 py-2 font-medium">
                         <Trans>Education</Trans>
+                      </th>
+                    ) : null}
+                    {extraColumns.has("skills") ? (
+                      <th className="px-3 py-2 font-medium">
+                        <Trans>Skills</Trans>
                       </th>
                     ) : null}
                     {extraColumns.has("location") ? (
@@ -878,12 +951,16 @@ export function AllContacts({
                         <Trans>Location</Trans>
                       </th>
                     ) : null}
-                    <th className="px-3 py-2 font-medium">
-                      <Trans>Status</Trans>
-                    </th>
-                    <th className="px-3 py-2 font-medium">
-                      <Trans>Last contacted</Trans>
-                    </th>
+                    {accountColumns ? (
+                      <>
+                        <th className="px-3 py-2 font-medium">
+                          <Trans>Status</Trans>
+                        </th>
+                        <th className="px-3 py-2 font-medium">
+                          <Trans>Last contacted</Trans>
+                        </th>
+                      </>
+                    ) : null}
                     {extraColumns.has("added") ? (
                       <th className="px-3 py-2 font-medium">
                         <Trans>Date added</Trans>
@@ -898,36 +975,29 @@ export function AllContacts({
                 </thead>
                 <tbody>
                   {rows.map((person, index) => {
-                    const name = person.name ?? person.email ?? t`Unnamed`;
-                    const linkedinUrl = profileImageUrl(person.linkedinUrl);
-                    const socialLinks = new Map<string, string>();
-                    for (const [label, value] of [
-                      ["GitHub", person.savedProfile?.githubUrl],
-                      [t`Website`, person.savedProfile?.websiteUrl],
-                      ["Stack Overflow", person.savedProfile?.stackOverflowUrl],
-                    ]) {
-                      const href = profileLinkUrl(value);
-                      if (href && href !== linkedinUrl && !socialLinks.has(href))
-                        socialLinks.set(href, label!);
-                    }
+                    const name = displayName(person);
                     const target = profileTarget(index);
                     return (
                       <tr key={person.personKey} className="border-t border-border align-middle">
-                        <td className="sticky left-0 z-10 bg-background px-3 py-2">
-                          <Checkbox
-                            aria-label={t`Select ${name}`}
-                            checked={selected.has(person.personKey)}
-                            onCheckedChange={(checked) =>
-                              setSelected((current) => {
-                                const next = new Map(current);
-                                if (checked) next.set(person.personKey, person);
-                                else next.delete(person.personKey);
-                                return next;
-                              })
-                            }
-                          />
-                        </td>
-                        <td className="sticky left-10 z-10 bg-background px-3 py-2 font-medium">
+                        {accountColumns ? (
+                          <td className="sticky left-0 z-10 bg-background px-3 py-2">
+                            <Checkbox
+                              aria-label={t`Select ${name}`}
+                              checked={selected.has(person.personKey)}
+                              onCheckedChange={(checked) =>
+                                setSelected((current) => {
+                                  const next = new Map(current);
+                                  if (checked) next.set(person.personKey, person);
+                                  else next.delete(person.personKey);
+                                  return next;
+                                })
+                              }
+                            />
+                          </td>
+                        ) : null}
+                        <td
+                          className={`sticky z-10 bg-background px-3 py-2 font-medium ${accountColumns ? "left-10" : "left-0"}`}
+                        >
                           <div className="flex min-w-0 items-center gap-2">
                             <PersonAvatar name={name} src={person.profileImageUrl} size="sm" />
                             {target && detail ? (
@@ -947,55 +1017,31 @@ export function AllContacts({
                             )}
                           </div>
                         </td>
-                        {extraColumns.has("profiles") ? (
+                        {extraColumns.has("contact") ? (
                           <td className="px-3 py-2">
-                            <div className="flex min-w-0 items-center gap-1">
-                              {person.email ? (
-                                <span
-                                  className="inline-flex min-w-32 items-center gap-1 text-muted-foreground"
-                                  title={person.email}
-                                >
-                                  <ProfileMailIcon className="size-4 shrink-0" />
-                                  <span className="truncate">{person.email}</span>
-                                </span>
-                              ) : null}
-                              {linkedinUrl ? (
-                                <a
-                                  className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                  href={linkedinUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={t`Open ${name} on LinkedIn`}
-                                >
-                                  <LinkedInIcon className="size-4" />
-                                </a>
-                              ) : null}
-                              {[...socialLinks].map(([href, label]) => (
-                                <a
-                                  key={href}
-                                  className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                  href={href}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`${name} · ${label}`}
-                                >
-                                  <ProfileSourceIcon href={href} className="size-4" />
-                                </a>
-                              ))}
-                              {!person.email && !linkedinUrl && socialLinks.size === 0 ? (
-                                <span className="text-muted-foreground">—</span>
-                              ) : null}
-                            </div>
+                            <ContactCell email={person.email} />
                           </td>
                         ) : null}
-                        <td className="px-3 py-2">
-                          <p
-                            className="line-clamp-2 break-words text-xs"
-                            title={person.roles.map((role) => role.title).join(" · ")}
-                          >
-                            {person.roles.map((role) => role.title).join(" · ") || "—"}
-                          </p>
-                        </td>
+                        {extraColumns.has("profiles") ? (
+                          <td className="px-3 py-2">
+                            <ProfilesCell
+                              name={name}
+                              links={personLinks(person.linkedinUrl, person.savedProfile)}
+                              papers={personPapers(person.savedProfile)}
+                              honors={personHonors(person.savedProfile)}
+                            />
+                          </td>
+                        ) : null}
+                        {accountColumns ? (
+                          <td className="px-3 py-2">
+                            <p
+                              className="line-clamp-2 break-words text-xs"
+                              title={person.roles.map((role) => role.title).join(" · ")}
+                            >
+                              {person.roles.map((role) => role.title).join(" · ") || "—"}
+                            </p>
+                          </td>
+                        ) : null}
                         {extraColumns.has("tags") ? (
                           <td className="px-3 py-2">
                             <div className="flex max-w-40 flex-wrap gap-1">
@@ -1036,14 +1082,20 @@ export function AllContacts({
                                 host={websiteHost(person.companyWebsiteUrl)}
                                 small
                               />
-                              <span className="truncate" title={person.company}>
-                                {person.company}
-                              </span>
+                              <OrganizationLink
+                                name={person.company}
+                                href={profileLinkUrl(person.companyWebsiteUrl)}
+                              />
                             </div>
                           ) : (
                             "—"
                           )}
                         </td>
+                        {extraColumns.has("industry") ? (
+                          <td className="px-3 py-2">
+                            <IndustryCell industries={personIndustries(person.savedProfile)} />
+                          </td>
+                        ) : null}
                         {extraColumns.has("education") ? (
                           <td className="px-3 py-2">
                             {person.school ? (
@@ -1054,13 +1106,19 @@ export function AllContacts({
                                   host={websiteHost(person.schoolWebsiteUrl)}
                                   small
                                 />
-                                <span className="truncate" title={person.school}>
-                                  {person.school}
-                                </span>
+                                <OrganizationLink
+                                  name={person.school}
+                                  href={profileLinkUrl(person.schoolWebsiteUrl)}
+                                />
                               </div>
                             ) : (
                               "—"
                             )}
+                          </td>
+                        ) : null}
+                        {extraColumns.has("skills") ? (
+                          <td className="px-3 py-2">
+                            <SkillsCell skills={personSkills(person.savedProfile)} />
                           </td>
                         ) : null}
                         {extraColumns.has("location") ? (
@@ -1073,14 +1131,18 @@ export function AllContacts({
                             </p>
                           </td>
                         ) : null}
-                        <td className="px-3 py-2">
-                          <p className="line-clamp-2 break-words">{statusLabel(person.status)}</p>
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          {person.lastContactedAt
-                            ? new Date(person.lastContactedAt).toLocaleDateString()
-                            : "—"}
-                        </td>
+                        {accountColumns ? (
+                          <>
+                            <td className="px-3 py-2">
+                              <p className="line-clamp-2 break-words">{statusLabel(person.status)}</p>
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {person.lastContactedAt
+                                ? new Date(person.lastContactedAt).toLocaleDateString()
+                                : "—"}
+                            </td>
+                          </>
+                        ) : null}
                         {extraColumns.has("added") ? (
                           <td className="px-3 py-2 whitespace-nowrap">
                             {person.addedAt ? new Date(person.addedAt).toLocaleDateString() : "—"}

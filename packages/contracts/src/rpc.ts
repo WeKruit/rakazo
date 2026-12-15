@@ -10,9 +10,9 @@ import {
 } from "./admin-labels.js";
 import {
   AdminOrganizationsInput,
-  AdminOrganizationsPageSchema,
+  AdminOrganizationsOutput,
   AdminPoolPeopleInput,
-  AdminPoolPeoplePageSchema,
+  AdminPoolPeopleOutput,
 } from "./admin-pool.js";
 import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import {
@@ -123,6 +123,7 @@ import {
   DeleteRecruitingCandidateNoteInput,
   DeleteRecruitingReminderInput,
   EditRecruitingCriteriaInput,
+  EditRecruitingRoleIdealsInput,
   ListCandidateMaterialsInput,
   ListCandidateMaterialsOutput,
   ListRoleResumeHoldersInput,
@@ -213,6 +214,8 @@ import { ListSentPeopleInput, ListSentPeopleOutput } from "./recruiting-sent-peo
 import {
   CandidateContactInputSchema,
   CandidateContactOutputSchema,
+  CandidateEmailLookupInputSchema,
+  CandidateEmailLookupOutputSchema,
   RecruitingSequenceInputSchema,
   RecruitingSequenceOutputSchema,
 } from "./recruiting-sequences.js";
@@ -929,6 +932,9 @@ export const appContract = {
     candidateContact: oc
       .input(targeted({ command: CandidateContactInputSchema }))
       .output(CandidateContactOutputSchema),
+    findEmails: oc
+      .input(targeted({ command: CandidateEmailLookupInputSchema }))
+      .output(CandidateEmailLookupOutputSchema),
     accountView: oc
       .input(RecruitingAccountViewInputSchema)
       .output(RecruitingAccountViewOutputSchema),
@@ -1128,6 +1134,7 @@ export const appContract = {
         .output(z.strictObject({ ok: z.literal(true) })),
     },
     editCriteria: oc.input(EditRecruitingCriteriaInput).output(recruitingWorkspace),
+    editIdeals: oc.input(EditRecruitingRoleIdealsInput).output(recruitingWorkspace),
     restorePreviousCriteria: oc
       .input(RestorePreviousRecruitingCriteriaInput)
       .output(recruitingWorkspace),
@@ -1510,6 +1517,16 @@ export const appContract = {
   standingChoices: {
     list: oc.output(StandingChoicesSchema),
     remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    /** Writes the account's preferences file (groupId null) or one role's, the files every run loads. */
+    savePreferences: oc
+      .input(
+        z.object({
+          groupId: Id.nullable(),
+          content: z.string(),
+          expectedRevision: z.number().int().nonnegative(),
+        }),
+      )
+      .output(MemoryDocumentSchema),
   },
   artifacts: {
     list: oc
@@ -1600,10 +1617,10 @@ export const appContract = {
   },
   /** WeKruit staff only (verified @wekruit.com accounts); FORBIDDEN for everyone else. */
   admin: {
-    /** The internal people pool, most recently updated first. */
-    poolPeople: oc.input(AdminPoolPeopleInput).output(AdminPoolPeoplePageSchema),
+    /** The internal people pool as Contacts rows, most recently updated first. */
+    poolPeople: oc.input(AdminPoolPeopleInput).output(AdminPoolPeopleOutput),
     /** Companies or schools of the pool, most pool people first. */
-    organizations: oc.input(AdminOrganizationsInput).output(AdminOrganizationsPageSchema),
+    organizations: oc.input(AdminOrganizationsInput).output(AdminOrganizationsOutput),
     /** Blind holdout labelling: frozen staff test roles and staff test roles not frozen yet. */
     labelOverview: oc.input(z.object({})).output(AdminLabelOverviewSchema),
     /** Freeze a staff test role's Results people as a label set (one set per role, kept). */

@@ -353,3 +353,46 @@ export async function listRecruitingRolePoolRuns(
     runIds: [...new Set(pages.map((page) => page.effect.runId))],
   };
 }
+
+/**
+ * Jobs whose company the saved profile names without an industry or homepage get them from the
+ * shared company table (matched by the search's company id or LinkedIn page): one read for a page.
+ */
+export async function withCompanyFacts(
+  db: Pick<PrismaClient, "recruitingCompany">,
+  profiles: Iterable<RecruitingSavedProfile>,
+): Promise<void> {
+  const jobs = [...profiles].flatMap((profile) =>
+    profile.experience.filter((job) => !job.company_industry?.trim() || !job.company_url?.trim()),
+  );
+  const ids = [...new Set(jobs.flatMap((job) => (job.company_id ? [job.company_id] : [])))];
+  const pages = [...new Set(jobs.flatMap((job) => (job.company_linkedin_url ? [job.company_linkedin_url] : [])))];
+  if (!ids.length && !pages.length) return;
+  const companies = await db.recruitingCompany.findMany({
+    where: {
+      OR: [{ industry: { not: null } }, { website: { not: null } }],
+      AND: {
+        OR: [
+          ...(ids.length ? [{ sourceId: { in: ids } }] : []),
+          ...(pages.length ? [{ linkedinUrl: { in: pages } }] : []),
+        ],
+      },
+    },
+    select: { sourceId: true, linkedinUrl: true, industry: true, website: true },
+  });
+  type Facts = (typeof companies)[number];
+  const byId = new Map(companies.map((company) => [company.sourceId, company]));
+  const byPage = new Map(
+    companies.flatMap((company) => (company.linkedinUrl ? [[company.linkedinUrl, company] as const] : [])),
+  );
+  for (const job of jobs) {
+    const company: Facts | undefined =
+      (job.company_id ? byId.get(job.company_id) : undefined) ??
+      (job.company_linkedin_url ? byPage.get(job.company_linkedin_url) : undefined);
+    if (!company) continue;
+    if (!job.company_industry?.trim() && company.industry) job.company_industry = company.industry;
+    const site = company.website?.trim();
+    if (!job.company_url?.trim() && site)
+      job.company_url = /^https?:\/\//i.test(site) ? site : `https://${site}`;
+  }
+}

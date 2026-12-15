@@ -31,6 +31,10 @@ export {
   crmBindingReceipt,
   crmSourceSync,
   requireRole as requireRecruitingRoleForRead,
+  requireRole as requireRecruitingRoleForEdit,
+  requireThread as requireRecruitingThreadForEdit,
+  reviseRoleInTransaction as reviseRecruitingRoleInTransaction,
+  roleSnapshot as recruitingRoleSnapshot,
 };
 
 import { createHash, randomUUID } from "node:crypto";
@@ -69,6 +73,8 @@ import type {
 import {
   CreateRecruitingRoleInput,
   EditRecruitingCriteriaInput,
+  EMPTY_RECRUITING_ROLE_IDEALS,
+  RecruitingRoleIdealsSchema,
   EffectApprovalAnsweredPayloadSchema,
   GROUP_MEMBER_MIN,
   ListRecruitingCandidateSourcesInput,
@@ -181,6 +187,7 @@ import {
 import {
   listRecruitingSavedProfiles,
   mergeRecruitingProfileFacts,
+  withCompanyFacts,
 } from "./recruiting-saved-profiles.js";
 import { readRecruiterVerdicts } from "./recruiting-search-quality.js";
 import {
@@ -505,6 +512,7 @@ function definitionData(input: CreateRoleInput | ReviseRoleInput) {
     sourceRefs: input.sourceRefs as Prisma.InputJsonValue,
     criteria: input.criteria as Prisma.InputJsonValue,
     preferences: input.preferences as Prisma.InputJsonValue,
+    ideals: (input.ideals ?? EMPTY_RECRUITING_ROLE_IDEALS) as Prisma.InputJsonValue,
     definitionQuestions: input.definitionQuestions as Prisma.InputJsonValue,
   };
 }
@@ -1224,8 +1232,21 @@ async function reviseRoleInTransaction(
     throw staleRoleRevision(role.revision, input.expectedRevision);
   if (input.brief) validateRecruitingBrief(input.brief, input);
   await validateSources(tx, actor, definitionSources(input), authorizedThread);
+  // A version that does not restate the ideals keeps the ones in force.
+  const ideals =
+    input.ideals ??
+    (
+      await tx.recruitingRoleRevision.findFirst({
+        where: { id: role.currentRevisionId, roleId: role.id },
+        select: { ideals: true },
+      })
+    )?.ideals;
   const revision = await tx.recruitingRoleRevision.create({
-    data: { roleId: role.id, revision: role.revision + 1, ...definitionData(input) },
+    data: {
+      roleId: role.id,
+      revision: role.revision + 1,
+      ...definitionData({ ...input, ideals: RecruitingRoleIdealsSchema.parse(ideals ?? {}) }),
+    },
   });
   const { title } = input;
   const changed = await tx.recruitingRole.updateMany({
@@ -1757,6 +1778,7 @@ export function mergeRecruitingRoleUpdate(
     sourceRefs: [...roleSources, ...carried],
     criteria,
     preferences: update.preferences ?? saved.preferences,
+    ideals: update.ideals ?? saved.ideals,
     definitionQuestions: update.definitionQuestions ?? saved.definitionQuestions,
     intent: update.intent,
   });
@@ -2681,6 +2703,7 @@ export async function executeRecruitingRoleMutation(
           ],
           criteria: definitionInput.criteria,
           preferences: definitionInput.preferences,
+          ideals: definitionInput.ideals,
           definitionQuestions: definitionInput.definitionQuestions,
         };
         workspace = await reviseRoleInTransaction(
@@ -6989,6 +7012,7 @@ export async function listRecruitingCandidates(
             ...mergeRecruitingProfileFacts(saved, source.data),
           });
       }
+      await withCompanyFacts(tx, savedProfiles.values());
       const readOriginal = includeOriginalReport && !input.offset && input.shortlisted === undefined &&
         !input.sourceEffectId && !input.rankingGroup;
       const report = !input.cursor && !exactKeys && !input.query
