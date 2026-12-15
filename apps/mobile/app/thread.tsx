@@ -237,6 +237,7 @@ import {
   probeProviderTranscribe,
   resolveVoiceCallPlan,
 } from "../lib/voice-call-entry";
+import { PendingPressable } from "../components/pending-pressable";
 
 type PendingAttachment = PickedAttachment & { threadKey: string };
 type AskAction = NonNullable<Extract<MessageBlock, { kind: "ask" }>["actions"]>[number];
@@ -2439,9 +2440,9 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
 
   const loadEarlierControl =
     snap?.olderCursor != null ? (
-      <Pressable
+      <PendingPressable
         disabled={loadingOlder}
-        onPress={() => void loadOlderMessages()}
+        onPress={() => loadOlderMessages()}
         style={{
           alignSelf: "center",
           paddingHorizontal: 12,
@@ -2451,7 +2452,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         <Text style={{ color: tokens.mutedForeground, fontSize: 13 }}>
           {loadingOlder ? t("Loading…") : t("Load earlier messages")}
         </Text>
-      </Pressable>
+      </PendingPressable>
     ) : null;
 
   const failedSendBubbles = feedback.unsentSends.map((attempt) => (
@@ -2480,10 +2481,10 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
           <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
             {runError}
           </Text>
-          <Pressable
+          <PendingPressable
             accessibilityRole="button"
             disabled={sending || readOnly}
-            onPress={() => void retryFailedReply()}
+            onPress={() => retryFailedReply()}
             style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
           >
             <Text style={{ color: tokens.foreground }}>
@@ -2493,7 +2494,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
                   ? t("Reset computer")
                   : t("Try again")}
             </Text>
-          </Pressable>
+          </PendingPressable>
         </View>
       ) : null}
       {/* The floor keeps a tall suggestion list from sliding under the transparent header. */}
@@ -4326,19 +4327,19 @@ function AskBlock({
             label={t("Send answer")}
             disabled={submitting}
             busy={submitting}
-            onPress={() => void submitForm("accept")}
+            onPress={() => submitForm("accept")}
           />
           <NativeActionButton
             label={t("Decline")}
             disabled={submitting}
             prominence="secondary"
-            onPress={() => void submitForm("decline")}
+            onPress={() => submitForm("decline")}
           />
           <NativeActionButton
             label={t("Cancel")}
             disabled={submitting}
             prominence="plain"
-            onPress={() => void submitForm("cancel")}
+            onPress={() => submitForm("cancel")}
           />
         </>
       ) : canAnswer ? (
@@ -4380,7 +4381,7 @@ function AskBlock({
             disabled={incomplete}
             busy={submitting}
             fill={false}
-            onPress={() => void submit()}
+            onPress={() => submit()}
             style={{ alignSelf: "flex-end" }}
           />
         </>

@@ -808,7 +808,7 @@ export function ShellPage() {
                     size="sm"
                     aria-label={t`Stop`}
                     data-testid="computer-overlay-stop"
-                    onClick={() => void stopRun()}
+                    onClick={() => stopRun()}
                     disabled={sending}
                   >
                     <Trans>Stop</Trans>
@@ -828,7 +828,7 @@ export function ShellPage() {
                     variant="outline"
                     size="sm"
                     disabled={booting}
-                    onClick={() => void openComputer(computerBot.id, true)}
+                    onClick={() => openComputer(computerBot.id, true)}
                   >
                     <Trans>Take control</Trans>
                   </Button>
@@ -952,17 +952,17 @@ function ComputerReleaseActions({
 }) {
   if (!takeoverRequested) {
     return (
-      <Button type="button" variant="outline" size="sm" onClick={() => void onRelease()}>
+      <Button type="button" variant="outline" size="sm" onClick={() => onRelease()}>
         <Trans>Release control</Trans>
       </Button>
     );
   }
   return (
     <div className="flex items-center gap-2">
-      <Button type="button" variant="outline" size="sm" onClick={() => void onRelease("skipped")}>
+      <Button type="button" variant="outline" size="sm" onClick={() => onRelease("skipped")}>
         <Trans>Skip</Trans>
       </Button>
-      <Button type="button" size="sm" onClick={() => void onRelease("done")}>
+      <Button type="button" size="sm" onClick={() => onRelease("done")}>
         <Trans>I’m done</Trans>
       </Button>
     </div>

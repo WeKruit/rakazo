@@ -113,15 +113,10 @@ export function HostComputerPrompt({
           </p>
         ) : null}
         <div className="flex flex-col gap-2">
-          <Button variant="outline" size="lg" disabled={busy} onClick={() => void choose("docker")}>
+          <Button variant="outline" size="lg" disabled={busy} onClick={() => choose("docker")}>
             <Trans>Docker</Trans>
           </Button>
-          <Button
-            variant="outline"
-            size="lg"
-            disabled={busy}
-            onClick={() => void choose("this-mac")}
-          >
+          <Button variant="outline" size="lg" disabled={busy} onClick={() => choose("this-mac")}>
             <Trans>Use {hostLabel}</Trans>
           </Button>
         </div>
@@ -133,7 +128,7 @@ export function HostComputerPrompt({
               size="sm"
               className="rounded-full"
               disabled={busy}
-              onClick={() => void refreshChoiceState()}
+              onClick={() => refreshChoiceState()}
             >
               {checking ? <Trans>Checking…</Trans> : <Trans>Check again</Trans>}
             </Button>

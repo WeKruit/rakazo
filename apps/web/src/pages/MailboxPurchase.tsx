@@ -195,7 +195,7 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
         </span>
         <div className="ml-auto flex items-center gap-2">
           {status.hasCustomer ? (
-            <Button variant="ghost" size="sm" disabled={!!pending} onClick={() => void manage()}>
+            <Button variant="ghost" size="sm" disabled={!!pending} onClick={() => manage()}>
               {pending === "manage" ? <Spinner /> : null}
               <Trans>Payment details</Trans>
             </Button>
@@ -210,7 +210,7 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
               <Trans>Add</Trans>
             </Button>
           ) : (
-            <Button size="sm" disabled={!!pending} onClick={() => void buy()}>
+            <Button size="sm" disabled={!!pending} onClick={() => buy()}>
               {pending === "buy" ? <Spinner /> : null}
               <Trans>Continue to payment</Trans>
             </Button>

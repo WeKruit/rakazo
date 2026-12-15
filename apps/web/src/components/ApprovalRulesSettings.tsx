@@ -123,14 +123,14 @@ export function ApprovalRulesSettings({ developer = false }: { developer?: boole
         <Button
           variant="outline"
           disabled={loading || savingRule !== null}
-          onClick={() => void addRule("require_approval", "category", "email")}
+          onClick={() => addRule("require_approval", "category", "email")}
         >
           <Trans>Ask before sending external email</Trans>
         </Button>
         <Button
           variant="outline"
           disabled={loading || savingRule !== null}
-          onClick={() => void addRule("require_approval", "category", "purchase")}
+          onClick={() => addRule("require_approval", "category", "purchase")}
         >
           <Trans>Ask before purchases</Trans>
         </Button>
@@ -172,7 +172,7 @@ export function ApprovalRulesSettings({ developer = false }: { developer?: boole
                   type="button"
                   variant="outline"
                   disabled={loading || savingRule !== null || !toolName.trim()}
-                  onClick={() => void addRule("block", "tool", toolName)}
+                  onClick={() => addRule("block", "tool", toolName)}
                 >
                   <Trans>Block</Trans>
                 </Button>
@@ -180,7 +180,7 @@ export function ApprovalRulesSettings({ developer = false }: { developer?: boole
                   type="button"
                   variant="outline"
                   disabled={loading || savingRule !== null || !toolName.trim()}
-                  onClick={() => void addRule("hide", "tool", toolName)}
+                  onClick={() => addRule("hide", "tool", toolName)}
                 >
                   <Trans>Hide</Trans>
                 </Button>
@@ -250,7 +250,7 @@ export function ApprovalRulesSettings({ developer = false }: { developer?: boole
                 variant="ghost"
                 size="sm"
                 className="text-muted-foreground"
-                onClick={() => void removeRule(rule.id)}
+                onClick={() => removeRule(rule.id)}
               >
                 <Trans>Remove</Trans>
               </Button>

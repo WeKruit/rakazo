@@ -632,7 +632,7 @@ export function DeveloperSidebar({ model }: { model: ReturnType<typeof useShellC
                       variant="ghost"
                       size="xs"
                       onClick={() =>
-                        void rpc.bots.restore({ botId: bot.id }).then(() => refreshBots(true))
+                        rpc.bots.restore({ botId: bot.id }).then(() => refreshBots(true))
                       }
                     >
                       <Trans>Restore</Trans>
@@ -657,7 +657,7 @@ export function DeveloperSidebar({ model }: { model: ReturnType<typeof useShellC
                     >
                       {group.name}
                     </span>
-                    <Button variant="ghost" size="xs" onClick={() => void restoreGroup(group.id)}>
+                    <Button variant="ghost" size="xs" onClick={() => restoreGroup(group.id)}>
                       <Trans>Restore</Trans>
                     </Button>
                     <Button

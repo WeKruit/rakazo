@@ -98,7 +98,7 @@ export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-2">
             <Button
               disabled={busy}
-              onClick={() => void act(state.phase === "ready" ? "install" : "check")}
+              onClick={() => act(state.phase === "ready" ? "install" : "check")}
             >
               {state.phase === "ready" ? (
                 <Trans>Restart to update</Trans>
@@ -144,7 +144,7 @@ export function DesktopUpdateSection() {
         <Button
           variant="outline"
           disabled={busy || downloading || state.phase === "checking"}
-          onClick={() => void act(ready ? "install" : "check")}
+          onClick={() => act(ready ? "install" : "check")}
         >
           {ready ? (
             <Trans>Restart to update</Trans>

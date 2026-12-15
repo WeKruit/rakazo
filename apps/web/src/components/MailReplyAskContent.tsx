@@ -358,10 +358,10 @@ export function MailReplyAskContent({
       {editable ? (
         <>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => void submit("discard")}>
+            <Button variant="outline" onClick={() => submit("discard")}>
               <Trans>Discard</Trans>
             </Button>
-            <Button disabled={!body.trim()} onClick={() => void submit("send")}>
+            <Button disabled={!body.trim()} onClick={() => submit("send")}>
               <Trans>Send</Trans>
             </Button>
           </div>

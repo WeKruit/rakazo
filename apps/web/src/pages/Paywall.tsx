@@ -89,7 +89,7 @@ export function PaywallPage({ status }: { status: BillingStatus }) {
             variant="secondary"
             disabled={pending}
             className={submitClass}
-            onClick={() => void open("portal")}
+            onClick={() => open("portal")}
           >
             <Trans>Manage billing</Trans>
           </Button>
@@ -99,7 +99,7 @@ export function PaywallPage({ status }: { status: BillingStatus }) {
           variant="ghost"
           className="mt-6 text-muted-foreground"
           onClick={() =>
-            void authClient.signOut().then(() => {
+            authClient.signOut().then(() => {
               clearSpaceSelection();
               void savedThreads.clear();
               void forgetSavedRecruitingReads();
