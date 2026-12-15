@@ -1768,6 +1768,8 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
     /** Post the matching people (every page) to the chat as the Contacts page's CSV export. */
     export: z.boolean().optional(),
+    /** With roleId and export: the client hand-off file for these role candidateKeys instead. */
+    forClient: z.array(RecruitingId).min(1).max(50).optional(),
     cursor: z
       .string()
       .regex(/^\d{1,7}$/)
@@ -1780,6 +1782,8 @@ export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesT
 /** The Contacts page's Export from chat: the same people filter, posted as a CSV file. */
 export const RecruitingExportPeopleInputSchema = z.strictObject({
   roleId: RecruitingId.optional(),
+  /** With roleId: the client hand-off file for these role candidateKeys instead of Contacts. */
+  forClient: z.array(RecruitingId).min(1).max(50).optional(),
   personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
   query: z.string().trim().min(1).max(200).optional(),
   contacted: z.boolean().optional(),
@@ -2980,7 +2984,7 @@ export const RecruitingReminderStatusSchema = z.enum(["open", "done", "dismissed
 // Keys written before the rename, in old conversations and saved links, keep working. A key given
 // as lists and Results show it (linkedin:/in/x) names a saved person: the agent was refused for
 // leaving the prefix out and then saved the reminder attached to nobody (branch play, 11-26).
-const ReminderCandidateKey = z
+export const ReminderCandidateKey = z
   .string()
   .transform((value) =>
     /^(sourced|crm):/.test(value)
@@ -3012,6 +3016,7 @@ export type RecruitingProfileView = z.infer<typeof RecruitingProfileViewSchema>;
 export type RecruitingProfileActivityInput = z.infer<typeof RecruitingProfileActivityInput>;
 export type RecordRecruitingProfileViewInput = z.infer<typeof RecordRecruitingProfileViewInput>;
 const ReminderTitle = Text.max(200);
+export const RecruitingReminderPartySchema = z.enum(["client", "candidate"]);
 const ReminderNote = z.string().max(4000);
 export const RecruitingReminderSchema = z.strictObject({
   id: RecruitingId,
@@ -3024,6 +3029,8 @@ export const RecruitingReminderSchema = z.strictObject({
   completedAt: IsoDate.nullable(),
   createdBy: z.enum(["user", "agent"]),
   createdAt: IsoDate,
+  /** A promise made after recommending someone: to chase the client, or to update the candidate. */
+  party: RecruitingReminderPartySchema.nullable().optional(),
 });
 export type RecruitingReminder = z.infer<typeof RecruitingReminderSchema>;
 export const ListRecruitingRemindersInput = z.strictObject({
@@ -3045,6 +3052,7 @@ export const CreateRecruitingReminderInput = z.strictObject({
   title: ReminderTitle,
   note: ReminderNote.optional(),
   dueAt: IsoDate,
+  party: RecruitingReminderPartySchema.optional(),
 });
 export type CreateRecruitingReminderInput = z.infer<typeof CreateRecruitingReminderInput>;
 export const UpdateRecruitingReminderInput = z.strictObject({
@@ -3056,13 +3064,7 @@ export const UpdateRecruitingReminderInput = z.strictObject({
 });
 export type UpdateRecruitingReminderInput = z.infer<typeof UpdateRecruitingReminderInput>;
 export const DeleteRecruitingReminderInput = z.strictObject({ id: RecruitingId });
-export const RecruitingRemindersToolInputSchema = z.discriminatedUnion("operation", [
-  ListRecruitingRemindersInput.extend({ operation: z.literal("list") }),
-  CreateRecruitingReminderInput.extend({ operation: z.literal("create") }),
-  UpdateRecruitingReminderInput.extend({ operation: z.literal("update") }),
-  DeleteRecruitingReminderInput.extend({ operation: z.literal("delete") }),
-]);
-export type RecruitingRemindersToolInput = z.infer<typeof RecruitingRemindersToolInputSchema>;
+
 
 /** Copies the user's CRM roles, contacts, role links and role mail into the product's own rows. */
 export const RecruitingCrmSyncInputFields = {

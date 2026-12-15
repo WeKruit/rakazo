@@ -713,5 +713,6 @@ that repeats into the existing line instead of adding another.
 - 12-15: a screenshot sent alone reached the role as no text and no reference, because the attachment note skipped images and artifact_read could not open one; the agent then said it saw no screenshot. Rule: every attachment type goes through one path (one note with its artifactId, one read tool); never special-case a type out of it.
 
 - 2026-12-15: A PR added web copy to the en and zh-CN catalogs only (extract churned unrelated entries), and `apps/web/src/lib/i18n-catalog.test.ts` failed for every other locale. New copy goes into every locale's catalog, and that test runs before the PR is handed to release.
+- 2026-12-15: The first rolling stage deploy left every page blank: during the 11 s overlap the old container answered 404 for a new build chunk with the year-long immutable header, and Cloudflare kept that 404. Rule: long cache headers go only on a response that found its file; errors are no-store.
 
 - 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.

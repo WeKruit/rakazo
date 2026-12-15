@@ -47,6 +47,8 @@ model User {
   recruitingCrmMessages RecruitingCrmMessage[]
   recruitingReminders RecruitingReminder[] @relation("RecruitingReminderOwner")
   recruitingCandidateNotes RecruitingCandidateNote[] @relation("RecruitingCandidateNoteOwner")
+  recruitingCandidateFocus RecruitingCandidateFocus[] @relation("RecruitingCandidateFocusOwner")
+  recruitingContactTouches RecruitingContactTouch[] @relation("RecruitingContactTouchOwner")
   recruitingSavedProfiles RecruitingSavedProfile[] @relation("RecruitingSavedProfileOwner")
   recruitingContactTags RecruitingContactTag[] @relation("RecruitingContactTagOwner")
   recruitingRoles RecruitingRole[]
@@ -246,6 +248,8 @@ model Space {
   recruitingSavedProfiles RecruitingSavedProfile[]
   recruitingContactTags RecruitingContactTag[]
   recruitingCandidateNotes RecruitingCandidateNote[]
+  recruitingCandidateFocus RecruitingCandidateFocus[]
+  recruitingContactTouches RecruitingContactTouch[]
   recruitingRoles RecruitingRole[]
   id                          String                       @id
   organizationId              String
@@ -1899,6 +1903,8 @@ model RecruitingRole {
   sourcePages RecruitingCandidatePage[]
   reminders RecruitingReminder[]
   candidateNotes RecruitingCandidateNote[]
+  candidateFocus RecruitingCandidateFocus[]
+  contactTouches RecruitingContactTouch[]
   searchRequests RecruitingSearchRequest[]
   calibrationRounds RecruitingCalibrationRound[]
   labelSet RecruitingLabelSet?
@@ -2177,6 +2183,8 @@ model RecruitingReminder {
   dueAt DateTime
   status RecruitingReminderStatus @default(open)
   completedAt DateTime?
+  /// client | candidate: a promise made after recommending someone; null for any other reminder.
+  party String?
   createdByBotId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2355,6 +2363,56 @@ model RecruitingCandidateNote {
   @@index([ownerUserId])
   @@index([roleId])
   @@map("recruiting_candidate_notes")
+}
+
+/// The recruiter's own star on a person: private to the owner, in one role, or account-wide
+/// ("keep warm") when roleId is null. It changes nothing else about the person.
+model RecruitingCandidateFocus {
+  id String @id @default(cuid())
+  spaceId String
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  ownerUserId String
+  owner User @relation("RecruitingCandidateFocusOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  roleId String?
+  role RecruitingRole? @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// "sourced:<key>" | "crm:<id>", same key space as reminders and notes.
+  candidateKey String
+  reason String?
+  createdByBotId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // One star per owner, role (or none) and person: a unique index NULLS NOT DISTINCT in the migration.
+  @@index([spaceId, ownerUserId, candidateKey])
+  @@index([ownerUserId])
+  @@index([roleId])
+  @@map("recruiting_candidate_focus")
+}
+
+/// A contact the recruiter had outside product mail (a call, LinkedIn, a meeting), as they logged it.
+model RecruitingContactTouch {
+  id String @id @default(cuid())
+  spaceId String
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  ownerUserId String
+  owner User @relation("RecruitingContactTouchOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  roleId String?
+  role RecruitingRole? @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  candidateKey String
+  /// phone | linkedin | meeting | video | message | other
+  channel String
+  happenedAt DateTime
+  outcome String
+  nextStep String?
+  /// Reminders the recruiter said this contact settled; they were marked done with it.
+  closedReminderIds String[] @default([])
+  createdByBotId String?
+  createdAt DateTime @default(now())
+
+  @@index([spaceId, ownerUserId, candidateKey, happenedAt])
+  @@index([ownerUserId])
+  @@index([roleId])
+  @@map("recruiting_contact_touches")
 }
 
 /// One person's public-profile facts saved from a profile-data lookup the agent made, owner-scoped

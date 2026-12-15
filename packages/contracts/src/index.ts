@@ -22,6 +22,7 @@ export * from "./mcp.js";
 export * from "./openai-compatible-ui.js";
 export * from "./reactions.js";
 export * from "./recruiting.js";
+export * from "./recruiting-follow-up.js";
 export * from "./recruiting-account.js";
 export * from "./recruiting-analytics.js";
 export * from "./recruiting-contacts.js";
