@@ -2466,8 +2466,52 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         },
       });
       await save(uncapped.run.id, target);
+      // A background turn (a search result, no message of its own) that takes in the recruiter's
+      // typed message acts on it as that message's run does (stage 12-15 mid-turn play).
+      await prisma.run.update({ where: { id: uncapped.run.id }, data: { status: "completed" } });
+      const background = await prisma.run.create({
+        data: {
+          userId,
+          spaceId,
+          threadId: uncapped.thread.id,
+          botId: uncapped.run.botId,
+          trigger: "recruiting_checkin",
+          status: "running",
+        },
+      });
+      const typedIntoBackground = await recruiting.createThreadMessage(prisma, {
+        threadId: uncapped.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "Find people who would accept 150-300k." }],
+      });
+      const backgroundInput = await prisma.sessionInput.create({
+        data: {
+          sessionId: session.id,
+          seq: 2,
+          kind: "message",
+          trigger: "user",
+          messageId: typedIntoBackground.id,
+          payload: {},
+        },
+      });
+      const again = { ...target, asked: 12 };
+      await expect(save(background.id, again)).rejects.toThrow();
+      await prisma.sessionEntry.create({
+        data: {
+          sessionId: session.id,
+          id: crypto.randomUUID(),
+          seq: 2,
+          timestamp: BigInt(Date.now()),
+          type: "claude",
+          body: {
+            type: "attachment",
+            attachment: { type: "queued_command", source_uuid: backgroundInput.id },
+          },
+        },
+      });
+      await save(background.id, again);
       expect(await roleRequestProgress(prisma, paidScope(uncapped))).toMatchObject({
-        target: 10,
+        target: 12,
         searchBudget: { approvedTotalUsd: null },
       });
       const freeText = await roleRunFixture("Find 50 engineers. " + quote);

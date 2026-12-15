@@ -130,7 +130,38 @@ export async function loadRunHumanSources(
         include: humanMessageInclude,
       })
     : [];
-  return validateRunHumanSourceRows(actor, run, receipts, messages, options);
+  const sources = validateRunHumanSourceRows(actor, run, receipts, messages, options);
+  if (options.continuationOnly) return sources;
+  return { ...sources, answers: [...sources.answers, ...(await absorbedRecruiterMessages(tx, run))] };
+}
+
+/**
+ * The recruiter's own messages the agent took in during this run. Claude Code hands a message
+ * typed while a turn runs to the model at its next step and records it in the transcript as a
+ * queued_command attachment whose source_uuid is the message's session input; a message folded
+ * into the turn's start is a user entry with that input's id. Either way the model read it.
+ */
+async function absorbedRecruiterMessages(
+  tx: Prisma.TransactionClient,
+  run: { id: string; botId: string; threadId: string },
+) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT m.id FROM runs r
+    JOIN conversation_sessions s ON s."threadId"=r."threadId" AND s."botId"=r."botId"
+    JOIN session_inputs i ON i."sessionId"=s.id AND i.kind='message' AND i.trigger='user'
+    JOIN messages m ON m.id=i."messageId" AND m."threadId"=r."threadId" AND m.role='user'
+    WHERE r.id=${run.id} AND r."threadId"=${run.threadId} AND r."botId"=${run.botId}
+      AND EXISTS (SELECT 1 FROM session_entries e
+        WHERE e."sessionId"=s.id AND e.type='claude'
+          AND e.timestamp >= (extract(epoch FROM r."createdAt") * 1000)::bigint
+          AND ((e.body->>'type'='user' AND e.body->>'uuid'=i.id)
+            OR (e.body->>'type'='attachment' AND e.body#>>'{attachment,source_uuid}'=i.id)))`;
+  if (!rows.length) return [];
+  const found = await tx.message.findMany({
+    where: { threadId: run.threadId, id: { in: rows.map((row) => row.id) } },
+    include: humanMessageInclude,
+  });
+  return found.filter(isNativeHumanMessage);
 }
 
 /** Group turns use channel inputs and their own outputs, never private thread history. */
