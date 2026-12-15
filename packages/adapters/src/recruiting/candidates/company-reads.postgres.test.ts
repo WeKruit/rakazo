@@ -39,37 +39,46 @@ describePostgres("company reads (PostgreSQL)", () => {
     await close();
   });
 
-  it("reads each company once, never one already read, and keeps the page's summary and LinkedIn page", async () => {
+  it("reads each company once with its industry, website and what it does, never one already read", async () => {
     const asked: string[][] = [];
-    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
-      const urls = (JSON.parse(String(init.body)) as { urls: string[] }).urls;
-      asked.push(urls);
+    const searched: string[] = [];
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { urls?: string[]; query?: string };
+      if (url.endsWith("/search")) {
+        searched.push(body.query!);
+        // The id had no page; the company found by its name has one.
+        return Response.json({
+          results: [{ id: "other-id", url: "https://missing.example/", summary: JSON.stringify({ industry: "Banking", website: "https://missing.example/", what_it_does: "Runs a bank." }) }],
+          costDollars: { total: 0.008 },
+        });
+      }
+      asked.push(body.urls!);
       return Response.json({
-        results: urls
-          .filter((url) => url === fresh)
+        results: body.urls!
+          .filter((id) => id === fresh)
           .map((id) => ({
             id,
             url: "https://linkedin.com/company/fresh-pay",
-            text: "# Fresh\n\nFresh is a Financial Services company. It runs card payments.\n\n## About\n\nLong text.",
+            summary: JSON.stringify({ industry: "Financial Services", website: "https://fresh.example", what_it_does: "Fresh runs card payments." }),
           })),
-        costDollars: { total: 0.001 },
+        costDollars: { total: 0.002 },
       });
     });
     const jobs = { enqueue: vi.fn(async () => undefined) };
     const deps = { prisma, jobs, fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test" };
 
     await expect(readNewCompanies(deps)).resolves.toMatchObject({ read: 2 });
-    expect(asked).toEqual([[fresh, missing]]);
+    expect(asked.map((ids) => [...ids].sort())).toEqual([[fresh, missing].sort()]);
+    expect(searched).toEqual(["Missing"]);
     const rows = await prisma.recruitingCompany.findMany({
       where: { sourceId: { in: [known, fresh, missing] } },
       orderBy: { name: "asc" },
-      select: { name: true, linkedinUrl: true, description: true, readAt: true },
+      select: { name: true, linkedinUrl: true, website: true, industry: true, description: true, readAt: true },
     });
     expect(rows).toEqual([
-      { name: "Fresh", linkedinUrl: "https://linkedin.com/company/fresh-pay", description: "Fresh is a Financial Services company. It runs card payments.", readAt: expect.any(Date) },
-      { name: "Known", linkedinUrl: null, description: "Already read.", readAt: expect.any(Date) },
-      // Nothing came back for it: marked read, so it is never paid for again.
-      { name: "Missing", linkedinUrl: null, description: null, readAt: expect.any(Date) },
+      { name: "Fresh", linkedinUrl: "https://linkedin.com/company/fresh-pay", website: "https://fresh.example", industry: "Financial Services", description: "Fresh runs card payments.", readAt: expect.any(Date) },
+      { name: "Known", linkedinUrl: null, website: null, industry: null, description: "Already read.", readAt: expect.any(Date) },
+      { name: "Missing", linkedinUrl: null, website: "https://missing.example/", industry: "Banking", description: "Runs a bank.", readAt: expect.any(Date) },
     ]);
     // A partial batch does not ask for another, and a second run reads nothing.
     expect(jobs.enqueue).not.toHaveBeenCalled();
@@ -122,7 +131,7 @@ describePostgres("company reads (PostgreSQL)", () => {
       expect(criteria).toHaveBeenCalledWith(
         {
           profile:
-            "Backend engineer at Fresh.\n\n## Companies\n- Fresh: Fresh is a Financial Services company. It runs card payments.\n\n## Schools\n- Known: Already read.",
+            "Backend engineer at Fresh.\n\n## Companies\n- Fresh: Financial Services Fresh runs card payments.\n\n## Schools\n- Known: Already read.",
         },
         [{ id: "pay", statement: "Worked in payments" }],
       );
