@@ -709,3 +709,5 @@ that repeats into the existing line instead of adding another.
 - 12-15: a screenshot sent alone reached the role as no text and no reference, because the attachment note skipped images and artifact_read could not open one; the agent then said it saw no screenshot. Rule: every attachment type goes through one path (one note with its artifactId, one read tool); never special-case a type out of it.
 
 - 12-15: I handed the release thread a PR "head" read from the PR API response returned during the push. It was one commit behind, so prod shipped without the last fix while I reported it as included. Rule: give a head only as `git rev-parse HEAD` after the push succeeds, and before saying a fix is live, check it is in the deployed tree (grep main or the served bundle).
+
+- 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
