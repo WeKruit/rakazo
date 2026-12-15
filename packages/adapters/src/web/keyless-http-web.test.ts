@@ -196,6 +196,41 @@ describe("keyless HTTP web provider", () => {
     expect(reads).toEqual(["https://github.com/example"]);
   });
 
+  it("renders a script-built page in the browser first, the page reader standing in when it fails", async () => {
+    // Prod 12-15: a careers page whose jobs a script adds read as an empty page through both readers.
+    const shell = `<html><head><title>Careers</title></head><body><nav>Jobs</nav><div id="app"></div></body></html>`;
+    const page: typeof fetch = async () =>
+      new Response(shell, { headers: { "content-type": "text/html" } });
+    const used: string[] = [];
+    const provider = (
+      renderPage: () => Promise<never | { url: string; title: string; text: string }>,
+    ) =>
+      new KeylessHttpWebProvider({
+        fetch: page,
+        resolveHostname: publicResolver,
+        renderPage: async () => {
+          used.push("render");
+          return renderPage();
+        },
+        pageReader: async (url) => {
+          used.push("reader");
+          return { url, title: "Careers", text: "reader text" };
+        },
+      });
+    const rendered = await provider(async () => ({
+      url: "https://example.test/careers",
+      title: "Careers",
+      text: "382 jobs available\nSales Engineer",
+    })).fetch({ url: "https://example.test/careers" }, ctx);
+    expect(rendered.text).toContain("Sales Engineer");
+    expect(used).toEqual(["render"]);
+    const fallback = await provider(async () => {
+      throw new Error("renderer down");
+    }).fetch({ url: "https://example.test/careers" }, ctx);
+    expect(fallback.text).toBe("reader text");
+    expect(used).toEqual(["render", "render", "reader"]);
+  });
+
   it("reads a Google Docs link as its shared text export, and says when it is not shared", async () => {
     const asked: string[] = [];
     const google =

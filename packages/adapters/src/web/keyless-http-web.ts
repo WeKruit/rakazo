@@ -44,6 +44,8 @@ export type KeylessHttpWebOptions = {
   userAgent?: string;
   /** Reads a page that refuses a plain request (a sign-in wall such as LinkedIn's). */
   pageReader?: PageReader;
+  /** Renders a script-built page in a browser; the page reader stands in when it is absent or fails. */
+  renderPage?: PageReader;
 };
 
 /** Reads one page elsewhere and returns its text, already limited to maxChars. */
@@ -77,6 +79,7 @@ export class KeylessHttpWebProvider implements WebProvider {
   private readonly maxBufferBytes: number;
   private readonly userAgent: string;
   private readonly pageReader?: PageReader;
+  private readonly renderPage?: PageReader;
 
   constructor(options: KeylessHttpWebOptions = {}) {
     this.fetchImpl = options.fetch;
@@ -88,6 +91,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     this.userAgent =
       options.userAgent ?? "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
     this.pageReader = options.pageReader;
+    this.renderPage = options.renderPage;
   }
 
   describe() {
@@ -194,8 +198,10 @@ export class KeylessHttpWebProvider implements WebProvider {
         truncated,
       };
     }
-    if (this.pageReader && listing && !probablyReadable(body, url)) {
-      const read = await this.pageReader(request.url, maxChars, signal).catch(() => undefined);
+    if ((this.renderPage || this.pageReader) && listing && !probablyReadable(body, url)) {
+      const read =
+        (await this.renderPage?.(request.url, maxChars, signal).catch(() => undefined)) ??
+        (await this.pageReader?.(request.url, maxChars, signal).catch(() => undefined));
       if (read) {
         const truncated = read.text.length >= maxChars;
         return { ...read, text: read.text.slice(0, maxChars), truncated };
