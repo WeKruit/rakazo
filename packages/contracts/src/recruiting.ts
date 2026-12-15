@@ -847,9 +847,25 @@ const RecruitingAgentCriterionSchema = z.union([
     definitionQuestions: Questions.optional(),
   }),
 ]);
-const AgentIntent = RecruitingHumanIntentSchema.describe(
-  "State whether the recruiter directly requested this change or the agent inferred it, and quote the supporting human words.",
-);
+// The tool text states once what intent carries; repeating it on every operation cost its length five times.
+const AgentIntent = RecruitingHumanIntentSchema;
+
+/** The ideals as the agent writes them: the tool input's schema, without its defaults and bounds. */
+const AgentIdeals = z
+  .object({
+    people: z
+      .array(
+        z.object({
+          linkedinUrl: z.string(),
+          name: z.string().optional(),
+          reasons: z.array(z.string()).optional(),
+        }),
+      )
+      .optional(),
+    companies: z.array(z.string()).optional(),
+    industries: z.array(z.string()).optional(),
+  })
+  .optional();
 
 /** recruiting_role as the agent is offered it; the runtime completes it into the tool input. */
 // A full rewrite keeps the saved ideals; the agent changes them with update.
@@ -880,7 +896,7 @@ export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", 
       })
       .optional(),
     preferences: RoleToolDefinition.preferences.optional(),
-    ideals: RoleToolDefinition.ideals,
+    ideals: AgentIdeals,
     definitionQuestions: RoleToolDefinition.definitionQuestions.optional(),
   }),
   z.strictObject({
