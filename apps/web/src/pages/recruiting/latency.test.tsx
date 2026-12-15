@@ -197,6 +197,10 @@ for (const [name, Tab] of Object.entries(tabs)) {
     const readCache = createRecruitingReadCache();
     const cached = { ...props, crmTarget: target, readCache, readCacheScope: "user:space:thread" };
     await timeToFirstRows(<Tab {...cached} />);
+    // Contacts fills its first 50-row page from two 25-row reads; let the second land.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LATENCY);
+    });
     await cleanup?.();
     crmData.mockClear();
     const { elapsed, container } = await timeToFirstRows(<Tab {...cached} />);
@@ -266,8 +270,7 @@ it("prefers the API's cursor over the offset when one is returned", async () => 
     }),
   );
   const { container } = await timeToFirstRows(<ContactsTab {...props} crmTarget={target} />);
-  const more = [...container.querySelectorAll("button")].find((b) => b.textContent === "Load more");
-  await act(async () => more!.click());
+  // The first 50-row page reads the API's second 25 rows through its cursor.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(LATENCY);
   });
@@ -276,26 +279,27 @@ it("prefers the API's cursor over the offset when one is returned", async () => 
   expect(crmData.mock.calls[1]![0]).not.toHaveProperty("offset");
 });
 
-it("loads every CRM page while keeping the rendered window bounded", async () => {
+it("pages through every CRM row, 50 to a page, reading the next server pages as needed", async () => {
   const { container } = await timeToFirstRows(<ContactsTab {...props} crmTarget={target} />);
-  expect(container.querySelectorAll("tbody tr")).toHaveLength(25);
-  const more = () =>
-    [...container.querySelectorAll("button")].find((b) => b.textContent === "Load more");
-  for (let shown = 50; shown < TOTAL + 25; shown += 25) {
-    await act(async () => more()!.click());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(LATENCY);
-    });
-    // Crossing the existing 80-row threshold loads the virtualizer module.
-    await act(async () => vi.dynamicImportSettled());
-    const loaded = Math.min(shown, TOTAL);
-    expect(container.querySelector("table")?.getAttribute("aria-rowcount")).toBe(
-      String(loaded + 1),
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LATENCY);
+  });
+  const next = () =>
+    [...container.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Next page",
     );
-    expect(container.querySelectorAll("tbody tr:has(th)").length).toBeLessThanOrEqual(80);
+  const firstName = () => container.querySelector("tbody tr th")?.textContent ?? "";
+  expect(container.querySelectorAll("tbody tr:has(th)")).toHaveLength(50);
+  expect(firstName()).toContain("Person 0");
+  for (let start = 50; start < TOTAL; start += 50) {
+    await act(async () => next()!.click());
+    for (let read = 0; read < 2; read += 1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LATENCY);
+      });
+    expect(firstName()).toContain(`Person ${start}`);
+    expect(container.querySelectorAll("tbody tr:has(th)").length).toBe(Math.min(50, TOTAL - start));
   }
-  expect(container.querySelector("table")?.getAttribute("aria-rowcount")).toBe(String(TOTAL + 1));
-  expect(more()).toBeUndefined();
   expect(crmData.mock.calls.map(([input]) => (input as Input).offset ?? 0)).toEqual([
     0, 25, 50, 75, 100,
   ]);

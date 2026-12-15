@@ -1253,6 +1253,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     expect(await listed()).toEqual({
       state: "pending",
       reason: expect.stringContaining("Japanese"),
+      requirements: [{ id: "language", statement: "Japanese", status: "open" }],
     });
     await qualify(scope.roleId, "a", 3, [
       {

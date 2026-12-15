@@ -229,12 +229,8 @@ it("browses scoped Contacts and stored mail without inventing a native recruitin
   expect(candidateLists.querySelector('[aria-current="page"]')?.textContent).toBe("Contacts");
   expect(candidateLists.querySelector('a[href$="?view=shortlist"]')).not.toBeNull();
   expect(view.container.textContent).toContain("Engineering");
-  await view.click("Role details");
-  await act(async () => {
-    await vi.dynamicImportSettled();
-  });
+  // The job brief, with the client's feedback, is one step away.
   expect(document.querySelector('a[href$="?view=brief"]')?.textContent).toBe("Job brief");
-  expect(document.querySelector('a[href$="?view=feedback"]')?.textContent).toBe("Client feedback");
   expect(view.container.textContent).toContain("person@example.test");
   expect(api.getWorkspace).not.toHaveBeenCalled();
   expect(api.listCandidates).not.toHaveBeenCalled();
@@ -1701,10 +1697,13 @@ it.each(["results", "shortlist", "contacts"] as const)(
         "Current hard requirements",
         "Current role",
         "Company",
+        "Industry",
+        "Skills",
+        "Contact",
+        "Profiles",
         "Location",
         "Status",
         "Outreach",
-        "Owner",
         "Date added",
         "Actions",
       ]);
@@ -1969,7 +1968,7 @@ it("shows actual saved brief criteria without exposing internal field keys or fe
     summary: "brief",
   });
   await act(async () => vi.dynamicImportSettled());
-  expect(view.container.textContent).toContain("Systems engineer");
+  expect(view.container.textContent).toContain("Must-haves");
   expect(view.container.textContent).toContain("Bay Area, no remote");
   expect(view.container.textContent).toContain("Not disclosed");
   expect(view.container.textContent).toContain("Assumption");
@@ -1996,13 +1995,10 @@ it("keeps feedback summaries scoped to the current role and ignores a late previ
     summary: "feedback",
   });
   expect(api.listFeedback).toHaveBeenCalledExactlyOnceWith({ roleId: role.id, limit: 20 });
-  const history = view.container.querySelector(".hire-live-criteria section")!;
-  const criteria = view.container.querySelector<HTMLDetailsElement>(
-    ".hire-live-criteria > details",
-  )!;
-  expect(criteria).not.toBeNull();
-  expect(criteria.open).toBe(false);
-  expect(history.compareDocumentPosition(criteria) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Client feedback and the requirements share the job brief page.
+  const brief = view.container.querySelector('section[aria-label="Job brief"]')!;
+  expect(brief.textContent).toContain("Must-haves");
+  expect(brief.textContent).toContain("Client feedback");
   const nextRole = {
     ...role,
     id: "other-role",
@@ -2033,7 +2029,6 @@ it("keeps feedback summaries scoped to the current role and ignores a late previ
       nextCursor: null,
     }),
   );
-  expect(view.container.textContent).toContain("Simulation engineer");
   expect(view.container.textContent).toContain("Simulation experience");
   expect(view.container.textContent).toContain("No saved feedback yet.");
   expect(view.container.textContent).not.toContain("Old role feedback must stay behind");
@@ -7394,10 +7389,13 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
     "Current hard requirements",
     "Current role",
     "Company",
+    "Industry",
+    "Skills",
+    "Contact",
+    "Profiles",
     "Location",
     "Status",
     "Outreach",
-    "Owner",
     "Date added",
     "Actions",
   ]);
