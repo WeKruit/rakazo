@@ -97,6 +97,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   42: "397af028b12f27485e7fc46770ac77d4f8d7d495b85d66dbc1797a2871d0f793",
   // 43: optional notice on an ask block's reviewed emails (why a looked-up address may be wrong).
   43: "807a15ccef6332de5160de90b4de1bd6c72fc1b993774348037629e9436d55e0",
+  // 44: interview_outcome block, the outcome card a role posts after one of its interviews ends.
+  44: "8dad779be84c674aef2f9562a4f0bafe76052444cfbbff9cb6552a91caf05068",
 };
 
 const OLD_ROWS: unknown[] = [

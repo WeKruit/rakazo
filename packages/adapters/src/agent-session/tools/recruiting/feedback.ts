@@ -1,9 +1,14 @@
-import { type Actor, RecruitingFeedbackInputSchema } from "@rakazo/contracts";
+import {
+  type Actor,
+  RecruitingFeedbackInputSchema,
+  RecruitingInterviewFeedbackSchema,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   IsolationError,
   nativeRecruiterDeliveryKey,
   readRoleDecisionPeople,
+  recordRecruitingInterviewOutcome,
   RecruitingCalibrationRoundError,
   RecruitingConflictError,
   RecruitingSourceCheckError,
@@ -28,6 +33,8 @@ import { loadTurn } from "./turn.js";
 /** session-tools.ts's repair for this tool: the server fills sources and names the people. */
 export function prepareFeedbackArguments(raw: unknown): Record<string, unknown> {
   const args = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  // An interview outcome names no people and no sources.
+  if (args.target === "interview") return args;
   const { candidateKeys, ...rest } = args;
   return {
     ...rest,
@@ -53,6 +60,8 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
     prepareArguments: prepareFeedbackArguments,
     async run(given, call) {
       const turn = await loadTurn(deps, call);
+      // An interview's outcome: the Interview page's same write (recordRecruitingInterviewOutcome).
+      if (given.target === "interview") return recordInterviewFeedback(deps.prisma, turn, given);
       let args = given;
       let argsError: string | undefined;
       // Add the authorized role's records and verify the agent's selected candidate keys.
@@ -132,6 +141,30 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
       return withEffect(call, name, asRequest(args), save, decision ? { atomic: deps.prisma } : {});
     },
   };
+}
+
+async function recordInterviewFeedback(
+  prisma: PrismaClient,
+  turn: Awaited<ReturnType<typeof loadTurn>>,
+  given: Record<string, unknown>,
+): Promise<ToolOutput> {
+  const roleId = turn.thread.activeRecruitingRoleId;
+  if (!roleId)
+    throw new Error("This conversation has no role, so no interview outcome was recorded.");
+  const parsed = RecruitingInterviewFeedbackSchema.safeParse(given);
+  if (!parsed.success) throw new Error(recruitingFeedbackInputError(parsed.error));
+  const { target: _target, operation: _operation, ...outcome } = parsed.data;
+  try {
+    return (await recordRecruitingInterviewOutcome(
+      prisma,
+      turn.actor,
+      { ...outcome, roleId },
+      { recordedBy: "agent", sourceMessageId: turn.run.sourceMessageId },
+    )) as unknown as ToolOutput;
+  } catch (error) {
+    if (error instanceof IsolationError) throw new Error(error.message);
+    throw error;
+  }
 }
 
 /** How a failed feedback save opens, so the agent never reports it as recorded. */

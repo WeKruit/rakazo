@@ -150,6 +150,7 @@ import {
   validateStoredModelAuth,
   verifyMcpInstall,
   wakeRoleOnPageEdit,
+  announceInterviewOutcome,
   WorkspacePathError,
   armStaleRoleCampaigns,
 } from "@rakazo/adapters";
@@ -263,6 +264,8 @@ import {
   readRecruitingAnalyticsPeople,
   readRecruitingRoleOutreach,
   readSavedInterviews,
+  readRecruitingInterviewOutcomes,
+  recordRecruitingInterviewOutcome,
   readSavedRoleInterest,
   readSentPeople,
   readRecruitingSearchQuality,
@@ -4618,6 +4621,23 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         await notifyRecruitingChange(deps, context.actor, saved.role.sourceThreadId);
         return saved;
       }),
+      interviewOutcomes: {
+        list: authed.recruiting.interviewOutcomes.list.handler(async ({ context, input }) => ({
+          items: await readRecruitingInterviewOutcomes(deps.prisma, context.actor, input.roleIds),
+        })),
+        // The recruiter's own record (Interview page or the chat's outcome card); the role agent
+        // writes the same row, and hears the recruiter's so it can take up the next step.
+        record: authed.recruiting.interviewOutcomes.record.handler(async ({ context, input }) => {
+          const [before] = (
+            await readRecruitingInterviewOutcomes(deps.prisma, context.actor, [input.roleId])
+          ).filter((item) => item.eventId === input.eventId);
+          const record = await recordRecruitingInterviewOutcome(deps.prisma, context.actor, input, {
+            recordedBy: "recruiter",
+          });
+          await announceInterviewOutcome(deps, context.actor, record, before ?? null);
+          return record;
+        }),
+      },
       reminders: {
         list: authed.recruiting.reminders.list.handler(({ context, input }) =>
           listRecruitingReminders(deps.prisma, context.actor, input),
