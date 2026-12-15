@@ -16,6 +16,7 @@ import { ListPager } from "../../components/ListPager";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
 import { AccountInbox } from "./AccountInbox";
+import { AdminPool } from "./AdminPool";
 import { AllContacts } from "./AllContacts";
 import { InterviewCalendar } from "./InterviewCalendar";
 import { InterviewSchedule } from "./InterviewSchedule";
@@ -110,6 +111,7 @@ export function AccountRecruitingView({
   onOpenNavigation,
   onOpenConnections,
   roleId,
+  isAdmin = false,
 }: {
   accountKey: string;
   spaceId?: string;
@@ -121,17 +123,21 @@ export function AccountRecruitingView({
   onOpenConnections: () => void;
   /** The page opened from a role's own navigation: it shows only that role. */
   roleId?: string;
+  /** WeKruit staff: the admin view of the internal pools is theirs. */
+  isAdmin?: boolean;
 }) {
   const { t } = useLingui();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const requested = params.get("view");
+  // Staff's admin view of the internal pools reads none of the account's recruiting pages.
+  const adminView = requested === "admin";
   // Sent emails and Inbox are one Emails page (decided 2026-12-14); old links still open it.
   const view =
     requested === "sequence"
       ? "inbox"
-      : isAccountRecruitingView(requested)
+      : isAccountRecruitingView(requested) && requested !== "admin"
         ? requested
         : "shortlist";
   const role = params.get("role") ?? roleId ?? "all";
@@ -191,7 +197,10 @@ export function AccountRecruitingView({
     page: AccountPage;
     mail?: Awaited<ReturnType<typeof rpc.recruiting.globalInbox>>;
   }>(
-    view === "routines" || allContacts || (globalInbox && (!spaceId || mailState === "scheduled"))
+    view === "routines" ||
+      allContacts ||
+      adminView ||
+      (globalInbox && (!spaceId || mailState === "scheduled"))
       ? null
       : readKey,
     async (signal) => {
@@ -480,7 +489,13 @@ export function AccountRecruitingView({
           <PanelLeftOpen size={18} />
         </Button>
         <h1 className="flex-1 text-xl font-semibold">
-          {candidateView ? <Trans>Candidates</Trans> : titles[view]}
+          {adminView ? (
+            <Trans>Admin</Trans>
+          ) : candidateView ? (
+            <Trans>Candidates</Trans>
+          ) : (
+            titles[view]
+          )}
         </h1>
         {view === "inbox" ? (
           <Button
@@ -492,7 +507,7 @@ export function AccountRecruitingView({
             <ArrowUpRight size={14} aria-hidden />
           </Button>
         ) : null}
-        {view !== "routines" && !allContacts && !roleId ? (
+        {view !== "routines" && !allContacts && !adminView && !roleId ? (
           <NativeSelect
             aria-label={t`Role`}
             value={
@@ -517,7 +532,8 @@ export function AccountRecruitingView({
           </NativeSelect>
         ) : null}
       </header>
-      {candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId) ? (
+      {!adminView &&
+      (candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId)) ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {candidateView ? (
             <nav aria-label={t`Candidate views`} className="flex gap-1">
@@ -642,7 +658,20 @@ export function AccountRecruitingView({
           ) : null}
         </div>
       ) : null}
-      {view === "routines" ? (
+      {adminView ? (
+        isAdmin ? (
+          <AdminPool
+            accountKey={accountKey}
+            spaceId={spaceId}
+            groups={groups}
+            refreshSignal={refreshSignal}
+          />
+        ) : (
+          <p role="alert" className="text-sm text-muted-foreground">
+            <Trans>Only WeKruit staff can open this view</Trans>
+          </p>
+        )
+      ) : view === "routines" ? (
         <RecruitingRoutines accountKey={accountKey} groups={groups} bots={bots} />
       ) : allContacts ? (
         <AllContacts
