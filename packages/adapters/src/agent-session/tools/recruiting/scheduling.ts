@@ -8,6 +8,7 @@ import {
   listRecruitingSchedulingPlans,
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
+  readRecruitingInterviewOutcomes,
 } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import { requestConnection } from "../../../request-connection.js";
@@ -197,6 +198,12 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                 userId: turn.run.userId,
                 roleId: turn.thread.activeRecruitingRoleId,
               })
+            : [],
+          // What came of this role's interviews, as recorded (recruiting_feedback or the Interview page).
+          interviewOutcomes: turn.thread.activeRecruitingRoleId
+            ? await readRecruitingInterviewOutcomes(deps.prisma, turn.actor, [
+                turn.thread.activeRecruitingRoleId,
+              ])
             : [],
           partial: listed.partial,
         };
