@@ -213,6 +213,8 @@ import { ListSentPeopleInput, ListSentPeopleOutput } from "./recruiting-sent-peo
 import {
   CandidateContactInputSchema,
   CandidateContactOutputSchema,
+  CandidateEmailLookupInputSchema,
+  CandidateEmailLookupOutputSchema,
   RecruitingSequenceInputSchema,
   RecruitingSequenceOutputSchema,
 } from "./recruiting-sequences.js";
@@ -929,6 +931,9 @@ export const appContract = {
     candidateContact: oc
       .input(targeted({ command: CandidateContactInputSchema }))
       .output(CandidateContactOutputSchema),
+    findEmails: oc
+      .input(targeted({ command: CandidateEmailLookupInputSchema }))
+      .output(CandidateEmailLookupOutputSchema),
     accountView: oc
       .input(RecruitingAccountViewInputSchema)
       .output(RecruitingAccountViewOutputSchema),

@@ -41,6 +41,8 @@ const MINUTE = 60_000;
 const MAILBOX_ORDER_WINDOW_MS = 3 * 24 * 60 * 60_000;
 const MAILBOX_ORDER_STUCK_MS = 30 * MINUTE;
 const PASS_STALL_MS = 10 * MINUTE;
+/** Warn while the pool holds fewer than this many new accounts' worth of sending addresses. */
+const POOL_LOW_ACCOUNTS = 3;
 /** A check still running after this counts as failed for this pass, so the next pass starts. */
 const CHECK_TIMEOUT_MS = 45_000;
 
@@ -348,6 +350,26 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
       return `Mailbox orders: ${rows
         .map((row) => `${row.status} ${row.email ?? row.domain ?? "(no domain)"}`)
         .join(", ")}.`;
+    },
+  },
+  {
+    key: "mailbox_pool_low",
+    title: "sending addresses are running out for new accounts",
+    holdMs: 0,
+    sendResolved: true,
+    everyMs: 15 * MINUTE,
+    async check(deps) {
+      // Each new account takes the free plan's number of pool addresses when it asks for one;
+      // an empty pool leaves a new recruiter unable to email anyone.
+      const [free, plan] = await Promise.all([
+        deps.prisma.sendingMailboxAssignment.count({
+          where: { userId: null, pooledAt: { not: null } },
+        }),
+        deps.prisma.accountPlan.findUnique({ where: { id: "free" }, select: { mailboxLimit: true } }),
+      ]);
+      const perAccount = plan?.mailboxLimit ?? 0;
+      if (perAccount <= 0 || free >= POOL_LOW_ACCOUNTS * perAccount) return null;
+      return `${free} free sending addresses left in the pool, enough for ${Math.floor(free / perAccount)} more new accounts (each takes ${perAccount}). Add more with deployment.addPoolMailboxes (docs/deploy/README.md).`;
     },
   },
 ];
