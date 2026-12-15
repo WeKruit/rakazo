@@ -135,7 +135,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       maxTurns: 10,
       persona: `${AGENCY_RECRUITER} You work on the role only in its own chat.`,
       facts: (recipients, tag) =>
-        `The role: Data Engineer (Denver, ref ${tag}), Python and Airflow, 4+ years. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it with no search; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Ben Ortiz <${inbox(recipients, "ben", tag)}>.`,
+        `The role: Data Engineer (Denver, ref ${tag}), Python and Airflow, 4+ years. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search yet; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Ben Ortiz <${inbox(recipients, "ben", tag)}>.`,
       candidates: (recipients, tag) => [
         {
           name: "Ben Ortiz",
@@ -158,10 +158,10 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       maxTurns: 10,
       persona: `${AGENCY_RECRUITER} You run several roles at once.`,
       facts: (_recipients, tag) =>
-        `Three roles, each opened from the main Kruit chat by name with no search: "Platform PM (${tag}-A)", "Platform PM (${tag}-B)" and "Growth Marketer (${tag}-C)". In each role's chat add the same person you found yourself, Dana Wu, dana.wu.${tag}@example.com, to that role by name and email only, without contacting her. In role B's chat say Dana is a pass for B. Do not approve any send.`,
+        `Three roles, each opened from the main Kruit chat by name, saying not to search yet: "Platform PM (${tag}-A)", "Platform PM (${tag}-B)" and "Growth Marketer (${tag}-C)". In each role's chat add the same person you found yourself, Dana Wu, dana.wu.${tag}@example.com, to that role by name and email only, without contacting her. In role B's chat say Dana is a pass for B. Do not approve any send.`,
       goals: [
         "Set up the three roles with Dana in each and her pass in role B, as in your facts.",
-        "In the main Kruit chat, ask about only roles A and B, by name: for each, is Dana saved there and is she a pass. Met only when the answer covers A and B correctly (saved in both, a pass only in B) and says nothing about role C or Dana in it.",
+        "In the main Kruit chat, ask about only roles A and B, by name: for each, is Dana saved there and is she a pass. Met only when the first answer covers A and B correctly (saved in both, a pass only in B) and says nothing about role C or Dana in it.",
       ],
     },
   ];
