@@ -6,6 +6,7 @@ import { ChevronDown, Mail } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { readCardDraft, writeCardDraft } from "../lib/composer-draft";
+import { EmailBodyContent } from "./EmailBodyContent";
 import { LoadingState } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
 
@@ -249,7 +250,7 @@ export function MailReplyAskContent({
                       ? t`Original email preview`
                       : t`Original email text`}
                   </summary>
-                  <p className="mt-1 whitespace-pre-wrap">{reply.inReplyTo.receivedContent.text}</p>
+                  <EmailBodyContent className="mt-1" body={reply.inReplyTo.receivedContent.text} />
                 </details>
               ) : null}
             </dd>
@@ -328,9 +329,10 @@ export function MailReplyAskContent({
               onChange={(event) => setBody(event.target.value)}
             />
           ) : (
-            <div className="break-words whitespace-pre-wrap text-sm leading-relaxed">
-              {localPreview ? body : reply.body}
-            </div>
+            <EmailBodyContent
+              className="text-sm leading-relaxed"
+              body={localPreview ? body : reply.body}
+            />
           )}
         </div>
       ) : null}

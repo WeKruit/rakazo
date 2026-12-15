@@ -6984,3 +6984,7 @@ msgstr "Your tasks"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "Your unsaved changes will be lost."
+
+#: src/components/EmailBodyContent.tsx
+msgid "Show quoted text"
+msgstr "Show quoted text"

@@ -46,6 +46,7 @@ type GuestInvitation = {
   at: string;
 };
 type Calendar = { owner: string; events: Map<string, EmulatedCalendarEvent> };
+const CALENDAR_UPDATED = "2026-01-01T00:00:00.000Z";
 
 const MCP_HOST = "calendarmcp.googleapis.com";
 const AUTH_HOST = "accounts.google.com";
@@ -431,19 +432,23 @@ export class GoogleCalendarEmulator {
     };
     const zone = typeof args.timeZone === "string" ? args.timeZone : "UTC";
     switch (tool) {
+      // Google's hosted calendar tools: the list marks no calendar primary; an event list starts
+      // with its calendar's own header, and "primary" names the account's own calendar.
       case "list_calendars":
-        return {
-          calendars: [
-            { id: calendar.owner, summary: calendar.owner, primary: true, timeZone: "UTC" },
-          ],
-        };
+        return { calendars: [{ id: calendar.owner, summary: calendar.owner, timeZone: "UTC" }] };
       case "list_events":
       case "search_events": {
+        const calendarId = typeof args.calendarId === "string" ? args.calendarId : "primary";
+        if (calendarId !== "primary" && calendarId !== calendar.owner)
+          throw new Refused("Not Found");
         const from = args.startTime ? instant(String(args.startTime), zone) : -Infinity;
         const to = args.endTime ? instant(String(args.endTime), zone) : Infinity;
         const text = typeof args.fullText === "string" ? args.fullText.toLowerCase() : "";
         return {
+          summary: calendar.owner,
           timeZone: "UTC",
+          accessRole: "owner",
+          updated: CALENDAR_UPDATED,
           events: live().filter(
             (event) =>
               Date.parse(event.end.dateTime) > from &&
