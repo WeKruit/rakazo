@@ -10,6 +10,8 @@ const Tag = z.string().trim().min(1).max(60);
 export const RecruitingContactFiltersSchema = z.strictObject({
   /** Name, title, company or location contains this. */
   query: FilterText.optional(),
+  /** Exactly these people (the page's ticked rows, or people the agent resolved). */
+  personKeys: z.array(PersonKey).min(1).max(500).optional(),
   statuses: z.array(z.string().min(1).max(100)).max(30).optional(),
   /** Product role ids, or "crm:<id>" for a CRM role that is not attached to one. */
   roleIds: z.array(z.string().min(1).max(200)).max(50).optional(),

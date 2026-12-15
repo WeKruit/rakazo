@@ -237,7 +237,7 @@ export function typeSafeJudge(
                       }
                     : {
                         type: "choice",
-                        instructions: `Does this person's profile show: ${requirement.statement}?`,
+                        instructions: `Does this person's profile show that they meet this requirement: ${requirement.statement}? A requirement that the person is not something, or does not work somewhere, is settled by what the profile states they are or where they work now.`,
                         criteria: CRITERION_CHOICES,
                       },
                 ]),

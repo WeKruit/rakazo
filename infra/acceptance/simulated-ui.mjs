@@ -223,8 +223,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     let stableSince = Date.now();
     let shownAt = null;
     for (const until = Date.now() + 30_000; Date.now() < until; await sleep(300)) {
+      // A hidden <main> (the conversation shell under Home) reports its whole textContent from
+      // innerText, skeleton included: settle reads the page the recruiter sees (U12, 12-15); on Home (no visible <main>) it reads the page body, as view does.
       const text = await page
-        .locator("main")
+        .locator("main:visible, body:not(:has(main:visible))")
         .first()
         .innerText()
         .catch(() => "");
@@ -291,6 +293,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     })).filter((item) => Number.isFinite(item.value))).catch(() => []);
   const activePanel = async () => {
     const layers = [
+      // An open dropdown menu (Display columns, row actions) sits above the page until closed.
+      page.locator('[role="menu"]:visible'),
       page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible, dialog[open]:visible'),
       page.locator("[data-stacked-conversation-panel]:visible"),
       page.locator('[data-testid="recruiting-detail-panel"]:visible'),
@@ -311,7 +315,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   };
   const buttons = async (panel) => {
     const controls = (panel ?? page).locator(panel
-      ? ":is(button, a, summary):visible"
+      ? ":is(button, a, summary, [role^=menuitem]):visible"
       : ":is(main, section) :is(button, a, summary):visible");
     const names = await controls.evaluateAll(renderedControlNames);
     const tags = await controls.evaluateAll(nodes => nodes.map(node => node.localName));
@@ -360,10 +364,18 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** Opens a page by name: home, an account page, or a page inside one role's chat. */
     async openPage(name, groupId) {
       if (name === "home") return open("/");
-      if (groupId && ROLE_PAGES.includes(name))
-        return open(`/app/g/${encodeURIComponent(groupId)}?view=${name}`);
-      if (ACCOUNT_PAGES.includes(name)) return open(`/app?view=${name}&role=all`);
-      throw new Error(`no page called ${name}`);
+      const url = groupId && ROLE_PAGES.includes(name)
+        ? `/app/g/${encodeURIComponent(groupId)}?view=${name}`
+        : ACCOUNT_PAGES.includes(name) ? `/app?view=${name}&role=all` : null;
+      if (!url) throw new Error(`no page called ${name}`);
+      // Looking at the page already open closes an open menu instead of reloading it, which would
+      // drop the page's own choices, such as Contacts' Display columns (tag play 11, 12-15).
+      const current = new URL(page.url());
+      if (current.pathname + current.search === url) {
+        if (await page.locator('[role="menu"]:visible').count()) await page.keyboard.press("Escape");
+        return;
+      }
+      return open(url);
     },
     /** Types a message in the open chat's composer and sends it; false when there is none. */
     get lastPressAt() { return lastPressAt; },
@@ -426,7 +438,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       }
       const visible = scope.locator(":visible");
       let target = scope.getByRole("button", { name, exact: true })
-        .or(scope.getByRole("link", { name, exact: true })).and(visible);
+        .or(scope.getByRole("link", { name, exact: true }))
+        .or(scope.getByRole("menuitem", { name, exact: true }))
+        .or(scope.getByRole("menuitemcheckbox", { name, exact: true }))
+        .and(visible);
       // Chromium exposes native summaries separately from buttons. A subject or correspondent
       // can be a nested span; the full visible heading may span several lines.
       const headings = scope.locator("summary:visible, [data-testid=account-inbox] li button:visible");
@@ -565,7 +580,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           await settle();
           return true;
         }
-        // A multiple-choice card shows its options as checkboxes and sends them with one button.
+        // A multiple-choice card shows its options as checkboxes and sends them with one button;
+        // a box is named by its option's label (its description only describes it).
+        const named = card.getByRole("checkbox", { name, exact: true }).last();
         const option = card
           .locator("label")
           .filter({ has: page.getByRole("checkbox") })
@@ -573,8 +590,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
             hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`),
           })
           .last();
-        if (await option.isVisible().catch(() => false)) {
-          if (!(await press(option.getByRole("checkbox").first()))) return false;
+        const box = (await named.isVisible().catch(() => false)) ? named : option.getByRole("checkbox").first();
+        if (await box.isVisible().catch(() => false)) {
+          if (!(await press(box))) return false;
           const send = card.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
           if (!(await send.isEnabled().catch(() => false))) return false;
           if (!(await press(send))) return false;
@@ -615,7 +633,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     async view(limit = 3500) {
       await settle();
       const panel = await activePanel();
-      const surface = panel ?? page.locator("main, body:not(:has(main))").first();
+      // The visible <main>: the conversation shell stays mounted, hidden, under Home (U12).
+      const surface = panel ?? page.locator("main:visible, body:not(:has(main:visible))").first();
       const { text, chatMessage } = await surface.evaluate(async (surface, limit) => {
         const readText = element => {
           let text = element.innerText;
@@ -628,6 +647,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           return text.replace(/\n{3,}/g, "\n\n").trim();
         };
         let text = readText(surface);
+        // An open menu reads as its title and its items, each checkbox item with its tick
+        // (Contacts' Display columns: the play kept reopening it without seeing what was on).
+        if (surface.getAttribute("role") === "menu") {
+          const title = document.getElementById(surface.getAttribute("aria-labelledby") ?? "")?.innerText.trim();
+          const items = [...surface.querySelectorAll("[role^=menuitem]")].map(item =>
+            (item.getAttribute("role") === "menuitem" ? "" : item.getAttribute("aria-checked") === "true" ? "[x] " : "[ ] ") +
+            item.innerText.trim());
+          text = [title ? `Menu: ${title}` : "Menu", ...items].join("\n");
+        }
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && surface.contains(focused) &&
             focused.matches("li[tabindex], article[tabindex], section[tabindex]") &&
@@ -636,6 +664,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           text = focusedText + "\n" + text.replace(focusedText, "");
         }
         const messages = surface.querySelectorAll("[data-message-id]");
+        // A panel beside a long transcript (a role's Job brief) is on screen but past the
+        // excerpt's cut, so its text goes first, as the recruiter sees it next to the chat.
+        const sides = text.length <= limit ? [] : [...surface.querySelectorAll(
+          'aside, [role="complementary"], section[aria-label]')].filter(side =>
+          !side.querySelector("[data-message-id]") && !side.parentElement?.closest(
+            'aside, [role="complementary"], section[aria-label]') &&
+          side.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+          .map(readText).filter(side => side && !text.slice(0, limit).includes(side));
+        if (sides.length) text = `${sides.join("\n\n")}\n\n${text}`;
         if (text.length <= limit || !messages.length) return { text };
         // innerText starts at the top of the history even when the transcript is scrolled.
         const chatMessage = await new Promise(resolve => {
@@ -669,7 +706,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       }
       const document = openedLink?.status === "read" ? `${openedLink.destination}\n${openedLink.text}`
         : openedLink?.status === "unavailable" ? `Document unavailable: ${openedLink.destination}` : "";
-      const visibleText = [document, eventDetails, disclosure].filter(part =>
+      // The sidebar sits outside <main>; the recruiter sees its role list beside every page.
+      const navigation = page.getByTestId("recruiting-navigation");
+      const sidebar = !panel && await navigation.isVisible().catch(() => false) &&
+        !text.includes((await navigation.innerText()).slice(0, 40)) ? `Sidebar:\n${(await navigation.innerText()).slice(0, 800)}` : "";
+      const visibleText = [document, eventDetails, disclosure, sidebar].filter(part =>
         part && !text.slice(0, limit).includes(part)).concat(text).join("\n\n");
       let excerpt = visibleText.slice(0, limit);
       const inView = chatMessage?.slice(0, Math.floor(limit / 2));

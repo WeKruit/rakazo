@@ -7094,3 +7094,114 @@ msgstr "保存失败，请重试。"
 #: src/pages/recruiting/RoleFunnel.tsx
 msgid "Role progress"
 msgstr "岗位进度"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Not met"
+msgstr "不满足"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "{met}/{total} met"
+msgstr "满足 {met}/{total}"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Show requirement details"
+msgstr "查看各项要求"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Search evidence"
+msgstr "搜索证据"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "{more, plural, one {# more} other {# more}}"
+msgstr "{more, plural, other {还有 # 项}}"
+
+#: src/pages/recruiting/RoleDetailsMenu.tsx
+msgid "None saved yet"
+msgstr "还没有保存"
+
+#: src/pages/recruiting/RecruitingSummary.tsx
+msgid "Where to search"
+msgstr "搜索范围"
+
+#: src/pages/recruiting/RecruitingSummary.tsx
+msgid "Counts only once confirmed"
+msgstr "确认后才计入"
+
+#: src/pages/recruiting/RecruitingSummary.tsx
+msgid "No must-haves saved yet. Tell the role chat what every candidate needs."
+msgstr "还没有保存必须项。在角色对话里说明每位候选人都必须具备什么。"
+
+msgid "{found} counted · target {target}"
+msgstr "已计入 {found} · 目标 {target}"
+
+msgid "Counted toward the target: meets the must-haves, or graded Strong or Promising with no must-have contradicted. The list below also shows everyone else the search found."
+msgstr "计入目标：满足必备条件，或评级为 Strong / Promising 且没有不满足的必备条件。下面的列表还会显示搜索找到的其他人。"
+
+msgid "{total, plural, =1 {# person listed} other {# people listed}}"
+msgstr "{total, plural, other {列出 # 人}}"
+
+msgid "{0, plural, one {# paper} other {# papers}}"
+msgstr "{0, plural, other {# 篇论文}}"
+
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Ideal candidates"
+msgstr "理想候选人"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "This role changed meanwhile. Refresh and try again."
+msgstr "岗位期间已被修改，请刷新后重试。"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Paste the person's profile link."
+msgstr "请粘贴这个人的个人主页链接。"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Remove {label}"
+msgstr "移除 {label}"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Reasons appear once the profile is read."
+msgstr "读取资料后会显示理由。"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Industries"
+msgstr "行业"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Kind"
+msgstr "类型"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Person (profile link)"
+msgstr "人选（主页链接）"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Ideal"
+msgstr "理想项"
+
+msgid "Their own words, from their profile"
+msgstr "原话，来自其个人资料"
+
+msgid "{0, plural, one {# award} other {# awards}}"
+msgstr "{0, plural, other {# 个奖项}}"
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Reply together"
+msgstr "一起回复"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Draft replies to the latest emails from these people:"
+msgstr "帮我起草回复，回复这些人最近的邮件："
+
+#: src/pages/recruiting/SelectedCandidatesBar.tsx
+msgid "Send email"
+msgstr "发邮件"
+
+#: src/components/EmailBodyContent.tsx
+msgid "Show quoted text"
+msgstr "显示引用的内容"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "No one marked interested yet"
+msgstr "还没有人被标为感兴趣"

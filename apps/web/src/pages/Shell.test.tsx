@@ -3463,7 +3463,8 @@ it("opens native brief and feedback views, reviews workflow, and continues the s
   expect(view.getProps().summary).toBe("brief");
   await view.navigate("/app/g/group-1?view=feedback");
   expect(view.getProps().summary).toBe("feedback");
-  expect(container?.querySelector(".hire-live-criteria")?.textContent).toContain(
+  await act(async () => vi.dynamicImportSettled());
+  expect(container?.querySelector('section[aria-label="Job brief"]')?.textContent).toContain(
     "No saved feedback yet.",
   );
   expect(document.body.querySelector('[data-message-id="pending-main"]')).toBe(originalCard);
@@ -3511,7 +3512,7 @@ it("opens a normal recruiting role on native candidate results and restores coll
   const labels = [...navigation.querySelectorAll(".hire-nav > :is(button,a)")].map(
     (button) => button.textContent,
   );
-  expect(labels).toEqual(["Kruit", "Candidates", "Emails", "Interview"]);
+  expect(labels).toEqual(["New role", "Kruit", "Candidates", "Emails", "Interview"]);
   const card = document.body.querySelector('[data-message-id="pending-main"]');
   await view.click("Collapse navigation");
   expect(
@@ -3533,7 +3534,7 @@ it("opens a normal recruiting role on native candidate results and restores coll
     roleId: "internal-role",
     roleRevisionId: "internal-revision",
     sortAvailability: { rank: true, tier: true, score: true },
-    items: [view.candidate],
+    items: [{ ...view.candidate, shortlisted: true }],
     crmTarget: null,
     nextCursor: null,
     total: 1,
@@ -3565,30 +3566,33 @@ it("opens a normal recruiting role on native candidate results and restores coll
     groupId: "group-1",
     view: "contacts",
   });
-  await view.click(view.candidate.name ?? "");
-  await view.click("Find email");
-  const contactDraft = container!.querySelector<HTMLTextAreaElement>(
-    'textarea[name="chat-message"]',
-  )!;
-  expect(contactDraft.closest<HTMLElement>('section[aria-label="Role conversation"]')?.hidden).toBe(
-    false,
-  );
-  expect(contactDraft.value).toBe("");
-  expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
-    groupId: "group-1",
-    text: expect.stringContaining("Find an email for this person, starting with an address on their saved profile"),
-    recruitingContext: {
-      roleTitle: "Systems engineer",
-      contact: {
-        name: "Synthetic Avery Keep original evidence",
-        reference: view.candidate.candidateKey,
+  shellApi.recruiting.findEmails.mockResolvedValue({
+    people: [
+      {
+        candidateKey: view.candidate.candidateKey,
+        emails: [{ address: "avery@home.test", type: "personal", status: "valid" }],
+        outcome: "found",
       },
-    },
-    clientNonce: expect.any(String),
+    ],
+    paidLookups: 1,
   });
-  const request = shellApi.followUp.mock.calls[0]![0].text;
-  for (const line of view.candidate.name.split("\n")) expect(request).toContain(line);
-  expect(request).toContain("do not send a message");
+  await view.click(view.candidate.name ?? "");
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("A lookup uses credits, also when it finds nothing."),
+  );
+  await view.click("Find email");
+  // The page runs the role's lookup itself: no chat turn, the answer shows in the contact block.
+  await vi.waitFor(() => expect(document.body.textContent).toContain("avery@home.test"));
+  expect(shellApi.recruiting.findEmails).toHaveBeenCalledExactlyOnceWith({
+    groupId: "group-1",
+    command: {
+      roleId: "internal-role",
+      candidateKeys: [view.candidate.candidateKey],
+      clientNonce: expect.any(String),
+    },
+  });
+  expect(document.body.textContent).toContain("Personal · Lookup");
+  expect(shellApi.followUp).not.toHaveBeenCalled();
   expect(document.body.querySelector('[data-message-id="pending-main"]')).toBe(card);
   expect(shellApi.recruiting.setCandidateShortlist).not.toHaveBeenCalled();
   expect(shellApi.answer).not.toHaveBeenCalled();
@@ -3612,6 +3616,29 @@ it("puts an imported candidate list in the role chat with a short ask, unsent", 
   expect(draft.value).toBe("Import the candidates in this file into this role.");
   expect(container!.textContent).toContain("people.csv");
   expect(shellApi.send).not.toHaveBeenCalled();
+});
+
+it("sends the role an Add candidate request by LinkedIn link, the same save as a link pasted in chat", async () => {
+  setToolActivityPreference("off");
+  const view = await renderFeedbackShell("group", ["running"], {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: "/app/g/group-1?view=contacts",
+  });
+  await view.click("Add candidate");
+  const link = document.body.querySelector<HTMLInputElement>('input[type="url"]')!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setValue?.call(link, "https://www.linkedin.com/in/synthetic-avery");
+    link.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await view.click("Add");
+  // The recruiter's own message to the role, so the role saves it as it saves a pasted link.
+  await vi.waitFor(() => expect(shellApi.send).toHaveBeenCalledTimes(1));
+  expect(shellApi.send.mock.calls[0]![0]).toMatchObject({
+    groupId: "group-1",
+    text: "Add this person to this role.\nLinkedIn: https://www.linkedin.com/in/synthetic-avery",
+  });
 });
 
 it("starts an unsent email draft from Contacts while preserving the current composer and native question", async () => {
@@ -3654,7 +3681,7 @@ it("starts an unsent email draft from Contacts while preserving the current comp
 });
 
 it.each(["user", "space", "thread", "role", "unmount"] as const)(
-  "does not start a contact lookup after its %s changes during the role check",
+  "does not ask for an email draft after its %s changes during the role check",
   async (change) => {
     setToolActivityPreference("off");
     const view = await renderFeedbackShell("group", undefined, {
@@ -3670,7 +3697,7 @@ it.each(["user", "space", "thread", "role", "unmount"] as const)(
       }),
     );
     await view.click(view.candidate.name ?? "");
-    await view.click("Find email");
+    await view.click("Email draft");
     if (change === "user") {
       shellApi.session = {
         data: { user: { id: "other-user", name: "Other recruiter", email: "other@example.test" } },
@@ -3695,7 +3722,7 @@ it.each(["user", "space", "thread", "role", "unmount"] as const)(
   },
 );
 
-it("deduplicates a pending contact lookup and retries an uncertain native follow-up with the same nonce", async () => {
+it("deduplicates a pending email-draft request and retries an uncertain native follow-up with the same nonce", async () => {
   setToolActivityPreference("off");
   const view = await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,
@@ -3709,38 +3736,16 @@ it("deduplicates a pending contact lookup and retries an uncertain native follow
     }),
   );
   await view.click(view.candidate.name ?? "");
-  await view.click("Find email");
+  await view.click("Email draft");
   await view.click(view.candidate.name ?? "");
-  await view.click("Find email");
+  await view.click("Email draft");
   expect(shellApi.followUp).toHaveBeenCalledTimes(1);
   await act(async () => reject(new Error("Receipt lost")));
   await view.click(view.candidate.name ?? "");
-  await view.click("Find email");
+  await view.click("Email draft");
   expect(shellApi.followUp).toHaveBeenCalledTimes(2);
   expect(shellApi.followUp.mock.calls[1]).toEqual(shellApi.followUp.mock.calls[0]);
   expect(shellApi.answer).not.toHaveBeenCalled();
-});
-
-it("keeps an uncertain contact lookup nonce across another successful candidate action", async () => {
-  setToolActivityPreference("off");
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    initialPath: "/app/g/group-1?view=contacts",
-  });
-  shellApi.followUp.mockRejectedValueOnce(new Error("Receipt lost"));
-  await view.click(view.candidate.name ?? "");
-  await view.click("Find email");
-  await view.click("Email draft");
-  await view.click(view.candidate.name ?? "");
-  await view.click("Find email");
-  expect(shellApi.followUp).toHaveBeenCalledTimes(3);
-  expect(shellApi.followUp.mock.calls[2]).toEqual(shellApi.followUp.mock.calls[0]);
-  expect(shellApi.followUp.mock.calls[1]![0].clientNonce).not.toBe(
-    shellApi.followUp.mock.calls[0]![0].clientNonce,
-  );
-  expect(shellApi.answer).not.toHaveBeenCalled();
-  expect(shellApi.send).not.toHaveBeenCalled();
 });
 
 it("sends candidate feedback from the default results workspace to Main without answering another native card", async () => {
@@ -4433,7 +4438,7 @@ it("shows the ongoing role search charge and hold from Results in the open conve
     },
   });
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent)
-    .toContain("0 found · target 10");
+    .toContain("0 counted · target 10");
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent).not.toContain("USD");
 });
 

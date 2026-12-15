@@ -16,6 +16,7 @@ import { Button, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web"
 import { ArrowRight, CalendarDays, ChevronRight, Inbox, Mail, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArtifactFileCard } from "../components/ArtifactFileCard";
+import { EmailBodyContent } from "../components/EmailBodyContent";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { fetchArtifactBytes } from "../lib/artifact-open";
 import type { RecruitingReadCache } from "../lib/recruiting-read-cache";
@@ -363,9 +364,11 @@ export function CorrespondenceEmails({
                   <Trans>Only the start of this email is shown.</Trans>
                 </p>
               ) : null}
-              <p className="whitespace-pre-wrap break-words">
-                {selected.body || t`Message body unavailable`}
-              </p>
+              {selected.body ? (
+                <EmailBodyContent body={selected.body} />
+              ) : (
+                <p>{t`Message body unavailable`}</p>
+              )}
               {selected.url ? (
                 <a href={selected.url} target="_blank" rel="noreferrer" className="underline">
                   <Trans>Open original email</Trans>

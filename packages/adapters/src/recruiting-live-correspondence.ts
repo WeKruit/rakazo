@@ -779,9 +779,21 @@ export async function refreshRecruitingCorrespondence(
             }
             const id = `${source.id}:${row.id}`;
             const attendees = guestEmails(row);
+            // The calendar's own owner and organizer are the recruiter, on every event; only
+            // another guest can make an event one of this role's interviews.
+            const guests = Array.isArray(row.attendees)
+              ? row.attendees.flatMap((value) => {
+                  const guest = record(value);
+                  return guest?.self !== true &&
+                    guest?.organizer !== true &&
+                    typeof guest?.email === "string"
+                    ? [guest.email]
+                    : [];
+                })
+              : [];
             if (
               !bookingIds.has(id) &&
-              !attendees.some((email) => contactEmails.has(email.toLowerCase()))
+              !guests.some((email) => contactEmails.has(email.toLowerCase()))
             )
               continue;
             const event = calendarRow(id, row, attendees);
@@ -798,6 +810,9 @@ export async function refreshRecruitingCorrespondence(
         output.status = "ready";
       }
       output.checkedAt = new Date().toISOString();
+      // This read of the source is current, so an earlier saved check of it no longer stands.
+      const connection = output.connections.find((connection) => connection.name === source.name);
+      if (connection) connection.checkIssue = null;
     } catch (error) {
       if (error instanceof IsolationError) throw error;
       output.partial = true;

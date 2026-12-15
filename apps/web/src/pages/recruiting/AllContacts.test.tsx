@@ -7,12 +7,14 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 
+const companySites = vi.hoisted(() => vi.fn(async () => ({ sites: [{ host: null }] })));
 const createPoolQuery = vi.hoisted(() => vi.fn());
 const poolPeople = vi.hoisted(() => vi.fn());
 const list = vi.hoisted(() => vi.fn());
 const facets = vi.hoisted(() => vi.fn(async (_input: object, _options: { signal: AbortSignal }) => ({ roles: [], statuses: [], tags: [] })));
 vi.mock("../../lib/rpc", () => ({
   rpc: {
+    links: { companySites },
     admin: { poolPeople, createPoolQuery },
     recruiting: { contacts: { list, facets } },
   },
@@ -79,10 +81,13 @@ it("reveals secondary fields without refetching contacts and retains them when p
     expect(headers()).toEqual([
       "",
       "Name",
+      "Contact",
       "Profiles",
       "Roles",
       "Current role",
       "Company",
+      "Industry",
+      "Skills",
       "Status",
       "Last contacted",
     ]);
@@ -208,9 +213,11 @@ it("keeps staff profile previews out of account navigation, Kruit, CRM and saved
   list.mockClear();
   facets.mockClear();
   poolPeople.mockClear();
+  companySites.mockClear();
   poolPeople.mockResolvedValue({
     items: ["one", "two"].map((id) => ({
       name: `Staff profile ${id}`,
+      company: "Pool only company",
       title: "Engineer",
       personKey: `crm:${id}`,
       noteKey: `crm:${id}`,
@@ -242,7 +249,7 @@ it("keeps staff profile previews out of account navigation, Kruit, CRM and saved
     });
     expect(poolPeople.mock.calls[0]?.[0].filters.company).toBeUndefined();
     expect(view.querySelector('[role="checkbox"]')).toBeNull();
-    const open = [...view.querySelectorAll("button")].find((b) => b.textContent === "Staff profile one")!;
+    const open = view.querySelector<HTMLButtonElement>('button[aria-label="Staff profile one"]')!;
     await act(async () => open.click());
     const drawer = () => document.querySelector('[data-testid="recruiting-detail-panel"]');
     await act(async () => {
@@ -253,6 +260,7 @@ it("keeps staff profile previews out of account navigation, Kruit, CRM and saved
     expect(drawer()?.textContent).toContain("Staff profile two");
     expect(path).toBe(start);
     expect(setSelectedContact).not.toHaveBeenCalled();
+    expect(companySites).not.toHaveBeenCalled();
     expect(list).not.toHaveBeenCalled();
     expect(facets).not.toHaveBeenCalled();
     expect(cache.client.getQueryCache().getAll().some((q) => q.state.data !== undefined)).toBe(false);

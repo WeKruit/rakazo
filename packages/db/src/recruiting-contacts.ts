@@ -28,6 +28,7 @@ import {
   storedRecruitingRoleBindings,
 } from "./recruiting-candidate-identities.js";
 import { productMailSql } from "./recruiting-product-mail.js";
+import { withCompanyFacts } from "./recruiting-saved-profiles.js";
 
 /**
  * Everyone in the account's open roles and its synced CRM, one row per person.
@@ -495,6 +496,8 @@ function filterSql(actor: Actor, filters: RecruitingContactFilters, dates: DateC
       )})`,
     );
   }
+  if (filters.personKeys?.length)
+    where.push(Prisma.sql`p.person_key IN (${Prisma.join(filters.personKeys)})`);
   if (filters.statuses?.length)
     where.push(Prisma.sql`p.status IN (${Prisma.join(filters.statuses)})`);
   if (filters.roleIds?.length)
@@ -843,8 +846,7 @@ export async function listRecruitingContactsInTransaction(
   const tagsByKey = new Map(tags.map((row) => [row.person_key, row.tags]));
   const profilesByKey = new Map(profiles.map((row) => [row.person_key, row]));
   const iso = (date: Date | null) => (date ? date.toISOString() : null);
-  return {
-    items: rows.map((row) => {
+  const items = rows.map((row) => {
       const saved = profilesByKey.get(row.person_key);
       const profile = saved?.profile;
       const parsed =
@@ -891,7 +893,21 @@ export async function listRecruitingContactsInTransaction(
         lastContactedAt: iso(row.last_contacted),
         lastRepliedAt: iso(row.last_replied),
       };
-    }),
+    });
+  await withCompanyFacts(prisma, items.flatMap((item) => (item.savedProfile ? [item.savedProfile] : [])));
+  // A homepage the company table gave links the shown company when the profile had none.
+  for (const item of items) {
+    if (item.companyWebsiteUrl || !item.company || !item.savedProfile) continue;
+    const name = item.company.trim().toLowerCase();
+    const sites = new Set(
+      item.savedProfile.experience
+        .filter((job) => job.company_name?.trim().toLowerCase() === name && job.company_url)
+        .map((job) => job.company_url!),
+    );
+    if (sites.size === 1) item.companyWebsiteUrl = [...sites][0]!;
+  }
+  return {
+    items,
     total,
     nextCursor: offset + rows.length < total ? String(offset + rows.length) : null,
   };

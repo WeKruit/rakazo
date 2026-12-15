@@ -132,6 +132,51 @@ describePostgres("operator alerts (PostgreSQL)", () => {
     }
   });
 
+  it("warns before the sending address pool runs short for new accounts", async () => {
+    const rule = OPERATOR_ALERT_RULES.find((candidate) => candidate.key === "mailbox_pool_low")!;
+    const id = `alert-pool-${process.pid}-${Date.now()}`;
+    const now = { prisma, now: new Date() };
+    const free = await prisma.sendingMailboxAssignment.count({
+      where: { userId: null, pooledAt: { not: null } },
+    });
+    const perAccount = (await prisma.accountPlan.findUniqueOrThrow({ where: { id: "free" } }))
+      .mailboxLimit!;
+    await prisma.user.create({ data: { id, name: "A", email: `${id}@example.test` } });
+    const enough = Math.max(0, 3 * perAccount - free);
+    await prisma.sendingMailboxAssignment.createMany({
+      data: Array.from({ length: enough }, (_, i) => ({
+        email: `${id}-${i}@pool.example.test`,
+        userId: null,
+        assignedByUserId: id,
+        pooledAt: new Date(),
+      })),
+    });
+    try {
+      expect(await rule.check(now)).toBeNull();
+      // One new account takes its addresses: fewer than three accounts' worth are left.
+      const left = free + enough - perAccount;
+      const taken = await prisma.sendingMailboxAssignment.findMany({
+        where: { userId: null, pooledAt: { not: null } },
+        select: { email: true },
+        take: perAccount,
+      });
+      await prisma.sendingMailboxAssignment.updateMany({
+        where: { email: { in: taken.map((row) => row.email) } },
+        data: { userId: id },
+      });
+      expect(await rule.check(now)).toBe(
+        `${left} free sending addresses left in the pool, enough for ${Math.floor(left / perAccount)} more new accounts (each takes ${perAccount}). Add more with deployment.addPoolMailboxes (docs/deploy/README.md).`,
+      );
+    } finally {
+      await prisma.sendingMailboxAssignment.updateMany({
+        where: { userId: id },
+        data: { userId: null },
+      });
+      await prisma.sendingMailboxAssignment.deleteMany({ where: { assignedByUserId: id } });
+      await prisma.user.delete({ where: { id } });
+    }
+  });
+
   it("names open people-search requests the search service refused until they stop", async () => {
     const rule = OPERATOR_ALERT_RULES.find((candidate) => candidate.key === "people_search_refused")!;
     const id = `alert-refusal-${process.pid}-${Date.now()}`;

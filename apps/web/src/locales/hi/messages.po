@@ -6981,3 +6981,7 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr ""
+
+#: src/components/EmailBodyContent.tsx
+msgid "Show quoted text"
+msgstr "उद्धृत पाठ दिखाएं"

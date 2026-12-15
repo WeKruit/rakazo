@@ -12,11 +12,12 @@ import {
   type PrismaClient,
   recruitingGlobalGroupId,
   roleReportEvidence,
+  roleRequestState,
   roleSourceNonce,
   setRecruitingRoleArchived,
   submitConversationInput,
 } from "@rakazo/db";
-import { openRecruitingRoles } from "../recruiting/roles/open-recruiting-roles.js";
+import { archivedRecruitingRoles, openRecruitingRoles } from "../recruiting/roles/open-recruiting-roles.js";
 import {
   confirmRoleOpeningDelivery,
   copyRecruiterMessageToRole,
@@ -65,7 +66,7 @@ function originalHandoffId(body?: string) {
   return id && id !== "none" ? id : undefined;
 }
 
-type Endpoint = { address: string; label: string; threadId: string };
+type Endpoint = { address: string; label: string; threadId: string; groupId?: string | null };
 const settings = JSON.stringify({
   crossSessionInbound: "accept",
   autoUploadSessions: false,
@@ -166,13 +167,14 @@ export async function openClaudePeer(scope: PeerScope) {
     if (home) {
       const roles = await prisma.recruitingRole.findMany({
         where: openRecruitingRoles(actor),
-        select: { id: true, title: true, sourceThreadId: true },
+        select: { id: true, title: true, sourceThreadId: true, sourceThread: { select: { groupId: true } } },
         orderBy: { title: "asc" },
       });
       return roles.map((r) => ({
         address: `role-${r.id}`,
         label: r.title,
         threadId: r.sourceThreadId,
+        groupId: r.sourceThread.groupId,
       }));
     }
     if (!role) return [];
@@ -266,6 +268,20 @@ export async function openClaudePeer(scope: PeerScope) {
     recruiting,
     addresses,
     prepareSend,
+    /** The role's find-N request as stored now (the one count read), for a forward's result. */
+    async roleNow(to: string) {
+      const target = await endpointFor(to);
+      if (!target || !to.startsWith("role-")) return undefined;
+      const state = await roleRequestState(prisma, actor, to.slice("role-".length));
+      return state
+        ? { target: state.target, counted: state.counted, remaining: state.remaining, searching: state.searching, stopped: state.stopped }
+        : undefined;
+    },
+    /** The role card for an address Kruit forwards to: the conversation the recruiter opens. */
+    async roleCard(to: string) {
+      const target = await endpointFor(to);
+      return target?.groupId ? { groupId: target.groupId, title: target.label } : undefined;
+    },
     async started(pid: number) {
       const identity = await processIdentity(pid);
       if (!identity)
@@ -509,7 +525,7 @@ export async function openClaudePeer(scope: PeerScope) {
     async archivedRoles() {
       if (!home) throw new Error("Archived roles are available in Kruit.");
       const roles = await prisma.recruitingRole.findMany({
-        where: { ...openRecruitingRoles(actor), archivedAt: { not: null } },
+        where: archivedRecruitingRoles(actor),
         select: {
           id: true,
           title: true,
@@ -526,27 +542,12 @@ export async function openClaudePeer(scope: PeerScope) {
           archivedAt: r.archivedAt,
         }));
     },
-    /** The sidebar's Archive, from Kruit: one write with the page (setRecruitingRoleArchived). */
-    async archiveRole(roleId: string) {
-      if (!home) throw new Error("A role can be archived from Kruit.");
-      const role = await prisma.recruitingRole.findFirst({
-        where: { ...openRecruitingRoles(actor), id: roleId },
-        select: { revision: true },
-      });
-      if (!role) throw new Error("The selected role is not an open role of this recruiter.");
-      const saved = await setRecruitingRoleArchived(
-        prisma,
-        { ...actor, email: "", isDeploymentOwner: false },
-        { operation: "archive", roleId, expectedRevision: role.revision },
-      );
-      return { status: "archived", roleId, title: saved.role.title };
-    },
     async restoreRole(roleId: string) {
       if (!home) throw new Error("A role can be restored from Kruit.");
-      const scope = openRecruitingRoles(actor);
+      const scope = archivedRecruitingRoles(actor);
       const role = await prisma.recruitingRole.findFirst({
         where: {
-          ...actor,
+          ...scope,
           id: roleId,
           sourceThread: { ...scope.sourceThread, activeRecruitingRoleId: roleId },
         },

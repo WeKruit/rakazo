@@ -133,6 +133,7 @@ export * from "./pipedream-connector.js";
 export * from "./railway-sandbox.js";
 export * from "./realtime.js";
 export * from "./recruiting/candidates/candidate-contact.js";
+export * from "./recruiting/candidates/candidate-email-lookup.js";
 export * from "./recruiting/candidates/company-site.js";
 export * from "./recruiting/candidates/favicon.js";
 export * from "./recruiting/candidates/organization-logos.js";

@@ -5,9 +5,10 @@ import { isDeploymentOwnerUser, roleSearchRequirementsSnapshot } from "@rakazo/d
 import { savedProfileTexts } from "../../../recruiting/candidates/rejudge-saved.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
 import { type ConnectorCatalogDeps, readDefinition } from "../connector/catalog.js";
-import type { ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
+import type { ActionToolDefinition, ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { candidatesTool } from "./candidates.js";
 import { crmImportTool } from "./crm-import.js";
+import { recruitingToolText } from "./definition.js";
 import { feedbackTool } from "./feedback.js";
 import { personalSkillsTool } from "./personal-skills.js";
 import { recordTools } from "./records.js";
@@ -77,6 +78,7 @@ export function recruitingCatalog(
               threadId: scope.threadId,
               botId: scope.botId,
               runId: call.operationId,
+              invocationId: call.invocationId,
               roleId: roleId!,
               requirementsRevision: revision,
               candidateKeys: saved,
@@ -127,10 +129,19 @@ export function recruitingCatalog(
           call,
         );
       });
+      // The Contacts page's Export from chat runs the same contacts read and file post
+      // (a tool named for the action: the export as an operation flag went unused on stage 12-15).
+      const exportPeople: ActionToolDefinition = {
+        ...candidates,
+        name: "recruiting_export_people",
+        ...recruitingToolText("recruiting_export_people"),
+        run: (args, call) => candidates.run({ ...args, operation: "contacts", export: true }, call),
+      };
       return [
         role,
         research,
         candidates,
+        exportPeople,
         feedback,
         scheduling,
         crmImport,

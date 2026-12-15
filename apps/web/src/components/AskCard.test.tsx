@@ -708,3 +708,30 @@ it("shows the suggested answer gray in the empty answer box and fills it with Ta
     act(() => root.unmount());
   }
 });
+
+it("names a described choice by its label and describes it with its description", () => {
+  // Stage walk 12-15: the description inside the button became part of its name, so pressing
+  // the choice by its label ("Count only once confirmed") found no button.
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Which requirement should change?",
+    status: "pending",
+    actions: [
+      { id: "choice-1", label: "Widen NYC to the metro area", description: "12 people fail only this" },
+      { id: "choice-2", label: "Keep all three" },
+    ],
+  };
+  try {
+    act(() => root.render(<AskCard block={block} canAnswer onAnswer={vi.fn()} />));
+    const choice = container.querySelector<HTMLButtonElement>('button[aria-label="Widen NYC to the metro area"]')!;
+    expect(choice).not.toBeNull();
+    const described = document.getElementById(choice.getAttribute("aria-describedby")!);
+    expect(described?.textContent).toBe("12 people fail only this");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

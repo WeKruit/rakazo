@@ -1,7 +1,7 @@
 import { requestPeople } from "./recruiting-request-count.js";
 import { pendingRoundDirections } from "./recruiting-round-direction.js";
 import { requestRoundYield } from "./recruiting-round-yield.js";
-import type { RecruitingBriefDraft, RecruitingCriterion, Actor, ExaRunBinding, RecruitingCandidateQualification } from "@rakazo/contracts";
+import type { RecruitingBriefDraft, RecruitingCriterion, Actor, ExaRunBinding, RecruitingCandidateQualification, RecruitingRequirementOutcome } from "@rakazo/contracts";
 import {
   recruitingSearchBriefMarkdown,
   MIN_SEARCH_RUN_USD,
@@ -59,17 +59,36 @@ export function exaQualification(
   return evaluateExaRequirements(raw, criteria);
 }
 
-/** The current hard requirements the search has not confirmed with sourced evidence for a person. */
-export function unconfirmedRequirements(raw: unknown, criteria: readonly Criterion[]): string[] {
+/**
+ * Each current hard requirement's outcome for one person, from the same saved finding the count
+ * reads: met (sourced confirmation, or the language check met it), not met (sourced contradiction)
+ * or open. Results shows it per requirement; who counts derives from it too.
+ */
+export function requirementOutcomes(
+  raw: unknown,
+  criteria: readonly Criterion[],
+): RecruitingRequirementOutcome[] {
   const findings = (Array.isArray(record(raw)?.hardCriteria) ? (record(raw)!.hardCriteria as unknown[]) : []).map(record);
-  return criteria.flatMap((criterion) => {
+  return criteria.map((criterion) => {
     const matches = findings.filter((f) => f?.id === criterion.id && f.statement === criterion.statement);
     const finding = matches.length === 1 ? matches[0] : undefined;
-    return (finding?.status === "confirmed" && nonempty(finding.evidence) && sourced(finding.sourceUrls)) ||
-      (!pendingVerificationReason(criterion, finding ?? undefined) && languageDecided(criterion, finding))
-      ? []
-      : [criterion.statement];
+    const pending = pendingVerificationReason(criterion, finding ?? undefined);
+    const cited = nonempty(finding?.evidence) && sourced(finding?.sourceUrls);
+    const status: RecruitingRequirementOutcome["status"] =
+      (finding?.status === "confirmed" && cited) || (!pending && languageDecided(criterion, finding))
+        ? "met"
+        : finding?.status === "contradicted" && cited && !pending
+          ? "not_met"
+          : "open";
+    return { id: criterion.id, statement: criterion.statement, status };
   });
+}
+
+/** The current hard requirements the search has not confirmed with sourced evidence for a person. */
+export function unconfirmedRequirements(raw: unknown, criteria: readonly Criterion[]): string[] {
+  return requirementOutcomes(raw, criteria).flatMap((outcome) =>
+    outcome.status === "met" ? [] : [outcome.statement],
+  );
 }
 
 /** A spoken-language requirement the configured language check met on this sourced person. */
@@ -152,7 +171,7 @@ function evaluateExaRequirements(
 }
 
 /** The person can qualify on this role only while their Results mark allows it. */
-export function currentCandidateQualification(
+function countQualification(
   consideration: unknown,
   actor: Owner,
   verdict: unknown,
@@ -181,6 +200,21 @@ export function currentCandidateQualification(
     reason: `The search graded this person ${grade}.`,
     ...(unconfirmed ? { unconfirmed } : {}),
   };
+}
+
+/** The person's qualification, with each current hard requirement's outcome for Results. */
+export function currentCandidateQualification(
+  consideration: unknown,
+  actor: Owner,
+  verdict: unknown,
+  evidence: unknown,
+  hardCriteria: readonly Criterion[],
+  grade?: string | null,
+): CandidateQualification {
+  const qualification = countQualification(consideration, actor, verdict, evidence, hardCriteria, grade);
+  return hardCriteria.length
+    ? { ...qualification, requirements: requirementOutcomes(evidence, hardCriteria) }
+    : qualification;
 }
 
 export type RecruitingRequestProgress = import("@rakazo/contracts").RecruitingRequestProgress;
@@ -285,8 +319,8 @@ export async function roleHardRequirementsSnapshot(db: ReadDb, scope: Scope | { 
 }
 
 export async function roleSearchRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
-  const [row] = await db.$queryRaw<{ revision: number; criteria: RecruitingCriterion[]; brief: RecruitingBriefDraft | null }[]>(Prisma.sql`
-    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria, v.brief
+  const [row] = await db.$queryRaw<{ revision: number; criteria: RecruitingCriterion[]; brief: RecruitingBriefDraft | null; ideals: unknown }[]>(Prisma.sql`
+    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria, v.brief, v.ideals
     FROM recruiting_roles r JOIN recruiting_role_revisions v ON v.id=r."currentRevisionId"
     WHERE r.id=${scope.roleId} ${"userId" in scope ? Prisma.sql`AND r."userId"=${scope.userId} AND r."spaceId"=${scope.spaceId}` : Prisma.empty}
   `);

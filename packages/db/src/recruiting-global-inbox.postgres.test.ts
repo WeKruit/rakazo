@@ -470,6 +470,22 @@ suite("stored global Inbox projection", () => {
     ]);
     expect(detail.items[0]?.email.snippet).toBe(false);
   });
+  it("lists an HTML body by what it says and keeps the exact body for the open thread", async () => {
+    const html = message("html-body", {
+      body: `<!DOCTYPE html><html><head><title>Re: Role</title></head><body><div>Hi Avery,</div><div><br /></div><div>htmlNeedle ${"x".repeat(400)}</div></body></html>`,
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [html],
+      observedAt: new Date("2026-10-02T00:00:00Z"),
+    });
+    const page = await read({ query: "htmlNeedle" });
+    expect(page.items[0]?.email.body.startsWith("Hi Avery,")).toBe(true);
+    expect(page.items[0]?.email.body).not.toContain("<");
+    expect(page.items[0]?.email.snippet).toBe(true);
+    const detail = await read({ thread: { roleId, key: page.items[0]!.key } });
+    expect(detail.items[0]?.email.body).toBe(html.body);
+  });
   it("retains original attachments from older observations without downgrading newer content or descriptors", async () => {
     for (const duplicate of [false, true]) {
       const id = `out-of-order-${duplicate}`;

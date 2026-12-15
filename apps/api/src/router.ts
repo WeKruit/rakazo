@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { Router } from "@orpc/server";
 import { implement, ORPCError } from "@orpc/server";
 import type {
   AdapterContext,
@@ -79,6 +80,7 @@ import {
   ensureComputerWorkspaceLayout,
   estimateCatalogTokenCostUsd,
   executeCandidateContact,
+  executeCandidateEmailLookup,
   executeRecruitingSequence,
   expireComputerControl,
   fillRecruitingRoleProfiles,
@@ -343,6 +345,7 @@ import {
   memoryHistory,
   requireMemoryBot,
   requireMemoryGroup,
+  savePreferencesFile,
   updateMemoryDocument,
   wakeRoleOnMemoryEdit,
 } from "./memory-revisions.js";
@@ -366,6 +369,7 @@ import {
   deleteRecruitingCandidateNote,
   deleteRecruitingReminder,
   editRecruitingCriteria,
+  editRecruitingRoleIdeals,
   getRecruitingCorrespondence,
   getRecruitingCrmData,
   getRecruitingRoleCampaign,
@@ -872,15 +876,19 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
   if (submitted) await deps.events.wakeSessions([submitted.sessionId]);
 }
 
-export function createRouter(deps: RouterDeps) {
-  const os = implement(appContract).$context<{
-    actor: Actor | null;
-    /** The signed-in session, so a push token ends with the session that registered it. */
-    sessionId?: string;
-    signal?: AbortSignal;
-    /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
-    stillAuthorized?: () => Promise<boolean>;
-  }>();
+type RouterContext = {
+  actor: Actor | null;
+  /** The signed-in session, so a push token ends with the session that registered it. */
+  sessionId?: string;
+  signal?: AbortSignal;
+  /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
+  stillAuthorized?: () => Promise<boolean>;
+};
+
+// Typed by the contract it implements: the inferred router type grew past what the compiler
+// will serialize (TS7056).
+export function createRouter(deps: RouterDeps): Router<typeof appContract, RouterContext> {
+  const os = implement(appContract).$context<RouterContext>();
   const ownProfile = deps.ownProfile ?? createOwnProfile(deps.prisma);
   const repos = createRepos(deps.prisma);
   const onboardingDeps = { prisma: deps.prisma, events: deps.events, connectors: deps.connectors };
@@ -4208,6 +4216,19 @@ export function createRouter(deps: RouterDeps) {
           input.command,
         ),
       ),
+      findEmails: authed.recruiting.findEmails.handler(async ({ context, input }) =>
+        executeCandidateEmailLookup(
+          {
+            prisma: deps.prisma,
+            connectors: deps.connectors,
+            stillAuthorized: async () => !context.stillAuthorized || context.stillAuthorized(),
+            reauthorize: () => resolveThreadTarget(deps.prisma, context.actor, input),
+          },
+          context.actor,
+          await resolveThreadTarget(deps.prisma, context.actor, input),
+          input.command,
+        ),
+      ),
       accountView: authed.recruiting.accountView.handler(async ({ context, input }) =>
         readRecruitingAccountView(
           {
@@ -4530,6 +4551,15 @@ export function createRouter(deps: RouterDeps) {
         const target = { threadId: input.threadId };
         const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
+        await notifyRecruitingChange(deps, context.actor, input.threadId);
+        const edit = await requirementsEdit(deps.prisma, before, saved);
+        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
+        return saved;
+      }),
+      editIdeals: authed.recruiting.editIdeals.handler(async ({ context, input }) => {
+        const target = { threadId: input.threadId };
+        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
+        const saved = await editRecruitingRoleIdeals(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
         const edit = await requirementsEdit(deps.prisma, before, saved);
         await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
@@ -6714,6 +6744,11 @@ export function createRouter(deps: RouterDeps) {
         if (!removed) throw new ORPCError("NOT_FOUND");
         return { ok: true as const };
       }),
+      savePreferences: authed.standingChoices.savePreferences.handler(({ context, input }) =>
+        savePreferencesFile(deps, context.actor, input, (edit) =>
+          wakeRoleOnMemoryEdit(deps, context.actor, edit),
+        ),
+      ),
     },
     artifacts: {
       list: authed.artifacts.list.handler(async ({ context, input }) => {

@@ -2,14 +2,17 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCandidate, RecruitingCorrespondence } from "@rakazo/contracts";
 import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Bookmark, Sparkles, Upload } from "lucide-react";
+import { Bookmark, Sparkles, Upload, UserPlus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ListPager } from "../../components/ListPager";
 import { rpc } from "../../lib/rpc";
+import { AddCandidateDialog } from "./AddCandidateDialog";
 import { CandidateDirectory } from "./CandidateDirectory";
 import type { ShortlistWeekFilter } from "./dashboard-drilldown";
 import { isInShortlistWeek } from "./dashboard-drilldown";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
+import { BulkFindEmail, emailLookup } from "./FindEmail";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { ProfileMailIcon } from "./ProfileMailIcon";
 import type { ProfileCriterionRevision } from "./profile";
@@ -42,7 +45,6 @@ export type SourcedCandidateActions = {
   setShortlist: (candidate: RecruitingCandidate, shortlisted: boolean) => Promise<boolean>;
   /** Asks the role chat for a draft to approve; never sends. */
   sendEmail?: (candidate: RecruitingCandidate) => void;
-  findEmail?: (candidate: RecruitingCandidate) => void;
   /** The full saved evidence, assessment and feedback for the result. */
   openEvidence: (candidate: RecruitingCandidate, trigger: HTMLElement) => void;
   selectedKey?: string;
@@ -53,6 +55,9 @@ export type SourcedCandidateActions = {
  * columns and one row per person. Each source renders when it loads and retries on its own; a row
  * opens the person in the detail panel beside the page.
  */
+/** Rows on one page of a role's list, as on all candidates. */
+const PAGE_SIZE = 50;
+
 export function ContactsTab(
   props: RecruitingTabProps & {
     sourced?: SourcedCandidatesRead & SourcedCandidateActions;
@@ -61,6 +66,8 @@ export function ContactsTab(
     criterionRevision?: ProfileCriterionRevision;
     onRefine?: () => void;
     onImport?: (files: FileList) => void;
+    /** Sends the role a request to add one person by LinkedIn link or by hand. */
+    onAddCandidate?: (message: string) => void;
     /** The role's ticked people and what can be asked about them in its chat. */
     selectionActions?: { roleTitle: string; onAskChat?: (message: string) => void };
   },
@@ -68,6 +75,7 @@ export function ContactsTab(
   const { t } = useLingui();
   const detail = useRecruitingDetail();
   const importInput = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
   const { sourced } = props;
   const [lookupReload, setLookupReload] = useState(0);
   const saved = useSavedCorrespondence(
@@ -106,6 +114,17 @@ export function ContactsTab(
     [list.rows, filter, props.roleId],
   );
   const loadedCount = rows.length;
+  // One page of the list at a time (the same pager as all candidates); a page past the loaded rows
+  // asks the list for its next server pages.
+  const [page, setPage] = useState(0);
+  const pageScope = JSON.stringify([props.roleId, sourced?.query, filter]);
+  useEffect(() => setPage(0), [pageScope]);
+  const offset = page * PAGE_SIZE;
+  const pageRows = useMemo(() => rows.slice(offset, offset + PAGE_SIZE), [rows, offset]);
+  useEffect(() => {
+    if (rows.length >= offset + PAGE_SIZE) return;
+    if (list.more.hasMore && !list.more.loadingMore && !list.more.moreFailed) list.more.loadMore();
+  }, [rows.length, offset, list.more]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const selectionScope = JSON.stringify([props.roleId, sourced?.query]);
   useEffect(() => setSelected(new Set()), [selectionScope]);
@@ -115,6 +134,10 @@ export function ContactsTab(
       ? null
       : rows.length
     : list.total;
+  const pageCount = Math.max(
+    1,
+    Math.ceil((total ?? rows.length + (list.more.hasMore ? 1 : 0)) / PAGE_SIZE),
+  );
   const unmatched = filter
     ? []
     : lookups.filter(
@@ -141,6 +164,13 @@ export function ContactsTab(
   const loading = !failures.length && Boolean(list.sourced?.loading || list.crmRead.loading);
   const empty = !loading && !failures.length && !rows.length;
   const role = { roleId: props.roleId, spaceId: props.spaceId, conversation: props.conversation };
+  const findEmails =
+    sourced && props.conversation
+      ? emailLookup(props.conversation, props.roleId, () => {
+          setLookupReload((value) => value + 1);
+          sourced.retry();
+        })
+      : undefined;
 
   function target(index: number, row = rows[index]): RecruitingDetailTarget | undefined {
     if (!row) return undefined;
@@ -174,7 +204,7 @@ export function ContactsTab(
         ? {
             actions: {
               ...(sourced.sendEmail ? { emailDraft: () => sourced.sendEmail!(candidate) } : {}),
-              ...(sourced.findEmail ? { findEmail: () => sourced.findEmail!(candidate) } : {}),
+              ...(findEmails ? { findEmail: () => findEmails([candidate.candidateKey]) } : {}),
               ...(candidate.origin !== "recruiter_outreach" && {
                 shortlist: {
                   shortlisted: candidate.shortlisted,
@@ -207,7 +237,7 @@ export function ContactsTab(
           (row.sourced != null && holders.has(`sourced:${row.sourced.candidateKey}`)) ||
           (row.crm != null && holders.has(`crm:${row.crm.candidateId}`)),
         open: (_row: RoleCandidate, index: number, trigger: HTMLElement) =>
-          openRow(index, trigger, "resume"),
+          openRow(offset + index, trigger, "resume"),
       }
     : undefined;
   const openId = detail?.current?.person.candidateId;
@@ -253,19 +283,23 @@ export function ContactsTab(
           data-count-value={total}
           data-count-scope={filter || !(sourced?.includeCrm ?? true) || sourced?.unscoredThreadId ? "filtered" : "role"}
         >
-          <Plural value={total} _1="# person" other="# people" />
+          <Plural value={total} _1="# person listed" other="# people listed" />
         </p>
       ) : null}
-      {total !== null && total > rows.length && rows.length ? (
-        <p>
-          <Trans>Showing the first {rows.length}</Trans>
-        </p>
+      {props.onAddCandidate ? (
+        <Button size="sm" variant="outline" className="ml-auto" onClick={() => setAdding(true)}>
+          <UserPlus size={14} aria-hidden />
+          <Trans>Add candidate</Trans>
+        </Button>
+      ) : null}
+      {props.onAddCandidate ? (
+        <AddCandidateDialog open={adding} onOpenChange={setAdding} onAdd={props.onAddCandidate} />
       ) : null}
       {props.onImport ? (
         <Button
           size="sm"
           variant="outline"
-          className="ml-auto"
+          className={props.onAddCandidate ? undefined : "ml-auto"}
           onClick={() => importInput.current?.click()}
         >
           <Upload size={14} aria-hidden />
@@ -289,7 +323,7 @@ export function ContactsTab(
         <Button
           size="sm"
           variant="outline"
-          className={props.onImport ? undefined : "ml-auto"}
+          className={props.onImport || props.onAddCandidate ? undefined : "ml-auto"}
           onClick={props.onRefine}
         >
           <Sparkles size={14} aria-hidden />
@@ -339,18 +373,37 @@ export function ContactsTab(
           roleTitle={props.selectionActions.roleTitle}
           onAskChat={props.selectionActions.onAskChat}
           onClear={() => setSelected(new Set())}
-        />
+        >
+          {findEmails ? (
+            <BulkFindEmail
+              find={findEmails}
+              candidates={chosen.flatMap((row) =>
+                row.sourced && !row.email && !lookupsFor(row).some((contact) => contact.emails.length)
+                  ? [row.sourced]
+                  : [],
+              )}
+            />
+          ) : null}
+        </SelectedCandidatesBar>
       ) : null}
       {rows.length ? (
         <CandidateDirectory
           selection={props.selectionActions ? { keys: selected, set: setSelected } : undefined}
           showQualification={Boolean(sourced)}
-          rows={rows}
-          footer={loading ? null : <LoadMore pages={list.more} />}
-          onEndReached={
-            !loading && list.more.hasMore && !list.more.loadingMore && !list.more.moreFailed
-              ? list.more.loadMore
-              : undefined
+          rows={pageRows}
+          footer={
+            loading ? null : pageCount > 1 ? (
+              <div className="flex justify-end pt-2">
+                <ListPager
+                  page={page}
+                  pageCount={pageCount}
+                  onPage={setPage}
+                  disabled={list.more.loadingMore}
+                />
+              </div>
+            ) : (
+              <LoadMore pages={list.more} />
+            )
           }
           criterionRevision={props.criterionRevision}
           toolbar={toolbar}
@@ -361,7 +414,7 @@ export function ContactsTab(
                 (!detail && row.sourced && sourced?.selectedKey === row.sourced.candidateKey),
             )?.key
           }
-          onOpen={(_row, index, trigger) => openRow(index, trigger)}
+          onOpen={(_row, index, trigger) => openRow(offset + index, trigger)}
           resume={resume}
           renderActions={(row, index) => {
             const candidate = row.sourced;
@@ -401,7 +454,7 @@ export function ContactsTab(
                       variant="outline"
                       aria-label={t`Email contact permissions for ${name}`}
                       onClick={() => {
-                        const next = target(index);
+                        const next = target(offset + index);
                         if (next) detail.open(next);
                       }}
                     >
@@ -421,7 +474,7 @@ export function ContactsTab(
                     <Button
                       size="sm"
                       onClick={() => {
-                        const next = target(index);
+                        const next = target(offset + index);
                         if (next) detail.open({ ...next, view: "thread" });
                       }}
                     >
