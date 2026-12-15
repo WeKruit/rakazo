@@ -615,6 +615,9 @@ export function AccountRecruitingView({
         ) : null}
         {view !== "routines" && !allContacts && !adminView && !roleId ? (
           <NativeSelect
+            // A fixed width: sized to its longest role title, it grew when roles loaded and
+            // moved the header (Emails CLS 0.27 on stage 12-15).
+            className="w-64 max-w-full"
             aria-label={t`Role`}
             value={
               scopedGroupId
