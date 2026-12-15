@@ -536,7 +536,8 @@ function toPlainAgentTool(
       if (tool.name === "recruiting_role")
         return normalizeRecruitingRoleArgs(raw, new Date().toISOString());
       // The server fills sources and names the people; an empty list reaches it for a precise error.
-      if (tool.name === "recruiting_feedback") {
+      // An interview outcome names no people and no sources.
+      if (tool.name === "recruiting_feedback" && raw.target !== "interview") {
         const { candidateKeys, ...rest } = raw;
         return {
           ...rest,

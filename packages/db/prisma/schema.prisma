@@ -1871,6 +1871,7 @@ model TicketComment {
 
 model RecruitingRole {
   interviewRead RecruitingInterviewRead?
+  interviewOutcomes RecruitingInterviewOutcome[]
   inboxMessages RecruitingInboxMessage[]
   campaigns RecruitingRoleCampaign[]
   campaignInterest RecruitingCampaignInterest[]
@@ -2942,6 +2943,33 @@ model RecruitingInterviewEvent {
   @@id([roleId, eventId])
   @@index([roleId, start], map: "recruiting_interview_events_role_start")
   @@map("recruiting_interview_events")
+}
+
+/// What came of one of a role's interviews (round, outcome, feedback, next step), recorded by the
+/// recruiter on the Interview page or by the role agent from the recruiter's answer: one write
+/// (recordRecruitingInterviewOutcome). An ended interview without a row is waiting for feedback.
+model RecruitingInterviewOutcome {
+  roleId String
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  eventId String
+  userId String
+  spaceId String
+  candidateKey String?
+  round Int
+  /// advance | offer | hold | pass | no_show | withdrew
+  outcome String
+  feedback String?
+  nextStep String?
+  /// recruiter | agent
+  recordedBy String
+  /// The recruiter's message the agent recorded it from, when it did.
+  sourceMessageId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([roleId, eventId])
+  @@index([userId, spaceId, roleId])
+  @@map("recruiting_interview_outcomes")
 }
 
 /// A private, guest-less busy event on the recruiter's calendar for an interview time proposed to a

@@ -956,6 +956,8 @@ export interface WebSearchHit {
 export interface WebFetchRequest {
   url: string;
   maxChars?: number;
+  /** Where in the page's text this read starts (0 by default). */
+  startIndex?: number;
   signal?: AbortSignal;
 }
 

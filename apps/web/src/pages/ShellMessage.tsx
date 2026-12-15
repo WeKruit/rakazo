@@ -33,6 +33,7 @@ const AskCard = lazyPanel(() =>
 );
 
 import { CandidateSubsetReport } from "./recruiting/CandidateSubsetReport";
+import { InterviewOutcomeCard } from "./recruiting/InterviewOutcome";
 import { ReplyFeedbackForm } from "./shell/ReplyFeedbackForm";
 import { CollaborationMarker } from "../components/ai/CollaborationMarker";
 
@@ -778,6 +779,8 @@ export const MessageView = memo(function MessageView({
         }
         if (block.kind === "candidate_subset" && message.role === "bot")
           return <CandidateSubsetReport key={i} result={block.result} groupId={block.groupId} />;
+        if (block.kind === "interview_outcome" && message.role === "bot")
+          return <InterviewOutcomeCard key={i} {...block} />;
         if (block.kind === "role_link")
           return (
             <RoleLinkCard

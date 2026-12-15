@@ -137,6 +137,7 @@ export * from "./recruiting/candidates/candidate-email-lookup.js";
 export * from "./recruiting/candidates/company-site.js";
 export * from "./recruiting/candidates/favicon.js";
 export * from "./recruiting/candidates/organization-logos.js";
+export * from "./recruiting/scheduling/interview-ended.js";
 export {
   fillRecruitingRoleProfiles,
   projectRecruitingCandidateProfiles,
