@@ -21,8 +21,14 @@ export const AskSuggestionContext = createContext<{ messageId: string; text: str
 /**
  * Sends candidate feedback from a published list into its role's own conversation. Only the newest
  * list follows the role's live changes; an earlier list re-reads on its own feedback (round BU 12-12:
- * every one of 15 lists re-read on each change, 38 calibrationRound calls a minute).
+ * every one of 15 lists re-read on each change, 38 calibrationRound calls a minute) and takes
+ * whether the role's review is done from the conversation's one live read (`roleCalibrated`).
  */
 export const RoleFeedbackContext = createContext<
-  { send: (text: string) => Promise<boolean>; refreshSignal: number; latestRoundId?: string } | null
+  {
+    send: (text: string) => Promise<boolean>;
+    refreshSignal: number;
+    latestRoundId?: string;
+    roleCalibrated?: boolean;
+  } | null
 >(null);
