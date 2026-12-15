@@ -172,6 +172,7 @@ export function selectBuiltinToolsForRun(options: {
           "recruiting_sending_address",
           "recruiting_role",
           "recruiting_candidates",
+          "recruiting_export_people",
           "recruiting_shortlist",
           "recruiting_feedback",
           "recruiting_research",

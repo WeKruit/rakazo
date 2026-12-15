@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CSV_MAX_BYTES, CSV_MAX_ROWS, parseCsv } from "./csv.js";
+import { CSV_MAX_BYTES, CSV_MAX_ROWS, parseCsv, writeCsv } from "./csv.js";
 
 describe("parseCsv", () => {
   it("parses quoted fields, commas, escaped quotes and embedded newlines", () => {
@@ -34,5 +34,13 @@ describe("parseCsv", () => {
     const r = parseCsv(`h\n${row.repeat(CSV_MAX_BYTES / 1000 + 100)}`);
     expect(r.truncated).toBe(true);
     expect(r.rows.length).toBeLessThan(CSV_MAX_BYTES / 1000 + 100);
+  });
+});
+
+describe("writeCsv", () => {
+  it("writes a file parseCsv reads back, with formulas neutralised", () => {
+    const file = writeCsv([["Name", "Note"], ['Ada "A"', "=HYPERLINK(1)"], [null, "line\nbreak"]]);
+    expect(file.startsWith("\uFEFF")).toBe(true);
+    expect(parseCsv(file).rows).toEqual([['Ada "A"', "'=HYPERLINK(1)"], ["", "line\nbreak"]]);
   });
 });

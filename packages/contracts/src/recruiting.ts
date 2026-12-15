@@ -1660,6 +1660,10 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     query: z.string().trim().min(1).max(200).optional(),
     contacted: z.boolean().optional(),
     replied: z.boolean().optional(),
+    /** Exactly these people, by the personKey a contacts read returned. */
+    personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
+    /** Post the matching people (every page) to the chat as the Contacts page's CSV export. */
+    export: z.boolean().optional(),
     cursor: z
       .string()
       .regex(/^\d{1,7}$/)
@@ -1668,6 +1672,15 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
   }),
 ]);
 export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesToolInputSchema>;
+
+/** The Contacts page's Export from chat: the same people filter, posted as a CSV file. */
+export const RecruitingExportPeopleInputSchema = z.strictObject({
+  roleId: RecruitingId.optional(),
+  personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
+  query: z.string().trim().min(1).max(200).optional(),
+  contacted: z.boolean().optional(),
+  replied: z.boolean().optional(),
+});
 
 export const ListRecruitingCandidateSourcesOutput = z.strictObject({
   roleId: RecruitingId,
