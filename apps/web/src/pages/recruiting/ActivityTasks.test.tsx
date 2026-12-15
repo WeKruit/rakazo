@@ -47,6 +47,7 @@ import { ActivityTab } from "./ActivityTab";
 import { RecruitingDetailPanel } from "./DetailPanel";
 import type { RecruitingDetailController, RecruitingDetailTarget } from "./detail";
 import { reminderCandidateKey, reminderCandidateKeys, TasksTab } from "./TasksTab";
+import { clearStoredDrafts } from "../../lib/composer-draft";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const ROLE = "00000000-0000-4000-8000-000000000002";
@@ -418,6 +419,26 @@ it("creates a reminder once it has a title and due time", async () => {
     candidateKey: `crm:${ADA}`,
   });
   expect(button(view, "Create reminder")).toBeDefined();
+});
+
+it("reopens an unsaved reminder with its title and due time after a reload", async () => {
+  // Regression (PM 12-15 E02): a reload dropped the reminder being written.
+  clearStoredDrafts();
+  const api = remindersMock([]);
+  let view = await mount(tasks());
+  await act(async () => button(view, "Create reminder")!.click());
+  await type(view.querySelector<HTMLInputElement>('input[aria-label="Reminder"]')!, "Friday check");
+  await type(view.querySelector<HTMLInputElement>('input[aria-label="Due"]')!, "2026-12-18T09:00");
+  await cleanup?.();
+  view = await mount(tasks());
+  expect(view.querySelector<HTMLInputElement>('input[aria-label="Reminder"]')!.value).toBe("Friday check");
+  expect(view.querySelector<HTMLInputElement>('input[aria-label="Due"]')!.value).toBe("2026-12-18T09:00");
+  expect(api.create).not.toHaveBeenCalled();
+  await act(async () => button(view, "Cancel")!.click());
+  await cleanup?.();
+  view = await mount(tasks());
+  expect(view.querySelector('input[aria-label="Reminder"]')).toBeNull();
+  clearStoredDrafts();
 });
 
 it("shows a retry when reminders fail to load and an alert when a change fails", async () => {
