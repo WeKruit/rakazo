@@ -235,9 +235,10 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(rechecked.candidates.get("linkedin:/in/ada")?.state).toBe("verified");
     expect(rechecked.openRequirements.get("linkedin:/in/ada")).toEqual(["Worked at a payments company"]);
 
-    // PM review 12-14 (T15): after the requirement change, people already shown are re-read from
-    // their saved profile by the judge (the recruiter's card), and that re-check's grade replaces
-    // the first one (P2). Someone already re-checked at these requirements is not read again.
+    // PM review 12-14 (T15): after the requirement change, people already shown are re-read by the
+    // judge (the recruiter's card), and that re-check's grade replaces the first one (P2). Prod
+    // 12-15: everyone the request names is read whole once more, even someone already re-checked
+    // at these requirements, so a re-check after the judge improved is not skipped.
     const texts = await savedProfileTexts(prisma, actor, roleId, ["linkedin:/in/ada", "linkedin:/in/bo", "linkedin:/in/nobody"]);
     expect([...texts.keys()].sort()).toEqual(["linkedin:/in/ada", "linkedin:/in/bo"]);
     expect(texts.get("linkedin:/in/bo")).toBe("Linux admin.");
@@ -245,12 +246,15 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     const rejudge = vi.fn(async (_state: Record<string, unknown>, questions: readonly { id: string }[]) =>
       new Map(questions.map((q) => [q.id, { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Linux admin." }])),
     );
-    await rejudgeSavedPeople(
-      { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
-      { threadId: thread.id, botId, runId: run.id, roleId, requirementsRevision: after.revision, candidateKeys: ["linkedin:/in/ada", "linkedin:/in/bo"] },
-    );
-    expect(rejudge).toHaveBeenCalledTimes(1);
-    expect(String(rejudge.mock.calls[0]![0].profile)).toContain("Linux admin.");
+    const request = { threadId: thread.id, botId, runId: run.id, roleId, requirementsRevision: after.revision, candidateKeys: ["linkedin:/in/ada", "linkedin:/in/bo"] };
+    fetch.mockClear();
+    await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } }, request);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(rejudge).toHaveBeenCalledTimes(2);
+    expect(rejudge.mock.calls.map((call) => String(call[0].profile)).sort()).toEqual([
+      "Linux admin.",
+      "Ran Kubernetes clusters in production for five years.",
+    ]);
     expect(rejudge.mock.calls[0]![1].map((q) => q.id)).toEqual(["k8s", "fintech"]);
     const regraded = await recruiting.readOriginalExaGrades(prisma, roleId);
     expect(regraded.get("linkedin:/in/bo")).toMatchObject({ grade: "Strong", score: 100 });
@@ -263,15 +267,18 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(JSON.stringify(notices[0]!.payload)).toContain('\\"candidateKey\\":\\"linkedin:/in/bo\\"');
     expect(wakeSessions).toHaveBeenCalled();
     // A replayed job, or one queued under older requirements, reads nobody again.
+    await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } }, request);
     await rejudgeSavedPeople(
       { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
-      { threadId: thread.id, botId, runId: run.id, roleId, requirementsRevision: after.revision, candidateKeys: ["linkedin:/in/bo"] },
+      { ...request, requirementsRevision: after.revision - 1, candidateKeys: ["linkedin:/in/ada"] },
     );
+    expect(rejudge).toHaveBeenCalledTimes(2);
+    // A later request reads the person it names again.
     await rejudgeSavedPeople(
       { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
-      { threadId: thread.id, botId, runId: run.id, roleId, requirementsRevision: after.revision - 1, candidateKeys: ["linkedin:/in/ada"] },
+      { ...request, invocationId: "later-call", candidateKeys: ["linkedin:/in/bo"] },
     );
-    expect(rejudge).toHaveBeenCalledTimes(1);
+    expect(rejudge).toHaveBeenCalledTimes(3);
   });
 
   it("offers people already in our pool (any account's) to a new role first, reuses only those who really fit, and pays only for the rest", async () => {
