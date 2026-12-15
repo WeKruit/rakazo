@@ -125,6 +125,7 @@ import {
   DeleteRecruitingCandidateNoteInput,
   DeleteRecruitingReminderInput,
   EditRecruitingCriteriaInput,
+  EditRecruitingRequirementsInput,
   EditRecruitingRoleIdealsInput,
   ListCandidateMaterialsInput,
   ListCandidateMaterialsOutput,
@@ -1137,6 +1138,7 @@ export const appContract = {
     },
     editCriteria: oc.input(EditRecruitingCriteriaInput).output(recruitingWorkspace),
     editIdeals: oc.input(EditRecruitingRoleIdealsInput).output(recruitingWorkspace),
+    editRequirements: oc.input(EditRecruitingRequirementsInput).output(recruitingWorkspace),
     restorePreviousCriteria: oc
       .input(RestorePreviousRecruitingCriteriaInput)
       .output(recruitingWorkspace),
