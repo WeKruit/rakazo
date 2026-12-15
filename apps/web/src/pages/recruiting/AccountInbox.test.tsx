@@ -126,13 +126,13 @@ it("switches one selected detail atomically while keeping role and mailbox attri
         .click(),
     );
     expect(onOpenRole).toHaveBeenCalledWith("two");
-    expect(next.closest("section")?.className).toContain("hidden lg:flex");
+    expect(next.closest("section")?.className).toContain("hidden @3xl/inbox:flex");
     await act(async () =>
       [...rootHost.querySelectorAll("button")]
         .find((button) => button.textContent === "Back to emails")!
         .click(),
     );
-    expect(next.closest("section")?.className).not.toContain("hidden lg:flex");
+    expect(next.closest("section")?.className).not.toContain("hidden @3xl/inbox:flex");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

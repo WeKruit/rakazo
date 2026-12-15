@@ -151,8 +151,9 @@ describe("Instantly reply push", () => {
       { userId: "u", spaceId: "s", roleCampaignId: "rc-1" },
       { threadId: "account-thread" },
     ]);
-    // A sent email only refreshes the Sent emails rows (the page showed "Waiting to send" for up
-    // to 15 minutes after delivery); an open changes nothing.
+    // A sent email refreshes the Sent emails rows (the page showed "Waiting to send" for up to
+    // 15 minutes after delivery) and reads the conversations' mail, which stores the sent email
+    // for the Emails list (PM 12-15: the list stayed empty after delivery); an open changes nothing.
     jobs.enqueue.mockClear();
     expect(
       await receiveInstantlyPush(
@@ -161,15 +162,18 @@ describe("Instantly reply push", () => {
       ),
     ).toBe(1);
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([
+      { threadId: "one-off-thread" },
+      { threadId: "role-thread" },
       { userId: "u", spaceId: "s", roleCampaignId: "rc-1" },
     ]);
+    jobs.enqueue.mockClear();
     expect(
       await receiveInstantlyPush(
         { prisma, jobs },
         { event_type: "email_opened", campaign_id: "c-1" },
       ),
     ).toBe(0);
-    expect(jobs.enqueue).toHaveBeenCalledTimes(1);
+    expect(jobs.enqueue).not.toHaveBeenCalled();
   });
 
   it("replaces an older reply-only webhook with one for all of the campaign's events", async () => {

@@ -133,10 +133,11 @@ const SENDING_ROLES = 5;
 const refreshedAt = new Map<string, number>();
 
 /**
- * Opening the Inbox reads the newest mail of the roles that send, behind the stored page: sent
- * mail is stored only once someone reads it (gate b2005684, send-at-night: two emails had gone
- * out, the role's inbox showed them, the account Inbox was empty). Each read stores what it sees
- * and tells the open Inbox, the same path a role's inbox already takes.
+ * Opening the Inbox reads the newest mail of the roles that send, behind the stored page. The mail
+ * service's sent notice stores a sent email as it goes out (mail-push); this read covers mail no
+ * notice reached (gate b2005684, send-at-night: two emails had gone out, the role's inbox showed
+ * them, the account Inbox was empty). Each read stores what it sees and tells the open Inbox, the
+ * same path a role's inbox already takes.
  */
 function refreshSendingRoles(
   deps: Parameters<typeof getGlobalRecruitingInbox>[0],

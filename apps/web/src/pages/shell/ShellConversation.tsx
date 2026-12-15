@@ -274,12 +274,20 @@ export function ShellConversation({
         if (block.kind === "text" && block.recruitingRoundList?.roundId) return block.recruitingRoundList.roundId;
     return undefined;
   }, [transcriptMessages]);
-  // A calibration round's votes go on the open card of the run whose call recorded the round.
+  // The role's latest calibration round, following the role's records: its votes go on the open
+  // card of the run whose call recorded it, and once the recruiter accepted or skipped the review,
+  // no earlier list in the chat asks for one (PM 12-15: "Review these 9" stayed after Skip all).
   const askKey = inGroup && !emptyCrmChat ? transcriptAskIds.join(",") : "";
   const calibration = useKeyedRead(
-    askKey && groupId ? JSON.stringify(["chatCalibrationRound", groupId, askKey]) : null,
+    inGroup && !emptyCrmChat && groupId ? JSON.stringify(["chatCalibrationRound", groupId]) : null,
     () => rpc.recruiting.calibrationRound({ groupId: groupId! }),
+    {},
+    recruitingRefresh,
   );
+  const roleCalibrated = calibration.data?.round
+    ? calibration.data.round.approvedAt !== null ||
+      calibration.data.round.expansionAuthorized === true
+    : undefined;
   const calibrationRound = askKey ? calibration.data?.round : undefined;
   const calibrationRunId = askKey ? calibration.data?.runId : undefined;
   const askPanel = useCallback<AskPanel>(
@@ -998,7 +1006,7 @@ export function ShellConversation({
                   }
                 />
               ) : (
-                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh,latestRoundId} : null}>
+                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh,latestRoundId,roleCalibrated} : null}>
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>

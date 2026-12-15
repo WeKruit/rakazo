@@ -154,6 +154,14 @@ function entryDepth(state: unknown) {
 }
 
 /**
+ * Navigation options for opening a person's profile on another page (the Emails page opening the
+ * role's profile): the opened page's history entry counts the panel, so its Back and Close return
+ * to the page that opened it instead of the list underneath (PM 12-15: Back from a profile opened
+ * on an email landed on the role's Candidates).
+ */
+export const OPEN_PROFILE_FROM_ANOTHER_PAGE = { state: { detailDepth: 1 } } as const;
+
+/**
  * Detail panel state. Each open pushes one history entry carrying `?detail=`; Back and browser
  * Back pop it, Close unwinds every entry the panel pushed (counted in history state, so a reload
  * keeps the count) and closes a shared link's panel in place. Focus returns to the opener on
