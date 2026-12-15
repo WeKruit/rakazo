@@ -44,7 +44,7 @@ export type CandidateDiscussionContext = Pick<
   roleRevisionId?: string;
   candidateKey?: string;
   candidateRevision?: number;
-  intent?: "email_draft" | "contact_lookup";
+  intent?: "email_draft";
 };
 
 export type CandidateFeedback = {

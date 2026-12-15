@@ -23,6 +23,7 @@ import { useRecruitingChatContext } from "../shell/recruiting-chat-context";
 import { ActivityTab } from "./ActivityTab";
 import { AssessmentCard } from "./AssessmentCard";
 import { CandidateContactStop } from "./CandidateContactStop";
+import { FindEmailButton } from "./FindEmail";
 import {
   CandidateMailContacts,
   AllRolesMailMaterials,
@@ -637,16 +638,13 @@ export function RecruitingDetailPanel({
                   ) : null}
                 </span>
                 {!email && actions?.findEmail ? (
-                  <Button size="sm" variant="outline" onClick={actions.findEmail}>
-                    <Trans>Find email</Trans>
-                  </Button>
+                  <FindEmailButton
+                    key={person.candidateId}
+                    find={actions.findEmail}
+                    shortlisted={Boolean(isShortlisted ?? candidate?.shortlisted)}
+                  />
                 ) : null}
               </dd>
-              {!email && actions?.findEmail ? (
-                <dd className="col-start-2 -mt-1 text-xs text-muted-foreground">
-                  <Trans>Checks their profile first. A lookup uses credits, also when it finds nothing.</Trans>
-                </dd>
-              ) : null}
               {(directoryPhones.length > 0 || !mailContacts.length) && (
                 <>
                   <dt className="flex items-center gap-1.5 text-muted-foreground">

@@ -321,9 +321,6 @@ export function RecruitingEvidenceTab({
                 sendEmail: onDiscussCandidate
                   ? (candidate) => discussCandidate(candidate, "email_draft")
                   : undefined,
-                findEmail: onDiscussCandidate
-                  ? (candidate) => discussCandidate(candidate, "contact_lookup")
-                  : undefined,
                 openEvidence: (candidate, trigger) =>
                   selectCandidate(candidate, trigger as HTMLButtonElement),
               }}

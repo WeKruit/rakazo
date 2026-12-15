@@ -27,6 +27,7 @@ import {
   Input,
   Textarea,
 } from "@rakazo/ui-web";
+import { contactsCsv } from "@rakazo/core";
 import { ChevronDown, Columns3, ListFilter, RefreshCw, Search, X } from "lucide-react";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -329,32 +330,8 @@ export function AllContacts({
         t`Last contacted`,
         t`Last replied`,
       ];
-      const cell = (value: string | null | undefined) => {
-        const plain = value ?? "";
-        // A leading formula character would run in a spreadsheet; quote everything.
-        const safe = /^[=+\-@]/.test(plain) ? `'${plain}` : plain;
-        return `"${safe.replace(/"/g, '""')}"`;
-      };
-      const lines = [
-        header,
-        ...list.map((person) => [
-          person.name,
-          person.title,
-          person.company,
-          person.location,
-          person.school,
-          person.email,
-          person.linkedinUrl,
-          person.roles.map((role) => role.title).join("; "),
-          person.tags.join("; "),
-          statusLabel(person.status),
-          person.addedAt?.slice(0, 10),
-          person.lastContactedAt?.slice(0, 10),
-          person.lastRepliedAt?.slice(0, 10),
-        ]),
-      ].map((line) => line.map(cell).join(","));
       const url = URL.createObjectURL(
-        new Blob([`﻿${lines.join("\r\n")}`], {
+        new Blob([contactsCsv(list, header, (status) => statusLabel(status ?? ""))], {
           type: "text/csv;charset=utf-8",
         }),
       );

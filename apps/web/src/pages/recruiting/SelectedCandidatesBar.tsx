@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { writeCsv } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import type { RoleCandidate } from "./useRoleCandidates";
@@ -24,7 +25,7 @@ export function SelectedCandidatesBar({
     .join("\n");
   const ask = (message: string) => onAskChat?.(`${roleTitle}\n${message}\n${names}`);
   const exportSelected = () => {
-    const csv = [
+    const csv = writeCsv([
       [t`Name`, t`Current role`, t`Company`, t`Location`, t`LinkedIn`],
       ...chosen.map((row) => [
         row.name,
@@ -33,17 +34,8 @@ export function SelectedCandidatesBar({
         row.location,
         row.linkedinUrl,
       ]),
-    ]
-      .map((line) =>
-        line
-          .map(
-            (value) =>
-              `"${(/^[\s]*[=+\-@]/.test(String(value ?? "")) ? `'${value}` : String(value ?? "")).replaceAll('"', '""')}"`,
-          )
-          .join(","),
-      )
-      .join("\r\n");
-    const url = URL.createObjectURL(new Blob(["﻿", csv], { type: "text/csv;charset=utf-8" }));
+    ]);
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = "selected-candidates.csv";
@@ -66,7 +58,7 @@ export function SelectedCandidatesBar({
         disabled={!onAskChat}
         onClick={() =>
           ask(
-            t`Prepare a personalized first email for each of these ${chosen.length} selected candidates using our saved evidence and playbook, and find their email addresses where we have none. Do not invent an address. Show me the emails to confirm before anything is sent.`,
+            t`Prepare the next email for each of these ${chosen.length} selected candidates using our saved evidence and playbook: a first email for anyone not emailed yet, and a reply in their existing thread for anyone we already wrote to or who replied. Find email addresses where we have none and do not invent one. Show me all of them on one card to confirm before anything is sent.`,
           )
         }
       >

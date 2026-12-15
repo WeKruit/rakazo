@@ -7095,6 +7095,14 @@ msgstr "保存失败，请重试。"
 msgid "Role progress"
 msgstr "岗位进度"
 
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Reply together"
+msgstr "一起回复"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Draft replies to the latest emails from these people:"
+msgstr "帮我起草回复，回复这些人最近的邮件："
+
 #: src/pages/recruiting/SelectedCandidatesBar.tsx
 msgid "Send email"
 msgstr "发邮件"
