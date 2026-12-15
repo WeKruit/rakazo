@@ -7,6 +7,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { authClient } from "../lib/auth";
 import type { AuthCapabilities } from "../lib/auth-capabilities";
 import { fetchAuthCapabilities } from "../lib/auth-capabilities";
+import { desktopBridge } from "../lib/desktop";
 import { clearSpaceSelection } from "../lib/rpc";
 import { runSsoFlow } from "../lib/sso-flow";
 import { authErrorText, credentialIssueText } from "../lib/user-error";
@@ -29,7 +30,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   const [error, setError] = useState<string | null>(() => {
     const code = searchParams.get("error");
     if (!code) return null;
-    return authErrorText({ code }, t`Could not continue`);
+    return authErrorText({ code }, t`Sign-in failed. Try again.`);
   });
   const [pending, setPending] = useState(false);
   const [resetSent, setResetSent] = useState(false);
@@ -111,7 +112,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
           return;
         }
         if (existing.error.code !== "INVALID_EMAIL_OR_PASSWORD") {
-          setError(authErrorText(existing.error, t`Could not continue`));
+          setError(authErrorText(existing.error, t`Sign-in failed. Try again.`));
           return;
         }
       }
@@ -124,7 +125,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
             })
           : await authClient.signIn.email({ email: trimmedEmail, password });
       if (result.error) {
-        setError(authErrorText(result.error, t`Could not continue`));
+        setError(authErrorText(result.error, t`Sign-in failed. Try again.`));
         return;
       }
       if (mode === "up" && signupRequiresEmailVerification(result.data)) {
@@ -160,7 +161,20 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     }
   }
 
+  useEffect(() => {
+    // Back from the provider restores this page from the back/forward cache with the attempt
+    // still marked as running.
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setPending(false);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+
   async function signInWithGoogle() {
+    // One attempt at a time: a second start replaces the state cookie the first redirect needs.
+    if (pending) return;
+    setPending(true);
     setError(null);
     clearSpaceSelection();
     try {
@@ -177,13 +191,19 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
           }),
         ["/app", "/onboarding", "/integrations/setup", "/sign-in", "/sign-up"],
       );
-      if (result.error) setError(authErrorText(result.error, t`Could not continue`));
+      if (result.error) setError(authErrorText(result.error, t`Sign-in failed. Try again.`));
+      // A browser leaves for the provider; only the desktop popup (or a failure) returns here.
+      if (result.error || desktopBridge()) setPending(false);
     } catch {
-      setError(t`Could not continue`);
+      setError(t`Sign-in failed. Try again.`);
+      setPending(false);
     }
   }
 
   async function signInWithSso() {
+    // One attempt at a time: a second start replaces the state cookie the first redirect needs.
+    if (pending) return;
+    setPending(true);
     setError(null);
     clearSpaceSelection();
     try {
@@ -200,9 +220,12 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
           }),
         ["/app", "/onboarding", "/integrations/setup", "/sign-in"],
       );
-      if (result.error) setError(authErrorText(result.error, t`Could not continue`));
+      if (result.error) setError(authErrorText(result.error, t`Sign-in failed. Try again.`));
+      // A browser leaves for the provider; only the desktop popup (or a failure) returns here.
+      if (result.error || desktopBridge()) setPending(false);
     } catch {
-      setError(t`Could not continue`);
+      setError(t`Sign-in failed. Try again.`);
+      setPending(false);
     }
   }
 
