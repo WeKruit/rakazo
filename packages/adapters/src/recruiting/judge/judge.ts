@@ -92,7 +92,8 @@ export type CriterionVerdict = {
 };
 
 const CRITERION_CHOICES = {
-  strong: "The profile clearly shows they meet it: stated with detail or years, or settled by a fact it states",
+  strong:
+    "The profile clearly shows they meet it: stated with detail or years, or settled by a fact it states",
   partial: "The profile shows it only briefly, partly or by an indirect hint",
   silent: "The profile says nothing either way about it",
   opposite: "The profile shows the person does not meet it",
