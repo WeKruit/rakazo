@@ -81,8 +81,8 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       persona: `${AGENCY_RECRUITER} You tidy up your role list.`,
       facts: () => "Pick any one role you see in the sidebar. Do not approve any send.",
       goals: [
-        "Ask Kruit in chat to archive that role: met only when the role is gone from the sidebar role list after Kruit or the role says it is archived (Kruit may hand it to the role).",
-        "Ask Kruit to bring it back: met only when the role is in the sidebar list again.",
+        "In the main Kruit chat, ask to archive that role: met only when the role is gone from the sidebar role list after Kruit or the role says it is archived (Kruit may hand it to the role).",
+        "In the main Kruit chat, ask to bring it back: met only when the role is in the sidebar list again.",
       ],
     },
     {
