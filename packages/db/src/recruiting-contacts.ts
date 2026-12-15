@@ -496,6 +496,8 @@ function filterSql(actor: Actor, filters: RecruitingContactFilters, dates: DateC
       )})`,
     );
   }
+  if (filters.personKeys?.length)
+    where.push(Prisma.sql`p.person_key IN (${Prisma.join(filters.personKeys)})`);
   if (filters.statuses?.length)
     where.push(Prisma.sql`p.status IN (${Prisma.join(filters.statuses)})`);
   if (filters.roleIds?.length)
