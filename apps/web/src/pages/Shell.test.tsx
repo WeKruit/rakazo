@@ -4434,7 +4434,7 @@ it("shows the ongoing role search charge and hold from Results in the open conve
     },
   });
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent)
-    .toContain("0 found · target 10");
+    .toContain("0 counted · target 10");
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent).not.toContain("USD");
 });
 

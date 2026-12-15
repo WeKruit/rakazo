@@ -181,7 +181,7 @@ import {
 import {
   listRecruitingSavedProfiles,
   mergeRecruitingProfileFacts,
-  withCompanyIndustries,
+  withCompanyFacts,
 } from "./recruiting-saved-profiles.js";
 import { readRecruiterVerdicts } from "./recruiting-search-quality.js";
 import {
@@ -6990,7 +6990,7 @@ export async function listRecruitingCandidates(
             ...mergeRecruitingProfileFacts(saved, source.data),
           });
       }
-      await withCompanyIndustries(tx, savedProfiles.values());
+      await withCompanyFacts(tx, savedProfiles.values());
       const readOriginal = includeOriginalReport && !input.offset && input.shortlisted === undefined &&
         !input.sourceEffectId && !input.rankingGroup;
       const report = !input.cursor && !exactKeys && !input.query

@@ -4,6 +4,7 @@ import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { Bookmark, Sparkles, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ListPager } from "../../components/ListPager";
 import { rpc } from "../../lib/rpc";
 import { CandidateDirectory } from "./CandidateDirectory";
 import type { ShortlistWeekFilter } from "./dashboard-drilldown";
@@ -53,6 +54,9 @@ export type SourcedCandidateActions = {
  * columns and one row per person. Each source renders when it loads and retries on its own; a row
  * opens the person in the detail panel beside the page.
  */
+/** Rows on one page of a role's list, as on all candidates. */
+const PAGE_SIZE = 50;
+
 export function ContactsTab(
   props: RecruitingTabProps & {
     sourced?: SourcedCandidatesRead & SourcedCandidateActions;
@@ -106,6 +110,17 @@ export function ContactsTab(
     [list.rows, filter, props.roleId],
   );
   const loadedCount = rows.length;
+  // One page of the list at a time (the same pager as all candidates); a page past the loaded rows
+  // asks the list for its next server pages.
+  const [page, setPage] = useState(0);
+  const pageScope = JSON.stringify([props.roleId, sourced?.query, filter]);
+  useEffect(() => setPage(0), [pageScope]);
+  const offset = page * PAGE_SIZE;
+  const pageRows = useMemo(() => rows.slice(offset, offset + PAGE_SIZE), [rows, offset]);
+  useEffect(() => {
+    if (rows.length >= offset + PAGE_SIZE) return;
+    if (list.more.hasMore && !list.more.loadingMore && !list.more.moreFailed) list.more.loadMore();
+  }, [rows.length, offset, list.more]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const selectionScope = JSON.stringify([props.roleId, sourced?.query]);
   useEffect(() => setSelected(new Set()), [selectionScope]);
@@ -115,6 +130,10 @@ export function ContactsTab(
       ? null
       : rows.length
     : list.total;
+  const pageCount = Math.max(
+    1,
+    Math.ceil((total ?? rows.length + (list.more.hasMore ? 1 : 0)) / PAGE_SIZE),
+  );
   const unmatched = filter
     ? []
     : lookups.filter(
@@ -207,7 +226,7 @@ export function ContactsTab(
           (row.sourced != null && holders.has(`sourced:${row.sourced.candidateKey}`)) ||
           (row.crm != null && holders.has(`crm:${row.crm.candidateId}`)),
         open: (_row: RoleCandidate, index: number, trigger: HTMLElement) =>
-          openRow(index, trigger, "resume"),
+          openRow(offset + index, trigger, "resume"),
       }
     : undefined;
   const openId = detail?.current?.person.candidateId;
@@ -253,12 +272,7 @@ export function ContactsTab(
           data-count-value={total}
           data-count-scope={filter || !(sourced?.includeCrm ?? true) || sourced?.unscoredThreadId ? "filtered" : "role"}
         >
-          <Plural value={total} _1="# person" other="# people" />
-        </p>
-      ) : null}
-      {total !== null && total > rows.length && rows.length ? (
-        <p>
-          <Trans>Showing the first {rows.length}</Trans>
+          <Plural value={total} _1="# person listed" other="# people listed" />
         </p>
       ) : null}
       {props.onImport ? (
@@ -345,12 +359,20 @@ export function ContactsTab(
         <CandidateDirectory
           selection={props.selectionActions ? { keys: selected, set: setSelected } : undefined}
           showQualification={Boolean(sourced)}
-          rows={rows}
-          footer={loading ? null : <LoadMore pages={list.more} />}
-          onEndReached={
-            !loading && list.more.hasMore && !list.more.loadingMore && !list.more.moreFailed
-              ? list.more.loadMore
-              : undefined
+          rows={pageRows}
+          footer={
+            loading ? null : pageCount > 1 ? (
+              <div className="flex justify-end pt-2">
+                <ListPager
+                  page={page}
+                  pageCount={pageCount}
+                  onPage={setPage}
+                  disabled={list.more.loadingMore}
+                />
+              </div>
+            ) : (
+              <LoadMore pages={list.more} />
+            )
           }
           criterionRevision={props.criterionRevision}
           toolbar={toolbar}
@@ -361,7 +383,7 @@ export function ContactsTab(
                 (!detail && row.sourced && sourced?.selectedKey === row.sourced.candidateKey),
             )?.key
           }
-          onOpen={(_row, index, trigger) => openRow(index, trigger)}
+          onOpen={(_row, index, trigger) => openRow(offset + index, trigger)}
           resume={resume}
           renderActions={(row, index) => {
             const candidate = row.sourced;
@@ -401,7 +423,7 @@ export function ContactsTab(
                       variant="outline"
                       aria-label={t`Email contact permissions for ${name}`}
                       onClick={() => {
-                        const next = target(index);
+                        const next = target(offset + index);
                         if (next) detail.open(next);
                       }}
                     >
@@ -421,7 +443,7 @@ export function ContactsTab(
                     <Button
                       size="sm"
                       onClick={() => {
-                        const next = target(index);
+                        const next = target(offset + index);
                         if (next) detail.open({ ...next, view: "thread" });
                       }}
                     >

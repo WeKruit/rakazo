@@ -28,7 +28,7 @@ import {
   storedRecruitingRoleBindings,
 } from "./recruiting-candidate-identities.js";
 import { productMailSql } from "./recruiting-product-mail.js";
-import { withCompanyIndustries } from "./recruiting-saved-profiles.js";
+import { withCompanyFacts } from "./recruiting-saved-profiles.js";
 
 /**
  * Everyone in the account's open roles and its synced CRM, one row per person.
@@ -892,7 +892,18 @@ export async function listRecruitingContactsInTransaction(
         lastRepliedAt: iso(row.last_replied),
       };
     });
-  await withCompanyIndustries(prisma, items.flatMap((item) => (item.savedProfile ? [item.savedProfile] : [])));
+  await withCompanyFacts(prisma, items.flatMap((item) => (item.savedProfile ? [item.savedProfile] : [])));
+  // A homepage the company table gave links the shown company when the profile had none.
+  for (const item of items) {
+    if (item.companyWebsiteUrl || !item.company || !item.savedProfile) continue;
+    const name = item.company.trim().toLowerCase();
+    const sites = new Set(
+      item.savedProfile.experience
+        .filter((job) => job.company_name?.trim().toLowerCase() === name && job.company_url)
+        .map((job) => job.company_url!),
+    );
+    if (sites.size === 1) item.companyWebsiteUrl = [...sites][0]!;
+  }
   return {
     items,
     total,

@@ -50,7 +50,7 @@ describePostgres("company reads (PostgreSQL)", () => {
           .map((id) => ({
             id,
             url: "https://linkedin.com/company/fresh-pay",
-            text: "# Fresh\n\nFresh is a Financial Services company. It runs card payments.\n\n## About\n\nLong text.",
+            text: "# Fresh\n\nFresh is a Financial Services company. It runs card payments.\n\n## About\n\nLong text.\n\n## Company Details\n- Industry: Financial Services\n- Homepage: fresh-pay.com\n- LinkedIn: linkedin.com/company/fresh-pay",
           })),
         costDollars: { total: 0.001 },
       });
@@ -59,17 +59,18 @@ describePostgres("company reads (PostgreSQL)", () => {
     const deps = { prisma, jobs, fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test" };
 
     await expect(readNewCompanies(deps)).resolves.toMatchObject({ read: 2 });
-    expect(asked).toEqual([[fresh, missing]]);
+    // Both were created at once, so their order in the batch is not fixed.
+    expect(asked.map((urls) => [...urls].sort())).toEqual([[fresh, missing].sort()]);
     const rows = await prisma.recruitingCompany.findMany({
       where: { sourceId: { in: [known, fresh, missing] } },
       orderBy: { name: "asc" },
-      select: { name: true, linkedinUrl: true, description: true, readAt: true },
+      select: { name: true, linkedinUrl: true, description: true, industry: true, website: true, readAt: true },
     });
     expect(rows).toEqual([
-      { name: "Fresh", linkedinUrl: "https://linkedin.com/company/fresh-pay", description: "Fresh is a Financial Services company. It runs card payments.", readAt: expect.any(Date) },
-      { name: "Known", linkedinUrl: null, description: "Already read.", readAt: expect.any(Date) },
+      { name: "Fresh", linkedinUrl: "https://linkedin.com/company/fresh-pay", description: "Fresh is a Financial Services company. It runs card payments.", industry: "Financial Services", website: "https://fresh-pay.com/", readAt: expect.any(Date) },
+      { name: "Known", linkedinUrl: null, description: "Already read.", industry: null, website: null, readAt: expect.any(Date) },
       // Nothing came back for it: marked read, so it is never paid for again.
-      { name: "Missing", linkedinUrl: null, description: null, readAt: expect.any(Date) },
+      { name: "Missing", linkedinUrl: null, description: null, industry: null, website: null, readAt: expect.any(Date) },
     ]);
     // A partial batch does not ask for another, and a second run reads nothing.
     expect(jobs.enqueue).not.toHaveBeenCalled();
@@ -122,7 +123,7 @@ describePostgres("company reads (PostgreSQL)", () => {
       expect(criteria).toHaveBeenCalledWith(
         {
           profile:
-            "Backend engineer at Fresh.\n\n## Companies\n- Fresh: Fresh is a Financial Services company. It runs card payments.\n\n## Schools\n- Known: Already read.",
+            "Backend engineer at Fresh.\n\n## Companies\n- Fresh: Financial Services Fresh is a Financial Services company. It runs card payments.\n\n## Schools\n- Known: Already read.",
         },
         [{ id: "pay", statement: "Worked in payments" }],
       );

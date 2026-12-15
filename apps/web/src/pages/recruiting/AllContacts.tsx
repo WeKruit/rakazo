@@ -43,6 +43,8 @@ import {
   personIndustries,
   personLinks,
   ProfilesCell,
+  personPapers,
+  personSkills,
   SkillsCell,
 } from "./PersonColumns";
 import { PersonAvatar } from "./ProfileImage";
@@ -994,6 +996,7 @@ export function AllContacts({
                             <ProfilesCell
                               name={name}
                               links={personLinks(person.linkedinUrl, person.savedProfile)}
+                              papers={personPapers(person.savedProfile)}
                             />
                           </td>
                         ) : null}
@@ -1081,7 +1084,7 @@ export function AllContacts({
                         ) : null}
                         {extraColumns.has("skills") ? (
                           <td className="px-3 py-2">
-                            <SkillsCell skills={person.savedProfile?.skills} />
+                            <SkillsCell skills={personSkills(person.savedProfile)} />
                           </td>
                         ) : null}
                         {extraColumns.has("location") ? (

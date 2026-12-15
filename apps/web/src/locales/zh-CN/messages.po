@@ -7130,3 +7130,15 @@ msgstr "确认后才计入"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "No must-haves saved yet. Tell the role chat what every candidate needs."
 msgstr "还没有保存必须项。在角色对话里说明每位候选人都必须具备什么。"
+
+msgid "{found} counted · target {target}"
+msgstr "已计入 {found} · 目标 {target}"
+
+msgid "Counted toward the target: meets the must-haves, or graded Strong or Promising with no must-have contradicted. The list below also shows everyone else the search found."
+msgstr "计入目标：满足必备条件，或评级为 Strong / Promising 且没有不满足的必备条件。下面的列表还会显示搜索找到的其他人。"
+
+msgid "{total, plural, =1 {# person listed} other {# people listed}}"
+msgstr "{total, plural, other {列出 # 人}}"
+
+msgid "{0, plural, one {# paper} other {# papers}}"
+msgstr "{0, plural, other {# 篇论文}}"

@@ -23,6 +23,8 @@ import {
   personIndustries,
   personLinks,
   ProfilesCell,
+  personPapers,
+  personSkills,
   SkillsCell,
 } from "./PersonColumns";
 import { PersonAvatar } from "./ProfileImage";
@@ -786,7 +788,7 @@ export function CandidateDirectory({
                 ) : null}
                 {!hiddenColumns.has("skills") ? (
                   <td className="px-3 py-2">
-                    <SkillsCell skills={row.sourced?.savedProfile?.skills} />
+                    <SkillsCell skills={personSkills(row.sourced?.savedProfile)} />
                   </td>
                 ) : null}
                 {!hiddenColumns.has("contact") ? (
@@ -799,6 +801,7 @@ export function CandidateDirectory({
                     <ProfilesCell
                       name={name}
                       links={personLinks(row.linkedinUrl, row.sourced?.savedProfile)}
+                      papers={personPapers(row.sourced?.savedProfile)}
                     />
                   </td>
                 ) : null}

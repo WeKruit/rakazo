@@ -1,4 +1,5 @@
 import type { RecruitingSavedProfile } from "@rakazo/contracts";
+import { Plural } from "@lingui/react/macro";
 import { Phone } from "lucide-react";
 import { ProfileMailIcon } from "./ProfileMailIcon";
 import { ProfileSourceIcon } from "./ProfileSourceIcon";
@@ -6,8 +7,31 @@ import { profileImageUrl, profileLinkUrl } from "./profileAssets";
 
 type Profile = Pick<
   RecruitingSavedProfile,
-  "githubUrl" | "websiteUrl" | "stackOverflowUrl" | "experience" | "skills"
+  "githubUrl" | "websiteUrl" | "stackOverflowUrl" | "experience" | "skills" | "profileEvidence"
 > | null;
+
+/** What the profile states in one section (skills, publications, …), in its own words, once each. */
+function stated(profile: Profile | undefined, section: string, extra: readonly string[] = []) {
+  const values = new Map<string, string>();
+  for (const value of [
+    ...extra,
+    ...(profile?.profileEvidence ?? []).flatMap((fact) => (fact.section === section ? [fact.value] : [])),
+  ]) {
+    const text = value.trim();
+    if (text && !values.has(text.toLowerCase())) values.set(text.toLowerCase(), text);
+  }
+  return [...values.values()];
+}
+
+/** The skills the profile lists: the structured list and the skills section the profile states. */
+export function personSkills(profile: Profile | undefined) {
+  return stated(profile, "skills", profile?.skills ?? []);
+}
+
+/** The publications the profile lists. */
+export function personPapers(profile: Profile | undefined) {
+  return stated(profile, "publications");
+}
 
 /** The person's public profiles we hold: LinkedIn first, then the other links the profile states. */
 export function personLinks(linkedinUrl: string | null | undefined, profile: Profile | undefined) {
@@ -65,11 +89,13 @@ export function ContactCell({ email, phone }: { email?: string | null; phone?: s
 export function ProfilesCell({
   name,
   links,
+  papers = [],
 }: {
   name: string;
   links: readonly { href: string; label: string }[];
+  papers?: readonly string[];
 }) {
-  if (!links.length) return <span className="text-muted-foreground">—</span>;
+  if (!links.length && !papers.length) return <span className="text-muted-foreground">—</span>;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-0.5">
       {links.map(({ href, label }) => (
@@ -85,6 +111,14 @@ export function ProfilesCell({
           <ProfileSourceIcon href={href} className="size-4" />
         </a>
       ))}
+      {papers.length ? (
+        <span
+          className="whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+          title={papers.join("\n")}
+        >
+          <Plural value={papers.length} one="# paper" other="# papers" />
+        </span>
+      ) : null}
     </div>
   );
 }
