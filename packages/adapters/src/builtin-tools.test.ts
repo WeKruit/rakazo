@@ -112,9 +112,13 @@ describe("recruiting tool budget", () => {
       // page's Export (UI-chat parity, user 12-14); an export flag on contacts went unused 3 of 3.
       // +440 (12-15): recruiting_feedback target interview saves an interview's outcome, round,
       // feedback and next step, the Interview page's same write (user 12-15: track every round).
-      // +560 (12-15): recruiting_reminders sets "remind me if no reply" on an email thread and
+      // +1,000 (12-15): recruiting_reminders star / starred / log_contact / contact_log, the
+      // profile's star and "Log a contact" writes (UI-chat parity; user chose the PM's full set).
+      // +400 (12-15): a reminder says whose promise it is (party) and recruiting_export_people
+      // forClient posts the client hand-off file, the role table's Export for client.
+      // +520 (12-15): recruiting_reminders sets "remind me if no reply" on an email thread and
       // reads the Today list, the same write and read as the Emails page and Home (PM review 12-15).
-      expect(chars).toBeLessThanOrEqual(99_760);
+      expect(chars).toBeLessThanOrEqual(101_120);
     },
   );
 });

@@ -6,9 +6,19 @@ import type {
   RecruitingRemindersToolInput,
   UpdateRecruitingReminderInput,
 } from "@rakazo/contracts";
+import {
+  LogRecruitingContactTouchInput,
+  SetRecruitingCandidateFocusInput,
+} from "@rakazo/contracts";
 import { noReplyDueAt } from "@rakazo/core";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
+import {
+  listRecruitingCandidateFocus,
+  listRecruitingContactTouches,
+  logRecruitingContactTouch,
+  setRecruitingCandidateFocus,
+} from "./recruiting-candidate-focus.js";
 import { IsolationError } from "./scope.js";
 
 type Tx = Prisma.TransactionClient;
@@ -22,6 +32,7 @@ type Row = {
   dueAt: Date;
   status: "open" | "done" | "dismissed";
   completedAt: Date | null;
+  party: string | null;
   createdByBotId: string | null;
   createdAt: Date;
   threadKey: string | null;
@@ -58,6 +69,7 @@ const view = (r: Row): RecruitingReminder => ({
         }
       : null,
   outcome: OUTCOMES.find((outcome) => outcome === r.outcome) ?? null,
+  party: r.party === "client" || r.party === "candidate" ? r.party : null,
 });
 
 /** The address inside "Name <a@b.c>", lower-cased. */
@@ -146,6 +158,7 @@ export async function createRecruitingReminder(
         title: input.title,
         note: input.note ?? null,
         dueAt: new Date(input.dueAt),
+        party: input.party ?? null,
         createdByBotId: botId ?? null,
       },
     });
@@ -175,6 +188,7 @@ export async function createRecruitingReminder(
     sentAt,
     waitBusinessDays: waitBusinessDays ?? null,
     timeZone: waitBusinessDays !== undefined ? timeZone! : null,
+    party: input.party ?? null,
   };
   // One wait per thread: setting it again moves the open one (changing the date, T17).
   const open = await prisma.recruitingReminder.findFirst({
@@ -254,6 +268,31 @@ export function executeRecruitingRemindersTool(
     }
     case "delete":
       return deleteRecruitingReminder(prisma, actor, input.id);
-
+    case "star": {
+      const { operation: _, ...rest } = input;
+      return setRecruitingCandidateFocus(
+        prisma,
+        actor,
+        SetRecruitingCandidateFocusInput.parse(rest),
+        botId,
+      );
+    }
+    case "starred": {
+      const { operation: _, ...rest } = input;
+      return listRecruitingCandidateFocus(prisma, actor, rest);
+    }
+    case "log_contact": {
+      const { operation: _, ...rest } = input;
+      return logRecruitingContactTouch(
+        prisma,
+        actor,
+        LogRecruitingContactTouchInput.parse(rest),
+        botId,
+      );
+    }
+    case "contact_log": {
+      const { operation: _, ...rest } = input;
+      return listRecruitingContactTouches(prisma, actor, rest);
+    }
   }
 }

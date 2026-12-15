@@ -1647,7 +1647,8 @@ suite("stored global Inbox projection", () => {
       const key = threadKey("nr-1");
       const replies = async () =>
         (await readRecruitingToday(prisma, actor)).now.filter(
-          (item) => item.kind === "reply" && item.threadKey === key,
+          (item): item is Extract<typeof item, { kind: "reply" }> =>
+            item.kind === "reply" && item.threadKey === key,
         );
       const [reply] = await replies();
       expect(reply).toMatchObject({ roleId, providerMessageId: "nr-r1", from: "Casey <casey@example.test>" });
