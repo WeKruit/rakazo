@@ -717,7 +717,15 @@ export function createClaudeToolServer(
         content: [
           {
             type: "text",
-            text: JSON.stringify({ address: to, ready: true, assignmentDispatched: Boolean(delivered) }),
+            // The role's request as stored at delivery: a status Kruit states comes from the record,
+            // not from the role's earlier reply (gap board S17, stage 73bc35a8: "still running"
+            // while both reads said searching:false).
+            text: JSON.stringify({
+              address: to,
+              ready: true,
+              assignmentDispatched: Boolean(delivered),
+              ...(peer.title === "kruit" ? { roleRequestNow: (await peer.roleNow(to).catch(() => undefined)) ?? null } : {}),
+            }),
           },
         ],
       };
