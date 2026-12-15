@@ -1,8 +1,9 @@
 import { randomInt } from "node:crypto";
-import { createDb, createThreadMessage, provisionMessagingIdentity, recordTypedCardAnswers } from "@rakazo/db";
+import { createDb, createGroupRepos, createThreadMessage, provisionMessagingIdentity, recordTypedCardAnswers, setRecruitingRoleArchived } from "@rakazo/db";
 import { expect, it } from "vitest";
 import { selectRecruiterSource } from "./claude-peers.js";
 import { typedRoleQuestion } from "./claude-role-opening.js";
+import { archivedRecruitingRoles, openRecruitingRoles } from "../recruiting/roles/open-recruiting-roles.js";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
   "binds an ordinary composer reply to its resumed question across a steps-only message",
@@ -43,6 +44,41 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(await typedRoleQuestion(p, key, answer.id, { ...checkpoint, toolCallId: "other-call" })).toBeUndefined();
       expect(await typedRoleQuestion(p, { ...key, userId: "other-user" }, answer.id, checkpoint)).toBeUndefined();
       expect(await typedRoleQuestion(p, key, (await message("An unrelated request")).id, checkpoint)).toBeUndefined();
+    } finally {
+      await p.messagingIdentity.deleteMany({ where: { address } });
+      await p.organization.deleteMany({ where: { id: spaceId } });
+      await p.user.deleteMany({ where: { id: userId } });
+      await p.$disconnect();
+      await db.pool.end();
+    }
+  },
+);
+
+// Stage 12-15 (chat-archive-role): archiving a role also archives its conversation, and Kruit's
+// archived list and restore then found nothing because they read only roles whose chat was open.
+it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
+  "lists and finds a role archived with its conversation for restore",
+  async () => {
+    const db = createDb(process.env.DATABASE_URL!);
+    const p = db.prisma;
+    const address = "+1666" + randomInt(1000000, 9999999);
+    const key = await provisionMessagingIdentity(p, { address, provider: "sendblue" }, {
+      signupsEnabled: undefined, signupAllowlist: undefined,
+    });
+    const { spaceId, userId, botId } = key;
+    const owner = { spaceId, userId, email: "fixture@example.test", isDeploymentOwner: false };
+    try {
+      const second = (await p.bot.create({ data: { spaceId, userId, name: "Search", color: "green" } })).id;
+      const role = await createGroupRepos(p).createGroup(owner, { name: "Archived role", botIds: [botId, second], role: true });
+      const roleId = role.roleId!;
+      const { revision } = await p.recruitingRole.findUniqueOrThrow({ where: { id: roleId } });
+      await setRecruitingRoleArchived(p, owner, { operation: "archive", roleId, expectedRevision: revision });
+      expect((await p.chatGroup.findUniqueOrThrow({ where: { id: role.id } })).archivedAt).not.toBeNull();
+      expect(await p.recruitingRole.findFirst({ where: { ...openRecruitingRoles(key), id: roleId } })).toBeNull();
+      // The old archived read: open-role scope with archivedAt flipped, which missed this role.
+      expect(await p.recruitingRole.findFirst({ where: { ...openRecruitingRoles(key), archivedAt: { not: null }, id: roleId } })).toBeNull();
+      expect(await p.recruitingRole.findFirst({ where: { ...archivedRecruitingRoles(key), id: roleId } })).toMatchObject({ id: roleId });
+      expect(await p.recruitingRole.findFirst({ where: { ...archivedRecruitingRoles({ spaceId, userId: "other-user" }), id: roleId } })).toBeNull();
     } finally {
       await p.messagingIdentity.deleteMany({ where: { address } });
       await p.organization.deleteMany({ where: { id: spaceId } });
