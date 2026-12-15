@@ -6,6 +6,7 @@ import { useContext } from "react";
 import { useInRouterContext, useSearchParams } from "react-router-dom";
 import { useRecruitingDetail } from "./detail";
 import { InterviewCalendar } from "./InterviewCalendar";
+import { useInterviewOutcomes } from "./InterviewOutcome";
 import { InterviewSchedule } from "./InterviewSchedule";
 import type { SchedulingPlanHandoff } from "./SchedulingPlan";
 import { SchedulingPlanHistory } from "./SchedulingPlan";
@@ -82,6 +83,17 @@ export function InterviewTab({
     },
   ];
   const calendar = useSavedCorrespondence(props, "interview");
+  const interviewOutcomes = useInterviewOutcomes(
+    props.roleId ? [props.roleId] : [],
+    props.refreshSignal,
+  );
+  const outcomeProps = props.roleId
+    ? {
+        roleId: props.roleId,
+        outcomes: interviewOutcomes.outcomes,
+        onRecordOutcome: interviewOutcomes.record,
+      }
+    : {};
   const roleKey = ready ? crmRoleKey(ready) : null;
   const forRole = (items: readonly Tracked[]) => items.filter((item) => item.roleKey === roleKey);
   const loading = staged.loading || (fallback && reads.some(({ read }) => read.loading));
@@ -175,9 +187,9 @@ export function InterviewTab({
             </p>
           ) : null}
           {person || !routed ? (
-            <InterviewSchedule events={events} onRequest={onRequest} />
+            <InterviewSchedule events={events} onRequest={onRequest} {...outcomeProps} />
           ) : (
-            <RoleInterviewSchedule events={events} onRequest={onRequest} />
+            <RoleInterviewSchedule events={events} onRequest={onRequest} {...outcomeProps} />
           )}
           {/* One person's briefing lists their interviews; the week grid is the role page's. */}
           {person ? null : routed ? (
