@@ -1,6 +1,9 @@
 import * as z from "zod";
 import { Id, IsoDate } from "./ids.js";
-import { RecruitingCorrespondenceReferenceSchema } from "./recruiting.js";
+import {
+  RecruitingCorrespondenceReferenceSchema,
+  RecruitingFeedbackInputSchema,
+} from "./recruiting.js";
 
 /** Explicit participant timezone; never inferred from another participant or browser. */
 export const SchedulingTimeZoneSchema = z
@@ -169,7 +172,7 @@ export const RecruitingInterviewOutcomeSchema = z.enum([
   "withdrew",
 ]);
 export type RecruitingInterviewOutcome = z.infer<typeof RecruitingInterviewOutcomeSchema>;
-const OutcomeFields = {
+export const RecruitingInterviewOutcomeFields = {
   eventId: Id.max(1024),
   // Left out: the round counted from the role's interviews with this candidate.
   round: z.number().int().min(1).max(20).optional(),
@@ -177,14 +180,25 @@ const OutcomeFields = {
   feedback: z.string().trim().max(4000).optional(),
   nextStep: z.string().trim().max(1000).optional(),
 };
-/** One write for the Interview page and the role agent (recruiting_scheduling record_outcome). */
+/** One write for the Interview page and the role agent (recruiting_feedback target interview). */
 export const RecordRecruitingInterviewOutcomeInput = z.strictObject({
   roleId: Id,
-  ...OutcomeFields,
+  ...RecruitingInterviewOutcomeFields,
 });
 export type RecordRecruitingInterviewOutcomeInput = z.infer<
   typeof RecordRecruitingInterviewOutcomeInput
 >;
+/** The recruiter's outcome of one of the role's interviews, given as feedback by the role agent. */
+export const RecruitingInterviewFeedbackSchema = z.strictObject({
+  target: z.literal("interview"),
+  operation: z.literal("record"),
+  ...RecruitingInterviewOutcomeFields,
+});
+/** recruiting_feedback's input: feedback on people, rounds and the role, or on an interview. */
+export const RecruitingFeedbackToolInputSchema = z.discriminatedUnion("target", [
+  ...RecruitingFeedbackInputSchema.options,
+  RecruitingInterviewFeedbackSchema,
+]);
 export const RecruitingInterviewOutcomeRecordSchema = z.strictObject({
   roleId: Id,
   eventId: Id,
@@ -210,8 +224,6 @@ export const ListRecruitingInterviewOutcomesOutput = z.strictObject({
 export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operation", [
   // Without planId: this conversation's plans and the free times its calendar reads returned.
   z.strictObject({ operation: z.literal("read"), planId: Id.optional() }),
-  // The recruiter's outcome of one of this role's interviews: the Interview page's same write.
-  z.strictObject({ operation: z.literal("record_outcome"), ...OutcomeFields }),
   RecruitingSchedulingPrepareInputSchema.extend({
     operation: z.literal("prepare"),
     interviewerIsOrganizer:
