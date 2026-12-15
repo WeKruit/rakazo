@@ -49,6 +49,10 @@ type Props = {
   }[];
   serverRevision?: string;
   requestedThread?: string | null;
+  /** The thread this page had open before the recruiter left it (a profile opened from it). */
+  openedThread?: string;
+  /** Keeps the opened thread with the page, so coming back shows it (PM 12-15: Back lost the email). */
+  onThreadOpened?: (key: string) => void;
   requestedEmail?: string | null;
   query?: string;
   onQueryChange?: (value: string) => void;
@@ -189,6 +193,8 @@ export function AccountInbox({
   serverRevision,
   requestedThread,
   requestedEmail,
+  openedThread,
+  onThreadOpened,
   query,
   onQueryChange,
   filter: chosenFilter = "all",
@@ -220,13 +226,13 @@ export function AccountInbox({
   }
   const [filter, setFilter] = useState<MailState>(chosenFilter);
   useEffect(() => setFilter(chosenFilter), [chosenFilter]);
-  const [chosen, setChosen] = useState<string>();
+  const [chosen, setChosen] = useState<string | undefined>(openedThread);
   // A scheduled person with no thread yet: the detail says when the first email goes out.
   const [chosenQueued, setChosenQueued] = useState<string>();
   const queuedKey = (person: { roleId: string; email: string }) => `${person.roleId}\u0000${person.email}`;
   const selectedQueued = queued.find((person) => queuedKey(person) === chosenQueued);
   const [selectedEmail, setSelectedEmail] = useState<string>();
-  const [mobileDetail, setMobileDetail] = useState(Boolean(requestedThread));
+  const [mobileDetail, setMobileDetail] = useState(Boolean(requestedThread || chosen));
   useEffect(() => setSelectedEmail(undefined), [requestedThread, requestedEmail]);
   const railTrigger = useRef<HTMLButtonElement | null>(null);
   const back = useRef<HTMLButtonElement | null>(null);
@@ -372,14 +378,16 @@ export function AccountInbox({
         conversationEmails[0] ?? selected?.emails[0]);
   const roleTitle = (id: string) =>
     roles.find((role) => role.id === id)?.title ?? t`Role unavailable`;
+  // Splits by the width its page gives it (the `inbox` container around it), not the window's:
+  // beside the role chat at 1363 px the email body was squeezed to one letter a line (PM 12-15).
   return (
     <div
       data-testid="account-inbox"
-      className={`grid min-w-0 grid-cols-1 overflow-hidden rounded-xl border bg-card lg:h-[calc(100dvh-11rem)] ${fullWidth ? "" : "lg:grid-cols-[minmax(20rem,31.25rem)_minmax(0,1fr)]"}`}
+      className={`grid min-w-0 grid-cols-1 overflow-hidden rounded-xl border bg-card lg:h-[calc(100dvh-11rem)] ${fullWidth ? "" : "@3xl/inbox:grid-cols-[minmax(20rem,31.25rem)_minmax(0,1fr)]"}`}
     >
       <section
         aria-label={t`Email conversations`}
-        className={`${mobileDetail && !fullWidth ? "hidden lg:flex" : "flex"} min-h-0 min-w-0 flex-col bg-muted/20 ${fullWidth ? "" : "lg:border-r"}`}
+        className={`${mobileDetail && !fullWidth ? "hidden @3xl/inbox:flex" : "flex"} min-h-0 min-w-0 flex-col bg-muted/20 ${fullWidth ? "" : "@3xl/inbox:border-r"}`}
       >
         <div className="flex min-h-16 shrink-0 flex-wrap items-center gap-1 border-b bg-card px-5 py-2">
           {(
@@ -517,6 +525,7 @@ export function AccountInbox({
                       setChosen(row.key);
                       setSelectedEmail(latest.id);
                       setMobileDetail(true);
+                      onThreadOpened?.(row.key);
                       requestAnimationFrame(() => {
                         if (back.current?.getClientRects().length) back.current.focus();
                       });
@@ -724,13 +733,13 @@ export function AccountInbox({
       </section>
       <div
         hidden={fullWidth}
-        className={`${mobileDetail ? "block" : "hidden lg:block"} min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-muted/20`}
+        className={`${mobileDetail ? "block" : "hidden @3xl/inbox:block"} min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-muted/20`}
       >
         <Button
           ref={back}
           size="sm"
           variant="ghost"
-          className="m-3 lg:hidden"
+          className="m-3 @3xl/inbox:hidden"
           onClick={() => {
             setMobileDetail(false);
             requestAnimationFrame(() => railTrigger.current?.focus());

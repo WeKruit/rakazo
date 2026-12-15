@@ -45,6 +45,7 @@ async function mount(
   value: RecruitingCalibrationRound,
   groupId?: string,
   above?: { searchDone: boolean },
+  roleCalibrated?: boolean,
 ) {
   const onSendFeedback = vi.fn(async (_text: string) => true);
   const onApprove = vi.fn(async () => undefined);
@@ -53,7 +54,7 @@ async function mount(
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <CalibrationRoundView roleId="role-1" groupId={groupId} published={Boolean(groupId)} round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} compact={Boolean(above)} searchDone={above?.searchDone} />,
+      <CalibrationRoundView roleId="role-1" groupId={groupId} published={Boolean(groupId)} round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} compact={Boolean(above)} searchDone={above?.searchDone} roleCalibrated={roleCalibrated} />,
     ),
   );
   return { onSendFeedback, onApprove };
@@ -82,6 +83,14 @@ it("shows an accepted round without review controls", async () => {
   expect(container!.querySelector("h2")!.textContent).toBe("Candidates");
   expect(button("Start review")).toBeUndefined();
   expect(container!.querySelectorAll("a")).toHaveLength(10);
+});
+
+it("drops the review prompt from an earlier list once the review was skipped on a later one", async () => {
+  // PM 12-15 (QA15C): round 1 (9 people) stayed "Review these 9" after Skip all accepted round 2.
+  await mount(round(), "role-group", undefined, true);
+  expect(container!.querySelector("h2")!.textContent).toBe("Candidates");
+  expect(button("Start review")).toBeUndefined();
+  expect(button("Skip all")).toBeUndefined();
 });
 
 it("presents a later round of a calibrated role as a plain list", async () => {
