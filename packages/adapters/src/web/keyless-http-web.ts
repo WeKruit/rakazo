@@ -128,17 +128,21 @@ export class KeylessHttpWebProvider implements WebProvider {
 
   async fetch(request: WebFetchRequest, context: AdapterContext): Promise<WebFetchResult> {
     const maxChars = clampMaxChars(request.maxChars);
+    const start = Math.max(0, Math.floor(Number(request.startIndex) || 0));
+    // A page read elsewhere comes back limited to the length asked for, so ask to where this read ends.
+    const upTo = start + maxChars;
+    const readPart = (read: { url: string; title: string; text: string }) => ({
+      ...read,
+      ...cut(read.text, maxChars, start, read.text.length < upTo),
+    });
     const signal = request.signal ?? context.signal;
     // A Google Docs or Drive link opens a script-only editor; read the file as shared instead.
     const google = publicGoogleFileUrl(request.url);
     // LinkedIn answers a signed-out request with a refusal or a reduced page by turns (stage 12-15:
     // a job link read as its header only, then in full), so its pages always go to the page reader.
     if (this.pageReader && signedOutReduced(request.url)) {
-      const read = await this.pageReader(request.url, maxChars, signal).catch(() => undefined);
-      if (read?.text.trim()) {
-        const truncated = read.text.length >= maxChars;
-        return { ...read, text: read.text.slice(0, maxChars), truncated };
-      }
+      const read = await this.pageReader(request.url, upTo, signal).catch(() => undefined);
+      if (read?.text.trim()) return readPart(read);
       signal?.throwIfAborted();
     }
     let page: { url: string; body: Uint8Array; contentType: string | null };
@@ -157,9 +161,7 @@ export class KeylessHttpWebProvider implements WebProvider {
       // Only a page the site refused goes to the reader; a private or invalid URL never does.
       if (!this.pageReader || !(error instanceof HttpStatusError) || !REFUSED.has(error.status))
         throw error;
-      const read = await this.pageReader(request.url, maxChars, signal);
-      const truncated = read.text.length >= maxChars;
-      return { ...read, text: read.text.slice(0, maxChars), truncated };
+      return readPart(await this.pageReader(request.url, upTo, signal));
     }
     const { url } = page;
     if (google && new URL(url).hostname === "accounts.google.com")
@@ -168,7 +170,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     // A linked PDF or Word file (often the JD itself) is read on the server, never in a shell.
     if (isExtractedDocumentMimeType(mime)) {
       const text = await extractDocumentText(page.body, mime);
-      return { url, title: documentName(url), ...cut(text, maxChars) };
+      return { url, title: documentName(url), ...cut(text, maxChars, start) };
     }
     const body = new TextDecoder().decode(page.body);
     if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
@@ -189,33 +191,35 @@ export class KeylessHttpWebProvider implements WebProvider {
       });
     const readJson = async (api: string) => JSON.parse((await text(api)).body);
     const board = listing ? await readJobBoard(url, body, readJson) : undefined;
-    if (board) return { ...board, ...cut(board.text, maxChars) };
+    if (board) return { ...board, ...cut(board.text, maxChars, start) };
     if ((this.renderPage || this.pageReader) && listing && !probablyReadable(body, url)) {
       const read =
-        (await this.renderPage?.(request.url, maxChars, signal).catch(() => undefined)) ??
-        (await this.pageReader?.(request.url, maxChars, signal).catch(() => undefined));
+        (await this.renderPage?.(request.url, upTo, signal).catch(() => undefined)) ??
+        (await this.pageReader?.(request.url, upTo, signal).catch(() => undefined));
       // The drawn page links its jobs: their board gives the whole list, not one screenful.
       const drawnBoard =
         read &&
         (await readJobBoard(url, read.text, readJson, async (link) => (await text(link)).body));
-      if (drawnBoard) return { ...drawnBoard, ...cut(drawnBoard.text, maxChars) };
-      if (read) {
-        const truncated = read.text.length >= maxChars;
-        return { ...read, text: read.text.slice(0, maxChars), truncated };
-      }
+      if (drawnBoard) return { ...drawnBoard, ...cut(drawnBoard.text, maxChars, start) };
+      if (read) return readPart(read);
       signal?.throwIfAborted();
     }
-    return { url, title: extracted.title, ...cut(extracted.text, maxChars) };
+    return { url, title: extracted.title, ...cut(extracted.text, maxChars, start) };
   }
 }
 
-/** Text over the asked length is cut, and the cut says how much the page holds. */
-function cut(text: string, maxChars: number) {
-  const truncated = text.length > maxChars;
+/**
+ * The part of a page's text from start, at most maxChars long. A cut says where the rest starts
+ * (the reference MCP fetch server's start_index), and the page's length when the whole text is here.
+ */
+function cut(text: string, maxChars: number, start: number, whole = true) {
+  const end = Math.min(text.length, start + maxChars);
+  const truncated = whole ? end < text.length : text.length >= start + maxChars;
+  const part = text.slice(start, end);
   return {
     text: truncated
-      ? `${text.slice(0, maxChars)}\n\n[Content truncated: ${maxChars} of ${text.length} characters shown]`
-      : text,
+      ? `${part}\n\n[Content truncated: characters ${start + 1}–${end}${whole ? ` of ${text.length}` : ""} shown; the rest starts at startIndex ${end}]`
+      : part,
     truncated,
   };
 }

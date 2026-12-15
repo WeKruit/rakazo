@@ -93,7 +93,42 @@ describe("keyless HTTP web provider", () => {
     expect(result.url).toBe("https://example.test/doc");
     expect(result.truncated).toBe(true);
     // The cut says how much is left, so a longer read can be asked for (maxChars up to 50,000).
-    expect(result.text).toMatch(/\n\n\[Content truncated: 120 of \d{3} characters shown\]$/);
+    expect(result.text).toMatch(
+      /\n\n\[Content truncated: characters 1–120 of \d{3} shown; the rest starts at startIndex 120\]$/,
+    );
+  });
+
+  // Prod 12-15: Datadog's 403-job list (57,054 characters) passed the 50,000 a read holds, and Kruit
+  // could not see the engineering teams listed last. A read goes on where the last one stopped, as
+  // the reference MCP fetch server's start_index does.
+  it("reads a long page on from where the last read stopped", async () => {
+    const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
+    const html = `<html><head><title>Doc</title></head><body><article><p>${long}</p></article></body></html>`;
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () =>
+        new Response(html, { status: 200, headers: { "content-type": "text/html" } }),
+      resolveHostname: publicResolver,
+    });
+    const first = await provider.fetch({ url: "https://example.test/doc", maxChars: 100 }, ctx);
+    const total = /of (\d+) shown/.exec(first.text)?.[1];
+    expect(first.text).toMatch(
+      /\[Content truncated: characters 1–100 of \d+ shown; the rest starts at startIndex 100\]$/,
+    );
+    const next = await provider.fetch(
+      { url: "https://example.test/doc", maxChars: 100, startIndex: 100 },
+      ctx,
+    );
+    expect(next.text.slice(0, 100)).not.toBe(first.text.slice(0, 100));
+    expect(next.text).toMatch(
+      /\[Content truncated: characters 101–200 of \d+ shown; the rest starts at startIndex 200\]$/,
+    );
+    const last = await provider.fetch(
+      { url: "https://example.test/doc", maxChars: 1000, startIndex: 300 },
+      ctx,
+    );
+    expect(last).toMatchObject({ truncated: false });
+    expect(last.text).toMatch(/word59$/);
+    expect(Number(total)).toBe(300 + last.text.length);
   });
 
   // A JD link is often the PDF or Word file itself; without a shell the server reads its text.
@@ -434,7 +469,9 @@ describe("keyless HTTP web provider", () => {
     expect(result.title).toBe(jobPosting.title);
     expect(result.truncated).toBe(true);
     expect(result.text).toContain("The Role");
-    expect(result.text).toMatch(/^[\s\S]{100}\n\n\[Content truncated: 100 of \d+ characters shown\]$/);
+    expect(result.text).toMatch(
+      /^[\s\S]{100}\n\n\[Content truncated: characters 1–100 of \d+ shown; the rest starts at startIndex 100\]$/,
+    );
   });
 
   it("parses HTML search results with a cap", () => {
@@ -595,7 +632,9 @@ describe("hosted job boards", () => {
     expect(read?.title).toBe("2 open jobs on this company's Greenhouse job board");
     // A department heads its jobs once, so a 400-job board fits one read (stage 12-15: Datadog's
     // 403 rows with the department on each passed 50,000 characters).
-    expect(read?.text).toContain("\n\nEngineering:\n1. Backend Engineer\n\nSales:\n2. Sales Engineer");
+    expect(read?.text).toContain(
+      "\n\nEngineering:\n1. Backend Engineer\n\nSales:\n2. Sales Engineer",
+    );
     expect(pages).toEqual(["https://careers.examplecohq.com/detail/7/?gh_jid=7"]);
     // A board that does not hold the linked job is not taken.
     expect(
