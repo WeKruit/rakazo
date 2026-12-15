@@ -163,7 +163,12 @@ export async function rejudgeSavedPeople(
   const keys = payload.candidateKeys.filter(
     (key) => !done.some((row) => row.candidateKey === key && covers(row.exaEvidence)),
   );
-  if (!keys.length) return log.info("recruiting.rejudge.skipped", { ...payload, reason: "already re-read" });
+  // A retry after the findings were saved but before the role was told (stage 12-15: the notice's
+  // transaction timed out and the retry stopped here) still tells the role, once (wakeKey).
+  if (!keys.length) {
+    log.info("recruiting.rejudge.skipped", { ...payload, reason: "already re-read" });
+    return tellRole(deps, run, scope, creationKey, payload.candidateKeys);
+  }
   const server = await deps.prisma.mcpServer.findFirst({
     where: { spaceId: run.spaceId, userId: run.userId, endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT },
     orderBy: [{ createdAt: "asc" }],
@@ -257,13 +262,27 @@ export async function rejudgeSavedPeople(
     ms: Date.now() - startedAt,
   });
   if (!saved?.judged) return;
+  await tellRole(deps, run, scope, creationKey, binding.candidateKeys);
+}
+
+/** The role's facts after a re-check, delivered once per request, then its search continues. */
+async function tellRole(
+  deps: Deps,
+  run: { spaceId: string; userId: string; threadId: string; botId: string | null },
+  scope: { roleId: string; spaceId: string; userId: string },
+  creationKey: string,
+  candidateKeys: readonly string[],
+): Promise<void> {
+  if (!run.botId) return;
+  const requestId =
+    (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
   const sessions = await deps.prisma.$transaction(async (tx) => {
     const facts = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId);
     if (!facts) return [];
     // Facts only, the same ones a finished search re-check delivers (recruiting-agent-run-wait.ts).
-    const text = `The re-check of ${binding.candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile the search had returned for each. Re-checked people, as saved in Results: ${JSON.stringify(
-      binding.candidateKeys.map((candidateKey) => ({
+    const text = `The re-check of ${candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile the search had returned for each. Re-checked people, as saved in Results: ${JSON.stringify(
+      candidateKeys.map((candidateKey) => ({
         candidateKey,
         qualification: facts.candidates.get(candidateKey)?.state ?? "unknown",
         unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
