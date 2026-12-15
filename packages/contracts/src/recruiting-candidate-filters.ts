@@ -106,6 +106,12 @@ export const RolePeopleCountsSchema = z.strictObject({
   notCountingByMissing: z
     .array(z.strictObject({ missing: z.array(z.string()).min(1), people: z.number().int().positive() }))
     .optional(),
+  /**
+   * How many ineligible candidates each reason rules out, as their qualification records it (a
+   * contradicted hard requirement). With notCountingByMissing, it says which requirement holds the
+   * most people back when the recruiter is asked whether to relax or change one.
+   */
+  ineligibleBecause: z.record(z.string(), z.number().int().positive()).optional(),
   /** Distinct LinkedIn profiles among the saved rows. */
   distinctLinkedIn: z.number().int().nonnegative(),
 });
