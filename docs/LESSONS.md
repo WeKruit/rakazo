@@ -698,3 +698,5 @@ that repeats into the existing line instead of adding another.
 - 12-15: the all-roles Interview page read five roles per page, so a booked interview on a later page showed under other roles that matched only the recruiter's own calendar address. A list the recruiter reads as "all" reads every role, and the calendar owner (`self`/`organizer`) never links an event to a role.
 
 - 2026-12-15: A PR said it added 8 characters to the Main tool budget, measured against a stale base; after the base merged main it added 806 and pushed Main over. Rule: measure a budget change on the current base and the head in the same run, with the generated clients rebuilt, and quote both numbers.
+
+- 12-15: a re-check skipped anyone already graded under the current requirements, so after the judge improved, re-checking a role's people re-read none of them, and its text was the old cut. A re-check is keyed to the call that asked for it: each request re-reads every person it names (whole profile), and only a replay of the same call is skipped.

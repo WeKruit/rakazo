@@ -78,6 +78,7 @@ export function recruitingCatalog(
               threadId: scope.threadId,
               botId: scope.botId,
               runId: call.operationId,
+              invocationId: call.invocationId,
               roleId: roleId!,
               requirementsRevision: revision,
               candidateKeys: saved,

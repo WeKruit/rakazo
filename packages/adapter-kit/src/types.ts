@@ -718,6 +718,8 @@ export interface BackgroundJobPayloads {
     threadId: string;
     botId: string;
     runId: string;
+    /** The tool call that asked for the re-check; one re-read per call (absent on older jobs). */
+    invocationId?: string;
     roleId: string;
     requirementsRevision: number;
     candidateKeys: string[];
