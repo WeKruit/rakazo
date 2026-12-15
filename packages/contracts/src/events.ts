@@ -360,18 +360,16 @@ const askQuestion = {
     ),
 };
 /**
- * One choice on a question card: a short label, or a label with one line on what picking it
- * means (Claude Agent SDK AskUserQuestion options carry `label` and `description`).
+ * One choice on a question card: a short label and one optional line on what picking it means
+ * (Claude Agent SDK AskUserQuestion options carry `label` and `description`). A bare string from
+ * an older call is read as its label (ask-card.ts shortAskOptions).
  */
-export const AskOptionSchema = z.union([
-  z.string().trim().min(1).max(80),
-  z.strictObject({
-    label: z.string().trim().min(1).max(80),
-    description: z.string().trim().min(1).max(160).optional(),
-  }),
-]);
+export const AskOptionSchema = z.strictObject({
+  label: z.string().trim().min(1).max(80),
+  description: z.string().trim().min(1).max(160).optional(),
+});
 export type AskOption = z.infer<typeof AskOptionSchema>;
-export const askOptionLabel = (option: AskOption) => (typeof option === "string" ? option : option.label);
+export const askOptionLabel = (option: AskOption) => option.label;
 
 export const AskUserInputSchema = z.union([
   z.strictObject({
