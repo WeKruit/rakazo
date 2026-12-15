@@ -331,7 +331,9 @@ export function recruitingBotKey(bot: {
 /** Kruit reads across roles, manages account preferences and schedules and routes role-owned work.
  * It has no stop_work: searches run in role conversations, so a stop is role work it routes
  * (round T 12-10: Kruit's stop_all ended nothing in its own chat while the role kept searching).
- * Personal correspondence uses the connected mailbox's approval flow. Recruiting
+ * It reads what the recruiter gives it, an attachment (artifact_read) or a link (web_fetch), to
+ * tell which role the work belongs to (staging 12-15: a careers-page link listing many jobs got
+ * "I can't open web pages" here). Personal correspondence uses the connected mailbox's approval flow. Recruiting
  * skills belong to the role and its specialists; Kruit shares only the product map with them.
  * Kruit has its own system instructions.
  */
@@ -345,6 +347,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "schedule_cancel",
     "recruiting_candidates",
     "artifact_read",
+    "web_fetch",
     "memory",
     "search_history",
     "read_history",
