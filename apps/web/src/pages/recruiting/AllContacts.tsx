@@ -34,6 +34,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
 import { writeComposerDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
+import { useTableColumns } from "../../lib/table-columns-pref";
 import { AddToSequenceDialog } from "./AddToSequenceDialog";
 import { CompanyLogo, useOrganizationHref } from "./CompanyLogo";
 import type { RecruitingDetailTarget } from "./detail";
@@ -124,8 +125,9 @@ export function AllContacts({
   const [days, setDays] = useState<Partial<Record<DateKey, number>>>({});
   const [page, setPage] = useState<{ filterKey: string; offset: number }>();
   const [reload, setReload] = useState(0);
-  const [extraColumns, setExtraColumns] = useState<ReadonlySet<string>>(
-    new Set(pool ? ["profiles", "education", "industry", "skills"] : ["contact", "profiles", "industry", "skills"]),
+  const [extraColumns, toggleColumn] = useTableColumns(
+    pool ? "pool" : "contacts",
+    pool ? ["profiles", "education", "industry", "skills"] : ["contact", "profiles", "industry", "skills"],
   );
   const cache = useContext(RecruitingReadCacheContext);
   const [enroll, setEnroll] = useState(false);
@@ -658,14 +660,7 @@ export function AllContacts({
               <DropdownMenuCheckboxItem
                 key={key}
                 checked={extraColumns.has(key)}
-                onCheckedChange={(checked) =>
-                  setExtraColumns((current) => {
-                    const next = new Set(current);
-                    if (checked) next.add(key);
-                    else next.delete(key);
-                    return next;
-                  })
-                }
+                onCheckedChange={(checked) => toggleColumn(key, checked)}
               >
                 {label}
               </DropdownMenuCheckboxItem>
