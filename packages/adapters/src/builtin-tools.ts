@@ -1262,7 +1262,7 @@ export const builtinAgentTools: ConnectorTool[] = [
           minimum: 0,
           maximum: 10,
           description:
-            "How many of the recruiter's messages before their latest one belong to this request and go with it, word for word (with new_role: those holding its JD or requirements; 0 when the latest holds it all).",
+            "How many of the recruiter's messages before their latest one belong to this request and go with it, word for word (with new_role: those with its JD, link, file or requirements; 0 if the latest has all).",
         },
         people: {
           type: "array",

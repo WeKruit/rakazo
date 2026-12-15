@@ -168,6 +168,38 @@ describe("keyless HTTP web provider", () => {
     expect(reads).toEqual(["https://www.linkedin.com/in/example"]);
   });
 
+  it("reads a LinkedIn page through the page reader even when LinkedIn answers with a reduced page", async () => {
+    // Stage 12-15: one fetch of a job link got 200 with only its header, the next 429 and the full post.
+    const reduced = `<html><head><title>Affirm hiring</title></head><body><main><h1>Software Engineer II</h1><p>Affirm · Salt Lake City, UT</p><p>${"Similar jobs. ".repeat(40)}</p></main></body></html>`;
+    const fetched: string[] = [];
+    const provider = new KeylessHttpWebProvider({
+      fetch: async (input) => {
+        fetched.push(String(input));
+        return new Response(reduced, { headers: { "content-type": "text/html" } });
+      },
+      resolveHostname: publicResolver,
+      pageReader: async (url) => ({
+        url,
+        title: "Software Engineer II",
+        text: "Minimum qualifications: 1.5+ years",
+      }),
+    });
+    const result = await provider.fetch({ url: "https://www.linkedin.com/jobs/view/123" }, ctx);
+    expect(result.text).toContain("Minimum qualifications");
+    expect(fetched).toEqual([]);
+    // When the reader fails, the page's own text still comes back.
+    const fallback = new KeylessHttpWebProvider({
+      fetch: async () => new Response(reduced, { headers: { "content-type": "text/html" } }),
+      resolveHostname: publicResolver,
+      pageReader: async () => {
+        throw new Error("reader down");
+      },
+    });
+    expect(
+      (await fallback.fetch({ url: "https://linkedin.com/jobs/view/123" }, ctx)).text,
+    ).toContain("Salt Lake City");
+  });
+
   it("reads a profile or listing page through the page reader, its own text as the fallback", async () => {
     const listing = `<html><head><title>Example</title></head><body><nav>Block user</nav><ul><li>repo-a</li></ul></body></html>`;
     const page: typeof fetch = async () =>
