@@ -380,6 +380,33 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: `${userId}@example.test` });
     expect(sent[0]!.text).toContain("https://app.example.test/app/g/");
+    const notice = (ref: string) =>
+      prisma.externalEffect.findUniqueOrThrow({
+        where: { idempotencyKey: `long_search_notice:${ref}` },
+        select: { status: true, result: true },
+      });
+    const onceEstimate = await prisma.externalEffect.findUniqueOrThrow({
+      where: { idempotencyKey: `work_estimate:agent_run_once_${suffix}` },
+      select: { id: true },
+    });
+    expect(await notice(onceEstimate.id)).toMatchObject({ status: "completed", result: { sent: expect.any(String) } });
+
+    // A recruiter without a verified email gets no email, and the row says why.
+    await prisma.user.update({ where: { id: userId }, data: { emailVerified: false } });
+    const unverified = await search(`agent_run_unverified_${suffix}`);
+    await chooseLongSearch(prisma, owner, unverified.thread.id, { choice: "email", remember: false });
+    await unverified.end(2 * MINUTE);
+    await reconcile();
+    expect(sent).toHaveLength(1);
+    const unverifiedEstimate = await prisma.externalEffect.findUniqueOrThrow({
+      where: { idempotencyKey: `work_estimate:agent_run_unverified_${suffix}` },
+      select: { id: true },
+    });
+    expect(await notice(unverifiedEstimate.id)).toMatchObject({
+      status: "failed",
+      result: { failed: "the recruiter has no verified email" },
+    });
+    await prisma.user.update({ where: { id: userId }, data: { emailVerified: true } });
 
     // A standing "keep waiting" stops asking and never emails.
     const quiet = await search(`agent_run_quiet_${suffix}`);
