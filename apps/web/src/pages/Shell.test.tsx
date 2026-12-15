@@ -2114,7 +2114,7 @@ it("does not infer a default view from local preferences when identity recovery 
   expect(container?.querySelector('[data-product-view="developer"]')).toBeNull();
 });
 
-it.each(["/app/bot-2?view=conversation", "/app/g/group-1?view=brief"])(
+it.each(["/app/bot-2?view=conversation", "/app/g/group-1?view=feedback"])(
   "preserves an explicit recruiting conversation deep link %s",
   async (initialPath) => {
     setToolActivityPreference("off");
@@ -3013,7 +3013,7 @@ it("keeps one native chat, draft, attachment and pending card through full-width
   const draft = "Keep robotics-company experience preferred, not required.";
   type(composer, draft);
   const card = document.body.querySelector('[data-message-id="pending-main"]');
-  for (const summary of ["brief", "feedback"] as const) {
+  for (const summary of ["feedback"] as const) {
     await view.navigate(`/app/g/group-1?view=${summary}`);
     expect(container?.querySelector(".hire-brief-grid")).not.toBeNull();
     expect(view.getProps().summary).toBe(summary);
@@ -3027,7 +3027,10 @@ it("keeps one native chat, draft, attachment and pending card through full-width
     expect(card?.closest(".hire-chat-panel")).not.toBeNull();
   }
   await view.navigate("/app/g/group-1?view=results");
+  // An older job brief link opens the brief beside the role's Candidates, same chat underneath.
   await view.navigate("/app/g/group-1?view=brief");
+  await vi.waitFor(() => expect(view.getPath()).toBe("/app/g/group-1?view=results&brief=1"));
+  expect(container?.querySelector('aside[aria-label="Job brief"]')).not.toBeNull();
   expect(container!.querySelector('textarea[name="chat-message"]')).toBe(composer);
   expect(composer.value).toBe(draft);
   expect(shellApi.send).not.toHaveBeenCalled();
@@ -4453,6 +4456,27 @@ it("keeps one live people table when the role's request is saved", async () => {
   // Swapping the table for another dropped the people streamed into it (round AH 12-10).
   expect(document.querySelector("[data-live-search-slot]")).toBe(before);
 });
+
+it.each([[1440, false], [390, true]] as const)(
+  "shows the live people table in the chat only when Results is not beside it (width %i)",
+  async (width, shown) => {
+    const previousWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    try {
+      setToolActivityPreference("off");
+      const view = await renderFeedbackShell("group", [], {
+        isDeploymentOwner: false, openFeedback: false, initialPath: "/app/g/group-1?view=results",
+      });
+      await view.openRoleChat();
+      const slot = container!.querySelector("[data-live-search-slot]");
+      expect(Boolean(slot)).toBe(shown);
+      // On a phone it scrolls with the messages instead of sitting over them.
+      if (slot) expect(slot.closest('[data-testid="transcript"]')).not.toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+    }
+  },
+);
 
 it("names the role chat's role from the conversation read before the roster has it", async () => {
   await renderFeedbackShell("group", [], { openFeedback: false, groupRoleId: null, recruitingRoleId: "role-from-thread" });

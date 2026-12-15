@@ -259,7 +259,7 @@ function MemoryDocumentList({
                   variant="ghost"
                   type="button"
                   disabled={busy || draft === doc.content}
-                  onClick={() => void save(doc)}
+                  onClick={() => save(doc)}
                   className="rounded-lg bg-muted px-3 py-1.5 text-[13px] text-foreground disabled:opacity-50"
                 >
                   <Trans>Save</Trans>
@@ -283,7 +283,7 @@ function MemoryDocumentList({
           variant="ghost"
           type="button"
           disabled={busy}
-          onClick={() => void exportMarkdown()}
+          onClick={() => exportMarkdown()}
           className="mt-2 px-2.5 text-[13px] text-muted-foreground hover:text-foreground"
         >
           <Trans>Download as markdown</Trans>
@@ -510,7 +510,7 @@ export function AgentSkills({
               key={entry.id}
               type="button"
               disabled={busy}
-              onClick={() => void openSkill(entry)}
+              onClick={() => openSkill(entry)}
               className="block h-auto w-full justify-start whitespace-normal px-2.5 py-2.5 text-start"
             >
               <span className="flex w-full items-center justify-between gap-3">
@@ -593,7 +593,7 @@ export function AgentSkills({
                   !dirty ||
                   (scope.kind === "selected" && !scope.roleIds.length)
                 }
-                onClick={() => void save()}
+                onClick={() => save()}
                 className="rounded-lg bg-muted px-3 py-1.5 text-[13px] text-foreground disabled:opacity-50"
               >
                 {historical ? <Trans>Restore version</Trans> : <Trans>Save</Trans>}
@@ -618,7 +618,7 @@ export function AgentSkills({
                 variant="ghost"
                 type="button"
                 disabled={busy}
-                onClick={() => void remove(open)}
+                onClick={() => remove(open)}
                 className={`ms-auto rounded-lg px-3 py-1.5 text-[13px] ${
                   confirmingDelete ? "bg-destructive/10 text-destructive" : "text-destructive"
                 }`}

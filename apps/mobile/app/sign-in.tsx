@@ -233,7 +233,7 @@ export default function SignIn() {
                     <NativeActionButton
                       label={t("Continue with {name}", { name: reset.sso.name })}
                       disabled={pending}
-                      onPress={() => void sso()}
+                      onPress={() => sso()}
                       style={{ marginTop: 16 }}
                     />
                   ) : null}
@@ -312,7 +312,7 @@ export default function SignIn() {
                                 ? t("Sign up")
                                 : t("Send reset link")
                         }
-                        onPress={() => void submit()}
+                        onPress={() => submit()}
                         style={{ marginTop: 16 }}
                       />
                       {reset.sso && mode !== "forgot" ? (
@@ -320,7 +320,7 @@ export default function SignIn() {
                           label={t("Continue with {name}", { name: reset.sso.name })}
                           prominence="quiet"
                           disabled={pending}
-                          onPress={() => void sso()}
+                          onPress={() => sso()}
                           style={{ alignSelf: "center", marginTop: 16 }}
                         />
                       ) : null}

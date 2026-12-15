@@ -107,7 +107,7 @@ export function StandingChoicesSettings() {
                   size="sm"
                   className="text-muted-foreground"
                   disabled={removing === row.item.id}
-                  onClick={() => void remove(row.item)}
+                  onClick={() => remove(row.item)}
                 >
                   <Trans>Remove</Trans>
                 </Button>
@@ -120,7 +120,7 @@ export function StandingChoicesSettings() {
   );
 }
 
-type PreferenceFile = StandingChoices["preferences"][number];
+export type PreferenceFile = StandingChoices["preferences"][number];
 type RolePreferences = StandingChoices["roles"][number];
 
 /**
@@ -212,6 +212,7 @@ function RoleSoftRequirements({ role }: { role: RolePreferences }) {
     ],
     [<Trans key="c">Ideal companies</Trans>, role.idealCompanies],
     [<Trans key="i">Ideal industries</Trans>, role.idealIndustries],
+    [<Trans key="b">Ideal backgrounds</Trans>, role.idealBackgrounds],
   ];
   return (
     <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[minmax(7rem,auto)_1fr]">
@@ -227,12 +228,15 @@ function RoleSoftRequirements({ role }: { role: RolePreferences }) {
   );
 }
 
-function PreferenceFileEditor({
+export function PreferenceFileEditor({
   file,
   onSaved,
+  compact = false,
 }: {
   file: PreferenceFile;
   onSaved: (saved: PreferenceFile) => void;
+  /** Shown beside other work: a long file scrolls inside a short box. */
+  compact?: boolean;
 }) {
   const { t } = useLingui();
   const [draft, setDraft] = useState(file.content);
@@ -258,7 +262,7 @@ function PreferenceFileEditor({
     } catch (err) {
       setError(
         err instanceof ORPCError && err.code === "CONFLICT"
-          ? t`Changed meanwhile. Reopen Settings to see the latest.`
+          ? t`Changed meanwhile. Reopen to see the latest.`
           : errorText(err, t`Could not save`),
       );
     } finally {
@@ -271,7 +275,7 @@ function PreferenceFileEditor({
         aria-label={
           file.roleTitle ? t`Preferences for ${file.roleTitle}` : t`Preferences for all roles`
         }
-        className="min-h-16 text-[13px]"
+        className={compact ? "max-h-48 min-h-16 text-[13px]" : "min-h-16 text-[13px]"}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
       />
@@ -280,7 +284,7 @@ function PreferenceFileEditor({
           size="sm"
           variant="outline"
           disabled={saving || draft === file.content}
-          onClick={() => void save()}
+          onClick={() => save()}
         >
           <Trans>Save</Trans>
         </Button>
@@ -288,4 +292,26 @@ function PreferenceFileEditor({
       </div>
     </div>
   );
+}
+
+/** The recruiter's preferences files from the one standing-choices read, kept current on save. */
+export function usePreferenceFiles() {
+  const [files, setFiles] = useState<readonly PreferenceFile[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    // Preferences are a side section: any failure, even a missing client, leaves them out.
+    Promise.resolve()
+      .then(() => rpc.standingChoices.list())
+      .then((read) => live && setFiles(read.preferences))
+      .catch(() => live && setFiles([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const replace = (saved: PreferenceFile) =>
+    setFiles(
+      (current) =>
+        current?.map((file) => (file.groupId === saved.groupId ? saved : file)) ?? current,
+    );
+  return { files, replace };
 }

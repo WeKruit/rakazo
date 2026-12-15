@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { Children, Fragment, isValidElement } from "react";
-import type { PressableProps } from "react-native";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { mobileTokens } from "../lib/appearance";
 import { native, useThemedStyles } from "../lib/native";
 import { stacksAtTextScale } from "../lib/text-scale";
 import { NativeSwitch } from "./native-switch";
+import type { PendingPressableProps } from "./pending-pressable";
+import { PendingPressable } from "./pending-pressable";
 import { Chevron } from "./row-accessories";
 
 export function useStackedSettings(): boolean {
@@ -61,7 +62,7 @@ export function SettingsGroup({
   );
 }
 
-type SettingsRowProps = Omit<PressableProps, "children" | "style"> & {
+type SettingsRowProps = Omit<PendingPressableProps, "children" | "style"> & {
   title: string;
   detail?: string;
   value?: string;
@@ -121,7 +122,7 @@ export function SettingsRow({
     );
   }
   return (
-    <Pressable
+    <PendingPressable
       {...props}
       style={({ pressed }) => [
         styles.row,
@@ -131,7 +132,7 @@ export function SettingsRow({
       ]}
     >
       {content}
-    </Pressable>
+    </PendingPressable>
   );
 }
 

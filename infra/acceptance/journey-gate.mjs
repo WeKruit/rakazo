@@ -445,10 +445,24 @@ function majority(readings) {
 // recorded state (τ-bench); a claim checked against what the model had when it wrote it (RAGAS
 // faithfulness).
 
+/** The first-ten review size (contracts RECRUITING_CALIBRATION_ROUND_SIZE). */
+const FIRST_TEN = 10;
+
 /** One role's find-N request and people counts as the server holds them, in the judge's terms. */
-export function compactRoleState(chat, progress, people) {
+export function compactRoleState(chat, progress, people, round = null) {
   return {
     chat,
+    // The first-ten review (maintainer 2026-12-14, P6): the server lets a search go past the first
+    // ten shown only after the recruiter reviewed them or pressed Skip all (round.expansionAuthorized,
+    // the same flag its discovery gate reads). Round 6 pdf-link: a role waiting on that review at
+    // 7 of 10 was judged "stopped midway".
+    ...(round
+      ? {
+          firstTenShown: round.candidates?.length ?? 0,
+          firstTenReviewed: Boolean(round.expansionAuthorized),
+          waitingForFirstTenReview: !round.expansionAuthorized && (round.candidates?.length ?? 0) >= FIRST_TEN,
+        }
+      : {}),
     ...(progress
       ? {
           savedFindRequest: progress.requestId,

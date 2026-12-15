@@ -7,7 +7,7 @@ import { type PrismaClient, recruitingGlobalGroupId, type ThreadEvents } from "@
 import { admitCandidateArrival, matchingCandidateMailRoles, reconcileSavedCandidateReplies } from "./candidate-mail-arrival.js";
 import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";
-import { readMailboxCursor, advanceMailboxCursor } from "./mailbox-cursor.js";
+import { readMailboxCursor, readMailboxCursors, advanceMailboxCursor } from "./mailbox-cursor.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
 import { gmailEnvelopeFields, gmailRecipientAddresses, readTool } from "./recruiting-checkin-mail.js";
 import { instantlyInboxRow } from "./recruiting-live-correspondence.js";
@@ -124,8 +124,15 @@ export async function scanCandidateMailboxes(
           throw Error("The connected Gmail mailbox identity could not be read");
         ownGmail.push({ mailbox: profile.emailAddress.toLowerCase() });
       }
-      const mailboxes = instantly ? await receivingMailboxes(prisma, owner, source) : ["gmail"];
-      const mailboxResults = await Promise.allSettled(mailboxes.map(async (mailbox) => {
+      const mailboxes = instantly
+        ? await leastCaughtUpFirst(
+            prisma,
+            owner,
+            source.id,
+            await receivingMailboxes(prisma, owner, source),
+          )
+        : ["gmail"];
+      const readMailbox = async (mailbox: string) => {
         const key = JSON.stringify([source.id, mailbox]);
         let old = await readMailboxCursor(prisma, owner, key);
         if (!old) {
@@ -255,11 +262,37 @@ export async function scanCandidateMailboxes(
           old = state;
           after = next;
         }
-      }));
+      };
+      // One mailbox at a time, least caught-up first: every read waits for the same provider
+      // allowance anyway, so this costs no time and keeps the order. One failing mailbox still
+      // leaves the others to advance.
+      const mailboxResults: PromiseSettledResult<void>[] = [];
+      for (const mailbox of mailboxes)
+        mailboxResults.push(...(await Promise.allSettled([readMailbox(mailbox)])));
       const failedMailbox = mailboxResults.find((result) => result.status === "rejected");
       if (failedMailbox?.status === "rejected") throw failedMailbox.reason;
     }),
   ]);
   const failed = settled.find((r) => r.status === "rejected");
   if (failed?.status === "rejected") throw failed.reason;
+}
+
+/**
+ * Mailboxes in the order their reads should queue for the provider's shared per-minute allowance:
+ * the one read longest ago first, a never-read one before all. An account with more mailboxes than
+ * one sweep can read before its deadline then catches up in rotation over the next sweeps, instead
+ * of the same mailboxes always queueing last and never being read.
+ */
+async function leastCaughtUpFirst(
+  prisma: PrismaClient,
+  owner: { userId: string; spaceId: string },
+  sourceId: string,
+  mailboxes: string[],
+) {
+  const cursors = await readMailboxCursors(prisma, owner);
+  const through = (mailbox: string) => {
+    const cursor = cursors[JSON.stringify([sourceId, mailbox])];
+    return cursor ? Date.parse(cursor.through) : Number.NEGATIVE_INFINITY;
+  };
+  return [...mailboxes].sort((a, b) => through(a) - through(b));
 }

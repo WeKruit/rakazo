@@ -1962,6 +1962,50 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       await prisma.recruitingSendingMailbox.delete({ where: { email: other } });
     }
   });
+  it("queues the least caught-up mailbox's read first, so a sweep cut short rotates instead of starving one", async () => {
+    const other = `behind-${id}@sender.example.test`;
+    await prisma.recruitingSendingMailbox.create({ data: {
+      ...scope, id: randomUUID(), mcpServerId: source, email: other,
+      domain: "sender.example.test", displayName: "Behind", createdAt: new Date(),
+    } });
+    const [saved] = await prisma.$queryRaw<{ cursors: unknown }[]>`SELECT mailbox_cursors AS cursors
+      FROM recruiting_inbox_index_progress WHERE user_id=${scope.userId} AND space_id=${scope.spaceId}`;
+    const now = Date.now();
+    const firstRead = async (behind: string, ahead: string) => {
+      const cursors = JSON.stringify({
+        [JSON.stringify([source, ahead])]: { through: new Date(now - 60_000).toISOString() },
+        [JSON.stringify([source, behind])]: { through: new Date(now - 3_600_000).toISOString() },
+      });
+      await prisma.$executeRaw`INSERT INTO recruiting_inbox_index_progress(user_id,space_id,mailbox_cursors)
+        VALUES(${scope.userId},${scope.spaceId},${cursors}::jsonb)
+        ON CONFLICT(user_id,space_id) DO UPDATE SET mailbox_cursors=EXCLUDED.mailbox_cursors`;
+      const order: unknown[] = [];
+      let reading = 0;
+      const connector = {
+        async *execute(call: { tool: string; args: Record<string, unknown> }) {
+          if (call.tool === "native_instantly_list_mailbox_emails") {
+            // One read at a time, so the order is the order the provider allowance serves.
+            order.push(reading++ ? "concurrent" : call.args.eaccount);
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            reading--;
+          }
+          yield { type: "result", data: { structuredContent: { page: { items: [] } } } };
+        },
+      } as never;
+      await scanCandidateMailboxes({ ...deps, connector }, actor, main, [bot], now);
+      return order.slice(0, 2);
+    };
+    try {
+      expect(await firstRead(other, sender)).toEqual([other, sender]);
+      expect(await firstRead(sender, other)).toEqual([sender, other]);
+    } finally {
+      await prisma.recruitingSendingMailbox.delete({ where: { email: other } });
+      await prisma.$executeRaw`UPDATE recruiting_inbox_index_progress
+        SET mailbox_cursors=${saved ? JSON.stringify(saved.cursors) : null}::jsonb
+        WHERE user_id=${scope.userId} AND space_id=${scope.spaceId}`;
+    }
+  });
+
   it("recovers the Gmail role input and unfinished first page after the worker stops before enqueue", async () => {
     const gmail = randomUUID();
     const to = "recruiter@example.test";

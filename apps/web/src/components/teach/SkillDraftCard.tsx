@@ -138,10 +138,10 @@ export function SkillDraftCard({
         rows={2}
       />
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={() => void saveDraft()}>
+        <Button disabled={busy} onClick={() => saveDraft()}>
           {saved ? <Trans>Saved</Trans> : busy ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
         </Button>
-        <Button variant="outline" disabled={busy} onClick={() => void testDraft()}>
+        <Button variant="outline" disabled={busy} onClick={() => testDraft()}>
           <Trans>Test</Trans>
         </Button>
         <Button

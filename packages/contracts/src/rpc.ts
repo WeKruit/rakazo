@@ -125,6 +125,7 @@ import {
   DeleteRecruitingCandidateNoteInput,
   DeleteRecruitingReminderInput,
   EditRecruitingCriteriaInput,
+  EditRecruitingRequirementsInput,
   EditRecruitingRoleIdealsInput,
   ListCandidateMaterialsInput,
   ListCandidateMaterialsOutput,
@@ -409,6 +410,19 @@ export const appContract = {
     revoke: oc.input(z.object({ key: z.string().nullable() })).output(AiConsentStatusSchema),
   },
   health: oc.output(z.object({ ok: z.literal(true), version: z.string() })),
+  /** A crash in the signed-in user's browser, so the team sees it; logged only. */
+  reportClientError: oc
+    .input(
+      z.object({
+        kind: z.enum(["render", "error", "unhandledrejection"]),
+        message: z.string().max(1_000),
+        stack: z.string().max(8_000).optional(),
+        componentStack: z.string().max(8_000).optional(),
+        /** Path of the page, without its query string. */
+        path: z.string().max(500),
+      }),
+    )
+    .output(z.object({ ok: z.literal(true) })),
   me: oc.output(MeSchema),
   billing: {
     status: oc.output(BillingStatusSchema),
@@ -1149,6 +1163,7 @@ export const appContract = {
     },
     editCriteria: oc.input(EditRecruitingCriteriaInput).output(recruitingWorkspace),
     editIdeals: oc.input(EditRecruitingRoleIdealsInput).output(recruitingWorkspace),
+    editRequirements: oc.input(EditRecruitingRequirementsInput).output(recruitingWorkspace),
     restorePreviousCriteria: oc
       .input(RestorePreviousRecruitingCriteriaInput)
       .output(recruitingWorkspace),

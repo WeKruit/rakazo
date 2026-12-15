@@ -550,7 +550,11 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
               </div>
             ))}
           </div>
-        ) : currentCrm?.loading && !currentCrm.settled && currentCrm.roles.length === 0 ? (
+        ) : currentCrm?.loading &&
+          !currentCrm.settled &&
+          currentCrm.roles.length === 0 &&
+          // With roles already listed the line would only push them down and back up.
+          visibleGroups.length === 0 ? (
           <p role="status" className="px-3 text-xs text-muted-foreground">
             <Trans>Loading roles…</Trans>
           </p>

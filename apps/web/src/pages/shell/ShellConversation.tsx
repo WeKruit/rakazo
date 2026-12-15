@@ -55,7 +55,7 @@ import { KruitWorkMenu } from "../recruiting/KruitWorkMenu";
 import { RetryNotice } from "../recruiting/RetryNotice";
 import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { LiveSearchTable } from "../recruiting/LiveSearchTable";
-import { RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
+import { RoleActionsContext, RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
 import { RoleFunnel } from "../recruiting/RoleFunnel";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
@@ -104,6 +104,14 @@ export function ShellConversation({
 }) {
   const { t } = useLingui();
   const [mountedOutreachThread, setMountedOutreachThread] = useState<string>();
+  // How many page headers show the role's actions; none: the shell shows them itself.
+  const [roleActionClaims, setRoleActionClaims] = useState(0);
+  const roleActionsClaimed = roleActionClaims > 0;
+  const claimRoleActions = useCallback(() => {
+    setRoleActionClaims((count) => count + 1);
+    return () => setRoleActionClaims((count) => count - 1);
+  }, []);
+  const roleActionsSlot = (actions: ReactNode) => ({ actions, claim: claimRoleActions });
   const { setReplyTarget, setReplyQuote, workEstimate, chooseLongSearch } = model;
   const sendingHere = model.sending || (!!model.groupId && model.submittingRoleGroup === model.groupId);
   // Stable handlers keep the memoized transcript from re-rendering when a panel changes.
@@ -196,6 +204,8 @@ export function ShellConversation({
     workspaceFull,
     roleChatWorkspace,
     roleChatHidden,
+    roleBriefOpen,
+    closeRoleBrief,
     workspaceBrief,
     openRecruitingView,
     composerRef,
@@ -311,6 +321,43 @@ export function ShellConversation({
         : null,
     [suggestedCard, composerSuggestion],
   );
+  // The people a running search brings in, as a table at the end of the chat. Beside the role's
+  // own pages on a wide screen the Results table already streams them, so the chat leaves it out
+  // (tester 12-15: a second table over the chat beside Results read as clutter). One table from the
+  // role's first person through its search, opened by the chat's own read without waiting for the
+  // roster (rounds AH and AK 12-10: a swapped or waiting table lost the people streamed into it).
+  const liveSearchRole = activeSnapshot?.groupId;
+  const liveSearchProgress = activeGroup?.progress;
+  const liveSearchRoleId = activeGroup?.roleId ?? activeSnapshot?.recruitingRoleId;
+  const liveSearch = useMemo(
+    () =>
+      inGroup &&
+      activeSnapshot?.threadId &&
+      liveSearchRole &&
+      !(roleChatWorkspace && viewportWidth > 940) &&
+      (!activeGroup || activeGroup.id === liveSearchRole) &&
+      (!liveSearchProgress?.requestId || searchingInChat(liveSearchProgress)) ? (
+        <div
+          {...(liveSearchProgress?.requestId
+            ? { role: "status", "aria-label": t`Search in progress`, className: "py-2 text-sm text-muted-foreground" }
+            : {})}
+          data-live-search-slot
+          data-role-known={liveSearchRoleId ? "" : undefined}
+        >
+          {liveSearchProgress?.requestId && liveSearchProgress.searchBudget ? (
+            <SearchRequestProgress progress={liveSearchProgress} showBudget />
+          ) : null}
+          <LiveSearchTable
+            threadId={activeSnapshot.threadId}
+            groupId={liveSearchRole}
+            roleId={liveSearchRoleId}
+            progress={liveSearchProgress?.requestId ? liveSearchProgress : undefined}
+            refreshSignal={recruitingRefresh}
+          />
+        </div>
+      ) : null,
+    [inGroup, activeSnapshot?.threadId, liveSearchRole, roleChatWorkspace, viewportWidth, activeGroup?.id, liveSearchProgress, liveSearchRoleId, recruitingRefresh, t],
+  );
   // While another role opens, its predecessor's pages and chat are not shown under its name.
   const switchingRole = Boolean(openingCrmRole && !openingCrmRole.error);
   const resultsTarget = inGroup ? groupId && { groupId } : active && { botId: active.id };
@@ -342,7 +389,27 @@ export function ShellConversation({
         {resultsRound}
       </>
     ) : null;
+  // The role's main actions: shown in the page header that claims them, else on their own.
+  const roleActions =
+    roleChatWorkspace && roleChatHidden && !archivedRouteGroup ? (
+      <>
+        {roleBriefOpen ? null : <RoleDetailsMenu />}
+        <Button
+          ref={roleChatTrigger}
+          size="sm"
+          className="hire-role-chat-trigger"
+          aria-label={t`Open role chat`}
+          aria-controls={roleChatId}
+          aria-expanded={false}
+          onClick={() => openRoleChat()}
+        >
+          <Sparkles size={15} aria-hidden />
+          <Trans>Open role chat</Trans>
+        </Button>
+      </>
+    ) : null;
   return (
+    <RoleActionsContext.Provider value={roleActionsSlot(roleActions)}>
     <main
       aria-hidden={mobileSidebarOpen || undefined}
       inert={mobileSidebarOpen}
@@ -357,7 +424,7 @@ export function ShellConversation({
         "isolate flex min-w-0 flex-1 flex-col bg-background",
         homeView && "hidden",
         roleChatWorkspace && "hire-role-chat-workspace",
-        roleChatWorkspace && !roleChatHidden && "hire-role-chat-open",
+        roleChatWorkspace && (!roleChatHidden || roleBriefOpen) && "hire-role-chat-open",
       )}
     >
       {workspaceFull ? (
@@ -381,6 +448,9 @@ export function ShellConversation({
           </Button>
         </div>
       ) : null}
+      {roleActions && !roleActionsClaimed ? (
+        <div className="hire-role-actions">{roleActions}</div>
+      ) : null}
       {archivedRouteGroup ? (
         <div
           role="status"
@@ -389,7 +459,7 @@ export function ShellConversation({
           <p className="text-sm text-muted-foreground">
             <Trans>{archivedRouteGroup.name} is archived.</Trans>
           </p>
-          <Button variant="outline" onClick={() => void restoreGroup(archivedRouteGroup.id)}>
+          <Button variant="outline" onClick={() => restoreGroup(archivedRouteGroup.id)}>
             <Trans>Restore</Trans>
           </Button>
         </div>
@@ -610,19 +680,6 @@ export function ShellConversation({
             ) : null}
           </div>
         </div>
-      ) : null}
-      {roleChatWorkspace && roleChatHidden ? (
-        <Button
-          ref={roleChatTrigger}
-          className="hire-role-chat-trigger absolute bottom-4 end-4 z-20"
-          aria-label={t`Open role chat`}
-          aria-controls={roleChatId}
-          aria-expanded={false}
-          onClick={() => openRoleChat()}
-        >
-          <Sparkles size={17} aria-hidden />
-          <Trans>Open role chat</Trans>
-        </Button>
       ) : null}
       <div
         className={cn(
@@ -945,34 +1002,6 @@ export function ShellConversation({
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
-                    {/* One table from the role's first person through its search: a table swapped for
-                        another when the request saved lost the people streamed into it (round AH 12-10:
-                        first person saved at 13-17 s, on screen again only at 39-66 s). */}
-                    {/* The chat's own read opens the table; the roster lists a new role 10-17 s later under
-                        load (round AK 12-10), so the table does not wait for it. */}
-                    {inGroup &&
-                    activeSnapshot.groupId &&
-                    (!activeGroup || activeGroup.id === activeSnapshot.groupId) &&
-                    (!activeGroup?.progress?.requestId || searchingInChat(activeGroup.progress)) ? (
-                      <div
-                        {...(activeGroup?.progress?.requestId
-                          ? { role: "status", "aria-label": t`Search in progress`, className: "px-4 py-2 text-sm text-muted-foreground" }
-                          : { className: "px-4" })}
-                        data-live-search-slot
-                        data-role-known={activeGroup?.roleId || activeSnapshot.recruitingRoleId ? "" : undefined}
-                      >
-                        {activeGroup?.progress?.requestId && activeGroup.progress.searchBudget ? (
-                          <SearchRequestProgress progress={activeGroup.progress} showBudget />
-                        ) : null}
-                        <LiveSearchTable
-                          threadId={activeSnapshot.threadId}
-                          groupId={activeSnapshot.groupId}
-                          roleId={activeGroup?.roleId ?? activeSnapshot.recruitingRoleId}
-                          progress={activeGroup?.progress?.requestId ? activeGroup.progress : undefined}
-                          refreshSignal={recruitingRefresh}
-                        />
-                      </div>
-                    ) : null}
                     <Transcript
                       key={emptyCrmChat ? composerDraftKey : activeSnapshot?.threadId}
                       narrow={roleChatWorkspace || !showToolActivity}
@@ -1020,6 +1049,7 @@ export function ShellConversation({
                       onOpenComputer={onOpenComputer}
                       onStopRun={stopRun}
                       workEstimate={workEstimate}
+                      liveSearch={liveSearch}
                     />
                   </AskSuggestionContext.Provider>
                 </AskPanelContext.Provider>
@@ -1040,7 +1070,7 @@ export function ShellConversation({
                           size="sm"
                           aria-label={t`Stop ${name}`}
                           disabled={sending}
-                          onClick={() => void stopRun(run.id)}
+                          onClick={() => stopRun(run.id)}
                         >
                           <Trans>Stop {name}</Trans>
                         </Button>
@@ -1266,7 +1296,39 @@ export function ShellConversation({
           ) : null}
         </div>
       </div>
+      {roleBriefOpen && activeSnapshot?.threadId ? (
+        <aside
+          aria-label={t`Job brief`}
+          className="hire-role-chat hire-role-brief rk-scroll overflow-y-auto"
+        >
+          <PaneResizeHandle
+            label={t`Resize job brief`}
+            edge="start"
+            className="min-[941px]:block"
+            width={clampWidth(roleChatWidth, 320, roleChatMaxWidth)}
+            min={320}
+            max={roleChatMaxWidth}
+            onResize={setRoleChatWidth}
+            onReset={() => setRoleChatWidth(clampWidth(viewportWidth * 0.34, 320, 420))}
+          />
+          <RecruitingPanel
+            key={`${userId}:${bootstrapMe?.spaceId}:${activeSnapshot.threadId}:brief`}
+            onAskChat={(text) => openRoleChat(text)}
+            workspaceRead={currentWorkspaceRead}
+            presentation="workspace"
+            summary="brief"
+            readCache={recruitingReadCache.current}
+            readCacheScope={recruitingCacheScope}
+            threadId={activeSnapshot.threadId}
+            botId={inGroup ? undefined : active?.id}
+            refreshSignal={recruitingRefresh}
+            showDiagnostics={false}
+            onClose={() => closeRoleBrief()}
+          />
+        </aside>
+      ) : null}
     </main>
+    </RoleActionsContext.Provider>
   );
 }
 

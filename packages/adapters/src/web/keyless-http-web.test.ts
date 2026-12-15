@@ -4,6 +4,7 @@ import * as documentText from "@rakazo/core/node/document-text";
 import { describe, expect, it, vi } from "vitest";
 import { readerPage } from "./exa/exa-page-reader.js";
 import { FakeWebProvider } from "./fake-web.js";
+import { readJobBoard } from "./job-board.js";
 import {
   extractReadableText,
   KeylessHttpWebProvider,
@@ -91,8 +92,8 @@ describe("keyless HTTP web provider", () => {
     expect(result.title).toBeTruthy();
     expect(result.url).toBe("https://example.test/doc");
     expect(result.truncated).toBe(true);
-    expect(result.text.endsWith("[Content truncated]")).toBe(true);
-    expect(result.text.length).toBeLessThanOrEqual(120 + "\n\n[Content truncated]".length);
+    // The cut says how much is left, so a longer read can be asked for (maxChars up to 50,000).
+    expect(result.text).toMatch(/\n\n\[Content truncated: 120 of \d{3} characters shown\]$/);
   });
 
   // A JD link is often the PDF or Word file itself; without a shell the server reads its text.
@@ -167,6 +168,38 @@ describe("keyless HTTP web provider", () => {
     expect(reads).toEqual(["https://www.linkedin.com/in/example"]);
   });
 
+  it("reads a LinkedIn page through the page reader even when LinkedIn answers with a reduced page", async () => {
+    // Stage 12-15: one fetch of a job link got 200 with only its header, the next 429 and the full post.
+    const reduced = `<html><head><title>Affirm hiring</title></head><body><main><h1>Software Engineer II</h1><p>Affirm · Salt Lake City, UT</p><p>${"Similar jobs. ".repeat(40)}</p></main></body></html>`;
+    const fetched: string[] = [];
+    const provider = new KeylessHttpWebProvider({
+      fetch: async (input) => {
+        fetched.push(String(input));
+        return new Response(reduced, { headers: { "content-type": "text/html" } });
+      },
+      resolveHostname: publicResolver,
+      pageReader: async (url) => ({
+        url,
+        title: "Software Engineer II",
+        text: "Minimum qualifications: 1.5+ years",
+      }),
+    });
+    const result = await provider.fetch({ url: "https://www.linkedin.com/jobs/view/123" }, ctx);
+    expect(result.text).toContain("Minimum qualifications");
+    expect(fetched).toEqual([]);
+    // When the reader fails, the page's own text still comes back.
+    const fallback = new KeylessHttpWebProvider({
+      fetch: async () => new Response(reduced, { headers: { "content-type": "text/html" } }),
+      resolveHostname: publicResolver,
+      pageReader: async () => {
+        throw new Error("reader down");
+      },
+    });
+    expect(
+      (await fallback.fetch({ url: "https://linkedin.com/jobs/view/123" }, ctx)).text,
+    ).toContain("Salt Lake City");
+  });
+
   it("reads a profile or listing page through the page reader, its own text as the fallback", async () => {
     const listing = `<html><head><title>Example</title></head><body><nav>Block user</nav><ul><li>repo-a</li></ul></body></html>`;
     const page: typeof fetch = async () =>
@@ -193,6 +226,41 @@ describe("keyless HTTP web provider", () => {
       "repo-a",
     );
     expect(reads).toEqual(["https://github.com/example"]);
+  });
+
+  it("renders a script-built page in the browser first, the page reader standing in when it fails", async () => {
+    // Prod 12-15: a careers page whose jobs a script adds read as an empty page through both readers.
+    const shell = `<html><head><title>Careers</title></head><body><nav>Jobs</nav><div id="app"></div></body></html>`;
+    const page: typeof fetch = async () =>
+      new Response(shell, { headers: { "content-type": "text/html" } });
+    const used: string[] = [];
+    const provider = (
+      renderPage: () => Promise<never | { url: string; title: string; text: string }>,
+    ) =>
+      new KeylessHttpWebProvider({
+        fetch: page,
+        resolveHostname: publicResolver,
+        renderPage: async () => {
+          used.push("render");
+          return renderPage();
+        },
+        pageReader: async (url) => {
+          used.push("reader");
+          return { url, title: "Careers", text: "reader text" };
+        },
+      });
+    const rendered = await provider(async () => ({
+      url: "https://example.test/careers",
+      title: "Careers",
+      text: "382 jobs available\nSales Engineer",
+    })).fetch({ url: "https://example.test/careers" }, ctx);
+    expect(rendered.text).toContain("Sales Engineer");
+    expect(used).toEqual(["render"]);
+    const fallback = await provider(async () => {
+      throw new Error("renderer down");
+    }).fetch({ url: "https://example.test/careers" }, ctx);
+    expect(fallback.text).toBe("reader text");
+    expect(used).toEqual(["render", "render", "reader"]);
   });
 
   it("reads a Google Docs link as its shared text export, and says when it is not shared", async () => {
@@ -365,9 +433,8 @@ describe("keyless HTTP web provider", () => {
     const result = await provider.fetch({ url: "https://example.test/job", maxChars: 100 }, ctx);
     expect(result.title).toBe(jobPosting.title);
     expect(result.truncated).toBe(true);
-    expect(result.text).toHaveLength(100 + "\n\n[Content truncated]".length);
     expect(result.text).toContain("The Role");
-    expect(result.text).toMatch(/\[Content truncated\]$/);
+    expect(result.text).toMatch(/^[\s\S]{100}\n\n\[Content truncated: 100 of \d+ characters shown\]$/);
   });
 
   it("parses HTML search results with a cap", () => {
@@ -424,5 +491,120 @@ describe("web tool clamps", () => {
     expect(clampMaxChars(undefined)).toBe(8_000);
     expect(clampMaxChars(10)).toBe(100);
     expect(clampMaxChars(999_999)).toBe(50_000);
+  });
+});
+
+describe("hosted job boards", () => {
+  // Prod 12-15: a careers page whose jobs an Ashby embed adds after load read as an empty page.
+  const ashby = {
+    jobs: [
+      {
+        id: "j1",
+        title: "AI Research Engineer",
+        location: "Mountain View",
+        descriptionPlain: "Train video models.",
+      },
+      {
+        id: "j2",
+        title: "Chief of Staff",
+        location: "Mountain View",
+        descriptionPlain: "Run operations.",
+      },
+    ],
+  };
+  const embedPage = '<html><body><h1>Careers</h1><div id="ashby_embed"></div></body></html>';
+  const readJson = vi.fn(async (url: string) => {
+    if (url.startsWith("https://api.ashbyhq.com/posting-api/job-board/example?")) return ashby;
+    throw new Error("404");
+  });
+
+  it("reads the job a careers link selects from the board its embed names", async () => {
+    const read = await readJobBoard(
+      "https://careers.example.ai/jobs?ashby_jid=j1",
+      embedPage,
+      readJson,
+    );
+    expect(read?.title).toBe("AI Research Engineer");
+    expect(read?.text).toContain("Train video models.");
+  });
+
+  it("lists the board's jobs for a careers page without one selected", async () => {
+    const read = await readJobBoard("https://example.ai/careers", embedPage, readJson);
+    expect(read?.text).toContain("1. AI Research Engineer | Mountain View");
+    expect(read?.text).toContain("2. Chief of Staff");
+  });
+
+  it("does not take a board that lacks the selected job, or a page naming no board", async () => {
+    expect(
+      await readJobBoard("https://example.ai/careers?ashby_jid=other", embedPage, readJson),
+    ).toBeUndefined();
+    expect(
+      await readJobBoard("https://example.ai/careers", "<p>Careers</p>", readJson),
+    ).toBeUndefined();
+  });
+
+  it("reads a Greenhouse posting's description, though the posting names its departments", async () => {
+    const read = await readJobBoard(
+      "https://job-boards.greenhouse.io/exampleco/jobs/8",
+      "",
+      async (url: string) => {
+        if (url.endsWith("/exampleco/departments"))
+          return {
+            departments: [{ name: "Engineering", jobs: [{ id: 8, title: "Backend Engineer" }] }],
+          };
+        if (url.endsWith("/exampleco/jobs/8"))
+          return {
+            id: 8,
+            title: "Backend Engineer",
+            content: "&lt;p&gt;Build the API.&lt;/p&gt;",
+            departments: [{ id: 1, name: "Engineering" }],
+          };
+        throw new Error("404");
+      },
+    );
+    expect(read?.title).toBe("Backend Engineer");
+    expect(read?.text).toContain("Build the API.");
+  });
+
+  it("lists a drawn page's whole board from the job pages it links to", async () => {
+    // Prod 12-15: Datadog's careers page showed 10 of 384 jobs, each linking ?gh_jid= on its own site.
+    const drawn =
+      "384 jobs available\nSales Engineer\nLinks on this page:\n- Sales Engineer: https://careers.examplecohq.com/detail/7/?gh_jid=7";
+    const greenhouse = vi.fn(async (url: string) => {
+      // The departments list carries every job with its department, without descriptions.
+      if (url === "https://boards-api.greenhouse.io/v1/boards/exampleco/departments")
+        return {
+          departments: [
+            { name: "Sales", jobs: [{ id: 7, title: "Sales Engineer" }] },
+            { name: "Engineering", jobs: [{ id: 8, title: "Backend Engineer" }] },
+          ],
+        };
+      throw new Error("404");
+    });
+    const pages: string[] = [];
+    const readPage = async (url: string) => {
+      pages.push(url);
+      return '<script src="https://boards.greenhouse.io/embed/job_board/js?for=exampleco"></script>';
+    };
+    const read = await readJobBoard(
+      "https://careers.examplecohq.com/all-jobs/",
+      drawn,
+      greenhouse,
+      readPage,
+    );
+    expect(read?.title).toBe("2 open jobs on this company's Greenhouse job board");
+    // A department heads its jobs once, so a 400-job board fits one read (stage 12-15: Datadog's
+    // 403 rows with the department on each passed 50,000 characters).
+    expect(read?.text).toContain("\n\nEngineering:\n1. Backend Engineer\n\nSales:\n2. Sales Engineer");
+    expect(pages).toEqual(["https://careers.examplecohq.com/detail/7/?gh_jid=7"]);
+    // A board that does not hold the linked job is not taken.
+    expect(
+      await readJobBoard(
+        "https://careers.examplecohq.com/all-jobs/",
+        drawn.replaceAll("7", "9"),
+        greenhouse,
+        readPage,
+      ),
+    ).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 export * from "./computer-commands.js";
 
+import { EmailNoticeSchema } from "./email-notice.js";
 import { MessageRole, ReplyPreviewSchema } from "./thread-message-metadata.js";
 
 export type { ReplyPreview } from "./thread-message-metadata.js";
@@ -529,6 +530,8 @@ export const AskBlockSchema = z
           to: z.array(z.string()),
           subject: z.string().optional(),
           body: z.string().optional(),
+          /** Why the contact lookup's address may be wrong to send to; the recruiter decides. */
+          notice: EmailNoticeSchema.optional(),
         }),
       )
       .optional(),
@@ -1062,7 +1065,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 42;
+export const EVENT_FORMAT_VERSION = 43;
 
 export const ProductEventSchema = z
   .object({

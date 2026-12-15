@@ -132,7 +132,7 @@ export function AppConnectCard({
             fill={false}
             busy={busy}
             style={{ alignSelf: "center" }}
-            onPress={() => void authorize()}
+            onPress={() => authorize()}
           />
         ) : !view.showAuthorize ? (
           <Text style={{ color: tokens.success, fontSize: 13.5, fontWeight: "600" }}>

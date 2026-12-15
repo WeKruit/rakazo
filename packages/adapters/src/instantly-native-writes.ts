@@ -55,7 +55,7 @@ import {
 import { recipientParts, untypedAddressRefusal } from "./named-address.js";
 import { oneAtATime } from "./one-at-a-time.js";
 import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stops.js";
-import type { FoundEmail } from "./recruiting/candidates/contact-lookup.js";
+import type { EmailNotice, FoundEmail } from "./recruiting/candidates/contact-lookup.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
@@ -397,7 +397,7 @@ export const nativeInstantlyWrites = [
     "add_shortlist_leads",
     AddShortlistLeadsInput,
     false,
-    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the one an earlier contact lookup saved. Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
+    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
@@ -1002,6 +1002,8 @@ export type InstantlyActivationDisplay = {
     alreadyEmailedAt?: string;
     /** The name of another role's email that is sending or has sent them a first email. */
     alreadyEmailedFrom?: string;
+    /** Why the contact lookup's address may be wrong to send to (shown, never withheld). */
+    addressNotice?: EmailNotice;
   }[];
   /** null when the leads could not be read; the list itself is capped at 100. */
   recipientCount: number | null;
@@ -2922,9 +2924,18 @@ async function addShortlistLeads(
   // at most one batch.
   const plan = pending.length ? await accountPlan(prisma, context.userId) : null;
   const emailKey = (candidate: { email: string }) => candidate.email.toLowerCase();
-  const counted = plan
+  const counted = pending.length
     ? await alreadyContacted(prisma, context.userId, pending.map(emailKey))
     : new Set<string>();
+  // Someone this account already has in another of its campaigns is skipped, so one person
+  // never gets the same outreach twice; someone waiting here for the send card stays.
+  const stagedHere = new Set(
+    Object.values(binding.staged ?? {}).map((entry) => entry.email.toLowerCase()),
+  );
+  const inOtherCampaign = pending.filter(
+    (candidate) => counted.has(emailKey(candidate)) && !stagedHere.has(emailKey(candidate)),
+  );
+  pending = pending.filter((candidate) => !inOtherCampaign.includes(candidate));
   const { kept, over: overPlan } = splitByPlanRoom(
     plan,
     "contactedPeople",
@@ -2984,6 +2995,9 @@ async function addShortlistLeads(
         }
       : {}),
     alreadyInCampaign: already,
+    ...(inOtherCampaign.length
+      ? { alreadyInOtherCampaign: inOtherCampaign.map((c) => c.candidate_key) }
+      : {}),
     ...(earlierCampaign.length
       ? {
           inImportedCampaign: earlierCampaign,

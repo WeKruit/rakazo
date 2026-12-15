@@ -195,7 +195,7 @@ export function FilesApp({
             variant="ghost"
             size="icon-xs"
             aria-label={t`Download`}
-            onClick={() => void download(preview.path)}
+            onClick={() => download(preview.path)}
           >
             <Download />
           </Button>
@@ -261,7 +261,7 @@ export function FilesApp({
                     size="icon-xs"
                     className="mr-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                     aria-label={t`Download ${basename(entry.path)}`}
-                    onClick={() => void download(entry.path)}
+                    onClick={() => download(entry.path)}
                   >
                     <Download />
                   </Button>

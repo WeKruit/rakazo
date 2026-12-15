@@ -229,8 +229,6 @@ it("browses scoped Contacts and stored mail without inventing a native recruitin
   expect(candidateLists.querySelector('[aria-current="page"]')?.textContent).toBe("Contacts");
   expect(candidateLists.querySelector('a[href$="?view=shortlist"]')).not.toBeNull();
   expect(view.container.textContent).toContain("Engineering");
-  // The job brief, with the client's feedback, is one step away.
-  expect(document.querySelector('a[href$="?view=brief"]')?.textContent).toBe("Job brief");
   expect(view.container.textContent).toContain("person@example.test");
   expect(api.getWorkspace).not.toHaveBeenCalled();
   expect(api.listCandidates).not.toHaveBeenCalled();
@@ -2748,6 +2746,32 @@ it("bounds legacy workspace candidate rows without discarding the loaded result 
   expect(view.container.querySelectorAll("[data-candidate-index]").length).toBeLessThanOrEqual(100);
 });
 
+it("shows one tab per search, the newest listed first, and switches between them", async () => {
+  const searches = [
+    { id: "ask-1", startedAt: "2026-12-15T16:00:00.000Z" },
+    { id: "ask-2", startedAt: "2026-12-15T17:00:00.000Z" },
+  ];
+  api.listCandidates.mockImplementation(async ({ search }) => ({
+    ...candidatePage([{ ...candidateFixture(search ?? "none"), name: `Person ${search}` }]),
+    searches,
+    search: search === "latest" ? "ask-2" : search === "all" ? null : search,
+  }));
+  const view = await mounted("thread-1", undefined, false, undefined, {
+    presentation: "workspace",
+    view: "results",
+  });
+  const pressed = () =>
+    view.container.querySelector('fieldset[aria-label="Searches"] [aria-pressed="true"]')
+      ?.textContent;
+  expect(pressed()).toBe("Search 2");
+  await view.click("Search 1");
+  expect(api.listCandidates.mock.lastCall?.[0]).toMatchObject({ search: "ask-1" });
+  expect(pressed()).toBe("Search 1");
+  await view.click("All searches");
+  expect(api.listCandidates.mock.lastCall?.[0]).toMatchObject({ search: "all" });
+  expect(pressed()).toBe("All searches");
+});
+
 it("defaults to a table with authoritative match ordering and leaves unknown scores last", async () => {
   const people = (
     [
@@ -2776,7 +2800,7 @@ it("defaults to a table with authoritative match ordering and leaves unknown sco
     view: "results",
   });
   expect(api.listCandidates).toHaveBeenLastCalledWith(
-    { roleId: role.id, limit: 30, sort: "ranking" },
+    { roleId: role.id, limit: 30, sort: "ranking", search: "latest" },
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.container.querySelector('button[aria-pressed="true"]')?.textContent).toBe("Table");
@@ -3392,6 +3416,7 @@ it("restores the recruiting list and selected candidate from fresh pages after c
     1,
     {
       roleId: role.id,
+      search: "latest",
       limit: 30,
       query: "Synthetic",
       sort: "recent",
@@ -3443,6 +3468,7 @@ it("restores an excluded selected candidate through the existing saved-candidate
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     {
       roleId: role.id,
+      search: "latest",
       query: selected.candidateKey,
       limit: 30,
     },
@@ -3472,6 +3498,7 @@ it.each(["source"])(
     expect(api.listCandidates).toHaveBeenLastCalledWith(
       {
         roleId: role.id,
+        search: "latest",
         limit: 30,
         query: selected.candidateKey,
         ...scope,
@@ -3547,6 +3574,7 @@ it("ignores a late page after filters change and keeps the new filters on reopen
   expect(api.listCandidates).toHaveBeenCalledExactlyOnceWith(
     {
       roleId: role.id,
+      search: "latest",
       limit: 30,
       sort: "recent",
     },
@@ -3689,6 +3717,7 @@ it.each([false, true])(
       expect(api.listCandidates).toHaveBeenLastCalledWith(
         {
           roleId: role.id,
+          search: "latest",
           limit: 30,
           query: "Synthetic",
           sort,
@@ -3728,6 +3757,7 @@ it.each(["rank", "tier", "score"])(
     expect(api.listCandidates).toHaveBeenLastCalledWith(
       {
         roleId: role.id,
+        search: "latest",
         limit: 30,
         sort: "name",
       },
@@ -3782,6 +3812,7 @@ it.each(["tier", "score"])(
     expect(api.listCandidates).toHaveBeenLastCalledWith(
       {
         roleId: role.id,
+        search: "latest",
         limit: 30,
         query: "Current",
         sort,
@@ -3855,6 +3886,7 @@ it("filters saved result pages and preserves the other candidate filters", async
   await changeSelect(view.container, "Candidate sort", "recent");
   const filters = {
     roleId: role.id,
+    search: "latest",
     limit: 30,
     query: "Synthetic",
     sort: "recent",
@@ -3905,6 +3937,7 @@ it("ignores late saved-result pages while retaining the original candidate discu
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     {
       roleId: role.id,
+      search: "latest",
       limit: 30,
       sort: "ranking",
       sourceEffectId: second.effectId,
@@ -5725,6 +5758,7 @@ it.each(["source:native-read-1"])(
     await view.render("thread-1", 1);
     expect(api.listCandidates.mock.lastCall?.[0]).toEqual({
       roleId: "role-next",
+      search: "latest",
       sort: "ranking",
       limit: 30,
     });

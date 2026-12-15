@@ -101,10 +101,15 @@ function useCompanySite(name: string, enabled: boolean): Site {
   return companySites.get(key) ?? (found?.key === key ? found.site : NO_SITE);
 }
 
+function sameSite(a: string, b: string | null) {
+  const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
+  return b !== null && bare(a) === bare(b);
+}
+
 /**
  * A supplied company/school image, or the icon of its own website (looked up by our API, which
  * reads the site's declared icon, so the browser never contacts the site); otherwise initials.
- * Without a returned website, our API looks for the organization's own site by its name.
+ * The organization's indexed logo, found by its name, comes before its site's icon.
  */
 export const CompanyLogo = memo(function CompanyLogo({
   name,
@@ -117,16 +122,23 @@ export const CompanyLogo = memo(function CompanyLogo({
   host?: string | null;
   small?: boolean;
 }) {
-  const supplied = profileImageUrl(src);
   const storedOnly = useContext(StoredProfilesOnly);
-  const found = useCompanySite(name, !storedOnly && !supplied && !host);
+  // An image that fails to load (an expired profile link) gives way to the next source.
+  const [failed, setFailed] = useState<readonly string[]>([]);
+  const usable = (url: string | null | undefined) => (url && !failed.includes(url) ? url : null);
+  const supplied = usable(profileImageUrl(src));
+  // Asked by name even when the site is known: many large companies' sites turn away the icon
+  // lookup (prod 12-15: amd.com), and the organization index keeps their own logo.
+  const found = useCompanySite(name, !storedOnly && !supplied);
   const site = host ?? found.host;
-  const logo = supplied ?? found.icon;
+  // The indexed logo is this organization's only when the index found the same site.
+  const indexed = usable(found.icon && (!host || sameSite(host, found.host)) ? found.icon : null);
+  const logo = supplied ?? indexed;
   const { icon, unusable } = useLinkFavicon(!storedOnly && !logo && site ? `https://${site}/` : "");
   return (
     <ProfileImage
       src={logo ?? icon}
-      onUnusable={logo ? undefined : unusable}
+      onUnusable={logo ? () => setFailed((urls) => [...urls, logo]) : unusable}
       fallback={logoInitials(name)}
       className={`flex shrink-0 items-center justify-center overflow-hidden bg-muted font-medium text-muted-foreground ${
         small ? "size-4 rounded-sm text-[8px]" : "size-10 rounded-md text-xs"

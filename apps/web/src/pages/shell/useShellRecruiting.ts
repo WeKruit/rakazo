@@ -129,7 +129,7 @@ export function useShellRecruiting({
     retry?: boolean,
     options?: { attachments?: false },
   ) => Promise<boolean>;
-  setRoleChatOpen: Dispatch<SetStateAction<boolean>>;
+  setRoleChatOpen: (open: boolean) => void;
   snapshotRef: RefObject<ThreadSnapshot | null>;
   setSendError: Dispatch<SetStateAction<string | null>>;
   activeBotId: RefObject<string | undefined>;
@@ -402,14 +402,37 @@ export function useShellRecruiting({
   const recruitingDetail = useRecruitingDetailController(detailScope);
   const roleChatWorkspace = workspaceFull && !workspaceNewRole && Boolean(activeSnapshot?.threadId);
   // Hidden and inert together: a closed role chat's composer must not be reachable or typed into.
+  // The job brief opens beside a role's pages, in the role chat's place, without leaving the page.
+  const roleBriefOpen =
+    roleChatWorkspace && searchParams.get("brief") === "1" && !recruitingDetail.current;
   const roleChatHidden =
-    workspaceFull && (Boolean(recruitingDetail.current) || !(roleChatWorkspace && roleChatOpen));
+    workspaceFull &&
+    (Boolean(recruitingDetail.current) || roleBriefOpen || !(roleChatWorkspace && roleChatOpen));
+  /** Closes the job brief panel; the page under it stays as it was. */
+  function closeRoleBrief(replace = false) {
+    const next = new URLSearchParams(searchParams);
+    next.delete("brief");
+    navigate(`?${next}`, { replace });
+  }
   const workspaceBrief =
     !showToolActivity &&
     !crmMode &&
     !boundRoleCrmMode &&
     !workspaceNewRole &&
     ["brief", "feedback"].includes(recruitingWorkspaceView);
+  // An older link to the job brief page opens the brief panel over the role's Candidates.
+  const legacyBriefPage =
+    workspaceBrief &&
+    recruitingWorkspaceView === "brief" &&
+    Boolean(groupId || routeBotId) &&
+    !searchParams.get("role");
+  useEffect(() => {
+    if (!legacyBriefPage) return;
+    const next = new URLSearchParams(searchParams);
+    next.set("view", "results");
+    next.set("brief", "1");
+    navigate(`?${next}`, { replace: true });
+  }, [legacyBriefPage, searchParams, navigate]);
   function recruitingViewHref(view: RecruitingWorkspaceView) {
     if (view === "tasks" || view === "routines")
       return `/app?${new URLSearchParams({ view, role: searchParams.get("role") ?? "all" })}`;
@@ -563,6 +586,7 @@ export function useShellRecruiting({
   };
   function openRoleChat(text?: string) {
     recruitingDetail.close();
+    if (roleBriefOpen) closeRoleBrief(true);
     if (text) composerRef.current?.insertContext({ draftKey: composerDraftKey, text });
     if (roleChatWorkspace) {
       setRoleChatOpen(true);
@@ -1194,6 +1218,8 @@ export function useShellRecruiting({
     workspaceFull,
     roleChatWorkspace,
     roleChatHidden,
+    roleBriefOpen,
+    closeRoleBrief,
     workspaceBrief,
     openRecruitingView,
     recruitingViewHref,

@@ -2241,6 +2241,7 @@ export async function getRecruitingCorrespondence(
                 status: value?.status ?? null,
                 type: value?.type === "work" || value?.type === "personal" ? value.type : null,
                 ...(value?.origin === "profile" ? { origin: "profile" as const } : {}),
+                ...recruiting.savedEmailJudgement(value),
               };
             }),
             phones: [],
@@ -2309,7 +2310,12 @@ export async function getRecruitingCorrespondence(
             .filter((email) => email !== null && email !== undefined)
             .map((email) => {
               const value = correspondenceRecord(email);
-              return { address: value?.email, status: value?.status, type: "work" as const };
+              return {
+                address: value?.email,
+                status: value?.status,
+                type: "work" as const,
+                ...recruiting.savedEmailJudgement({ status: value?.status }),
+              };
             });
           const contact = RecruitingCorrespondenceSchema.shape.contacts.element.safeParse({
             candidateKey,
@@ -2658,6 +2664,12 @@ export const editRecruitingCriteria = (
   actor: Actor,
   input: Parameters<typeof recruiting.editRecruitingCriteria>[2],
 ) => authenticated(() => recruiting.editRecruitingCriteria(prisma, actor, input));
+
+export const editRecruitingRequirements = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.editRecruitingRequirements>[2],
+) => authenticated(() => recruiting.editRecruitingRequirements(prisma, actor, input));
 
 export const editRecruitingRoleIdeals = (
   prisma: PrismaClient,

@@ -509,8 +509,8 @@ msgid "Allowed site"
 msgstr "允许的网站"
 
 #: src/components/LiveWork.tsx
-msgid "Always"
-msgstr "以后都这样"
+msgid "Always email me"
+msgstr "以后都发邮件"
 
 #: src/components/AskCard.tsx
 msgid "Always allow this tool"
@@ -7222,3 +7222,111 @@ msgstr "还没有人被标记为感兴趣"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Reply to {0}"
 msgstr "回复 {0}"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Add a must-have"
+msgstr "添加必须条件"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Add a nice-to-have"
+msgstr "添加加分项"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "All your roles"
+msgstr "所有岗位"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Changes here apply to this role only"
+msgstr "这里的修改只作用于这个岗位"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Close job brief"
+msgstr "关闭岗位需求"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Edit {text}"
+msgstr "编辑 {text}"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Every person counted must meet each one."
+msgstr "计入人数的人必须逐条满足。"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Every role follows these"
+msgstr "每个岗位都遵循这些"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Examples the search looks for more of; never a requirement."
+msgstr "搜索会多找类似的人，但不是硬性条件。"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Ideal people, companies and industries"
+msgstr "理想人选、公司和行业"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Make must-have"
+msgstr "改为必须条件"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Make must-have: {text}"
+msgstr "改为必须条件：{text}"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Make nice-to-have"
+msgstr "改为加分项"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Make nice-to-have: {text}"
+msgstr "改为加分项：{text}"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "None yet."
+msgstr "暂无。"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "None yet. Every person must meet each must-have."
+msgstr "暂无。每个人都必须满足每条必须条件。"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Notes for this role"
+msgstr "这个岗位的备注"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Rank people higher; nobody is left out for missing one."
+msgstr "满足的人排在前面，不满足也不会被排除。"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Remove {text}"
+msgstr "删除 {text}"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Requirement"
+msgstr "条件"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "This role"
+msgstr "这个岗位"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "This role changed meanwhile. Your text is kept: save again."
+msgstr "这个岗位刚被修改过。你的内容已保留，请再保存一次。"
+
+#: src/pages/recruiting/RoleRequirements.tsx
+msgid "Your preferences"
+msgstr "你的偏好"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Company name"
+msgstr "公司名称"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Backgrounds"
+msgstr "理想背景"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Background (describe)"
+msgstr "背景（文字描述）"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Kind of person or work"
+msgstr "什么样的人或做过什么"

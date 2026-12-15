@@ -362,11 +362,13 @@ export async function createApp(
       .finally(() => sequenceObservationWrites.delete(pending));
     sequenceObservationWrites.add(pending);
   };
+  const judgeSettings = new JudgeSettings(prisma, secrets);
   const mcp = new McpConnector(
     prisma,
     secrets,
     {
       artifacts,
+      judge: judgeSettings,
       deferSequenceObservation,
       webOrigin: env.webOrigin,
       apiUrl: env.apiUrl,
@@ -569,7 +571,6 @@ export async function createApp(
   // One cache serves models.list, selection validation, and run-time model
   // resolution alike, so a list call warms the run path in this process.
   const codexCatalog = new CodexCatalogCache();
-  const judgeSettings = new JudgeSettings(prisma, secrets);
   const executor = createRunExecutor({
     judge: judgeSettings,
     contextStrategy,

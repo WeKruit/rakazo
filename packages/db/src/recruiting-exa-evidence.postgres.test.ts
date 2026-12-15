@@ -2430,13 +2430,88 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         }),
       ).rejects.toThrow("initialBudget: null");
       expect(await requests(uncapped.role.role.id)).toBe(0);
-      await save(uncapped.run.id, {
-        operation: "set_search_target",
-        asked: 10,
-        initialBudget: null,
+      // A message typed during the turn holds the search back until the agent has taken it in;
+      // the SDK's queued_command attachment records that it has (prod 12-15 "cash base").
+      const typedMidTurn = await recruiting.createThreadMessage(prisma, {
+        threadId: uncapped.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "cash base" }],
       });
+      const session = await prisma.conversationSession.create({
+        data: { id: crypto.randomUUID(), spaceId, userId, threadId: uncapped.thread.id, botId },
+      });
+      const midTurnInput = await prisma.sessionInput.create({
+        data: {
+          sessionId: session.id,
+          seq: 1,
+          kind: "message",
+          trigger: "user",
+          messageId: typedMidTurn.id,
+          payload: {},
+        },
+      });
+      const target = { operation: "set_search_target" as const, asked: 10, initialBudget: null };
+      await expect(save(uncapped.run.id, target)).rejects.toThrow(/newer message/);
+      await prisma.sessionEntry.create({
+        data: {
+          sessionId: session.id,
+          id: crypto.randomUUID(),
+          seq: 1,
+          timestamp: BigInt(Date.now()),
+          type: "claude",
+          body: {
+            type: "attachment",
+            attachment: { type: "queued_command", source_uuid: midTurnInput.id },
+          },
+        },
+      });
+      await save(uncapped.run.id, target);
+      // A background turn (a search result, no message of its own) that takes in the recruiter's
+      // typed message acts on it as that message's run does (stage 12-15 mid-turn play).
+      await prisma.run.update({ where: { id: uncapped.run.id }, data: { status: "completed" } });
+      const background = await prisma.run.create({
+        data: {
+          userId,
+          spaceId,
+          threadId: uncapped.thread.id,
+          botId: uncapped.run.botId,
+          trigger: "recruiting_checkin",
+          status: "running",
+        },
+      });
+      const typedIntoBackground = await recruiting.createThreadMessage(prisma, {
+        threadId: uncapped.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "Find people who would accept 150-300k." }],
+      });
+      const backgroundInput = await prisma.sessionInput.create({
+        data: {
+          sessionId: session.id,
+          seq: 2,
+          kind: "message",
+          trigger: "user",
+          messageId: typedIntoBackground.id,
+          payload: {},
+        },
+      });
+      const again = { ...target, asked: 12 };
+      await expect(save(background.id, again)).rejects.toThrow();
+      await prisma.sessionEntry.create({
+        data: {
+          sessionId: session.id,
+          id: crypto.randomUUID(),
+          seq: 2,
+          timestamp: BigInt(Date.now()),
+          type: "claude",
+          body: {
+            type: "attachment",
+            attachment: { type: "queued_command", source_uuid: backgroundInput.id },
+          },
+        },
+      });
+      await save(background.id, again);
       expect(await roleRequestProgress(prisma, paidScope(uncapped))).toMatchObject({
-        target: 10,
+        target: 12,
         searchBudget: { approvedTotalUsd: null },
       });
       const freeText = await roleRunFixture("Find 50 engineers. " + quote);

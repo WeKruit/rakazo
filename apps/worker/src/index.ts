@@ -223,11 +223,13 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
       : undefined;
   const mcpOAuth = new McpOAuthBroker(prisma, secrets, remoteConnectors, allowPrivateEndpoint);
   const artifacts = createArtifactStore(dataDir, artifactStorage);
+  const judge = new JudgeSettings(prisma, secrets);
   const mcp = new McpConnector(
     prisma,
     secrets,
     {
       artifacts,
+      judge,
       webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
       apiUrl: process.env.API_URL,
       // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
@@ -310,14 +312,16 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     prisma,
     ticketBoardEnabled,
   });
+  // One worker runs jobs at a time, also while a rolling deploy overlaps two containers: the job
+  // host waits for this session lock and the reconciler runs under the same one. The reconciler
+  // keeps it alive on its tick; the job host releases it after its jobs have stopped.
+  const leadership = createPostgresReconciliationLeadership(sessionPool);
   const jobHost: JobWorkerHost =
     inMemoryJobs ??
     new GraphileJobWorkerHost(sessionPool, {
       concurrency: workerConcurrency,
       noHandleSignals: true,
-      // One container runs the worker (infra/modal/app.py max_containers=1, deployed with
-      // --strategy recreate, which ends the old container before the new one starts).
-      soleWorker: true,
+      leader: leadership,
       shutdown: JOB_SHUTDOWN,
     });
   // One provider instance so emulator launches and polls share the same Map.
@@ -330,7 +334,6 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
   const email = process.env.SMTP_URL
     ? new SmtpEmailProvider({ url: process.env.SMTP_URL, from: process.env.EMAIL_FROM ?? "" })
     : undefined;
-  const judge = new JudgeSettings(prisma, secrets);
   const executor = createRunExecutor({
     prisma,
     runtime,
@@ -450,7 +453,8 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     notifications,
     email,
     webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
-    leadership: createPostgresReconciliationLeadership(sessionPool),
+    // Reconciles only while leading; release stays with the job host, after its jobs stop.
+    leadership: { tryAcquire: () => leadership.tryAcquire(), release: async () => {} },
     alerts: { jobs: inMemoryJobs ? undefined : pool, apiUrl: process.env.API_URL },
     reconcileCloudAgents: () => reconcileCloudAgents({ prisma, jobs, cloudAgent }),
     reconcileComputerUpdates: () => reconcileComputerUpdates({ prisma, jobs }),

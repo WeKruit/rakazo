@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { recruitingCandidateSourceText } from "@rakazo/contracts";
 import { isVendorUrl } from "@rakazo/core";
 import { Button, buttonVariants } from "@rakazo/ui-web";
+import { EmailNotice } from "../../components/EmailNotice";
 import {
   ArrowLeft,
   Bookmark,
@@ -440,9 +441,28 @@ export function RecruitingDetailPanel({
       data-testid="recruiting-detail-panel"
       className="flex h-full min-h-0 w-full flex-col"
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (event.defaultPrevented) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          controller.close();
+          return;
+        }
+        // J/K or the arrow keys walk the list, as the header arrows do; typing keeps every key.
+        if (
+          !current.walk ||
+          event.altKey ||
+          event.metaKey ||
+          event.ctrlKey ||
+          (event.target instanceof HTMLElement &&
+            event.target.closest("input, textarea, select, [contenteditable='true']"))
+        )
+          return;
+        const key = event.key.toLowerCase();
+        const forward = key === "j" || key === "arrowright";
+        if (!forward && key !== "k" && key !== "arrowleft") return;
         event.preventDefault();
-        controller.close();
+        const to = forward ? next : previous;
+        if (to) controller.replace(to);
       }}
     >
       <header className="flex min-h-16 items-center gap-1 border-b border-sidebar-border px-4 py-2 sm:px-6">
@@ -480,6 +500,8 @@ export function RecruitingDetailPanel({
               variant="ghost"
               size="icon-sm"
               aria-label={t`Previous`}
+              aria-keyshortcuts="K ArrowLeft"
+              title={t`Previous (K)`}
               disabled={!previous}
               onClick={() => previous && controller.replace(previous)}
             >
@@ -489,6 +511,8 @@ export function RecruitingDetailPanel({
               variant="ghost"
               size="icon-sm"
               aria-label={t`Next`}
+              aria-keyshortcuts="J ArrowRight"
+              title={t`Next (J)`}
               disabled={!next}
               onClick={() => next && controller.replace(next)}
             >
@@ -635,6 +659,7 @@ export function RecruitingDetailPanel({
                   {emailFacts.length ? (
                     <small className="ms-2 text-muted-foreground">{emailFacts.join(" · ")}</small>
                   ) : null}
+                  <EmailNotice notice={found?.notice} className="ms-2" />
                   {sections.contactStatus ? (
                     <small className="ms-2 text-muted-foreground">
                       {statusText(sections.contactStatus)}

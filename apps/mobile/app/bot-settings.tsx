@@ -24,6 +24,7 @@ import { MenuPicker, MenuPickerMenu } from "../components/menu-picker";
 import { NativeActionButton } from "../components/native-action-button";
 import { NativeSwitch } from "../components/native-switch";
 import { NativeSymbol } from "../components/native-symbol";
+import { PendingPressable } from "../components/pending-pressable";
 import { Chevron } from "../components/row-accessories";
 import type { MobileBot, MobileMe, MobileModel, MobileModelCredential } from "../lib/api";
 import { rpc } from "../lib/api";
@@ -486,14 +487,14 @@ export default function BotSettingsScreen() {
         </View>
         {deviceVoiceEnabled ? (
           voiceError ? (
-            <Pressable
+            <PendingPressable
               accessibilityRole="button"
               accessibilityLabel={t("Device voice")}
               accessibilityValue={{ text: voiceError }}
-              onPress={() => void retryDeviceVoices()}
+              onPress={() => retryDeviceVoices()}
             >
               {voiceRow}
-            </Pressable>
+            </PendingPressable>
           ) : (
             voiceRow
           )
@@ -570,7 +571,7 @@ export default function BotSettingsScreen() {
         <NativeActionButton
           disabled={!name.trim() || pending || !bot}
           label={pending ? t("Saving…") : t("Save")}
-          onPress={() => void save()}
+          onPress={() => save()}
           style={{ marginTop: 24 }}
         />
       </ScrollView>

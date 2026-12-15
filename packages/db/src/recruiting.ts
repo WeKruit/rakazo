@@ -1,4 +1,5 @@
 import { registerStageRoleContacts } from "./recruiting-stage-contacts.js";
+import { roleSearchClause, roleSearches, selectRoleSearch } from "./recruiting-role-searches.js";
 import { readRoleReport } from "./history-retrieval.js";
 import {
   type DecisionPerson,
@@ -144,6 +145,7 @@ import {
   isNativeHumanMessage,
   nativeRecruiterDeliveryKey,
   roleSourceNonce,
+  absorbedRecruiterMessages,
   loadRunHumanSources,
 } from "./messages.js";
 import {
@@ -1863,7 +1865,10 @@ async function requireRunSource(
   const source =
     sourceMessageId === null ? null : await threadMessage(tx, sourceMessageId, run.threadId);
   if (sourceMessageId !== null && !source) throw new IsolationError();
-  const { answers } = await loadRunHumanSources(tx, actor, run);
+  const answers = [
+    ...(await loadRunHumanSources(tx, actor, run)).answers,
+    ...(await absorbedRecruiterMessages(tx, run)),
+  ];
   const hint =
     source ??
     answers.reduce<SourceMessage | null>(
@@ -6790,6 +6795,8 @@ export async function listRecruitingCandidates(
         sort === "rank" || sort === "tier" || sort === "score" || sort === "ranking";
       const limit = input.limit ?? 25;
       const explicitSource = input.sourceEffectId !== undefined;
+      const searches = input.search ? await roleSearches(tx, role.id) : [];
+      const search = selectRoleSearch(searches, input.search);
       // Every sort reads the same domain, so availability does not depend on the current sort
       // (a list sorted by name still reports that scores can sort it).
       let rankDomainPageId = input.sourceEffectId;
@@ -6822,6 +6829,7 @@ export async function listRecruitingCandidates(
         shortlisted: input.shortlisted ?? null,
         ...(input.shortlistedSince ? { shortlistedSince: input.shortlistedSince } : {}),
         sourceEffectId: input.sourceEffectId ?? null,
+        ...(search ? { search: search.id } : {}),
       });
       const cursor = readCandidateCursor(input.cursor, scope);
       if (
@@ -6853,6 +6861,7 @@ export async function listRecruitingCandidates(
           Prisma.sql`b."shortlistedAt"::timestamptz >= ${new Date(input.shortlistedSince)}`,
         );
       if (explicitSource) clauses.push(Prisma.sql`b."sourcePageId" IS NOT NULL`);
+      if (search) clauses.push(roleSearchClause(search));
       if (input.rankingGroup) {
         // Thousands of rankingValue; 4 was the retired "needs a new review".
         const group = {
@@ -7118,6 +7127,15 @@ export async function listRecruitingCandidates(
             ? writeCandidateCursor(scope, last.sortValue, last.candidateKey)
             : null,
         total: Number(total),
+        ...(searches.length > 1
+          ? {
+              searches: searches.map(({ id, startedAt }) => ({
+                id,
+                startedAt: startedAt.toISOString(),
+              })),
+              search: search?.id ?? null,
+            }
+          : {}),
         counts: Object.fromEntries(
           Object.entries(counts).map(([key, value]) => [key, Number(value)]),
         ),

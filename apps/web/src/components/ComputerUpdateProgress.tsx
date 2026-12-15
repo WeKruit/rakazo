@@ -185,9 +185,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
               {selected.status === "failed" ? (
                 <Button
                   variant="outline"
-                  onClick={() =>
-                    void computerUpdates.dismiss(selected.id).catch(() => setError(true))
-                  }
+                  onClick={() => computerUpdates.dismiss(selected.id).catch(() => setError(true))}
                 >
                   <Trans>Dismiss</Trans>
                 </Button>

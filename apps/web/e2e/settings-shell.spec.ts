@@ -103,6 +103,7 @@ test("account settings list every standing choice with its role", async ({ page 
               idealPeople: [],
               idealCompanies: ["Stripe"],
               idealIndustries: [],
+              idealBackgrounds: [],
             },
           ],
         },

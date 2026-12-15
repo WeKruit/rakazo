@@ -28,6 +28,7 @@ import { readCardDraft, writeCardDraft } from "../lib/composer-draft";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { errorText } from "../lib/user-error";
 import { SuccessPop } from "./ai/primitives";
+import { EmailNotice } from "./EmailNotice";
 import { InactiveAsk } from "./InactiveAsk";
 import { MailReplyAskContent } from "./MailReplyAskContent";
 
@@ -307,7 +308,7 @@ function ConnectionAskCard({
             </p>
           ) : null}
           <div className="mt-3 flex gap-2">
-            <Button className="rounded-full" disabled={busy} onClick={() => void connect()}>
+            <Button className="rounded-full" disabled={busy} onClick={() => connect()}>
               {state === "connecting" ? <Trans>Connecting…</Trans> : <Trans>Connect</Trans>}
             </Button>
             {answer === undefined ? (
@@ -315,7 +316,7 @@ function ConnectionAskCard({
                 variant="ghost"
                 className="rounded-full text-muted-foreground"
                 disabled={busy}
-                onClick={() => void decline()}
+                onClick={() => decline()}
               >
                 <Trans>Not now</Trans>
               </Button>
@@ -493,6 +494,7 @@ function QuestionAskCard({
                   <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
                     {t({ message: `To ${email.to.join(", ")}`, context: "email recipients" })}
                     {email.subject ? ` · ${email.subject}` : ""}
+                    <EmailNotice notice={email.notice} className="ms-2" />
                   </p>
                   <blockquote className="mt-1.5 whitespace-pre-wrap border-s-2 border-border ps-3 text-base leading-relaxed text-foreground [overflow-wrap:anywhere]">
                     {email.body}
@@ -697,7 +699,7 @@ function QuestionAskCard({
                   type="button"
                   variant="outline"
                   disabled={submitting}
-                  onClick={() => void submitForm("decline")}
+                  onClick={() => submitForm("decline")}
                 >
                   <Trans>Decline</Trans>
                 </Button>
@@ -705,7 +707,7 @@ function QuestionAskCard({
                   type="button"
                   variant="ghost"
                   disabled={submitting}
-                  onClick={() => void submitForm("cancel")}
+                  onClick={() => submitForm("cancel")}
                 >
                   <Trans>Cancel</Trans>
                 </Button>
@@ -758,7 +760,7 @@ function QuestionAskCard({
                     aria-describedby={
                       action.description && !approvalActions ? `${choiceIdBase}-${action.id}` : undefined
                     }
-                    onClick={() => void submitAnswer(action.id)}
+                    onClick={() => submitAnswer(action.id)}
                   >
                     {pendingAction === action.id ? (
                       <Trans>Sending…</Trans>
