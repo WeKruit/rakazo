@@ -12,6 +12,7 @@ import type { VirtualItem } from "@tanstack/react-virtual";
 import { Columns3, FileText, LayoutGrid, MapPin, Table2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useTableColumns } from "../../lib/table-columns-pref";
 import { preloadCandidateDetail } from "../shell/preload-detail";
 import { CandidateWindow, CandidateWindowEnd } from "./CandidateWindow";
 import { RequirementEvidence } from "./RequirementEvidence";
@@ -412,7 +413,7 @@ export function CandidateDirectory({
     cards: { offset: 0, measurements: [] as VirtualItem[] },
   });
   const [expandEvidence, setExpandEvidence] = useState(false);
-  const [hiddenColumns, setHiddenColumns] = useState<ReadonlySet<string>>(new Set());
+  const [hiddenColumns, toggleHidden] = useTableColumns("roleCandidatesHidden", []);
   const showEducation =
     !hiddenColumns.has("education") && profiles.some((profile) => profile.school);
   const showFit = !hiddenColumns.has("fit") && rows.some(hasRoleAssessment);
@@ -503,14 +504,7 @@ export function CandidateDirectory({
               <DropdownMenuCheckboxItem
                 key={key}
                 checked={!hiddenColumns.has(key!)}
-                onCheckedChange={(checked) =>
-                  setHiddenColumns((current) => {
-                    const next = new Set(current);
-                    if (checked) next.delete(key!);
-                    else next.add(key!);
-                    return next;
-                  })
-                }
+                onCheckedChange={(checked) => toggleHidden(key!, !checked)}
               >
                 {label}
               </DropdownMenuCheckboxItem>
