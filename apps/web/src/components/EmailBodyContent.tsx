@@ -40,8 +40,12 @@ const DROPPED = new Set(["head", "title", "style", "script", "noscript", "templa
 const TABLE_PARTS = new Set(["table", "tbody", "thead", "tr"]);
 
 function safeHref(href: string | null): string | null {
-  const url = URL.parse(href?.trim() ?? "");
-  return url && ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : null;
+  try {
+    const url = new URL(href?.trim() ?? "");
+    return ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g;
@@ -90,7 +94,7 @@ function renderNode(node: Node, key: string, inLink: boolean): ReactNode {
     ) : (
       <span key={key}>{children}</span>
     );
-  const Tag = (tag in BLOCKS || tag in INLINE ? tag : "span") as "span";
+  const Tag = (tag !== "font" && (tag in BLOCKS || tag in INLINE) ? tag : "span") as "span";
   const className = BLOCKS[tag] ?? INLINE[tag] ?? "";
   return (
     <Tag key={key} className={className || undefined}>
