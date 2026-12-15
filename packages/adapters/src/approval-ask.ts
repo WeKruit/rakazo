@@ -1,4 +1,4 @@
-import type { MessageBlock, RecruitingCrmTarget } from "@rakazo/contracts";
+import type { EmailNotice, MessageBlock, RecruitingCrmTarget } from "@rakazo/contracts";
 import { RecruitingCrmImportArgsSchema, RecruitingCrmTargetSchema } from "@rakazo/contracts";
 import type { ReplyLanguage } from "@rakazo/core";
 import { formatCron, humanizeToolName, redactSecrets } from "@rakazo/core";
@@ -122,13 +122,16 @@ export function buildApprovalAskBlock(
     outboundAction && (bookingAttendee(toolName, args)?.name ?? pickScopeLabel(args));
   const activation = options?.instantlyActivation;
   const reply = options?.instantlyReply;
-  const reviewedEmails: { to: string[]; subject?: string; body?: string }[] | undefined = activation
+  const reviewedEmails:
+    | { to: string[]; subject?: string; body?: string; notice?: EmailNotice }[]
+    | undefined = activation
     ? activation.recipients.map((person) => {
         const email = person.firstEmail ?? activation.firstEmail;
         return {
           to: [person.email],
           subject: email?.subject,
           body: email?.body ? htmlToPlainText(email.body) : undefined,
+          ...(person.addressNotice ? { notice: person.addressNotice } : {}),
         };
       })
     : reply?.to
@@ -147,8 +150,9 @@ export function buildApprovalAskBlock(
     kind: "ask",
     approvalEffectId: effectId,
     ...(reviewedEmails?.length && {
-      reviewedEmails: reviewedEmails.map(({ to, subject, body }, index) => ({
+      reviewedEmails: reviewedEmails.map(({ to, subject, body, notice }, index) => ({
         to: to.map((address) => redactSecrets(address, secrets)),
+        ...(notice ? { notice } : {}),
         ...(subject ? { subject: redactSecrets(subject, secrets) } : {}),
         ...(body && index < REVIEWED_EMAIL_BODIES
           ? { body: truncate(redactSecrets(body, secrets), MAX_APPROVAL_DETAIL_LENGTH) }

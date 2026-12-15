@@ -5296,8 +5296,8 @@ describe("local native Instantly campaign and lead tools", () => {
       {
         linkedinUrl: "https://www.linkedin.com/in/ada-l",
         emails: [
-          { address: "ada@home.test", type: "personal", status: null, provider: "a" },
-          { address: "ada@work.test", type: "work", status: "DELIVERABLE", provider: "b" },
+          { address: "ada@work.test", type: "work", status: "DELIVERABLE", provider: "b", owner: "company" },
+          { address: "ada@home.test", type: "personal", status: null, provider: "a", owner: "own" },
         ],
         lookups: [],
       },
@@ -5316,9 +5316,37 @@ describe("local native Instantly campaign and lead tools", () => {
       added: ["https://www.linkedin.com/in/ada-l/"],
       skippedMissingEmail: ["c"],
     });
+    // Their own address first; the employer's mailbox carries a notice and comes after it.
     expect(f.state.requests.find((r) => r.path === "/api/v2/leads/add")?.body).toMatchObject({
-      leads: [{ email: "ada@work.test", first_name: "Ada" }],
+      leads: [{ email: "ada@home.test", first_name: "Ada" }],
     });
+  });
+
+  it("add_shortlist_leads skips people this account already has in another campaign", async () => {
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    const lookups = await f.prisma.$queryRaw();
+    f.prisma.$queryRaw.mockImplementation(async (query?: unknown) => {
+      const sql = JSON.stringify(query);
+      if (sql.includes("rakazo_account_plan")) return [UNLIMITED_PLAN];
+      if (sql.includes("rakazo_account_contacted")) return [{ email: "a@x.test" }];
+      return lookups;
+    });
+    f.state.requests.length = 0;
+    const out = f.result(
+      await f.run("add_shortlist_leads", {
+        role_id: "role-1",
+        candidates: [
+          { candidate_key: "a", email: "A@x.test" },
+          { candidate_key: "b", email: "b@x.test" },
+        ],
+      }),
+    );
+    expect(out).toMatchObject({ added: ["b"], alreadyInOtherCampaign: ["a"] });
+    const added = f.state.requests.find((r) => r.path === "/api/v2/leads/add")?.body as {
+      leads: { email: string }[];
+    };
+    expect(added.leads.map((lead) => lead.email)).toEqual(["b@x.test"]);
   });
 
   it("add_shortlist_leads adds the role's people without a shortlist, dedups and records lead ids", async () => {
