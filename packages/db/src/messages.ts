@@ -130,9 +130,7 @@ export async function loadRunHumanSources(
         include: humanMessageInclude,
       })
     : [];
-  const sources = validateRunHumanSourceRows(actor, run, receipts, messages, options);
-  if (options.continuationOnly) return sources;
-  return { ...sources, answers: [...sources.answers, ...(await absorbedRecruiterMessages(tx, run))] };
+  return validateRunHumanSourceRows(actor, run, receipts, messages, options);
 }
 
 /**
@@ -141,7 +139,7 @@ export async function loadRunHumanSources(
  * queued_command attachment whose source_uuid is the message's session input; a message folded
  * into the turn's start is a user entry with that input's id. Either way the model read it.
  */
-async function absorbedRecruiterMessages(
+export async function absorbedRecruiterMessages(
   tx: Prisma.TransactionClient,
   run: { id: string; botId: string; threadId: string },
 ) {

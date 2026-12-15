@@ -144,6 +144,7 @@ import {
   isNativeHumanMessage,
   nativeRecruiterDeliveryKey,
   roleSourceNonce,
+  absorbedRecruiterMessages,
   loadRunHumanSources,
 } from "./messages.js";
 import {
@@ -1863,7 +1864,10 @@ async function requireRunSource(
   const source =
     sourceMessageId === null ? null : await threadMessage(tx, sourceMessageId, run.threadId);
   if (sourceMessageId !== null && !source) throw new IsolationError();
-  const { answers } = await loadRunHumanSources(tx, actor, run);
+  const answers = [
+    ...(await loadRunHumanSources(tx, actor, run)).answers,
+    ...(await absorbedRecruiterMessages(tx, run)),
+  ];
   const hint =
     source ??
     answers.reduce<SourceMessage | null>(
