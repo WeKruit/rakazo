@@ -373,6 +373,10 @@ body,
   margin: 0 auto;
   padding-top: 16px;
 }
+/* The candidate table is wide; it uses the whole page instead of the reading-width column. */
+[data-product-view="recruiting"] .hire-contacts-view .recruiting-workspace-content {
+  width: calc(100% - 48px);
+}
 [data-product-view="recruiting"] .hire-role-chat-workspace {
   --hire-role-chat-width: clamp(320px, 34vw, 420px);
   position: relative;
@@ -1481,7 +1485,8 @@ body,
     width: 100vw;
     padding: 20px 16px var(--corner-dock-clearance);
   }
-  [data-product-view="recruiting"] .recruiting-workspace-content {
+  [data-product-view="recruiting"] .recruiting-workspace-content,
+  [data-product-view="recruiting"] .hire-contacts-view .recruiting-workspace-content {
     width: calc(100% - 28px);
   }
   [data-product-view="recruiting"] .hire-card-grid {
