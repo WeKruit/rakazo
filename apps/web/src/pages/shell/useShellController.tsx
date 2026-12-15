@@ -59,7 +59,12 @@ import {
   getBotsSidebarDensity,
   subscribeBotsSidebarDensity,
 } from "../../lib/bots-sidebar-density-pref";
-import { readBotsSidebarCollapsed, writeBotsSidebarCollapsed } from "../../lib/bots-sidebar-pref";
+import {
+  readBotsSidebarCollapsed,
+  readRoleChatOpen,
+  writeBotsSidebarCollapsed,
+  writeRoleChatOpen,
+} from "../../lib/bots-sidebar-pref";
 import { useCallSession } from "../../lib/call-session";
 import {
   getComposerEnterToSend,
@@ -168,7 +173,18 @@ export function useShellController(visit: string | null) {
   const [panel, setPanelState] = useState<Panel>(null);
   const [recruitingRefresh, setRecruitingRefresh] = useState(0);
   // Reading a workspace keeps its space; a new waiting card still opens the chat below.
-  const [roleChatOpen, setRoleChatOpen] = useState(false);
+  // Open or closed is remembered, so a reload shows the same role chat with its history.
+  const [roleChatOpen, setRoleChatOpenState] = useState(() => readRoleChatOpen(userId));
+  useEffect(() => {
+    setRoleChatOpenState(readRoleChatOpen(userId));
+  }, [userId]);
+  const setRoleChatOpen = useCallback(
+    (open: boolean) => {
+      setRoleChatOpenState(open);
+      writeRoleChatOpen(userId, open);
+    },
+    [userId],
+  );
   const [requeuedRunIds, setRequeuedRunIds] = useState<string[]>([]);
   const observeRunSignal = useCallback(
     (event: { type: string; runId?: string | null; threadId?: string | null }) => {

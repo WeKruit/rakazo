@@ -424,6 +424,17 @@ test("candidate detail takes the chat pane and keeps the unsent draft", async ({
   await expect(panel).toHaveCount(0);
   await expect(chat).toBeVisible();
   await expect(composer).toHaveValue(draft);
+
+  // A reload shows the same role chat with its draft, and a chat closed before it stays closed.
+  await page.reload();
+  await expect(page.locator('[data-rakazo-app-state="ready"]')).toBeVisible();
+  await expect(chat).toBeVisible();
+  await expect(composer).toHaveValue(draft);
+  await chat.getByRole("button", { name: "Collapse role chat", exact: true }).click();
+  await page.reload();
+  await expect(page.locator('[data-rakazo-app-state="ready"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open role chat", exact: true })).toBeVisible();
+  await expect(chat).toBeHidden();
   expect(fixture.unknown).toEqual([]);
 });
 
