@@ -762,11 +762,12 @@ export function RecruitingDetailPanel({
               ) : null}
             </div>
           ) : null}
-          {current.role && reminderKey ? (
+          {current.role && reminderKey?.startsWith("sourced:") ? (
             <CandidateFollowUp
               key={JSON.stringify([current.role.roleId, reminderKey])}
               roleId={current.role.roleId}
               candidateKey={reminderKey}
+              reminderKeys={reminderKeys}
               refreshSignal={refreshSignal}
             />
           ) : null}

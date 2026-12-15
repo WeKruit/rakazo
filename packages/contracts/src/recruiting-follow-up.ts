@@ -163,6 +163,10 @@ export const RecruitingClientHandoffRowSchema = z.strictObject({
   whyRecommended: z.string().nullable(),
   confirmed: z.array(z.string()),
   toConfirm: z.array(z.string()),
+  /** Current hard requirements the saved evidence contradicts. */
+  notMet: z.array(z.string()),
+  /** False when no current hard requirement was checked for this person: unknown, not clear. */
+  requirementsChecked: z.boolean(),
   /** When the evidence behind this row was saved. */
   evidenceDate: IsoDate.nullable(),
 });

@@ -193,7 +193,6 @@ export async function logRecruitingContactTouch(
         where: {
           ...owned(actor),
           id: { in: closing },
-          candidateKey: input.candidateKey,
           status: "open",
         },
         data: { status: "done", completedAt: now },

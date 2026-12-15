@@ -25,7 +25,10 @@ export function SelectedCandidatesBar({
   if (!chosen.length) return null;
   // The client hand-off covers the selected people the role's search saved.
   const sourced = chosen.flatMap((row) => (row.sourced ? [row.sourced] : []));
-  const handoffRole = sourced[0]?.roleId;
+  const handoffRole =
+    sourced.length === chosen.length && new Set(sourced.map((row) => row.roleId)).size === 1
+      ? sourced[0]?.roleId
+      : undefined;
   const names = chosen
     .map((row) => [row.name ?? row.email ?? t`Unnamed candidate`, row.linkedinUrl].filter(Boolean).join(" · "))
     .join("\n");

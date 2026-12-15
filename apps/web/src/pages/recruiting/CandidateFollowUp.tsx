@@ -25,11 +25,14 @@ type Channel = RecruitingContactTouch["channel"];
 export function CandidateFollowUp({
   roleId,
   candidateKey,
+  reminderKeys = [candidateKey],
   refreshSignal = 0,
 }: {
   roleId: string;
-  /** The person's reminder key ("sourced:<key>" or "crm:<id>"). */
+  /** The person's role-candidate reminder key ("sourced:<key>"). */
   candidateKey: string;
+  /** Every reminder key of the person (search result and CRM record). */
+  reminderKeys?: readonly string[];
   refreshSignal?: number;
 }) {
   const { t, i18n } = useLingui();
@@ -155,7 +158,7 @@ export function CandidateFollowUp({
       {logging ? (
         <LogContactForm
           roleId={roleId}
-          candidateKey={candidateKey}
+          reminderKeys={reminderKeys}
           onCancel={() => setLogging(false)}
           onSave={async (fields) => {
             if (await write(() => rpc.recruiting.touches.log({ roleId, candidateKey, ...fields })))
@@ -203,12 +206,12 @@ function StarReason({ initial, onSave }: { initial: string; onSave: (reason: str
 
 function LogContactForm({
   roleId,
-  candidateKey,
+  reminderKeys,
   onSave,
   onCancel,
 }: {
   roleId: string;
-  candidateKey: string;
+  reminderKeys: readonly string[];
   onSave: (fields: {
     channel: Channel;
     happenedAt: string;
@@ -225,9 +228,14 @@ function LogContactForm({
   const [closing, setClosing] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const formId = useId();
-  const open = useKeyedRead(`open-reminders:${roleId}:${candidateKey}`, () =>
-    rpc.recruiting.reminders.list({ roleId, candidateKeys: [candidateKey], status: "open" }),
-  );
+  // This role's reminders for the person and those tied to no role, as the star counts them.
+  const open = useKeyedRead(`open-reminders:${roleId}:${reminderKeys.join(",")}`, async () => {
+    const read = await rpc.recruiting.reminders.list({
+      candidateKeys: [...reminderKeys],
+      status: "open",
+    });
+    return { items: read.items.filter((item) => !item.roleId || item.roleId === roleId) };
+  });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!outcome.trim()) return;

@@ -42,6 +42,10 @@ export async function recruitingClientHandoff(
         toConfirm: requirements
           .filter((item) => item.status === "open")
           .map((item) => item.statement),
+        notMet: requirements
+          .filter((item) => item.status === "not_met")
+          .map((item) => item.statement),
+        requirementsChecked: requirements.length > 0,
         evidenceDate: person.latestSource?.observedAt ?? person.lastDiscoveredAt ?? null,
       },
     ];

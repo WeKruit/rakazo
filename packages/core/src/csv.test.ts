@@ -70,7 +70,21 @@ describe("clientHandoffCsv", () => {
         linkedinUrl: "https://www.linkedin.com/in/ada",
         whyRecommended: "Built payments at scale",
         toConfirm: ["5+ years Go", "Mandarin"],
+        notMet: ["Based in Austin"],
+        requirementsChecked: true,
         evidenceDate: "2026-12-14T10:00:00.000Z",
+      },
+      {
+        name: "Bo Li",
+        title: null,
+        company: null,
+        location: null,
+        linkedinUrl: null,
+        whyRecommended: null,
+        toConfirm: [],
+        notMet: [],
+        requirementsChecked: false,
+        evidenceDate: null,
       },
     ]);
     const { header, rows } = parseCsv(csv);
@@ -83,7 +97,9 @@ describe("clientHandoffCsv", () => {
       "https://www.linkedin.com/in/ada",
       "Built payments at scale",
       "5+ years Go; Mandarin",
+      "Based in Austin",
       "2026-12-14",
     ]);
+    expect(rows[1]).toEqual(["Bo Li", "", "", "", "", "", "Not checked", "", ""]);
   });
 });

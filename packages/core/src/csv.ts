@@ -146,6 +146,9 @@ export interface ClientHandoffExportRow {
   linkedinUrl: string | null;
   whyRecommended: string | null;
   toConfirm: readonly string[];
+  notMet: readonly string[];
+  /** False writes "Not checked" in To confirm, so an unknown never reads as clear. */
+  requirementsChecked: boolean;
   evidenceDate: string | null;
 }
 
@@ -153,6 +156,7 @@ export interface ClientHandoffExportRow {
 export function clientHandoffCsv(
   people: readonly ClientHandoffExportRow[],
   header: readonly string[] = CLIENT_HANDOFF_CSV_HEADER,
+  notChecked = "Not checked",
 ): string {
   return writeCsv([
     header,
@@ -163,7 +167,8 @@ export function clientHandoffCsv(
       person.location,
       person.linkedinUrl,
       person.whyRecommended,
-      person.toConfirm.join("; "),
+      person.requirementsChecked ? person.toConfirm.join("; ") : notChecked,
+      person.notMet.join("; "),
       person.evidenceDate?.slice(0, 10),
     ]),
   ]);
@@ -178,5 +183,6 @@ export const CLIENT_HANDOFF_CSV_HEADER = [
   "LinkedIn",
   "Why recommended",
   "To confirm",
+  "Not met",
   "Evidence date",
 ] as const;

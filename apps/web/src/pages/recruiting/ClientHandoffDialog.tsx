@@ -12,7 +12,7 @@ import {
   Input,
   Textarea,
 } from "@rakazo/ui-web";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { TabLoading, TabNotice } from "./shared";
 
@@ -55,24 +55,30 @@ export function ClientHandoffDialog({
   const [candidateBy, setCandidateBy] = useState(dayInput(5));
   const [saving, setSaving] = useState(false);
   const sentId = useId();
+  const [missing, setMissing] = useState(0);
+  // Reminders already made in this sitting, so a retry after a failure never repeats one.
+  const made = useRef(new Set<string>());
   const keys = JSON.stringify(candidateKeys);
   useEffect(() => {
     if (!open) return;
     let live = true;
     setDrafts(null);
     setFailed(false);
+    setSent(false);
+    made.current = new Set();
     rpc.recruiting
       .clientHandoff({ roleId, candidateKeys: [...candidateKeys] })
       .then((result) => {
         if (!live) return;
         setRoleTitle(result.roleTitle);
+        setMissing(result.missing.length);
         setDrafts(
           result.items.map((row) => ({
             candidateKey: row.candidateKey,
             name: row.name,
             row,
             why: row.whyRecommended ?? "",
-            toConfirm: row.toConfirm.join("\n"),
+            toConfirm: row.requirementsChecked ? row.toConfirm.join("\n") : t`Not checked`,
           })),
         );
       })
@@ -95,13 +101,17 @@ export function ClientHandoffDialog({
     try {
       if (sent) {
         const names = drafts.map((draft) => draft.name ?? t`Unnamed candidate`).join(", ");
-        await rpc.recruiting.reminders.create({
-          roleId,
-          title: t`Get client feedback on ${names}`.slice(0, 200),
-          dueAt: morningOf(clientBy),
-          party: "client",
-        });
+        if (!made.current.has("client")) {
+          await rpc.recruiting.reminders.create({
+            roleId,
+            title: t`Get client feedback on ${names}`.slice(0, 200),
+            dueAt: morningOf(clientBy),
+            party: "client",
+          });
+          made.current.add("client");
+        }
         for (const draft of drafts) {
+          if (made.current.has(draft.candidateKey)) continue;
           const who = draft.name ?? t`the candidate`;
           await rpc.recruiting.reminders.create({
             roleId,
@@ -110,6 +120,7 @@ export function ClientHandoffDialog({
             dueAt: morningOf(candidateBy),
             party: "candidate",
           });
+          made.current.add(draft.candidateKey);
         }
       }
       const csv = clientHandoffCsv(
@@ -120,6 +131,8 @@ export function ClientHandoffDialog({
             .split("\n")
             .map((line) => line.trim())
             .filter(Boolean),
+          // The recruiter's edited column is written as they left it.
+          requirementsChecked: true,
         })),
         [
           t`Name`,
@@ -129,6 +142,7 @@ export function ClientHandoffDialog({
           t`LinkedIn`,
           t`Why recommended`,
           t`To confirm`,
+          t`Not met`,
           t`Evidence date`,
         ],
       );
@@ -155,6 +169,11 @@ export function ClientHandoffDialog({
           </DialogTitle>
         </DialogHeader>
         {!drafts && !failed ? <TabLoading /> : null}
+        {missing ? (
+          <TabNotice>
+            <Trans>{missing} selected people are not saved in this role and are left out.</Trans>
+          </TabNotice>
+        ) : null}
         {drafts?.map((draft) => (
           <section key={draft.candidateKey} className="space-y-1.5 border-b pb-3 text-sm">
             <p className="font-medium">
@@ -173,6 +192,11 @@ export function ClientHandoffDialog({
               maxLength={2000}
               onChange={(event) => edit(draft.candidateKey, { why: event.target.value })}
             />
+            {draft.row.notMet.length ? (
+              <p className="text-destructive">
+                <Trans>Not met:</Trans> {draft.row.notMet.join("; ")}
+              </p>
+            ) : null}
             <Textarea
               aria-label={t`To confirm`}
               placeholder={t`To confirm (one per line)`}
