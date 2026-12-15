@@ -381,6 +381,14 @@ it("asks for replies to several ticked threads together, one entry per person", 
       expect.objectContaining({ roleId: "one", email: "ben@example.test", subject: "Same subject" }),
     ]);
     expect(container.textContent).not.toContain("2 selected");
+    // The open thread's own reply goes through the same request.
+    const draft = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Draft reply",
+    )!;
+    await act(async () => draft.click());
+    expect(onReplyTogether).toHaveBeenLastCalledWith([
+      expect.objectContaining({ roleId: "one", email: "ada@example.test", subject: "Same subject" }),
+    ]);
   } finally {
     await act(async () => root.unmount());
     container.remove();
