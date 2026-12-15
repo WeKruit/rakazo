@@ -1226,11 +1226,22 @@ export const RecruitingProfilesToolInputSchema = z.discriminatedUnion("operation
 ]);
 export type RecruitingProfilesToolInput = z.infer<typeof RecruitingProfilesToolInputSchema>;
 
+/** One current hard requirement for one person, from the saved finding the count reads. */
+export const RecruitingRequirementOutcomeSchema = z.strictObject({
+  id: z.string(),
+  statement: z.string(),
+  /** met: sourced confirmation; not_met: sourced contradiction; open: neither yet. */
+  status: z.enum(["met", "open", "not_met"]),
+});
+export type RecruitingRequirementOutcome = z.infer<typeof RecruitingRequirementOutcomeSchema>;
+
 export const RecruitingCandidateQualificationSchema = z.strictObject({
   state: z.enum(["verified", "pending", "ineligible"]),
   reason: z.string(),
   /** Counted by the search's grade: how many current hard requirements have no sourced confirmation. */
   unconfirmed: z.number().int().positive().optional(),
+  /** Each current hard requirement's outcome, in the role's order. */
+  requirements: z.array(RecruitingRequirementOutcomeSchema).optional(),
 });
 export type RecruitingCandidateQualification = z.infer<
   typeof RecruitingCandidateQualificationSchema

@@ -37,6 +37,7 @@ export function AssessmentCard({
   rows,
   sourceUrls,
   keywords = [],
+  quoted,
 }: {
   score: string | null;
   rank: { label: string; value: string } | null;
@@ -45,6 +46,8 @@ export function AssessmentCard({
   rows: readonly RequirementRow[];
   sourceUrls: readonly string[];
   keywords?: readonly string[];
+  /** Whether a passage is word for word in the person's saved profile. */
+  quoted?: (passage: string) => boolean;
 }) {
   const { t } = useLingui();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -221,7 +224,7 @@ export function AssessmentCard({
                     />
                   ) : null}
                 </button>
-                {expanded ? <RequirementEvidence row={row} keywords={keywords} /> : null}
+                {expanded ? <RequirementEvidence row={row} keywords={keywords} quoted={quoted} /> : null}
               </li>
             );
           })}

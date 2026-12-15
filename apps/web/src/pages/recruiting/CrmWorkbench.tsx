@@ -20,6 +20,7 @@ import type {
   RecruitingCrmDataOutput,
   RecruitingCrmTarget,
 } from "@rakazo/contracts";
+import { recruitingCriterionText } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -31,7 +32,7 @@ import { useRecruitingDetail } from "../recruiting/detail";
 import { TabLoading, tabCacheSlot, useKeyedRead } from "../recruiting/shared";
 import type { Props, RecruitingWorkspaceRead } from "../recruiting/workspace-types";
 import type { RecruitingWorkspaceView } from "../shell/RecruitingNavigation";
-import { RoleDetailsMenu } from "./RoleDetailsMenu";
+import { MustHavesLine, RoleDetailsMenu } from "./RoleDetailsMenu";
 
 type BoundRole = {
   roleId: string;
@@ -57,6 +58,8 @@ function useBoundRole(
   role?: BoundRole;
   title?: string;
   nativeRoleId?: string;
+  /** The role's current hard requirements, from the same revision the search and count read. */
+  mustHaves?: string[];
 } {
   const read = useKeyedRead(
     enabled && !workspaceRead ? threadId : null,
@@ -64,6 +67,7 @@ function useBoundRole(
       role?: BoundRole;
       title?: string;
       nativeRoleId?: string;
+      mustHaves?: string[];
       answers: number;
     }> => {
       const workspace = await fetchRecruitingRead(
@@ -75,9 +79,11 @@ function useBoundRole(
       );
       // The native role names the workbench, bound to a CRM role or not.
       const title = workspace?.role.title;
+      const mustHaves = workspace ? hardRequirements(workspace) : undefined;
       return workspace?.crmTarget
         ? {
             title,
+            mustHaves,
             nativeRoleId: workspace.role.id,
             role: {
               roleId: workspace.role.id,
@@ -87,7 +93,7 @@ function useBoundRole(
             },
             answers: refreshSignal,
           }
-        : { title, nativeRoleId: workspace?.role.id, answers: refreshSignal };
+        : { title, mustHaves, nativeRoleId: workspace?.role.id, answers: refreshSignal };
     },
     tabCacheSlot(cache, ["boundRole", threadId]),
     refreshSignal,
@@ -98,6 +104,7 @@ function useBoundRole(
       done: !enabled || workspace !== undefined,
       current: true,
       title: workspace?.role.title,
+      mustHaves: workspace ? hardRequirements(workspace) : undefined,
       nativeRoleId: workspace?.role.id,
       role: workspace?.crmTarget
         ? {
@@ -114,9 +121,19 @@ function useBoundRole(
     current: !enabled || read.failed || read.data?.answers === refreshSignal,
     role: read.data?.role,
     title: read.data?.title,
+    mustHaves: read.data?.mustHaves,
     nativeRoleId: read.data?.nativeRoleId,
   };
 }
+
+function hardRequirements(
+  workspace: NonNullable<Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>>>,
+) {
+  return workspace.revision.criteria
+    .filter((criterion) => criterion.priority === "hard")
+    .map((criterion) => recruitingCriterionText(criterion.expression));
+}
+
 
 const denied = (error: unknown) =>
   error instanceof ORPCError && ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code);
@@ -601,6 +618,7 @@ export function CrmRecruitingPanel(
               <RoleDetailsMenu />
             </div>
           ) : null}
+          {candidateView && bound.mustHaves ? <MustHavesLine mustHaves={bound.mustHaves} /> : null}
           {page?.selectedRole ? <p>{page.selectedRole.clientLabel}</p> : null}
         </header>
       ) : null}

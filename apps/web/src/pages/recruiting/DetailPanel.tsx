@@ -64,6 +64,7 @@ import {
 import { organizationHosts } from "./quickOutput";
 import { usePersonSequenceFacts } from "./SequenceStats";
 import { ShortlistSaveError } from "./ShortlistSaveError";
+import { quotedFromProfile } from "./PersonColumns";
 import { SkillEvidence } from "./SkillEvidence";
 import { statusText } from "./shared";
 import { reminderCandidateKeys, TasksTab } from "./TasksTab";
@@ -402,12 +403,13 @@ export function RecruitingDetailPanel({
     (candidate && (candidate.qualification || sections.requirements.length || sections.summary))
       ? { id: "fit", label: t`Assessment` }
       : null,
+    ...extraSections.filter(({ id }) => id === "honors").map(({ id, label }) => ({ id, label })),
     sections.experience.length || person.title || company
       ? { id: "experience", label: t`Experience` }
       : null,
     sections.education.length ? { id: "education", label: t`Education` } : null,
     sections.skills.length ? { id: "skills", label: t`Skills` } : null,
-    ...extraSections.map(({ id, label }) => ({ id, label })),
+    ...extraSections.filter(({ id }) => id !== "honors").map(({ id, label }) => ({ id, label })),
     findings.length ? { id: "findings", label: t`Research findings` } : null,
     stage.length ? { id: "outreach", label: t`Outreach` } : null,
   ].filter((anchor): anchor is { id: string; label: string } => anchor !== null);
@@ -427,6 +429,7 @@ export function RecruitingDetailPanel({
         rows={sections.requirements}
         sourceUrls={sections.requirementSources}
         keywords={sections.skills}
+        quoted={quotedFromProfile(savedProfile ?? undefined)}
       />
     </>
   ) : null;
@@ -880,6 +883,13 @@ export function RecruitingDetailPanel({
                   {fit}
                 </Section>
               ) : null}
+              {extraSections
+                .filter((section) => section.id === "honors")
+                .map((section) => (
+                  <Section key={section.id} id={anchorId(section.id)} title={section.label}>
+                    <FieldList fields={section.fields} keywords={sections.skills} />
+                  </Section>
+                ))}
               {sections.experience.length ? (
                 <Section id={anchorId("experience")} title={<Trans>Experience</Trans>}>
                   <ExperienceTimeline
@@ -936,7 +946,7 @@ export function RecruitingDetailPanel({
                   />
                 </Section>
               ) : null}
-              {extraSections.map((section) => (
+              {extraSections.filter((section) => section.id !== "honors").map((section) => (
                 <Section key={section.id} id={anchorId(section.id)} title={section.label}>
                   <FieldList fields={section.fields} keywords={sections.skills} />
                 </Section>
