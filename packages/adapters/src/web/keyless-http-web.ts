@@ -168,13 +168,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     // A linked PDF or Word file (often the JD itself) is read on the server, never in a shell.
     if (isExtractedDocumentMimeType(mime)) {
       const text = await extractDocumentText(page.body, mime);
-      const truncated = text.length > maxChars;
-      return {
-        url,
-        title: documentName(url),
-        text: truncated ? `${text.slice(0, maxChars)}\n\n[Content truncated]` : text,
-        truncated,
-      };
+      return { url, title: documentName(url), ...cut(text, maxChars) };
     }
     const body = new TextDecoder().decode(page.body);
     if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
@@ -183,51 +177,47 @@ export class KeylessHttpWebProvider implements WebProvider {
     // by the page reader, which renders it; this page's own text is the fallback.
     const listing = !google && mime === "text/html" && !extracted.posting;
     // A careers page whose jobs a hosted job board adds after load: read that board's jobs.
-    const board = listing
-      ? await readJobBoard(url, body, async (api) =>
-          JSON.parse(
-            (
-              await fetchSafeWebText(api, {
-                fetch: this.fetchImpl,
-                resolveHostname: this.resolveHostname,
-                timeoutMs: this.fetchTimeoutMs,
-                // A large company's whole board, every description included, can pass 10 MB.
-                maxBytes: 4 * this.maxBufferBytes,
-                userAgent: this.userAgent,
-                signal,
-              })
-            ).body,
-          ),
-        )
-      : undefined;
-    if (board) {
-      const truncated = board.text.length > maxChars;
-      return {
-        ...board,
-        text: truncated ? `${board.text.slice(0, maxChars)}\n\n[Content truncated]` : board.text,
-        truncated,
-      };
-    }
+    const text = (link: string) =>
+      fetchSafeWebText(link, {
+        fetch: this.fetchImpl,
+        resolveHostname: this.resolveHostname,
+        timeoutMs: this.fetchTimeoutMs,
+        // A large company's whole board, every description included, can pass 10 MB.
+        maxBytes: 4 * this.maxBufferBytes,
+        userAgent: this.userAgent,
+        signal,
+      });
+    const readJson = async (api: string) => JSON.parse((await text(api)).body);
+    const board = listing ? await readJobBoard(url, body, readJson) : undefined;
+    if (board) return { ...board, ...cut(board.text, maxChars) };
     if ((this.renderPage || this.pageReader) && listing && !probablyReadable(body, url)) {
       const read =
         (await this.renderPage?.(request.url, maxChars, signal).catch(() => undefined)) ??
         (await this.pageReader?.(request.url, maxChars, signal).catch(() => undefined));
+      // The drawn page links its jobs: their board gives the whole list, not one screenful.
+      const drawnBoard =
+        read &&
+        (await readJobBoard(url, read.text, readJson, async (link) => (await text(link)).body));
+      if (drawnBoard) return { ...drawnBoard, ...cut(drawnBoard.text, maxChars) };
       if (read) {
         const truncated = read.text.length >= maxChars;
         return { ...read, text: read.text.slice(0, maxChars), truncated };
       }
       signal?.throwIfAborted();
     }
-    const truncated = extracted.text.length > maxChars;
-    return {
-      url,
-      title: extracted.title,
-      text: truncated
-        ? `${extracted.text.slice(0, maxChars)}\n\n[Content truncated]`
-        : extracted.text,
-      truncated,
-    };
+    return { url, title: extracted.title, ...cut(extracted.text, maxChars) };
   }
+}
+
+/** Text over the asked length is cut, and the cut says how much the page holds. */
+function cut(text: string, maxChars: number) {
+  const truncated = text.length > maxChars;
+  return {
+    text: truncated
+      ? `${text.slice(0, maxChars)}\n\n[Content truncated: ${maxChars} of ${text.length} characters shown]`
+      : text,
+    truncated,
+  };
 }
 
 /** A Google file whose sharing does not include anyone with the link (facts only). */
