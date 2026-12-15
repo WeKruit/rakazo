@@ -706,6 +706,11 @@ export function createClaudeToolServer(
               return undefined;
             });
           bindSource?.(item.run.id, to, forwarded, false, delivered);
+          // The forward's result is answered in the role's conversation: its card opens that exact
+          // role, as delegate_work shows one after giving work (AGENTS.md: acknowledge and open
+          // that role's full conversation; stage 12-15: 4 roles shared one name).
+          const card = delivered && (await peer.roleCard(to));
+          if (card) await item.run.showRole(card, `forward-role:${delivered}`);
         }
       }
       return {

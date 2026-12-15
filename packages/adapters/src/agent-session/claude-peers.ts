@@ -65,7 +65,7 @@ function originalHandoffId(body?: string) {
   return id && id !== "none" ? id : undefined;
 }
 
-type Endpoint = { address: string; label: string; threadId: string };
+type Endpoint = { address: string; label: string; threadId: string; groupId?: string | null };
 const settings = JSON.stringify({
   crossSessionInbound: "accept",
   autoUploadSessions: false,
@@ -166,13 +166,14 @@ export async function openClaudePeer(scope: PeerScope) {
     if (home) {
       const roles = await prisma.recruitingRole.findMany({
         where: openRecruitingRoles(actor),
-        select: { id: true, title: true, sourceThreadId: true },
+        select: { id: true, title: true, sourceThreadId: true, sourceThread: { select: { groupId: true } } },
         orderBy: { title: "asc" },
       });
       return roles.map((r) => ({
         address: `role-${r.id}`,
         label: r.title,
         threadId: r.sourceThreadId,
+        groupId: r.sourceThread.groupId,
       }));
     }
     if (!role) return [];
@@ -266,6 +267,11 @@ export async function openClaudePeer(scope: PeerScope) {
     recruiting,
     addresses,
     prepareSend,
+    /** The role card for an address Kruit forwards to: the conversation the recruiter opens. */
+    async roleCard(to: string) {
+      const target = await endpointFor(to);
+      return target?.groupId ? { groupId: target.groupId, title: target.label } : undefined;
+    },
     async started(pid: number) {
       const identity = await processIdentity(pid);
       if (!identity)
