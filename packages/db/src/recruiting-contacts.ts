@@ -28,6 +28,7 @@ import {
   storedRecruitingRoleBindings,
 } from "./recruiting-candidate-identities.js";
 import { productMailSql } from "./recruiting-product-mail.js";
+import { withCompanyIndustries } from "./recruiting-saved-profiles.js";
 
 /**
  * Everyone in the account's open roles and its synced CRM, one row per person.
@@ -843,8 +844,7 @@ export async function listRecruitingContactsInTransaction(
   const tagsByKey = new Map(tags.map((row) => [row.person_key, row.tags]));
   const profilesByKey = new Map(profiles.map((row) => [row.person_key, row]));
   const iso = (date: Date | null) => (date ? date.toISOString() : null);
-  return {
-    items: rows.map((row) => {
+  const items = rows.map((row) => {
       const saved = profilesByKey.get(row.person_key);
       const profile = saved?.profile;
       const parsed =
@@ -891,7 +891,10 @@ export async function listRecruitingContactsInTransaction(
         lastContactedAt: iso(row.last_contacted),
         lastRepliedAt: iso(row.last_replied),
       };
-    }),
+    });
+  await withCompanyIndustries(prisma, items.flatMap((item) => (item.savedProfile ? [item.savedProfile] : [])));
+  return {
+    items,
     total,
     nextCursor: offset + rows.length < total ? String(offset + rows.length) : null,
   };

@@ -153,8 +153,20 @@ describe("Exa qualification for the current hard requirements", () => {
     // PM fieldbook 12-14 (T121): counted by the grade is not confirmed; the open requirements are
     // counted, and a person with every requirement confirmed carries none.
     expect(currentCandidateQualification(null, actor, undefined, unconfirmed, must, "Strong")).toEqual(
-      { state: "verified", reason: "The search graded this person Strong.", unconfirmed: 1 },
+      {
+        state: "verified",
+        reason: "The search graded this person Strong.",
+        unconfirmed: 1,
+        requirements: [{ id: must[0]!.id, statement: must[0]!.statement, status: "open" }],
+      },
     );
+    // Results shows each requirement's outcome from the same findings the count reads.
+    expect(
+      currentCandidateQualification(null, actor, undefined, evidence, must, "Strong").requirements,
+    ).toEqual([{ id: must[0]!.id, statement: must[0]!.statement, status: "met" }]);
+    expect(
+      currentCandidateQualification(null, actor, undefined, contradicted, must, "Strong").requirements,
+    ).toEqual([{ id: must[0]!.id, statement: must[0]!.statement, status: "not_met" }]);
     expect(
       currentCandidateQualification(null, actor, undefined, evidence, must, "Strong"),
     ).not.toHaveProperty("unconfirmed");

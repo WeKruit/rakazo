@@ -15,8 +15,16 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { preloadCandidateDetail } from "../shell/preload-detail";
 import { CandidateWindow, CandidateWindowEnd } from "./CandidateWindow";
 import { RequirementEvidence } from "./RequirementEvidence";
-import { CompanyLogo } from "./CompanyLogo";
+import { CompanyLogo, useOrganizationHref } from "./CompanyLogo";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
+import {
+  ContactCell,
+  IndustryCell,
+  personIndustries,
+  personLinks,
+  ProfilesCell,
+  SkillsCell,
+} from "./PersonColumns";
 import { PersonAvatar } from "./ProfileImage";
 import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import type { ProfileCriterionRevision } from "./profile";
@@ -37,7 +45,6 @@ export type CandidateDirectoryProps = {
   showQualification?: boolean;
   rows: readonly RoleCandidate[];
   board?: boolean;
-  ownerName?: string;
   selection?: { keys: ReadonlySet<string>; set: (keys: Set<string>) => void };
   criterionRevision?: ProfileCriterionRevision;
   selectedKey?: string;
@@ -98,7 +105,16 @@ export function directoryProfile(
 
 type DirectoryProfile = ReturnType<typeof directoryProfile>;
 
-function OrganizationName({ name, href }: { name: string; href: string | null }) {
+function OrganizationName({
+  name,
+  href: supplied,
+  host,
+}: {
+  name: string;
+  href: string | null;
+  host?: string | null;
+}) {
+  const href = useOrganizationHref(name, supplied, host);
   return href ? (
     <a
       href={href}
@@ -138,14 +154,22 @@ const Company = memo(function Company({
       <div className="min-w-0">
         <p className="truncate font-medium" title={title ?? undefined}>
           {companyOnly && company ? (
-            <OrganizationName name={company} href={organizationLogo(company, assets.companyLink)} />
+            <OrganizationName
+              name={company}
+              href={organizationLogo(company, assets.companyLink)}
+              host={profile.companyHost}
+            />
           ) : (
             (title ?? "—")
           )}
         </p>
         {company && !companyOnly ? (
           <p className="mt-0.5 truncate text-xs text-muted-foreground" title={company}>
-            <OrganizationName name={company} href={organizationLogo(company, assets.companyLink)} />
+            <OrganizationName
+              name={company}
+              href={organizationLogo(company, assets.companyLink)}
+              host={profile.companyHost}
+            />
           </p>
         ) : null}
       </div>
@@ -186,6 +210,7 @@ const Education = memo(function Education({
                 profileImageUrl(school.organizationUrl) ??
                 organizationLogo(school.primary, assets.schoolLink)
               }
+              host={profile.schoolHost}
             />
           )}
         </p>
@@ -202,13 +227,92 @@ const Education = memo(function Education({
   );
 });
 
+/** The search's per-criterion verdict and evidence for one person. */
+export function CriteriaRows({
+  criteria,
+  compact = false,
+}: {
+  criteria: DirectoryProfile["sections"]["requirements"];
+  compact?: boolean;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      {criteria.map((criterion) => {
+        const name =
+          criterion.label ?? (criterion.criterionId ? t`Criterion name unavailable` : null);
+        const status =
+          criterion.status === "match"
+            ? t`Match`
+            : criterion.status === "gap"
+              ? t`Gap`
+              : criterion.status === "partial"
+                ? t`Partial match`
+                : criterion.status === "not_checked"
+                  ? t`Not checked`
+                  : t`Unknown`;
+        return (
+          <div key={criterion.key} className="space-y-1 py-1">
+            <p className="flex items-start gap-1.5 text-xs">
+              <span
+                className={`mt-1 size-1.5 shrink-0 rounded-full ${
+                  criterion.status === "match"
+                    ? "bg-success"
+                    : criterion.status === "gap"
+                      ? "bg-destructive"
+                      : criterion.status === "partial"
+                        ? "bg-warning"
+                        : "bg-muted-foreground"
+                }`}
+                aria-hidden
+              />
+              <span
+                className={
+                  compact ? "flex min-w-0 flex-1 items-center gap-1" : "min-w-0 break-words"
+                }
+                title={
+                  compact
+                    ? [name, criterion.criterionId, status].filter(Boolean).join(" · ")
+                    : undefined
+                }
+              >
+                {name ? (
+                  <span className={compact ? "truncate font-medium" : "font-medium"}>
+                    {name} ·{" "}
+                  </span>
+                ) : null}
+                {criterion.criterionId ? (
+                  <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+                    {criterion.criterionId} ·{" "}
+                  </span>
+                ) : null}
+                <span
+                  className={
+                    compact ? "shrink-0 text-muted-foreground" : "text-muted-foreground"
+                  }
+                >
+                  {status}
+                </span>
+              </span>
+            </p>
+            <RequirementEvidence row={criterion} />
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 export const Fit = memo(function Fit({
   sections,
   compact = false,
   expandEvidence = false,
   ranking,
+  showCriteria = true,
 }: {
   ranking?: DirectoryProfile["ranking"];
+  /** The table shows the criteria with the hard requirements instead. */
+  showCriteria?: boolean;
   sections: DirectoryProfile["sections"];
   compact?: boolean;
   expandEvidence?: boolean;
@@ -236,72 +340,12 @@ export const Fit = memo(function Fit({
           {original.reason}
         </p>
       ) : null}
-      {criteria.length ? (
+      {showCriteria && criteria.length ? (
         <details open={!compact || expandEvidence} className="text-xs">
           <summary className="cursor-pointer text-muted-foreground">
             <Trans>Criteria</Trans>
           </summary>
-          {criteria.map((criterion) => {
-            const name =
-              criterion.label ?? (criterion.criterionId ? t`Criterion name unavailable` : null);
-            const status =
-              criterion.status === "match"
-                ? t`Match`
-                : criterion.status === "gap"
-                  ? t`Gap`
-                  : criterion.status === "partial"
-                    ? t`Partial match`
-                    : criterion.status === "not_checked"
-                      ? t`Not checked`
-                      : t`Unknown`;
-            return (
-              <div key={criterion.key} className="space-y-1 py-1">
-                <p className="flex items-start gap-1.5 text-xs">
-                  <span
-                    className={`mt-1 size-1.5 shrink-0 rounded-full ${
-                      criterion.status === "match"
-                        ? "bg-success"
-                        : criterion.status === "gap"
-                          ? "bg-destructive"
-                          : criterion.status === "partial"
-                            ? "bg-warning"
-                            : "bg-muted-foreground"
-                    }`}
-                    aria-hidden
-                  />
-                  <span
-                    className={
-                      compact ? "flex min-w-0 flex-1 items-center gap-1" : "min-w-0 break-words"
-                    }
-                    title={
-                      compact
-                        ? [name, criterion.criterionId, status].filter(Boolean).join(" · ")
-                        : undefined
-                    }
-                  >
-                    {name ? (
-                      <span className={compact ? "truncate font-medium" : "font-medium"}>
-                        {name} ·{" "}
-                      </span>
-                    ) : null}
-                    {criterion.criterionId ? (
-                      <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-                        {criterion.criterionId} ·{" "}
-                      </span>
-                    ) : null}
-                    <span
-                      className={
-                        compact ? "shrink-0 text-muted-foreground" : "text-muted-foreground"
-                      }
-                    >
-                      {status}
-                    </span>
-                  </span>
-                </p>
-                <RequirementEvidence row={criterion} />
-              </div>
-            );
-          })}
+          <CriteriaRows criteria={criteria} compact={compact} />
         </details>
       ) : null}
     </div>
@@ -342,7 +386,6 @@ export function CandidateDirectory({
   rows,
   board = false,
   showQualification = false,
-  ownerName,
   selection,
   criterionRevision,
   selectedKey,
@@ -446,7 +489,11 @@ export function CandidateDirectory({
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             {[
+              ["industry", t`Industry`],
               ["education", t`Education`],
+              ["skills", t`Skills`],
+              ["contact", t`Contact`],
+              ["profiles", t`Profiles`],
               ["location", t`Location`],
               ["fit", t`Role match grade`],
             ].map(([key, label]) => (
@@ -611,9 +658,29 @@ export function CandidateDirectory({
                 <th scope="col" className="w-44 px-3 py-2 font-medium">
                   <Trans>Company</Trans>
                 </th>
+                {!hiddenColumns.has("industry") ? (
+                  <th scope="col" className="w-40 px-3 py-2 font-medium">
+                    <Trans>Industry</Trans>
+                  </th>
+                ) : null}
                 {showEducation ? (
                   <th scope="col" className="w-48 px-3 py-2 font-medium">
                     <Trans>Education</Trans>
+                  </th>
+                ) : null}
+                {!hiddenColumns.has("skills") ? (
+                  <th scope="col" className="w-48 px-3 py-2 font-medium">
+                    <Trans>Skills</Trans>
+                  </th>
+                ) : null}
+                {!hiddenColumns.has("contact") ? (
+                  <th scope="col" className="w-48 px-3 py-2 font-medium">
+                    <Trans>Contact</Trans>
+                  </th>
+                ) : null}
+                {!hiddenColumns.has("profiles") ? (
+                  <th scope="col" className="w-28 px-3 py-2 font-medium">
+                    <Trans>Profiles</Trans>
                   </th>
                 ) : null}
                 {!hiddenColumns.has("location") ? (
@@ -626,9 +693,6 @@ export function CandidateDirectory({
                 </th>
                 <th scope="col" className="w-28 px-3 py-2 font-medium">
                   <Trans>Outreach</Trans>
-                </th>
-                <th scope="col" className="w-28 px-3 py-2 font-medium">
-                  <Trans>Owner</Trans>
                 </th>
                 <th scope="col" className="w-28 px-3 py-2 font-medium">
                   <Trans>Date added</Trans>
@@ -673,7 +737,7 @@ export function CandidateDirectory({
                     <PersonAvatar name={name} src={profile.assets.photo} size="sm" />
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       {nameButton(row, index)}
-                      {sourceLink(profile, name)}
+                      {hiddenColumns.has("profiles") ? sourceLink(profile, name) : null}
                     </div>
                   </div>
                 </th>
@@ -685,6 +749,7 @@ export function CandidateDirectory({
                         sections={profile.sections}
                         compact
                         expandEvidence={expandEvidence}
+                        showCriteria={!showQualification}
                       />
                     ) : null}
                   </td>
@@ -693,7 +758,13 @@ export function CandidateDirectory({
                   <td className="px-3 py-2">
                     <CurrentHardRequirements
                       qualification={row.sourced?.qualification}
-                      clamp={!expandEvidence}
+                      clamp
+                      expanded={expandEvidence}
+                      evidence={
+                        profile.sections.requirements.length ? (
+                          <CriteriaRows criteria={profile.sections.requirements} />
+                        ) : undefined
+                      }
                     />
                   </td>
                 ) : null}
@@ -703,9 +774,32 @@ export function CandidateDirectory({
                 <td className="px-3 py-2">
                   <Company profile={profile} title={null} companyOnly />
                 </td>
+                {!hiddenColumns.has("industry") ? (
+                  <td className="px-3 py-2">
+                    <IndustryCell industries={personIndustries(row.sourced?.savedProfile)} />
+                  </td>
+                ) : null}
                 {showEducation ? (
                   <td className="px-3 py-2">
                     <Education profile={profile} compact />
+                  </td>
+                ) : null}
+                {!hiddenColumns.has("skills") ? (
+                  <td className="px-3 py-2">
+                    <SkillsCell skills={row.sourced?.savedProfile?.skills} />
+                  </td>
+                ) : null}
+                {!hiddenColumns.has("contact") ? (
+                  <td className="px-3 py-2">
+                    <ContactCell email={row.email} phone={row.crm?.phone} />
+                  </td>
+                ) : null}
+                {!hiddenColumns.has("profiles") ? (
+                  <td className="px-3 py-2">
+                    <ProfilesCell
+                      name={name}
+                      links={personLinks(row.linkedinUrl, row.sourced?.savedProfile)}
+                    />
                   </td>
                 ) : null}
                 {!hiddenColumns.has("location") ? (
@@ -725,9 +819,6 @@ export function CandidateDirectory({
                   ) : (
                     "—"
                   )}
-                </td>
-                <td className="truncate px-3 py-2 text-xs" title={ownerName}>
-                  {ownerName ?? "—"}
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap text-xs">
                   {row.sourced?.firstDiscoveredAt
@@ -785,6 +876,7 @@ export function CandidateDirectory({
                         <OrganizationName
                           name={profile.company}
                           href={organizationLogo(profile.company, profile.assets.companyLink)}
+                          host={profile.companyHost}
                         />
                       </p>
                     ) : null}

@@ -353,3 +353,38 @@ export async function listRecruitingRolePoolRuns(
     runIds: [...new Set(pages.map((page) => page.effect.runId))],
   };
 }
+
+/**
+ * Fills each job's missing industry from the company table (its saved company id or LinkedIn
+ * page), so every people list shows the same industries the company records hold.
+ */
+export async function withCompanyIndustries(
+  db: Pick<PrismaClient, "recruitingCompany">,
+  profiles: Iterable<RecruitingSavedProfile>,
+): Promise<void> {
+  const jobs = [...profiles].flatMap((profile) =>
+    profile.experience.filter((job) => !job.company_industry?.trim()),
+  );
+  const ids = [...new Set(jobs.flatMap((job) => (job.company_id ? [job.company_id] : [])))];
+  const pages = [...new Set(jobs.flatMap((job) => (job.company_linkedin_url ? [job.company_linkedin_url] : [])))];
+  if (!ids.length && !pages.length) return;
+  const companies = await db.recruitingCompany.findMany({
+    where: {
+      industry: { not: null },
+      OR: [
+        ...(ids.length ? [{ sourceId: { in: ids } }] : []),
+        ...(pages.length ? [{ linkedinUrl: { in: pages } }] : []),
+      ],
+    },
+    select: { sourceId: true, linkedinUrl: true, industry: true },
+  });
+  const byId = new Map(companies.map((company) => [company.sourceId, company.industry]));
+  const byPage = new Map(
+    companies.flatMap((company) => (company.linkedinUrl ? [[company.linkedinUrl, company.industry] as const] : [])),
+  );
+  for (const job of jobs)
+    job.company_industry =
+      (job.company_id ? byId.get(job.company_id) : undefined) ??
+      (job.company_linkedin_url ? byPage.get(job.company_linkedin_url) : undefined) ??
+      job.company_industry;
+}

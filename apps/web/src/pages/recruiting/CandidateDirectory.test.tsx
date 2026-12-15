@@ -301,17 +301,25 @@ it("opens every saved check with this person's evidence and source from Results"
   const { view } = await mount(
     <CandidateDirectory rows={[candidate, other]} showQualification onOpen={vi.fn()} />,
   );
-  for (const layout of ["Table", "Cards"]) {
-    await act(async () => button(view, layout).click());
-    const disclosures = [...view.querySelectorAll("details")].filter(
+  const criteria = () =>
+    [...view.querySelectorAll("details")].filter(
       (node) => node.querySelector("summary")?.textContent === "Criteria",
     );
+  // The table keeps the evidence with the hard requirements, one click away (or all by Evidence).
+  expect(criteria()).toHaveLength(0);
+  expect(view.textContent).not.toContain("Built the checkout service.");
+  await act(async () => button(view, "Evidence").click());
+  const rows = [...view.querySelectorAll("tbody tr")];
+  for (const check of checks) expect(rows[0]?.textContent).toContain(check.evidence);
+  expect(rows[0]?.textContent).toContain("Acceptance of onsite work is unverified.");
+  expect(rows[0]?.querySelector('a[href="https://evidence.example.test/renewal"]')).not.toBeNull();
+  expect(rows[1]?.textContent).toContain("No employment dates.");
+  expect(rows[1]?.textContent).not.toContain("Built the checkout service.");
+  for (const layout of ["Cards"]) {
+    await act(async () => button(view, layout).click());
+    const disclosures = criteria();
     const evidence = disclosures[0]!;
     expect(disclosures).toHaveLength(2);
-    if (layout === "Table") {
-      expect(evidence.open).toBe(false);
-      await act(async () => button(view, "Evidence").click());
-    }
     expect(disclosures.every((entry) => entry.open)).toBe(true);
     expect(disclosures[1]?.textContent).toContain("No employment dates.");
     expect(disclosures[1]?.textContent).not.toContain("Built the checkout service.");

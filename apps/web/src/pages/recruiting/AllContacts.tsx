@@ -34,13 +34,18 @@ import { ListPager } from "../../components/ListPager";
 import { writeComposerDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
 import { AddToSequenceDialog } from "./AddToSequenceDialog";
-import { CompanyLogo } from "./CompanyLogo";
+import { CompanyLogo, useOrganizationHref } from "./CompanyLogo";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
-import { LinkedInIcon } from "./LinkedInIcon";
+import {
+  ContactCell,
+  IndustryCell,
+  personIndustries,
+  personLinks,
+  ProfilesCell,
+  SkillsCell,
+} from "./PersonColumns";
 import { PersonAvatar } from "./ProfileImage";
-import { ProfileMailIcon } from "./ProfileMailIcon";
-import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import { profileImageUrl, profileLinkUrl } from "./profileAssets";
 import { RetryNotice } from "./RetryNotice";
 import { shortlistPlanLimit } from "./ShortlistSaveError";
@@ -49,6 +54,26 @@ import { RecruitingReadCacheContext, statusText, TabLoading, useKeyedRead } from
 const PAGE_SIZE = 50;
 const EXPORT_MAX = 5000;
 const DAY_MS = 86_400_000;
+
+/** An organization name that opens its own site: the saved one, else the one our API found. */
+function OrganizationLink({ name, href }: { name: string; href: string | null }) {
+  const target = useOrganizationHref(name, href);
+  return target ? (
+    <a
+      href={target}
+      target="_blank"
+      rel="noreferrer"
+      className="truncate hover:underline focus-visible:underline"
+      title={name}
+    >
+      {name}
+    </a>
+  ) : (
+    <span className="truncate" title={name}>
+      {name}
+    </span>
+  );
+}
 
 function websiteHost(value: string | null) {
   const url = profileImageUrl(value);
@@ -86,7 +111,9 @@ export function AllContacts({
   const [days, setDays] = useState<Partial<Record<DateKey, number>>>({});
   const [page, setPage] = useState<{ filterKey: string; offset: number }>();
   const [reload, setReload] = useState(0);
-  const [extraColumns, setExtraColumns] = useState<ReadonlySet<string>>(new Set(["profiles"]));
+  const [extraColumns, setExtraColumns] = useState<ReadonlySet<string>>(
+    new Set(["contact", "profiles", "industry", "skills"]),
+  );
   const cache = useContext(RecruitingReadCacheContext);
   const [enroll, setEnroll] = useState(false);
   const [selected, setSelected] = useState<Map<string, RecruitingContact>>(new Map());
@@ -248,7 +275,10 @@ export function AllContacts({
     shortlisted: t`Shortlisted`,
   };
   const optionalColumns = [
-    { key: "profiles", label: t`Profiles`, width: 184 },
+    { key: "contact", label: t`Contact`, width: 192 },
+    { key: "profiles", label: t`Profiles`, width: 112 },
+    { key: "industry", label: t`Industry`, width: 160 },
+    { key: "skills", label: t`Skills`, width: 192 },
     { key: "tags", label: t`Tags`, width: 160 },
     { key: "education", label: t`Education`, width: 184 },
     { key: "location", label: t`Location`, width: 176 },
@@ -813,12 +843,15 @@ export function AllContacts({
                 <colgroup>
                   <col className="w-10" />
                   <col className="w-56" />
-                  {extraColumns.has("profiles") ? <col className="w-46" /> : null}
+                  {extraColumns.has("contact") ? <col className="w-48" /> : null}
+                  {extraColumns.has("profiles") ? <col className="w-28" /> : null}
                   <col className="w-44" />
                   {extraColumns.has("tags") ? <col className="w-40" /> : null}
                   <col className="w-56" />
                   <col className="w-40" />
+                  {extraColumns.has("industry") ? <col className="w-40" /> : null}
                   {extraColumns.has("education") ? <col className="w-46" /> : null}
+                  {extraColumns.has("skills") ? <col className="w-48" /> : null}
                   {extraColumns.has("location") ? <col className="w-44" /> : null}
                   <col className="w-28" />
                   <col className="w-32" />
@@ -849,6 +882,11 @@ export function AllContacts({
                     <th className="sticky left-10 z-20 bg-muted px-3 py-2 font-medium">
                       <Trans>Name</Trans>
                     </th>
+                    {extraColumns.has("contact") ? (
+                      <th className="px-3 py-2 font-medium">
+                        <Trans>Contact</Trans>
+                      </th>
+                    ) : null}
                     {extraColumns.has("profiles") ? (
                       <th className="px-3 py-2 font-medium">
                         <Trans>Profiles</Trans>
@@ -868,9 +906,19 @@ export function AllContacts({
                     <th className="px-3 py-2 font-medium">
                       <Trans>Company</Trans>
                     </th>
+                    {extraColumns.has("industry") ? (
+                      <th className="px-3 py-2 font-medium">
+                        <Trans>Industry</Trans>
+                      </th>
+                    ) : null}
                     {extraColumns.has("education") ? (
                       <th className="px-3 py-2 font-medium">
                         <Trans>Education</Trans>
+                      </th>
+                    ) : null}
+                    {extraColumns.has("skills") ? (
+                      <th className="px-3 py-2 font-medium">
+                        <Trans>Skills</Trans>
                       </th>
                     ) : null}
                     {extraColumns.has("location") ? (
@@ -899,17 +947,6 @@ export function AllContacts({
                 <tbody>
                   {rows.map((person, index) => {
                     const name = person.name ?? person.email ?? t`Unnamed`;
-                    const linkedinUrl = profileImageUrl(person.linkedinUrl);
-                    const socialLinks = new Map<string, string>();
-                    for (const [label, value] of [
-                      ["GitHub", person.savedProfile?.githubUrl],
-                      [t`Website`, person.savedProfile?.websiteUrl],
-                      ["Stack Overflow", person.savedProfile?.stackOverflowUrl],
-                    ]) {
-                      const href = profileLinkUrl(value);
-                      if (href && href !== linkedinUrl && !socialLinks.has(href))
-                        socialLinks.set(href, label!);
-                    }
                     const target = profileTarget(index);
                     return (
                       <tr key={person.personKey} className="border-t border-border align-middle">
@@ -947,45 +984,17 @@ export function AllContacts({
                             )}
                           </div>
                         </td>
+                        {extraColumns.has("contact") ? (
+                          <td className="px-3 py-2">
+                            <ContactCell email={person.email} />
+                          </td>
+                        ) : null}
                         {extraColumns.has("profiles") ? (
                           <td className="px-3 py-2">
-                            <div className="flex min-w-0 items-center gap-1">
-                              {person.email ? (
-                                <span
-                                  className="inline-flex min-w-32 items-center gap-1 text-muted-foreground"
-                                  title={person.email}
-                                >
-                                  <ProfileMailIcon className="size-4 shrink-0" />
-                                  <span className="truncate">{person.email}</span>
-                                </span>
-                              ) : null}
-                              {linkedinUrl ? (
-                                <a
-                                  className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                  href={linkedinUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={t`Open ${name} on LinkedIn`}
-                                >
-                                  <LinkedInIcon className="size-4" />
-                                </a>
-                              ) : null}
-                              {[...socialLinks].map(([href, label]) => (
-                                <a
-                                  key={href}
-                                  className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                  href={href}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`${name} · ${label}`}
-                                >
-                                  <ProfileSourceIcon href={href} className="size-4" />
-                                </a>
-                              ))}
-                              {!person.email && !linkedinUrl && socialLinks.size === 0 ? (
-                                <span className="text-muted-foreground">—</span>
-                              ) : null}
-                            </div>
+                            <ProfilesCell
+                              name={name}
+                              links={personLinks(person.linkedinUrl, person.savedProfile)}
+                            />
                           </td>
                         ) : null}
                         <td className="px-3 py-2">
@@ -1036,14 +1045,20 @@ export function AllContacts({
                                 host={websiteHost(person.companyWebsiteUrl)}
                                 small
                               />
-                              <span className="truncate" title={person.company}>
-                                {person.company}
-                              </span>
+                              <OrganizationLink
+                                name={person.company}
+                                href={profileLinkUrl(person.companyWebsiteUrl)}
+                              />
                             </div>
                           ) : (
                             "—"
                           )}
                         </td>
+                        {extraColumns.has("industry") ? (
+                          <td className="px-3 py-2">
+                            <IndustryCell industries={personIndustries(person.savedProfile)} />
+                          </td>
+                        ) : null}
                         {extraColumns.has("education") ? (
                           <td className="px-3 py-2">
                             {person.school ? (
@@ -1054,13 +1069,19 @@ export function AllContacts({
                                   host={websiteHost(person.schoolWebsiteUrl)}
                                   small
                                 />
-                                <span className="truncate" title={person.school}>
-                                  {person.school}
-                                </span>
+                                <OrganizationLink
+                                  name={person.school}
+                                  href={profileLinkUrl(person.schoolWebsiteUrl)}
+                                />
                               </div>
                             ) : (
                               "—"
                             )}
+                          </td>
+                        ) : null}
+                        {extraColumns.has("skills") ? (
+                          <td className="px-3 py-2">
+                            <SkillsCell skills={person.savedProfile?.skills} />
                           </td>
                         ) : null}
                         {extraColumns.has("location") ? (

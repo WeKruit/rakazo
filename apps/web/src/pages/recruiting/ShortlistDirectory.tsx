@@ -189,7 +189,6 @@ export function ShortlistDirectory({
       ) : null}
       <CandidateDirectory
         rows={rows}
-        ownerName={model.ownerName}
         criterionRevision={workspace.revision}
         board={shortlistView}
         selection={{ keys: selected, set: setSelected }}
