@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearSpaceSelection,
   isRecruitingRead,
+  RECRUITING_READ_DEADLINE_MS,
   RECRUITING_READ_LIMIT,
   selectedSpaceId,
   selectSpace,
   withRecruitingReadSlot,
 } from "./rpc.js";
+import { isTransientReadError } from "./read-retry";
 
 const transport = vi.hoisted(() =>
   vi.fn<
@@ -136,6 +138,33 @@ it("preserves a caller request ID when the response has no correlation headers",
     "sent-x-request-id": "caller-request-id",
   });
   expect(JSON.stringify(log.mock.calls)).not.toContain("private");
+});
+
+it("gives up on a recruiting read that never answers, so its slot frees and the page can retry", async () => {
+  // Stage 12-15: one unanswered read left Interview on "Loading saved results…" for good and
+  // held one of the shared read slots.
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (_request: Request, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+        ),
+    ),
+  );
+  const read = transport(
+    new Request("https://example.test/rpc/recruiting/schedulingConnections", {
+      method: "POST",
+      body: "{}",
+    }),
+    undefined,
+    { context: {} },
+  );
+  const failed = expect(read).rejects.toMatchObject({ name: "TimeoutError" });
+  await vi.advanceTimersByTimeAsync(RECRUITING_READ_DEADLINE_MS);
+  await failed;
+  expect(isTransientReadError(await read.catch((error: unknown) => error))).toBe(true);
 });
 
 describe("space selection storage", () => {
