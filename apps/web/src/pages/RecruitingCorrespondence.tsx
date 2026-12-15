@@ -37,6 +37,7 @@ import {
   useKeyedRead,
 } from "./recruiting/shared";
 import { useInboxReadState } from "./recruiting/useInboxReadState";
+import { RoleActions } from "./recruiting/RoleDetailsMenu";
 
 export type RecruitingSequenceSaveInput = {
   sourceArtifactId: string;
@@ -687,7 +688,10 @@ function SavedCorrespondenceView({
         <span className="hire-eyebrow">
           {interview ? <Trans>Scheduling</Trans> : <Trans>Conversations</Trans>}
         </span>
-        <h1>{interview ? <Trans>Interview</Trans> : <Trans>Inbox</Trans>}</h1>
+        <div className="flex items-center gap-3">
+          <h1>{interview ? <Trans>Interview</Trans> : <Trans>Inbox</Trans>}</h1>
+          <RoleActions />
+        </div>
       </header>
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <button type="button" className="hire-black-button" disabled={querying} onClick={check}>
@@ -1225,9 +1229,12 @@ export function RecruitingCorrespondence({
           <span className="hire-eyebrow">
             <Trans>Outreach</Trans>
           </span>
-          <h1>
-            <Trans>Emails</Trans>
-          </h1>
+          <div className="flex items-center gap-3">
+            <h1>
+              <Trans>Emails</Trans>
+            </h1>
+            <RoleActions />
+          </div>
           <p>
             <Trans>Review the outreach files saved in this conversation.</Trans>
           </p>

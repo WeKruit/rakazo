@@ -6424,3 +6424,19 @@ msgstr "在下方确认这封邮件后才会发出。"
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Could not send. Try again."
 msgstr "没有发出去，请重试。"
+
+#: src/pages/recruiting/RoleDetailsMenu.tsx
+msgid "Changed meanwhile. Reopen to see the latest."
+msgstr "刚被修改过。重新打开查看最新内容。"
+
+#: src/pages/recruiting/RoleDetailsMenu.tsx
+msgid "Must-haves"
+msgstr "必须条件"
+
+#: src/pages/recruiting/RoleDetailsMenu.tsx
+msgid "None saved yet"
+msgstr "还没有保存"
+
+#: src/pages/recruiting/RoleDetailsMenu.tsx
+msgid "Resize job brief"
+msgstr "调整岗位需求宽度"
