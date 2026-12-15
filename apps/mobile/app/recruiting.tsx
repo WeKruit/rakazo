@@ -257,7 +257,7 @@ export default function RecruitingScreen() {
                       prominence="secondary"
                       disabled={loadingMore}
                       onPress={() =>
-                        void loadMoreInterviews(item.roleId, item.correspondence!.nextCursor!)
+                        loadMoreInterviews(item.roleId, item.correspondence!.nextCursor!)
                       }
                     />
                   ) : null}
@@ -288,7 +288,7 @@ export default function RecruitingScreen() {
                           label={t("Load more")}
                           prominence="secondary"
                           disabled={loadingMore}
-                          onPress={() => void loadMoreLeads(item.roleId, campaign)}
+                          onPress={() => loadMoreLeads(item.roleId, campaign)}
                         />
                       ) : null}
                       {campaign.leads.map((lead) => (
