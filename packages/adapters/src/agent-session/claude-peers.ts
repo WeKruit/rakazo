@@ -526,21 +526,6 @@ export async function openClaudePeer(scope: PeerScope) {
           archivedAt: r.archivedAt,
         }));
     },
-    /** The sidebar's Archive, from Kruit: one write with the page (setRecruitingRoleArchived). */
-    async archiveRole(roleId: string) {
-      if (!home) throw new Error("A role can be archived from Kruit.");
-      const role = await prisma.recruitingRole.findFirst({
-        where: { ...openRecruitingRoles(actor), id: roleId },
-        select: { revision: true },
-      });
-      if (!role) throw new Error("The selected role is not an open role of this recruiter.");
-      const saved = await setRecruitingRoleArchived(
-        prisma,
-        { ...actor, email: "", isDeploymentOwner: false },
-        { operation: "archive", roleId, expectedRevision: role.revision },
-      );
-      return { status: "archived", roleId, title: saved.role.title };
-    },
     async restoreRole(roleId: string) {
       if (!home) throw new Error("A role can be restored from Kruit.");
       const scope = openRecruitingRoles(actor);
