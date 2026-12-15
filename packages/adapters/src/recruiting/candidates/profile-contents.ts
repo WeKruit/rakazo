@@ -63,8 +63,8 @@ const FACTS_SCHEMA = {
 type Facts = Omit<RecruitingSavedProfile, "personKey" | "provider" | "fetchedAt">;
 type Evidence = NonNullable<Facts["profileEvidence"]>;
 type Stated = { evidence: Evidence; education: Facts["education"] };
-/** Enough of a company page for its opening summary and its "Company Details" list. */
-const COMPANY_TEXT_MAX = 5_000;
+/** Enough of a company page for its opening summary (industry, what it does). */
+const COMPANY_TEXT_MAX = 3_000;
 type Row = Record<string, unknown>;
 type ReadOptions = { fetch?: typeof globalThis.fetch; apiKey?: string };
 type Attribution = Pick<AdapterContext, "userId" | "spaceId" | "runId">;

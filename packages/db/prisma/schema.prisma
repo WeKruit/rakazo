@@ -2389,8 +2389,6 @@ model RecruitingCompany {
   linkedinUrl String?
   industry String?
   description String?
-  /// The organization's homepage, from its page's "Company Details" list.
-  website String?
   /// When the organization's own page was read for its industry and description; null until then.
   readAt DateTime?
   createdAt DateTime @default(now())
