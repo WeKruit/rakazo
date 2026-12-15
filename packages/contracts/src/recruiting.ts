@@ -1646,6 +1646,8 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
   z.strictObject({
     operation: z.literal("contacts"),
     roleId: RecruitingId.optional(),
+    /** The Contacts page's search box: name, title, company or location contains this. */
+    query: z.string().trim().min(1).max(200).optional(),
     contacted: z.boolean().optional(),
     replied: z.boolean().optional(),
     cursor: z
@@ -3094,6 +3096,14 @@ export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", 
   CreateRecruitingCandidateNoteInput.extend({ operation: z.literal("create") }),
   UpdateRecruitingCandidateNoteInput.extend({ operation: z.literal("update") }),
   DeleteRecruitingCandidateNoteInput.extend({ operation: z.literal("delete") }),
+  // The Contacts page's tags, by the personKey recruiting_candidates contacts returns; the
+  // handler parses the fields with the page's own UpdateRecruitingContactTagsInput.
+  z.strictObject({
+    operation: z.literal("tag_contacts"),
+    personKeys: z.array(z.string().min(1).max(600)).min(1).max(500),
+    add: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+    remove: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+  }),
 ]);
 export type RecruitingNotesToolInput = z.infer<typeof RecruitingNotesToolInputSchema>;
 export const RecruitingCalibrationRoundSchema = z.strictObject({

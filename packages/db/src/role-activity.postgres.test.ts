@@ -2,7 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb, Prisma } from "./client.js";
 import { createGroupRepos } from "./groups.js";
-import { getRecruitingGroupLinks, listRecruitingCandidates, recruitingOverviewRoster } from "./recruiting.js";
+import {
+  getRecruitingGroupLinks,
+  listRecruitingCandidates,
+  recruitingOverviewRoster,
+  setRecruitingRoleArchived,
+} from "./recruiting.js";
 import {
   markRecruitingSearchCollected,
   releaseRecruitingDiscovery,
@@ -225,9 +230,23 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     expect(
       await getRecruitingGroupLinks(prisma, { ...owner, userId: "another-user" }, [role.id]),
     ).toEqual(new Map());
+    const roleArchived = () =>
+      prisma.recruitingRole.findUniqueOrThrow({ where: { id: role.roleId! } }).then((r) => r.archivedAt);
+    const groupArchived = () =>
+      prisma.chatGroup.findUniqueOrThrow({ where: { id: role.id } }).then((g) => g.archivedAt);
+    // The page's Archive and the agent's archive change one state: the conversation and its role.
+    expect(await roleArchived()).not.toBeNull();
     await repos.restoreGroup(owner, role.id);
+    expect(await roleArchived()).toBeNull();
     const reopened = await getRecruitingGroupLinks(prisma, owner, { archived: false });
     expect(reopened.get(role.id)).toMatchObject({ roleId: role.roleId, threadId: role.threadId });
+    const { revision } = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: role.roleId! } });
+    await setRecruitingRoleArchived(prisma, owner, { operation: "archive", roleId: role.roleId!, expectedRevision: revision });
+    expect(await groupArchived()).not.toBeNull();
+    expect((await recruitingOverviewRoster(prisma, owner)).some((item) => item.id === role.id)).toBe(false);
+    await setRecruitingRoleArchived(prisma, owner, { operation: "unarchive", roleId: role.roleId!, expectedRevision: revision });
+    expect(await groupArchived()).toBeNull();
+    expect((await recruitingOverviewRoster(prisma, owner)).some((item) => item.id === role.id)).toBe(true);
     for (const group of [chat, role]) await repos.removeGroup(owner, group.id);
   });
 

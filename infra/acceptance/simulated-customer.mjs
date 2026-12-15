@@ -1491,8 +1491,10 @@ async function play(journey, label, owner, mailbox, out) {
         // talked in one role's chat means that role.
         const used = chats.filter((one) => one.group.id !== kruit.id && one.messages.length);
         const only = used.length === 1 ? used[0].group.id : undefined;
-        await ui
-          .openPage(move.page, chat && chat.id !== kruit.id ? chat.id : only)
+        // Stage 12-14 (chat-tag-contacts): back from Contacts, every look at the Kruit chat's
+        // conversation failed "no page called conversation"; the main chat is a chat, not a role page.
+        const kruitChat = move.page === "conversation" && (chat?.id === kruit.id || (!chat && !only));
+        await (kruitChat ? ui.openChat(kruit.id) : ui.openPage(move.page, chat && chat.id !== kruit.id ? chat.id : only))
           .catch((error) => problems.push(`could not open ${move.page}: ${error.message}`));
         turn.screen = await view(2_500);
         // 12-06 chat-ux plays: the customer reopened Results ten times in a row and ran out of

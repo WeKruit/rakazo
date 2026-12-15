@@ -7,6 +7,7 @@ import {
   RecruitingRemindersToolInputSchema,
   readArchiveSource,
   resumeProfileInputSchema,
+  UpdateRecruitingContactTagsInput,
 } from "@rakazo/contracts";
 import {
   accountSpend,
@@ -15,8 +16,15 @@ import {
   executeRecruitingNotesTool,
   executeRecruitingRemindersTool,
   getRecruitingCrmTarget,
+  updateRecruitingContactTags,
 } from "@rakazo/db";
 import { archiveMailMaterial } from "../../../archive-mail-material.js";
+import {
+  accountSendingAddress,
+  claimFreeSendingAddress,
+  FreeAddressRefused,
+} from "../../../instantly-senders.js";
+import { freeAddressRequest } from "../../../mailbox-orders.js";
 import {
   readCandidateMailDisposition,
   resolveMailMaterials,
@@ -100,6 +108,30 @@ export function recordTools(
         };
       },
     },
+    // One write with the Home setup and Usage pages (onboarding.claimAddress).
+    internal("recruiting_sending_address", async (args, call) => {
+      const actor = await actorOf(call);
+      if (args.operation === "claim") {
+        if (!deps.jobs) throw new Error("Sending addresses cannot be requested here.");
+        const firstName = typeof args.firstName === "string" ? args.firstName.trim() : "";
+        const lastName = typeof args.lastName === "string" ? args.lastName.trim() : "";
+        if (!firstName) return { error: "claim needs the recruiter's confirmed firstName." };
+        try {
+          const request = await claimFreeSendingAddress({ prisma: deps.prisma, jobs: deps.jobs }, actor, {
+            firstName,
+            lastName,
+          });
+          return { request };
+        } catch (error) {
+          if (error instanceof FreeAddressRefused) return { refused: error.reason, fact: error.message };
+          throw error;
+        }
+      }
+      return {
+        address: await accountSendingAddress(deps.prisma, actor),
+        request: await freeAddressRequest(deps.prisma, actor.userId),
+      };
+    }),
     internal("recruiting_notes", async (args, call) => {
       const turn = await loadTurn(deps, call);
       const input = RecruitingNotesToolInputSchema.parse(args);
@@ -156,6 +188,17 @@ export function recordTools(
         });
         return { ...(resumesToReview.length ? {resumeProfileInputSchema, resumesToReview} : {}), ...materials,
           sharingEvidence: sharingEvidence(materials.items), surface: "role_candidate_profile" };
+      }
+      if (input.operation === "tag_contacts") {
+        // The Contacts page's own write (recruiting.contacts.updateTags); its row trigger
+        // refreshes the open page.
+        const { operation: _, ...fields } = input;
+        await updateRecruitingContactTags(
+          deps.prisma,
+          actor,
+          UpdateRecruitingContactTagsInput.parse(fields),
+        );
+        return { tagged: input.personKeys.length, added: input.add ?? [], removed: input.remove ?? [] };
       }
       if (input.operation === "read_mail_files") return readMailFiles(deps, turn, input);
       if (input.operation === "archive_material") {
