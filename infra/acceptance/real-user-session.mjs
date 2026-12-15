@@ -336,7 +336,7 @@ export async function actionReplyTimes(rpc, since, action) {
     const messages = [];
     let before;
     do {
-      const page = await rpc("threads/messages", { groupId, includeReplySources: true, before });
+      const page = { messages: (await chatMessages(rpc, { groupId, includeReplySources: true, before })) ?? [] };
       messages.push(...page.messages);
       if (!page.messages.length || page.messages.some((m) => Date.parse(m.createdAt) < since)) break;
       before = page.olderCursor;
