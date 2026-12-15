@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCrmDataOutput, RecruitingRoleCampaign } from "@rakazo/contracts";
+import { writeCsv } from "@rakazo/core";
 import { Badge, Button, Checkbox, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { Download, Search } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -87,8 +88,6 @@ export function SequenceRuns({
   const allSelected = rows.length > 0 && rows.every((lead) => selected.has(lead.email));
   const someSelected = rows.some((lead) => selected.has(lead.email));
   const exportRows = (emails: ReadonlySet<string>) => {
-    const cell = (value: string) =>
-      `"${(/^[\s]*[=+@-]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
     const lines = [
       ["Name", "Email", "Status", "Response", "Sequence"],
       ...campaign.leads
@@ -106,9 +105,7 @@ export function SequenceRuns({
     downloadArtifactBytes(
       "sequence-contacts.csv",
       "text/csv;charset=utf-8",
-      new TextEncoder().encode(
-        `\uFEFF${lines.map((line) => line.map(cell).join(",")).join("\r\n")}`,
-      ),
+      new TextEncoder().encode(writeCsv(lines)),
     );
   };
   return (

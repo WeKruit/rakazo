@@ -6274,3 +6274,96 @@ msgstr "按搜索评级合格"
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "All requirement states"
 msgstr "全部要求核实状态"
+
+#: src/pages/recruiting/AddCandidateDialog.tsx
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Add candidate"
+msgstr "添加候选人"
+
+#: src/pages/recruiting/AddCandidateDialog.tsx
+msgid "Add this person to this role."
+msgstr "把这个人加到这个岗位。"
+
+#: src/pages/recruiting/AddCandidateDialog.tsx
+msgid "LinkedIn URL"
+msgstr "LinkedIn 链接"
+
+#: src/pages/recruiting/AddCandidateDialog.tsx
+msgid "Add"
+msgstr "添加"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "{count, plural, one {Look up an email for # person? It uses up to one lookup, also when nothing is found.} other {Look up emails for # people? It uses up to # lookups, also when nothing is found.}}"
+msgstr "{count, plural, other {为这 # 人查找邮箱？最多用 # 次查找，查不到也会扣。}}"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "{looking} still looking; check back in a few minutes."
+msgstr "{looking} 人还在查，过几分钟再看。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "A lookup uses credits, also when it finds nothing."
+msgstr "查找会消耗额度，查不到也会扣。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Could not look these up. Try again."
+msgstr "没能查找，请重试。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Could not look this up. Try again."
+msgstr "没能查找，请重试。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Emails found for {found} of {0}."
+msgstr "{0} 人中找到 {found} 人的邮箱。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Find email"
+msgstr "查找邮箱"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "From their profile"
+msgstr "本人资料公开"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Look up"
+msgstr "查找"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Looking up…"
+msgstr "正在查找…"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Lookup"
+msgstr "查找所得"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "No LinkedIn profile to look up."
+msgstr "没有 LinkedIn 资料，无法查找。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "None found"
+msgstr "未找到"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "OK"
+msgstr "好"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Personal"
+msgstr "个人"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Still looking. Check back in a few minutes."
+msgstr "还在查，过几分钟再看。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "{notShortlisted, plural, one {# selected person is not shortlisted and is left out.} other {# selected people are not shortlisted and are left out.}}"
+msgstr "{notShortlisted, plural, other {所选的 # 人不在候选名单里，不查找。}}"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Shortlist them to find their emails."
+msgstr "先加入候选名单，才能查找邮箱。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "Shortlist to find their email."
+msgstr "先加入候选名单，才能查找邮箱。"

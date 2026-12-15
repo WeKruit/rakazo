@@ -347,6 +347,46 @@ it("lists sent emails nobody has answered yet, named by their recipient", async 
     vi.unstubAllGlobals();
   }
 });
+it("asks for replies to several ticked threads together, one entry per person", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onReplyTogether = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <AccountInbox
+          roles={roles}
+          items={[item("one", [email("ada", "source-one")]), item("one", [email("ben", "source-two")])]}
+          pending={[]}
+          onLoadMore={vi.fn()}
+          onRetry={vi.fn()}
+          onOpenRole={vi.fn()}
+          onReplyTogether={onReplyTogether}
+        />,
+      ),
+    );
+    for (const name of ["ada@example.test", "ben@example.test"])
+      await act(async () =>
+        container.querySelector<HTMLElement>(`[aria-label="Select ${name}"]`)!.click(),
+      );
+    expect(container.textContent).toContain("2 selected");
+    const reply = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Reply together",
+    )!;
+    await act(async () => reply.click());
+    expect(onReplyTogether).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ roleId: "one", email: "ada@example.test", subject: "Same subject" }),
+      expect.objectContaining({ roleId: "one", email: "ben@example.test", subject: "Same subject" }),
+    ]);
+    expect(container.textContent).not.toContain("2 selected");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
 it("keeps loaded mail readable after history paging fails and retries the same cursor", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const first = email("first", "source-one");
