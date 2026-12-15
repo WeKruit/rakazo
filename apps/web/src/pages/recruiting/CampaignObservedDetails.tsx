@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCampaignDetails } from "@rakazo/contracts";
+import { isHtmlEmailBody } from "@rakazo/contracts";
 import { Badge } from "@rakazo/ui-web";
 import { Check, Clock3, GitBranch, Mail } from "lucide-react";
 import { SandboxedHtmlViewer } from "../../components/SandboxedHtmlViewer";
@@ -146,7 +147,7 @@ export function CampaignObservedDetails({
                                           <p>
                                             <Trans>Email content unavailable.</Trans>
                                           </p>
-                                        ) : /<[a-z][^>]*>/i.test(variant.body) ? (
+                                        ) : isHtmlEmailBody(variant.body) ? (
                                           <>
                                             <div className="h-56 overflow-hidden rounded-md border">
                                               <SandboxedHtmlViewer

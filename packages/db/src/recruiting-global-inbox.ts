@@ -10,12 +10,14 @@ import {
   GlobalRecruitingInboxInputSchema,
   inboxMessageKey,
   inboxThreadKey,
+  isHtmlEmailBody,
   RecruitingCorrespondenceSchema,
   RecruitingCrmProfileSchema,
   RecruitingHistoryImportSchema,
   RecruitingRoleCandidateSchema,
   recruitingCandidateRanking,
 } from "@rakazo/contracts";
+import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { candidateIndexQuery } from "./recruiting.js";
@@ -773,6 +775,8 @@ export async function readGlobalRecruitingInbox(
       })),
       items: page.map((row, index) => {
         const email = emails[index]!;
+        const preview =
+          thread || !isHtmlEmailBody(email.body) ? email.body : htmlToPlainText(email.body);
         return {
           key: row.view_key,
           roleId: row.role_id,
@@ -781,8 +785,9 @@ export async function readGlobalRecruitingInbox(
             ? email
             : {
                 ...email,
-                body: email.body.slice(0, 300),
-                snippet: email.snippet || email.body.length > 300,
+                // A list row shows the start of what the email says, never its HTML source.
+                body: preview.slice(0, 300),
+                snippet: email.snippet || preview.length > 300,
               },
           person: people[index] ?? null,
         };

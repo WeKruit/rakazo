@@ -744,6 +744,26 @@ export function AccountInbox({
                   }
                   onSelect={(message) => setSelectedEmail(message.id)}
                   readState={readState}
+                  onDraftReply={
+                    onReplyTogether &&
+                    ownRoles.find((role) => role.id === selected.roleId)?.groupId
+                      ? (message) => {
+                          // A reply to one thread is the same request as replying to several.
+                          const address = conversationAddress(
+                            selected.emails.find((item) => item.direction === "received") ??
+                              message,
+                          );
+                          onReplyTogether([
+                            {
+                              roleId: selected.roleId,
+                              name: selected.person?.name || address || t`Sender unavailable`,
+                              email: address ?? null,
+                              subject: message.subject ?? null,
+                            },
+                          ]);
+                        }
+                      : undefined
+                  }
                 />
               ) : null}
               {email.sourceId &&
