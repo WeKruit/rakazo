@@ -185,9 +185,16 @@ export function AllContacts({
   const facets = facetRead.data;
   const rows = data?.items ?? [];
   const allOnPage = rows.length > 0 && rows.every((row) => selected.has(row.personKey));
-  // Pool profiles carry no name; their headline names them instead.
+  // Pool profiles carry no name; their headline or LinkedIn handle names them instead.
   const displayName = (person: RecruitingContact) =>
-    person.name ?? person.email ?? (pool ? person.savedProfile?.headline : null) ?? t`Unnamed`;
+    person.name ??
+    person.email ??
+    (pool
+      ? person.savedProfile?.headline ||
+        person.linkedinUrl?.match(/\/in\/([^/?#]+)/)?.[1] ||
+        null
+      : null) ??
+    t`Unnamed`;
   function profileTarget(index: number): RecruitingDetailTarget | undefined {
     const person = rows[index];
     const home = person?.roles.find((role) => role.threadId && role.groupId && role.candidateKey);
