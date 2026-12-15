@@ -7205,3 +7205,20 @@ msgstr "显示引用的内容"
 #: src/pages/recruiting/SentPeople.tsx
 msgid "No one marked interested yet"
 msgstr "还没有人被标为感兴趣"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Nothing waiting to send"
+msgstr "没有待发送的邮件"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Emails set to go out later show here until they are sent."
+msgstr "设定稍后发出的邮件会显示在这里，直到发出为止。"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "No one marked interested yet"
+msgstr "还没有人被标记为感兴趣"
+
+#. placeholder {0}: thread.name
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Reply to {0}"
+msgstr "回复 {0}"

@@ -23,6 +23,7 @@ import { Prisma } from "./generated/prisma/client.js";
 import { candidateIndexQuery } from "./recruiting.js";
 import { productMailSql } from "./recruiting-product-mail.js";
 import { reviewedGmailDeliveriesSql } from "./recruiting-gmail-contact-addresses.js";
+import { INTERESTED_CODES } from "./recruiting-outreach-people.js";
 import { listRecruitingSavedProfiles } from "./recruiting-saved-profiles.js";
 import { IsolationError } from "./scope.js";
 
@@ -517,7 +518,7 @@ function corpus(actor: Actor, scope = Prisma.empty, roleThreadId?: string) {
       m.id,COALESCE(m.role_id,m.thread_id) AS role_id,m.thread_id AS conversation_id,m.origin_key,m.dedupe_key,m.thread_key,m.direction,m.message_at,
       m.source_id,m.observed_at,m.search_text,m.email->>'providerMessageId' AS provider_message_id,
       COALESCE((m.email->>'snippet')::boolean,false) AS snippet,
-      COALESCE((m.email->>'imported')::boolean,false) AS imported
+      COALESCE((m.email->>'imported')::boolean,false) AS imported,m.addresses
     FROM recruiting_inbox_messages m
     WHERE m.user_id=${actor.userId} AND m.space_id=${actor.spaceId} ${scope}
       AND (m.role_id IN (
@@ -688,6 +689,14 @@ export async function readGlobalRecruitingInbox(
     const thread = input.thread;
     // Both windows sort by thread first. Keep large search text and source metadata out of the returned page.
     const searchPattern = input.query && !thread ? safeLike(input.query) : null;
+    // Scheduled and Interested are what the mail service says about the thread's person for the
+    // thread's role (recruiting_outreach_people, kept by the outreach sync), joined by address.
+    const personState =
+      input.state === "scheduled"
+        ? Prisma.sql`(o.status='waiting' OR o."nextAt">(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))`
+        : input.state === "interested"
+          ? Prisma.sql`o.interest = ANY(${[...INTERESTED_CODES]}::int[])`
+          : null;
     const rows = await tx.$queryRaw<
       {
         id: string;
@@ -710,11 +719,21 @@ export async function readGlobalRecruitingInbox(
           ELSE max(message_at) FILTER(WHERE direction='received') OVER(PARTITION BY view_key) END AS latest_incoming_at,
         max(message_at) OVER(PARTITION BY view_key) AS latest_at
       FROM mail ${thread ? Prisma.sql`WHERE view_key=${thread.key}` : Prisma.empty}
-    ), eligible AS (
+    ), ${
+      personState
+        ? Prisma.sql`flagged AS (
+      SELECT DISTINCT m.view_key FROM mail m
+      JOIN recruiting_outreach_people o ON o."userId"=${actor.userId} AND o."spaceId"=${actor.spaceId}
+        AND o."roleId"=m.role_id AND ${personState}
+      WHERE EXISTS (SELECT 1 FROM unnest(m.addresses) a WHERE a=o.email OR a LIKE '%<'||o.email||'>')
+    ),`
+        : Prisma.empty
+    } eligible AS (
       SELECT mail.* FROM annotated mail ${input.unreadOnly ? Prisma.sql`LEFT JOIN recruiting_inbox_cursors c ON c.user_id=${actor.userId} AND c.space_id=${actor.spaceId} AND c.thread_key=mail.thread_key` : Prisma.empty}
       WHERE true ${filter}
       ${thread ? Prisma.sql`AND role_id=${thread.roleId}` : Prisma.empty}
       ${thread?.emailId ? Prisma.sql`AND mail.provider_message_id=${thread.emailId}` : Prisma.empty}
+      ${personState ? Prisma.sql`AND view_key IN (SELECT view_key FROM flagged)` : Prisma.empty}
       ${input.state === "needs_reply" ? Prisma.sql`AND NOT unknown AND latest_incoming_at IS NOT NULL AND latest_incoming_at>=latest_at` : input.state === "awaiting" ? Prisma.sql`AND NOT unknown AND (latest_incoming_at IS NULL OR latest_incoming_at<latest_at)` : Prisma.empty}
       ${input.unreadOnly ? Prisma.sql`AND mail.thread_key IS NOT NULL AND NOT unknown AND latest_incoming_at IS NOT NULL AND (COALESCE(c.unread,false) OR latest_incoming_at>COALESCE(c.last_read_at,${baseline.initializedAt}))` : Prisma.empty}
     ), selected AS (
@@ -727,6 +746,21 @@ export async function readGlobalRecruitingInbox(
     FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
     LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key
     ORDER BY page.message_at DESC NULLS LAST,page.id DESC`);
+    // A person whose first email has not gone out has no thread yet; Scheduled lists them too.
+    const queued =
+      input.state === "scheduled" && !thread && !cursor && !input.offset
+        ? await tx.$queryRaw<{ role_id: string; email: string; next_at: Date | null }[]>(Prisma.sql`
+          SELECT DISTINCT ON (o."roleId",o.email) o."roleId" AS role_id,o.email,o."nextAt" AS next_at
+          FROM recruiting_outreach_people o
+          WHERE o."userId"=${actor.userId} AND o."spaceId"=${actor.spaceId} AND o.status='waiting'
+            AND o."roleId" IN (${roles.length ? Prisma.join(roles.map((role) => role.id)) : Prisma.sql`NULL`})
+            ${input.roleId ? Prisma.sql`AND o."roleId"=${input.roleId}` : Prisma.empty}
+            ${searchPattern ? Prisma.sql`AND o.email ILIKE ${searchPattern}` : Prisma.empty}
+            AND NOT EXISTS (SELECT 1 FROM recruiting_inbox_messages m WHERE m.user_id=${actor.userId}
+              AND m.space_id=${actor.spaceId} AND m.role_id=o."roleId" AND o.email=ANY(m.addresses))
+          ORDER BY o."roleId",o.email,o."observedAt" DESC
+          LIMIT 50`)
+        : null;
     const summary = await inboxSummary(tx, actor, baseline.initializedAt);
     const page = rows.slice(0, input.limit);
     const last = page.at(-1);
@@ -792,6 +826,15 @@ export async function readGlobalRecruitingInbox(
           person: people[index] ?? null,
         };
       }),
+      ...(queued
+        ? {
+            queued: queued.map((row) => ({
+              roleId: row.role_id,
+              email: row.email,
+              nextAt: row.next_at?.toISOString() ?? null,
+            })),
+          }
+        : {}),
       nextCursor:
         rows.length > input.limit && last
           ? Buffer.from(

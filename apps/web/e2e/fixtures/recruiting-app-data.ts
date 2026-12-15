@@ -824,6 +824,10 @@ export async function mockRecruitingApp(
           (!input.unreadOnly || isUnread(row)) &&
           (input.state !== "needs_reply" || !!row.latestIncomingAt) &&
           (input.state !== "awaiting" || !row.latestIncomingAt) &&
+          // The fixture's mail service marks the first person who wrote interested; nobody
+          // emailed has a later email queued.
+          (input.state !== "interested" || row === rows.find((item) => item.latestIncomingAt)) &&
+          input.state !== "scheduled" &&
           (!input.query ||
             [row.email.subject, row.email.sender, row.email.body].some((value) =>
               value?.toLowerCase().includes(String(input.query).toLowerCase()),
@@ -831,6 +835,13 @@ export async function mockRecruitingApp(
       );
       value = {
         roles,
+        ...(input.state === "scheduled"
+          ? {
+              queued: [
+                { roleId: roles[0]!.id, email: "grace@example.com", nextAt: "2026-12-14T15:00:00.000Z" },
+              ],
+            }
+          : {}),
         items: filtered.slice(0, Number(input.limit ?? 30)),
         nextCursor: null,
         total: filtered.length,
@@ -978,6 +989,7 @@ export async function mockRecruitingApp(
         olderCursor: null,
       };
     else if (method === "threads/markRead") value = { ok: true };
+    else if (method === "threads/send") value = { runId: "run-reply", messageId: "message-reply" };
     else if (method === "artifacts/get" && options.sequenceDraft)
       value = {
         contentBase64: Buffer.from(
