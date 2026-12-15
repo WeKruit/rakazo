@@ -210,6 +210,7 @@ describe("recruitingCatalog", () => {
       "recruiting_candidates",
       "recruiting_crm_import",
       "recruiting_crm_target",
+      "recruiting_export_people",
       "recruiting_feedback",
       "recruiting_notes",
       "recruiting_profiles",
