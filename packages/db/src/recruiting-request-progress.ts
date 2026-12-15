@@ -319,8 +319,8 @@ export async function roleHardRequirementsSnapshot(db: ReadDb, scope: Scope | { 
 }
 
 export async function roleSearchRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
-  const [row] = await db.$queryRaw<{ revision: number; criteria: RecruitingCriterion[]; brief: RecruitingBriefDraft | null }[]>(Prisma.sql`
-    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria, v.brief
+  const [row] = await db.$queryRaw<{ revision: number; criteria: RecruitingCriterion[]; brief: RecruitingBriefDraft | null; ideals: unknown }[]>(Prisma.sql`
+    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria, v.brief, v.ideals
     FROM recruiting_roles r JOIN recruiting_role_revisions v ON v.id=r."currentRevisionId"
     WHERE r.id=${scope.roleId} ${"userId" in scope ? Prisma.sql`AND r."userId"=${scope.userId} AND r."spaceId"=${scope.spaceId}` : Prisma.empty}
   `);

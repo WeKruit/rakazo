@@ -1963,6 +1963,8 @@ model RecruitingRoleRevision {
   sourceRefs Json
   criteria Json
   preferences Json
+  /// The recruiter's ideal people, companies and industries for this version (soft; never counted).
+  ideals Json @default("{}")
   definitionQuestions Json
   createdAt DateTime @default(now())
   currentFor RecruitingRole? @relation("CurrentRecruitingRevision")

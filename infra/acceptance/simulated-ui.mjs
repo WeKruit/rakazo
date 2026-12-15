@@ -653,6 +653,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           text = focusedText + "\n" + text.replace(focusedText, "");
         }
         const messages = surface.querySelectorAll("[data-message-id]");
+        // A panel beside a long transcript (a role's Job brief) is on screen but past the
+        // excerpt's cut, so its text goes first, as the recruiter sees it next to the chat.
+        const sides = text.length <= limit ? [] : [...surface.querySelectorAll(
+          'aside, [role="complementary"], section[aria-label]')].filter(side =>
+          !side.querySelector("[data-message-id]") && !side.parentElement?.closest(
+            'aside, [role="complementary"], section[aria-label]') &&
+          side.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+          .map(readText).filter(side => side && !text.slice(0, limit).includes(side));
+        if (sides.length) text = `${sides.join("\n\n")}\n\n${text}`;
         if (text.length <= limit || !messages.length) return { text };
         // innerText starts at the top of the history even when the transcript is scrolled.
         const chatMessage = await new Promise(resolve => {
