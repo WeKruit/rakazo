@@ -47,6 +47,32 @@ def shown(frame):
     return bool(box) and box["width"] >= 100 and box["height"] >= 100
 
 
+def site(host):
+    return ".".join((host or "").lower().split(".")[-2:])
+
+
+def page_links(page, frames):
+    """The page's links on its own site and every link inside an embedded frame, once each."""
+    own = site(urlsplit(page.url).hostname)
+    seen, rows = set(), []
+    for frame in frames:
+        try:
+            anchors = frame.evaluate(
+                "() => [...document.querySelectorAll('a[href]')].map(a => [a.innerText.trim().replace(/\\s+/g, ' '), a.href])"
+            )
+        except Exception:
+            continue
+        for label, href in anchors:
+            parts = urlsplit(href)
+            if parts.scheme not in ("http", "https") or href in seen:
+                continue
+            if frame == page.main_frame and site(parts.hostname) != own:
+                continue
+            seen.add(href)
+            rows.append(f"- {label[:80] or href}: {href}")
+    return rows
+
+
 def render(url, max_chars):
     """The page's title and visible text, with the text of each embedded frame after it."""
     from playwright.sync_api import sync_playwright
@@ -76,6 +102,13 @@ def render(url, max_chars):
                 if text:
                     parts.append(text if frame == page.main_frame else f"[Embedded frame {frame.url}]\n{text}")
             text = "\n\n".join(parts)
-            return {"url": page.url, "title": page.title(), "text": text[: min(max_chars, MAX_CHARS)]}
+            limit = min(max_chars, MAX_CHARS)
+            # Where the page leads (each job, the next page, a team's list): a reader follows these, and
+            # innerText drops them (prod 12-15: a careers page showed 10 of 384 jobs, its team pages
+            # and job links unreachable).
+            links = page_links(page, frames)
+            listed = "\n\nLinks on this page:\n" + "\n".join(links) if links else ""
+            listed = listed[: limit // 3]
+            return {"url": page.url, "title": page.title(), "text": text[: limit - len(listed)] + listed}
         finally:
             browser.close()

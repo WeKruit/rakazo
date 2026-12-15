@@ -543,4 +543,43 @@ describe("hosted job boards", () => {
       await readJobBoard("https://example.ai/careers", "<p>Careers</p>", readJson),
     ).toBeUndefined();
   });
+
+  it("lists a drawn page's whole board from the job pages it links to", async () => {
+    // Prod 12-15: Datadog's careers page showed 10 of 384 jobs, each linking ?gh_jid= on its own site.
+    const drawn =
+      "384 jobs available\nSales Engineer\nLinks on this page:\n- Sales Engineer: https://careers.examplecohq.com/detail/7/?gh_jid=7";
+    const greenhouse = vi.fn(async (url: string) => {
+      if (url === "https://boards-api.greenhouse.io/v1/boards/exampleco/jobs")
+        return {
+          jobs: [
+            { id: 7, title: "Sales Engineer" },
+            { id: 8, title: "Backend Engineer" },
+          ],
+        };
+      throw new Error("404");
+    });
+    const pages: string[] = [];
+    const readPage = async (url: string) => {
+      pages.push(url);
+      return '<script src="https://boards.greenhouse.io/embed/job_board/js?for=exampleco"></script>';
+    };
+    const read = await readJobBoard(
+      "https://careers.examplecohq.com/all-jobs/",
+      drawn,
+      greenhouse,
+      readPage,
+    );
+    expect(read?.title).toBe("2 open jobs on this company's Greenhouse job board");
+    expect(read?.text).toContain("2. Backend Engineer");
+    expect(pages).toEqual(["https://careers.examplecohq.com/detail/7/?gh_jid=7"]);
+    // A board that does not hold the linked job is not taken.
+    expect(
+      await readJobBoard(
+        "https://careers.examplecohq.com/all-jobs/",
+        drawn.replaceAll("7", "9"),
+        greenhouse,
+        readPage,
+      ),
+    ).toBeUndefined();
+  });
 });
