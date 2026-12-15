@@ -699,7 +699,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_export_people",
     description:
-      "Export people as a CSV file posted in this chat, the same file as the Contacts page's Export: a role's people (roleId), named people (personKeys from recruiting_candidates contacts) or the page's filters (query, contacted, replied). Returns the row count and whether the list was cut off.",
+      "Export people as a CSV file posted in this chat, the same file as the Contacts page's Export: a role's people (roleId), named people (personKeys from recruiting_candidates contacts) or the page's filters (query, contacted, replied). Returns the row count and whether the list was cut off. forClient (role candidateKeys, with roleId): the client hand-off file (reason, still to confirm, evidence date) instead.",
     inputSchema: z.toJSONSchema(RecruitingExportPeopleInputSchema, { io: "input" }),
     readOnly: true,
   },

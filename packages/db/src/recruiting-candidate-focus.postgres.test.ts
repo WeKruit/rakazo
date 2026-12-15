@@ -12,6 +12,7 @@ import {
   recruitingContactSummary,
   setRecruitingCandidateFocus,
 } from "./recruiting-candidate-focus.js";
+import { recruitingClientHandoff } from "./recruiting-client-handoff.js";
 import { createRecruitingReminder, listRecruitingReminders } from "./recruiting-reminders.js";
 import { IsolationError } from "./scope.js";
 
@@ -199,5 +200,31 @@ database("recruiter stars and logged contacts (local PostgreSQL)", () => {
       }),
     ).rejects.toBeInstanceOf(IsolationError);
     expect((await listRecruitingCandidateFocus(prisma, stranger, {})).items).toEqual([]);
+  });
+
+  it("keeps the client and candidate promises separate and hands off only the role's people", async () => {
+    const client = await createRecruitingReminder(prisma, actor, {
+      roleId,
+      title: "Get client feedback",
+      dueAt: "2026-12-18T17:00:00.000Z",
+      party: "client",
+    });
+    const update = await createRecruitingReminder(prisma, actor, {
+      roleId,
+      candidateKey: person,
+      title: "Update the candidate",
+      dueAt: "2026-12-20T17:00:00.000Z",
+      party: "candidate",
+    });
+    expect([client.party, update.party]).toEqual(["client", "candidate"]);
+    const handoff = await recruitingClientHandoff(prisma, actor, {
+      roleId,
+      candidateKeys: ["linkedin:/in/not-in-this-role"],
+    });
+    expect(handoff).toEqual({
+      roleTitle: "Synthetic role",
+      items: [],
+      missing: ["linkedin:/in/not-in-this-role"],
+    });
   });
 });

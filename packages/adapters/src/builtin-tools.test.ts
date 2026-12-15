@@ -114,7 +114,9 @@ describe("recruiting tool budget", () => {
       // feedback and next step, the Interview page's same write (user 12-15: track every round).
       // +1,000 (12-15): recruiting_reminders star / starred / log_contact / contact_log, the
       // profile's star and "Log a contact" writes (UI-chat parity; user chose the PM's full set).
-      expect(chars).toBeLessThanOrEqual(100_200);
+      // +400 (12-15): a reminder says whose promise it is (party) and recruiting_export_people
+      // forClient posts the client hand-off file, the role table's Export for client.
+      expect(chars).toBeLessThanOrEqual(100_600);
     },
   );
 });

@@ -28,6 +28,7 @@ type Row = {
   dueAt: Date;
   status: "open" | "done" | "dismissed";
   completedAt: Date | null;
+  party: string | null;
   createdByBotId: string | null;
   createdAt: Date;
 };
@@ -46,6 +47,7 @@ const view = (r: Row): RecruitingReminder => ({
   completedAt: r.completedAt?.toISOString() ?? null,
   createdBy: r.createdByBotId ? "agent" : "user",
   createdAt: r.createdAt.toISOString(),
+  party: r.party === "client" || r.party === "candidate" ? r.party : null,
 });
 
 async function requireOwnedRole(prisma: PrismaClient, actor: Actor, roleId: string) {
@@ -98,6 +100,7 @@ export async function createRecruitingReminder(
       title: input.title,
       note: input.note ?? null,
       dueAt: new Date(input.dueAt),
+      party: input.party ?? null,
       createdByBotId: botId ?? null,
     },
   });

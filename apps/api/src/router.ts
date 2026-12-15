@@ -371,6 +371,7 @@ import {
   listRecruitingCandidateFocus,
   listRecruitingContactTouches,
   logRecruitingContactTouch,
+  recruitingClientHandoff,
   recruitingContactSummary,
   setRecruitingCandidateFocus,
   createRecruitingReminder,
@@ -4665,6 +4666,9 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           setRecruitingCandidateFocus(deps.prisma, context.actor, input),
         ),
       },
+      clientHandoff: authed.recruiting.clientHandoff.handler(({ context, input }) =>
+        recruitingClientHandoff(deps.prisma, context.actor, input),
+      ),
       touches: {
         list: authed.recruiting.touches.list.handler(({ context, input }) =>
           listRecruitingContactTouches(deps.prisma, context.actor, input),

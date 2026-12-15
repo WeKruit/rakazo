@@ -4529,6 +4529,11 @@ export const logRecruitingContactTouch = (
   actor: Actor,
   input: Parameters<typeof recruiting.logRecruitingContactTouch>[2],
 ) => authenticated(() => recruiting.logRecruitingContactTouch(prisma, actor, input));
+export const recruitingClientHandoff = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.recruitingClientHandoff>[2],
+) => authenticated(() => recruiting.recruitingClientHandoff(prisma, actor, input));
 export const recruitingContactSummary = (
   prisma: PrismaClient,
   actor: Actor,

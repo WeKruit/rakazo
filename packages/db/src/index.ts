@@ -59,6 +59,7 @@ export {
 } from "./recruiting-candidate-identities.js";
 export * from "./recruiting-candidate-focus.js";
 export * from "./recruiting-candidate-notes.js";
+export * from "./recruiting-client-handoff.js";
 export * from "./recruiting-contacts.js";
 export * from "./recruiting-crm-sync.js";
 export * from "./recruiting-exa-grades.js";

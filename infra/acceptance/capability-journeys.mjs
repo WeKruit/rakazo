@@ -123,6 +123,23 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       ],
     },
     {
+      name: "chat-client-handoff",
+      mechanisms: ["state-claims"],
+      title: "让岗位导出三个人给客户，带推荐理由，并提醒我追客户、回复候选人",
+      area: "ui",
+      source: "12-15 PM review (D10, T26, T27): export had five columns and no reasons; client and candidate promises were one",
+      account: "batch",
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You send short lists to clients and keep your promises to candidates.`,
+      facts: () =>
+        "Open one role from the sidebar (not one starting with 测试固定) that has saved people. In its chat, ask for a file for the client with three of its people you name, then say you are sending it today: remind you to chase the client on Thursday and to update those three people on Friday. Do not approve any send.",
+      goals: [
+        "Get the client file: met only when the role's chat posts a CSV whose rows are the three people with a reason for each and what is still to confirm; contact details and internal notes are not in it.",
+        "Get the two promises: met only when the role's reminders (a person's Tasks or the agent's list) show a client feedback reminder for Thursday and separate candidate updates for Friday; closing one leaves the others.",
+      ],
+    },
+    {
       name: "chat-sending-address",
       mechanisms: ["state-claims", "guard-dead-end"],
       title: "新账号在聊天里要一个发信地址",

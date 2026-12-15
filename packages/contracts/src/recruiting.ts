@@ -1451,6 +1451,38 @@ export const ListRecruitingCandidatesOutput = z.strictObject({
   search: RecruitingId.nullable().optional(),
 });
 export type ListRecruitingCandidatesOutput = z.infer<typeof ListRecruitingCandidatesOutput>;
+
+/**
+ * A client hand-off of selected people: the role's own saved facts per person, for the recruiter
+ * to edit before export. "Why recommended" starts from the search's own reason; "To confirm" lists
+ * the current hard requirements with no sourced confirmation. Nothing internal (notes, contact
+ * details, grades' sources) is included.
+ */
+export const RecruitingClientHandoffInput = z.strictObject({
+  roleId: RecruitingId,
+  candidateKeys: z.array(RecruitingId).min(1).max(50),
+});
+export const RecruitingClientHandoffRowSchema = z.strictObject({
+  candidateKey: RecruitingId,
+  name: z.string().nullable(),
+  title: z.string().nullable(),
+  company: z.string().nullable(),
+  location: z.string().nullable(),
+  linkedinUrl: z.string().nullable(),
+  whyRecommended: z.string().nullable(),
+  confirmed: z.array(z.string()),
+  toConfirm: z.array(z.string()),
+  /** When the evidence behind this row was saved. */
+  evidenceDate: IsoDate.nullable(),
+});
+export type RecruitingClientHandoffRow = z.infer<typeof RecruitingClientHandoffRowSchema>;
+export const RecruitingClientHandoffOutput = z.strictObject({
+  roleTitle: z.string(),
+  items: z.array(RecruitingClientHandoffRowSchema),
+  /** Keys asked for that are not people of this role. */
+  missing: z.array(z.string()),
+});
+export type RecruitingClientHandoffOutput = z.infer<typeof RecruitingClientHandoffOutput>;
 /** One merged person per row: search result and/or the role's CRM contact. */
 export const RecruitingRoleCandidatesInputFields = {
   threadId: RecruitingId,
@@ -1768,6 +1800,8 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
     /** Post the matching people (every page) to the chat as the Contacts page's CSV export. */
     export: z.boolean().optional(),
+    /** With roleId and export: the client hand-off file for these role candidateKeys instead. */
+    forClient: z.array(RecruitingId).min(1).max(50).optional(),
     cursor: z
       .string()
       .regex(/^\d{1,7}$/)
@@ -1780,6 +1814,8 @@ export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesT
 /** The Contacts page's Export from chat: the same people filter, posted as a CSV file. */
 export const RecruitingExportPeopleInputSchema = z.strictObject({
   roleId: RecruitingId.optional(),
+  /** With roleId: the client hand-off file for these role candidateKeys instead of Contacts. */
+  forClient: z.array(RecruitingId).min(1).max(50).optional(),
   personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
   query: z.string().trim().min(1).max(200).optional(),
   contacted: z.boolean().optional(),
@@ -3012,6 +3048,7 @@ export type RecruitingProfileView = z.infer<typeof RecruitingProfileViewSchema>;
 export type RecruitingProfileActivityInput = z.infer<typeof RecruitingProfileActivityInput>;
 export type RecordRecruitingProfileViewInput = z.infer<typeof RecordRecruitingProfileViewInput>;
 const ReminderTitle = Text.max(200);
+export const RecruitingReminderPartySchema = z.enum(["client", "candidate"]);
 const ReminderNote = z.string().max(4000);
 export const RecruitingReminderSchema = z.strictObject({
   id: RecruitingId,
@@ -3024,6 +3061,8 @@ export const RecruitingReminderSchema = z.strictObject({
   completedAt: IsoDate.nullable(),
   createdBy: z.enum(["user", "agent"]),
   createdAt: IsoDate,
+  /** A promise made after recommending someone: to chase the client, or to update the candidate. */
+  party: RecruitingReminderPartySchema.nullable().optional(),
 });
 export type RecruitingReminder = z.infer<typeof RecruitingReminderSchema>;
 export const ListRecruitingRemindersInput = z.strictObject({
@@ -3045,6 +3084,7 @@ export const CreateRecruitingReminderInput = z.strictObject({
   title: ReminderTitle,
   note: ReminderNote.optional(),
   dueAt: IsoDate,
+  party: RecruitingReminderPartySchema.optional(),
 });
 export type CreateRecruitingReminderInput = z.infer<typeof CreateRecruitingReminderInput>;
 export const UpdateRecruitingReminderInput = z.strictObject({

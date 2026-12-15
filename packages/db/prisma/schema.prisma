@@ -2183,6 +2183,8 @@ model RecruitingReminder {
   dueAt DateTime
   status RecruitingReminderStatus @default(open)
   completedAt DateTime?
+  /// client | candidate: a promise made after recommending someone; null for any other reminder.
+  party String?
   createdByBotId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

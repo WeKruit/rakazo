@@ -155,6 +155,8 @@ import {
   RecruitingCandidateNoteSchema,
   RecruitingCandidateReportSchema,
   RecruitingChatContextSchema,
+  RecruitingClientHandoffInput,
+  RecruitingClientHandoffOutput,
   RecruitingContactSummaryInput,
   RecruitingContactSummarySchema,
   RecruitingContactTouchSchema,
@@ -1167,6 +1169,7 @@ export const appContract = {
         .input(SetRecruitingCandidateFocusInput)
         .output(z.strictObject({ item: RecruitingCandidateFocusSchema.nullable() })),
     },
+    clientHandoff: oc.input(RecruitingClientHandoffInput).output(RecruitingClientHandoffOutput),
     touches: {
       list: oc.input(ListRecruitingContactTouchesInput).output(ListRecruitingContactTouchesOutput),
       log: oc.input(LogRecruitingContactTouchInput).output(RecruitingContactTouchSchema),

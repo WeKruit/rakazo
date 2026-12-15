@@ -10,7 +10,7 @@ import {
 } from "@rakazo/ui-web";
 import { NotebookPen, Star } from "lucide-react";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { relativeTime } from "./activity";
 import { formatDate, useKeyedRead } from "./shared";
@@ -37,6 +37,7 @@ export function CandidateFollowUp({
   const [reload, setReload] = useState(0);
   const [logging, setLogging] = useState(false);
   const [failed, setFailed] = useState(false);
+  const warmId = useId();
   const key = JSON.stringify([roleId, candidateKey]);
   const focus = useKeyedRead(
     `focus:${key}`,
@@ -94,8 +95,9 @@ export function CandidateFollowUp({
           {roleStar ? <Trans>Starred</Trans> : <Trans>Star</Trans>}
         </Button>
         {star ? (
-          <label className="flex items-center gap-1.5 text-muted-foreground">
+          <label htmlFor={warmId} className="flex items-center gap-1.5 text-muted-foreground">
             <Checkbox
+              id={warmId}
               checked={Boolean(warmStar)}
               onCheckedChange={(checked) => setStar("account", Boolean(checked))}
             />
@@ -222,6 +224,7 @@ function LogContactForm({
   const [nextStep, setNextStep] = useState("");
   const [closing, setClosing] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const formId = useId();
   const open = useKeyedRead(`open-reminders:${roleId}:${candidateKey}`, () =>
     rpc.recruiting.reminders.list({ roleId, candidateKeys: [candidateKey], status: "open" }),
   );
@@ -276,8 +279,13 @@ function LogContactForm({
             <Trans>Settled by this contact</Trans>
           </legend>
           {open.data.items.map((item) => (
-            <label key={item.id} className="flex items-center gap-2">
+            <label
+              key={item.id}
+              htmlFor={`${formId}-${item.id}`}
+              className="flex items-center gap-2"
+            >
               <Checkbox
+                id={`${formId}-${item.id}`}
                 checked={closing.includes(item.id)}
                 onCheckedChange={(checked) =>
                   setClosing((ids) =>

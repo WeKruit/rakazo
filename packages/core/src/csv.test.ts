@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CSV_MAX_BYTES, CSV_MAX_ROWS, parseCsv, writeCsv } from "./csv.js";
+import {
+  CLIENT_HANDOFF_CSV_HEADER,
+  CSV_MAX_BYTES,
+  CSV_MAX_ROWS,
+  clientHandoffCsv,
+  parseCsv,
+  writeCsv,
+} from "./csv.js";
 
 describe("parseCsv", () => {
   it("parses quoted fields, commas, escaped quotes and embedded newlines", () => {
@@ -39,8 +46,44 @@ describe("parseCsv", () => {
 
 describe("writeCsv", () => {
   it("writes a file parseCsv reads back, with formulas neutralised", () => {
-    const file = writeCsv([["Name", "Note"], ['Ada "A"', "=HYPERLINK(1)"], [null, "line\nbreak"]]);
+    const file = writeCsv([
+      ["Name", "Note"],
+      ['Ada "A"', "=HYPERLINK(1)"],
+      [null, "line\nbreak"],
+    ]);
     expect(file.startsWith("\uFEFF")).toBe(true);
-    expect(parseCsv(file).rows).toEqual([['Ada "A"', "'=HYPERLINK(1)"], ["", "line\nbreak"]]);
+    expect(parseCsv(file).rows).toEqual([
+      ['Ada "A"', "'=HYPERLINK(1)"],
+      ["", "line\nbreak"],
+    ]);
+  });
+});
+
+describe("clientHandoffCsv", () => {
+  it("writes the recruiter's reason and open requirements, leaving unknowns empty", () => {
+    const csv = clientHandoffCsv([
+      {
+        name: "Ada Park",
+        title: "Engineer",
+        company: null,
+        location: "Austin",
+        linkedinUrl: "https://www.linkedin.com/in/ada",
+        whyRecommended: "Built payments at scale",
+        toConfirm: ["5+ years Go", "Mandarin"],
+        evidenceDate: "2026-12-14T10:00:00.000Z",
+      },
+    ]);
+    const { header, rows } = parseCsv(csv);
+    expect(header).toEqual([...CLIENT_HANDOFF_CSV_HEADER]);
+    expect(rows[0]).toEqual([
+      "Ada Park",
+      "Engineer",
+      "",
+      "Austin",
+      "https://www.linkedin.com/in/ada",
+      "Built payments at scale",
+      "5+ years Go; Mandarin",
+      "2026-12-14",
+    ]);
   });
 });
