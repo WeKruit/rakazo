@@ -7094,3 +7094,7 @@ msgstr "保存失败，请重试。"
 #: src/pages/recruiting/RoleFunnel.tsx
 msgid "Role progress"
 msgstr "岗位进度"
+
+#: src/pages/recruiting/SelectedCandidatesBar.tsx
+msgid "Send email"
+msgstr "发邮件"
