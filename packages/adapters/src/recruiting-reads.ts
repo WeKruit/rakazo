@@ -2657,6 +2657,12 @@ export const editRecruitingCriteria = (
   input: Parameters<typeof recruiting.editRecruitingCriteria>[2],
 ) => authenticated(() => recruiting.editRecruitingCriteria(prisma, actor, input));
 
+export const editRecruitingRoleIdeals = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.editRecruitingRoleIdeals>[2],
+) => authenticated(() => recruiting.editRecruitingRoleIdeals(prisma, actor, input));
+
 export const restorePreviousRecruitingCriteria = (
   prisma: PrismaClient,
   actor: Actor,

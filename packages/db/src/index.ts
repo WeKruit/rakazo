@@ -37,6 +37,7 @@ export * from "./notifications.js";
 export * from "./polls.js";
 export * from "./queued-messages.js";
 export * from "./recruiting.js";
+export { describeIdealsChange, editRecruitingRoleIdeals } from "./recruiting-role-ideals.js";
 export * from "./recruiting-workspaces.js";
 export { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 export * from "./account-plans.js";
