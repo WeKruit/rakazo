@@ -22,6 +22,8 @@ import {
 import { notifyRun, publishMessage } from "../../run-projection.js";
 import {
   ASK_PLACEHOLDER,
+  askActions,
+  shortAskOptions,
   postHeldOpenQuestion,
   showAskCard,
   TAKEOVER_PLACEHOLDER,
@@ -56,7 +58,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           const posted = await postHeldOpenQuestion(services, env, {
             toolCallId: call.toolCallId,
             text: question,
-            actions: options.map((label, index) => ({ id: `choice-${index + 1}`, label })),
+            actions: askActions(options),
             ...(parsed.data.multiple ? { multiple: true } : {}),
           });
           if (!posted) throw new Error("The card was not shown: this run is no longer live.");
@@ -76,10 +78,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           ...(requestedSchema
             ? { requestedSchema }
             : {
-                actions: (options ?? []).map((label, index) => ({
-                  id: `choice-${index + 1}`,
-                  label,
-                })),
+                actions: askActions(options ?? []),
                 ...("multiple" in parsed.data && parsed.data.multiple ? { multiple: true } : {}),
               }),
         });
@@ -92,13 +91,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
       },
       {
         prepareArguments: (raw) => {
-          // An over-long option keeps its start instead of failing the card (80 characters).
-          const options = Array.isArray(raw.options)
-            ? raw.options.map((option) => {
-                const text = String(option).trim();
-                return text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text;
-              })
-            : raw.options;
+          const options = shortAskOptions(raw.options);
           return {
             // An over-long question loses its leading sentences instead of failing the card.
             question: shortQuestion(String(raw.question ?? "What should I use?")),

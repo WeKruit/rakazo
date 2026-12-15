@@ -93,6 +93,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   40: "6d1af826099e62d2aae69481a331c5c93de71309d2dd50fe548741a3cc42df61",
   // 41: optional direction on a mail reply's original (the person wrote it, or this mailbox did).
   41: "87f1990c99e93582f322d78d8141f43d23e0507a750402bfd07b6e044215bd8c",
+  // 42: optional description on an ask block's choices (what picking it means; AskUserQuestion).
+  42: "397af028b12f27485e7fc46770ac77d4f8d7d495b85d66dbc1797a2871d0f793",
 };
 
 const OLD_ROWS: unknown[] = [

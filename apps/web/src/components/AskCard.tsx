@@ -52,6 +52,17 @@ function ChoiceLetter({ index }: { index: number }) {
   );
 }
 
+/** A choice's name, with what picking it means beneath when the question gave one. */
+function ChoiceText({ action }: { action: { label: string; description?: string } }) {
+  if (!action.description) return <>{action.label}</>;
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span>{action.label}</span>
+      <span className="text-sm text-muted-foreground">{action.description}</span>
+    </span>
+  );
+}
+
 function formatAnsweredState(
   answer: string | undefined,
   approval: boolean,
@@ -714,7 +725,9 @@ function QuestionAskCard({
                       )
                     }
                   />
-                  <span className="min-w-0">{action.label}</span>
+                  <span className="min-w-0">
+                    <ChoiceText action={action} />
+                  </span>
                 </label>
               ))}
             </div>
@@ -740,7 +753,7 @@ function QuestionAskCard({
                     ) : approvalActions ? (
                       approvalActionLabel(action.id, action.label, action.outcome)
                     ) : (
-                      action.label
+                      <ChoiceText action={action} />
                     )}
                   </Button>
                 );
