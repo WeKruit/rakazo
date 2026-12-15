@@ -7142,3 +7142,9 @@ msgstr "{total, plural, other {列出 # 人}}"
 
 msgid "{0, plural, one {# paper} other {# papers}}"
 msgstr "{0, plural, other {# 篇论文}}"
+
+msgid "Their own words, from their profile"
+msgstr "原话，来自其个人资料"
+
+msgid "{0, plural, one {# award} other {# awards}}"
+msgstr "{0, plural, other {# 个奖项}}"

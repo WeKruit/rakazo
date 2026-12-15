@@ -43,6 +43,7 @@ import {
   personIndustries,
   personLinks,
   ProfilesCell,
+  personHonors,
   personPapers,
   personSkills,
   SkillsCell,
@@ -1050,6 +1051,7 @@ export function AllContacts({
                               name={name}
                               links={personLinks(person.linkedinUrl, person.savedProfile)}
                               papers={personPapers(person.savedProfile)}
+                              honors={personHonors(person.savedProfile)}
                             />
                           </td>
                         ) : null}

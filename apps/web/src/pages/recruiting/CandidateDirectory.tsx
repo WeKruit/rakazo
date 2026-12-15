@@ -23,6 +23,7 @@ import {
   personIndustries,
   personLinks,
   ProfilesCell,
+  personHonors,
   personPapers,
   personSkills,
   SkillsCell,
@@ -802,6 +803,7 @@ export function CandidateDirectory({
                       name={name}
                       links={personLinks(row.linkedinUrl, row.sourced?.savedProfile)}
                       papers={personPapers(row.sourced?.savedProfile)}
+                      honors={personHonors(row.sourced?.savedProfile)}
                     />
                   </td>
                 ) : null}
