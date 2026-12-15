@@ -306,14 +306,23 @@ export async function groupsOf(rpc) {
   }
   return groups;
 }
+/** A chat archived after the chat list was read (a play that archives a role) has no messages
+ * route any more: its 404 means gone, not a product error (stage 73bc35a8, 12-15). */
+async function chatMessages(rpc, input) {
+  try {
+    return (await rpc("threads/messages", input))?.messages;
+  } catch (error) {
+    if (error?.status === 404) return undefined;
+    throw error;
+  }
+}
 export async function messagesOf(rpc, groupId) {
   const state = live.get(rpc);
   const version = state?.versions.get(groupId);
   const cached = state?.cache.get(groupId);
   // A followed chat with no event since the last read has not changed.
   if (state?.connected.has(groupId) && cached && cached.version === version) return cached.messages;
-  const messages =
-    (await rpc("threads/messages", { groupId, includePeerRuns: true }))?.messages ?? [];
+  const messages = (await chatMessages(rpc, { groupId, includePeerRuns: true })) ?? [];
   if (state?.connected.has(groupId)) state.cache.set(groupId, { version, messages });
   return messages;
 }
@@ -495,7 +504,7 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
   const chats = [];
   for (const group of await activeGroupsOf(rpc)) {
     const all = includeReplySources
-      ? (await rpc("threads/messages", { groupId: group.id, includeReplySources: true })).messages
+      ? ((await chatMessages(rpc, { groupId: group.id, includeReplySources: true })) ?? [])
       : await messagesOf(rpc, group.id);
     const newestConnect = new Set();
     const services = new Set();

@@ -299,6 +299,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       expectedRevision: 1,
       intent: { basis: "direct", quote },
       preferences: [quote],
+      ideals: { people: [], companies: ["Ramp"], industries: [] },
     } as recruiting.RecruitingRoleMutationInput;
     await prisma.externalEffect.update({
       where: { id: f.context.effectId },
@@ -315,6 +316,8 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       source: { anchor: { kind: "message", messageId: f.message.id } },
       // R5 (E30): the result says what the change does to the people already found.
       alreadyFound: recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT,
+      // Branch play 12-15: the agent's update saved preferences but dropped its ideals.
+      workspace: { revision: { ideals: { companies: ["Ramp"] } } },
     });
   });
 
@@ -2872,6 +2875,62 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(reread?.revision.id).toBe(rewritten.revision.id);
     expect(reread?.revision.criteria[0]).not.toHaveProperty("verificationMethod");
     expect(saved.revision.criteria[0]?.verificationMethod).toBe("profile");
+  });
+
+  // Ideals: the page and the role agent write one record; a version that does not restate them
+  // keeps them, and nothing about them changes the requirements.
+  it("saves a role's ideals as a new version from the page and keeps them through later edits", async () => {
+    const f = await researchFixture(true);
+    const before = await prisma.message.count({ where: { threadId: f.thread.id } });
+    const ideals = {
+      people: [{ linkedinUrl: "https://www.linkedin.com/in/example-person", name: null, reasons: [] }],
+      companies: ["Stripe"],
+      industries: ["Fintech"],
+    };
+    const saved = await recruiting.editRecruitingRoleIdeals(prisma, actor, {
+      threadId: f.thread.id,
+      roleId: f.role.role.id,
+      expectedRevision: f.role.role.revision,
+      ideals,
+    });
+    expect(saved.role.revision).toBe(f.role.role.revision + 1);
+    expect(saved.revision.ideals).toEqual(ideals);
+    expect(saved.revision.criteria).toEqual(f.role.revision.criteria);
+    expect(await prisma.message.count({ where: { threadId: f.thread.id } })).toBe(before + 1);
+    expect(saved.revision.sourceRefs.at(-1)?.quote).toContain("Add ideal company: Stripe");
+    // The same set again saves nothing.
+    expect(
+      (
+        await recruiting.editRecruitingRoleIdeals(prisma, actor, {
+          threadId: f.thread.id,
+          roleId: f.role.role.id,
+          expectedRevision: saved.role.revision,
+          ideals,
+        })
+      ).role.revision,
+    ).toBe(saved.role.revision);
+    // A requirement edit that does not name ideals keeps them.
+    const edited = await recruiting.editRecruitingCriteria(prisma, actor, {
+      threadId: f.thread.id,
+      roleId: f.role.role.id,
+      expectedRevision: saved.role.revision,
+      criteria: [
+        {
+          criterionId: "compensation",
+          priority: "preferred" as const,
+          atoms: [{ atomId: "salary", statement: "GBP 100,000 to 120,000" }],
+        },
+      ],
+    });
+    expect(edited.revision.ideals).toEqual(ideals);
+    await expect(
+      recruiting.editRecruitingRoleIdeals(prisma, actor, {
+        threadId: f.thread.id,
+        roleId: f.role.role.id,
+        expectedRevision: saved.role.revision,
+        ideals: { ...ideals, companies: [] },
+      }),
+    ).rejects.toMatchObject({ name: "RecruitingConflictError" });
   });
 
   // R5 (E30): the page goes back to the previous requirements; grades stay as they were.

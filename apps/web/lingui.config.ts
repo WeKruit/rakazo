@@ -33,6 +33,7 @@ const deferredPages = [
   "src/pages/recruiting/InterviewTab.tsx",
   "src/pages/recruiting/CandidateFeedback.tsx",
   "src/pages/recruiting/RecruitingSummary.tsx",
+  "src/pages/recruiting/RoleIdeals.tsx",
   "src/pages/recruiting/SequenceTab.tsx",
   "src/pages/recruiting/CandidateDetailDialog.tsx",
 

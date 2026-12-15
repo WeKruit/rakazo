@@ -2,6 +2,7 @@ import { lazyPanel } from "../../components/ErrorBoundary";
 import { withFeatureMessages } from "../../lib/i18n";
 
 import { CriteriaExpression } from "./CriteriaEditor";
+import { RoleIdeals } from "./RoleIdeals";
 
 const Sources = lazyPanel(() =>
   withFeatureMessages(() => import("./SourceDocuments")).then((m) => m.Sources),
@@ -128,6 +129,14 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
               </ul>
             </BriefSection>
           ) : null}
+          <BriefSection title={<Trans>Ideal candidates</Trans>}>
+            <RoleIdeals
+              threadId={threadId}
+              roleId={workspace.role.id}
+              revision={workspace.revision}
+              onSaved={() => setRefresh((value) => value + 1)}
+            />
+          </BriefSection>
           {facts.length ? (
             <BriefSection title={<Trans>Role details</Trans>}>
               <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[minmax(8rem,auto)_1fr]">

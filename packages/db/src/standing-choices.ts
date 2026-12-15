@@ -1,4 +1,9 @@
 import type { StandingChoices } from "@rakazo/contracts";
+import {
+  RecruitingCriterionSchema,
+  RecruitingRoleIdealsSchema,
+  recruitingCriterionText,
+} from "@rakazo/contracts";
 import { listApprovalRules, removeApprovalRule } from "./approval-rules.js";
 import type { PrismaClient } from "./client.js";
 import { listRoutinesDto } from "./routines-read.js";
@@ -11,7 +16,10 @@ const GROUP_SCOPE_PREFIX = "group:";
 
 type Scope = { spaceId: string; userId: string };
 
-type Db = Pick<PrismaClient, "actionApprovalRule" | "thread" | "routine" | "memoryDocument">;
+type Db = Pick<
+  PrismaClient,
+  "actionApprovalRule" | "thread" | "routine" | "memoryDocument" | "recruitingRole"
+>;
 
 /**
  * Every standing choice the recruiter made, in one read with its scope, for Settings and the
@@ -20,7 +28,7 @@ type Db = Pick<PrismaClient, "actionApprovalRule" | "thread" | "routine" | "memo
  * choice holds for that role only; null means every role. Each store keeps owning its records.
  */
 export async function listStandingChoices(prisma: Db, actor: Scope): Promise<StandingChoices> {
-  const [rules, routines, preferences] = await Promise.all([
+  const [rules, routines, preferences, roles] = await Promise.all([
     listApprovalRules(prisma, actor),
     listRoutinesDto(prisma, actor, { allConversations: true }),
     prisma.memoryDocument.findMany({
@@ -35,7 +43,23 @@ export async function listStandingChoices(prisma: Db, actor: Scope): Promise<Sta
         ],
       },
       orderBy: { id: "asc" },
-      select: { scope: true, path: true, content: true, revision: true, updatedAt: true },
+      select: {
+        id: true,
+        scope: true,
+        path: true,
+        content: true,
+        revision: true,
+        updatedAt: true,
+      },
+    }),
+    prisma.recruitingRole.findMany({
+      where: { spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        title: true,
+        currentRevision: { select: { criteria: true, ideals: true } },
+      },
     }),
   ]);
   const threadIds = [
@@ -90,20 +114,72 @@ export async function listStandingChoices(prisma: Db, actor: Scope): Promise<Sta
         groupId: thread?.groupId ?? null,
       };
     }),
-    preferences: preferences.flatMap((doc) => {
-      const groupId = groupOf(doc.scope);
-      const role = groupId ? roleOfGroup.get(groupId)?.activeRecruitingRole : null;
-      // A role file whose conversation is archived or no longer a role is not in force.
-      if (groupId && !role) return [];
+    preferences: [
+      ...(preferences.some((doc) => doc.scope === "user")
+        ? []
+        : [
+            {
+              roleTitle: null,
+              roleId: null,
+              groupId: null,
+              documentId: null,
+              path: ACCOUNT_PREFERENCES_FILE,
+              content: "",
+              revision: 0,
+              updatedAt: null,
+            },
+          ]),
+      ...preferences.flatMap((doc) => {
+        const groupId = groupOf(doc.scope);
+        const role = groupId ? roleOfGroup.get(groupId)?.activeRecruitingRole : null;
+        // A role file whose conversation is archived or no longer a role is not in force.
+        if (groupId && !role) return [];
+        return [
+          {
+            roleTitle: role?.title ?? null,
+            roleId: role?.id ?? null,
+            groupId,
+            documentId: doc.id,
+            path: doc.path,
+            content: doc.content,
+            revision: doc.revision,
+            updatedAt: doc.updatedAt.toISOString(),
+          },
+        ];
+      }),
+    ],
+    roles: roles.flatMap((role) => {
+      const criteria = Array.isArray(role.currentRevision.criteria)
+        ? role.currentRevision.criteria
+        : [];
+      const niceToHaves = criteria.flatMap((raw) => {
+        const criterion = RecruitingCriterionSchema.safeParse(raw).data;
+        return criterion?.priority === "preferred"
+          ? [recruitingCriterionText(criterion.expression)]
+          : [];
+      });
+      const ideals = RecruitingRoleIdealsSchema.safeParse(role.currentRevision.ideals ?? {}).data;
+      const idealPeople = (ideals?.people ?? []).map(({ name, linkedinUrl }) => ({
+        name,
+        linkedinUrl,
+      }));
+      const idealCompanies = [...(ideals?.companies ?? [])];
+      const idealIndustries = [...(ideals?.industries ?? [])];
+      if (
+        !niceToHaves.length &&
+        !idealPeople.length &&
+        !idealCompanies.length &&
+        !idealIndustries.length
+      )
+        return [];
       return [
         {
-          roleTitle: role?.title ?? null,
-          roleId: role?.id ?? null,
-          groupId,
-          path: doc.path,
-          content: doc.content,
-          revision: doc.revision,
-          updatedAt: doc.updatedAt.toISOString(),
+          roleId: role.id,
+          roleTitle: role.title,
+          niceToHaves,
+          idealPeople,
+          idealCompanies,
+          idealIndustries,
         },
       ];
     }),
