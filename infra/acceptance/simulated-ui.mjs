@@ -636,6 +636,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           return text.replace(/\n{3,}/g, "\n\n").trim();
         };
         let text = readText(surface);
+        // An open menu reads as its title and its items, each checkbox item with its tick
+        // (Contacts' Display columns: the play kept reopening it without seeing what was on).
+        if (surface.getAttribute("role") === "menu") {
+          const title = document.getElementById(surface.getAttribute("aria-labelledby") ?? "")?.innerText.trim();
+          const items = [...surface.querySelectorAll("[role^=menuitem]")].map(item =>
+            (item.getAttribute("role") === "menuitem" ? "" : item.getAttribute("aria-checked") === "true" ? "[x] " : "[ ] ") +
+            item.innerText.trim());
+          text = [title ? `Menu: ${title}` : "Menu", ...items].join("\n");
+        }
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && surface.contains(focused) &&
             focused.matches("li[tabindex], article[tabindex], section[tabindex]") &&
