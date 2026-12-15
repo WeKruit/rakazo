@@ -13,6 +13,8 @@ import {
   AdminOrganizationsOutput,
   AdminPoolPeopleInput,
   AdminPoolPeopleOutput,
+  AdminPoolQueryInput,
+  AdminPoolQueryOutput,
 } from "./admin-pool.js";
 import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import {
@@ -1617,6 +1619,8 @@ export const appContract = {
   },
   /** WeKruit staff only (verified @wekruit.com accounts); FORBIDDEN for everyone else. */
   admin: {
+    /** Translate a staff question to public profile filters. No candidate data is sent to Pi. */
+    createPoolQuery: oc.input(AdminPoolQueryInput).output(AdminPoolQueryOutput),
     /** The internal people pool as Contacts rows, most recently updated first. */
     poolPeople: oc.input(AdminPoolPeopleInput).output(AdminPoolPeopleOutput),
     /** Companies or schools of the pool, most pool people first. */

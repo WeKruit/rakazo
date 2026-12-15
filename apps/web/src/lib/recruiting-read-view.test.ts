@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { readResearchViewPages } from "./recruiting-read-view";
+import { canBrowseAdminPool, readResearchViewPages } from "./recruiting-read-view";
 
 const input = { threadId: "thread", roleId: "role", roleRevisionId: "revision" };
 const workspace = { role: { id: "role" }, revision: { id: "revision" } };
@@ -50,4 +50,13 @@ it("stops further reads when the navigation is cancelled", async () => {
     name: "AbortError",
   });
   expect(read).toHaveBeenCalledOnce();
+});
+
+it("requires a live matching operator before mounting the admin pool", () => {
+  const staff = { userId: "owner", spaceId: "current", isAdmin: true };
+  expect(canBrowseAdminPool("owner", staff, false)).toBe(true);
+  expect(canBrowseAdminPool("owner", staff, true)).toBe(false);
+  expect(canBrowseAdminPool("another", staff, false)).toBe(false);
+  expect(canBrowseAdminPool("owner", { ...staff, isAdmin: false }, false)).toBe(false);
+  expect(canBrowseAdminPool("owner", null, false)).toBe(false);
 });

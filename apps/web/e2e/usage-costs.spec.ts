@@ -162,6 +162,10 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Admin view" })).toHaveCount(0);
 
+    await page.goto("/app?view=admin");
+    await expect(page.getByText("Only WeKruit staff can open this view")).toBeVisible();
+    await expect(page.getByTestId("admin-page")).toHaveCount(0);
+
     const operator = await operatorContext.newPage();
     await signup(operator, `admin-staff-${stamp}@wekruit.com`, "password12", "Staff");
     await completeOnboarding(operator);
@@ -219,12 +223,23 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await admin.getByRole("button", { name: companyName }).click();
     await expect(admin).toContainText(`Inference engineer ${stamp}`);
     await expect(admin).toContainText("State University");
+    expect(new URL(operator.url()).searchParams.get("org")).toBe(company!.id);
+    await expect(operator.getByTestId("recruiting-navigation")).toHaveCount(0);
+    await expect(admin.getByRole("checkbox")).toHaveCount(0);
     await captureScreenshot(operator, testInfo, "admin-view-pool");
     // The pool person opens in the same profile drawer as any candidate.
     await admin.getByRole("button", { name: `Inference engineer ${stamp}` }).click();
     await expect(operator.getByRole("heading", { name: "Experience" })).toBeVisible();
+    expect(new URL(operator.url()).searchParams.has("detail")).toBe(false);
+    await expect(operator.getByRole("tab", { name: "Activity" })).toHaveCount(0);
     await captureScreenshot(operator, testInfo, "admin-view-profile");
     await operator.getByRole("button", { name: "Close", exact: true }).click();
+
+    // This runs with no model. Check isolation without contacting a real provider.
+    const kruit = admin.getByRole("textbox", { name: "Ask Kruit" });
+    await expect(kruit).toHaveValue("");
+    await kruit.fill("Private directory draft");
+    await expect(operator.locator("[data-stacked-conversation-panel]")).toHaveCount(0);
 
     // Blind labelling: a staff test role's Results people, profile only, never the search's grade.
     const thread = await prisma.thread.findFirstOrThrow({
@@ -328,6 +343,7 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
       },
     });
     await admin.getByRole("tab", { name: "Labels" }).click();
+    await expect(kruit).toHaveCount(0);
     await admin
       .getByRole("listitem")
       .filter({ hasText: `Label test role ${stamp}` })
@@ -349,6 +365,7 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await admin.getByRole("button", { name: "Customer view" }).click();
     await expect(operator.getByTestId("recruiting-navigation")).toBeVisible();
     await expect(admin).toHaveCount(0);
+    await expect(operator.getByText("Private directory draft")).toHaveCount(0);
   } finally {
     await prisma.$executeRaw`DELETE FROM recruiting_roles WHERE id = ${`label-role-${stamp}`}`;
     await prisma.$executeRaw`DELETE FROM recruiting_pool_people WHERE "personKey" = ${personKey}`;
