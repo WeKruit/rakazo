@@ -1394,6 +1394,8 @@ export async function getRecruitingCorrespondence(
           );
       }
       timer?.mark("mailRefreshMs");
+      // A saved check that no current read replaced leaves this answer incomplete.
+      output.partial ||= output.connections.some((connection) => connection.checkIssue);
       let assertNativeCurrent: (() => Promise<void>) | null = null;
       if (workspace && view === "inbox" && !page.savedReceipts) {
         const native = await nativeRecruitingCorrespondence(prisma, actor, target.threadId, {
@@ -1805,7 +1807,8 @@ export async function getRecruitingCorrespondence(
       else unsupported = true;
       const connection = connections.get(sourceId);
       const checkedAt = updatedAt.toISOString();
-      if (connection && (!connection.checkIssue || checkedAt > connection.checkIssue.checkedAt))
+      if (!connection) output.partial = true;
+      else if (!connection.checkIssue || checkedAt > connection.checkIssue.checkedAt)
         connection.checkIssue = { status, checkedAt };
     };
     const reads = retained.slice(0, savedReadLimit).flatMap((effect) => {
@@ -2536,7 +2539,6 @@ export async function getRecruitingCorrespondence(
       RecruitingCorrespondenceSchema.shape.emails.element.parse(email),
     );
     output.events = [...events.values()];
-    output.partial ||= unsupported || failed;
     output.status =
       output.emails.length || output.events.length || output.contacts.length
         ? "ready"
