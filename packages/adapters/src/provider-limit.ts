@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 /**
  * A provider that answers HTTP 429 has no requests left for now: Gmail's daily project quota, or
  * the mail service's daily API limit. Every call before its window ends is refused and still
@@ -50,24 +48,74 @@ function retryAfterMs(value: string | null | undefined, now: number): number | u
 /**
  * Spaces calls to an endpoint that has its own per-minute allowance, as a client-side limiter's
  * minimum gap does (Bottleneck's minTime, Google's "spread requests" quota guidance): each call
- * takes the next free slot on its key, so a burst of background reads is spread over the minute
+ * waits for the next free slot on its key, so a burst of background reads is spread over the minute
  * instead of drawing a 429 that stops every account sharing the provider's workspace.
+ *
+ * Waiting calls form a queue, as Bottleneck's does: a call someone is waiting on (`urgent`, e.g. an
+ * agent run reading the thread it is answering) goes ahead of background calls already queued, as
+ * Bottleneck's job priority does, and a call that is aborted leaves the queue and gives its slot
+ * back. Without both, a background sweep that queued a minute of reads held every interactive read
+ * on the same workspace behind it, even after the sweep itself had given up.
  */
+type SpacingWaiter = { urgent: boolean; grant: () => void };
+
 export class ProviderSpacing {
-  private readonly nextFree = new Map<string, number>();
+  private readonly keys = new Map<
+    string,
+    { nextFree: number; waiting: SpacingWaiter[]; timer?: ReturnType<typeof setTimeout> }
+  >();
 
   constructor(private readonly gapMs: number) {}
 
-  /** Reserves this key's next slot and returns how long to wait for it. */
-  slot(key: string, now = Date.now()): number {
-    const at = Math.max(now, this.nextFree.get(key) ?? 0);
-    this.nextFree.set(key, at + this.gapMs);
-    return at - now;
+  take(key: string, signal?: AbortSignal, urgent = false): Promise<void> {
+    signal?.throwIfAborted();
+    const state = this.keys.get(key) ?? { nextFree: 0, waiting: [] };
+    this.keys.set(key, state);
+    const now = Date.now();
+    if (!state.waiting.length && now >= state.nextFree) {
+      state.nextFree = now + this.gapMs;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        const index = state.waiting.indexOf(waiter);
+        if (index >= 0) state.waiting.splice(index, 1);
+        reject(signal!.reason);
+      };
+      const waiter: SpacingWaiter = {
+        urgent,
+        grant: () => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        },
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      // Urgent calls keep their order among themselves, ahead of every background call.
+      const at = urgent ? state.waiting.findIndex((other) => !other.urgent) : -1;
+      if (at >= 0) state.waiting.splice(at, 0, waiter);
+      else state.waiting.push(waiter);
+      this.pump(state);
+    });
   }
 
-  async take(key: string, signal?: AbortSignal): Promise<void> {
-    const wait = this.slot(key);
-    if (wait > 0) await sleep(wait, undefined, signal ? { signal } : undefined);
+  private pump(queue: {
+    nextFree: number;
+    waiting: SpacingWaiter[];
+    timer?: ReturnType<typeof setTimeout>;
+  }) {
+    if (queue.timer || !queue.waiting.length) return;
+    queue.timer = setTimeout(
+      () => {
+        queue.timer = undefined;
+        const next = queue.waiting.shift();
+        if (next) {
+          queue.nextFree = Date.now() + this.gapMs;
+          next.grant();
+        }
+        this.pump(queue);
+      },
+      Math.max(0, queue.nextFree - Date.now()),
+    );
   }
 }
 
