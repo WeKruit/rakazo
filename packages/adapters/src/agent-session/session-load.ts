@@ -33,7 +33,6 @@ import { modelAcceptsImageInput } from "../model-vision.js";
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../secrets/bot-secrets.js";
 import {
   needsSenderNotice,
-  notifyLowMailboxPool,
   notifyMissingSender,
 } from "../sender-missing-notice.js";
 import { listAgentSkillRecords } from "../skill-tools.js";
@@ -516,14 +515,12 @@ export async function loadSessionConfig(
     event: Parameters<typeof created.afterTool>[0],
     context: Parameters<typeof created.afterTool>[1],
   ) => {
-    // A sender read tells support when this account has no mailbox or the pool runs low
-    // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
+    // A sender read tells support when this account has no mailbox (sender-missing-notice.ts);
+    // the recruiter is never the one who has to ask. A low pool is an operator alert.
     if (!event.isError && isSenderRead(storedToolName(event.toolName), event.args)) {
       const run = { id: event.runId, userId: key.userId, spaceId: key.spaceId };
       if (needsSenderNotice({ details: event.details, content: event.content }))
         void notifyMissingSender(deps, run);
-      // A sender read may have taken a pool mailbox; support refills the pool before it runs out.
-      void notifyLowMailboxPool(deps, run);
     }
     return created.afterTool(event, context);
   };

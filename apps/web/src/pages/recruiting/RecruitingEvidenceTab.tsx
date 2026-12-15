@@ -43,6 +43,7 @@ export function RecruitingEvidenceTab({
     refreshSignal,
     onDiscussCandidate,
     onImportFile,
+    onAddCandidate,
     presentation,
     view,
     shortlistFilterId,
@@ -285,6 +286,7 @@ export function RecruitingEvidenceTab({
             <ContactsTab
               selectionActions={{ roleTitle: workspace.role.title, onAskChat: model.onAskChat }}
               onImport={onImportFile}
+              onAddCandidate={onAddCandidate}
               shortlistWeekFilter={shortlistWeekFilter}
               onClearShortlistWeekFilter={onClearShortlistWeekFilter}
               roleId={workspace.role.id}
@@ -318,9 +320,6 @@ export function RecruitingEvidenceTab({
                 setShortlist: (candidate, shortlisted) => setShortlist(candidate, shortlisted),
                 sendEmail: onDiscussCandidate
                   ? (candidate) => discussCandidate(candidate, "email_draft")
-                  : undefined,
-                findEmail: onDiscussCandidate
-                  ? (candidate) => discussCandidate(candidate, "contact_lookup")
                   : undefined,
                 openEvidence: (candidate, trigger) =>
                   selectCandidate(candidate, trigger as HTMLButtonElement),

@@ -1394,6 +1394,8 @@ export async function getRecruitingCorrespondence(
           );
       }
       timer?.mark("mailRefreshMs");
+      // A saved check that no current read replaced leaves this answer incomplete.
+      output.partial ||= output.connections.some((connection) => connection.checkIssue);
       let assertNativeCurrent: (() => Promise<void>) | null = null;
       if (workspace && view === "inbox" && !page.savedReceipts) {
         const native = await nativeRecruitingCorrespondence(prisma, actor, target.threadId, {
@@ -1805,7 +1807,8 @@ export async function getRecruitingCorrespondence(
       else unsupported = true;
       const connection = connections.get(sourceId);
       const checkedAt = updatedAt.toISOString();
-      if (connection && (!connection.checkIssue || checkedAt > connection.checkIssue.checkedAt))
+      if (!connection) output.partial = true;
+      else if (!connection.checkIssue || checkedAt > connection.checkIssue.checkedAt)
         connection.checkIssue = { status, checkedAt };
     };
     const reads = retained.slice(0, savedReadLimit).flatMap((effect) => {
@@ -2536,7 +2539,6 @@ export async function getRecruitingCorrespondence(
       RecruitingCorrespondenceSchema.shape.emails.element.parse(email),
     );
     output.events = [...events.values()];
-    output.partial ||= unsupported || failed;
     output.status =
       output.emails.length || output.events.length || output.contacts.length
         ? "ready"
@@ -3745,13 +3747,26 @@ export async function getRecruitingCrmData(
         // The stored contacts are linked by CRM role id, and the sync saved that role with them;
         // reading it live again would only re-check the copy against the CRM it came from.
         await sourceFence(server, "list_crm_candidates");
-        selectedRole = await recruiting.readSyncedRecruitingCrmRole(
+        const synced = await recruiting.readSyncedRecruitingCrmRole(
           deps.prisma,
           actor,
           { mcpServerId: server.id, organizationId: input.organizationId },
           input.crmRoleId,
         );
-        if (!selectedRole) throw unavailable({ check: "consistency", at: 12 });
+        if (!synced) throw unavailable({ check: "consistency", at: 12 });
+        const { archived, ...role } = synced;
+        // The CRM archived this role (for example merged it into another), so it holds no one for it.
+        if (archived)
+          return finish({
+            operation: "candidates",
+            scope: "stored_role",
+            selectedRole: role,
+            items: [],
+            total: 0,
+            offset: 0,
+            nextOffset: null,
+          });
+        selectedRole = role;
       } else if (input.crmRoleId) {
         const [choices, row] = await Promise.all([
           roles(),

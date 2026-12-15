@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { recruitingRoleSearch } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { queryRecruitingSearchTargets } from "./search.js";
 
@@ -22,4 +23,22 @@ it("does not read the database for an empty search", async () => {
   const $queryRaw = vi.fn();
   expect(await queryRecruitingSearchTargets({ $queryRaw }, actor, " ")).toEqual([]);
   expect($queryRaw).not.toHaveBeenCalled();
+});
+it("finds a role by its job link without scheme, www, trailing slash or tracking parameters", () => {
+  const plain = { kind: "link", patterns: ["%jobs.ashbyhq.com/openai/abc-123%"] };
+  for (const link of [
+    "https://jobs.ashbyhq.com/openai/abc-123",
+    "http://www.jobs.ashbyhq.com/openai/abc-123/?utm_source=linkedin#apply",
+    "jobs.ashbyhq.com/openai/abc-123",
+  ])
+    expect(recruitingRoleSearch(link)).toEqual(plain);
+  expect(recruitingRoleSearch("https://acme.com/careers?gh_jid=42&utm_medium=x")).toEqual({
+    kind: "link",
+    patterns: ["%acme.com/careers%", "%gh\\_jid=42%"],
+  });
+  expect(recruitingRoleSearch(" Research  OpenAI ")).toEqual({
+    kind: "terms",
+    patterns: ["%Research%", "%OpenAI%"],
+  });
+  expect(recruitingRoleSearch("  ")).toBeUndefined();
 });

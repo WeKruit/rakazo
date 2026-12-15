@@ -2,15 +2,17 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCandidate, RecruitingCorrespondence } from "@rakazo/contracts";
 import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Bookmark, Sparkles, Upload } from "lucide-react";
+import { Bookmark, Sparkles, Upload, UserPlus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ListPager } from "../../components/ListPager";
 import { rpc } from "../../lib/rpc";
+import { AddCandidateDialog } from "./AddCandidateDialog";
 import { CandidateDirectory } from "./CandidateDirectory";
 import type { ShortlistWeekFilter } from "./dashboard-drilldown";
 import { isInShortlistWeek } from "./dashboard-drilldown";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
+import { BulkFindEmail, emailLookup } from "./FindEmail";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { ProfileMailIcon } from "./ProfileMailIcon";
 import type { ProfileCriterionRevision } from "./profile";
@@ -43,7 +45,6 @@ export type SourcedCandidateActions = {
   setShortlist: (candidate: RecruitingCandidate, shortlisted: boolean) => Promise<boolean>;
   /** Asks the role chat for a draft to approve; never sends. */
   sendEmail?: (candidate: RecruitingCandidate) => void;
-  findEmail?: (candidate: RecruitingCandidate) => void;
   /** The full saved evidence, assessment and feedback for the result. */
   openEvidence: (candidate: RecruitingCandidate, trigger: HTMLElement) => void;
   selectedKey?: string;
@@ -65,6 +66,8 @@ export function ContactsTab(
     criterionRevision?: ProfileCriterionRevision;
     onRefine?: () => void;
     onImport?: (files: FileList) => void;
+    /** Sends the role a request to add one person by LinkedIn link or by hand. */
+    onAddCandidate?: (message: string) => void;
     /** The role's ticked people and what can be asked about them in its chat. */
     selectionActions?: { roleTitle: string; onAskChat?: (message: string) => void };
   },
@@ -72,6 +75,7 @@ export function ContactsTab(
   const { t } = useLingui();
   const detail = useRecruitingDetail();
   const importInput = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
   const { sourced } = props;
   const [lookupReload, setLookupReload] = useState(0);
   const saved = useSavedCorrespondence(
@@ -160,6 +164,13 @@ export function ContactsTab(
   const loading = !failures.length && Boolean(list.sourced?.loading || list.crmRead.loading);
   const empty = !loading && !failures.length && !rows.length;
   const role = { roleId: props.roleId, spaceId: props.spaceId, conversation: props.conversation };
+  const findEmails =
+    sourced && props.conversation
+      ? emailLookup(props.conversation, props.roleId, () => {
+          setLookupReload((value) => value + 1);
+          sourced.retry();
+        })
+      : undefined;
 
   function target(index: number, row = rows[index]): RecruitingDetailTarget | undefined {
     if (!row) return undefined;
@@ -193,7 +204,7 @@ export function ContactsTab(
         ? {
             actions: {
               ...(sourced.sendEmail ? { emailDraft: () => sourced.sendEmail!(candidate) } : {}),
-              ...(sourced.findEmail ? { findEmail: () => sourced.findEmail!(candidate) } : {}),
+              ...(findEmails ? { findEmail: () => findEmails([candidate.candidateKey]) } : {}),
               ...(candidate.origin !== "recruiter_outreach" && {
                 shortlist: {
                   shortlisted: candidate.shortlisted,
@@ -275,11 +286,20 @@ export function ContactsTab(
           <Plural value={total} _1="# person listed" other="# people listed" />
         </p>
       ) : null}
+      {props.onAddCandidate ? (
+        <Button size="sm" variant="outline" className="ml-auto" onClick={() => setAdding(true)}>
+          <UserPlus size={14} aria-hidden />
+          <Trans>Add candidate</Trans>
+        </Button>
+      ) : null}
+      {props.onAddCandidate ? (
+        <AddCandidateDialog open={adding} onOpenChange={setAdding} onAdd={props.onAddCandidate} />
+      ) : null}
       {props.onImport ? (
         <Button
           size="sm"
           variant="outline"
-          className="ml-auto"
+          className={props.onAddCandidate ? undefined : "ml-auto"}
           onClick={() => importInput.current?.click()}
         >
           <Upload size={14} aria-hidden />
@@ -303,7 +323,7 @@ export function ContactsTab(
         <Button
           size="sm"
           variant="outline"
-          className={props.onImport ? undefined : "ml-auto"}
+          className={props.onImport || props.onAddCandidate ? undefined : "ml-auto"}
           onClick={props.onRefine}
         >
           <Sparkles size={14} aria-hidden />
@@ -353,7 +373,18 @@ export function ContactsTab(
           roleTitle={props.selectionActions.roleTitle}
           onAskChat={props.selectionActions.onAskChat}
           onClear={() => setSelected(new Set())}
-        />
+        >
+          {findEmails ? (
+            <BulkFindEmail
+              find={findEmails}
+              candidates={chosen.flatMap((row) =>
+                row.sourced && !row.email && !lookupsFor(row).some((contact) => contact.emails.length)
+                  ? [row.sourced]
+                  : [],
+              )}
+            />
+          ) : null}
+        </SelectedCandidatesBar>
       ) : null}
       {rows.length ? (
         <CandidateDirectory

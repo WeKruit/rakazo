@@ -798,6 +798,9 @@ export async function refreshRecruitingCorrespondence(
         output.status = "ready";
       }
       output.checkedAt = new Date().toISOString();
+      // This read of the source is current, so an earlier saved check of it no longer stands.
+      const connection = output.connections.find((connection) => connection.name === source.name);
+      if (connection) connection.checkIssue = null;
     } catch (error) {
       if (error instanceof IsolationError) throw error;
       output.partial = true;

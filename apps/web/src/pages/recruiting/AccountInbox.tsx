@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingAccountViewOutput, RecruitingRoleCandidate } from "@rakazo/contracts";
-import { Badge, Button, Input } from "@rakazo/ui-web";
+import { Badge, Button, Checkbox, Input } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -52,7 +52,12 @@ type Props = {
   /** The people whose email has not gone out yet, for the Scheduled list. */
   scheduled?: ReactNode;
   onOpenProfile?: (roleId: string, person: RecruitingRoleCandidate) => void;
+  /** Asks for replies to the ticked threads together: one request for the role's agent. */
+  onReplyTogether?: (threads: readonly InboxReplyThread[]) => void;
 };
+
+/** A ticked thread, as the reply request names it. */
+export type InboxReplyThread = { roleId: string; name: string; email: string | null; subject: string | null };
 
 /** CRM evidence must match its exact binding; native mail may match one explicit email. */
 export function accountInboxPerson(
@@ -179,8 +184,10 @@ export function AccountInbox({
   onFilterChange,
   empty,
   scheduled,
+  onReplyTogether,
 }: Props) {
   const { t } = useLingui();
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   // A conversation's mail shows its name and opens its reply cards; only a role opens a role.
   const roles = conversations?.length ? [...ownRoles, ...conversations] : ownRoles;
   const requestedServerThread = serverThreads?.find((item) => item.key === requestedThread);
@@ -391,6 +398,41 @@ export function AccountInbox({
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
           {filter === "scheduled" ? scheduled : !rows.length && !pending.length ? empty : null}
+          {onReplyTogether && ticked.size ? (
+            <div className="flex flex-wrap items-center gap-2 border-b bg-card px-5 py-2 text-sm">
+              <span>
+                <Trans>{ticked.size} selected</Trans>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  onReplyTogether(
+                    rows
+                      .filter((row) => ticked.has(row.key))
+                      .map((row) => {
+                        const incoming =
+                          row.emails.find((message) => message.direction === "received") ??
+                          row.emails[0]!;
+                        const address = conversationAddress(incoming);
+                        return {
+                          roleId: row.roleId,
+                          name: row.person?.name || address || t`Sender unavailable`,
+                          email: address ?? null,
+                          subject: incoming.subject ?? null,
+                        };
+                      }),
+                  );
+                  setTicked(new Set());
+                }}
+              >
+                <Trans>Reply together</Trans>
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setTicked(new Set())}>
+                <Trans>Clear selection</Trans>
+              </Button>
+            </div>
+          ) : null}
           <ul aria-label={t`Email threads`} className="space-y-2.5 p-5" hidden={!visible.length}>
             {visible.map((row) => {
               const latest = row.emails[0]!;
@@ -430,7 +472,22 @@ export function AccountInbox({
                 0,
               );
               return (
-                <li key={row.key}>
+                <li key={row.key} className={onReplyTogether ? "flex items-start gap-2" : undefined}>
+                  {onReplyTogether ? (
+                    <Checkbox
+                      className="mt-5"
+                      aria-label={t`Select ${counterpart || t`Sender unavailable`}`}
+                      checked={ticked.has(row.key)}
+                      onCheckedChange={(checked) =>
+                        setTicked((current) => {
+                          const next = new Set(current);
+                          if (checked) next.add(row.key);
+                          else next.delete(row.key);
+                          return next;
+                        })
+                      }
+                    />
+                  ) : null}
                   <button
                     type="button"
                     aria-pressed={selected?.key === row.key}
