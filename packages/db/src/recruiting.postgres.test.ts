@@ -2933,6 +2933,65 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).rejects.toMatchObject({ name: "RecruitingConflictError" });
   });
 
+  it("adds, rewords, moves and removes requirements from the page through the agent's update", async () => {
+    const f = await researchFixture(true);
+    const target = { threadId: f.thread.id, roleId: f.role.role.id };
+    const added = await recruiting.editRecruitingRequirements(prisma, actor, {
+      ...target,
+      expectedRevision: f.role.role.revision,
+      add: [{ statement: "Has shipped a payments product", priority: "hard" as const }],
+      change: [{ criterionId: "compensation", priority: "hard" as const }],
+    });
+    expect(added.role.revision).toBe(f.role.role.revision + 1);
+    const fresh = added.revision.criteria.find(
+      (item) => item.expression.kind === "atom" && item.expression.statement.includes("payments"),
+    )!;
+    expect(fresh.priority).toBe("hard");
+    expect(fresh.sourceRefs[0]?.kind).toBe("recruiter_verified");
+    expect(added.revision.criteria.find((item) => item.id === "compensation")?.priority).toBe(
+      "hard",
+    );
+    // The new must-have gets a rejecting rule, as an agent update would give it.
+    expect(added.revision.brief?.rules.find((rule) => rule.criterionId === fresh.id)?.effect).toBe(
+      "reject",
+    );
+    expect(added.revision.sourceRefs.at(-1)?.quote).toContain(
+      "Add must-have: Has shipped a payments product",
+    );
+    const reworded = await recruiting.editRecruitingRequirements(prisma, actor, {
+      ...target,
+      expectedRevision: added.role.revision,
+      change: [{ criterionId: fresh.id, statement: "Has shipped a card payments product" }],
+    });
+    const after = reworded.revision.criteria.find((item) => item.id === fresh.id)!;
+    expect(after.expression).toMatchObject({ statement: "Has shipped a card payments product" });
+    // A new wording is a new atom, so no finding on the old wording is read for it.
+    expect((after.expression as { id: string }).id).not.toBe(
+      (fresh.expression as { id: string }).id,
+    );
+    const removed = await recruiting.editRecruitingRequirements(prisma, actor, {
+      ...target,
+      expectedRevision: reworded.role.revision,
+      remove: [fresh.id],
+    });
+    expect(removed.revision.criteria.some((item) => item.id === fresh.id)).toBe(false);
+    expect(removed.revision.brief?.rules.some((rule) => rule.criterionId === fresh.id)).toBe(false);
+    // Nothing changed: no new version.
+    const same = await recruiting.editRecruitingRequirements(prisma, actor, {
+      ...target,
+      expectedRevision: removed.role.revision,
+      change: [{ criterionId: "compensation", priority: "hard" as const }],
+    });
+    expect(same.role.revision).toBe(removed.role.revision);
+    await expect(
+      recruiting.editRecruitingRequirements(prisma, actor, {
+        ...target,
+        expectedRevision: f.role.role.revision,
+        remove: ["compensation"],
+      }),
+    ).rejects.toMatchObject({ name: "RecruitingConflictError" });
+  });
+
   // R5 (E30): the page goes back to the previous requirements; grades stay as they were.
   it("goes back to the previous requirements as a new version and keeps earlier assessments", async () => {
     const f = await researchFixture(true);

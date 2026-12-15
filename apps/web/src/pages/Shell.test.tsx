@@ -2114,7 +2114,7 @@ it("does not infer a default view from local preferences when identity recovery 
   expect(container?.querySelector('[data-product-view="developer"]')).toBeNull();
 });
 
-it.each(["/app/bot-2?view=conversation", "/app/g/group-1?view=brief"])(
+it.each(["/app/bot-2?view=conversation", "/app/g/group-1?view=feedback"])(
   "preserves an explicit recruiting conversation deep link %s",
   async (initialPath) => {
     setToolActivityPreference("off");
@@ -3013,7 +3013,7 @@ it("keeps one native chat, draft, attachment and pending card through full-width
   const draft = "Keep robotics-company experience preferred, not required.";
   type(composer, draft);
   const card = document.body.querySelector('[data-message-id="pending-main"]');
-  for (const summary of ["brief", "feedback"] as const) {
+  for (const summary of ["feedback"] as const) {
     await view.navigate(`/app/g/group-1?view=${summary}`);
     expect(container?.querySelector(".hire-brief-grid")).not.toBeNull();
     expect(view.getProps().summary).toBe(summary);
@@ -3027,7 +3027,10 @@ it("keeps one native chat, draft, attachment and pending card through full-width
     expect(card?.closest(".hire-chat-panel")).not.toBeNull();
   }
   await view.navigate("/app/g/group-1?view=results");
+  // An older job brief link opens the brief beside the role's Candidates, same chat underneath.
   await view.navigate("/app/g/group-1?view=brief");
+  await vi.waitFor(() => expect(view.getPath()).toBe("/app/g/group-1?view=results&brief=1"));
+  expect(container?.querySelector('aside[aria-label="Job brief"]')).not.toBeNull();
   expect(container!.querySelector('textarea[name="chat-message"]')).toBe(composer);
   expect(composer.value).toBe(draft);
   expect(shellApi.send).not.toHaveBeenCalled();

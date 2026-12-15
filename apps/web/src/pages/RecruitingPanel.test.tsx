@@ -229,8 +229,6 @@ it("browses scoped Contacts and stored mail without inventing a native recruitin
   expect(candidateLists.querySelector('[aria-current="page"]')?.textContent).toBe("Contacts");
   expect(candidateLists.querySelector('a[href$="?view=shortlist"]')).not.toBeNull();
   expect(view.container.textContent).toContain("Engineering");
-  // The job brief, with the client's feedback, is one step away.
-  expect(document.querySelector('a[href$="?view=brief"]')?.textContent).toBe("Job brief");
   expect(view.container.textContent).toContain("person@example.test");
   expect(api.getWorkspace).not.toHaveBeenCalled();
   expect(api.listCandidates).not.toHaveBeenCalled();
