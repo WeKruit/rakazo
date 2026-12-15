@@ -1443,6 +1443,9 @@ export const ListRecruitingCandidatesOutput = z.strictObject({
     shortlisted: z.number().int().nonnegative(),
   }),
   people: RolePeopleCountsSchema.optional(),
+  /** The role's searches, oldest first, when it has more than one; `search` is the one listed. */
+  searches: z.array(z.strictObject({ id: RecruitingId, startedAt: z.iso.datetime() })).optional(),
+  search: RecruitingId.nullable().optional(),
 });
 export type ListRecruitingCandidatesOutput = z.infer<typeof ListRecruitingCandidatesOutput>;
 /** One merged person per row: search result and/or the role's CRM contact. */
