@@ -135,6 +135,12 @@ describe("attachment helpers", () => {
       promptTextForAttachments(raw, [{ name: "notes.pdf", mimeType: "application/pdf", size: 42 }]),
     ).toBe(`${raw}\n\nUser attached file "notes.pdf" (application/pdf, 42 bytes).`);
     expect(promptTextForAttachments(" \n\t ", [])).toBe("See attached files.");
+    // Prod 12-15: a screenshot sent alone reached the agent as no text and no reference.
+    expect(
+      promptTextForAttachments("", [{ id: "shot-v1", name: "jd.png", mimeType: "image/png", size: 9 }]),
+    ).toBe(
+      'User attached file "jd.png" (image/png, 9 bytes). Read the original with artifact_read using artifactId "shot-v1".',
+    );
     expect(
       promptTextForAttachments("Read it", [
         { id: "source-version", name: "brief.pdf", mimeType: "application/pdf", size: 42 },

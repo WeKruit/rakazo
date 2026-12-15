@@ -88,6 +88,7 @@ import {
   openCards,
   recruiterCardDetail,
   recruiterFile,
+  recruiterImageType,
   requestCount,
   roleChats,
   send,
@@ -205,10 +206,16 @@ const story = STORY && {
   ...(option("--account") ? { account: option("--account") } : {}),
   ...(RECIPIENTS.length ? { sends: true } : {}),
   // --story-file <path>: a document the recruiter can attach, named as the file (.pdf is sent as a PDF).
+  // An image (.png, .jpg, .webp, .gif) is sent as its own bytes; the recruiter knows it by name.
   ...(option("--story-file")
-    ? { files: { [option("--story-file").split("/").pop()]: fs.readFileSync(option("--story-file"), "utf8").trim().split("\n") } }
+    ? { files: { [option("--story-file").split("/").pop()]: storyFile(option("--story-file")) } }
     : {}),
 };
+function storyFile(file) {
+  const image = recruiterImageType(file);
+  if (!image) return fs.readFileSync(file, "utf8").trim().split("\n");
+  return Object.assign([`a ${image} image`], { image: fs.readFileSync(file) });
+}
 const JOURNEYS = [
   ...WRITTEN,
   ...learned.filter((j) => !WRITTEN.some((w) => w.name === j.name)),

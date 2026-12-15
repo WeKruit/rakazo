@@ -10,6 +10,7 @@ import type {
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
 import { JSDOM } from "jsdom";
 import { publicGoogleFileUrl } from "./google-public-file.js";
+import { readJobBoard } from "./job-board.js";
 import { HttpStatusError } from "./undici-fetch.js";
 import { clampMaxChars, clampMaxResults } from "./web-limits.js";
 import type { ResolveHostname } from "./web-ssrf.js";
@@ -167,6 +168,32 @@ export class KeylessHttpWebProvider implements WebProvider {
     // A page Firefox Reader View would not offer (a profile, listing or script-built page) is read
     // by the page reader, which renders it; this page's own text is the fallback.
     const listing = !google && mime === "text/html" && !extracted.posting;
+    // A careers page whose jobs a hosted job board adds after load: read that board's jobs.
+    const board = listing
+      ? await readJobBoard(url, body, async (api) =>
+          JSON.parse(
+            (
+              await fetchSafeWebText(api, {
+                fetch: this.fetchImpl,
+                resolveHostname: this.resolveHostname,
+                timeoutMs: this.fetchTimeoutMs,
+                // A large company's whole board, every description included, can pass 10 MB.
+                maxBytes: 4 * this.maxBufferBytes,
+                userAgent: this.userAgent,
+                signal,
+              })
+            ).body,
+          ),
+        )
+      : undefined;
+    if (board) {
+      const truncated = board.text.length > maxChars;
+      return {
+        ...board,
+        text: truncated ? `${board.text.slice(0, maxChars)}\n\n[Content truncated]` : board.text,
+        truncated,
+      };
+    }
     if (this.pageReader && listing && !probablyReadable(body, url)) {
       const read = await this.pageReader(request.url, maxChars, signal).catch(() => undefined);
       if (read) {
