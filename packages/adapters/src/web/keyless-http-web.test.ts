@@ -4,6 +4,7 @@ import * as documentText from "@rakazo/core/node/document-text";
 import { describe, expect, it, vi } from "vitest";
 import { readerPage } from "./exa/exa-page-reader.js";
 import { FakeWebProvider } from "./fake-web.js";
+import { readJobBoard } from "./job-board.js";
 import {
   extractReadableText,
   KeylessHttpWebProvider,
@@ -424,5 +425,55 @@ describe("web tool clamps", () => {
     expect(clampMaxChars(undefined)).toBe(8_000);
     expect(clampMaxChars(10)).toBe(100);
     expect(clampMaxChars(999_999)).toBe(50_000);
+  });
+});
+
+describe("hosted job boards", () => {
+  // Prod 12-15: a careers page whose jobs an Ashby embed adds after load read as an empty page.
+  const ashby = {
+    jobs: [
+      {
+        id: "j1",
+        title: "AI Research Engineer",
+        location: "Mountain View",
+        descriptionPlain: "Train video models.",
+      },
+      {
+        id: "j2",
+        title: "Chief of Staff",
+        location: "Mountain View",
+        descriptionPlain: "Run operations.",
+      },
+    ],
+  };
+  const embedPage = '<html><body><h1>Careers</h1><div id="ashby_embed"></div></body></html>';
+  const readJson = vi.fn(async (url: string) => {
+    if (url.startsWith("https://api.ashbyhq.com/posting-api/job-board/example?")) return ashby;
+    throw new Error("404");
+  });
+
+  it("reads the job a careers link selects from the board its embed names", async () => {
+    const read = await readJobBoard(
+      "https://careers.example.ai/jobs?ashby_jid=j1",
+      embedPage,
+      readJson,
+    );
+    expect(read?.title).toBe("AI Research Engineer");
+    expect(read?.text).toContain("Train video models.");
+  });
+
+  it("lists the board's jobs for a careers page without one selected", async () => {
+    const read = await readJobBoard("https://example.ai/careers", embedPage, readJson);
+    expect(read?.text).toContain("1. AI Research Engineer | Mountain View");
+    expect(read?.text).toContain("2. Chief of Staff");
+  });
+
+  it("does not take a board that lacks the selected job, or a page naming no board", async () => {
+    expect(
+      await readJobBoard("https://example.ai/careers?ashby_jid=other", embedPage, readJson),
+    ).toBeUndefined();
+    expect(
+      await readJobBoard("https://example.ai/careers", "<p>Careers</p>", readJson),
+    ).toBeUndefined();
   });
 });
