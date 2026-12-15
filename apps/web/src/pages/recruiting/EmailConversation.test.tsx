@@ -523,4 +523,10 @@ it("shows an HTML body as formatted mail, never its source, and keeps a plain bo
   expect(view.querySelector('article a[href="https://example.test/role"]')?.textContent).toBe(
     "https://example.test/role",
   );
+  const reply = { ...previous, body: "Tuesday works.\n\nOn Mon, Avery wrote:\n> Hi Avery,\n> Pick a time.\n" };
+  await render(<EmailConversation items={[reply]} selectedId={reply.id} onSelect={vi.fn()} />);
+  const fold = view.querySelector<HTMLDetailsElement>("article details")!;
+  expect(fold.open).toBe(false);
+  expect(fold.textContent).toContain("> Pick a time.");
+  expect(view.querySelector("article")?.textContent).toContain("Tuesday works.");
 });

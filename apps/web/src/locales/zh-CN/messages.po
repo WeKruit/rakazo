@@ -7102,3 +7102,7 @@ msgstr "一起回复"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Draft replies to the latest emails from these people:"
 msgstr "帮我起草回复，回复这些人最近的邮件："
+
+#: src/components/EmailBodyContent.tsx
+msgid "Show quoted text"
+msgstr "显示引用的内容"
