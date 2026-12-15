@@ -12,6 +12,7 @@ import {
   type PrismaClient,
   recruitingGlobalGroupId,
   roleReportEvidence,
+  roleRequestState,
   roleSourceNonce,
   setRecruitingRoleArchived,
   submitConversationInput,
@@ -267,6 +268,15 @@ export async function openClaudePeer(scope: PeerScope) {
     recruiting,
     addresses,
     prepareSend,
+    /** The role's find-N request as stored now (the one count read), for a forward's result. */
+    async roleNow(to: string) {
+      const target = await endpointFor(to);
+      if (!target || !to.startsWith("role-")) return undefined;
+      const state = await roleRequestState(prisma, actor, to.slice("role-".length));
+      return state
+        ? { target: state.target, counted: state.counted, remaining: state.remaining, searching: state.searching, stopped: state.stopped }
+        : undefined;
+    },
     /** The role card for an address Kruit forwards to: the conversation the recruiter opens. */
     async roleCard(to: string) {
       const target = await endpointFor(to);
