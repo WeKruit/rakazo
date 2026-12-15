@@ -92,8 +92,8 @@ describe("keyless HTTP web provider", () => {
     expect(result.title).toBeTruthy();
     expect(result.url).toBe("https://example.test/doc");
     expect(result.truncated).toBe(true);
-    expect(result.text.endsWith("[Content truncated]")).toBe(true);
-    expect(result.text.length).toBeLessThanOrEqual(120 + "\n\n[Content truncated]".length);
+    // The cut says how much is left, so a longer read can be asked for (maxChars up to 50,000).
+    expect(result.text).toMatch(/\n\n\[Content truncated: 120 of \d{3} characters shown\]$/);
   });
 
   // A JD link is often the PDF or Word file itself; without a shell the server reads its text.
@@ -433,9 +433,8 @@ describe("keyless HTTP web provider", () => {
     const result = await provider.fetch({ url: "https://example.test/job", maxChars: 100 }, ctx);
     expect(result.title).toBe(jobPosting.title);
     expect(result.truncated).toBe(true);
-    expect(result.text).toHaveLength(100 + "\n\n[Content truncated]".length);
     expect(result.text).toContain("The Role");
-    expect(result.text).toMatch(/\[Content truncated\]$/);
+    expect(result.text).toMatch(/^[\s\S]{100}\n\n\[Content truncated: 100 of \d+ characters shown\]$/);
   });
 
   it("parses HTML search results with a cap", () => {
