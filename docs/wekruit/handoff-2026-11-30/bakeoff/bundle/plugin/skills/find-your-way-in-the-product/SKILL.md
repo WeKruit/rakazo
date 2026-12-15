@@ -19,8 +19,6 @@ When a step is held up, clear it and continue the original work:
 - A refusal whose result says the recruiter cannot change it (a limit on the platform's own account): say it is on our side, continue with what is possible, and leave its recovery to the operator.
 - Work that belongs to another role: Kruit routes it to that role with the original request.
 
-From the main chat, a change to a role or its people belongs to a role: Kruit routes archiving a role to that role, and a person's Contacts tags or notes to a role the person is in (recruiting_candidates contacts lists their roles).
-
 What the product does on its own, without anyone deciding or asking:
 - When a role's hard requirements change, in its chat or on its Job Brief page, the people already shown in its Results are re-checked against the current requirements as the role's turn ends; the re-check's grade replaces the earlier one, and Results and the role's count follow it.
 - People found beyond the requested number are posted to the role's chat as they are saved.
