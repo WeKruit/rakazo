@@ -92,11 +92,22 @@ const BOARDS: Board[] = [
         return url.searchParams.get("for") ? [url.searchParams.get("for")!, undefined] : undefined;
       return [parts[0], parts[1] === "jobs" ? parts[2] : undefined];
     },
-    api: (slug) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs`,
+    // Every job under its department, without descriptions: a recruiter asks for one team's jobs.
+    api: (slug) =>
+      `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/departments`,
     posting: (slug, id) =>
       `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(id)}`,
     jobs: (data) =>
-      list(record(data).jobs ?? [data]).map((raw) => {
+      // A single posting also names its departments; only the board's departments list has no id.
+      (record(data).departments && record(data).id === undefined
+        ? list(record(data).departments).flatMap((department) =>
+            list(record(department).jobs).map((job) => ({
+              ...record(job),
+              departments: [{ name: record(department).name }],
+            })),
+          )
+        : list(record(data).jobs ?? [data])
+      ).map((raw) => {
         const job = record(raw);
         // The board API returns the description as escaped HTML.
         const content = text(job.content);
@@ -259,7 +270,11 @@ export async function readJobBoard(
   return undefined;
 }
 
-function boardList(pageUrl: string, board: Board, jobs: Job[], jobId: string | null) {
+function boardList(pageUrl: string, board: Board, all: Job[], jobId: string | null) {
+  // One row per job, a department's jobs together.
+  const jobs = [...new Map(all.map((job) => [job.id, job])).values()].sort((a, b) =>
+    (a.department ?? "").localeCompare(b.department ?? ""),
+  );
   return {
     url: pageUrl,
     title: `${jobs.length} open jobs on this company's ${board.name} job board`,
