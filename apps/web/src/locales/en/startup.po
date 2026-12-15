@@ -6257,3 +6257,19 @@ msgstr "Your plan allows {allowed} shortlisted people."
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved emails stay unchanged."
 msgstr "Your saved emails stay unchanged."
+
+#: src/components/EmailNotice.tsx
+msgid "Delivery not confirmed"
+msgstr "Delivery not confirmed"
+
+#: src/components/EmailNotice.tsx
+msgid "Employer's address"
+msgstr "Employer's address"
+
+#: src/components/EmailNotice.tsx
+msgid "May be someone else's"
+msgstr "May be someone else's"
+
+#: src/components/EmailNotice.tsx
+msgid "Name doesn't match"
+msgstr "Name doesn't match"
