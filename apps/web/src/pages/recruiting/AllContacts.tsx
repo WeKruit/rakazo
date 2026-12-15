@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  AdminOrganizationKind,
   Group,
   ListRecruitingContactsOutput,
   RecruitingContact,
@@ -36,6 +37,7 @@ import { writeComposerDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
 import { useTableColumns } from "../../lib/table-columns-pref";
 import { AddToSequenceDialog } from "./AddToSequenceDialog";
+import { AdminPoolChat } from "./AdminPoolChat";
 import { CompanyLogo, useOrganizationHref } from "./CompanyLogo";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
@@ -51,6 +53,7 @@ import {
   SkillsCell,
 } from "./PersonColumns";
 import { PersonAvatar } from "./ProfileImage";
+import { linkedinHandle } from "./profile";
 import { profileImageUrl, profileLinkUrl } from "./profileAssets";
 import { RetryNotice } from "./RetryNotice";
 import { shortlistPlanLimit } from "./ShortlistSaveError";
@@ -99,14 +102,17 @@ export function AllContacts({
   groups,
   refreshSignal,
   spaceId,
-  pool = false,
+  pool,
   initialText,
 }: {
   accountKey: string;
   groups: readonly Group[];
   refreshSignal: number;
   spaceId?: string;
-  pool?: boolean;
+  pool?: {
+    open: (target: RecruitingDetailTarget) => void;
+    organization?: { id: string; kind: AdminOrganizationKind; name: string; clear: () => void };
+  };
   /** Text filters the list opens with, e.g. a company picked in the admin view. */
   initialText?: Partial<Record<TextKey, string>>;
 }) {
@@ -114,8 +120,11 @@ export function AllContacts({
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const urlQuery = searchParams.get("query") ?? "";
-  const detail = useRecruitingDetail();
+  const urlQuery = pool ? "" : searchParams.get("query") ?? "";
+  const accountDetail = useRecruitingDetail();
+  const detail = pool ? null : accountDetail;
+  const openProfile = pool?.open ?? detail?.open;
+  const organization = pool?.organization;
   const [query, setQuery] = useState(urlQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(urlQuery.trim());
   useEffect(() => setQuery(urlQuery), [urlQuery]);
@@ -127,7 +136,7 @@ export function AllContacts({
   const [reload, setReload] = useState(0);
   const [extraColumns, toggleColumn] = useTableColumns(
     pool ? "pool" : "contacts",
-    pool ? ["profiles", "education", "industry", "skills"] : ["contact", "profiles", "industry", "skills"],
+    pool ? ["profiles", "education", "industry", "skills", "location"] : ["contact", "profiles", "industry", "skills"],
   );
   const cache = useContext(RecruitingReadCacheContext);
   const [enroll, setEnroll] = useState(false);
@@ -137,7 +146,7 @@ export function AllContacts({
   const [notice, setNotice] = useState<{ error: boolean; text: string }>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!location.state?.recruitingSearch) return;
+    if (pool || !location.state?.recruitingSearch) return;
     setQuery(urlQuery);
     setDebouncedQuery(urlQuery.trim());
     setFilters({});
@@ -175,7 +184,9 @@ export function AllContacts({
       ...(since("replied") ? { repliedAfter: since("replied") } : {}),
     } satisfies RecruitingContactFilters;
   }, [filters, debouncedText, debouncedQuery, days]);
-  const filterKey = JSON.stringify(request);
+  const filterKey = organization
+    ? JSON.stringify([organization.kind, organization.id, request])
+    : JSON.stringify(request);
   const offset = page?.filterKey === filterKey ? page.offset : 0;
   const readKey = JSON.stringify([accountKey, filterKey, offset]);
 
@@ -193,14 +204,19 @@ export function AllContacts({
           { filters: request, limit: PAGE_SIZE, ...cursor },
           { signal, context: { spaceId } },
         );
-      const { query, company, school, title, skills } = request;
+      const { query, company, school, title, skills, location } = request;
       return rpc.admin.poolPeople(
-        { filters: { query, company, school, title, skills }, limit: PAGE_SIZE, ...cursor },
+        {
+          filters: { query, company, school, title, skills, location },
+          ...(organization ? { organization: { id: organization.id, kind: organization.kind } } : {}),
+          limit: PAGE_SIZE,
+          ...cursor,
+        },
         { signal },
       );
     },
     {
-      cache,
+      cache: pool ? undefined : cache,
       key: `${pool ? "admin-pool" : "contacts"}:${JSON.stringify([accountKey, filterKey, offset])}`,
     },
     [reload, refreshSignal],
@@ -216,12 +232,23 @@ export function AllContacts({
   const facets = facetRead.data;
   const rows = data?.items ?? [];
   const allOnPage = rows.length > 0 && rows.every((row) => selected.has(row.personKey));
-  // Pool profiles carry no name; their headline names them instead.
-  const displayName = (person: RecruitingContact) =>
-    person.name ?? person.email ?? (pool ? person.savedProfile?.headline : null) ?? t`Unnamed`;
+  // Public profiles may only supply a headline or a LinkedIn handle.
+  const displayName = (person: RecruitingContact) => {
+    if (person.name) return person.name;
+    if (pool) {
+      const headline = person.savedProfile?.headline;
+      const handle = linkedinHandle(person.linkedinUrl);
+      if (handle && (!headline || headline === person.title)) return handle;
+      if (headline) return headline;
+      if (person.title) return person.title;
+    }
+    return person.email ?? t`Unnamed`;
+  };
   function profileTarget(index: number): RecruitingDetailTarget | undefined {
     const person = rows[index];
-    const home = person?.roles.find((role) => role.threadId && role.groupId && role.candidateKey);
+    const home = pool
+      ? undefined
+      : person?.roles.find((role) => role.threadId && role.groupId && role.candidateKey);
     if (!person) return undefined;
     const crm = Boolean(home?.candidateKey?.startsWith("crm:"));
     return {
@@ -246,7 +273,7 @@ export function AllContacts({
         profileImageUrl: person.profileImageUrl,
         companyLogoUrl: person.companyLogoUrl,
         companyWebsiteUrl: person.companyWebsiteUrl,
-        roles: person.roles,
+        roles: pool ? [] : person.roles,
       },
       walk: (step) => profileTarget(index + step),
     };
@@ -286,16 +313,14 @@ export function AllContacts({
       on_hold: t`On hold`,
       passed: t`Passed`,
     })[status] ?? statusText(status);
-  // Pool people match any job's company, and the pool has no searchable location.
-  const textLabels: Partial<Record<TextKey, string>> = pool
-    ? { company: t`Company`, title: t`Job title`, school: t`School`, skills: t`Skills` }
-    : {
-        location: t`Location`,
-        company: t`Current company`,
-        title: t`Job title`,
-        school: t`School`,
-        skills: t`Skills`,
-      };
+  // Company spans employment history in the pool. Location matches the job shown.
+  const textLabels: Partial<Record<TextKey, string>> = {
+    location: t`Location`,
+    company: pool ? t`Company` : t`Current company`,
+    title: t`Job title`,
+    school: t`School`,
+    skills: t`Skills`,
+  };
   const dateLabels: Record<DateKey, string> = {
     added: t`Date added`,
     contacted: t`Last contacted`,
@@ -308,7 +333,7 @@ export function AllContacts({
   };
   const optionalColumns = [
     { key: "contact", label: t`Contact`, width: 192 },
-    { key: "profiles", label: t`Profiles`, width: 112 },
+    { key: "profiles", label: pool ? t`Links` : t`Profiles`, width: 112 },
     { key: "industry", label: t`Industry`, width: 160 },
     { key: "skills", label: t`Skills`, width: 192 },
     { key: "tags", label: t`Tags`, width: 160, account: true },
@@ -454,6 +479,11 @@ export function AllContacts({
     });
 
   const activeChips = [
+    ...(organization ? [{
+      key: `organization:${organization.id}`,
+      label: `${organization.kind === "school" ? t`School` : t`Company`}: ${organization.name}`,
+      clear: organization.clear,
+    }] : []),
     ...(filters.statuses ?? []).map((value) => ({
       key: `status:${value}`,
       label: `${t`Status`}: ${statusLabel(value)}`,
@@ -486,7 +516,24 @@ export function AllContacts({
   ];
 
   return (
-    <section aria-label={t`All contacts`} className="min-w-0 space-y-3">
+    <section aria-label={pool ? t`People` : t`All contacts`} className="min-w-0 space-y-3">
+      {pool ? (
+        <AdminPoolChat
+          scope={organization?.name}
+          total={loading || failed ? undefined : data?.total}
+          filters={{
+            ...Object.fromEntries(Object.entries(text).filter(([, value]) => value?.trim())),
+            ...(query.trim() ? { query: query.trim() } : {}),
+          }}
+          onApply={({ query: words = "", ...fields }) => {
+            setQuery(words);
+            setDebouncedQuery(words);
+            setText(fields);
+            setDebouncedText(fields);
+            setPage(undefined);
+          }}
+        />
+      ) : null}
       <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 bg-background py-2">
         <div className="relative w-full min-w-0 flex-none sm:w-auto sm:flex-1 sm:max-w-md">
           <Search
@@ -497,8 +544,8 @@ export function AllContacts({
           <Input
             className="pl-9"
             value={query}
-            placeholder={t`Search by name, company, etc.`}
-            aria-label={t`Search contacts`}
+            placeholder={pool ? t`Keywords or LinkedIn URL` : t`Search by name, company, etc.`}
+            aria-label={pool ? t`Search people` : t`Search contacts`}
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
@@ -721,7 +768,7 @@ export function AllContacts({
           </>
         )}
       </div>
-      {people.length ? (
+      {!pool && people.length ? (
         <div
           role="toolbar"
           aria-label={t`Selected contacts`}
@@ -784,9 +831,9 @@ export function AllContacts({
           {activeChips.map((chip) => (
             <span
               key={chip.key}
-              className="flex items-center gap-1 rounded-full border border-border py-0.5 pr-1 pl-3 text-sm"
+              className="flex max-w-full items-center gap-1 rounded-full border border-border py-0.5 pr-1 pl-3 text-sm"
             >
-              {chip.label}
+              <span className="truncate" title={chip.label}>{chip.label}</span>
               <Button
                 size="icon-xs"
                 variant="ghost"
@@ -846,7 +893,7 @@ export function AllContacts({
                 className="w-full table-fixed text-left text-sm"
                 style={{
                   minWidth:
-                    (accountColumns ? 1064 : 608) +
+                    (accountColumns ? 1064 : 624) +
                     optionalColumns.reduce(
                       (width, column) => width + (extraColumns.has(column.key) ? column.width : 0),
                       0,
@@ -856,7 +903,7 @@ export function AllContacts({
               >
                 <colgroup>
                   {accountColumns ? <col className="w-10" /> : null}
-                  <col className="w-56" />
+                  <col className={pool ? "w-60" : "w-56"} />
                   {extraColumns.has("contact") ? <col className="w-48" /> : null}
                   {extraColumns.has("profiles") ? <col className="w-28" /> : null}
                   {accountColumns ? <col className="w-44" /> : null}
@@ -898,7 +945,7 @@ export function AllContacts({
                     <th
                       className={`sticky z-20 bg-muted px-3 py-2 font-medium ${accountColumns ? "left-10" : "left-0"}`}
                     >
-                      <Trans>Name</Trans>
+                      {pool ? <Trans>Profile</Trans> : <Trans>Name</Trans>}
                     </th>
                     {extraColumns.has("contact") ? (
                       <th className="px-3 py-2 font-medium">
@@ -907,7 +954,7 @@ export function AllContacts({
                     ) : null}
                     {extraColumns.has("profiles") ? (
                       <th className="px-3 py-2 font-medium">
-                        <Trans>Profiles</Trans>
+                        {pool ? <Trans>Links</Trans> : <Trans>Profiles</Trans>}
                       </th>
                     ) : null}
                     {accountColumns ? (
@@ -971,6 +1018,7 @@ export function AllContacts({
                 <tbody>
                   {rows.map((person, index) => {
                     const name = displayName(person);
+                    const handle = pool ? linkedinHandle(person.linkedinUrl) : null;
                     const target = profileTarget(index);
                     return (
                       <tr key={person.personKey} className="border-t border-border align-middle">
@@ -995,15 +1043,26 @@ export function AllContacts({
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <PersonAvatar name={name} src={person.profileImageUrl} size="sm" />
-                            {target && detail ? (
+                            {target && openProfile ? (
                               <button
                                 type="button"
-                                className="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                className={`min-w-0 flex-1 text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring ${pool ? "overflow-hidden" : "truncate"}`}
                                 title={name}
+                                aria-label={pool ? name : undefined}
                                 aria-haspopup="dialog"
-                                onClick={() => detail.open(target)}
+                                onClick={() => openProfile(target)}
                               >
-                                {name}
+                                {pool ? <span className="line-clamp-2 break-words">{name}</span> : name}
+                                {pool && (person.company || person.location) ? (
+                                  <span className="block truncate text-xs font-normal text-muted-foreground sm:hidden">
+                                    {[person.company, person.location].filter(Boolean).join(" · ")}
+                                  </span>
+                                ) : null}
+                                {handle && handle !== name ? (
+                                  <span className="block truncate text-xs font-normal text-muted-foreground">
+                                    /in/{handle}
+                                  </span>
+                                ) : null}
                               </button>
                             ) : (
                               <span className="min-w-0 flex-1 truncate" title={name}>
@@ -1170,63 +1229,67 @@ export function AllContacts({
         </>
       ) : null}
 
-      <AddToSequenceDialog
-        open={enroll}
-        onOpenChange={setEnroll}
-        people={people.map((person) => ({
-          key: person.personKey,
-          name: person.name ?? person.email ?? t`Unnamed`,
-          email: person.email,
-          linkedinUrl: person.linkedinUrl,
-        }))}
-        onContinue={askAssistant}
-      />
-      <Dialog
-        open={Boolean(dialog)}
-        onOpenChange={(open) => {
-          if (!open) setDialog(undefined);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
+      {pool ? null : (
+        <>
+          <AddToSequenceDialog
+            open={enroll}
+            onOpenChange={setEnroll}
+            people={people.map((person) => ({
+              key: person.personKey,
+              name: person.name ?? person.email ?? t`Unnamed`,
+              email: person.email,
+              linkedinUrl: person.linkedinUrl,
+            }))}
+            onContinue={askAssistant}
+          />
+          <Dialog
+            open={Boolean(dialog)}
+            onOpenChange={(open) => {
+              if (!open) setDialog(undefined);
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>
+                  {dialog === "tag" ? (
+                    <Trans>Add tag to {people.length} contacts</Trans>
+                  ) : (
+                    <Trans>Log activity for {people.length} contacts</Trans>
+                  )}
+                </DialogTitle>
+              </DialogHeader>
               {dialog === "tag" ? (
-                <Trans>Add tag to {people.length} contacts</Trans>
+                <>
+                  <Input
+                    aria-label={t`Tag`}
+                    value={dialogText}
+                    maxLength={60}
+                    list="contact-tags"
+                    onChange={(event) => setDialogText(event.target.value)}
+                  />
+                  <datalist id="contact-tags">
+                    {(facets?.tags ?? []).map((tag) => (
+                      <option key={tag} value={tag} />
+                    ))}
+                  </datalist>
+                </>
               ) : (
-                <Trans>Log activity for {people.length} contacts</Trans>
+                <Textarea
+                  aria-label={t`Activity`}
+                  value={dialogText}
+                  maxLength={4000}
+                  onChange={(event) => setDialogText(event.target.value)}
+                />
               )}
-            </DialogTitle>
-          </DialogHeader>
-          {dialog === "tag" ? (
-            <>
-              <Input
-                aria-label={t`Tag`}
-                value={dialogText}
-                maxLength={60}
-                list="contact-tags"
-                onChange={(event) => setDialogText(event.target.value)}
-              />
-              <datalist id="contact-tags">
-                {(facets?.tags ?? []).map((tag) => (
-                  <option key={tag} value={tag} />
-                ))}
-              </datalist>
-            </>
-          ) : (
-            <Textarea
-              aria-label={t`Activity`}
-              value={dialogText}
-              maxLength={4000}
-              onChange={(event) => setDialogText(event.target.value)}
-            />
-          )}
-          <DialogFooter>
-            <Button disabled={!dialogText.trim() || busy} onClick={() => void applyDialog()}>
-              <Trans>Save</Trans>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <DialogFooter>
+                <Button disabled={!dialogText.trim() || busy} onClick={() => void applyDialog()}>
+                  <Trans>Save</Trans>
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
     </section>
   );
 }

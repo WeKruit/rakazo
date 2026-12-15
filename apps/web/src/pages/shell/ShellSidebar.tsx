@@ -19,6 +19,7 @@ import { desktopBridge } from "../../lib/desktop";
 import { isRoleConversation } from "../../lib/role-conversation";
 import { withFeatureMessages } from "../../lib/i18n";
 import { forgetSavedRecruitingReads } from "../../lib/recruiting-read-cache";
+import { canBrowseAdminPool } from "../../lib/recruiting-read-view";
 import { clearSpaceSelection, rpc } from "../../lib/rpc";
 import { savedShell } from "../../lib/saved-shell";
 import { savedThreads } from "../../lib/saved-threads";
@@ -353,7 +354,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
           <Gauge className="text-muted-foreground" strokeWidth={1.75} />
           <Trans>Usage</Trans>
         </Button>
-        {bootstrapMe?.isAdmin ? (
+        {canBrowseAdminPool(model.userId, bootstrapMe, model.rosterFromSaved) ? (
           <Button
             variant="ghost"
             className="w-full justify-start font-normal"

@@ -1,8 +1,9 @@
 import { useLinkFavicon } from "@rakazo/chat-ui/web-contexts";
-import { memo, useEffect, useState } from "react";
+import { memo, useContext, useEffect, useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { ProfileImage } from "./ProfileImage";
 import { profileImageUrl } from "./profileAssets";
+import { StoredProfilesOnly } from "./shared";
 
 function logoInitials(name: string) {
   const letters = [...name].filter((char) => /\p{L}|\p{N}/u.test(char));
@@ -117,10 +118,11 @@ export const CompanyLogo = memo(function CompanyLogo({
   small?: boolean;
 }) {
   const supplied = profileImageUrl(src);
-  const found = useCompanySite(name, !supplied && !host);
+  const storedOnly = useContext(StoredProfilesOnly);
+  const found = useCompanySite(name, !storedOnly && !supplied && !host);
   const site = host ?? found.host;
   const logo = supplied ?? found.icon;
-  const { icon, unusable } = useLinkFavicon(!logo && site ? `https://${site}/` : "");
+  const { icon, unusable } = useLinkFavicon(!storedOnly && !logo && site ? `https://${site}/` : "");
   return (
     <ProfileImage
       src={logo ?? icon}
@@ -135,7 +137,8 @@ export const CompanyLogo = memo(function CompanyLogo({
 
 /** Where an organization's name links: its supplied page, else the site our API found for it. */
 export function useOrganizationHref(name: string, href: string | null, host?: string | null) {
-  const found = useCompanySite(name, !href && !host);
+  const storedOnly = useContext(StoredProfilesOnly);
+  const found = useCompanySite(name, !storedOnly && !href && !host);
   const site = host ?? found.host;
   return href ?? (site ? `https://${site}/` : null);
 }

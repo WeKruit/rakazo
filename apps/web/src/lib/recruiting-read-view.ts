@@ -1,5 +1,14 @@
-import type { ReadRecruitingViewInput } from "@rakazo/contracts";
+import type { Me, ReadRecruitingViewInput } from "@rakazo/contracts";
 import type { rpc } from "./rpc";
+
+/** UI scope only. Every pool RPC still checks the authenticated operator on the server. */
+export function canBrowseAdminPool(
+  userId: string | null | undefined,
+  me: Pick<Me, "userId" | "spaceId" | "isAdmin"> | null | undefined,
+  saved: boolean,
+) {
+  return Boolean(userId && !saved && me?.userId === userId && me?.spaceId && me.isAdmin);
+}
 
 type ResearchInput = Extract<ReadRecruitingViewInput, { kind: "research" }>;
 type View = Awaited<ReturnType<typeof rpc.recruiting.readView>>;

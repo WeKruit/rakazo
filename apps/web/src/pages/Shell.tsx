@@ -29,7 +29,7 @@ import { X } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { isAccountRecruitingView } from "../lib/recruiting-read-view";
+import { canBrowseAdminPool, isAccountRecruitingView } from "../lib/recruiting-read-view";
 import { rpc } from "../lib/rpc";
 
 const ComputerMaintenanceActions = lazyPanel(() =>
@@ -242,7 +242,17 @@ export function ShellPage() {
     newRoleAttachments,
     roleCreationError,
   } = model;
-  const stackedGroup = stacked ? groups.find((group) => group.id === stacked.groupId) : undefined;
+  // The staff directory owns a separate, read-only Kruit. No customer thread or draft crosses in.
+  const adminView = accountView && accountParams.get("view") === "admin";
+  const accountSpace = userId && bootstrapMe?.userId === userId ? bootstrapMe.spaceId : undefined;
+  const accountKey = JSON.stringify([userId, accountSpace]);
+  const staff = canBrowseAdminPool(userId, bootstrapMe, rosterFromSaved);
+  const staffPage = adminView && staff;
+  const stackedGroup =
+    stacked && !adminView ? groups.find((group) => group.id === stacked.groupId) : undefined;
+  useEffect(() => {
+    if (adminView) setStacked(null);
+  }, [adminView]);
   // A role's chat shows Kruit beside it, so both conversations stay in reach and labelled.
   const kruitBesideRole =
     !showToolActivity &&
@@ -261,6 +271,7 @@ export function ShellPage() {
   const openConnections = useCallback(() => setPluginsOpen(true), [setPluginsOpen]);
   // A link to a moment in another conversation, as Kruit cites it, opens stacked from the right.
   useEffect(() => {
+    if (adminView) return;
     function openLinkedConversation(event: MouseEvent) {
       if (event.defaultPrevented || event.button !== 0) return;
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -276,7 +287,7 @@ export function ShellPage() {
     }
     document.addEventListener("click", openLinkedConversation, true);
     return () => document.removeEventListener("click", openLinkedConversation, true);
-  }, [groups, openStacked]);
+  }, [groups, openStacked, adminView]);
   const roleCreationForm = (
     <CreateGroupForm
       key={JSON.stringify([
@@ -367,8 +378,6 @@ export function ShellPage() {
         readCacheScope={recruitingCacheScope}
       />
     ) : null;
-  const accountSpace = userId && bootstrapMe?.userId === userId ? bootstrapMe.spaceId : undefined;
-  const accountKey = JSON.stringify([userId, accountSpace]);
   // Account pages show every role, so they also revalidate on changes outside the open conversation.
   const accountRefreshSignal = recruitingRefresh + accountRecruitingRefresh;
   const accountPage = (
@@ -379,7 +388,7 @@ export function ShellPage() {
       groupId={model.groupId}
       groups={groups}
       bots={bots}
-      isAdmin={bootstrapMe?.isAdmin === true}
+      isAdmin={staff}
       refreshSignal={accountRefreshSignal}
       onOpenNavigation={() => {
         setBotsSidebarCollapsedPref(false);
@@ -418,6 +427,7 @@ export function ShellPage() {
       className="relative flex h-full min-w-0 overflow-clip bg-background text-foreground/90"
       onTouchStartCapture={(event) => {
         if (
+          staffPage ||
           mobileSidebarOpen ||
           event.touches.length !== 1 ||
           window.matchMedia("(min-width: 768px)").matches
@@ -469,7 +479,7 @@ export function ShellPage() {
       {showToolActivity && bootstrapMe !== undefined ? (
         <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
       ) : null}
-      {mobileSidebarOpen ? (
+      {mobileSidebarOpen && !staffPage ? (
         <button
           type="button"
           aria-label={t`Close navigation`}
@@ -477,8 +487,8 @@ export function ShellPage() {
           className="absolute inset-y-0 end-0 start-[min(calc(100%-48px),316px)] z-30 bg-overlay md:hidden"
         />
       ) : null}
-      <ShellSidebar model={model} />
-      {showToolActivity ? null : (
+      {staffPage ? null : <ShellSidebar model={model} />}
+      {showToolActivity || adminView ? null : (
         // The open phone navigation covers the page; the dock stays mounted but out of its way.
         <div className={mobileSidebarOpen ? "hidden" : "contents"}>
           <KruitDock
@@ -523,7 +533,7 @@ export function ShellPage() {
       ) : null}
 
       {/* The full-screen computer covers the sidebar, so its edge must not catch clicks there. */}
-      {computerOpen || booting || !botsSidebarCollapsed ? null : (
+      {staffPage || computerOpen || booting || !botsSidebarCollapsed ? null : (
         <button
           type="button"
           data-testid="bots-sidebar-edge"
@@ -693,25 +703,27 @@ export function ShellPage() {
         />
       ) : null}
 
-      <ResizableSidePanel
-        botsSidebarWidth={visibleSidebarWidth}
-        open={Boolean(
-          recruitingDetail.current ||
-            (!workspaceFull &&
-              !(workspaceBrief && panel === "recruiting") &&
-              panel &&
-              (active || activeGroup || panel === "create")),
-        )}
-        panel={recruitingDetail.current ? "recruiting-detail" : (panel ?? "closed")}
-      >
-        {recruitingDetail.current ||
-        (!workspaceFull &&
-          !(workspaceBrief && panel === "recruiting") &&
-          panel &&
-          (active || activeGroup || panel === "create")) ? (
-          <ShellPanelContent model={model} roleCreationForm={roleCreationForm} />
-        ) : null}
-      </ResizableSidePanel>
+      {staffPage ? null : (
+        <ResizableSidePanel
+          botsSidebarWidth={visibleSidebarWidth}
+          open={Boolean(
+            recruitingDetail.current ||
+              (!workspaceFull &&
+                !(workspaceBrief && panel === "recruiting") &&
+                panel &&
+                (active || activeGroup || panel === "create")),
+          )}
+          panel={recruitingDetail.current ? "recruiting-detail" : (panel ?? "closed")}
+        >
+          {recruitingDetail.current ||
+          (!workspaceFull &&
+            !(workspaceBrief && panel === "recruiting") &&
+            panel &&
+            (active || activeGroup || panel === "create")) ? (
+            <ShellPanelContent model={model} roleCreationForm={roleCreationForm} />
+          ) : null}
+        </ResizableSidePanel>
+      )}
 
       {model.spaceMenu ||
       model.deleteTarget ||
