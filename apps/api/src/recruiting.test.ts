@@ -4109,6 +4109,7 @@ describe("live CRM browser reads", () => {
       clientLabel: "Actual client",
       roleLabel: "Actual role",
       summary: null,
+      archived: false,
     });
     vi.mocked(db.listSyncedRecruitingCrmRoleCampaigns).mockResolvedValue(null);
     vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValue(null);
@@ -4504,6 +4505,7 @@ describe("live CRM browser reads", () => {
     "same-label",
     "unsynced-role",
     "unsynced-role-partial-plans",
+    "archived-role",
   ])("scopes calendar interview contacts by CRM role identity: %s", async (identity) => {
     const f = browserFixture();
     vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockClear();
@@ -4525,6 +4527,16 @@ describe("live CRM browser reads", () => {
     } else if (identity.startsWith("unsynced-role"))
       // The synced copy is the role's identity for stored contacts; without it they don't count.
       vi.mocked(db.readSyncedRecruitingCrmRole).mockResolvedValue(null);
+    else if (identity === "archived-role")
+      // The CRM archived (merged) the bound role: it holds no one for this role, which is known.
+      vi.mocked(db.readSyncedRecruitingCrmRole).mockResolvedValue({
+        crmRoleId: roleId,
+        clientId,
+        clientLabel: "Actual client",
+        roleLabel: "Actual role",
+        summary: null,
+        archived: true,
+      });
     const savedInterview = {
       id: "saved-role-interview",
       kind: "event" as const,
@@ -4647,6 +4659,10 @@ describe("live CRM browser reads", () => {
           { mcpServerId: "crm", organizationId: org },
           roleId,
         );
+      } else if (identity === "archived-role") {
+        expect(result.incompleteInterviewSources).toEqual([]);
+        expect(result.events).toEqual([savedInterview]);
+        expect(db.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
       } else {
         expect(result.partial).toBe(true);
         expect(result.incompleteInterviewSources).toEqual(

@@ -3741,13 +3741,26 @@ export async function getRecruitingCrmData(
         // The stored contacts are linked by CRM role id, and the sync saved that role with them;
         // reading it live again would only re-check the copy against the CRM it came from.
         await sourceFence(server, "list_crm_candidates");
-        selectedRole = await recruiting.readSyncedRecruitingCrmRole(
+        const synced = await recruiting.readSyncedRecruitingCrmRole(
           deps.prisma,
           actor,
           { mcpServerId: server.id, organizationId: input.organizationId },
           input.crmRoleId,
         );
-        if (!selectedRole) throw unavailable({ check: "consistency", at: 12 });
+        if (!synced) throw unavailable({ check: "consistency", at: 12 });
+        const { archived, ...role } = synced;
+        // The CRM archived this role (for example merged it into another), so it holds no one for it.
+        if (archived)
+          return finish({
+            operation: "candidates",
+            scope: "stored_role",
+            selectedRole: role,
+            items: [],
+            total: 0,
+            offset: 0,
+            nextOffset: null,
+          });
+        selectedRole = role;
       } else if (input.crmRoleId) {
         const [choices, row] = await Promise.all([
           roles(),
