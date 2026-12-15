@@ -2,6 +2,7 @@
 export type InterviewRoundEvent = {
   id: string;
   candidateKey?: string | null;
+  candidateEmail?: string | null;
   kind: string;
   start: string;
   status: string | null;
@@ -9,10 +10,20 @@ export type InterviewRoundEvent = {
 
 const NOT_HELD = new Set(["cancelled", "failed"]);
 
+/** Who an interview is with: the role's saved candidate, else the address the booking invited. */
+export function interviewCandidate(
+  event: Pick<InterviewRoundEvent, "candidateKey" | "candidateEmail">,
+) {
+  return (
+    event.candidateKey ||
+    (event.candidateEmail ? `email:${event.candidateEmail.toLowerCase()}` : null)
+  );
+}
+
 /**
  * Each of a role's interviews with a candidate, numbered in time order among that candidate's
  * interviews in the role that were not cancelled or failed: the first is round 1. An interview
- * without a saved candidate, or not held, has no round. A round the recruiter recorded for an
+ * with no known candidate (interviewCandidate), or not held, has no round. A round the recruiter recorded for an
  * interview wins over the count (`recorded`, by event id).
  */
 export function interviewRounds(
@@ -21,10 +32,11 @@ export function interviewRounds(
 ): Map<string, number> {
   const byCandidate = new Map<string, InterviewRoundEvent[]>();
   for (const event of events) {
-    if (event.kind !== "event" || !event.candidateKey || NOT_HELD.has(event.status ?? "")) continue;
-    const list = byCandidate.get(event.candidateKey) ?? [];
+    const candidate = interviewCandidate(event);
+    if (event.kind !== "event" || !candidate || NOT_HELD.has(event.status ?? "")) continue;
+    const list = byCandidate.get(candidate) ?? [];
     list.push(event);
-    byCandidate.set(event.candidateKey, list);
+    byCandidate.set(candidate, list);
   }
   const rounds = new Map<string, number>();
   for (const list of byCandidate.values()) {

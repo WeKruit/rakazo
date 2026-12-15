@@ -2131,6 +2131,8 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
       roleAssociation: z.enum(["contact", "booking"]).optional(),
       /** The role's saved candidate this event is with, when a guest or the plan identifies them. */
       candidateKey: RecruitingId.optional(),
+      /** The address this role's booking invited its candidate by, saved in the role or not. */
+      candidateEmail: z.string().optional(),
       kind: z.enum(["event", "availability"]),
       title: z.string().nullable(),
       start: IsoDate,

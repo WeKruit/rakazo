@@ -115,7 +115,10 @@ export type EndedInterview = {
   roleId: string;
   threadId: string;
   eventId: string;
-  candidateKey: string;
+  /** The role's saved candidate, when the interview is with one. */
+  candidateKey: string | null;
+  /** The address the role's booking invited the candidate by. */
+  candidateEmail: string | null;
   round: number;
   title: string | null;
   start: string;
@@ -128,7 +131,7 @@ export const interviewEndedWakeKey = (roleId: string, eventId: string) =>
   `interview-ended:${roleId}:${eventId}`;
 
 /**
- * Interviews with a saved candidate that ended between `since` and `now`, were not cancelled,
+ * Interviews with a known candidate (saved, or invited by address) that ended between `since` and `now`, were not cancelled,
  * have no recorded outcome and were not announced yet, across accounts, oldest first: the
  * post-interview hook's input.
  */
@@ -161,7 +164,7 @@ export async function endedInterviewsWithoutOutcome(
           AND i.payload->>'wakeKey' = 'interview-ended:' || e."roleId" || ':' || e."eventId"
       )
       AND e.event->>'kind' = 'event'
-      AND e.event->>'candidateKey' IS NOT NULL
+      AND (e.event->>'candidateKey' IS NOT NULL OR e.event->>'candidateEmail' IS NOT NULL)
       AND COALESCE(e.event->>'status', '') NOT IN ('cancelled', 'failed')
       AND e.event->>'end' IS NOT NULL
       AND (e.event->>'end')::timestamptz > ${window.since}
@@ -187,7 +190,8 @@ export async function endedInterviewsWithoutOutcome(
       roleId: row.roleId,
       threadId: row.threadId,
       eventId: row.eventId,
-      candidateKey: row.event.candidateKey!,
+      candidateKey: row.event.candidateKey ?? null,
+      candidateEmail: row.event.candidateEmail ?? null,
       round: interviewRounds(roleEvents).get(row.eventId) ?? 1,
       title: row.event.title,
       start: row.event.start,
