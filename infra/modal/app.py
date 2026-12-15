@@ -115,7 +115,10 @@ image = (
     compute_region="us-west",
     unauthenticated=True,  # Native Better Auth protects application/API routes.
     min_containers=1,
-    max_containers=1,  # ponytail: one native DATA_DIR writer; scale only with a shared store.
+    # A rolling deploy (release-cloud.sh RELEASE_STRATEGY=rolling) needs room for the new container
+    # beside the old one; Modal's Servers guide: max_containers=1 prevents that replacement. Two
+    # containers share /data only once artifacts live in object storage (ARTIFACT_STORAGE_*).
+    max_containers=int(os.environ.get("RAKAZO_MODAL_MAX_CONTAINERS", "1")),
     # Modal answers 429 "Server is at capacity" past this many open requests. Every open live
     # stream and long poll holds one, so 128 refused reads with only 6-8 plays open (11-16).
     max_concurrency=1000,
