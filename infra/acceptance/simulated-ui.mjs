@@ -223,8 +223,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     let stableSince = Date.now();
     let shownAt = null;
     for (const until = Date.now() + 30_000; Date.now() < until; await sleep(300)) {
+      // A hidden <main> (the conversation shell under Home) reports its whole textContent from
+      // innerText, skeleton included: settle reads the page the recruiter sees (U12, 12-15).
       const text = await page
-        .locator("main")
+        .locator("main:visible")
         .first()
         .innerText()
         .catch(() => "");
