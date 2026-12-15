@@ -125,14 +125,14 @@ export function FirstTenReview({
               variant="ghost"
               size="sm"
               disabled={pending}
-              onClick={() => void finish(onSkipAll)}
+              onClick={() => finish(onSkipAll)}
             >
               <Trans>Skip all</Trans>
             </Button>
             <Button
               size="sm"
               disabled={pending || reviewed < people.length}
-              onClick={() => void finish(() => onSend(draft, people))}
+              onClick={() => finish(() => onSend(draft, people))}
             >
               <Trans>Send feedback, find the rest</Trans>
             </Button>

@@ -145,7 +145,7 @@ export function FeedbackSettingsPanel() {
           variant="outline"
           size="sm"
           disabled={loadingMore}
-          onClick={() => void loadMore(report.nextPageToken!)}
+          onClick={() => loadMore(report.nextPageToken!)}
         >
           <Trans>Show more</Trans>
         </Button>

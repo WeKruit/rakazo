@@ -971,7 +971,7 @@ export const Composer = memo(function Composer({
                 size="icon"
                 aria-label={t`Stop`}
                 disabled={sending}
-                onClick={() => void onStop()}
+                onClick={() => onStop()}
                 className="composer-secondary size-8 rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
               >
                 <Square size={11} strokeWidth={0} fill="currentColor" />

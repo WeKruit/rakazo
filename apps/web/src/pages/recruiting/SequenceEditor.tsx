@@ -246,7 +246,7 @@ export function SequenceEditor({
                     : t`Not saved`}
           </span>
           {!mismatch && data?.campaign?.status === 1 ? (
-            <Button disabled={busy} variant="outline" onClick={() => void save("pause")}>
+            <Button disabled={busy} variant="outline" onClick={() => save("pause")}>
               <Trans>Pause</Trans>
             </Button>
           ) : null}

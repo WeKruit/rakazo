@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { credentialIssue, signupRequiresEmailVerification } from "@rakazo/core";
 import { Button, Input, Label } from "@rakazo/ui-web";
 import { Eye, EyeOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { authClient } from "../lib/auth";
 import type { AuthCapabilities } from "../lib/auth-capabilities";
@@ -17,6 +17,8 @@ type AuthMode = "in" | "up" | "forgot";
 
 const fieldClass = "mt-2 h-12 rounded-xl px-4 text-base md:text-base";
 export const submitClass = "mt-3 h-12 w-full rounded-xl text-base";
+
+const PROVIDER_START_TIMEOUT_MS = 20_000;
 
 export function AuthPage({ mode }: { mode: AuthMode }) {
   const { t } = useLingui();
@@ -33,6 +35,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     return authErrorText({ code }, t`Sign-in failed. Try again.`);
   });
   const [pending, setPending] = useState(false);
+  const providerStarting = useRef(false);
   const [resetSent, setResetSent] = useState(false);
   // Signup triggers a session refresh that remounts the anonymous auth page.
   const verifying = searchParams.get("verify") === "email";
@@ -165,66 +168,51 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     // Back from the provider restores this page from the back/forward cache with the attempt
     // still marked as running.
     const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) setPending(false);
+      if (!event.persisted) return;
+      providerStarting.current = false;
+      setPending(false);
     };
     window.addEventListener("pageshow", restored);
     return () => window.removeEventListener("pageshow", restored);
   }, []);
 
-  async function signInWithGoogle() {
-    // One attempt at a time: a second start replaces the state cookie the first redirect needs.
-    if (pending) return;
-    setPending(true);
-    setError(null);
-    clearSpaceSelection();
-    try {
-      const result = await runSsoFlow(
-        (disableRedirect, callbackURL) =>
-          authClient.signIn.social({
-            disableRedirect,
-            provider: "google",
-            newUserCallbackURL: callbackURL("/onboarding"),
-            callbackURL: callbackURL(
-              searchParams.get("next") === "/integrations/setup" ? "/integrations/setup" : "/app",
-            ),
-            errorCallbackURL: callbackURL(mode === "up" ? "/sign-up" : "/sign-in"),
-          }),
-        ["/app", "/onboarding", "/integrations/setup", "/sign-in", "/sign-up"],
-      );
-      if (result.error) setError(authErrorText(result.error, t`Sign-in failed. Try again.`));
-      // A browser leaves for the provider; only the desktop popup (or a failure) returns here.
-      if (result.error || desktopBridge()) setPending(false);
-    } catch {
-      setError(t`Sign-in failed. Try again.`);
-      setPending(false);
+  // One provider sign-in at a time in a browser: each start sets the state cookie that the
+  // provider's redirect must match, so a second start breaks the first. The desktop popup flow
+  // replaces an earlier attempt itself, so a retry there stays available.
+  async function startProviderSignIn(provider: "google" | "oidc") {
+    const desktop = Boolean(desktopBridge());
+    if (providerStarting.current && !desktop) return;
+    if (!desktop) {
+      providerStarting.current = true;
+      setPending(true);
     }
-  }
-
-  async function signInWithSso() {
-    // One attempt at a time: a second start replaces the state cookie the first redirect needs.
-    if (pending) return;
-    setPending(true);
     setError(null);
     clearSpaceSelection();
+    const errorPath = provider === "google" && mode === "up" ? "/sign-up" : "/sign-in";
     try {
       const result = await runSsoFlow(
         (disableRedirect, callbackURL) =>
           authClient.signIn.social({
             disableRedirect,
-            provider: "oidc",
+            provider,
             newUserCallbackURL: callbackURL("/onboarding"),
             callbackURL: callbackURL(
               searchParams.get("next") === "/integrations/setup" ? "/integrations/setup" : "/app",
             ),
-            errorCallbackURL: callbackURL("/sign-in"),
+            errorCallbackURL: callbackURL(errorPath),
+            // A start that never answers ends as a failure the person can retry.
+            fetchOptions: { signal: AbortSignal.timeout(PROVIDER_START_TIMEOUT_MS) },
           }),
-        ["/app", "/onboarding", "/integrations/setup", "/sign-in"],
+        ["/app", "/onboarding", "/integrations/setup", errorPath],
       );
-      if (result.error) setError(authErrorText(result.error, t`Sign-in failed. Try again.`));
-      // A browser leaves for the provider; only the desktop popup (or a failure) returns here.
-      if (result.error || desktopBridge()) setPending(false);
+      if (result.error) {
+        setError(authErrorText(result.error, t`Sign-in failed. Try again.`));
+        providerStarting.current = false;
+        setPending(false);
+      }
     } catch {
       setError(t`Sign-in failed. Try again.`);
+      providerStarting.current = false;
       setPending(false);
     }
   }
@@ -242,7 +230,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                 type="button"
                 variant="outline"
                 disabled={resend === "pending" || resend === "sent"}
-                onClick={() => void resendVerification()}
+                onClick={() => resendVerification()}
               >
                 {resend === "sent" ? <Trans>Sent</Trans> : <Trans>Resend email</Trans>}
               </Button>
@@ -282,7 +270,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
               type="button"
               disabled={pending}
               className={submitClass}
-              onClick={() => void signInWithSso()}
+              onClick={() => void startProviderSignIn("oidc")}
             >
               <Trans>Continue with {reset.sso.name}</Trans>
             </Button>
@@ -304,7 +292,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                 variant="outline"
                 disabled={pending}
                 className="h-12 w-full rounded-xl text-base"
-                onClick={() => void signInWithGoogle()}
+                onClick={() => void startProviderSignIn("google")}
               >
                 <Trans>Continue with Google</Trans>
               </Button>
@@ -412,7 +400,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                   size="sm"
                   disabled={pending}
                   className="mt-3 text-muted-foreground"
-                  onClick={() => void signInWithSso()}
+                  onClick={() => void startProviderSignIn("oidc")}
                 >
                   <Trans>Continue with {reset.sso.name}</Trans>
                 </Button>

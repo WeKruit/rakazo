@@ -64,7 +64,7 @@ export function ChoiceCard({
             size="icon-sm"
             aria-label={t`Dismiss`}
             disabled={pending}
-            onClick={() => void dismiss()}
+            onClick={() => dismiss()}
             className="absolute end-2 top-2 text-muted-foreground"
           >
             <X size={16} strokeWidth={1.8} />
@@ -231,7 +231,7 @@ export function AppConnectCard({
             variant="secondary"
             className="rounded-full hover:border-border hover:bg-accent hover:text-foreground"
             disabled={busy}
-            onClick={() => void authorize()}
+            onClick={() => authorize()}
           >
             {busy ? t`Waiting…` : t`Authorize`}
           </Button>
@@ -425,7 +425,7 @@ export function McpApprovalCard({
             <Button
               className="rounded-full"
               disabled={state !== "pending" || busy}
-              onClick={() => void authorize()}
+              onClick={() => authorize()}
             >
               {state === "connecting" ? t`Connecting…` : needsOAuth ? t`Authorize` : t`Approve`}
             </Button>
@@ -433,7 +433,7 @@ export function McpApprovalCard({
               variant="secondary"
               className="rounded-full"
               disabled={state !== "pending" || busy}
-              onClick={() => void dismiss()}
+              onClick={() => dismiss()}
             >
               <Trans>Not now</Trans>
             </Button>
@@ -684,7 +684,7 @@ export function PollCard({
         <Button
           className="mt-3 rounded-full"
           disabled={busy || selected.length === 0}
-          onClick={() => void submit(selected)}
+          onClick={() => submit(selected)}
         >
           <Trans>Vote</Trans>
         </Button>

@@ -566,7 +566,7 @@ export function OnboardingPage() {
                     <Button
                       variant="outline"
                       disabled={probing || !baseUrl.trim()}
-                      onClick={() => void probeServerModels()}
+                      onClick={() => probeServerModels()}
                     >
                       {probing ? <Trans>Finding…</Trans> : <Trans>Find models</Trans>}
                     </Button>
@@ -779,10 +779,7 @@ export function OnboardingPage() {
                             spellCheck={false}
                             placeholder="http://localhost:53692/callback?code=…"
                           />
-                          <Button
-                            disabled={!pasteCode.trim()}
-                            onClick={() => void submitOAuthCode()}
-                          >
+                          <Button disabled={!pasteCode.trim()} onClick={() => submitOAuthCode()}>
                             <Trans>Submit</Trans>
                           </Button>
                         </div>
@@ -870,7 +867,7 @@ export function OnboardingPage() {
                   variant="outline"
                   className="mt-3"
                   disabled={oauthPending || preflightTesting}
-                  onClick={() => void testOAuthConnection()}
+                  onClick={() => testOAuthConnection()}
                 >
                   {modelPreflightTestingLabel(
                     preflightTesting && preflightTarget === "sign-in",
@@ -955,7 +952,7 @@ export function OnboardingPage() {
                   variant="outline"
                   className="mt-3"
                   disabled={preflightTesting || apiKey.trim().length < 8}
-                  onClick={() => void testApiKeyConnection()}
+                  onClick={() => testApiKeyConnection()}
                 >
                   {modelPreflightTestingLabel(
                     preflightTesting && preflightTarget === "api-key",
@@ -974,7 +971,7 @@ export function OnboardingPage() {
             ) : null}
             {error ? <p className="mt-3 text-sm text-destructive">{error}</p> : null}
             <div className="mt-6 flex gap-3">
-              <Button disabled={!canSaveModel} onClick={() => void saveModel()}>
+              <Button disabled={!canSaveModel} onClick={() => saveModel()}>
                 <Trans>Continue</Trans>
               </Button>
             </div>
@@ -995,7 +992,7 @@ export function OnboardingPage() {
             {error ? (
               <div>
                 <p className="text-sm text-destructive">{error}</p>
-                <Button className="mt-4" onClick={() => void createFirstBot()}>
+                <Button className="mt-4" onClick={() => createFirstBot()}>
                   <Trans>Try again</Trans>
                 </Button>
               </div>

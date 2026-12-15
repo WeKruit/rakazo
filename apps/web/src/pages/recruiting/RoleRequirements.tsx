@@ -159,7 +159,7 @@ export function RoleRequirements({
                         title={other === "hard" ? t`Make must-have` : t`Make nice-to-have`}
                         disabled={saving}
                         onClick={() =>
-                          void save({ change: [{ criterionId: criterion.id, priority: other }] })
+                          save({ change: [{ criterionId: criterion.id, priority: other }] })
                         }
                       >
                         {other === "hard" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden />}
@@ -170,7 +170,7 @@ export function RoleRequirements({
                         aria-label={t`Remove ${text}`}
                         title={t`Remove`}
                         disabled={saving}
-                        onClick={() => void save({ remove: [criterion.id] })}
+                        onClick={() => save({ remove: [criterion.id] })}
                       >
                         <X aria-hidden />
                       </Button>

@@ -92,12 +92,7 @@ export function BillingSettingsPanel() {
           ) : null}
         </div>
         {status?.canManage && status.hasCustomer ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={pending}
-            onClick={() => void openPortal()}
-          >
+          <Button variant="secondary" size="sm" disabled={pending} onClick={() => openPortal()}>
             <Trans>Manage</Trans>
           </Button>
         ) : null}

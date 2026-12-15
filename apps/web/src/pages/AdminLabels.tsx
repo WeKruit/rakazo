@@ -121,7 +121,7 @@ export function LabelSets({ onOpen }: { onOpen: (setId: string) => void }) {
                   variant="outline"
                   size="sm"
                   disabled={freezing !== null}
-                  onClick={() => void freeze(role.roleId)}
+                  onClick={() => freeze(role.roleId)}
                 >
                   <Trans>Label</Trans>
                 </Button>

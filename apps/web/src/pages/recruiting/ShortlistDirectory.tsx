@@ -224,7 +224,7 @@ export function ShortlistDirectory({
                 ? t`Remove ${row.name ?? row.email} from shortlist`
                 : t`Add ${row.name ?? row.email} to shortlist`
             }
-            onClick={() => void model.setShortlist(row.sourced!, !row.sourced!.shortlisted)}
+            onClick={() => model.setShortlist(row.sourced!, !row.sourced!.shortlisted)}
           >
             <Bookmark
               size={15}

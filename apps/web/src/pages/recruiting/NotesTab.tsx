@@ -294,7 +294,7 @@ export function NotesTab({
                           variant="link"
                           className="max-w-full justify-start truncate"
                           onClick={() =>
-                            void (async () => {
+                            (async () => {
                               try {
                                 const saved = await rpc.artifacts.getById({
                                   artifactId: artifact.id,

@@ -236,7 +236,7 @@ export function TeachComputerOverlayControl({
             <div className="flex gap-2">
               <Button
                 disabled={busy || startLocked || !goal.trim()}
-                onClick={() => void startTeaching()}
+                onClick={() => startTeaching()}
               >
                 {busy || syncingRecording ? (
                   <Trans>Starting…</Trans>
@@ -261,7 +261,7 @@ export function TeachComputerOverlayControl({
               </p>
             )}
             <div className="flex gap-2">
-              <Button disabled={busy} onClick={() => void refreshView()}>
+              <Button disabled={busy} onClick={() => refreshView()}>
                 {busy ? <Trans>Refreshing…</Trans> : <Trans>Refresh view</Trans>}
               </Button>
               <Button variant="outline" onClick={() => setRecoveryOpen(false)}>
