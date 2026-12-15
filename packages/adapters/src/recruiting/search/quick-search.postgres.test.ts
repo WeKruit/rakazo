@@ -266,8 +266,18 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(notices).toHaveLength(1);
     expect(JSON.stringify(notices[0]!.payload)).toContain('\\"candidateKey\\":\\"linkedin:/in/bo\\"');
     expect(wakeSessions).toHaveBeenCalled();
-    // A replayed job, or one queued under older requirements, reads nobody again.
+    // A replayed job, or one queued under older requirements, reads nobody again. Stage 12-15: a
+    // retry after the role's notice was lost (its transaction timed out) still tells the role once.
+    await prisma.sessionInput.deleteMany({
+      where: { session: { threadId: thread.id }, payload: { path: ["wakeKey"], string_starts_with: "recruiting-rejudge:" } },
+    });
     await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } }, request);
+    await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } }, request);
+    expect(
+      await prisma.sessionInput.count({
+        where: { session: { threadId: thread.id }, payload: { path: ["wakeKey"], string_starts_with: "recruiting-rejudge:" } },
+      }),
+    ).toBe(1);
     await rejudgeSavedPeople(
       { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
       { ...request, requirementsRevision: after.revision - 1, candidateKeys: ["linkedin:/in/ada"] },
