@@ -77,7 +77,7 @@ export function StandingChoicesSettings() {
       data-testid="standing-choices-settings"
     >
       <h3 className="text-[15px] font-medium text-foreground">
-        <Trans>Preferences and standing choices</Trans>
+        <Trans>Preferences</Trans>
       </h3>
       {error ? <p className="mt-3 text-[13px] text-destructive">{error}</p> : null}
       {!choices && !error ? (
@@ -85,31 +85,37 @@ export function StandingChoicesSettings() {
           <Trans>Loading…</Trans>
         </p>
       ) : null}
-      {rows.length ? (
-        <ul className="mt-3 space-y-2">
-          {rows.map((row) => (
-            <li
-              key={row.item.id}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2"
-            >
-              <span className="min-w-0 text-[13.5px] text-foreground/75">
-                {row.text}
-                <span className="ms-2 text-muted-foreground">{row.scope}</span>
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground"
-                disabled={removing === row.item.id}
-                onClick={() => void remove(row.item)}
-              >
-                <Trans>Remove</Trans>
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {choices ? <PreferencesByScope choices={choices} onSaved={setChoices} /> : null}
+      {/* Don't-ask-again rules appear only once the recruiter has made one, to stay removable (P17). */}
+      {rows.length ? (
+        <>
+          <h4 className="mt-5 text-[13.5px] font-medium text-foreground/85">
+            <Trans>Standing choices</Trans>
+          </h4>
+          <ul className="mt-2 space-y-2">
+            {rows.map((row) => (
+              <li
+                key={row.item.id}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2"
+              >
+                <span className="min-w-0 text-[13.5px] text-foreground/75">
+                  {row.text}
+                  <span className="ms-2 text-muted-foreground">{row.scope}</span>
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground"
+                  disabled={removing === row.item.id}
+                  onClick={() => void remove(row.item)}
+                >
+                  <Trans>Remove</Trans>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </section>
   );
 }

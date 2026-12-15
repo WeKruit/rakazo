@@ -7095,18 +7095,6 @@ msgstr "保存失败，请重试。"
 msgid "Role progress"
 msgstr "岗位进度"
 
-#: src/pages/recruiting/AccountInbox.tsx
-msgid "Reply together"
-msgstr "一起回复"
-
-#: src/pages/recruiting/AccountRecruitingView.tsx
-msgid "Draft replies to the latest emails from these people:"
-msgstr "帮我起草回复，回复这些人最近的邮件："
-
-#: src/pages/recruiting/SelectedCandidatesBar.tsx
-msgid "Send email"
-msgstr "发邮件"
-
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "Not met"
 msgstr "不满足"
@@ -7155,6 +7143,7 @@ msgstr "{total, plural, other {列出 # 人}}"
 msgid "{0, plural, one {# paper} other {# papers}}"
 msgstr "{0, plural, other {# 篇论文}}"
 
+
 #: src/pages/recruiting/RoleIdeals.tsx
 msgid "Ideal candidates"
 msgstr "理想候选人"
@@ -7196,6 +7185,18 @@ msgstr "原话，来自其个人资料"
 
 msgid "{0, plural, one {# award} other {# awards}}"
 msgstr "{0, plural, other {# 个奖项}}"
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Reply together"
+msgstr "一起回复"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Draft replies to the latest emails from these people:"
+msgstr "帮我起草回复，回复这些人最近的邮件："
+
+#: src/pages/recruiting/SelectedCandidatesBar.tsx
+msgid "Send email"
+msgstr "发邮件"
 
 #: src/components/EmailBodyContent.tsx
 msgid "Show quoted text"

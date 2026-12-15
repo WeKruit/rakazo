@@ -13,13 +13,15 @@ type AskAction = { id: string; label: string; description?: string };
 export function askActions(options: readonly AskOption[]): AskAction[] {
   return options.map((option, index) => ({
     id: `choice-${index + 1}`,
-    ...(typeof option === "string"
-      ? { label: option }
-      : { label: option.label, ...(option.description ? { description: option.description } : {}) }),
+    label: option.label,
+    ...(option.description ? { description: option.description } : {}),
   }));
 }
 
-/** An over-long option keeps its start instead of failing the card (80-character labels). */
+/**
+ * Options as {label, description?}: a bare string is its label, and an over-long option keeps its
+ * start instead of failing the card (80-character labels).
+ */
 export function shortAskOptions(raw: unknown): unknown {
   if (!Array.isArray(raw)) return raw;
   const short = (value: unknown, max: number) => {
@@ -34,7 +36,7 @@ export function shortAskOptions(raw: unknown): unknown {
             ? {}
             : { description: short((option as { description: unknown }).description, 160) }),
         }
-      : short(option, 80),
+      : { label: short(option, 80) },
   );
 }
 

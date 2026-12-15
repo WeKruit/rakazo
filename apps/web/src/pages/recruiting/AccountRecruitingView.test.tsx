@@ -131,11 +131,14 @@ const host = document.createElement("div");
 const root = createRoot(host);
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => vi.clearAllMocks());
-it("reads a page of roles in one request, shows one calendar, role labels and a picker that filters without opening chat", async () => {
-  read.mockImplementation(async (input: { roleId?: string }) =>
+it("reads every role into one interview list, shows one calendar, role labels and a picker that filters without opening chat", async () => {
+  // The account has more roles than one read returns: the second role's interview is on the next.
+  read.mockImplementation(async (input: { roleId?: string; cursor?: string }) =>
     input.roleId
       ? { ...data, items: data.items.filter((item) => item.roleId === input.roleId) }
-      : data,
+      : input.cursor
+        ? { roles: data.roles.slice(1), items: data.items.slice(1), nextCursor: null }
+        : { roles: data.roles.slice(0, 1), items: data.items.slice(0, 1), nextCursor: "one" },
   );
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-30T12:00:00Z"));
@@ -155,8 +158,10 @@ it("reads a page of roles in one request, shows one calendar, role labels and a 
         </MemoryRouter>,
       ),
     );
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(read.mock.calls[0]![0]).toEqual({ view: "interview", cursor: undefined, limit: 5 });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls[0]![0]).toEqual({ view: "interview", limit: 50 });
+    expect(read.mock.calls[1]![0]).toEqual({ view: "interview", cursor: "one", limit: 50 });
+    expect(host.textContent).not.toContain("Next page");
     expect(host.querySelectorAll('[aria-label="Calendar"]').length).toBe(1);
     expect(host.textContent).toContain("Role one / Role two · Candidate interview");
     const picker = host.querySelector<HTMLSelectElement>('select[aria-label="Role"]')!;
@@ -164,8 +169,8 @@ it("reads a page of roles in one request, shows one calendar, role labels and a 
       picker.value = "two";
       picker.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(read.mock.calls[1]![0]).toEqual({
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read.mock.calls[2]![0]).toEqual({
       view: "interview",
       roleId: "two",
       cursor: undefined,

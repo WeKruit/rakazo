@@ -6275,6 +6275,38 @@ msgstr "按搜索评级合格"
 msgid "All requirement states"
 msgstr "全部要求核实状态"
 
+#: src/components/StandingChoicesSettings.tsx
+msgid "Nice-to-haves"
+msgstr "加分项"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Ideal people"
+msgstr "理想人选"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Ideal companies"
+msgstr "理想公司"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Ideal industries"
+msgstr "理想行业"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Changed meanwhile. Reopen Settings to see the latest."
+msgstr "期间已被修改，请重新打开设置查看最新内容。"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Could not save"
+msgstr "保存失败"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Preferences for {0}"
+msgstr "{0} 的偏好"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Preferences for all roles"
+msgstr "所有岗位的偏好"
+
 #: src/pages/recruiting/AddCandidateDialog.tsx
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "Add candidate"
@@ -6367,39 +6399,3 @@ msgstr "先加入候选名单，才能查找邮箱。"
 #: src/pages/recruiting/FindEmail.tsx
 msgid "Shortlist to find their email."
 msgstr "先加入候选名单，才能查找邮箱。"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Preferences and standing choices"
-msgstr "偏好和固定选择"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Nice-to-haves"
-msgstr "加分项"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Ideal people"
-msgstr "理想人选"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Ideal companies"
-msgstr "理想公司"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Ideal industries"
-msgstr "理想行业"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Changed meanwhile. Reopen Settings to see the latest."
-msgstr "期间已被修改，请重新打开设置查看最新内容。"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Could not save"
-msgstr "保存失败"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Preferences for {0}"
-msgstr "{0} 的偏好"
-
-#: src/components/StandingChoicesSettings.tsx
-msgid "Preferences for all roles"
-msgstr "所有岗位的偏好"
