@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { writeCsv } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import type { RoleCandidate } from "./useRoleCandidates";
@@ -24,7 +25,7 @@ export function SelectedCandidatesBar({
     .join("\n");
   const ask = (message: string) => onAskChat?.(`${roleTitle}\n${message}\n${names}`);
   const exportSelected = () => {
-    const csv = [
+    const csv = writeCsv([
       [t`Name`, t`Current role`, t`Company`, t`Location`, t`LinkedIn`],
       ...chosen.map((row) => [
         row.name,
@@ -33,17 +34,8 @@ export function SelectedCandidatesBar({
         row.location,
         row.linkedinUrl,
       ]),
-    ]
-      .map((line) =>
-        line
-          .map(
-            (value) =>
-              `"${(/^[\s]*[=+\-@]/.test(String(value ?? "")) ? `'${value}` : String(value ?? "")).replaceAll('"', '""')}"`,
-          )
-          .join(","),
-      )
-      .join("\r\n");
-    const url = URL.createObjectURL(new Blob(["﻿", csv], { type: "text/csv;charset=utf-8" }));
+    ]);
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = "selected-candidates.csv";
