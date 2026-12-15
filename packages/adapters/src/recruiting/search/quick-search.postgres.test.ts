@@ -157,6 +157,10 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     await runQuickPeopleSearch(deps, payload);
     // The people are in Results with their profile before the judge answers for any of them.
     expect(rowsBeforeGrade).toEqual([2, 2]);
+    // The search follows the role's saved brief, as the deep search does (stage 12-15: it sent only
+    // the agent's query, so the recruiter's preferences and ideals never reached it).
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).objective).toContain("## Requirements");
 
     const saved = await prisma.recruitingCandidate.findMany({ where: { roleId }, select: { candidateKey: true } });
     expect(saved.map((row) => row.candidateKey).sort()).toEqual(["linkedin:/in/ada", "linkedin:/in/bo"]);
