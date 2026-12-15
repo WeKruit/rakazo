@@ -4457,6 +4457,27 @@ it("keeps one live people table when the role's request is saved", async () => {
   expect(document.querySelector("[data-live-search-slot]")).toBe(before);
 });
 
+it.each([[1440, false], [390, true]] as const)(
+  "shows the live people table in the chat only when Results is not beside it (width %i)",
+  async (width, shown) => {
+    const previousWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    try {
+      setToolActivityPreference("off");
+      const view = await renderFeedbackShell("group", [], {
+        isDeploymentOwner: false, openFeedback: false, initialPath: "/app/g/group-1?view=results",
+      });
+      await view.openRoleChat();
+      const slot = container!.querySelector("[data-live-search-slot]");
+      expect(Boolean(slot)).toBe(shown);
+      // On a phone it scrolls with the messages instead of sitting over them.
+      if (slot) expect(slot.closest('[data-testid="transcript"]')).not.toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+    }
+  },
+);
+
 it("names the role chat's role from the conversation read before the roster has it", async () => {
   await renderFeedbackShell("group", [], { openFeedback: false, groupRoleId: null, recruitingRoleId: "role-from-thread" });
   expect(document.querySelector("[data-live-search-slot][data-role-known]")).not.toBeNull();

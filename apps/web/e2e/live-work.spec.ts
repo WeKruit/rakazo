@@ -132,8 +132,7 @@ test("a search past a minute offers an email when it is done", async ({ page }, 
   const transcript = page.getByTestId("transcript");
   await expect(transcript).toContainText("Still searching. Email you when it's done?");
   await captureScreenshot(page, testInfo, "long-search-offer");
-  await transcript.getByRole("checkbox", { name: "Always" }).click();
-  await transcript.getByRole("button", { name: "Email me" }).click();
+  await transcript.getByRole("button", { name: "Always email me" }).click();
   await expect(transcript).toContainText("We'll email you when it's done.");
   expect(fixture.calls).toContainEqual(
     expect.objectContaining({

@@ -19,9 +19,9 @@ import {
   workSessionSteps,
   workTimeline,
 } from "@rakazo/core";
-import { Button, Checkbox } from "@rakazo/ui-web";
+import { Button } from "@rakazo/ui-web";
 import { ChevronRight } from "lucide-react";
-import { useContext, useEffect, useId, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { LongSearchChoiceContext } from "../lib/work-estimate";
 import { LoadingState, Shimmer } from "./ai/primitives";
 import { ToolSteps } from "./ToolActivityDisclosure";
@@ -336,14 +336,13 @@ function EstimateNote({ estimate }: { estimate: WorkEstimate }) {
 
 /**
  * A search still running after a minute: the recruiter may get an email when it finishes, for
- * this search or every later one. The search itself keeps going either way.
+ * this search or every later one. Each choice is one press that saves it, so nothing looks chosen
+ * that was not saved. The search itself keeps going either way.
  */
 function LongSearchOffer({ estimate }: { estimate: WorkEstimate }) {
   const choose = useContext(LongSearchChoiceContext);
   const now = useNow();
-  const [always, setAlways] = useState(false);
   const [pending, setPending] = useState(false);
-  const alwaysId = useId();
   if (!choose || estimate.kind !== "search") return null;
   if (estimate.longSearch === "email")
     return (
@@ -353,9 +352,11 @@ function LongSearchOffer({ estimate }: { estimate: WorkEstimate }) {
     );
   if (estimate.longSearch !== "ask") return null;
   if (now - Date.parse(estimate.startedAt) < LONG_SEARCH_ASK_AFTER_MS) return null;
-  const pick = (choice: "email" | "wait") => {
+  const pick = (choice: "email" | "wait", remember: boolean) => {
     setPending(true);
-    void choose(choice, always).finally(() => setPending(false));
+    void choose(choice, remember)
+      .catch(() => undefined)
+      .finally(() => setPending(false));
   };
   return (
     <div data-testid="long-search-offer" className="flex flex-col gap-1.5 text-[12px]">
@@ -363,22 +364,15 @@ function LongSearchOffer({ estimate }: { estimate: WorkEstimate }) {
         <Trans>Still searching. Email you when it's done?</Trans>
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" disabled={pending} onClick={() => pick("email")}>
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => pick("email", false)}>
           <Trans>Email me</Trans>
         </Button>
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => pick("wait")}>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => pick("email", true)}>
+          <Trans>Always email me</Trans>
+        </Button>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => pick("wait", false)}>
           <Trans>Keep waiting</Trans>
         </Button>
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          <Checkbox
-            id={alwaysId}
-            checked={always}
-            onCheckedChange={(value) => setAlways(value === true)}
-          />
-          <label htmlFor={alwaysId}>
-            <Trans>Always</Trans>
-          </label>
-        </span>
       </div>
     </div>
   );

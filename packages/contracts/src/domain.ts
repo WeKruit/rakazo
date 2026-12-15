@@ -888,7 +888,7 @@ export const StandingChoicesSchema = z.object({
       updatedAt: z.string().nullable(),
     }),
   ),
-  /** Each open role's soft requirements: its nice-to-haves and ideal people, companies and industries. */
+  /** Each open role's soft requirements: its nice-to-haves and ideal people, companies, industries and backgrounds. */
   roles: z.array(
     z.object({
       roleId: Id,
@@ -897,6 +897,7 @@ export const StandingChoicesSchema = z.object({
       idealPeople: z.array(z.object({ name: z.string().nullable(), linkedinUrl: z.string() })),
       idealCompanies: z.array(z.string()),
       idealIndustries: z.array(z.string()),
+      idealBackgrounds: z.array(z.string()),
     }),
   ),
 });

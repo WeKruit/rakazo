@@ -6440,3 +6440,7 @@ msgstr "还没有保存"
 #: src/pages/recruiting/RoleDetailsMenu.tsx
 msgid "Resize job brief"
 msgstr "调整岗位需求宽度"
+
+#: src/components/StandingChoicesSettings.tsx
+msgid "Ideal backgrounds"
+msgstr "理想背景"
