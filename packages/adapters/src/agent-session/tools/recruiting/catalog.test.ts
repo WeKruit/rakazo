@@ -8,6 +8,7 @@ import {
   IsolationError,
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
+  recordRecruitingInterviewOutcome,
   resolveRecruitingCrmImport,
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -45,6 +46,7 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   resolveRecruitingCrmImport: vi.fn(),
   admitRecruitingCrmImport: vi.fn(),
   claimRecruitingCrmImport: vi.fn(),
+  recordRecruitingInterviewOutcome: vi.fn(async () => ({ outcome: "advance", round: 2 })),
 }));
 
 const scope: ToolScope = {
@@ -373,6 +375,36 @@ describe("recruiting_feedback", () => {
     );
     expect(result).toEqual({ status: "needs_clarification" });
     expect(effects.claim).not.toHaveBeenCalled();
+  });
+
+  // 12-15 stage: the role kept post-interview answers as notes; the outcome is feedback now.
+  it("records an interview outcome on the conversation's role, as the Interview page does", async () => {
+    const prisma = turnPrisma();
+    vi.mocked(prisma.thread.findFirst).mockResolvedValue({
+      id: "thread",
+      groupId: null,
+      activeRecruitingRoleId: "role",
+    } as never);
+    const effects = ledger();
+    const feedback = await definitionNamed("recruiting_feedback", prisma);
+    if (feedback.effect !== "internal") throw new Error("no feedback tool");
+    const args = feedback.prepareArguments!({
+      target: "interview",
+      operation: "record",
+      eventId: "event-1",
+      outcome: "advance",
+      feedback: "Strong on ledgers",
+    });
+    await expect(feedback.run(args, callWith(effects))).resolves.toEqual({
+      outcome: "advance",
+      round: 2,
+    });
+    expect(vi.mocked(recordRecruitingInterviewOutcome)).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ spaceId: "space", userId: "user" }),
+      { roleId: "role", eventId: "event-1", outcome: "advance", feedback: "Strong on ledgers" },
+      { recordedBy: "agent", sourceMessageId: null },
+    );
   });
 });
 
