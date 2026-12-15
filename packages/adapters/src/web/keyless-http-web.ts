@@ -183,23 +183,18 @@ export class KeylessHttpWebProvider implements WebProvider {
     // by the page reader, which renders it; this page's own text is the fallback.
     const listing = !google && mime === "text/html" && !extracted.posting;
     // A careers page whose jobs a hosted job board adds after load: read that board's jobs.
-    const board = listing
-      ? await readJobBoard(url, body, async (api) =>
-          JSON.parse(
-            (
-              await fetchSafeWebText(api, {
-                fetch: this.fetchImpl,
-                resolveHostname: this.resolveHostname,
-                timeoutMs: this.fetchTimeoutMs,
-                // A large company's whole board, every description included, can pass 10 MB.
-                maxBytes: 4 * this.maxBufferBytes,
-                userAgent: this.userAgent,
-                signal,
-              })
-            ).body,
-          ),
-        )
-      : undefined;
+    const text = (link: string) =>
+      fetchSafeWebText(link, {
+        fetch: this.fetchImpl,
+        resolveHostname: this.resolveHostname,
+        timeoutMs: this.fetchTimeoutMs,
+        // A large company's whole board, every description included, can pass 10 MB.
+        maxBytes: 4 * this.maxBufferBytes,
+        userAgent: this.userAgent,
+        signal,
+      });
+    const readJson = async (api: string) => JSON.parse((await text(api)).body);
+    const board = listing ? await readJobBoard(url, body, readJson) : undefined;
     if (board) {
       const truncated = board.text.length > maxChars;
       return {
@@ -212,6 +207,20 @@ export class KeylessHttpWebProvider implements WebProvider {
       const read =
         (await this.renderPage?.(request.url, maxChars, signal).catch(() => undefined)) ??
         (await this.pageReader?.(request.url, maxChars, signal).catch(() => undefined));
+      // The drawn page links its jobs: their board gives the whole list, not one screenful.
+      const drawnBoard =
+        read &&
+        (await readJobBoard(url, read.text, readJson, async (link) => (await text(link)).body));
+      if (drawnBoard) {
+        const truncated = drawnBoard.text.length > maxChars;
+        return {
+          ...drawnBoard,
+          text: truncated
+            ? `${drawnBoard.text.slice(0, maxChars)}\n\n[Content truncated]`
+            : drawnBoard.text,
+          truncated,
+        };
+      }
       if (read) {
         const truncated = read.text.length >= maxChars;
         return { ...read, text: read.text.slice(0, maxChars), truncated };

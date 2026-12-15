@@ -1928,10 +1928,10 @@ async function runClaudeQuery(
             continue;
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
-            // On a message the recruiter typed in a role's conversation they see the agent's words
-            // as it works, as in Claude Code (user decision 2026-12-11). Kruit's main chat only
-            // routes and reports, so it shows its answer alone, like a request Kruit forwarded,
-            // notices, resumes, and mail and send-card turns.
+            // On a message the recruiter typed, in a role's conversation or Kruit's main chat, they
+            // see the agent's words as it works, as in Claude Code (user decisions 2026-12-11 and
+            // 2026-12-15). A request Kruit forwarded, notices, resumes, and mail and send-card turns
+            // show their answer alone.
             const input = run.input;
             const recruiterTurn =
               input?.kind === "message" &&
@@ -1941,7 +1941,7 @@ async function runClaudeQuery(
               !input.payload.forwarded &&
               !input.payload.nativePeer;
             if (
-              (!endpoint.recruiting || (recruiterTurn && endpoint.title !== "kruit")) &&
+              (!endpoint.recruiting || recruiterTurn) &&
               !activeMailInput() &&
               !(input?.kind === "cardAnswer" && input.payload.effectId)
             ) {
