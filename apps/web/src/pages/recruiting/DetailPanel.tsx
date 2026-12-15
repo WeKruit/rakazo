@@ -64,6 +64,7 @@ import {
 } from "./profileAssets";
 import { organizationHosts } from "./quickOutput";
 import { usePersonSequenceFacts } from "./SequenceStats";
+import { CandidateFollowUp } from "./CandidateFollowUp";
 import { ShortlistSaveError } from "./ShortlistSaveError";
 import { quotedFromProfile } from "./PersonColumns";
 import { SkillEvidence } from "./SkillEvidence";
@@ -760,6 +761,14 @@ export function RecruitingDetailPanel({
                 </Button>
               ) : null}
             </div>
+          ) : null}
+          {current.role && reminderKey ? (
+            <CandidateFollowUp
+              key={JSON.stringify([current.role.roleId, reminderKey])}
+              roleId={current.role.roleId}
+              candidateKey={reminderKey}
+              refreshSignal={refreshSignal}
+            />
           ) : null}
         </div>
         {current.role?.conversation ? (

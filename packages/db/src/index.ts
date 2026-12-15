@@ -57,6 +57,7 @@ export {
   recruitingRoleContactScope,
   roleMaterialCandidateIdentities,
 } from "./recruiting-candidate-identities.js";
+export * from "./recruiting-candidate-focus.js";
 export * from "./recruiting-candidate-notes.js";
 export * from "./recruiting-contacts.js";
 export * from "./recruiting-crm-sync.js";

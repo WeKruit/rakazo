@@ -6,7 +6,14 @@ import type {
   RecruitingRemindersToolInput,
   UpdateRecruitingReminderInput,
 } from "@rakazo/contracts";
+import { LogRecruitingContactTouchInput } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import {
+  listRecruitingCandidateFocus,
+  listRecruitingContactTouches,
+  logRecruitingContactTouch,
+  setRecruitingCandidateFocus,
+} from "./recruiting-candidate-focus.js";
 import { IsolationError } from "./scope.js";
 
 type Row = {
@@ -148,5 +155,26 @@ export function executeRecruitingRemindersTool(
     }
     case "delete":
       return deleteRecruitingReminder(prisma, actor, input.id);
+    case "star": {
+      const { operation: _, ...rest } = input;
+      return setRecruitingCandidateFocus(prisma, actor, rest, botId);
+    }
+    case "starred": {
+      const { operation: _, ...rest } = input;
+      return listRecruitingCandidateFocus(prisma, actor, rest);
+    }
+    case "log_contact": {
+      const { operation: _, ...rest } = input;
+      return logRecruitingContactTouch(
+        prisma,
+        actor,
+        LogRecruitingContactTouchInput.parse(rest),
+        botId,
+      );
+    }
+    case "contact_log": {
+      const { operation: _, ...rest } = input;
+      return listRecruitingContactTouches(prisma, actor, rest);
+    }
   }
 }

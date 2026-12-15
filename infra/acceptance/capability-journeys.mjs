@@ -106,6 +106,23 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       ],
     },
     {
+      name: "chat-star-and-log-call",
+      mechanisms: ["pages", "state-claims"],
+      title: "在职位对话里给候选人加星、记一通电话，资料页看得到",
+      area: "ui",
+      source: "12-15 PM review (D05, D08, T16, T18): no star separate from shortlist, no way to log a call",
+      account: "batch",
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You keep a short list of people you like and call them yourself.`,
+      facts: (_recipients, tag) =>
+        `Open one role from the sidebar (not one starting with 测试固定) and pick one person in its candidate list. In that role's chat: ask Kruit to star that person, by name, for this role only, because "sim-${tag} strong payments background"; then tell it you phoned them today, they are open to move in Q1, and you will send the JD tomorrow. Do not approve any send.`,
+      goals: [
+        "Ask in the role chat to star the person: met only when that person's profile shows Starred (and the reason) and the candidate list's Starred filter lists them; their shortlist state is unchanged.",
+        "Tell the role about the phone call: met only when the person's profile shows a last logged contact by phone, and no email was sent or drafted.",
+      ],
+    },
+    {
       name: "chat-sending-address",
       mechanisms: ["state-claims", "guard-dead-end"],
       title: "新账号在聊天里要一个发信地址",

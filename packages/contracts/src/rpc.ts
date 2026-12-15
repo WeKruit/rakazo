@@ -129,6 +129,10 @@ import {
   EditRecruitingRoleIdealsInput,
   ListCandidateMaterialsInput,
   ListCandidateMaterialsOutput,
+  ListRecruitingCandidateFocusInput,
+  ListRecruitingCandidateFocusOutput,
+  ListRecruitingContactTouchesInput,
+  ListRecruitingContactTouchesOutput,
   ListRoleResumeHoldersInput,
   ListRoleResumeHoldersOutput,
   ListRecruitingCandidateNotesInput,
@@ -141,14 +145,19 @@ import {
   ListRecruitingFeedbackOutput,
   ListRecruitingRemindersInput,
   ListRecruitingRemindersOutput,
+  LogRecruitingContactTouchInput,
   ReadRecruitingSourceInput,
   ReadRecruitingViewInput,
   RecordRecruitingProfileViewInput,
   RecruitingCalibrationRoundOutput,
   RecruitingCandidateFeedbackSelectionSchema,
+  RecruitingCandidateFocusSchema,
   RecruitingCandidateNoteSchema,
   RecruitingCandidateReportSchema,
   RecruitingChatContextSchema,
+  RecruitingContactSummaryInput,
+  RecruitingContactSummarySchema,
+  RecruitingContactTouchSchema,
   RecruitingCorrespondenceInputPage,
   RecruitingCorrespondenceReferenceSchema,
   RecruitingCorrespondenceSchema,
@@ -170,6 +179,7 @@ import {
   RecruitingRoleSchema,
   RestorePreviousRecruitingCriteriaInput,
   ReviseRecruitingRoleInput,
+  SetRecruitingCandidateFocusInput,
   SetRecruitingCandidateShortlistInput,
   SetRecruitingCandidateShortlistOutput,
   UpdateRecruitingCandidateNoteInput,
@@ -1150,6 +1160,17 @@ export const appContract = {
       delete: oc
         .input(DeleteRecruitingReminderInput)
         .output(z.strictObject({ ok: z.literal(true) })),
+    },
+    focus: {
+      list: oc.input(ListRecruitingCandidateFocusInput).output(ListRecruitingCandidateFocusOutput),
+      set: oc
+        .input(SetRecruitingCandidateFocusInput)
+        .output(z.strictObject({ item: RecruitingCandidateFocusSchema.nullable() })),
+    },
+    touches: {
+      list: oc.input(ListRecruitingContactTouchesInput).output(ListRecruitingContactTouchesOutput),
+      log: oc.input(LogRecruitingContactTouchInput).output(RecruitingContactTouchSchema),
+      summary: oc.input(RecruitingContactSummaryInput).output(RecruitingContactSummarySchema),
     },
     notes: {
       materials: oc.input(ListCandidateMaterialsInput).output(ListCandidateMaterialsOutput),

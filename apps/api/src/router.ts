@@ -368,6 +368,11 @@ import {
   archiveRecruitingRole,
   bindRecruitingRole,
   createRecruitingCandidateNote,
+  listRecruitingCandidateFocus,
+  listRecruitingContactTouches,
+  logRecruitingContactTouch,
+  recruitingContactSummary,
+  setRecruitingCandidateFocus,
   createRecruitingReminder,
   createRecruitingRole,
   deleteRecruitingCandidateNote,
@@ -4650,6 +4655,25 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         ),
         delete: authed.recruiting.reminders.delete.handler(({ context, input }) =>
           deleteRecruitingReminder(deps.prisma, context.actor, input),
+        ),
+      },
+      focus: {
+        list: authed.recruiting.focus.list.handler(({ context, input }) =>
+          listRecruitingCandidateFocus(deps.prisma, context.actor, input),
+        ),
+        set: authed.recruiting.focus.set.handler(({ context, input }) =>
+          setRecruitingCandidateFocus(deps.prisma, context.actor, input),
+        ),
+      },
+      touches: {
+        list: authed.recruiting.touches.list.handler(({ context, input }) =>
+          listRecruitingContactTouches(deps.prisma, context.actor, input),
+        ),
+        log: authed.recruiting.touches.log.handler(({ context, input }) =>
+          logRecruitingContactTouch(deps.prisma, context.actor, input),
+        ),
+        summary: authed.recruiting.touches.summary.handler(({ context, input }) =>
+          recruitingContactSummary(deps.prisma, context.actor, input),
         ),
       },
       notes: {

@@ -112,7 +112,9 @@ describe("recruiting tool budget", () => {
       // page's Export (UI-chat parity, user 12-14); an export flag on contacts went unused 3 of 3.
       // +440 (12-15): recruiting_feedback target interview saves an interview's outcome, round,
       // feedback and next step, the Interview page's same write (user 12-15: track every round).
-      expect(chars).toBeLessThanOrEqual(99_200);
+      // +1,000 (12-15): recruiting_reminders star / starred / log_contact / contact_log, the
+      // profile's star and "Log a contact" writes (UI-chat parity; user chose the PM's full set).
+      expect(chars).toBeLessThanOrEqual(100_200);
     },
   );
 });
