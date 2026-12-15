@@ -3511,7 +3511,7 @@ it("opens a normal recruiting role on native candidate results and restores coll
   const labels = [...navigation.querySelectorAll(".hire-nav > :is(button,a)")].map(
     (button) => button.textContent,
   );
-  expect(labels).toEqual(["Kruit", "Candidates", "Emails", "Interview"]);
+  expect(labels).toEqual(["New role", "Kruit", "Candidates", "Emails", "Interview"]);
   const card = document.body.querySelector('[data-message-id="pending-main"]');
   await view.click("Collapse navigation");
   expect(

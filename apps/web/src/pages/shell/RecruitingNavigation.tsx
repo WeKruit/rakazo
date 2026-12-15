@@ -403,6 +403,20 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
         </Button>
       ) : null}
       <nav aria-label={t`Recruiting workspace`} className="hire-nav">
+        {/* Opening a role is the most frequent action, so it leads the navigation. */}
+        <Button
+          variant="outline"
+          aria-label={t`New role`}
+          title={t`New role`}
+          disabled={!canCreateRole}
+          onClick={onNewRole}
+          className="mb-1 font-medium"
+        >
+          <PlusCircle size={18} aria-hidden="true" />
+          <span className="hire-nav-label">
+            <Trans>New role</Trans>
+          </span>
+        </Button>
         <Button
           variant="ghost"
           aria-current={kruitCurrent ? "page" : undefined}
@@ -495,15 +509,6 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
             onClick={() => setSearchOpen((value) => !value)}
           >
             <Search size={15} aria-hidden />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t`New role`}
-            disabled={!canCreateRole}
-            onClick={onNewRole}
-          >
-            <PlusCircle size={16} aria-hidden="true" />
           </Button>
         </div>
       </div>
