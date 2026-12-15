@@ -297,6 +297,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createAgentSkillsService } from "./agent-skills.js";
+import type { createPoolQuery } from "./admin-pool-query.js";
 import { aiConsentStatus, allowAiConsent } from "./ai-consent.js";
 import {
   ArtifactListCursorError,
@@ -722,6 +723,7 @@ export function createProductIdentityStatus(
 }
 
 export interface RouterDeps {
+  poolQuery?: ReturnType<typeof createPoolQuery>;
   productIdentityStatus: (actor: Actor) => Promise<"connected" | "reconnect">;
   ownProfile?: ReturnType<typeof createOwnProfile>;
   cloudAgent?: CloudAgentConnection | null;
@@ -6882,6 +6884,12 @@ export function createRouter(deps: RouterDeps) {
       }),
     },
     admin: {
+      createPoolQuery: authed.admin.createPoolQuery.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        if (!deps.poolQuery) throw new ORPCError("SERVICE_UNAVAILABLE");
+        return deps.poolQuery(input, context.signal);
+      }),
       poolPeople: authed.admin.poolPeople.handler(async ({ context, input }) => {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");
