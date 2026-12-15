@@ -383,8 +383,9 @@ export function syncRecruitingCrmMessages(
 }
 
 /**
- * One synced CRM role in the shape the CRM browse reads return, or null when the copy does not
- * hold it (unknown coverage). Authorized caller must fence its live connection first.
+ * One synced CRM role in the shape the CRM browse reads return, with whether the CRM archived it,
+ * or null when the copy does not hold it (unknown coverage). Authorized caller must fence its live
+ * connection first.
  */
 export async function readSyncedRecruitingCrmRole(
   prisma: PrismaClient,
@@ -392,10 +393,20 @@ export async function readSyncedRecruitingCrmRole(
   scope: CrmSyncScope,
   crmRoleId: string,
 ) {
-  return prisma.recruitingCrmRole.findFirst({
-    where: { ...owned(actor, scope), crmRoleId, archivedAt: null },
-    select: { crmRoleId: true, clientId: true, clientLabel: true, roleLabel: true, summary: true },
+  const row = await prisma.recruitingCrmRole.findFirst({
+    where: { ...owned(actor, scope), crmRoleId },
+    select: {
+      crmRoleId: true,
+      clientId: true,
+      clientLabel: true,
+      roleLabel: true,
+      summary: true,
+      archivedAt: true,
+    },
   });
+  if (!row) return null;
+  const { archivedAt, ...role } = row;
+  return { ...role, archived: archivedAt !== null };
 }
 
 /**

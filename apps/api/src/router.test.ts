@@ -547,8 +547,15 @@ describe("admin view", () => {
 
   it("lets staff read the pool", async () => {
     const { client, queryRaw } = adminClient(true);
-    queryRaw.mockResolvedValueOnce([{ operator: true }]).mockResolvedValueOnce([]);
-    await expect(client.admin.poolPeople({})).resolves.toEqual({ people: [] });
+    queryRaw
+      .mockResolvedValueOnce([{ operator: true }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ total: 0 }]);
+    await expect(client.admin.poolPeople({})).resolves.toEqual({
+      items: [],
+      total: 0,
+      nextCursor: null,
+    });
   });
 });
 
@@ -711,8 +718,6 @@ describe("model setup gate", () => {
       }),
     });
   });
-
-
 });
 
 describe("thread stream authorization", () => {

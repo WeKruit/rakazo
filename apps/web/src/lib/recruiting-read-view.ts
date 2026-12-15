@@ -40,6 +40,7 @@ const views = [
   "interview",
   "tasks",
   "routines",
+  "admin",
 ] as const;
 type AccountView = (typeof views)[number];
 export function isAccountRecruitingView(value: string | null): value is AccountView {
