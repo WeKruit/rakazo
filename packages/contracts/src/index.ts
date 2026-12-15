@@ -29,6 +29,7 @@ export * from "./recruiting-sent-people.js";
 export * from "./recruiting-crm.js";
 export * from "./recruiting-exa.js";
 export * from "./recruiting-global-inbox.js";
+export * from "./recruiting-today.js";
 export * from "./recruiting-inbox.js";
 export * from "./recruiting-reply.js";
 export * from "./recruiting-request-progress.js";

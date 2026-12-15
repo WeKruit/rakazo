@@ -740,7 +740,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_reminders",
     description:
-      'Internal follow-up reminders for the signed-in recruiter (no approval, nothing is sent). operation list {candidateKey?, roleId?, status?, dueBefore?} returns {items, overdueCount}; create {title, dueAt (ISO-8601 with offset), note?, roleId?, candidateKey?}; update {id, title?, note?, dueAt?, status?: open|done|dismissed}; delete {id}. candidateKey is "sourced:<key>" or "crm:<id>", the same keys roleCandidates items use. Use for "remind me to follow up with X on Friday".',
+      'Internal follow-up reminders for the signed-in recruiter (no approval, nothing is sent). operation list {candidateKey?, roleId?, status?, dueBefore?} returns {items, overdueCount}; create {title, dueAt (ISO-8601 with offset), note?, roleId?, candidateKey?}; update {id, title?, note?, dueAt?, status?: open|done|dismissed}; delete {id}. candidateKey is "sourced:<key>" or "crm:<id>", the same keys roleCandidates items use. Use for "remind me to follow up with X on Friday". "Remind me if no reply": create with roleId and noReply {threadKey, waitBusinessDays+timeZone or dueAt}; their reply or opt-out ends it, a bounce makes it due (outcome). operation today: the Today list Home shows (now is the count).',
     inputSchema: z.toJSONSchema(RecruitingRemindersToolInputSchema, { io: "input" }),
   },
   {

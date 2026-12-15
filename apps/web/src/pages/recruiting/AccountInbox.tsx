@@ -15,11 +15,13 @@ import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import type { EmailConversationItem } from "./EmailConversation";
 import { EmailConversation } from "./EmailConversation";
 import { MailReplyCards } from "./MailReplyCards";
+import { NoReplyReminder } from "./NoReplyReminder";
 import { ProfileImage } from "./ProfileImage";
 import { initials, storedProfileFields } from "./profile";
 import type { MailState } from "./AccountRecruitingView";
 import { RetryNotice } from "./RetryNotice";
 import { formatDate, TabLoading, useKeyedPages } from "./shared";
+import { reminderCandidateKey } from "./TasksTab";
 import { emailThreadIdentity, useInboxReadState } from "./useInboxReadState";
 
 type AccountItem = RecruitingAccountViewOutput["items"][number];
@@ -65,6 +67,14 @@ type Props = {
   /** Asks for replies to the ticked threads together: one request for the role's agent. */
   onReplyTogether?: (threads: readonly InboxReplyThread[]) => void;
 };
+
+/** Our message's time when it is the newest in the thread; null when the person wrote last. */
+function latestSentAt(emails: readonly EmailConversationItem[]) {
+  const newest = [...emails]
+    .filter((item) => item.date)
+    .sort((a, b) => Date.parse(b.date!) - Date.parse(a.date!))[0];
+  return newest?.direction === "sent" ? newest.date! : null;
+}
 
 /** A ticked thread, as the reply request names it. */
 export type InboxReplyThread = { roleId: string; name: string; email: string | null; subject: string | null };
@@ -764,10 +774,31 @@ export function AccountInbox({
                 {email.eaccount ? ` · ${email.eaccount}` : ""}
               </span>
               {ownRoles.find((role) => role.id === selected.roleId)?.groupId ? (
-                <Button size="sm" variant="ghost" onClick={() => onOpenRole(selected.roleId)}>
-                  <Trans>Open role</Trans>
-                  <ArrowUpRight size={14} aria-hidden />
-                </Button>
+                <span className="flex flex-wrap items-center gap-2">
+                  {serverThread && conversationEmails.length ? (
+                    <NoReplyReminder
+                      key={`${serverThread.roleId}:${serverThread.key}`}
+                      roleId={serverThread.roleId}
+                      threadKey={serverThread.key}
+                      personName={
+                        selected.person?.name ||
+                        conversationAddress(conversationEmails[0]!) ||
+                        t`this person`
+                      }
+                      candidateKey={
+                        reminderCandidateKey(
+                          selected.person?.sourced?.candidateKey,
+                          selected.person?.crm?.candidateId,
+                        ) ?? undefined
+                      }
+                      sentAt={latestSentAt(conversationEmails)}
+                    />
+                  ) : null}
+                  <Button size="sm" variant="ghost" onClick={() => onOpenRole(selected.roleId)}>
+                    <Trans>Open role</Trans>
+                    <ArrowUpRight size={14} aria-hidden />
+                  </Button>
+                </span>
               ) : null}
             </div>
             <div className="p-3 md:p-4">

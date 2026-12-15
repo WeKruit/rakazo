@@ -112,7 +112,9 @@ describe("recruiting tool budget", () => {
       // page's Export (UI-chat parity, user 12-14); an export flag on contacts went unused 3 of 3.
       // +440 (12-15): recruiting_feedback target interview saves an interview's outcome, round,
       // feedback and next step, the Interview page's same write (user 12-15: track every round).
-      expect(chars).toBeLessThanOrEqual(99_200);
+      // +560 (12-15): recruiting_reminders sets "remind me if no reply" on an email thread and
+      // reads the Today list, the same write and read as the Emails page and Home (PM review 12-15).
+      expect(chars).toBeLessThanOrEqual(99_760);
     },
   );
 });
