@@ -14,8 +14,9 @@ import { recruiterRequestText, recruitingCompletionMessage } from "../../recruit
 import type { TextJudge } from "../judge/judge.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../search/people-search-runs.js";
 import type { JudgedPerson } from "../search/quick-search.js";
-import { QUICK_SEARCH_TOOL, saveJudgedPeople } from "../search/quick-search.js";
+import { QUICK_SEARCH_TOOL, recordSearchCost, saveJudgedPeople } from "../search/quick-search.js";
 import { postPeopleBeyondTarget } from "./post-beyond-target.js";
+import { readProfileRows } from "./profile-contents.js";
 import { linkedinPersonKey, peopleFromSearch } from "./profiles.js";
 
 /*
@@ -23,8 +24,9 @@ import { linkedinPersonKey, peopleFromSearch } from "./profiles.js";
  * recruiter chose (card 2026-12-14) to re-read each person's saved profile first: the judge (Jev)
  * reads the full profile the product already holds against the current hard requirements, through
  * the same save and grade as the quick search and recruiter-supplied people (saveJudgedPeople), so
- * the re-check's grade replaces the earlier one (P2, migration 20261214190000). Nothing is paid for
- * here. Only the full profile text the search returned is enough to re-read (P3: never a snippet or
+ * the re-check's grade replaces the earlier one (P2, migration 20261214190000). No search is paid
+ * for here; the profile is read whole once (a contents read, about $0.001 a person), since text the
+ * search returned before 12-15 was cut. Only a full profile is enough to re-read (P3: never a snippet or
  * a cut profile; stage 53dd7f03: people re-read from their bare saved job list lost a Strong grade
  * the search had sourced elsewhere), so anyone without it is left to the search's own re-check.
  * When the re-check is saved the role gets the same facts the search's re-check delivers.
@@ -36,6 +38,8 @@ const record = (v: unknown): Row | undefined =>
 
 type Deps = Parameters<typeof saveJudgedPeople>[0] & {
   judge?: { resolve(): Promise<Pick<TextJudge, "criteria"> | undefined> };
+  fetch?: typeof fetch;
+  apiKey?: string;
 };
 
 /** The full profile text the search returned for each of these people, where it was kept. */
@@ -134,6 +138,12 @@ export async function rejudgeSavedPeople(
   // Requirements changed again since this was queued: the next turn's re-check covers the newer ones.
   if (revision !== payload.requirementsRevision)
     return log.info("recruiting.rejudge.skipped", { ...payload, reason: "requirements changed" });
+  // One key per re-check request (the tool call that asked for it): a replayed job finds its own
+  // saved findings and reads nobody again, while a later request re-reads everyone it names, even
+  // people already graded under these requirements (P3: a recruiter-asked re-check re-reads the
+  // full profile; prod 12-15: the judge improved and a re-check of the role's people read none).
+  const requested = [...payload.candidateKeys].sort().join(",");
+  const creationKey = `rejudge:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${requested}`).digest("hex").slice(0, 24)}`;
   const done = await deps.prisma.recruitingAssessment.findMany({
     where: {
       roleId: scope.roleId,
@@ -143,8 +153,9 @@ export async function rejudgeSavedPeople(
     select: { candidateKey: true, exaEvidence: true },
   });
   // Findings carried over for unchanged requirements leave the new ones open: a person is done
-  // only when this revision's findings cover every current hard requirement.
+  // only when this request's findings cover every current hard requirement.
   const covers = (evidence: unknown) => {
+    if (record(evidence)?.creationKey !== creationKey) return false;
     const found = record(evidence)?.hardCriteria;
     const ids = Array.isArray(found) ? found.map((f) => record(f)?.id) : [];
     return hardCriteria.every((criterion) => ids.includes(criterion.id));
@@ -161,8 +172,21 @@ export async function rejudgeSavedPeople(
   if (!server)
     return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no people-search connection" });
 
-  // Each person's newest saved row, and the full text the search returned for them.
+  // Each person's newest saved row, and their full profile: one contents read per person (text
+  // saved before 12-15 was cut at 12,000 characters, P3), else the full text the search returned.
   const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys);
+  const fresh = await readProfileRows(
+    keys.map((key) => `https://www.linkedin.com${key.slice("linkedin:".length)}`),
+    deps,
+  ).catch((error: unknown) => {
+    log.warn("recruiting.rejudge.profile_read_failed", { ...payload, error: String(error) });
+    return { results: [], costUsd: 0 };
+  });
+  await recordSearchCost(deps.prisma, run, creationKey, fresh.costUsd);
+  for (const item of fresh.results) {
+    const key = linkedinPersonKey(item.url);
+    if (key && keys.includes(key) && typeof item.text === "string" && item.text.trim()) texts.set(key, item.text);
+  }
   const occurrences = await deps.prisma.recruitingCandidateOccurrence.findMany({
     where: { roleId: scope.roleId, candidateKey: { in: [...texts.keys()] } },
     select: {
@@ -196,8 +220,6 @@ export async function rejudgeSavedPeople(
     .map(({ id, statement }) => ({ id, statement }));
   if (!judge?.criteria || !questions.length)
     return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no judge" });
-  const named = people.map((person) => person.key).sort().join(",");
-  const creationKey = `rejudge:${scope.roleId}:${revision}:${createHash("sha256").update(named).digest("hex").slice(0, 24)}`;
   // The role's open request, so a finished re-check continues it as the search's re-check does.
   const requestId =
     (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;
