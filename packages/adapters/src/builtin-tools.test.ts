@@ -108,7 +108,9 @@ describe("recruiting tool budget", () => {
       // text sent to others (material-sharing.ts).
       // +460 (12-13): recruiting_candidates open_page posts a card that opens a role at one of
       // its pages, so the agent can take the recruiter there instead of describing it.
-      expect(chars).toBeLessThanOrEqual(98_180);
+      // +570 (12-15): recruiting_export_people posts people as a CSV file in chat, the Contacts
+      // page's Export (UI-chat parity, user 12-14); an export flag on contacts went unused 3 of 3.
+      expect(chars).toBeLessThanOrEqual(98_750);
     },
   );
 });

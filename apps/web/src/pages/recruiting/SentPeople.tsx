@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SentPerson } from "@rakazo/contracts";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
-import { Clock } from "lucide-react";
+import { Clock, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { useKeyedRead } from "./shared";
@@ -16,25 +16,36 @@ export function SentPeople({
   spaceId,
   roleId,
   status,
+  interested,
   refreshSignal,
 }: {
   spaceId: string | undefined;
   roleId?: string;
   /** Only the people whose email has not gone out yet: the Emails page's Scheduled list. */
   status?: "waiting";
+  /** Only the people the mail service marks interested: the Emails page's Interested list. */
+  interested?: boolean;
   refreshSignal?: unknown;
 }) {
   const { t, i18n } = useLingui();
   const [pages, setPages] = useState(1);
   const read = useKeyedRead(
     spaceId
-      ? JSON.stringify(["sent-people", spaceId, roleId ?? null, status ?? null, pages])
+      ? JSON.stringify([
+          "sent-people",
+          spaceId,
+          roleId ?? null,
+          status ?? null,
+          interested ?? false,
+          pages,
+        ])
       : null,
     (signal?: AbortSignal) =>
       rpc.recruiting.sentPeople(
         {
           ...(roleId ? { roleId } : {}),
           ...(status ? { status } : {}),
+          ...(interested ? { interested } : {}),
           offset: 0,
           limit: PAGE * pages,
         },
@@ -63,22 +74,26 @@ export function SentPeople({
       : "—";
   const people = read.data?.items ?? [];
   if (!read.data) return null;
-  if (status && !people.length)
+  // The Emails page's own tabs: the tab names the list, so no heading or totals.
+  const tab = Boolean(status || interested);
+  if (tab && !people.length)
     return (
       <Empty className="py-16">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <Clock aria-hidden />
+            {interested ? <ThumbsUp aria-hidden /> : <Clock aria-hidden />}
           </EmptyMedia>
-          <EmptyTitle>{t`Nothing scheduled to send`}</EmptyTitle>
+          <EmptyTitle>
+            {interested ? t`No one marked interested yet` : t`Nothing scheduled to send`}
+          </EmptyTitle>
         </EmptyHeader>
       </Empty>
     );
   return (
-    <section className={status ? "min-w-0 p-5" : "mt-7 min-w-0"} aria-label={t`People emailed`}>
-      {status ? null : <h2 className="mb-3 text-base font-semibold">{t`People emailed`}</h2>}
+    <section className={tab ? "min-w-0 p-5" : "mt-7 min-w-0"} aria-label={t`People emailed`}>
+      {tab ? null : <h2 className="mb-3 text-base font-semibold">{t`People emailed`}</h2>}
       {/* The role tab keeps its own batch overview above; the account page has only these. */}
-      {people.length && !roleId && !status ? (
+      {people.length && !roleId && !tab ? (
         <dl className="mb-4 grid grid-cols-3 gap-2">
           {(
             [

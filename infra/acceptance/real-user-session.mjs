@@ -336,7 +336,11 @@ export async function actionReplyTimes(rpc, since, action) {
     const messages = [];
     let before;
     do {
-      const page = await rpc("threads/messages", { groupId, includeReplySources: true, before });
+      const page = await rpc("threads/messages", { groupId, includeReplySources: true, before }).catch((error) => {
+        // A chat archived during the play (the move archived its role) has no messages route.
+        if (error?.status === 404) return { messages: [] };
+        throw error;
+      });
       messages.push(...page.messages);
       if (!page.messages.length || page.messages.some((m) => Date.parse(m.createdAt) < since)) break;
       before = page.olderCursor;

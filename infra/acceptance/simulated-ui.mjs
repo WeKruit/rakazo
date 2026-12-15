@@ -572,7 +572,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           await settle();
           return true;
         }
-        // A multiple-choice card shows its options as checkboxes and sends them with one button.
+        // A multiple-choice card shows its options as checkboxes and sends them with one button;
+        // a box is named by its option's label (its description only describes it).
+        const named = card.getByRole("checkbox", { name, exact: true }).last();
         const option = card
           .locator("label")
           .filter({ has: page.getByRole("checkbox") })
@@ -580,8 +582,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
             hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`),
           })
           .last();
-        if (await option.isVisible().catch(() => false)) {
-          if (!(await press(option.getByRole("checkbox").first()))) return false;
+        const box = (await named.isVisible().catch(() => false)) ? named : option.getByRole("checkbox").first();
+        if (await box.isVisible().catch(() => false)) {
+          if (!(await press(box))) return false;
           const send = card.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
           if (!(await send.isEnabled().catch(() => false))) return false;
           if (!(await press(send))) return false;
@@ -636,6 +639,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           return text.replace(/\n{3,}/g, "\n\n").trim();
         };
         let text = readText(surface);
+        // An open menu reads as its title and its items, each checkbox item with its tick
+        // (Contacts' Display columns: the play kept reopening it without seeing what was on).
+        if (surface.getAttribute("role") === "menu") {
+          const title = document.getElementById(surface.getAttribute("aria-labelledby") ?? "")?.innerText.trim();
+          const items = [...surface.querySelectorAll("[role^=menuitem]")].map(item =>
+            (item.getAttribute("role") === "menuitem" ? "" : item.getAttribute("aria-checked") === "true" ? "[x] " : "[ ] ") +
+            item.innerText.trim());
+          text = [title ? `Menu: ${title}` : "Menu", ...items].join("\n");
+        }
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && surface.contains(focused) &&
             focused.matches("li[tabindex], article[tabindex], section[tabindex]") &&
@@ -644,6 +656,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           text = focusedText + "\n" + text.replace(focusedText, "");
         }
         const messages = surface.querySelectorAll("[data-message-id]");
+        // A panel beside a long transcript (a role's Job brief) is on screen but past the
+        // excerpt's cut, so its text goes first, as the recruiter sees it next to the chat.
+        const sides = text.length <= limit ? [] : [...surface.querySelectorAll(
+          'aside, [role="complementary"], section[aria-label]')].filter(side =>
+          !side.querySelector("[data-message-id]") && !side.parentElement?.closest(
+            'aside, [role="complementary"], section[aria-label]') &&
+          side.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+          .map(readText).filter(side => side && !text.slice(0, limit).includes(side));
+        if (sides.length) text = `${sides.join("\n\n")}\n\n${text}`;
         if (text.length <= limit || !messages.length) return { text };
         // innerText starts at the top of the history even when the transcript is scrolled.
         const chatMessage = await new Promise(resolve => {
