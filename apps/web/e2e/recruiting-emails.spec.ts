@@ -22,11 +22,27 @@ for (const width of [1440, 390])
         ),
       )
       .toBe(true);
-    // The people whose first email has not gone out yet are listed under Scheduled.
+    // Every tab is a filter of the same thread list: Interested opens the person's thread too.
+    await tabs.getByRole("button", { name: "Interested", exact: true }).click();
+    await expect(threads.getByRole("listitem")).toHaveCount(1);
+    await threads.getByRole("listitem").first().getByRole("button").last().click();
+    const detail = page.getByRole("heading", { name: "Selected conversation" }).locator("..");
+    await expect(detail.getByRole("textbox", { name: "Reply" })).toBeVisible();
+    // The thread shows once: the reply box is its own sibling, never a second copy of the thread.
+    await expect(page.getByTestId("email-conversation")).toHaveCount(1);
+    // A reply typed in the thread goes to the thread's role with the email it answers.
+    await detail.getByRole("textbox", { name: "Reply" }).fill("Thanks, Tuesday works.");
+    await detail.getByRole("button", { name: "Reply", exact: true }).click();
+    await expect(detail.getByText("Confirm the email below to send it.")).toBeVisible();
+    const sent = fixture.calls.find((call) => call.method === "threads/send");
+    expect(sent?.input.groupId).toBe(appGroupId);
+    expect(String(sent?.input.text)).toContain("Thanks, Tuesday works.");
+    // People whose first email has not gone out yet have no thread; Scheduled says when it goes.
+    if (width < 1000) await page.getByRole("button", { name: "Back to emails" }).click();
     await tabs.getByRole("button", { name: "Scheduled", exact: true }).click();
-    await expect(tabs.getByText("grace@example.com")).toBeVisible();
-    await expect(tabs.getByText("Ada Lovelace")).toHaveCount(0);
     await expect(threads).toBeHidden();
+    await tabs.getByRole("list", { name: "Not sent yet" }).getByRole("button").click();
+    await expect(page.getByText("First email not sent yet.", { exact: false })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath(`emails-${width}.png`), fullPage: true });
     // The old Sent emails address opens the same page.
     await page.goto("/app?view=sequence&role=all");

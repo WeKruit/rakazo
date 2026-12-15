@@ -6399,3 +6399,28 @@ msgstr "先加入候选名单，才能查找邮箱。"
 #: src/pages/recruiting/FindEmail.tsx
 msgid "Shortlist to find their email."
 msgstr "先加入候选名单，才能查找邮箱。"
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Not sent yet"
+msgstr "尚未发出"
+
+#. placeholder {0}: formatDate(selectedQueued.nextAt)
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "First email not sent yet. It goes out {0}."
+msgstr "第一封邮件还没发出，将在 {0} 发出。"
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "First email not sent yet. It goes out in the next sending window."
+msgstr "第一封邮件还没发出，会在下一个发送时段发出。"
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Write a reply…"
+msgstr "写回复…"
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Confirm the email below to send it."
+msgstr "在下方确认这封邮件后才会发出。"
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Could not send. Try again."
+msgstr "没有发出去，请重试。"
