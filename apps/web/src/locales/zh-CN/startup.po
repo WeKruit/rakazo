@@ -6276,10 +6276,6 @@ msgid "All requirement states"
 msgstr "全部要求核实状态"
 
 #: src/components/StandingChoicesSettings.tsx
-msgid "Preferences and standing choices"
-msgstr "偏好和固定选择"
-
-#: src/components/StandingChoicesSettings.tsx
 msgid "Nice-to-haves"
 msgstr "加分项"
 
