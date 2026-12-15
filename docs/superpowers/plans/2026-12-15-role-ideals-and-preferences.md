@@ -36,7 +36,7 @@ edit in place, same record the agent uses.
 ## Design
 
 1. **Record.** New column `recruiting_role_revisions.ideals` (JSON, default empty):
-   `{ people: [{ id, linkedinUrl, name, reasons[] }], companies: [{ id, name }], industries: [{ id, name }] }`.
+   `{ people: [{ linkedinUrl, name, reasons[] }], companies: [name], industries: [name] }`.
    Part of `RoleDefinition`; a revise that omits it keeps the saved value.
 2. **One write.** `recruiting_role` `update` takes `ideals` (the whole set, like `preferences`);
    `mergeRecruitingRoleUpdate` carries it. The page calls `recruiting.editIdeals`, which records the

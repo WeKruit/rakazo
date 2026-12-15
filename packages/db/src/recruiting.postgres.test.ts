@@ -299,6 +299,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       expectedRevision: 1,
       intent: { basis: "direct", quote },
       preferences: [quote],
+      ideals: { people: [], companies: ["Ramp"], industries: [] },
     } as recruiting.RecruitingRoleMutationInput;
     await prisma.externalEffect.update({
       where: { id: f.context.effectId },
@@ -315,6 +316,8 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       source: { anchor: { kind: "message", messageId: f.message.id } },
       // R5 (E30): the result says what the change does to the people already found.
       alreadyFound: recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT,
+      // Branch play 12-15: the agent's update saved preferences but dropped its ideals.
+      workspace: { revision: { ideals: { companies: ["Ramp"] } } },
     });
   });
 

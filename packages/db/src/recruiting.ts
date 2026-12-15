@@ -2703,6 +2703,7 @@ export async function executeRecruitingRoleMutation(
           ],
           criteria: definitionInput.criteria,
           preferences: definitionInput.preferences,
+          ideals: definitionInput.ideals,
           definitionQuestions: definitionInput.definitionQuestions,
         };
         workspace = await reviseRoleInTransaction(
