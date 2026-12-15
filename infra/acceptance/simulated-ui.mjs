@@ -572,7 +572,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           await settle();
           return true;
         }
-        // A multiple-choice card shows its options as checkboxes and sends them with one button.
+        // A multiple-choice card shows its options as checkboxes and sends them with one button;
+        // a box is named by its option's label (its description only describes it).
+        const named = card.getByRole("checkbox", { name, exact: true }).last();
         const option = card
           .locator("label")
           .filter({ has: page.getByRole("checkbox") })
@@ -580,8 +582,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
             hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`),
           })
           .last();
-        if (await option.isVisible().catch(() => false)) {
-          if (!(await press(option.getByRole("checkbox").first()))) return false;
+        const box = (await named.isVisible().catch(() => false)) ? named : option.getByRole("checkbox").first();
+        if (await box.isVisible().catch(() => false)) {
+          if (!(await press(box))) return false;
           const send = card.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
           if (!(await send.isEnabled().catch(() => false))) return false;
           if (!(await press(send))) return false;
