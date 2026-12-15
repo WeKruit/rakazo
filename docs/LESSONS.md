@@ -707,3 +707,5 @@ that repeats into the existing line instead of adding another.
 
 - 12-15: "Recruiter inputs must be readable" was checked only on pages that carry their text in the HTML; a careers page whose jobs an Ashby embed adds after load read as an empty page on prod, and the fallback reader does not run scripts either. Rule: test a reading path on each kind of input recruiters send (embedded job boards, script-built pages, files, images), not on the kind that already works.
 - 12-15: a screenshot sent alone reached the role as no text and no reference, because the attachment note skipped images and artifact_read could not open one; the agent then said it saw no screenshot. Rule: every attachment type goes through one path (one note with its artifactId, one read tool); never special-case a type out of it.
+
+- 2026-12-15: the post-interview hook filtered threads on a column threads do not have (`archivedAt`); `tsc` passed because Prisma `where` objects in adapters are not checked against the generated client here, and the worker threw on stage every sweep. Rule: a new Prisma query runs in a Postgres test before it ships, or lives in the SQL that test already covers.

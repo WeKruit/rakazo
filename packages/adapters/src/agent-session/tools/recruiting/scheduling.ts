@@ -8,6 +8,8 @@ import {
   listRecruitingSchedulingPlans,
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
+  readRecruitingInterviewOutcomes,
+  recordRecruitingInterviewOutcome,
 } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import { requestConnection } from "../../../request-connection.js";
@@ -148,6 +150,24 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     confirms: (args) => args.operation === "book" || args.operation === "confirm",
     async run(args, call) {
       const turn = await loadTurn(deps, call);
+      const parsed = RecruitingSchedulingToolInputSchema.safeParse(args);
+      // An interview's outcome is the recruiter's record, not a calendar action: no calendar needed.
+      if (parsed.success && parsed.data.operation === "record_outcome") {
+        const roleId = turn.thread.activeRecruitingRoleId;
+        if (!roleId) throw new Error("This conversation has no role, so no interview outcome was recorded.");
+        const { operation: _operation, ...outcome } = parsed.data;
+        try {
+          return (await recordRecruitingInterviewOutcome(
+            deps.prisma,
+            turn.actor,
+            { ...outcome, roleId },
+            { recordedBy: "agent", sourceMessageId: turn.run.sourceMessageId },
+          )) as unknown as ToolOutput;
+        } catch (error) {
+          if (error instanceof IsolationError) throw new Error(error.message);
+          throw error;
+        }
+      }
       const found = await calendarOrConnectCard(turn, call);
       if ("paused" in found) return found.paused;
       const { calendar } = found;
@@ -197,6 +217,12 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                 userId: turn.run.userId,
                 roleId: turn.thread.activeRecruitingRoleId,
               })
+            : [],
+          // What came of this role's interviews, as recorded (record_outcome or the Interview page).
+          interviewOutcomes: turn.thread.activeRecruitingRoleId
+            ? await readRecruitingInterviewOutcomes(deps.prisma, turn.actor, [
+                turn.thread.activeRecruitingRoleId,
+              ])
             : [],
           partial: listed.partial,
         };
