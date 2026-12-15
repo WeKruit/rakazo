@@ -63,14 +63,19 @@ export function recruitingRoleMatches(search: RecruitingRoleSearch, actor: Actor
     WHERE rv."roleId"=r.id AND ref->>'url' ILIKE ALL (${patterns}))`;
   if (search.kind === "terms")
     return Prisma.sql`(r.title ILIKE ALL (${patterns}) OR ${sourceLinks})`;
+  // The original message is read by its id first (LIMIT keeps that lookup apart): under the actor
+  // role's row security the planner otherwise scans every message of the recruiter's threads
+  // for the link (11 s on stage for one search).
   return Prisma.sql`(${sourceLinks} OR EXISTS (
     SELECT 1 FROM recruiting_role_revisions rv
     CROSS JOIN LATERAL jsonb_array_elements(rv."sourceRefs") ref
-    JOIN messages m ON m.id=ref->'anchor'->>'messageId'
-    JOIN threads mt ON mt.id=m."threadId"
-      AND mt."userId"=${actor.userId} AND mt."spaceId"=${actor.spaceId}
+    CROSS JOIN LATERAL (
+      SELECT m.blocks FROM messages m
+      JOIN threads mt ON mt.id=m."threadId"
+        AND mt."userId"=${actor.userId} AND mt."spaceId"=${actor.spaceId}
+      WHERE m.id=ref->'anchor'->>'messageId' LIMIT 1) source
     WHERE rv."roleId"=r.id AND ref->'anchor'->>'kind'='message'
-      AND m.blocks::text ILIKE ALL (${patterns})))`;
+      AND source.blocks::text ILIKE ALL (${patterns})))`;
 }
 
 /** The recruiter's open roles a search finds, ordered by title; for Kruit's role read. */
