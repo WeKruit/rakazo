@@ -178,3 +178,17 @@ it("keeps the current localized progress visible while a panel chunk is still pe
   await act(async () => loaded(({ label }) => <p data-testid="loaded-progress">{label}</p>));
   expect(container.querySelector('[data-testid="loaded-progress"]')?.textContent).toBe("正在重试…");
 });
+
+it("offers a refresh when a deferred panel fails, instead of a dead end", async () => {
+  // Browsers keep a failed module import for the page's lifetime, so only a refresh loads it again.
+  const Panel = lazyPanel(() => Promise.reject(new TypeError("Load failed")));
+  const reload = vi.fn();
+  vi.stubGlobal("location", { ...window.location, reload });
+
+  await renderInShell(<Panel />);
+  expect(container.textContent).toContain("Composer draft");
+  expect(container.textContent).toContain("Could not load");
+  await act(async () => button("Refresh").click());
+
+  expect(reload).toHaveBeenCalledOnce();
+});

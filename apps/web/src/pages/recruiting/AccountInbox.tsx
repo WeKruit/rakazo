@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { isTransientReadError } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
+import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import type { EmailConversationItem } from "./EmailConversation";
 import { EmailConversation } from "./EmailConversation";
 import { MailReplyCards } from "./MailReplyCards";
@@ -954,6 +955,7 @@ function ThreadReply({ onSend }: { onSend: (text: string) => Promise<boolean> })
   const { t } = useLingui();
   const [text, setText] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  useUnsavedChangesWarning(Boolean(text.trim()));
   const send = async () => {
     if (!text.trim() || state === "sending") return;
     setState("sending");

@@ -24,6 +24,7 @@ import {
 } from "@rakazo/ui-web";
 import { useEffect, useId, useRef, useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import { InterviewCalendar } from "./InterviewCalendar";
 import { statusText, useKeyedRead } from "./shared";
 
@@ -404,15 +405,7 @@ export function SchedulingPlanForm({
     if (dirty && !saved) setDiscarding(true);
     else onClose();
   };
-  useEffect(() => {
-    if (!dirty || saved) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, saved]);
+  useUnsavedChangesWarning(dirty && !saved);
   const proposalText = proposalValid
     ? [
         t`Draft a proposed-times email for review in the selected original conversation. Read the original conversation first and preserve its exact reply recipients, mailbox, candidate and role. Save the draft through the existing correspondence draft workflow. Do not send, book or create calendar events. These are alternatives for one interview, not confirmed bookings.`,

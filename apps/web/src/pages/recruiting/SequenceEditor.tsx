@@ -21,6 +21,7 @@ import {
 import { ChevronDown, ChevronRight, Clock3, Mail, Plus, Send, Sparkles, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { authClient } from "../../lib/auth";
+import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import { CampaignObservedDetails } from "./CampaignObservedDetails";
 import {
   clearSequenceDraftNonce,
@@ -133,15 +134,7 @@ export function SequenceEditor({
       epoch.current++;
     };
   }, [roleId, serverId, expectedCampaignId, mode, execute, editScope]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useUnsavedChangesWarning(dirty);
   const mismatch = Boolean(expectedCampaignId && data && data.campaign?.id !== expectedCampaignId);
   const editable =
     !mismatch && (!data?.campaign || (data.campaign.editable && Boolean(data.campaign.revision)));
