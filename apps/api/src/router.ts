@@ -263,6 +263,8 @@ import {
   readRecruitingAnalyticsPeople,
   readRecruitingRoleOutreach,
   readSavedInterviews,
+  readRecruitingInterviewOutcomes,
+  recordRecruitingInterviewOutcome,
   readSavedRoleInterest,
   readSentPeople,
   readRecruitingSearchQuality,
@@ -4613,6 +4615,17 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         await notifyRecruitingChange(deps, context.actor, saved.role.sourceThreadId);
         return saved;
       }),
+      interviewOutcomes: {
+        list: authed.recruiting.interviewOutcomes.list.handler(async ({ context, input }) => ({
+          items: await readRecruitingInterviewOutcomes(deps.prisma, context.actor, input.roleIds),
+        })),
+        // The recruiter's own record from the Interview page; the role agent writes the same row.
+        record: authed.recruiting.interviewOutcomes.record.handler(({ context, input }) =>
+          recordRecruitingInterviewOutcome(deps.prisma, context.actor, input, {
+            recordedBy: "recruiter",
+          }),
+        ),
+      },
       reminders: {
         list: authed.recruiting.reminders.list.handler(({ context, input }) =>
           listRecruitingReminders(deps.prisma, context.actor, input),

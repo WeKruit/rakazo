@@ -110,7 +110,9 @@ describe("recruiting tool budget", () => {
       // its pages, so the agent can take the recruiter there instead of describing it.
       // +570 (12-15): recruiting_export_people posts people as a CSV file in chat, the Contacts
       // page's Export (UI-chat parity, user 12-14); an export flag on contacts went unused 3 of 3.
-      expect(chars).toBeLessThanOrEqual(98_750);
+      // +440 (12-15): recruiting_scheduling record_outcome saves an interview's outcome, round,
+      // feedback and next step, the Interview page's same write (user 12-15: track every round).
+      expect(chars).toBeLessThanOrEqual(99_200);
     },
   );
 });
