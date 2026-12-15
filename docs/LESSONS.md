@@ -709,3 +709,5 @@ that repeats into the existing line instead of adding another.
 - 12-15: a screenshot sent alone reached the role as no text and no reference, because the attachment note skipped images and artifact_read could not open one; the agent then said it saw no screenshot. Rule: every attachment type goes through one path (one note with its artifactId, one read tool); never special-case a type out of it.
 
 - 2026-12-15: the post-interview hook filtered threads on a column threads do not have (`archivedAt`); `tsc` passed because Prisma `where` objects in adapters are not checked against the generated client here, and the worker threw on stage every sweep. Rule: a new Prisma query runs in a Postgres test before it ships, or lives in the SQL that test already covers.
+
+- 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
