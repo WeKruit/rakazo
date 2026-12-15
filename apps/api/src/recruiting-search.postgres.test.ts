@@ -1,5 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
-import { createDb, Prisma } from "@rakazo/db";
+import { createDb, findRecruitingRoleIds, Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { queryRecruitingSearchTargets } from "./search.js";
 
@@ -23,6 +23,8 @@ suite("saved recruiting search SQL on isolated PostgreSQL", () => {
           'CREATE TEMP TABLE recruiting_role_campaigns (id text, "runId" text, "spaceId" text, "userId" text, "roleId" text, "mcpServerId" text, "campaignId" text, "campaignName" text, "updatedAt" timestamp) ON COMMIT DROP',
           'CREATE TEMP TABLE recruiting_crm_workspace_attachments ("roleId" text, "userId" text, "spaceId" text, "mcpServerId" text, "serverRevision" int, "organizationId" text, "crmRoleId" text) ON COMMIT DROP',
           'CREATE TEMP TABLE recruiting_crm_campaigns ("crmCampaignId" text, name text, "userId" text, "spaceId" text, "mcpServerId" text, "organizationId" text, "crmRoleId" text, "archivedAt" timestamp) ON COMMIT DROP',
+          'CREATE TEMP TABLE recruiting_role_revisions ("roleId" text, "sourceRefs" jsonb) ON COMMIT DROP',
+          'CREATE TEMP TABLE messages (id text, "threadId" text, blocks jsonb) ON COMMIT DROP',
         ])
           await tx.$executeRawUnsafe(statement);
         await tx.$executeRaw`INSERT INTO recruiting_roles VALUES
@@ -51,6 +53,35 @@ suite("saved recruiting search SQL on isolated PostgreSQL", () => {
         await tx.$executeRaw`INSERT INTO recruiting_role_campaigns
           SELECT 'noise-'||n,'noise-'||n,'search-space','search-owner','unrelated-role','native',
             'unrelated-'||n,'Shared unrelated',now() FROM generate_series(1,240000) n`;
+        // A role opened from a job link: one page the role read, one link in the recruiter's request.
+        await tx.$executeRaw`INSERT INTO recruiting_roles VALUES
+          ('role-link','Research Engineer, OpenAI','thread-link','search-owner','search-space',NULL),
+          ('role-foreign-link','Foreign','thread-other','other-owner','search-space',NULL)`;
+        await tx.$executeRaw`INSERT INTO threads VALUES ('thread-link','group-1',NULL,'role-link','search-owner','search-space')`;
+        await tx.$executeRaw`INSERT INTO recruiting_role_revisions VALUES
+          ('role-link','[{"kind":"original_material","url":"https://jobs.ashbyhq.com/openai/abc-123"},
+            {"kind":"original_material","anchor":{"kind":"message","messageId":"m-1"}}]'),
+          ('role-foreign-link','[{"anchor":{"kind":"message","messageId":"m-other"}}]')`;
+        await tx.$executeRaw`INSERT INTO messages VALUES
+          ('m-1','thread-1','[{"kind":"text","text":"Find 10 for https://openai.com/careers/infra-lead?gh_jid=7"}]'),
+          ('m-other','thread-other','[{"kind":"text","text":"https://openai.com/careers/infra-lead?gh_jid=7"}]')`;
+        const titles = async (q: string) =>
+          (await queryRecruitingSearchTargets(tx, actor, q)).map((row) => row.title);
+        expect(await titles("jobs.ashbyhq.com/openai/abc-123/?utm_source=x")).toEqual([
+          "Research Engineer, OpenAI",
+        ]);
+        expect(await titles("https://www.openai.com/careers/infra-lead?gh_jid=7")).toEqual([
+          "Research Engineer, OpenAI",
+        ]);
+        expect(await titles("https://openai.com/careers/infra-lead?gh_jid=8")).toEqual([]);
+        expect(await titles("openai research")).toEqual(["Research Engineer, OpenAI"]);
+        expect(await titles("ashbyhq")).toEqual(["Research Engineer, OpenAI"]);
+        expect(await titles("Find")).toEqual([]);
+        expect(
+          await findRecruitingRoleIds(tx, actor, "https://openai.com/careers/infra-lead?gh_jid=7"),
+        ).toEqual(["role-link"]);
+        await tx.$executeRaw`UPDATE recruiting_roles SET "archivedAt"=now() WHERE id='role-link'`;
+        expect(await findRecruitingRoleIds(tx, actor, "openai")).toEqual([]);
         const capture = vi.fn().mockResolvedValue([]);
         await queryRecruitingSearchTargets({ $queryRaw: capture }, actor, "Shared");
         const query = capture.mock.calls[0]![0] as Prisma.Sql;

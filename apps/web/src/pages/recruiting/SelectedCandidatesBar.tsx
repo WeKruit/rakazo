@@ -57,6 +57,18 @@ export function SelectedCandidatesBar({
         variant="ghost"
         disabled={!onAskChat}
         onClick={() =>
+          ask(
+            t`Prepare the next email for each of these ${chosen.length} selected candidates using our saved evidence and playbook: a first email for anyone not emailed yet, and a reply in their existing thread for anyone we already wrote to or who replied. Find email addresses where we have none and do not invent one. Show me all of them on one card to confirm before anything is sent.`,
+          )
+        }
+      >
+        <Trans>Send email</Trans>
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={!onAskChat}
+        onClick={() =>
           ask(t`Find people similar to these ${chosen.length} selected candidates for this role.`)
         }
       >

@@ -15,6 +15,7 @@ import { AddToSequenceDialog } from "./AddToSequenceDialog";
 import { CandidateDirectory } from "./CandidateDirectory";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
+import { BulkFindEmail, emailLookup } from "./FindEmail";
 import { candidateSections } from "./profile";
 import { SelectedCandidatesBar } from "./SelectedCandidatesBar";
 import { ShortlistSaveError } from "./ShortlistSaveError";
@@ -55,6 +56,17 @@ export function ShortlistDirectory({
       ),
     [candidatePage?.items],
   );
+  const conversation = model.groupId
+    ? { groupId: model.groupId }
+    : model.botId
+      ? { botId: model.botId }
+      : undefined;
+  const findEmails =
+    conversation && workspace
+      ? emailLookup(conversation, workspace.role.id, () =>
+          model.setFeedbackRefresh((value) => value + 1),
+        )
+      : undefined;
   function target(index: number): RecruitingDetailTarget | undefined {
     const row = rows[index];
     if (!row?.sourced || !workspace) return undefined;
@@ -68,11 +80,7 @@ export function ShortlistDirectory({
       role: {
         roleId: workspace.role.id,
         spaceId: workspace.role.spaceId,
-        conversation: model.groupId
-          ? { groupId: model.groupId }
-          : model.botId
-            ? { botId: model.botId }
-            : undefined,
+        conversation,
       },
       person: {
         candidateId: candidate.candidateKey,
@@ -91,6 +99,7 @@ export function ShortlistDirectory({
         linkedinUrl: candidate.linkedinUrl,
       },
       actions: {
+        ...(findEmails ? { findEmail: () => findEmails([candidate.candidateKey]) } : {}),
         shortlist: {
           shortlisted: candidate.shortlisted,
           set: (value) => model.setShortlist(candidate, value),
@@ -159,6 +168,12 @@ export function ShortlistDirectory({
         >
           <Trans>Request review</Trans>
         </Button>
+        {findEmails ? (
+          <BulkFindEmail
+            find={findEmails}
+            candidates={chosen.flatMap((row) => (row.sourced && !row.email ? [row.sourced] : []))}
+          />
+        ) : null}
       </SelectedCandidatesBar>
       {!rows.length ? (
         <div className="space-y-3 py-8 text-sm text-muted-foreground">

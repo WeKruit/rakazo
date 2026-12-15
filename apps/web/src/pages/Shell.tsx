@@ -379,6 +379,7 @@ export function ShellPage() {
       groupId={model.groupId}
       groups={groups}
       bots={bots}
+      isAdmin={bootstrapMe?.isAdmin === true}
       refreshSignal={accountRefreshSignal}
       onOpenNavigation={() => {
         setBotsSidebarCollapsedPref(false);
