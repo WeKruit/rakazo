@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isTransientReadError } from "./read-retry";
 import {
   clearSpaceSelection,
   isRecruitingRead,
@@ -8,7 +9,6 @@ import {
   selectSpace,
   withRecruitingReadSlot,
 } from "./rpc.js";
-import { isTransientReadError } from "./read-retry";
 
 const transport = vi.hoisted(() =>
   vi.fn<

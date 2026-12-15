@@ -160,7 +160,12 @@ const link = new RPCLink<RpcClientContext>({
       if (!recruitingRead) return fetch(request, { headers, credentials: "include" });
       // A read that never answers ends as a transient failure, which the page's read retries
       // with backoff, instead of loading forever and holding a shared read slot.
+      // One controller for both the caller's abort and the deadline (AbortSignal.any is too new
+      // for Safari before 17.4).
       const deadline = new AbortController();
+      const forward = () => deadline.abort(request.signal.reason);
+      if (request.signal.aborted) forward();
+      else request.signal.addEventListener("abort", forward, { once: true });
       const timer = setTimeout(
         () => deadline.abort(new DOMException("The read took too long", "TimeoutError")),
         RECRUITING_READ_DEADLINE_MS,
@@ -169,9 +174,10 @@ const link = new RPCLink<RpcClientContext>({
         return await fetch(request, {
           headers,
           credentials: "include",
-          signal: AbortSignal.any([request.signal, deadline.signal]),
+          signal: deadline.signal,
         });
       } finally {
+        // The caller's abort still reaches the body read after the headers arrive.
         clearTimeout(timer);
       }
     };
