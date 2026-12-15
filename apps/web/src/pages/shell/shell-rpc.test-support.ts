@@ -84,6 +84,7 @@ export const shellApi = {
     listResearch: rpcMock(),
     listQuestions: rpcMock(),
     setCandidateShortlist: rpcMock(),
+    findEmails: rpcMock(),
   },
 };
 

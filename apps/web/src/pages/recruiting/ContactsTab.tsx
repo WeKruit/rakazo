@@ -10,6 +10,7 @@ import type { ShortlistWeekFilter } from "./dashboard-drilldown";
 import { isInShortlistWeek } from "./dashboard-drilldown";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
+import { BulkFindEmail, emailLookup } from "./FindEmail";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { ProfileMailIcon } from "./ProfileMailIcon";
 import type { ProfileCriterionRevision } from "./profile";
@@ -42,7 +43,6 @@ export type SourcedCandidateActions = {
   setShortlist: (candidate: RecruitingCandidate, shortlisted: boolean) => Promise<boolean>;
   /** Asks the role chat for a draft to approve; never sends. */
   sendEmail?: (candidate: RecruitingCandidate) => void;
-  findEmail?: (candidate: RecruitingCandidate) => void;
   /** The full saved evidence, assessment and feedback for the result. */
   openEvidence: (candidate: RecruitingCandidate, trigger: HTMLElement) => void;
   selectedKey?: string;
@@ -141,6 +141,13 @@ export function ContactsTab(
   const loading = !failures.length && Boolean(list.sourced?.loading || list.crmRead.loading);
   const empty = !loading && !failures.length && !rows.length;
   const role = { roleId: props.roleId, spaceId: props.spaceId, conversation: props.conversation };
+  const findEmails =
+    sourced && props.conversation
+      ? emailLookup(props.conversation, props.roleId, () => {
+          setLookupReload((value) => value + 1);
+          sourced.retry();
+        })
+      : undefined;
 
   function target(index: number, row = rows[index]): RecruitingDetailTarget | undefined {
     if (!row) return undefined;
@@ -174,7 +181,7 @@ export function ContactsTab(
         ? {
             actions: {
               ...(sourced.sendEmail ? { emailDraft: () => sourced.sendEmail!(candidate) } : {}),
-              ...(sourced.findEmail ? { findEmail: () => sourced.findEmail!(candidate) } : {}),
+              ...(findEmails ? { findEmail: () => findEmails([candidate.candidateKey]) } : {}),
               ...(candidate.origin !== "recruiter_outreach" && {
                 shortlist: {
                   shortlisted: candidate.shortlisted,
@@ -339,7 +346,18 @@ export function ContactsTab(
           roleTitle={props.selectionActions.roleTitle}
           onAskChat={props.selectionActions.onAskChat}
           onClear={() => setSelected(new Set())}
-        />
+        >
+          {findEmails ? (
+            <BulkFindEmail
+              find={findEmails}
+              candidates={chosen.flatMap((row) =>
+                row.sourced && !row.email && !lookupsFor(row).some((contact) => contact.emails.length)
+                  ? [row.sourced]
+                  : [],
+              )}
+            />
+          ) : null}
+        </SelectedCandidatesBar>
       ) : null}
       {rows.length ? (
         <CandidateDirectory
