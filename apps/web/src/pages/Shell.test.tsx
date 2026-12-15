@@ -3614,6 +3614,29 @@ it("puts an imported candidate list in the role chat with a short ask, unsent", 
   expect(shellApi.send).not.toHaveBeenCalled();
 });
 
+it("sends the role an Add candidate request by LinkedIn link, the same save as a link pasted in chat", async () => {
+  setToolActivityPreference("off");
+  const view = await renderFeedbackShell("group", ["running"], {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: "/app/g/group-1?view=contacts",
+  });
+  await view.click("Add candidate");
+  const link = document.body.querySelector<HTMLInputElement>('input[type="url"]')!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setValue?.call(link, "https://www.linkedin.com/in/synthetic-avery");
+    link.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await view.click("Add");
+  // The recruiter's own message to the role, so the role saves it as it saves a pasted link.
+  await vi.waitFor(() => expect(shellApi.send).toHaveBeenCalledTimes(1));
+  expect(shellApi.send.mock.calls[0]![0]).toMatchObject({
+    groupId: "group-1",
+    text: "Add this person to this role.\nLinkedIn: https://www.linkedin.com/in/synthetic-avery",
+  });
+});
+
 it("starts an unsent email draft from Contacts while preserving the current composer and native question", async () => {
   setToolActivityPreference("off");
   const view = await renderFeedbackShell("group", ["running"], {

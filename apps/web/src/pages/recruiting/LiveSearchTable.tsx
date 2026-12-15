@@ -65,7 +65,7 @@ export function LiveSearchTable({
       .filter((row) => !known.has(row.key))
       .reverse()
       .map((row) => ({ ...row, fromStream: true }));
-    return [...fresh, ...listed.map((row) => newerRow(row, streamed.get(row.key)))];
+    return lastWhenNotCounted([...fresh, ...listed.map((row) => newerRow(row, streamed.get(row.key)))]);
   }, [read.data, streamed]).filter(
     // People a search returned; a contact saved without a search (the stage test contacts) is not
     // one of them (round AC: the three test contacts showed as "Grading" before the request).
@@ -122,6 +122,19 @@ export function LiveSearchTable({
       </table>
     </div>
   );
+}
+
+/**
+ * P16: people graded without meeting the role's current hard requirements are listed last; the
+ * rest keep their arrival order (PM prod 12-15: the newest Uncertain people of each quick search
+ * filled the top of the table above the people who count). The order within each part is kept.
+ */
+function lastWhenNotCounted<T extends { sourced?: { tier?: string | null; qualification?: { state: string } } | null }>(
+  rows: T[],
+): T[] {
+  const notCounted = (row: T) =>
+    Boolean(row.sourced?.tier && row.sourced.qualification && row.sourced.qualification.state !== "verified");
+  return [...rows.filter((row) => !notCounted(row)), ...rows.filter(notCounted)];
 }
 
 /**

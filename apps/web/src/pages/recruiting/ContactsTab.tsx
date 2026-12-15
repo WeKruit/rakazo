@@ -2,9 +2,10 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCandidate, RecruitingCorrespondence } from "@rakazo/contracts";
 import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Bookmark, Sparkles, Upload } from "lucide-react";
+import { Bookmark, Sparkles, Upload, UserPlus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { AddCandidateDialog } from "./AddCandidateDialog";
 import { CandidateDirectory } from "./CandidateDirectory";
 import type { ShortlistWeekFilter } from "./dashboard-drilldown";
 import { isInShortlistWeek } from "./dashboard-drilldown";
@@ -61,6 +62,8 @@ export function ContactsTab(
     criterionRevision?: ProfileCriterionRevision;
     onRefine?: () => void;
     onImport?: (files: FileList) => void;
+    /** Sends the role a request to add one person by LinkedIn link or by hand. */
+    onAddCandidate?: (message: string) => void;
     /** The role's ticked people and what can be asked about them in its chat. */
     selectionActions?: { roleTitle: string; onAskChat?: (message: string) => void };
   },
@@ -68,6 +71,7 @@ export function ContactsTab(
   const { t } = useLingui();
   const detail = useRecruitingDetail();
   const importInput = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
   const { sourced } = props;
   const [lookupReload, setLookupReload] = useState(0);
   const saved = useSavedCorrespondence(
@@ -261,11 +265,20 @@ export function ContactsTab(
           <Trans>Showing the first {rows.length}</Trans>
         </p>
       ) : null}
+      {props.onAddCandidate ? (
+        <Button size="sm" variant="outline" className="ml-auto" onClick={() => setAdding(true)}>
+          <UserPlus size={14} aria-hidden />
+          <Trans>Add candidate</Trans>
+        </Button>
+      ) : null}
+      {props.onAddCandidate ? (
+        <AddCandidateDialog open={adding} onOpenChange={setAdding} onAdd={props.onAddCandidate} />
+      ) : null}
       {props.onImport ? (
         <Button
           size="sm"
           variant="outline"
-          className="ml-auto"
+          className={props.onAddCandidate ? undefined : "ml-auto"}
           onClick={() => importInput.current?.click()}
         >
           <Upload size={14} aria-hidden />
@@ -289,7 +302,7 @@ export function ContactsTab(
         <Button
           size="sm"
           variant="outline"
-          className={props.onImport ? undefined : "ml-auto"}
+          className={props.onImport || props.onAddCandidate ? undefined : "ml-auto"}
           onClick={props.onRefine}
         >
           <Sparkles size={14} aria-hidden />

@@ -43,6 +43,7 @@ export function RecruitingEvidenceTab({
     refreshSignal,
     onDiscussCandidate,
     onImportFile,
+    onAddCandidate,
     presentation,
     view,
     shortlistFilterId,
@@ -285,6 +286,7 @@ export function RecruitingEvidenceTab({
             <ContactsTab
               selectionActions={{ roleTitle: workspace.role.title, onAskChat: model.onAskChat }}
               onImport={onImportFile}
+              onAddCandidate={onAddCandidate}
               shortlistWeekFilter={shortlistWeekFilter}
               onClearShortlistWeekFilter={onClearShortlistWeekFilter}
               roleId={workspace.role.id}
