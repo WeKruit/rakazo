@@ -872,16 +872,31 @@ export const StandingChoicesSchema = z.object({
       groupId: Id.nullable(),
     }),
   ),
-  /** The account preferences file (roleTitle null) and each open role's own preferences file. */
+  /**
+   * The account preferences file (roleTitle null, always listed; documentId null and revision 0
+   * until it is first written) and each open role's own preferences file.
+   */
   preferences: z.array(
     z.object({
       roleTitle: z.string().nullable(),
       roleId: Id.nullable(),
       groupId: Id.nullable(),
+      documentId: Id.nullable(),
       path: z.string(),
       content: z.string(),
       revision: z.number().int(),
-      updatedAt: z.string(),
+      updatedAt: z.string().nullable(),
+    }),
+  ),
+  /** Each open role's soft requirements: its nice-to-haves and ideal people, companies and industries. */
+  roles: z.array(
+    z.object({
+      roleId: Id,
+      roleTitle: z.string(),
+      niceToHaves: z.array(z.string()),
+      idealPeople: z.array(z.object({ name: z.string().nullable(), linkedinUrl: z.string() })),
+      idealCompanies: z.array(z.string()),
+      idealIndustries: z.array(z.string()),
     }),
   ),
 });

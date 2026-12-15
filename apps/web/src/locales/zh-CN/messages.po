@@ -7155,8 +7155,48 @@ msgstr "{total, plural, other {列出 # 人}}"
 msgid "{0, plural, one {# paper} other {# papers}}"
 msgstr "{0, plural, other {# 篇论文}}"
 
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Ideal candidates"
+msgstr "理想候选人"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "This role changed meanwhile. Refresh and try again."
+msgstr "岗位期间已被修改，请刷新后重试。"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Paste the person's profile link."
+msgstr "请粘贴这个人的个人主页链接。"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Remove {label}"
+msgstr "移除 {label}"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Reasons appear once the profile is read."
+msgstr "读取资料后会显示理由。"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Industries"
+msgstr "行业"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Kind"
+msgstr "类型"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Person (profile link)"
+msgstr "人选（主页链接）"
+
+#: src/pages/recruiting/RoleIdeals.tsx
+msgid "Ideal"
+msgstr "理想项"
+
 msgid "Their own words, from their profile"
 msgstr "原话，来自其个人资料"
 
 msgid "{0, plural, one {# award} other {# awards}}"
 msgstr "{0, plural, other {# 个奖项}}"
+
+#: src/components/EmailBodyContent.tsx
+msgid "Show quoted text"
+msgstr "显示引用的内容"

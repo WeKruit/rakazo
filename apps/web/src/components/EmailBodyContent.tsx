@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { isHtmlEmailBody } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 
@@ -103,21 +104,64 @@ function renderNode(node: Node, key: string, inLink: boolean): ReactNode {
   );
 }
 
+/** Earlier mail quoted at the end of a reply, folded the way mail clients fold it. */
+function QuotedHistory({ children }: { children: ReactNode }) {
+  const { t } = useLingui();
+  return (
+    <details className="group mt-2">
+      <summary
+        aria-label={t`Show quoted text`}
+        className="inline-flex cursor-pointer list-none rounded border px-1.5 leading-4 text-muted-foreground"
+      >
+        …
+      </summary>
+      <div className="mt-2 border-s-2 ps-3 text-muted-foreground">{children}</div>
+    </details>
+  );
+}
+
+/** Where a plain body's trailing run of "> " quoted lines starts, or -1 when it has none. */
+function quotedTailStart(lines: readonly string[]): number {
+  let start = lines.length;
+  while (start > 0 && (lines[start - 1]!.startsWith(">") || !lines[start - 1]!.trim())) start--;
+  while (start < lines.length && !lines[start]!.trim()) start++;
+  return lines.slice(start).filter((line) => line.startsWith(">")).length >= 2 ? start : -1;
+}
+
 /**
  * An email body as the person reading it sees it: an HTML body shows its formatting and links,
- * never its source; a plain body keeps its line breaks and links.
+ * never its source; a plain body keeps its line breaks and links. Quoted earlier mail at the end
+ * is folded behind "…".
  */
 export function EmailBodyContent({ body, className }: { body: string; className?: string }) {
-  if (!isHtmlEmailBody(body))
+  if (!isHtmlEmailBody(body)) {
+    const lines = body.split("\n");
+    const quoted = quotedTailStart(lines);
     return (
       <div className={`whitespace-pre-wrap break-words ${className ?? ""}`}>
-        {linkedText(body, "text")}
+        {linkedText(quoted < 0 ? body : lines.slice(0, quoted).join("\n").trimEnd(), "text")}
+        {quoted < 0 ? null : (
+          <QuotedHistory>{linkedText(lines.slice(quoted).join("\n"), "quoted")}</QuotedHistory>
+        )}
       </div>
     );
+  }
   const document = new DOMParser().parseFromString(body, "text/html");
+  const nodes = [...document.body.childNodes];
+  // A reply's quoted history is its last block: a quote, or a client's quote wrapper.
+  let last = nodes.length - 1;
+  while (last >= 0 && nodes[last]!.nodeType === Node.TEXT_NODE && !nodes[last]!.textContent?.trim())
+    last--;
+  const tail = nodes[last];
+  const quoted =
+    last > 0 &&
+    tail instanceof Element &&
+    (tail.tagName === "BLOCKQUOTE" || tail.classList.contains("gmail_quote"));
+  const shown = quoted ? nodes.slice(0, last) : nodes;
   return (
     <div className={`break-words [overflow-wrap:anywhere] ${className ?? ""}`}>
-      {[...document.body.childNodes].map((node, index) => renderNode(node, `n${index}`, false))}
+      {shown.map((node, index) => renderNode(node, `n${index}`, false))}
+      {quoted ? <QuotedHistory>{renderNode(tail, "quoted", false)}</QuotedHistory> : null}
     </div>
   );
 }
