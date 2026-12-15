@@ -258,6 +258,32 @@ export function RecruitingEvidenceTab({
               </label>
             ) : null}
           </div>
+          {candidatePage?.searches && !filteredShortlistWeek ? (
+            <fieldset className="flex flex-wrap gap-1" aria-label={t`Searches`}>
+              {candidatePage.searches.map((search, index) => (
+                <Button
+                  key={search.id}
+                  size="sm"
+                  variant={candidatePage.search === search.id ? "secondary" : "ghost"}
+                  aria-pressed={candidatePage.search === search.id}
+                  title={new Date(search.startedAt).toLocaleString()}
+                  onClick={() =>
+                    setCandidateFilters((current) => ({ ...current, search: search.id }))
+                  }
+                >
+                  <Trans>Search {index + 1}</Trans>
+                </Button>
+              ))}
+              <Button
+                size="sm"
+                variant={candidatePage.search ? "ghost" : "secondary"}
+                aria-pressed={!candidatePage.search}
+                onClick={() => setCandidateFilters((current) => ({ ...current, search: "all" }))}
+              >
+                <Trans>All searches</Trans>
+              </Button>
+            </fieldset>
+          ) : null}
           {!contactsView && !(presentation === "workspace" && view === "shortlist") ? (
             <fieldset className="flex gap-1" aria-label={t`Saved candidates`}>
               <Button
@@ -312,7 +338,8 @@ export function RecruitingEvidenceTab({
                   (!candidateFilters.rankingGroup ||
                     candidateFilters.rankingGroup === "unscored") &&
                   !candidateFilters.shortlisted &&
-                  !candidateFilters.sourceEffectId,
+                  !candidateFilters.sourceEffectId &&
+                  !candidatePage?.search,
                 query: candidateFilters.query,
                 selectedKey: selection?.candidateKey,
                 ready: candidateFresh && shortlistPending === null,

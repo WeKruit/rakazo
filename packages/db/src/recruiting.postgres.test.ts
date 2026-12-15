@@ -3977,6 +3977,54 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(byName.sortAvailability).toMatchObject({ rank: true, score: true });
   });
 
+  it("lists the newest search's people by default and each earlier search on its own", async () => {
+    const { f, prepared } = await mappedResearchFixture();
+    for (const [key, day] of [
+      ["first", "17"],
+      ["second", "18"],
+      ["third", "19"],
+    ] as const)
+      await recordCandidatePage(
+        f,
+        prepared,
+        `searches-${key}`,
+        [canonicalCandidateRow(`Search ${key}`, `https://www.linkedin.com/in/search-${key}`)],
+        { observedAt: new Date(`2026-10-${day}T00:00:00Z`), cursor: `searches-${key}` },
+      );
+    const roleId = f.role.role.id;
+    for (const [id, seq, at] of [
+      ["searches-ask-1", 1, "2026-10-16T12:00:00Z"],
+      ["searches-ask-2", 2, "2026-10-18T12:00:00Z"],
+    ] as const)
+      await prisma.recruitingSearchRequest.create({
+        data: { roleId, sourceMessageId: id, sourceSeq: seq, target: 10, afterRound: 0, createdAt: new Date(at) },
+      });
+    const keys = async (search?: string) => {
+      const page = await recruiting.listRecruitingCandidates(prisma, actor, {
+        roleId,
+        sort: "name",
+        ...(search ? { search } : {}),
+      });
+      return { keys: page.items.map((item) => item.candidateKey), page };
+    };
+    const latest = await keys("latest");
+    expect(latest.keys).toEqual(["linkedin:/in/search-third"]);
+    expect(latest.page.search).toBe("searches-ask-2");
+    expect(latest.page.searches?.map((search) => search.id)).toEqual([
+      "searches-ask-1",
+      "searches-ask-2",
+    ]);
+    expect((await keys("searches-ask-1")).keys).toEqual([
+      "linkedin:/in/search-first",
+      "linkedin:/in/search-second",
+    ]);
+    const all = await keys("all");
+    expect(all.keys).toHaveLength(3);
+    expect(all.page.search).toBeNull();
+    // Callers that name no search, such as the agent's tools, keep reading everyone.
+    expect((await keys()).page.searches).toBeUndefined();
+  });
+
   it("keeps historical grading batches accessible without counting their self-scores as Exa", async () => {
     const { f, prepared } = await mappedResearchFixture();
     const row = (key: string, score: number) => ({

@@ -14,6 +14,8 @@ export const ListRecruitingCandidatesInput = z.strictObject({
   shortlisted: z.boolean().optional(),
   shortlistedSince: z.iso.datetime().optional(),
   sourceEffectId: RecruitingId.optional(),
+  /** One search on the role (a returned `searches` id), "latest" for the newest, "all" for everyone. */
+  search: RecruitingId.optional(),
   rankingGroup: RecruitingCandidateRankingGroupSchema.optional(),
   sort: z.enum(["name", "recent", "rank", "tier", "score", "ranking"]).optional(),
   /** The person's one server-computed state for the role's current requirements. */

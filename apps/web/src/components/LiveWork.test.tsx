@@ -265,9 +265,8 @@ it("offers an email after a search runs a minute, for this search or always", as
   act(() => vi.advanceTimersByTime(20_000));
   const offer = container.querySelector('[data-testid="long-search-offer"]');
   expect(offer?.textContent).toContain("Email you when it's done?");
-  act(() => offer!.querySelector<HTMLElement>('[role="checkbox"]')!.click());
   await act(async () =>
-    [...offer!.querySelectorAll("button")].find((b) => b.textContent === "Email me")!.click(),
+    [...offer!.querySelectorAll("button")].find((b) => b.textContent === "Always email me")!.click(),
   );
   expect(choose).toHaveBeenCalledExactlyOnceWith("email", true);
   view({ ...estimate, longSearch: "email" });
