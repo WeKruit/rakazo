@@ -55,52 +55,55 @@ postgres("talent pool admin listings (PostgreSQL)", () => {
     await pool?.end();
   });
 
-  it("pages people newest first and shows each person's current job and schools", async () => {
+  it("pages people newest first as Contacts rows with their current job and schools", async () => {
     const first = await listAdminPoolPeople(prisma, {});
-    expect(first.people).toHaveLength(50);
-    expect(first.people[0]).toMatchObject({
+    expect(first.items).toHaveLength(50);
+    expect(first.total).toBe(53);
+    expect(first.items[0]).toMatchObject({
       linkedinUrl: "https://www.linkedin.com/in/ada",
-      headline: "Inference engineer",
-      job: { title: "Staff engineer", company: "Acme 100% AI" },
-      schools: ["State University"],
+      title: "Staff engineer",
+      company: "Acme 100% AI",
+      school: "State University",
+      roles: [],
     });
-    expect(first.people[1]).toMatchObject({ linkedinUrl: null, headline: "Robotics lead" });
-    const second = await listAdminPoolPeople(prisma, { pageToken: first.nextPageToken });
-    expect(second.people).toHaveLength(3);
-    expect(second.nextPageToken).toBeUndefined();
-    const ids = [...first.people, ...second.people].map((person) => person.id);
-    expect(new Set(ids).size).toBe(53);
+    expect(first.items[1]).toMatchObject({ linkedinUrl: null, title: "Lead" });
+    const second = await listAdminPoolPeople(prisma, { cursor: first.nextCursor! });
+    expect(second.items).toHaveLength(3);
+    expect(second.nextCursor).toBeNull();
+    const keys = [...first.items, ...second.items].map((person) => person.personKey);
+    expect(new Set(keys).size).toBe(53);
   });
 
-  it("filters people by words and by organization", async () => {
-    const words = await listAdminPoolPeople(prisma, { query: "inference" });
-    expect(words.people.map((person) => person.linkedinUrl)).toEqual([
-      "https://www.linkedin.com/in/ada",
-    ]);
-    const atAcme = await listAdminPoolPeople(prisma, { organizationId: ACME });
-    expect(atAcme.people.map((person) => person.headline)).toEqual([
-      "Inference engineer",
-      "Robotics lead",
-    ]);
+  it("filters people by words, company, school and job title", async () => {
+    const words = await listAdminPoolPeople(prisma, { filters: { query: "inference" } });
+    expect(words.items.map((person) => person.personKey)).toEqual(["linkedin:/in/ada"]);
+    const atAcme = await listAdminPoolPeople(prisma, { filters: { company: "100%" } });
+    expect(atAcme.items.map((person) => person.personKey)).toEqual(["linkedin:/in/ada", "crm:42"]);
+    expect(atAcme.total).toBe(2);
+    const school = await listAdminPoolPeople(prisma, { filters: { school: "state" } });
+    expect(school.items.map((person) => person.personKey)).toEqual(["linkedin:/in/ada"]);
+    const title = await listAdminPoolPeople(prisma, { filters: { title: "staff" } });
+    expect(title.items.map((person) => person.personKey)).toEqual(["linkedin:/in/ada"]);
   });
 
   it("lists companies and schools by how many pool people they have", async () => {
     const companies = await listAdminOrganizations(prisma, { kind: "company" });
-    expect(companies.organizations.map((row) => [row.name, row.people])).toEqual([
+    expect(companies.items.map((row) => [row.name, row.people])).toEqual([
       ["Globex", 52],
       ["Acme 100% AI", 2],
     ]);
+    expect(companies).toMatchObject({ total: 2, nextCursor: null });
+    const firstOnly = await listAdminOrganizations(prisma, { kind: "company", limit: 1 });
+    expect(firstOnly).toMatchObject({ total: 2, nextCursor: "1" });
     const schools = await listAdminOrganizations(prisma, { kind: "school" });
-    expect(schools.organizations.map((row) => [row.name, row.people])).toEqual([
-      ["State University", 1],
-    ]);
+    expect(schools.items.map((row) => [row.name, row.people])).toEqual([["State University", 1]]);
     // A typed % is a literal character, and industry words match too.
     const percent = await listAdminOrganizations(prisma, { kind: "company", query: "100%" });
-    expect(percent.organizations.map((row) => row.name)).toEqual(["Acme 100% AI"]);
+    expect(percent.items.map((row) => row.name)).toEqual(["Acme 100% AI"]);
     const industry = await listAdminOrganizations(prisma, {
       kind: "company",
       query: "semiconductors",
     });
-    expect(industry.organizations.map((row) => row.name)).toEqual(["Globex"]);
+    expect(industry.items.map((row) => row.name)).toEqual(["Globex"]);
   });
 });

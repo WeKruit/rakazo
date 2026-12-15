@@ -360,7 +360,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             onClick={() => {
               setMenuOpen(false);
               setMobileSidebarOpen(false);
-              navigate("/app/admin");
+              navigate("/app?view=admin");
             }}
           >
             <ShieldCheck className="text-muted-foreground" strokeWidth={1.75} />
