@@ -13,8 +13,10 @@ import { ArrowUpRight, Mail, PanelLeftOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
+import { writeComposerDraft } from "../../lib/composer-draft";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
+import type { InboxReplyThread } from "./AccountInbox";
 import { AccountInbox } from "./AccountInbox";
 import { AllContacts } from "./AllContacts";
 import { InterviewCalendar } from "./InterviewCalendar";
@@ -458,6 +460,33 @@ export function AccountRecruitingView({
   };
   const workView = view === "tasks" || view === "routines";
   const globalChat = groups.find((group) => group.id.startsWith("recruiting-global-"));
+  // Replies to several people are one request: in their role's chat when they share one, else in
+  // Kruit's, which hands each role its part. The recruiter reviews and sends the draft.
+  const replyTogether = (threads: readonly InboxReplyThread[]) => {
+    const roleIds = [...new Set(threads.map((thread) => thread.roleId))];
+    const roleGroup =
+      roleIds.length === 1
+        ? page?.roles.find((item) => item.id === roleIds[0])?.groupId
+        : undefined;
+    const groupId = roleGroup ?? globalChat?.id;
+    if (!groupId) return;
+    const titleOf = (id: string) => page?.roles.find((item) => item.id === id)?.title ?? "";
+    const lines = threads.map((thread) =>
+      [
+        `- ${thread.name}`,
+        thread.email ? `<${thread.email}>` : "",
+        thread.subject ? `"${thread.subject}"` : "",
+        roleGroup ? "" : `(${titleOf(thread.roleId)})`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+    writeComposerDraft(
+      `group:${groupId}`,
+      `${t`Draft replies to the latest emails from these people:`}\n${lines.join("\n")}`,
+    );
+    navigate(`/app/g/${encodeURIComponent(groupId)}?view=conversation`);
+  };
   const candidateView = view === "contacts" || view === "shortlist";
   const viewLink = (nextView: string) => {
     const next = new URLSearchParams(params);
@@ -823,6 +852,7 @@ export function AccountRecruitingView({
                     clearMailAnchor();
                   }}
                   filter={mailState}
+                  onReplyTogether={replyTogether}
                   onFilterChange={(value) => {
                     setMailState(value);
                     clearMailAnchor();
