@@ -785,11 +785,9 @@ export const builtinAgentTools: ConnectorTool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        url: { type: "string", description: "Page URL (http or https)." },
-        maxChars: {
-          type: "number",
-          description: "Max characters of body text (default 8000, up to 50000).",
-        },
+        url: { type: "string" },
+        maxChars: { type: "number", description: "Default 8000, max 50000." },
+        startIndex: { type: "number", description: "Default 0." },
       },
       required: ["url"],
     },
