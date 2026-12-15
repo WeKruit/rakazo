@@ -256,7 +256,7 @@ export function createClaudeToolServer(
             {
               name: "open_recruiting_chat",
               description:
-                "Open the selected existing recruiting conversation and deliver the selected recruiter message to it (assignmentDispatched); when that is false, send it to the address with native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>.",
+                "Open the selected existing recruiting conversation and deliver the selected recruiter message to it (assignmentDispatched); when that is false, send it to the address with native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>. A change the recruiter asks for to a role or its people goes to a role: archiving goes to that role, and a person's Contacts tags or notes to a role the person is in (recruiting_candidates contacts lists their roles).",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -288,18 +288,6 @@ export function createClaudeToolServer(
               inputSchema: {
                 type: "object" as const,
                 properties: { roleId: { type: "string", minLength: 1 } },
-                additionalProperties: false,
-              },
-            },
-            {
-              _meta: { "anthropic/alwaysLoad": true },
-              name: "archive_role",
-              description:
-                "Archive an open role and its conversation, as the sidebar's Archive does; restore_role brings it back. Pass its exact roleId.",
-              inputSchema: {
-                type: "object" as const,
-                properties: { roleId: { type: "string", minLength: 1 } },
-                required: ["roleId"],
                 additionalProperties: false,
               },
             },
@@ -486,7 +474,7 @@ export function createClaudeToolServer(
       });
       return decision("allow");
     }
-    if ((name === "new_role" || name === "restore_role" || name === "archive_role") && peer.title === "kruit") {
+    if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
       const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string; originalTermsUnchanged?: unknown };
       const original = source(args.recruiterMessageId);
       if (!original)
@@ -718,6 +706,11 @@ export function createClaudeToolServer(
               return undefined;
             });
           bindSource?.(item.run.id, to, forwarded, false, delivered);
+          // The forward's result is answered in the role's conversation: its card opens that exact
+          // role, as delegate_work shows one after giving work (AGENTS.md: acknowledge and open
+          // that role's full conversation; stage 12-15: 4 roles shared one name).
+          const card = delivered && (await peer.roleCard(to));
+          if (card) await item.run.showRole(card, `forward-role:${delivered}`);
         }
       }
       return {
@@ -728,11 +721,6 @@ export function createClaudeToolServer(
           },
         ],
       };
-    }
-    if (item.name === "archive_role") {
-      const { roleId } = item.args;
-      if (typeof roleId !== "string" || !roleId) throw new Error("A saved role ID is required.");
-      return { content: [{ type: "text", text: JSON.stringify(await peer.archiveRole(roleId)) }] };
     }
     if (item.name === "restore_role") {
       const { roleId } = item.args;
