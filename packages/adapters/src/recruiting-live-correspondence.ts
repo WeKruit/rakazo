@@ -463,6 +463,8 @@ export async function refreshRecruitingCorrespondence(
   const planCandidate = (plan: (typeof plans.plans)[number]) =>
     plan.candidate.candidateKey ?? candidateByEmail.get(plan.candidate.email.toLowerCase());
   const bookingCandidates = new Map<string, string>();
+  // The address each plan booked its candidate by, for a person not saved in the role.
+  const bookingEmails = new Map<string, string>();
   for (const plan of plans.plans) {
     if (plan.bookingEventId) {
       const eventId = `${plan.calendar.sourceId}:${plan.bookingEventId}`;
@@ -470,6 +472,7 @@ export async function refreshRecruitingCorrespondence(
       planBookingIds.set(`plan:${plan.id}`, eventId);
       const candidateKey = planCandidate(plan);
       if (candidateKey) bookingCandidates.set(eventId, candidateKey);
+      bookingEmails.set(eventId, plan.candidate.email.toLowerCase());
     }
   }
   // An interview booked from this role's conversation is the role's whoever its guests are, so a
@@ -508,6 +511,7 @@ export async function refreshRecruitingCorrespondence(
       id: `plan:${plan.id}`,
       roleAssociation: "booking",
       ...(candidateKey ? { candidateKey } : {}),
+      candidateEmail: plan.candidate.email.toLowerCase(),
       kind: "event",
       title: `${plan.candidate.name} · ${plan.roleTitle}`,
       start: plan.calendar.start,
@@ -552,6 +556,7 @@ export async function refreshRecruitingCorrespondence(
       id,
       roleAssociation: bookingIds.has(id) ? "booking" : "contact",
       ...(candidateKey ? { candidateKey } : {}),
+      ...(bookingEmails.has(id) ? { candidateEmail: bookingEmails.get(id) } : {}),
       kind: "event",
       title: row.summary ?? null,
       start: record(row.start)?.dateTime,

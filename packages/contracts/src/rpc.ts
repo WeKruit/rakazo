@@ -209,6 +209,10 @@ import {
 } from "./recruiting-inbox.js";
 import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.js";
 import {
+  ListRecruitingInterviewOutcomesInput,
+  ListRecruitingInterviewOutcomesOutput,
+  RecordRecruitingInterviewOutcomeInput,
+  RecruitingInterviewOutcomeRecordSchema,
   RecruitingSchedulingPlanInputSchema,
   RecruitingSchedulingPlanSchema,
   RecruitingSchedulingSlotSchema,
@@ -1131,6 +1135,14 @@ export const appContract = {
         }),
       )
       .output(recruitingWorkspace),
+    interviewOutcomes: {
+      list: oc
+        .input(ListRecruitingInterviewOutcomesInput)
+        .output(ListRecruitingInterviewOutcomesOutput),
+      record: oc
+        .input(RecordRecruitingInterviewOutcomeInput)
+        .output(RecruitingInterviewOutcomeRecordSchema),
+    },
     reminders: {
       list: oc.input(ListRecruitingRemindersInput).output(ListRecruitingRemindersOutput),
       create: oc.input(CreateRecruitingReminderInput).output(RecruitingReminderSchema),

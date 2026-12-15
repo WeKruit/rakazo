@@ -375,3 +375,72 @@ it("sends a move or cancel of an upcoming interview to the role as the recruiter
     expect.stringMatching(/^Cancel the interview "Later" with candidate@example\.test on .+\. Delete the existing calendar event/),
   );
 });
+
+it("numbers each candidate's rounds and asks for the outcome of an ended interview", async () => {
+  const { InterviewSchedule } = await import("./InterviewSchedule");
+  const record = vi.fn(async () => undefined);
+  const events = [
+    source({ id: "r1", title: "Screen", start: "2026-10-01T09:00:00Z", end: "2026-10-01T09:30:00Z", candidateKey: "sourced:a" }),
+    source({ id: "off", title: "Off", start: "2026-10-05T09:00:00Z", end: "2026-10-05T09:30:00Z", candidateKey: "sourced:a", status: "cancelled" }),
+    source({ id: "r2", title: "Onsite", start: "2026-10-20T09:00:00Z", end: "2026-10-20T10:00:00Z", candidateKey: "sourced:a" }),
+    source({ id: "r3", title: "Final", start: "2026-10-23T09:00:00Z", end: "2026-10-23T10:00:00Z", candidateKey: "sourced:a" }),
+  ];
+  const outcomes = new Map([
+    [
+      "role-1:r1",
+      {
+        roleId: "role-1",
+        eventId: "r1",
+        candidateKey: "sourced:a",
+        round: 1,
+        outcome: "advance" as const,
+        feedback: "Clear communicator",
+        nextStep: "Onsite with the team",
+        recordedBy: "recruiter" as const,
+        recordedAt: "2026-10-01T10:00:00Z",
+      },
+    ],
+  ]);
+  await act(async () =>
+    root.render(
+      <InterviewSchedule
+        events={events}
+        now={now}
+        timeZone="UTC"
+        roleId="role-1"
+        outcomes={outcomes}
+        onRecordOutcome={record}
+      />,
+    ),
+  );
+  const rowText = (title: string) =>
+    [...element.querySelectorAll("li")].find((node) => node.querySelector("p.font-medium")?.textContent === title)!
+      .textContent;
+  // The cancelled interview is not a round; the next one is round 2.
+  expect(rowText("Screen")).toContain("Round 1");
+  expect(rowText("Screen")).toContain("Next round");
+  expect(rowText("Screen")).toContain("Next step: Onsite with the team");
+  expect(rowText("Off")).not.toContain("Round");
+  expect(rowText("Onsite")).toContain("Round 2");
+  expect(rowText("Onsite")).toContain("Feedback needed");
+  // Upcoming interviews have a round but nothing to record yet.
+  expect(rowText("Final")).toContain("Round 3");
+  expect(rowText("Final")).not.toContain("Feedback needed");
+  expect([...element.querySelectorAll("button")].filter((node) => node.textContent === "Record outcome")).toHaveLength(1);
+  await act(async () => button("Record outcome").click());
+  const select = element.querySelector<HTMLSelectElement>('select[aria-label="Outcome"]')!;
+  const textarea = element.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "pass");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "Not senior enough");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Save").click());
+  expect(record).toHaveBeenCalledWith({
+    roleId: "role-1",
+    eventId: "r2",
+    outcome: "pass",
+    feedback: "Not senior enough",
+  });
+});
