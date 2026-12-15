@@ -698,3 +698,5 @@ that repeats into the existing line instead of adding another.
 - 12-15: the all-roles Interview page read five roles per page, so a booked interview on a later page showed under other roles that matched only the recruiter's own calendar address. A list the recruiter reads as "all" reads every role, and the calendar owner (`self`/`organizer`) never links an event to a role.
 
 - 2026-12-15: A PR said it added 8 characters to the Main tool budget, measured against a stale base; after the base merged main it added 806 and pushed Main over. Rule: measure a budget change on the current base and the head in the same run, with the generated clients rebuilt, and quote both numbers.
+
+- 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
