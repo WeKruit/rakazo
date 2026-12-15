@@ -1,6 +1,27 @@
 import { Trans } from "@lingui/react/macro";
 import { FileText } from "lucide-react";
+import type { ReactNode } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+
+/**
+ * The role's main actions (job brief, role chat), supplied by the shell. A page header that
+ * shows them claims them, so the shell shows them on its own only where no header does.
+ */
+export const RoleActionsContext = createContext<{
+  actions: ReactNode;
+  claim: () => () => void;
+} | null>(null);
+
+/** The role's main actions at the end of a page's title row. */
+export function RoleActions() {
+  const slot = useContext(RoleActionsContext);
+  const claim = slot?.claim;
+  useEffect(() => claim?.(), [claim]);
+  return slot?.actions ? (
+    <div className="ms-auto flex shrink-0 items-center gap-2">{slot.actions}</div>
+  ) : null;
+}
 
 /** Pages that are the role's own conversation: its job brief opens over the role's Candidates. */
 const CONVERSATION_VIEWS = new Set([null, "conversation", "brief", "feedback"]);
