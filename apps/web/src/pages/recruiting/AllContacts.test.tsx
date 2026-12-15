@@ -71,10 +71,13 @@ it("reveals secondary fields without refetching contacts and retains them when p
     expect(headers()).toEqual([
       "",
       "Name",
+      "Contact",
       "Profiles",
       "Roles",
       "Current role",
       "Company",
+      "Industry",
+      "Skills",
       "Status",
       "Last contacted",
     ]);

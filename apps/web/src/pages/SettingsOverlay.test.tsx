@@ -38,8 +38,6 @@ async function mount(isDeploymentOwner: boolean, initialSection: SettingsSection
     root!.render(
       <SettingsOverlay
         name="Example user"
-        avatarStyle="organic"
-        onAvatarStyleChange={async () => {}}
         onUsageOpen={() => {}}
         onClose={() => {}}
         isDeploymentOwner={isDeploymentOwner}

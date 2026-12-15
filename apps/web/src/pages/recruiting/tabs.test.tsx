@@ -234,8 +234,8 @@ it("lists the role's CRM contacts with stage and saved email status", async () =
     row.textContent?.includes("Ada"),
   );
   expect(ada?.textContent).toContain("Screening");
-  // Contact fields and lookups belong to the person's panel, not the row.
-  expect(ada?.textContent).not.toContain("ada@example.com");
+  // The row shows the saved address in its own Contact column (user 12-15); lookups stay in the panel.
+  expect(ada?.textContent).toContain("ada@example.com");
   expect(view.textContent).not.toContain("crm-source");
   expect(view.textContent).not.toContain(ADA);
 });

@@ -132,3 +132,10 @@ export const CompanyLogo = memo(function CompanyLogo({
     />
   );
 });
+
+/** Where an organization's name links: its supplied page, else the site our API found for it. */
+export function useOrganizationHref(name: string, href: string | null, host?: string | null) {
+  const found = useCompanySite(name, !href && !host);
+  const site = host ?? found.host;
+  return href ?? (site ? `https://${site}/` : null);
+}

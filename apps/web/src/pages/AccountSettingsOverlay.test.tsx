@@ -123,8 +123,6 @@ it("lets a deployment owner opt in to developer diagnostics", async () => {
       root.render(
         <GeneralSettingsPanels
           name="Jamie"
-          avatarStyle="robot"
-          onAvatarStyleChange={async () => undefined}
           isDeploymentOwner
         />,
       );
@@ -167,8 +165,6 @@ it("does not offer diagnostics to a non-owner with a saved enabled preference", 
       root.render(
         <GeneralSettingsPanels
           name="Jamie"
-          avatarStyle="robot"
-          onAvatarStyleChange={async () => undefined}
           isDeploymentOwner={false}
         />,
       );
@@ -191,8 +187,6 @@ it("turns loading web images on and off from the settings toggle", async () => {
       root.render(
         <GeneralSettingsPanels
           name="Jamie"
-          avatarStyle="robot"
-          onAvatarStyleChange={async () => undefined}
         />,
       );
     });
@@ -232,8 +226,6 @@ it.each([undefined, true, false])("respects the password-change policy (%s)", as
       root.render(
         <GeneralSettingsPanels
           name="Test"
-          avatarStyle="robot"
-          onAvatarStyleChange={async () => undefined}
         />,
       ),
     );
@@ -255,8 +247,6 @@ it("updates the Enter preference from Settings and reflects external changes", a
       root.render(
         <GeneralSettingsPanels
           name="Test"
-          avatarStyle="robot"
-          onAvatarStyleChange={async () => undefined}
         />,
       );
     });

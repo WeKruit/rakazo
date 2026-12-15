@@ -1,4 +1,4 @@
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { type RecruitingRequestProgress, verifiedRequestCount } from "@rakazo/contracts";
 
 /** Show the find-N request's one count (P5) alongside current search activity; the saved role
@@ -11,15 +11,21 @@ export function SearchRequestProgress({
   progress: RecruitingRequestProgress;
   showBudget?: boolean;
 }) {
+  const { t } = useLingui();
   const target = progress.requestId ? progress.target : null;
   const found = verifiedRequestCount(progress);
   const hasCount = target !== null || progress.shortlistedCount !== undefined;
   return (
     <>
       {target !== null ? (
-        <span data-count="request" data-count-value={found} data-count-scope="role">
+        <span
+          data-count="request"
+          data-count-value={found}
+          data-count-scope="role"
+          title={t`Counted toward the target: meets the must-haves, or graded Strong or Promising with no must-have contradicted. The list below also shows everyone else the search found.`}
+        >
           <Trans>
-            {found} found · target {target}
+            {found} counted · target {target}
           </Trans>
         </span>
       ) : hasCount ? (

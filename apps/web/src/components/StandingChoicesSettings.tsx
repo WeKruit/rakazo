@@ -69,6 +69,8 @@ export function StandingChoicesSettings() {
       ]
     : [];
   const empty = choices && !rows.length && !choices.preferences.length;
+  // Shown only once the recruiter has made a standing choice, so it can be listed and removed.
+  if (!error && (!choices || empty)) return null;
 
   return (
     <section

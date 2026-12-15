@@ -38,6 +38,7 @@ export type {
 } from "./recruiting/workspace-types";
 
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { recruitingCriterionText } from "@rakazo/contracts";
 import { Button, Tabs, TabsList, TabsTrigger } from "@rakazo/ui-web";
 import { RefreshCw, X } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -45,7 +46,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { authClient } from "../lib/auth";
 import type { RecruitingPanelState } from "../lib/right-panel-state";
 import { RetryNotice } from "./recruiting/RetryNotice";
-import { RoleDetailsMenu } from "./recruiting/RoleDetailsMenu";
+import { MustHavesLine, RoleDetailsMenu } from "./recruiting/RoleDetailsMenu";
 import { TabLoading } from "./recruiting/shared";
 
 // Reset all fetched records when navigation changes the source thread, even before its reads finish.
@@ -90,12 +91,11 @@ function NativeRecruitingPanel(props: Props) {
       key={`${user?.id}:${props.threadId}:${props.botId ?? "group"}`}
       {...props}
       userId={user?.id}
-      ownerName={user?.name}
     />
   );
 }
 
-function RecruitingWorkspace(props: Props & { userId?: string; ownerName?: string }) {
+function RecruitingWorkspace(props: Props & { userId?: string }) {
   const { t } = useLingui();
   const [params] = useSearchParams();
   const model = useRecruitingWorkspace(props);
@@ -160,6 +160,13 @@ function RecruitingWorkspace(props: Props & { userId?: string; ownerName?: strin
             </nav>
             {workspace ? <RoleDetailsMenu /> : null}
           </div>
+          {workspace ? (
+            <MustHavesLine
+              mustHaves={model.criteria
+                .filter((criterion) => criterion.priority === "hard")
+                .map((criterion) => recruitingCriterionText(criterion.expression))}
+            />
+          ) : null}
           {/* Contacts counts every person it lists, search results and CRM records alike. */}
           {shortlistView && candidatePage ? (
             <p>
