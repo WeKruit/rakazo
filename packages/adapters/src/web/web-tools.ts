@@ -35,6 +35,7 @@ export async function webFetchFromTool(
       {
         url,
         maxChars: clampMaxChars(args.maxChars),
+        ...(args.startIndex !== undefined ? { startIndex: Number(args.startIndex) } : {}),
         signal: context.signal,
       },
       context,

@@ -164,12 +164,11 @@ export async function endedInterviewsWithoutOutcome(
       AND t."userId" = e."userId" AND t."activeRecruitingRoleId" = e."roleId"
     LEFT JOIN recruiting_interview_outcomes o ON o."roleId" = e."roleId" AND o."eventId" = e."eventId"
     WHERE o."roleId" IS NULL
-      -- Announced once: the hook's wake key (interview-ended.ts) is on the conversation's inputs.
+      -- Asked once: the outcome card (interview-ended.ts) carries this key as its client nonce.
       AND NOT EXISTS (
-        SELECT 1 FROM conversation_sessions s
-        JOIN session_inputs i ON i."sessionId" = s.id
-        WHERE s."threadId" = r."threadId"
-          AND i.payload->>'wakeKey' = 'interview-ended:' || e."roleId" || ':' || e."eventId"
+        SELECT 1 FROM messages m
+        WHERE m."threadId" = r."threadId"
+          AND m."clientNonce" = 'interview-ended:' || e."roleId" || ':' || e."eventId"
       )
       AND e.event->>'kind' = 'event'
       AND (e.event->>'candidateKey' IS NOT NULL OR e.event->>'candidateEmail' IS NOT NULL)
