@@ -23,7 +23,6 @@ import { linkedinPersonKey, peopleFromResults } from "./profiles.js";
 
 const CONTENTS = "https://api.exa.ai/contents";
 const TIMEOUT_MS = 15_000;
-const PROFILE_TEXT_MAX = 20_000;
 const BATCH = 25;
 const FACTS_QUERY =
   "Every school this person lists under education, and every skill, project, certification, language proficiency, publication, patent, honor or award, course, volunteer role and organization membership this person states on this profile, each in the profile's own words.";
@@ -63,8 +62,20 @@ const FACTS_SCHEMA = {
 type Facts = Omit<RecruitingSavedProfile, "personKey" | "provider" | "fetchedAt">;
 type Evidence = NonNullable<Facts["profileEvidence"]>;
 type Stated = { evidence: Evidence; education: Facts["education"] };
-/** Enough of a company page for its opening summary (industry, what it does). */
-const COMPANY_TEXT_MAX = 3_000;
+/** What a company or school is, as the provider's structured summary of its own page. */
+const COMPANY_SUMMARY = {
+  query: "What this organization does",
+  schema: {
+    type: "object",
+    required: ["industry", "what_it_does"],
+    properties: {
+      industry: { type: "string", description: "The organization's industry, in a few words" },
+      website: { type: "string", description: "The organization's official website URL" },
+      what_it_does: { type: "string", description: "One sentence on what the organization does" },
+    },
+  },
+} as const;
+const SEARCH = "https://api.exa.ai/search";
 type Row = Record<string, unknown>;
 type ReadOptions = { fetch?: typeof globalThis.fetch; apiKey?: string };
 type Attribution = Pick<AdapterContext, "userId" | "spaceId" | "runId">;
@@ -101,12 +112,47 @@ async function readContents(
 
 /** The provider's own result rows, with full profile text, for profile links (search row shape). */
 export function readProfileRows(urls: readonly string[], options: ReadOptions = {}) {
-  return readContents(urls, { text: { maxCharacters: PROFILE_TEXT_MAX } }, options);
+  return readContents(urls, { text: true }, options);
 }
 
-/** The provider's pages for company ids it gave on people's jobs (one contents request per batch). */
+/**
+ * The provider's pages for organization ids it gave on people's jobs and schools (one contents
+ * request per batch), each with its structured summary: industry, website, what it does.
+ */
 export function readCompanyPages(ids: readonly string[], options: ReadOptions = {}) {
-  return readContents(ids, { text: { maxCharacters: COMPANY_TEXT_MAX } }, options);
+  return readContents(ids, { summary: COMPANY_SUMMARY }, options);
+}
+
+/**
+ * The provider's best company page for each organization name whose own id it could not read (the
+ * search keeps several ids for some companies and only one has a page): one company search per
+ * name, with the same structured summary.
+ */
+export async function findCompanyPages(
+  names: readonly string[],
+  options: ReadOptions = {},
+): Promise<{ results: Map<string, Row>; costUsd: number }> {
+  const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
+  const results = new Map<string, Row>();
+  if (!apiKey) return { results, costUsd: 0 };
+  const fetch = options.fetch ?? globalThis.fetch;
+  let costUsd = 0;
+  for (const name of new Set(names)) {
+    const response = await fetch(SEARCH, {
+      method: "POST",
+      redirect: "error",
+      headers: { "x-api-key": apiKey, "content-type": "application/json" },
+      body: JSON.stringify({ query: name, category: "company", numResults: 1, contents: { summary: COMPANY_SUMMARY } }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`company search failed: HTTP ${response.status}`);
+    const body = (await response.json()) as { results?: unknown; costDollars?: { total?: unknown } };
+    const total = Number(body.costDollars?.total);
+    if (Number.isFinite(total) && total > 0) costUsd += total;
+    const first = Array.isArray(body.results) ? (body.results[0] as Row | undefined) : undefined;
+    if (first) results.set(name, first);
+  }
+  return { results, costUsd };
 }
 
 /** Each person's structured profile and full text, by profile key. */
@@ -116,7 +162,8 @@ export async function readPublicProfiles(
 ): Promise<{ profiles: Map<string, PublicProfile>; costUsd: number }> {
   const { results, costUsd } = await readContents(
     urls,
-    { text: { maxCharacters: PROFILE_TEXT_MAX } },
+    // The whole profile (P3: the judge never reads a cut one).
+    { text: true },
     options,
   );
   const profiles = new Map<string, PublicProfile>();

@@ -426,6 +426,7 @@ suite("verified legacy CRM workspace", () => {
       clientLabel: "Client",
       roleLabel: "Live",
       summary: null,
+      archived: false,
     });
     expect(await readSyncedRecruitingCrmRole(prisma, stranger, scope, roleId)).toBeNull();
     expect(await listSyncedRecruitingCrmScopeRoles(prisma, actor, scope)).toEqual([
@@ -439,7 +440,7 @@ suite("verified legacy CRM workspace", () => {
         scope,
         "00000000-0000-4000-8000-0000000000e2",
       ),
-    ).toBeNull();
+    ).toMatchObject({ roleLabel: "Gone", archived: true });
 
     const first = await listSyncedRecruitingCrmRoleCampaigns(prisma, actor, scope, roleId, {
       offset: 0,

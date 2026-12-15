@@ -79,6 +79,7 @@ import {
   ensureComputerWorkspaceLayout,
   estimateCatalogTokenCostUsd,
   executeCandidateContact,
+  executeCandidateEmailLookup,
   executeRecruitingSequence,
   expireComputerControl,
   fillRecruitingRoleProfiles,
@@ -4198,6 +4199,19 @@ export function createRouter(deps: RouterDeps) {
             prisma: deps.prisma,
             connectors: deps.connectors,
             signal: context.signal,
+            stillAuthorized: async () => !context.stillAuthorized || context.stillAuthorized(),
+            reauthorize: () => resolveThreadTarget(deps.prisma, context.actor, input),
+          },
+          context.actor,
+          await resolveThreadTarget(deps.prisma, context.actor, input),
+          input.command,
+        ),
+      ),
+      findEmails: authed.recruiting.findEmails.handler(async ({ context, input }) =>
+        executeCandidateEmailLookup(
+          {
+            prisma: deps.prisma,
+            connectors: deps.connectors,
             stillAuthorized: async () => !context.stillAuthorized || context.stillAuthorized(),
             reauthorize: () => resolveThreadTarget(deps.prisma, context.actor, input),
           },

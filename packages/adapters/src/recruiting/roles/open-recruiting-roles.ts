@@ -11,3 +11,16 @@ export function openRecruitingRoles(actor: { userId: string; spaceId: string }) 
     },
   };
 }
+
+/**
+ * The account's archived roles. Archiving a role also archives its conversation (one state with
+ * the sidebar), so these are not filtered by the conversation's own archive state.
+ */
+export function archivedRecruitingRoles(actor: { userId: string; spaceId: string }) {
+  return {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    archivedAt: { not: null },
+    sourceThread: { userId: actor.userId, spaceId: actor.spaceId },
+  };
+}

@@ -223,8 +223,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     let stableSince = Date.now();
     let shownAt = null;
     for (const until = Date.now() + 30_000; Date.now() < until; await sleep(300)) {
+      // A hidden <main> (the conversation shell under Home) reports its whole textContent from
+      // innerText, skeleton included: settle reads the page the recruiter sees (U12, 12-15); on Home (no visible <main>) it reads the page body, as view does.
       const text = await page
-        .locator("main")
+        .locator("main:visible, body:not(:has(main:visible))")
         .first()
         .innerText()
         .catch(() => "");
@@ -615,7 +617,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     async view(limit = 3500) {
       await settle();
       const panel = await activePanel();
-      const surface = panel ?? page.locator("main, body:not(:has(main))").first();
+      // The visible <main>: the conversation shell stays mounted, hidden, under Home (U12).
+      const surface = panel ?? page.locator("main:visible, body:not(:has(main:visible))").first();
       const { text, chatMessage } = await surface.evaluate(async (surface, limit) => {
         const readText = element => {
           let text = element.innerText;
@@ -669,7 +672,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       }
       const document = openedLink?.status === "read" ? `${openedLink.destination}\n${openedLink.text}`
         : openedLink?.status === "unavailable" ? `Document unavailable: ${openedLink.destination}` : "";
-      const visibleText = [document, eventDetails, disclosure].filter(part =>
+      // The sidebar sits outside <main>; the recruiter sees its role list beside every page.
+      const navigation = page.getByTestId("recruiting-navigation");
+      const sidebar = !panel && await navigation.isVisible().catch(() => false) &&
+        !text.includes((await navigation.innerText()).slice(0, 40)) ? `Sidebar:\n${(await navigation.innerText()).slice(0, 800)}` : "";
+      const visibleText = [document, eventDetails, disclosure, sidebar].filter(part =>
         part && !text.slice(0, limit).includes(part)).concat(text).join("\n\n");
       let excerpt = visibleText.slice(0, limit);
       const inView = chatMessage?.slice(0, Math.floor(limit / 2));
