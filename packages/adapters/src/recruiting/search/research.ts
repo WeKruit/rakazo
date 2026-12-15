@@ -21,6 +21,7 @@ import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import {
   accountSpend,
+  compareFoundEmails,
   IsolationError,
   listRunToolResults,
   lockRecruitingSearchBudget,
@@ -868,7 +869,7 @@ export async function lookedUpContactEmails(
   return (await lookedUpContacts(prisma, actor)).emails;
 }
 
-/** The best saved email for a person: a deliverable one first. */
+/** The best saved email for a person: one without a notice first, then personal before work. */
 export function bestLookedUpEmail(
   found: Map<string, FoundEmail[]>,
   ...profiles: (string | null | undefined)[]
@@ -878,7 +879,7 @@ export function bestLookedUpEmail(
     .flatMap((value) => [linkedinPersonKey(value), value])
     .filter((key): key is string => Boolean(key))
     .flatMap((key) => found.get(key) ?? []);
-  return emails.find((email) => email.status === "DELIVERABLE") ?? emails[0];
+  return emails.toSorted(compareFoundEmails)[0];
 }
 
 export type { RecruitingResearchObservation } from "@rakazo/contracts";

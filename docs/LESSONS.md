@@ -709,3 +709,5 @@ that repeats into the existing line instead of adding another.
 - 12-15: a screenshot sent alone reached the role as no text and no reference, because the attachment note skipped images and artifact_read could not open one; the agent then said it saw no screenshot. Rule: every attachment type goes through one path (one note with its artifactId, one read tool); never special-case a type out of it.
 
 - 2026-12-15: the post-interview hook filtered threads on a column threads do not have (`archivedAt`); `tsc` passed because Prisma `where` objects in adapters are not checked against the generated client here, and the worker threw on stage every sweep. Rule: a new Prisma query runs in a Postgres test before it ships, or lives in the SQL that test already covers.
+
+- 2026-12-15: A PR added web copy to the en and zh-CN catalogs only (extract churned unrelated entries), and `apps/web/src/lib/i18n-catalog.test.ts` failed for every other locale. New copy goes into every locale's catalog, and that test runs before the PR is handed to release.
