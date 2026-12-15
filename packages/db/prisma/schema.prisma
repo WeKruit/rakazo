@@ -2723,6 +2723,9 @@ model RecruitingOutreachPerson {
   lastSentAt DateTime?
   lastReplyAt DateTime?
   nextAt DateTime?
+  /// The mail service's own interest code for this person (1–4 interested or further, negative
+  /// not interested); null while it has none.
+  interest Int?
   observedAt DateTime
 
   @@id([userId, spaceId, mcpServerId, campaignId, email])

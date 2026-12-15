@@ -10,7 +10,7 @@ import {
   NativeSelectOption,
 } from "@rakazo/ui-web";
 import { ArrowUpRight, Mail, PanelLeftOpen } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
 import { writeComposerDraft } from "../../lib/composer-draft";
@@ -24,8 +24,9 @@ import { InterviewCalendar } from "./InterviewCalendar";
 import { InterviewSchedule } from "./InterviewSchedule";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
+import { RoleFunnel } from "./RoleFunnel";
 import { SentPeople } from "./SentPeople";
-import { formatDate, TabLoading, useKeyedRead } from "./shared";
+import { formatDate, RecruitingReadCacheContext, TabLoading, useKeyedRead } from "./shared";
 
 
 // Each role reads its own CRM, mail and calendar records, so a page shows a few roles at a time.
@@ -100,7 +101,18 @@ function withMoreRows(item: AccountItem, update: AccountItem): AccountItem {
 }
 
 /** Which conversations the Emails page lists. */
-export type MailState = "all" | "needs_reply" | "awaiting" | "scheduled";
+export type MailState = "all" | "needs_reply" | "awaiting" | "scheduled" | "interested";
+const MAIL_STATES: readonly MailState[] = [
+  "all",
+  "needs_reply",
+  "awaiting",
+  "scheduled",
+  "interested",
+];
+/** The Emails page tab a link asks for (`mail=`), so a count elsewhere can open its list. */
+function requestedMailState(value: string | null): MailState {
+  return MAIL_STATES.find((state) => state === value) ?? "all";
+}
 
 /** One account-scoped server read; changing a role never opens its conversation. */
 export function AccountRecruitingView({
@@ -132,6 +144,7 @@ export function AccountRecruitingView({
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
+  const readCache = useContext(RecruitingReadCacheContext);
   const requested = params.get("view");
   // Staff's admin view of the internal pools reads none of the account's recruiting pages.
   const adminView = requested === "admin";
@@ -161,7 +174,9 @@ export function AccountRecruitingView({
   const [mailQuery, setMailQuery] = useState(urlQuery);
   const [mailSearch, setMailSearch] = useState(urlQuery.trim());
   useEffect(() => setMailQuery(urlQuery), [urlQuery]);
-  const [mailState, setMailState] = useState<MailState>("all");
+  const requestedMail = params.get("mail");
+  const [mailState, setMailState] = useState<MailState>(requestedMailState(requestedMail));
+  useEffect(() => setMailState(requestedMailState(requestedMail)), [requestedMail]);
   useEffect(() => {
     if (!location.state?.recruitingSearch) return;
     setMailQuery(urlQuery);
@@ -202,7 +217,7 @@ export function AccountRecruitingView({
     view === "routines" ||
       allContacts ||
       adminView ||
-      (globalInbox && (!spaceId || mailState === "scheduled"))
+      (globalInbox && (!spaceId || mailState === "scheduled" || mailState === "interested"))
       ? null
       : readKey,
     async (signal) => {
@@ -497,6 +512,8 @@ export function AccountRecruitingView({
     navigate(`/app/g/${encodeURIComponent(groupId)}?view=conversation`);
   };
   const candidateView = view === "contacts" || view === "shortlist";
+  // A role's own Emails page shows the role's stage counts, as its other pages do.
+  const roleGroupId = roleId ? groups.find((group) => group.roleId === roleId)?.id : undefined;
   const viewLink = (nextView: string) => {
     const next = new URLSearchParams(params);
     next.set("view", nextView);
@@ -561,6 +578,17 @@ export function AccountRecruitingView({
           </NativeSelect>
         ) : null}
       </header>
+      {roleId && view === "inbox" && roleGroupId ? (
+        <div className="-mt-3 mb-4">
+          <RoleFunnel
+            groupId={roleGroupId}
+            groups={groups}
+            readCache={readCache}
+            readCacheScope={accountKey}
+            refreshSignal={refreshSignal}
+          />
+        </div>
+      ) : null}
       {!adminView &&
       (candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId)) ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -884,7 +912,12 @@ export function AccountRecruitingView({
                   onReplyTogether={replyTogether}
                   onFilterChange={(value) => {
                     setMailState(value);
-                    clearMailAnchor();
+                    const next = new URLSearchParams(params);
+                    next.delete("mailThread");
+                    next.delete("mailMessage");
+                    if (value === "all") next.delete("mail");
+                    else next.set("mail", value);
+                    setParams(next, { replace: true });
                   }}
                   empty={
                     indexedMail?.coverage.importsComplete &&
@@ -919,11 +952,13 @@ export function AccountRecruitingView({
                       </Empty>
                     ) : undefined
                   }
-                  scheduled={
+                  peopleList={
                     <SentPeople
                       spaceId={spaceId}
                       {...(role !== "all" ? { roleId: role } : {})}
-                      status="waiting"
+                      {...(mailState === "interested"
+                        ? { interested: true }
+                        : { status: "waiting" as const })}
                       refreshSignal={revision}
                     />
                   }

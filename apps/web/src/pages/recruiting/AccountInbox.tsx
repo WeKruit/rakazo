@@ -49,8 +49,8 @@ type Props = {
   onFilterChange?: (value: MailState) => void;
   /** Shown in place of the conversations when the chosen list has none. */
   empty?: ReactNode;
-  /** The people whose email has not gone out yet, for the Scheduled list. */
-  scheduled?: ReactNode;
+  /** The emailed people's list for the Scheduled and Interested tabs, in place of conversations. */
+  peopleList?: ReactNode;
   onOpenProfile?: (roleId: string, person: RecruitingRoleCandidate) => void;
   /** Asks for replies to the ticked threads together: one request for the role's agent. */
   onReplyTogether?: (threads: readonly InboxReplyThread[]) => void;
@@ -183,7 +183,7 @@ export function AccountInbox({
   filter: chosenFilter = "all",
   onFilterChange,
   empty,
-  scheduled,
+  peopleList,
   onReplyTogether,
 }: Props) {
   const { t } = useLingui();
@@ -207,6 +207,9 @@ export function AccountInbox({
     if (saved?.person) row.person = saved.person;
   }
   const [filter, setFilter] = useState<MailState>(chosenFilter);
+  useEffect(() => setFilter(chosenFilter), [chosenFilter]);
+  // Scheduled and Interested list people the role emails, not conversations.
+  const listsPeople = filter === "scheduled" || filter === "interested";
   const [chosen, setChosen] = useState<string>();
   const [selectedEmail, setSelectedEmail] = useState<string>();
   const [mobileDetail, setMobileDetail] = useState(Boolean(requestedThread));
@@ -342,10 +345,9 @@ export function AccountInbox({
     [...rows.flatMap((row) => row.emails), ...detailEmails],
     authoritativeThreads,
   );
-  const visible = filter === "scheduled" ? [] : rows;
-  // The Scheduled list and an empty list take the whole card: there is no conversation to open.
-  const fullWidth =
-    filter === "scheduled" || (!rows.length && !pending.length && !requestedEmail);
+  const visible = listsPeople ? [] : rows;
+  // A people list and an empty list take the whole card: there is no conversation to open.
+  const fullWidth = listsPeople || (!rows.length && !pending.length && !requestedEmail);
   const email =
     conversationEmails.find((item) => item.id === selectedEmail) ??
     selected?.emails.find((item) => item.id === selectedEmail) ??
@@ -364,13 +366,14 @@ export function AccountInbox({
         aria-label={t`Email conversations`}
         className={`${mobileDetail && !fullWidth ? "hidden lg:flex" : "flex"} min-h-0 min-w-0 flex-col bg-muted/20 ${fullWidth ? "" : "lg:border-r"}`}
       >
-        <div className="flex h-16 shrink-0 items-center gap-1 border-b bg-card px-5">
+        <div className="flex min-h-16 shrink-0 flex-wrap items-center gap-1 border-b bg-card px-5 py-2">
           {(
             [
               ["all", t`All`],
               ["needs_reply", t`Needs your reply`],
               ["awaiting", t`Waiting for reply`],
               ["scheduled", t`Scheduled`],
+              ["interested", t`Interested`],
             ] as const
           ).map(([value, label]) => (
             <Button
@@ -388,7 +391,7 @@ export function AccountInbox({
           ))}
           {onQueryChange ? (
             <Input
-              className="ml-2 min-w-0 flex-1"
+              className="ml-2 min-w-40 flex-1"
               aria-label={t`Search saved mail`}
               placeholder={t`Search mail…`}
               value={query ?? ""}
@@ -397,7 +400,7 @@ export function AccountInbox({
           ) : null}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-          {filter === "scheduled" ? scheduled : !rows.length && !pending.length ? empty : null}
+          {listsPeople ? peopleList : !rows.length && !pending.length ? empty : null}
           {onReplyTogether && ticked.size ? (
             <div className="flex flex-wrap items-center gap-2 border-b bg-card px-5 py-2 text-sm">
               <span>
@@ -619,7 +622,7 @@ export function AccountInbox({
             })}
           </ul>
           {!serverThreads &&
-            filter !== "scheduled" &&
+            !listsPeople &&
             items.map((item) => {
               const mail = item.correspondence;
               const replies =

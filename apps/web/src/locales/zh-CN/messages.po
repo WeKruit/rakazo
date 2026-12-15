@@ -7160,3 +7160,7 @@ msgstr "帮我起草回复，回复这些人最近的邮件："
 #: src/pages/recruiting/SelectedCandidatesBar.tsx
 msgid "Send email"
 msgstr "发邮件"
+
+#: src/pages/recruiting/SentPeople.tsx
+msgid "No one marked interested yet"
+msgstr "还没有人被标为感兴趣"
