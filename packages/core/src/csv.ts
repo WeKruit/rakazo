@@ -63,3 +63,76 @@ export function parseCsv(input: string): ParsedCsv {
   }
   return { header, rows, rowCount: rows.length, truncated };
 }
+
+/**
+ * A spreadsheet-safe CSV file: every cell quoted, a leading formula character neutralised, CRLF
+ * lines and a BOM so spreadsheets read UTF-8. The one writer for every export (pages and chat).
+ */
+export function writeCsv(rows: readonly (readonly (string | null | undefined)[])[]): string {
+  const cell = (value: string | null | undefined) => {
+    const plain = value ?? "";
+    const safe = /^[\s]*[=+\-@]/.test(plain) ? `'${plain}` : plain;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  return `﻿${rows.map((line) => line.map(cell).join(",")).join("\r\n")}`;
+}
+
+/** One Contacts row as exported, from the page's own contact record. */
+export interface ContactExportRow {
+  name: string | null;
+  title: string | null;
+  company: string | null;
+  location: string | null;
+  school: string | null;
+  email: string | null;
+  linkedinUrl: string | null;
+  roles: readonly { title: string }[];
+  tags: readonly string[];
+  status: string | null;
+  addedAt: string | null;
+  lastContactedAt: string | null;
+  lastRepliedAt: string | null;
+}
+
+/** The Contacts export columns, in order; the caller supplies the header words and status label. */
+export function contactsCsv(
+  people: readonly ContactExportRow[],
+  header: readonly string[],
+  statusLabel: (status: string | null) => string = (status) => status ?? "",
+): string {
+  return writeCsv([
+    header,
+    ...people.map((person) => [
+      person.name,
+      person.title,
+      person.company,
+      person.location,
+      person.school,
+      person.email,
+      person.linkedinUrl,
+      person.roles.map((role) => role.title).join("; "),
+      person.tags.join("; "),
+      statusLabel(person.status),
+      person.addedAt?.slice(0, 10),
+      person.lastContactedAt?.slice(0, 10),
+      person.lastRepliedAt?.slice(0, 10),
+    ]),
+  ]);
+}
+
+/** The Contacts export's English header, for exports made from chat. */
+export const CONTACTS_CSV_HEADER = [
+  "Name",
+  "Job title",
+  "Company",
+  "Location",
+  "School",
+  "Email",
+  "LinkedIn",
+  "Roles",
+  "Tags",
+  "Status",
+  "Date added",
+  "Last contacted",
+  "Last replied",
+] as const;

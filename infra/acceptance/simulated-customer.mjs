@@ -1172,6 +1172,10 @@ async function play(journey, label, owner, mailbox, out) {
   journey = { ...journey, variation: variationFor(seed) };
   const kruit = (await groupsOf(rpc)).find((group) => group.id.startsWith("recruiting-global-"));
   if (!kruit) throw new Error("the account has no Kruit conversation");
+  // A reused account's Kruit chat carries earlier plays' answers, which Kruit repeats instead of
+  // acting (stage 12-15: "tagging is unavailable", no tool call). The product's own Clear starts
+  // a new session, as a recruiter would.
+  if (journey.freshKruit && journey.account && !credentials.fresh) await rpc("threads/clear", { groupId: kruit.id });
   // A journey about pages can only be judged by looking at them, so it always uses the browser.
   // The screen a recruiter of this journey uses, sent with each message as the web composer does.
   const screenLocale = journey.chinese ? "zh-CN" : "en";

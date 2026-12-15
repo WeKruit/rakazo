@@ -159,7 +159,10 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
   const countedLacking: Record<string, number> = {};
   const countedBeingChecked: Record<string, number> = {};
   const notCountingLacking: Record<string, number> = {};
+  const ineligibleBecause: Record<string, number> = {};
   for (const person of people.values()) {
+    if (person.state === "ineligible" && person.kind === "candidate" && person.ineligibleBecause)
+      ineligibleBecause[person.ineligibleBecause] = (ineligibleBecause[person.ineligibleBecause] ?? 0) + 1;
     counts[person.kind === "contact" ? "contacts" : "candidates"] += 1;
     if (person.state) counts[person.state === "verified" ? "qualifying" : person.state === "pending" ? "notCounting" : person.state] += 1;
     if (person.state === "verified") {
@@ -202,6 +205,7 @@ export function countRolePeople(people: ReadonlyMap<string, RolePerson>): RolePe
   if (Object.keys(countedLacking).length) counts.countedLacking = countedLacking;
   if (Object.keys(countedBeingChecked).length) counts.countedBeingChecked = countedBeingChecked;
   if (Object.keys(notCountingLacking).length) counts.notCountingLacking = notCountingLacking;
+  if (Object.keys(ineligibleBecause).length) counts.ineligibleBecause = ineligibleBecause;
   if (notCountingByMissing.size)
     counts.notCountingByMissing = [...notCountingByMissing.values()].sort((a, b) => b.people - a.people);
   counts.distinctLinkedIn = linkedin.size;

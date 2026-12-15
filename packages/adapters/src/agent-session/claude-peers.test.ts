@@ -50,7 +50,7 @@ async function fixture() {
   );
   cleanup.push(() => rm(dataDir, { recursive: true, force: true }));
   const actor = { spaceId: "space", userId: "recruiter" },
-    role = { id: "pl", title: "Platform", sourceThreadId: "role-thread" };
+    role = { id: "pl", title: "Platform", sourceThreadId: "role-thread", sourceThread: { groupId: "role-group" } };
   const message = {
     id: "some-message",
     role: "user",
