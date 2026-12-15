@@ -103,12 +103,13 @@ export function useRecruitingWorkspace({
   const candidateView = contactsView ? "table" : storedCandidateView;
   const filteredShortlistWeek = Boolean(shortlistWeekFilter);
   const candidateFilters = useMemo(
-    () =>
+    (): RecruitingPanelState["filters"] =>
       filteredShortlistWeek
         ? { shortlisted: true as const, sort: storedCandidateFilters.sort }
         : presentation === "workspace" && view === "shortlist"
-          ? { ...storedCandidateFilters, shortlisted: true as const }
-          : storedCandidateFilters,
+          ? { ...storedCandidateFilters, search: undefined, shortlisted: true as const }
+          : // A role searched more than once lists its newest search unless another is chosen.
+            { search: "latest", ...storedCandidateFilters },
     [presentation, view, storedCandidateFilters, filteredShortlistWeek],
   );
   // Every returned candidate keeps the search's own result fields in the workspace table.
@@ -666,7 +667,7 @@ export function useRecruitingWorkspace({
         );
       } else setCandidateRefresh((value) => value + 1);
       const selectedCandidateKey = candidateQuery.current.selectedCandidateKey;
-      const { sourceEffectId } = candidateFilters;
+      const { sourceEffectId, search } = candidateFilters;
       const explicitSource = sourceEffectId !== undefined;
       let restored = page.items.find((item) => item.candidateKey === selectedCandidateKey);
       if (
@@ -682,6 +683,7 @@ export function useRecruitingWorkspace({
               limit: CANDIDATE_PAGE,
               query: selectedCandidateKey,
               ...(sourceEffectId !== undefined ? { sourceEffectId } : {}),
+              ...(search !== undefined ? { search } : {}),
               ...(cursor ? { cursor } : {}),
             },
             { signal: abort.signal },
@@ -776,6 +778,8 @@ export function useRecruitingWorkspace({
           roleId,
           limit: CANDIDATE_PAGE,
           ...candidateFilters,
+          // The next page continues the search this page listed, even if a newer one started.
+          ...(candidatePage.searches ? { search: candidatePage.search ?? "all" } : {}),
           cursor: candidatePage.nextCursor,
         },
         { signal },
