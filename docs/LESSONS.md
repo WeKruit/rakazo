@@ -702,3 +702,5 @@ that repeats into the existing line instead of adding another.
 - 12-15: a re-check skipped anyone already graded under the current requirements, so after the judge improved, re-checking a role's people re-read none of them, and its text was the old cut. A re-check is keyed to the call that asked for it: each request re-reads every person it names (whole profile), and only a replay of the same call is skipped.
 
 - 2026-12-15: the post-interview hook filtered threads on a column threads do not have (`archivedAt`); `tsc` passed because Prisma `where` objects in adapters are not checked against the generated client here, and the worker threw on stage every sweep. Rule: a new Prisma query runs in a Postgres test before it ships, or lives in the SQL that test already covers.
+
+- 2026-12-15: the post-interview answer was saved as a note 4 of 4 times on stage while the outcome write sat in the scheduling tool; two wording fixes (skill description, tool first line) changed nothing. Rule: when the agent keeps reaching for one tool for an action, put the write in that tool; after one failed wording fix, look at which tools the agent actually called.
