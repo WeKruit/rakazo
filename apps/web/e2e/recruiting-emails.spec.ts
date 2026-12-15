@@ -28,6 +28,8 @@ for (const width of [1440, 390])
     await threads.getByRole("listitem").first().getByRole("button").last().click();
     const detail = page.getByRole("heading", { name: "Selected conversation" }).locator("..");
     await expect(detail.getByRole("textbox", { name: "Reply" })).toBeVisible();
+    // The thread shows once: the reply box is its own sibling, never a second copy of the thread.
+    await expect(page.getByTestId("email-conversation")).toHaveCount(1);
     // A reply typed in the thread goes to the thread's role with the email it answers.
     await detail.getByRole("textbox", { name: "Reply" }).fill("Thanks, Tuesday works.");
     await detail.getByRole("button", { name: "Reply", exact: true }).click();
