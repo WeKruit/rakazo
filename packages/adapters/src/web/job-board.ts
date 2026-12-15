@@ -271,7 +271,7 @@ export async function readJobBoard(
 }
 
 function boardList(pageUrl: string, board: Board, all: Job[], jobId: string | null) {
-  // One row per job, a department's jobs together.
+  // One row per job under its department's heading, named once so a 400-job board fits one read.
   const jobs = [...new Map(all.map((job) => [job.id, job])).values()].sort((a, b) =>
     (a.department ?? "").localeCompare(b.department ?? ""),
   );
@@ -280,11 +280,14 @@ function boardList(pageUrl: string, board: Board, all: Job[], jobId: string | nu
     title: `${jobs.length} open jobs on this company's ${board.name} job board`,
     text: [
       `This page lists ${jobs.length} open jobs from its ${board.name} job board${jobId ? `; job ${jobId} is not among them` : ""}. Each job's posting link opens its full description.`,
-      ...jobs.map((job, index) =>
-        [`${index + 1}. ${job.title}`, job.location, job.department, job.url]
+      ...jobs.map((job, index) => {
+        const row = [`${index + 1}. ${job.title}`, job.location, job.url]
           .filter(Boolean)
-          .join(" | "),
-      ),
+          .join(" | ");
+        return job.department && job.department !== jobs[index - 1]?.department
+          ? `\n${job.department}:\n${row}`
+          : row;
+      }),
     ].join("\n"),
   };
 }

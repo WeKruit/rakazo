@@ -593,7 +593,9 @@ describe("hosted job boards", () => {
       readPage,
     );
     expect(read?.title).toBe("2 open jobs on this company's Greenhouse job board");
-    expect(read?.text).toContain("1. Backend Engineer | Engineering");
+    // A department heads its jobs once, so a 400-job board fits one read (stage 12-15: Datadog's
+    // 403 rows with the department on each passed 50,000 characters).
+    expect(read?.text).toContain("\n\nEngineering:\n1. Backend Engineer\n\nSales:\n2. Sales Engineer");
     expect(pages).toEqual(["https://careers.examplecohq.com/detail/7/?gh_jid=7"]);
     // A board that does not hold the linked job is not taken.
     expect(
