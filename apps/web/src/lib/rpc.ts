@@ -72,6 +72,8 @@ export function withSpaceHeaders(
 
 /** Recruiting reads in flight at once; the rest wait so one page load cannot drain the API's DB pool. */
 export const RECRUITING_READ_LIMIT = 4;
+/** Longest wait for a recruiting read's response headers; the slowest measured page read is ~20 s. */
+export const RECRUITING_READ_DEADLINE_MS = 45_000;
 const WRITE_PREFIX =
   /^(set|save|approve|confirm|edit|create|update|delete|remove|archive|restore|sync|bind|send|record)/i;
 let recruitingReadsInFlight = 0;
@@ -152,12 +154,29 @@ const link = new RPCLink<RpcClientContext>({
       options.context.spaceId === undefined ? selectedSpaceId() : options.context.spaceId;
     const headers = withSpaceHeaders(request.headers, spaceId);
     if (!headers.has("x-request-id")) headers.set("x-request-id", crypto.randomUUID());
-    const send = () => {
+    const recruitingRead = isRecruitingRead(new URL(request.url).pathname);
+    const send = async () => {
       started = performance.now();
-      return fetch(request, { headers, credentials: "include" });
+      if (!recruitingRead) return fetch(request, { headers, credentials: "include" });
+      // A read that never answers ends as a transient failure, which the page's read retries
+      // with backoff, instead of loading forever and holding a shared read slot.
+      const deadline = new AbortController();
+      const timer = setTimeout(
+        () => deadline.abort(new DOMException("The read took too long", "TimeoutError")),
+        RECRUITING_READ_DEADLINE_MS,
+      );
+      try {
+        return await fetch(request, {
+          headers,
+          credentials: "include",
+          signal: AbortSignal.any([request.signal, deadline.signal]),
+        });
+      } finally {
+        clearTimeout(timer);
+      }
     };
     let started = performance.now();
-    const response = isRecruitingRead(new URL(request.url).pathname)
+    const response = recruitingRead
       ? await withRecruitingReadSlot(request.signal, send, options.context.readPriority === "page")
       : await send();
     if (!response.ok) {

@@ -139,7 +139,7 @@ export const recruitingTokens = {
   chatUser: "#6E45C5",
   chatUserForeground: "#FFFFFF",
   muted: "#F4F4F5",
-  mutedForeground: "#7C818B",
+  mutedForeground: "#666B74",
   accent: "#ECECED",
   accentForeground: "#17191D",
   border: "#E7E8EA",
