@@ -14,7 +14,7 @@ export const outcomeKey = (roleId: string, eventId: string) => `${roleId}:${even
 
 /**
  * The recorded outcomes of these roles' interviews, keyed by role and event, and the one write
- * the role agent's record_outcome also makes. A recorded change refreshes it through `refresh`.
+ * the role agent's recruiting_feedback target interview also makes. A recorded change refreshes it through `refresh`.
  */
 export function useInterviewOutcomes(roleIds: readonly string[], refresh?: unknown) {
   const ids = [...new Set(roleIds)].sort();

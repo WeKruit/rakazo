@@ -11,9 +11,12 @@ export function logClientError(
     path: string;
   },
 ) {
+  // The logger owns `message` ("client.error"), so the browser's text goes under its own key.
+  const { message, ...rest } = input;
   getLogger().error("client.error", {
     userId: actor.userId,
     spaceId: actor.spaceId,
-    ...input,
+    errorMessage: message,
+    ...rest,
   });
 }

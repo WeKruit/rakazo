@@ -25,10 +25,10 @@
 #   RELEASE_SCHEMA_CUTOVER=<short> ... deploy  # quiesce the old app before incompatible schema
 #                                   # changes. The same mode must pass on test before production.
 #   RELEASE_ACTOR_CUTOVER=<short>   # install and verify the restricted API role policies in this schema cutover
-#   RELEASE_STRATEGY=rolling        # Modal's rolling deploy: the new container starts while the old one
-#                                   # serves, takes traffic once ready, and the old one drains (up to two
-#                                   # containers for a minute or two). Needs artifact storage in object
-#                                   # storage (ARTIFACT_STORAGE_*), not on the Volume. Default recreate.
+#   RELEASE_STRATEGY=recreate       # stop the old container before the new one starts (1-2 min outage).
+#                                   # Default rolling: Modal starts the new container beside the old one,
+#                                   # moves traffic once it is ready and lets the old one drain; one job
+#                                   # worker at a time through the Postgres leader lock.
 #   RELEASE_TEST_DATABASE_URL=postgresql://…@localhost/scratch  # also run the real-Postgres journeys
 #                                   # (pnpm test:integration) after the unit tests; local scratch DB only
 #
@@ -63,7 +63,7 @@ case "$TARGET" in
 esac
 
 # Rolling lets Modal run the new container beside the old one; app.py reads the container cap.
-STRATEGY=${RELEASE_STRATEGY:-recreate}
+STRATEGY=${RELEASE_STRATEGY:-rolling}
 case "$STRATEGY" in
   recreate) export RAKAZO_MODAL_MAX_CONTAINERS=1 ;;
   rolling) export RAKAZO_MODAL_MAX_CONTAINERS=2 ;;
