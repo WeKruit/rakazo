@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { recruitingCandidateSourceText } from "@rakazo/contracts";
 import { isVendorUrl } from "@rakazo/core";
 import { Button, buttonVariants } from "@rakazo/ui-web";
+import { EmailNotice } from "../../components/EmailNotice";
 import {
   ArrowLeft,
   Bookmark,
@@ -658,6 +659,7 @@ export function RecruitingDetailPanel({
                   {emailFacts.length ? (
                     <small className="ms-2 text-muted-foreground">{emailFacts.join(" · ")}</small>
                   ) : null}
+                  <EmailNotice notice={found?.notice} className="ms-2" />
                   {sections.contactStatus ? (
                     <small className="ms-2 text-muted-foreground">
                       {statusText(sections.contactStatus)}

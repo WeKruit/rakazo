@@ -1,6 +1,7 @@
-import type { RecruitingSavedProfile } from "@rakazo/contracts";
+import type { EmailNotice as EmailNoticeKind, RecruitingSavedProfile } from "@rakazo/contracts";
 import { Plural } from "@lingui/react/macro";
 import { Phone, Trophy } from "lucide-react";
+import { EmailNotice } from "../../components/EmailNotice";
 import { ProfileMailIcon } from "./ProfileMailIcon";
 import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import { profileImageUrl, profileLinkUrl } from "./profileAssets";
@@ -95,7 +96,16 @@ export function personIndustries(profile: Profile | undefined) {
   return [...seen.values()];
 }
 
-export function ContactCell({ email, phone }: { email?: string | null; phone?: string | null }) {
+export function ContactCell({
+  email,
+  phone,
+  notice,
+}: {
+  email?: string | null;
+  phone?: string | null;
+  /** Why the shown address may be wrong to send to. */
+  notice?: EmailNoticeKind;
+}) {
   if (!email && !phone) return <span className="text-muted-foreground">—</span>;
   return (
     <div className="min-w-0 space-y-0.5 text-xs">
@@ -109,6 +119,7 @@ export function ContactCell({ email, phone }: { email?: string | null; phone?: s
           <span className="truncate">{email}</span>
         </a>
       ) : null}
+      {email ? <EmailNotice notice={notice} /> : null}
       {phone ? (
         <p className="flex min-w-0 items-center gap-1 text-muted-foreground" title={phone}>
           <Phone size={14} className="shrink-0" aria-hidden />

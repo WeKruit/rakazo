@@ -1,8 +1,11 @@
-import type { ContactSource, FoundEmail } from "@rakazo/db";
+import type { ContactSource, EmailNotice, FoundEmail } from "@rakazo/db";
+import { compareFoundEmails, emailNotice } from "@rakazo/db";
 
-export type { ContactSource, FoundEmail } from "@rakazo/db";
+export type { ContactSource, EmailNotice, FoundEmail } from "@rakazo/db";
 
 import { z } from "zod";
+import type { EmailOwnerJudge } from "./email-owner.js";
+import { judgeEmailOwners } from "./email-owner.js";
 import { linkedinPersonKey } from "./profiles.js";
 
 /** One person to look up, as the agent reads them from the role's saved candidates. */
@@ -58,7 +61,8 @@ export type SourceAttempt = {
 export type PersonContacts = {
   name: string;
   linkedin_url: string;
-  emails: FoundEmail[];
+  /** With notice: why the address may be wrong to send to (it is still kept and usable). */
+  emails: (FoundEmail & { notice?: EmailNotice })[];
   lookups: SourceAttempt[];
 };
 export type FindEmailsResult = {
@@ -71,6 +75,8 @@ export type FindEmailsResult = {
     already_looked_up?: number;
     /** With want: people who have only the other kind of address. */
     other_type_only?: number;
+    /** People whose first address carries a notice: it may not reach them, or may not be theirs. */
+    with_notice?: number;
     /** People sent to at least one paid source in this call. */
     paid_lookups: number;
     /** People whose lookup is still running; asking again reads the same lookup, unpaid. */
@@ -94,6 +100,8 @@ export type ContactLookupOptions = {
   searched?: ReadonlyMap<string, ReadonlySet<ContactSource>>;
   /** Lookups an earlier call left running, by LinkedIn key: read again, never paid again. */
   jobs?: ReadonlyMap<string, string>;
+  /** Reads whose mailbox each address is; without it addresses stay unjudged. */
+  judge?: EmailOwnerJudge;
   /** The account: a lookup another call of the same account is running is read, not repeated. */
   account?: string;
   waitMs?: number;
@@ -204,6 +212,7 @@ export async function findEmails(
       type: email.type,
       status: email.status,
       ...(email.origin === "profile" ? { origin: email.origin } : {}),
+      ...(email.owner ? { owner: email.owner } : {}),
     });
   };
   for (const person of people) {
@@ -262,16 +271,18 @@ export async function findEmails(
     }
   }
 
+  await judgeEmailOwners(options.judge, people, options.signal);
   const output = people.map(({ key: _key, company: _company, published: _published, ...person }) => ({
     ...person,
-    // The kind asked for first, then delivery-checked, then personal before work.
-    emails: person.emails.sort(
-      (a, b) =>
-        Number(b.type === want) - Number(a.type === want) ||
-        Number(b.status === "DELIVERABLE") - Number(a.status === "DELIVERABLE") ||
-        Number(b.type === "personal") - Number(a.type === "personal"),
-    ),
+    // The kind asked for first, then addresses without a doubt, then personal before work.
+    emails: person.emails
+      .sort((a, b) => Number(b.type === want) - Number(a.type === want) || compareFoundEmails(a, b))
+      .map((email) => {
+        const notice = emailNotice(email);
+        return notice ? { ...email, notice } : email;
+      }),
   }));
+  const withNotice = output.filter((person) => person.emails[0]?.notice).length;
   const skipped = people.filter(
     (person) =>
       !person.emails.length &&
@@ -298,6 +309,7 @@ export async function findEmails(
         ),
       ).length,
       ...(otherTypeOnly ? { other_type_only: otherTypeOnly } : {}),
+      ...(withNotice ? { with_notice: withNotice } : {}),
       ...(skipped ? { already_looked_up: skipped } : {}),
       paid_lookups: charged.size,
       ...(looking ? { still_looking: looking } : {}),

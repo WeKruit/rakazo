@@ -6444,3 +6444,19 @@ msgstr "调整岗位需求宽度"
 #: src/components/StandingChoicesSettings.tsx
 msgid "Ideal backgrounds"
 msgstr "理想背景"
+
+#: src/components/EmailNotice.tsx
+msgid "Delivery not confirmed"
+msgstr "无法确认能送达"
+
+#: src/components/EmailNotice.tsx
+msgid "Employer's address"
+msgstr "公司邮箱"
+
+#: src/components/EmailNotice.tsx
+msgid "May be someone else's"
+msgstr "可能是别人的"
+
+#: src/components/EmailNotice.tsx
+msgid "Name doesn't match"
+msgstr "和本人名字对不上"

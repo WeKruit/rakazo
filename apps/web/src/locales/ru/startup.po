@@ -6257,3 +6257,19 @@ msgstr ""
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved emails stay unchanged."
 msgstr ""
+
+#: src/components/EmailNotice.tsx
+msgid "Delivery not confirmed"
+msgstr "Доставка не подтверждена"
+
+#: src/components/EmailNotice.tsx
+msgid "Employer's address"
+msgstr "Адрес работодателя"
+
+#: src/components/EmailNotice.tsx
+msgid "May be someone else's"
+msgstr "Может принадлежать другому человеку"
+
+#: src/components/EmailNotice.tsx
+msgid "Name doesn't match"
+msgstr "Имя не совпадает"

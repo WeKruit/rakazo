@@ -44,6 +44,28 @@ describe("typeSafeJudge", () => {
     expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(1);
     expect(verdicts?.get("spark")).toEqual({ level: "strong", confidence: 0.9, against: 0.01 });
   });
+
+  it("asks several pick-one questions in one request and keeps only offered options", async () => {
+    const fetchImpl = answer({
+      answers: { q0: { choice: "own", confidence: 0.9 }, q1: { choice: "invented" } },
+    });
+    const options = { own: "Their own", other: "Someone else's" };
+    const chosen = await typeSafeJudge("key", fetchImpl).choose?.(
+      {
+        a: { instructions: "Whose is a@x.test?", options },
+        b: { instructions: "Whose is b@x.test?", options },
+      },
+      { person: "Ada" },
+    );
+    expect(chosen).toEqual(new Map([["a", "own"]]));
+    expect(JSON.parse(String(vi.mocked(fetchImpl).mock.calls[0]![1]?.body))).toMatchObject({
+      state: { person: "Ada" },
+      questions: {
+        q0: { type: "choice", instructions: "Whose is a@x.test?", criteria: options },
+        q1: { type: "choice", instructions: "Whose is b@x.test?", criteria: options },
+      },
+    });
+  });
 });
 
 describe("profile evidence", () => {

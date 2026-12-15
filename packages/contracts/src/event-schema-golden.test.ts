@@ -95,6 +95,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   41: "87f1990c99e93582f322d78d8141f43d23e0507a750402bfd07b6e044215bd8c",
   // 42: optional description on an ask block's choices (what picking it means; AskUserQuestion).
   42: "397af028b12f27485e7fc46770ac77d4f8d7d495b85d66dbc1797a2871d0f793",
+  // 43: optional notice on an ask block's reviewed emails (why a looked-up address may be wrong).
+  43: "807a15ccef6332de5160de90b4de1bd6c72fc1b993774348037629e9436d55e0",
 };
 
 const OLD_ROWS: unknown[] = [
