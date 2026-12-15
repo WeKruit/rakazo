@@ -58,6 +58,7 @@ const payloadSchemas = {
     threadId: z.string().min(1),
     botId: z.string().min(1),
     runId: z.string().min(1),
+    invocationId: z.string().min(1).optional(),
     roleId: z.string().min(1),
     requirementsRevision: z.number().int().positive(),
     candidateKeys: z.array(z.string().min(1)).min(1).max(200),
@@ -317,7 +318,7 @@ export function recruitingSuppliedPeopleJob(
   };
 }
 
-/** One re-read per role, requirements version and set of people. */
+/** One re-read per re-check request: role, requirements version, asking call and set of people. */
 export function recruitingRecheckRejudgeJob(
   payload: BackgroundJobPayloads["recruiting_recheck.rejudge"],
 ): BackgroundJob {
@@ -325,7 +326,7 @@ export function recruitingRecheckRejudgeJob(
   return {
     name: "recruiting_recheck.rejudge",
     payload,
-    replaceKey: `recruiting_recheck.rejudge:${payload.roleId}:${payload.requirementsRevision}:${createHash("sha256").update(people).digest("hex").slice(0, 32)}`,
+    replaceKey: `recruiting_recheck.rejudge:${payload.roleId}:${payload.requirementsRevision}:${createHash("sha256").update(`${payload.invocationId ?? ""}|${people}`).digest("hex").slice(0, 32)}`,
     keepExisting: true,
   };
 }
