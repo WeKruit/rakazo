@@ -699,7 +699,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_export_people",
     description:
-      "Export people as a CSV file posted in this chat, the same file as the Contacts page's Export: a role's people (roleId), named people (personKeys from recruiting_candidates contacts) or the page's filters (query, contacted, replied). Returns the row count and whether the list was cut off.",
+      "Export people as a CSV file posted in this chat, the same file as the Contacts page's Export: a role's people (roleId), named people (personKeys from recruiting_candidates contacts) or the page's filters (query, contacted, replied). Returns the row count and whether the list was cut off. forClient (role candidateKeys, with roleId): the client hand-off file (reason, still to confirm, evidence date) instead.",
     inputSchema: z.toJSONSchema(RecruitingExportPeopleInputSchema, { io: "input" }),
     readOnly: true,
   },
@@ -740,7 +740,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_reminders",
     description:
-      'Internal follow-up reminders for the signed-in recruiter (no approval, nothing is sent). operation list {candidateKey?, roleId?, status?, dueBefore?} returns {items, overdueCount}; create {title, dueAt (ISO-8601 with offset), note?, roleId?, candidateKey?}; update {id, title?, note?, dueAt?, status?: open|done|dismissed}; delete {id}. candidateKey is "sourced:<key>" or "crm:<id>", the same keys roleCandidates items use. Use for "remind me to follow up with X on Friday".',
+      'Internal follow-up reminders for the signed-in recruiter (no approval, nothing is sent). operation list {candidateKey?, roleId?, status?, dueBefore?} returns {items, overdueCount}; create {title, dueAt (ISO-8601 with offset), note?, roleId?, candidateKey?}; update {id, title?, note?, dueAt?, status?: open|done|dismissed}; delete {id}. candidateKey is "sourced:<key>" or "crm:<id>", the same keys roleCandidates items use. Use for "remind me to follow up with X on Friday". star: the recruiter\'s private star (scope role, or account = keep warm across roles only when they say so); changes no grade, shortlist or stage. starred lists stars with their next open reminder. log_contact records a call, meeting or LinkedIn exchange outside email; closesReminderIds only for reminders they say it settled. contact_log reads them.',
     inputSchema: z.toJSONSchema(RecruitingRemindersToolInputSchema, { io: "input" }),
   },
   {

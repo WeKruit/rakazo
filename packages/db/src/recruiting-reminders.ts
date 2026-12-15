@@ -6,7 +6,17 @@ import type {
   RecruitingRemindersToolInput,
   UpdateRecruitingReminderInput,
 } from "@rakazo/contracts";
+import {
+  LogRecruitingContactTouchInput,
+  SetRecruitingCandidateFocusInput,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import {
+  listRecruitingCandidateFocus,
+  listRecruitingContactTouches,
+  logRecruitingContactTouch,
+  setRecruitingCandidateFocus,
+} from "./recruiting-candidate-focus.js";
 import { IsolationError } from "./scope.js";
 
 type Row = {
@@ -18,6 +28,7 @@ type Row = {
   dueAt: Date;
   status: "open" | "done" | "dismissed";
   completedAt: Date | null;
+  party: string | null;
   createdByBotId: string | null;
   createdAt: Date;
 };
@@ -36,6 +47,7 @@ const view = (r: Row): RecruitingReminder => ({
   completedAt: r.completedAt?.toISOString() ?? null,
   createdBy: r.createdByBotId ? "agent" : "user",
   createdAt: r.createdAt.toISOString(),
+  party: r.party === "client" || r.party === "candidate" ? r.party : null,
 });
 
 async function requireOwnedRole(prisma: PrismaClient, actor: Actor, roleId: string) {
@@ -88,6 +100,7 @@ export async function createRecruitingReminder(
       title: input.title,
       note: input.note ?? null,
       dueAt: new Date(input.dueAt),
+      party: input.party ?? null,
       createdByBotId: botId ?? null,
     },
   });
@@ -148,5 +161,31 @@ export function executeRecruitingRemindersTool(
     }
     case "delete":
       return deleteRecruitingReminder(prisma, actor, input.id);
+    case "star": {
+      const { operation: _, ...rest } = input;
+      return setRecruitingCandidateFocus(
+        prisma,
+        actor,
+        SetRecruitingCandidateFocusInput.parse(rest),
+        botId,
+      );
+    }
+    case "starred": {
+      const { operation: _, ...rest } = input;
+      return listRecruitingCandidateFocus(prisma, actor, rest);
+    }
+    case "log_contact": {
+      const { operation: _, ...rest } = input;
+      return logRecruitingContactTouch(
+        prisma,
+        actor,
+        LogRecruitingContactTouchInput.parse(rest),
+        botId,
+      );
+    }
+    case "contact_log": {
+      const { operation: _, ...rest } = input;
+      return listRecruitingContactTouches(prisma, actor, rest);
+    }
   }
 }
