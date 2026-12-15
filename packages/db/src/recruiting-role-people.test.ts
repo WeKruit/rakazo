@@ -6,7 +6,7 @@ const people = new Map([
   ["b", { kind: "candidate", state: "verified", grade: "Promising", shownInList: null, counted: true, unconfirmed: ["Fintech"], beingChecked: [], linkedinKey: "b" }],
   ["c", { kind: "candidate", state: "verified", grade: null, shownInList: 2, counted: false, unconfirmed: [], beingChecked: [], linkedinKey: "c" }],
   ["d", { kind: "candidate", state: "pending", grade: "Partial", shownInList: 2, counted: false, unconfirmed: ["Fintech"], beingChecked: [], linkedinKey: "b" }],
-  ["e", { kind: "candidate", state: "ineligible", grade: "Strong", shownInList: null, counted: false, unconfirmed: [], beingChecked: [], linkedinKey: null }],
+  ["e", { kind: "candidate", state: "ineligible", ineligibleBecause: "Bay Area", grade: "Strong", shownInList: null, counted: false, unconfirmed: [], beingChecked: [], linkedinKey: null }],
   ["f", { kind: "contact", state: null, grade: null, shownInList: null, counted: false, unconfirmed: [], beingChecked: [], linkedinKey: null }],
 ] as const);
 
@@ -41,6 +41,8 @@ describe("role people", () => {
       notCountingByMissing: [{ missing: ["Fintech"], people: 1 }],
       countedLacking: { Fintech: 1 },
       notCountingLacking: { Fintech: 1 },
+      // User 12-15: a card asking which requirement to relax names how many each one holds back.
+      ineligibleBecause: { "Bay Area": 1 },
       distinctLinkedIn: 3,
     });
     const counts = countRolePeople(people);
