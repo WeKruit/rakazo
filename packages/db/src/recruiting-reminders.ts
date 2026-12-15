@@ -6,7 +6,10 @@ import type {
   RecruitingRemindersToolInput,
   UpdateRecruitingReminderInput,
 } from "@rakazo/contracts";
-import { LogRecruitingContactTouchInput } from "@rakazo/contracts";
+import {
+  LogRecruitingContactTouchInput,
+  SetRecruitingCandidateFocusInput,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import {
   listRecruitingCandidateFocus,
@@ -157,7 +160,12 @@ export function executeRecruitingRemindersTool(
       return deleteRecruitingReminder(prisma, actor, input.id);
     case "star": {
       const { operation: _, ...rest } = input;
-      return setRecruitingCandidateFocus(prisma, actor, rest, botId);
+      return setRecruitingCandidateFocus(
+        prisma,
+        actor,
+        SetRecruitingCandidateFocusInput.parse(rest),
+        botId,
+      );
     }
     case "starred": {
       const { operation: _, ...rest } = input;
