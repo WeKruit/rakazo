@@ -1,3 +1,5 @@
+SET statement_timeout = 0;
+
 -- "Remind me if no reply" conditions on reminders, and "no reply needed" on inbox threads
 -- (docs/superpowers/plans/2026-12-15-today-and-no-reply-reminders.md).
 ALTER TABLE "recruiting_reminders"
