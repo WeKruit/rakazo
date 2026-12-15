@@ -66,7 +66,9 @@ export function RoleFunnel({
       key: "interested",
       label: t`Interested`,
       count: role.interested,
-      view: dashboardStageView("interested"),
+      // The Emails page's Interested tab lists the people behind this number.
+      view: "inbox",
+      mail: "interested",
     },
     {
       key: "interview",
@@ -81,6 +83,8 @@ export function RoleFunnel({
         const next = new URLSearchParams(params);
         next.set("view", stage.view);
         next.delete("detail");
+        if ("mail" in stage) next.set("mail", stage.mail);
+        else next.delete("mail");
         return (
           <li key={stage.key} className="flex items-center gap-1">
             {index ? (

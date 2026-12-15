@@ -100,6 +100,34 @@ describe("partial recruiting role update", () => {
     expect(merged.sourceRefs.map((ref) => ref.id)).toEqual(["jd"]);
   });
 
+  it("replaces the ideals only when the update supplies them", () => {
+    const ideals = {
+      people: [],
+      companies: ["Ramp"],
+      industries: [],
+    };
+    const withIdeals = { ...current, revision: { ...current.revision, ideals } };
+    const kept = mergeRecruitingRoleUpdate(withIdeals, {
+      operation: "update",
+      roleId: "role",
+      expectedRevision: 3,
+      intent,
+      title: "Backend Lead",
+    });
+    expect(kept).toMatchObject({ ideals });
+    const replaced = mergeRecruitingRoleUpdate(withIdeals, {
+      operation: "update",
+      roleId: "role",
+      expectedRevision: 3,
+      intent,
+      ideals: { people: [], companies: [], industries: ["Fintech"] },
+    });
+    expect(replaced).toMatchObject({
+      ideals: { companies: [], industries: ["Fintech"] },
+      criteria: current.revision.criteria,
+    });
+  });
+
   it("adds, removes and replaces by ID without reordering kept criteria", () => {
     const merged = mergeRecruitingRoleUpdate(current, {
       operation: "update",

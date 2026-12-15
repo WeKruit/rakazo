@@ -1963,6 +1963,8 @@ model RecruitingRoleRevision {
   sourceRefs Json
   criteria Json
   preferences Json
+  /// The recruiter's ideal people, companies and industries for this version (soft; never counted).
+  ideals Json @default("{}")
   definitionQuestions Json
   createdAt DateTime @default(now())
   currentFor RecruitingRole? @relation("CurrentRecruitingRevision")
@@ -2723,6 +2725,9 @@ model RecruitingOutreachPerson {
   lastSentAt DateTime?
   lastReplyAt DateTime?
   nextAt DateTime?
+  /// The mail service's own interest code for this person (1–4 interested or further, negative
+  /// not interested); null while it has none.
+  interest Int?
   observedAt DateTime
 
   @@id([userId, spaceId, mcpServerId, campaignId, email])

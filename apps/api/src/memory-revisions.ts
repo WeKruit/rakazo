@@ -1,9 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import type { MemoryStore } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
-import type { Actor, MemoryDocument } from "@rakazo/contracts";
 import { wakeRoleOnPageEdit } from "@rakazo/adapters";
+import type { Actor, MemoryDocument } from "@rakazo/contracts";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { ACCOUNT_PREFERENCES_FILE, ROLE_PREFERENCES_FILE } from "@rakazo/db";
 
 export type MemoryDocumentDeps = {
   prisma: PrismaClient;
@@ -171,6 +172,59 @@ export async function updateMemoryDocument(
       data: { currentRevision: current.revision },
     });
   }
+}
+
+/**
+ * Writes the account's preferences file or one role conversation's, through the same memory
+ * commit the agents' memory tool uses; revision 0 creates the file.
+ */
+export async function savePreferencesFile(
+  deps: MemoryDocumentDeps,
+  actor: Actor,
+  input: { groupId: string | null; content: string; expectedRevision: number },
+  onSaved?: (edit: MemoryDocumentEdit) => Promise<void>,
+): Promise<MemoryDocument> {
+  await requireMemoryGroup(deps.prisma, actor, input.groupId ?? undefined);
+  const storedScope = input.groupId ? groupMemoryScope(input.groupId) : "user";
+  const path = input.groupId ? ROLE_PREFERENCES_FILE : ACCOUNT_PREFERENCES_FILE;
+  const existing = await deps.prisma.memoryDocument.findFirst({
+    where: { spaceId: actor.spaceId, userId: actor.userId, scope: storedScope, botId: null, path },
+    select: { id: true },
+  });
+  if (existing)
+    return updateMemoryDocument(deps, actor, { documentId: existing.id, ...input }, onSaved);
+  if (input.expectedRevision !== 0)
+    throw new ORPCError("CONFLICT", { data: { currentRevision: 0 } });
+  const created = await deps.memory
+    .commit(
+      {
+        ...memoryDocumentScope(storedScope),
+        path,
+        content: input.content,
+        expectedRevision: 0,
+      },
+      {
+        operationId: "mem",
+        traceId: "mem",
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        signal: new AbortController().signal,
+      },
+    )
+    .catch((error: unknown) => {
+      // Written meanwhile by the agent or another tab: the recruiter reloads and edits that one.
+      if (error instanceof MemoryRevisionConflictError)
+        throw new ORPCError("CONFLICT", { message: error.message });
+      throw error;
+    });
+  const saved: MemoryDocument = {
+    ...created,
+    scope: memoryDocumentScope(storedScope).scope,
+    botId: null,
+    updatedAt: new Date().toISOString(),
+  };
+  await onSaved?.({ storedScope, path, before: "", saved });
+  return saved;
 }
 
 /** A recruiter's edit of a role conversation's memory reaches that role's lead as a wake. */
