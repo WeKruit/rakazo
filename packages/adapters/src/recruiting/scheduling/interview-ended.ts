@@ -20,7 +20,7 @@ export function interviewEndedPrompt(interview: EndedInterview): string {
   return [
     "Hook: an interview on this role's calendar has ended and no outcome is recorded for it. Nobody asked for this message; you are writing first.",
     "",
-    `- "${interview.title ?? "Interview"}", ${interview.start} to ${interview.end}, round ${interview.round} with candidate ${interview.candidateKey} (event id: ${interview.eventId})`,
+    `- "${interview.title ?? "Interview"}", ${interview.start} to ${interview.end}, round ${interview.round} with ${interview.candidateKey ? `candidate ${interview.candidateKey}` : `${interview.candidateEmail} (not saved in this role)`} (event id: ${interview.eventId})`,
     interview.attendees.length ? `  Guests: ${interview.attendees.join(", ")}` : "",
   ]
     .filter((line, index) => line !== "" || index === 1)
@@ -28,7 +28,7 @@ export function interviewEndedPrompt(interview: EndedInterview): string {
 }
 
 /**
- * Post-interview hook, run by the job reconciler: each saved interview with a candidate that has
+ * Post-interview hook, run by the job reconciler: each saved interview with a known candidate that has
  * ended without a recorded outcome reaches its role's conversation once, as a follow-up input
  * (the Agent SDK's streaming input: a live session reads it next, an idle one starts a turn).
  * The wake key keeps it to one notice per interview across sweeps and restarts.
