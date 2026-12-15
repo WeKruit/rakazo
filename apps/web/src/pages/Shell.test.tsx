@@ -3463,7 +3463,8 @@ it("opens native brief and feedback views, reviews workflow, and continues the s
   expect(view.getProps().summary).toBe("brief");
   await view.navigate("/app/g/group-1?view=feedback");
   expect(view.getProps().summary).toBe("feedback");
-  expect(container?.querySelector(".hire-live-criteria")?.textContent).toContain(
+  await act(async () => vi.dynamicImportSettled());
+  expect(container?.querySelector('section[aria-label="Job brief"]')?.textContent).toContain(
     "No saved feedback yet.",
   );
   expect(document.body.querySelector('[data-message-id="pending-main"]')).toBe(originalCard);
@@ -3511,7 +3512,7 @@ it("opens a normal recruiting role on native candidate results and restores coll
   const labels = [...navigation.querySelectorAll(".hire-nav > :is(button,a)")].map(
     (button) => button.textContent,
   );
-  expect(labels).toEqual(["Kruit", "Candidates", "Emails", "Interview"]);
+  expect(labels).toEqual(["New role", "Kruit", "Candidates", "Emails", "Interview"]);
   const card = document.body.querySelector('[data-message-id="pending-main"]');
   await view.click("Collapse navigation");
   expect(
@@ -4437,7 +4438,7 @@ it("shows the ongoing role search charge and hold from Results in the open conve
     },
   });
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent)
-    .toContain("0 found · target 10");
+    .toContain("0 counted · target 10");
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent).not.toContain("USD");
 });
 

@@ -359,14 +359,28 @@ const askQuestion = {
       "One question with a single question mark; a recommendation follows it as a statement, never as a second question.",
     ),
 };
+/**
+ * One choice on a question card: a short label, or a label with one line on what picking it
+ * means (Claude Agent SDK AskUserQuestion options carry `label` and `description`).
+ */
+export const AskOptionSchema = z.union([
+  z.string().trim().min(1).max(80),
+  z.strictObject({
+    label: z.string().trim().min(1).max(80),
+    description: z.string().trim().min(1).max(160).optional(),
+  }),
+]);
+export type AskOption = z.infer<typeof AskOptionSchema>;
+export const askOptionLabel = (option: AskOption) => (typeof option === "string" ? option : option.label);
+
 export const AskUserInputSchema = z.union([
   z.strictObject({
     ...askQuestion,
     options: z
-      .array(z.string().trim().min(1).max(80))
+      .array(AskOptionSchema)
       .min(2)
       .max(4)
-      .refine((values) => new Set(values).size === values.length),
+      .refine((values) => new Set(values.map(askOptionLabel)).size === values.length),
     multiple: AskMultiple.optional(),
     keepWorking: z.literal(true).optional(),
   }),
@@ -563,6 +577,8 @@ export const AskBlockSchema = z
         z.object({
           id: z.string(),
           label: z.string(),
+          /** What picking this choice means, shown under its label. */
+          description: z.string().optional(),
           outcome: z.enum(["created", "cancelled", "send_approved"]).optional(),
         }),
       )
@@ -1038,7 +1054,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 41;
+export const EVENT_FORMAT_VERSION = 42;
 
 export const ProductEventSchema = z
   .object({

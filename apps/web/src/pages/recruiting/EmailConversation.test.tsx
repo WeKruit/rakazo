@@ -497,3 +497,30 @@ it("loads the saved files of an opened reply even when the message body was alre
     }),
   );
 });
+
+it("shows an HTML body as formatted mail, never its source, and keeps a plain body as text", async () => {
+  const html: EmailConversationItem = {
+    ...current,
+    id: "sent-html",
+    direction: "sent",
+    body: '<!DOCTYPE html>\n<html><head><title>Re: Availability</title></head><body><div>Hi Avery,</div><div><br /></div><div>Pick a time: <a href="https://cal.example.test/slot">this link</a> or <a href="javascript:alert(1)">this</a></div><script>doNotExecute()</script><img src="https://track.example.test/p.gif"></body></html>',
+  };
+  const { view, render } = await mount(
+    <EmailConversation items={[html]} selectedId={html.id} onSelect={vi.fn()} />,
+  );
+  const article = view.querySelector("article")!;
+  expect(article.textContent).toContain("Hi Avery,");
+  expect(article.textContent).not.toContain("<div>");
+  expect(article.textContent).not.toContain("DOCTYPE");
+  expect(article.textContent).not.toContain("doNotExecute");
+  expect(article.querySelector("script, img, title")).toBeNull();
+  const links = [...article.querySelectorAll("a")];
+  expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://cal.example.test/slot"]);
+  expect(links[0]?.target).toBe("_blank");
+  const plain = { ...previous, body: "On Mon, Avery <avery@example.test> wrote:\nSee https://example.test/role." };
+  await render(<EmailConversation items={[plain]} selectedId={plain.id} onSelect={vi.fn()} />);
+  expect(view.querySelector("article")?.textContent).toContain("Avery <avery@example.test> wrote:");
+  expect(view.querySelector('article a[href="https://example.test/role"]')?.textContent).toBe(
+    "https://example.test/role",
+  );
+});

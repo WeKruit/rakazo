@@ -1226,11 +1226,22 @@ export const RecruitingProfilesToolInputSchema = z.discriminatedUnion("operation
 ]);
 export type RecruitingProfilesToolInput = z.infer<typeof RecruitingProfilesToolInputSchema>;
 
+/** One current hard requirement for one person, from the saved finding the count reads. */
+export const RecruitingRequirementOutcomeSchema = z.strictObject({
+  id: z.string(),
+  statement: z.string(),
+  /** met: sourced confirmation; not_met: sourced contradiction; open: neither yet. */
+  status: z.enum(["met", "open", "not_met"]),
+});
+export type RecruitingRequirementOutcome = z.infer<typeof RecruitingRequirementOutcomeSchema>;
+
 export const RecruitingCandidateQualificationSchema = z.strictObject({
   state: z.enum(["verified", "pending", "ineligible"]),
   reason: z.string(),
   /** Counted by the search's grade: how many current hard requirements have no sourced confirmation. */
   unconfirmed: z.number().int().positive().optional(),
+  /** Each current hard requirement's outcome, in the role's order. */
+  requirements: z.array(RecruitingRequirementOutcomeSchema).optional(),
 });
 export type RecruitingCandidateQualification = z.infer<
   typeof RecruitingCandidateQualificationSchema
@@ -1597,8 +1608,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("roles"),
     /** In Kruit's conversation: the roles your answer is about, each shown as its card that opens it. */
     show: z.array(RecruitingId).min(1).max(10).optional(),
-    // Every active role comes back with its title, so a query is ignored like resolve's limit
-    // (staging 11-27: a read for one role by its number was refused for carrying one).
+    /** A job link or words of a role's title: only the open roles it finds, as the search box finds them. */
     query: Text.max(240).optional(),
   }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("interviews") }),
