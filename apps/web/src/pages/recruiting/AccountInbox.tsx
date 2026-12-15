@@ -1,7 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RecruitingAccountViewOutput, RecruitingRoleCandidate } from "@rakazo/contracts";
-import { Badge, Button, Checkbox, Input } from "@rakazo/ui-web";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import type {
+  RecruitingAccountViewOutput,
+  RecruitingCorrespondenceReference,
+  RecruitingRoleCandidate,
+} from "@rakazo/contracts";
+import { RecruitingCorrespondenceReferenceSchema } from "@rakazo/contracts";
+import { Badge, Button, Checkbox, Input, Textarea } from "@rakazo/ui-web";
+import { ArrowLeft, ArrowUpRight, Clock } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { isTransientReadError } from "../../lib/read-retry";
@@ -49,8 +54,10 @@ type Props = {
   onFilterChange?: (value: MailState) => void;
   /** Shown in place of the conversations when the chosen list has none. */
   empty?: ReactNode;
-  /** The emailed people's list for the Scheduled and Interested tabs, in place of conversations. */
-  peopleList?: ReactNode;
+  /** Scheduled people whose first email has not gone out yet: no thread to open. */
+  queued?: readonly { roleId: string; email: string; nextAt: string | null }[];
+  /** Sends the recruiter's reply to this thread to its role, which drafts it for confirmation. */
+  onReply?: (thread: InboxReplyThread, text: string, reference?: RecruitingCorrespondenceReference) => Promise<boolean>;
   onOpenProfile?: (roleId: string, person: RecruitingRoleCandidate) => void;
   /** Asks for replies to the ticked threads together: one request for the role's agent. */
   onReplyTogether?: (threads: readonly InboxReplyThread[]) => void;
@@ -183,7 +190,8 @@ export function AccountInbox({
   filter: chosenFilter = "all",
   onFilterChange,
   empty,
-  peopleList,
+  queued = [],
+  onReply,
   onReplyTogether,
 }: Props) {
   const { t } = useLingui();
@@ -208,9 +216,11 @@ export function AccountInbox({
   }
   const [filter, setFilter] = useState<MailState>(chosenFilter);
   useEffect(() => setFilter(chosenFilter), [chosenFilter]);
-  // Scheduled and Interested list people the role emails, not conversations.
-  const listsPeople = filter === "scheduled" || filter === "interested";
   const [chosen, setChosen] = useState<string>();
+  // A scheduled person with no thread yet: the detail says when the first email goes out.
+  const [chosenQueued, setChosenQueued] = useState<string>();
+  const queuedKey = (person: { roleId: string; email: string }) => `${person.roleId}\u0000${person.email}`;
+  const selectedQueued = queued.find((person) => queuedKey(person) === chosenQueued);
   const [selectedEmail, setSelectedEmail] = useState<string>();
   const [mobileDetail, setMobileDetail] = useState(Boolean(requestedThread));
   useEffect(() => setSelectedEmail(undefined), [requestedThread, requestedEmail]);
@@ -345,9 +355,9 @@ export function AccountInbox({
     [...rows.flatMap((row) => row.emails), ...detailEmails],
     authoritativeThreads,
   );
-  const visible = listsPeople ? [] : rows;
-  // A people list and an empty list take the whole card: there is no conversation to open.
-  const fullWidth = listsPeople || (!rows.length && !pending.length && !requestedEmail);
+  const visible = rows;
+  // An empty list takes the whole card: there is no conversation to open.
+  const fullWidth = !rows.length && !queued.length && !pending.length && !requestedEmail;
   const email =
     conversationEmails.find((item) => item.id === selectedEmail) ??
     selected?.emails.find((item) => item.id === selectedEmail) ??
@@ -400,7 +410,7 @@ export function AccountInbox({
           ) : null}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-          {listsPeople ? peopleList : !rows.length && !pending.length ? empty : null}
+          {!rows.length && !queued.length && !pending.length ? empty : null}
           {onReplyTogether && ticked.size ? (
             <div className="flex flex-wrap items-center gap-2 border-b bg-card px-5 py-2 text-sm">
               <span>
@@ -493,11 +503,12 @@ export function AccountInbox({
                   ) : null}
                   <button
                     type="button"
-                    aria-pressed={selected?.key === row.key}
+                    aria-pressed={!selectedQueued && selected?.key === row.key}
                     aria-label={`${counterpart || t`Sender unavailable`} · ${roleTitle(row.roleId)} · ${latest.subject || t`No subject`}`}
                     className="flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-4 text-start focus-visible:outline-2 focus-visible:outline-ring hover:bg-muted/50 aria-pressed:bg-muted"
                     onClick={(event) => {
                       railTrigger.current = event.currentTarget;
+                      setChosenQueued(undefined);
                       setChosen(row.key);
                       setSelectedEmail(latest.id);
                       setMobileDetail(true);
@@ -621,8 +632,39 @@ export function AccountInbox({
               );
             })}
           </ul>
+          <ul aria-label={t`Not sent yet`} className="space-y-2.5 px-5 pb-5" hidden={!queued.length}>
+            {queued.map((person) => (
+              <li key={queuedKey(person)}>
+                <button
+                  type="button"
+                  aria-pressed={chosenQueued === queuedKey(person)}
+                  className="flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-4 text-start focus-visible:outline-2 focus-visible:outline-ring hover:bg-muted/50 aria-pressed:bg-muted"
+                  onClick={(event) => {
+                    railTrigger.current = event.currentTarget;
+                    setChosenQueued(queuedKey(person));
+                    setMobileDetail(true);
+                  }}
+                >
+                  <ProfileImage
+                    fallback={initials(person.email)}
+                    photo
+                    className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-medium text-muted-foreground"
+                  />
+                  <span className="min-w-0 flex-1 space-y-1">
+                    <strong className="block truncate text-sm">{person.email}</strong>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {roleTitle(person.roleId)}
+                    </span>
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Clock size={12} aria-hidden />
+                      {person.nextAt ? formatDate(person.nextAt) : t`Going out now`}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
           {!serverThreads &&
-            !listsPeople &&
             items.map((item) => {
               const mail = item.correspondence;
               const replies =
@@ -692,7 +734,24 @@ export function AccountInbox({
           <ArrowLeft size={14} aria-hidden />
           <Trans>Back to emails</Trans>
         </Button>
-        {selected && email ? (
+        {selectedQueued ? (
+          <div className="space-y-3 p-6 text-sm">
+            <p className="font-medium">{selectedQueued.email}</p>
+            <p className="text-muted-foreground">
+              {selectedQueued.nextAt ? (
+                <Trans>First email not sent yet. It goes out {formatDate(selectedQueued.nextAt)}.</Trans>
+              ) : (
+                <Trans>First email not sent yet. It goes out in the next sending window.</Trans>
+              )}
+            </p>
+            {ownRoles.find((role) => role.id === selectedQueued.roleId)?.groupId ? (
+              <Button size="sm" variant="outline" onClick={() => onOpenRole(selectedQueued.roleId)}>
+                <Trans>Open role</Trans>
+                <ArrowUpRight size={14} aria-hidden />
+              </Button>
+            ) : null}
+          </div>
+        ) : selected && email ? (
           <>
             <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-3 text-xs text-muted-foreground">
               <span className="min-w-0 break-words">
@@ -769,6 +828,54 @@ export function AccountInbox({
                   }
                 />
               ) : null}
+              {onReply &&
+              conversationEmails.length > 0 &&
+              ownRoles.find((role) => role.id === selected.roleId)?.groupId ? (
+                <ThreadReply
+                  key={selected.key}
+                  onSend={(text) => {
+                    const incoming =
+                      conversationEmails.find((item) => item.direction === "received") ?? email;
+                    const address = conversationAddress(incoming);
+                    const role = ownRoles.find((item) => item.id === selected.roleId);
+                    // The email the reply answers, as the role chat carries a selected email.
+                    const original = detailPages
+                      ?.flatMap((page) => page.items)
+                      .find((row) => row.email.id === incoming.id)?.email;
+                    const reference = role?.threadId && original
+                      ? RecruitingCorrespondenceReferenceSchema.safeParse({
+                          threadId: role.threadId,
+                          roleId: selected.roleId,
+                          emailId: original.id,
+                          sourceId: original.sourceId,
+                          providerMessageId: original.providerMessageId,
+                          savedRead: original.savedRead ?? null,
+                          ...(original.providerThreadId !== undefined
+                            ? { providerThreadId: original.providerThreadId }
+                            : {}),
+                          ...(original.campaignId !== undefined ? { campaignId: original.campaignId } : {}),
+                          ...(original.eaccount !== undefined ? { eaccount: original.eaccount } : {}),
+                          ...(original.crm ? { crm: original.crm } : {}),
+                          sourceName: (original.sourceName ?? "").slice(0, 160),
+                          sender: original.sender?.slice(0, 320) ?? null,
+                          subject: (original.subject ?? "").slice(0, 1000),
+                          date: original.date ?? null,
+                          snippet: Boolean(original.snippet),
+                        })
+                      : undefined;
+                    return onReply(
+                      {
+                        roleId: selected.roleId,
+                        name: selected.person?.name || address || t`Sender unavailable`,
+                        email: address ?? null,
+                        subject: incoming.subject ?? null,
+                      },
+                      text,
+                      reference?.success ? reference.data : undefined,
+                    );
+                  }}
+                />
+              ) : null}
               {email.sourceId &&
               email.eaccount?.trim() &&
               roles.find((role) => role.id === selected.roleId)?.groupId ? (
@@ -833,6 +940,50 @@ export function AccountInbox({
             {requestedEmail ? (detailLoading ? <Trans>Loading original email…</Trans> : <Trans>The requested original email is unavailable.</Trans>) : <Trans>Select a conversation.</Trans>}
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The recruiter's reply, typed in the thread; its confirmation card shows below once drafted. */
+function ThreadReply({ onSend }: { onSend: (text: string) => Promise<boolean> }) {
+  const { t } = useLingui();
+  const [text, setText] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  const send = async () => {
+    if (!text.trim() || state === "sending") return;
+    setState("sending");
+    const sent = await onSend(text.trim()).catch(() => false);
+    setState(sent ? "sent" : "failed");
+    if (sent) setText("");
+  };
+  return (
+    <div className="mt-3 space-y-2 rounded-xl border bg-card p-3">
+      <Textarea
+        aria-label={t`Reply`}
+        placeholder={t`Write a reply…`}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          if (state !== "sending") setState("idle");
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+        }}
+      />
+      <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
+        {state === "sent" ? (
+          <span role="status">
+            <Trans>Confirm the email below to send it.</Trans>
+          </span>
+        ) : state === "failed" ? (
+          <span role="alert" className="text-destructive">
+            <Trans>Could not send. Try again.</Trans>
+          </span>
+        ) : null}
+        <Button size="sm" disabled={!text.trim() || state === "sending"} onClick={() => void send()}>
+          <Trans>Reply</Trans>
+        </Button>
       </div>
     </div>
   );
