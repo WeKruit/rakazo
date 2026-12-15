@@ -49,6 +49,7 @@ export function outreachPersonFromLead(
     queuedAt: time(lead.timestamp_created),
     lastSentAt,
     lastReplyAt,
+    interest: typeof lead.lt_interest_status === "number" ? lead.lt_interest_status : null,
   };
   if (lastReplyAt || replies > 0) return { ...base, status: "replied" };
   if (lead.status === -1) return { ...base, status: "bounced" };

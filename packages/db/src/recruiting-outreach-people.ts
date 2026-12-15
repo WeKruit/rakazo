@@ -18,7 +18,12 @@ export type OutreachPersonObservation = {
   lastSentAt?: Date | null;
   lastReplyAt?: Date | null;
   nextAt?: Date | null;
+  /** The mail service's own interest code (1–4 interested or further); null when it has none. */
+  interest?: number | null;
 };
+
+/** The mail service's interest codes that mean interested or further along. */
+export const INTERESTED_CODES = [1, 2, 3, 4] as const;
 
 /**
  * Saves one observation of a role campaign's people in one statement. A row already observed later
@@ -41,17 +46,18 @@ export async function saveOutreachPeople(
   const time = (value: Date | null | undefined) => value ?? null;
   return prisma.$executeRaw(Prisma.sql`
     INSERT INTO recruiting_outreach_people AS o ("userId","spaceId","mcpServerId","campaignId",email,
-      "roleId",status,"queuedAt","lastSentAt","lastReplyAt","nextAt","observedAt")
+      "roleId",status,"queuedAt","lastSentAt","lastReplyAt","nextAt",interest,"observedAt")
     SELECT ${owner.userId}, ${owner.spaceId}, ${owner.mcpServerId}, ${owner.campaignId}, p.email,
-      ${owner.roleId}, p.status, p.queued, p.sent, p.reply, p.next, ${observedAt}
+      ${owner.roleId}, p.status, p.queued, p.sent, p.reply, p.next, p.interest, ${observedAt}
     FROM unnest(
       ${column((p) => p.email.trim().toLowerCase())}::text[],
       ${column((p) => p.status)}::text[],
       ${column((p) => time(p.queuedAt))}::timestamp[],
       ${column((p) => time(p.lastSentAt))}::timestamp[],
       ${column((p) => time(p.lastReplyAt))}::timestamp[],
-      ${column((p) => time(p.nextAt))}::timestamp[]
-    ) AS p(email, status, queued, sent, reply, next)
+      ${column((p) => time(p.nextAt))}::timestamp[],
+      ${column((p) => p.interest ?? null)}::int[]
+    ) AS p(email, status, queued, sent, reply, next, interest)
     ON CONFLICT ("userId","spaceId","mcpServerId","campaignId",email) DO UPDATE SET
       "roleId" = COALESCE(EXCLUDED."roleId", o."roleId"),
       status = EXCLUDED.status,
@@ -59,6 +65,7 @@ export async function saveOutreachPeople(
       "lastSentAt" = GREATEST(EXCLUDED."lastSentAt", o."lastSentAt"),
       "lastReplyAt" = GREATEST(EXCLUDED."lastReplyAt", o."lastReplyAt"),
       "nextAt" = EXCLUDED."nextAt",
+      interest = EXCLUDED.interest,
       "observedAt" = EXCLUDED."observedAt"
     WHERE o."observedAt" <= EXCLUDED."observedAt"
   `);
@@ -74,6 +81,8 @@ export type SentPerson = {
   lastSentAt: string | null;
   lastReplyAt: string | null;
   nextAt: string | null;
+  /** The mail service marks this person interested or further along. */
+  interested: boolean;
   observedAt: string;
 };
 
@@ -92,13 +101,15 @@ export async function readSentPeople(
     email?: string;
     /** Only people in this state; the counts still cover everyone the read matches. */
     status?: OutreachPersonStatus;
+    /** Only people the mail service marks interested or further along. */
+    interested?: boolean;
     offset: number;
     limit: number;
   },
 ): Promise<{
   items: SentPerson[];
   nextOffset: number | null;
-  counts: { emailed: number; waiting: number; replied: number };
+  counts: { emailed: number; waiting: number; replied: number; interested: number };
 }> {
   // The role whose conversation this is (an agent reading from a role chat).
   const threadRole = input.threadId
@@ -119,16 +130,19 @@ export async function readSentPeople(
       last_sent_at: Date | null;
       last_reply_at: Date | null;
       next_at: Date | null;
+      interested: boolean;
       observed_at: Date;
       emailed: bigint;
       waiting: bigint;
       replied: bigint;
+      interested_total: bigint;
     }[]
   >(Prisma.sql`
     WITH outreach AS (
       SELECT DISTINCT ON (o.email, o."roleId") o.email, o."roleId" AS role_id, o.status,
         o."lastSentAt" AS last_sent_at, o."lastReplyAt" AS last_reply_at, o."nextAt" AS next_at,
-        o."observedAt" AS observed_at, NULL::text AS name
+        o."observedAt" AS observed_at, NULL::text AS name,
+        COALESCE(o.interest = ANY(${[...INTERESTED_CODES]}::int[]), false) AS interested
       FROM recruiting_outreach_people o
       WHERE o."userId" = ${actor.userId} AND o."spaceId" = ${actor.spaceId}
         ${input.roleId ? Prisma.sql`AND (o."roleId" = ${input.roleId} OR 'role-' || o."roleId" = ${input.roleId})` : Prisma.empty}
@@ -151,7 +165,7 @@ export async function readSentPeople(
         } AS role_id,
         CASE WHEN cp.last_replied IS NOT NULL THEN 'replied' ELSE 'sent' END AS status,
         cp.last_contacted AS last_sent_at, cp.last_replied AS last_reply_at, NULL::timestamp AS next_at,
-        GREATEST(cp.last_replied, cp.last_contacted) AS observed_at, cp.name
+        GREATEST(cp.last_replied, cp.last_contacted) AS observed_at, cp.name, false AS interested
       FROM recruiting_contact_people cp
       WHERE cp.user_id = ${actor.userId} AND cp.space_id = ${actor.spaceId}
         AND cp.email LIKE '%@%' AND (cp.last_contacted IS NOT NULL OR cp.last_replied IS NOT NULL)
@@ -171,14 +185,16 @@ export async function readSentPeople(
     ), totals AS (
       SELECT count(*) FILTER (WHERE last_sent_at IS NOT NULL) AS emailed,
         count(*) FILTER (WHERE status = 'waiting') AS waiting,
-        count(*) FILTER (WHERE status = 'replied') AS replied
+        count(*) FILTER (WHERE status = 'replied') AS replied,
+        count(*) FILTER (WHERE interested) AS interested_total
       FROM people
     ), page AS (
       -- Counts cover everyone the read matches; names, roles and archive state only the page shown
       -- (an account can hold 170k+ Contacts rows, so nothing per person runs before the limit).
-      SELECT people.*, totals.emailed, totals.waiting, totals.replied
+      SELECT people.*, totals.emailed, totals.waiting, totals.replied, totals.interested_total
       FROM people CROSS JOIN totals
-      ${input.status ? Prisma.sql`WHERE people.status = ${input.status}` : Prisma.empty}
+      WHERE true ${input.status ? Prisma.sql`AND people.status = ${input.status}` : Prisma.empty}
+        ${input.interested ? Prisma.sql`AND people.interested` : Prisma.empty}
       ORDER BY GREATEST(last_reply_at, last_sent_at, next_at) DESC NULLS LAST, email
       OFFSET ${input.offset} LIMIT ${input.limit + 1}
     ), names AS (
@@ -189,7 +205,7 @@ export async function readSentPeople(
       ORDER BY p.email, p.role_id, (p.role_id = ANY(cp.role_ids)) DESC
     )
     SELECT p.email, p.role_id, p.status, p.last_sent_at, p.last_reply_at, p.next_at, p.observed_at,
-      p.emailed, p.waiting, p.replied, COALESCE(p.name, n.name) AS name,
+      p.interested, p.emailed, p.waiting, p.replied, p.interested_total, COALESCE(p.name, n.name) AS name,
       -- A Contacts person on a CRM role that no product role maps to carries "crm:<id>".
       COALESCE(r.title, cr."roleLabel") AS role_title,
       -- The same test as an open role: neither the role nor its chat is archived.
@@ -218,6 +234,7 @@ export async function readSentPeople(
       lastSentAt: iso(row.last_sent_at),
       lastReplyAt: iso(row.last_reply_at),
       nextAt: iso(row.next_at),
+      interested: row.interested,
       observedAt: row.observed_at.toISOString(),
     })),
     nextOffset: rows.length > input.limit ? input.offset + input.limit : null,
@@ -225,6 +242,7 @@ export async function readSentPeople(
       emailed: Number(rows[0]?.emailed ?? 0),
       waiting: Number(rows[0]?.waiting ?? 0),
       replied: Number(rows[0]?.replied ?? 0),
+      interested: Number(rows[0]?.interested_total ?? 0),
     },
   };
 }

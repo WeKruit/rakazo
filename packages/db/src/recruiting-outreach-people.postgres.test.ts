@@ -104,11 +104,18 @@ describePostgres("outreach people (PostgreSQL)", () => {
       [{ email: "ann@x.test", status: "paused" }],
       new Date("2026-12-12T09:00:00Z"),
     );
-    // A later pass sees the reply; the earlier sent time is kept.
+    // A later pass sees the reply and the mail service's interest mark; the earlier sent time is kept.
     await db.saveOutreachPeople(
       prisma,
       owner,
-      [{ email: "bo@x.test", status: "replied", lastReplyAt: new Date("2026-12-12T11:00:00Z") }],
+      [
+        {
+          email: "bo@x.test",
+          status: "replied",
+          lastReplyAt: new Date("2026-12-12T11:00:00Z"),
+          interest: 1,
+        },
+      ],
       new Date("2026-12-12T11:05:00Z"),
     );
     const page = await db.readSentPeople(prisma, actor, { offset: 0, limit: 1 });
@@ -122,7 +129,7 @@ describePostgres("outreach people (PostgreSQL)", () => {
     ]);
     expect(page.nextOffset).toBe(1);
     // Counts cover everyone the read matches, not only the page shown.
-    expect(page.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
+    expect(page.counts).toEqual({ emailed: 1, waiting: 1, replied: 1, interested: 1 });
     // Only the people still waiting to be emailed, with counts over everyone.
     const waiting = await db.readSentPeople(prisma, actor, {
       status: "waiting",
@@ -130,7 +137,16 @@ describePostgres("outreach people (PostgreSQL)", () => {
       limit: 5,
     });
     expect(waiting.items.map((person) => person.email)).toEqual(["ann@x.test"]);
-    expect(waiting.counts).toEqual({ emailed: 1, waiting: 1, replied: 1 });
+    expect(waiting.counts).toEqual({ emailed: 1, waiting: 1, replied: 1, interested: 1 });
+    // Only the people the mail service marks interested.
+    const interested = await db.readSentPeople(prisma, actor, {
+      interested: true,
+      offset: 0,
+      limit: 5,
+    });
+    expect(interested.items).toEqual([
+      expect.objectContaining({ email: "bo@x.test", status: "replied", interested: true }),
+    ]);
     // The role's sends not observed since a time, for this account only.
     const bound = await Promise.all(
       ["c-1", "c-none"].map((campaignId) =>
@@ -211,7 +227,7 @@ describePostgres("outreach people (PostgreSQL)", () => {
       lastSentAt: "2026-12-01T10:00:00.000Z",
       lastReplyAt: "2026-12-02T10:00:00.000Z",
     });
-    expect(withContacts.counts).toEqual({ emailed: 2, waiting: 1, replied: 2 });
+    expect(withContacts.counts).toEqual({ emailed: 2, waiting: 1, replied: 2, interested: 1 });
     const contactByThread = await db.readSentPeople(prisma, actor, {
       threadId,
       email: "cy@x.test",
