@@ -298,6 +298,7 @@ import {
   withDatabaseActor,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { logClientError } from "./client-errors.js";
 import { createAgentSkillsService } from "./agent-skills.js";
 import type { createPoolQuery } from "./admin-pool-query.js";
 import { aiConsentStatus, allowAiConsent } from "./ai-consent.js";
@@ -1171,6 +1172,10 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
       }),
     },
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
+    reportClientError: authed.reportClientError.handler(({ context, input }) => {
+      logClientError(context.actor, input);
+      return { ok: true as const };
+    }),
     me: authed.me.handler(
       async ({ context }): Promise<Me> => meDto(deps, context.actor, ownProfile),
     ),

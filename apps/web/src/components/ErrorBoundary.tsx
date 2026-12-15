@@ -1,7 +1,8 @@
 import { Trans } from "@lingui/react/macro";
 import { Button, Skeleton } from "@rakazo/ui-web";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType, ErrorInfo, ReactNode } from "react";
 import { Component, lazy, Suspense } from "react";
+import { reportClientError } from "../lib/client-errors";
 
 type ErrorBoundaryProps = {
   children: ReactNode;
@@ -14,6 +15,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, { failed: boole
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
+    reportClientError("render", error, info.componentStack ?? undefined);
   }
 
   override render() {
