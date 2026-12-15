@@ -11,7 +11,7 @@ import {
 } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import { requestConnection } from "../../../request-connection.js";
-import { primaryCalendarOrganizer } from "../../../google-calendar-approval.js";
+import { confirmCalendarOrganizer } from "../../../google-calendar-approval.js";
 import { gmailReplyCard } from "../../../gmail-reply-approval.js";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
@@ -118,18 +118,17 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
 
   const checkOrganizer = async (turn: RecruitingTurn, route: ConnectorRoute, requested: string) => {
     if (!deps.connector) throw new Error("The connected calendar organizer could not be verified.");
-    const organizer = await primaryCalendarOrganizer({
-      connector: deps.connector,
-      context: turn.context,
-      route,
-      authorize: async (read) => {
-        await requireMcpToolAssignment(deps.prisma, turn.context, read, "list_calendars");
+    await confirmCalendarOrganizer(
+      {
+        connector: deps.connector,
+        context: turn.context,
+        route,
+        authorize: async (read) => {
+          await requireMcpToolAssignment(deps.prisma, turn.context, read, read.toolName);
+        },
       },
-    });
-    if (organizer.toLowerCase() !== requested.toLowerCase())
-      throw new Error(
-        `The connected calendar is organized by ${organizer}. It cannot send an invitation as ${requested}. No guest was added.`,
-      );
+      requested,
+    );
   };
 
   const planOf = (turn: RecruitingTurn, planId: string, forConfirmation = false) =>

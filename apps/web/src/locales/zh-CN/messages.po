@@ -7160,3 +7160,7 @@ msgstr "原话，来自其个人资料"
 
 msgid "{0, plural, one {# award} other {# awards}}"
 msgstr "{0, plural, other {# 个奖项}}"
+
+#: src/components/EmailBodyContent.tsx
+msgid "Show quoted text"
+msgstr "显示引用的内容"

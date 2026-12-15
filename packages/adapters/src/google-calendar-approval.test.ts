@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { googleCalendarToolResult, primaryCalendarOrganizer } from "./google-calendar-approval.js";
+import { confirmCalendarOrganizer, googleCalendarToolResult } from "./google-calendar-approval.js";
 import { McpConnector } from "./mcp-connector.js";
 import { ASSIGNMENT, mcpFetch, SERVER, TEST_NETWORK } from "./testing/mcp-connector-fixture.js";
 
@@ -104,7 +104,7 @@ describe("calendar evidence on the native MCP route", () => {
       await connector.close();
     }
   });
-  it("identifies the primary organizer only through the assigned calendar read", async () => {
+  it("confirms the organizer only through the assigned calendar reads, as Google lists calendars", async () => {
     const route = {
       connectorId: "mcp",
       resourceId: "assigned",
@@ -112,35 +112,51 @@ describe("calendar evidence on the native MCP route", () => {
       toolName: "create_event",
     };
     const authorize = vi.fn();
-    const pages = [
-      { id: "guest@example.test", primary: false },
-      { id: "host@example.test", primary: true },
+    // Google's list marks no calendar primary; each event list starts with its calendar's header.
+    let calendars: Record<string, unknown>[] = [
+      { id: "team@group.calendar.google.com", summary: "Team" },
+      { id: "host@example.test", summary: "host@example.test" },
+      { id: "colleague@example.test", summary: "colleague@example.test" },
     ];
+    const headers: Record<string, Record<string, unknown>> = {
+      primary: { summary: "host@example.test", timeZone: "UTC", accessRole: "owner", updated: "2026-12-01T00:00:00Z" },
+      "host@example.test": { summary: "host@example.test", timeZone: "UTC", accessRole: "owner", updated: "2026-12-01T00:00:00Z" },
+      "colleague@example.test": { summary: "colleague@example.test", timeZone: "UTC", accessRole: "reader", updated: "2026-12-02T00:00:00Z" },
+    };
     const connector = {
       resolveCall: vi.fn(async (call) => ({
         tool: { name: call.tool, route: call.route, inputSchema: { type: "object" } },
         call,
       })),
-      async *execute() {
+      async *execute(call: { tool: string; args: Record<string, unknown> }) {
         yield {
           type: "result" as const,
-          data: { content: [], structuredContent: { calendars: pages } },
+          data: {
+            content: [],
+            structuredContent:
+              call.tool === "list_calendars"
+                ? { calendars }
+                : { ...headers[String(call.args.calendarId)], events: [] },
+          },
         };
       },
     };
-    const read = () =>
-      primaryCalendarOrganizer({
-        route,
-        authorize,
-        context: {} as never,
-        connector: connector as never,
-      });
-    expect(await read()).toBe("host@example.test");
+    const confirm = (requested: string) =>
+      confirmCalendarOrganizer(
+        { route, authorize, context: { operationId: "op" } as never, connector: connector as never },
+        requested,
+      );
+    await expect(confirm("Host@example.test")).resolves.toBeUndefined();
     expect(authorize).toHaveBeenCalledWith({ ...route, toolName: "list_calendars" });
-    pages.push({ id: "second@example.test", primary: true });
-    await expect(read()).rejects.toThrow("organizer");
+    expect(authorize).toHaveBeenCalledWith({ ...route, toolName: "list_events" });
+    await expect(confirm("colleague@example.test")).rejects.toThrow("cannot send an invitation as colleague@example.test");
+    await expect(confirm("unlisted@example.test")).rejects.toThrow("cannot send");
+    // A list that does mark the primary calendar is read by that mark.
+    calendars = [{ id: "host@example.test", primary: false }, { id: "second@example.test", primary: true }];
+    await expect(confirm("host@example.test")).rejects.toThrow("cannot send");
+    await expect(confirm("second@example.test")).resolves.toBeUndefined();
     authorize.mockRejectedValueOnce(new Error("unassigned calendar"));
-    await expect(read()).rejects.toThrow("unassigned calendar");
+    await expect(confirm("second@example.test")).rejects.toThrow("unassigned calendar");
   });
 
   it("links only a verified event on the role's specific calendar connection", () => {
