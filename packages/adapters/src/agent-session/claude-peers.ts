@@ -16,7 +16,7 @@ import {
   setRecruitingRoleArchived,
   submitConversationInput,
 } from "@rakazo/db";
-import { openRecruitingRoles } from "../recruiting/roles/open-recruiting-roles.js";
+import { archivedRecruitingRoles, openRecruitingRoles } from "../recruiting/roles/open-recruiting-roles.js";
 import {
   confirmRoleOpeningDelivery,
   copyRecruiterMessageToRole,
@@ -509,7 +509,7 @@ export async function openClaudePeer(scope: PeerScope) {
     async archivedRoles() {
       if (!home) throw new Error("Archived roles are available in Kruit.");
       const roles = await prisma.recruitingRole.findMany({
-        where: { ...openRecruitingRoles(actor), archivedAt: { not: null } },
+        where: archivedRecruitingRoles(actor),
         select: {
           id: true,
           title: true,
@@ -528,10 +528,10 @@ export async function openClaudePeer(scope: PeerScope) {
     },
     async restoreRole(roleId: string) {
       if (!home) throw new Error("A role can be restored from Kruit.");
-      const scope = openRecruitingRoles(actor);
+      const scope = archivedRecruitingRoles(actor);
       const role = await prisma.recruitingRole.findFirst({
         where: {
-          ...actor,
+          ...scope,
           id: roleId,
           sourceThread: { ...scope.sourceThread, activeRecruitingRoleId: roleId },
         },
