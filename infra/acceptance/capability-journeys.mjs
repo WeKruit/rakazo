@@ -95,10 +95,11 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       account: "batch",
       freshKruit: true,
       chinese: true,
-      maxTurns: 8,
+      // Two says, two checks of Contacts (Display columns → Tags) and the role card for each answer.
+      maxTurns: 12,
       persona: `${AGENCY_RECRUITER} You keep your contacts labelled.`,
       facts: (_recipients, tag) =>
-        `Your first move is one look at the Contacts page: pick a person whose role is one of the roles in the sidebar (not a 测试固定 fixture role). Your next move is a say to Kruit: tag that person, by name and role, with "sim-${tag}". Kruit may hand it to the person's role. After the reply says it is done, look at Contacts to check; then say to Kruit to remove the tag, and check again.`,
+        `Your first move is one look at the Contacts page: pick a person whose role is one of the roles in the sidebar (not a 测试固定 fixture role). Your next move is a say to Kruit: tag that person, by name and role, with "sim-${tag}". Kruit may hand it to the person's role and show that role's card, which opens the role's answer. Then look at Contacts to check (turn on Tags under Display columns); then say to Kruit to remove the tag, and check again.`,
       goals: [
         "In the main Kruit chat, ask to tag that person with the tag: met only when the Contacts page shows the tag on that person (tags show in the Tags column, turned on under Display columns, and in the Filter menu's tags).",
         "In the main Kruit chat, ask to remove the tag again: met only when the Contacts page no longer shows it there.",
