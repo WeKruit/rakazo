@@ -321,6 +321,43 @@ export function ShellConversation({
         : null,
     [suggestedCard, composerSuggestion],
   );
+  // The people a running search brings in, as a table at the end of the chat. Beside the role's
+  // own pages on a wide screen the Results table already streams them, so the chat leaves it out
+  // (tester 12-15: a second table over the chat beside Results read as clutter). One table from the
+  // role's first person through its search, opened by the chat's own read without waiting for the
+  // roster (rounds AH and AK 12-10: a swapped or waiting table lost the people streamed into it).
+  const liveSearchRole = activeSnapshot?.groupId;
+  const liveSearchProgress = activeGroup?.progress;
+  const liveSearchRoleId = activeGroup?.roleId ?? activeSnapshot?.recruitingRoleId;
+  const liveSearch = useMemo(
+    () =>
+      inGroup &&
+      activeSnapshot?.threadId &&
+      liveSearchRole &&
+      !(roleChatWorkspace && viewportWidth > 940) &&
+      (!activeGroup || activeGroup.id === liveSearchRole) &&
+      (!liveSearchProgress?.requestId || searchingInChat(liveSearchProgress)) ? (
+        <div
+          {...(liveSearchProgress?.requestId
+            ? { role: "status", "aria-label": t`Search in progress`, className: "py-2 text-sm text-muted-foreground" }
+            : {})}
+          data-live-search-slot
+          data-role-known={liveSearchRoleId ? "" : undefined}
+        >
+          {liveSearchProgress?.requestId && liveSearchProgress.searchBudget ? (
+            <SearchRequestProgress progress={liveSearchProgress} showBudget />
+          ) : null}
+          <LiveSearchTable
+            threadId={activeSnapshot.threadId}
+            groupId={liveSearchRole}
+            roleId={liveSearchRoleId}
+            progress={liveSearchProgress?.requestId ? liveSearchProgress : undefined}
+            refreshSignal={recruitingRefresh}
+          />
+        </div>
+      ) : null,
+    [inGroup, activeSnapshot?.threadId, liveSearchRole, roleChatWorkspace, viewportWidth, activeGroup?.id, liveSearchProgress, liveSearchRoleId, recruitingRefresh, t],
+  );
   // While another role opens, its predecessor's pages and chat are not shown under its name.
   const switchingRole = Boolean(openingCrmRole && !openingCrmRole.error);
   const resultsTarget = inGroup ? groupId && { groupId } : active && { botId: active.id };
@@ -965,34 +1002,6 @@ export function ShellConversation({
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
-                    {/* One table from the role's first person through its search: a table swapped for
-                        another when the request saved lost the people streamed into it (round AH 12-10:
-                        first person saved at 13-17 s, on screen again only at 39-66 s). */}
-                    {/* The chat's own read opens the table; the roster lists a new role 10-17 s later under
-                        load (round AK 12-10), so the table does not wait for it. */}
-                    {inGroup &&
-                    activeSnapshot.groupId &&
-                    (!activeGroup || activeGroup.id === activeSnapshot.groupId) &&
-                    (!activeGroup?.progress?.requestId || searchingInChat(activeGroup.progress)) ? (
-                      <div
-                        {...(activeGroup?.progress?.requestId
-                          ? { role: "status", "aria-label": t`Search in progress`, className: "px-4 py-2 text-sm text-muted-foreground" }
-                          : { className: "px-4" })}
-                        data-live-search-slot
-                        data-role-known={activeGroup?.roleId || activeSnapshot.recruitingRoleId ? "" : undefined}
-                      >
-                        {activeGroup?.progress?.requestId && activeGroup.progress.searchBudget ? (
-                          <SearchRequestProgress progress={activeGroup.progress} showBudget />
-                        ) : null}
-                        <LiveSearchTable
-                          threadId={activeSnapshot.threadId}
-                          groupId={activeSnapshot.groupId}
-                          roleId={activeGroup?.roleId ?? activeSnapshot.recruitingRoleId}
-                          progress={activeGroup?.progress?.requestId ? activeGroup.progress : undefined}
-                          refreshSignal={recruitingRefresh}
-                        />
-                      </div>
-                    ) : null}
                     <Transcript
                       key={emptyCrmChat ? composerDraftKey : activeSnapshot?.threadId}
                       narrow={roleChatWorkspace || !showToolActivity}
@@ -1040,6 +1049,7 @@ export function ShellConversation({
                       onOpenComputer={onOpenComputer}
                       onStopRun={stopRun}
                       workEstimate={workEstimate}
+                      liveSearch={liveSearch}
                     />
                   </AskSuggestionContext.Provider>
                 </AskPanelContext.Provider>

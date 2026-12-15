@@ -8,7 +8,12 @@ import type { ExaAssessmentEvidence, RunTrigger } from "@rakazo/contracts";
 import { ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { roleRequestFacts, rolePreferredCriteria, submitConversationWakeOnce } from "@rakazo/db";
+import {
+  roleRequestFacts,
+  rolePreferredCriteria,
+  roleSearchRequirementsSnapshot,
+  submitConversationWakeOnce,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   completedSearchFacts,
@@ -38,6 +43,8 @@ const SEARCH = "https://api.exa.ai/search";
 const TIMEOUT_MS = 15_000;
 /** The most people one quick search returns before exclusions; the per-run paid-test cap. */
 const QUICK_PEOPLE_MAX = 25;
+/** The provider accepts an objective of at most 4,096 characters. */
+const OBJECTIVE_MAX = 4_096;
 /**
  * The most new people one quick search pays for (recruiter 2026-12-14: the quick search shows the
  * first three or four so the start feels fast; most people, the first ten included, come from the
@@ -135,9 +142,15 @@ export function quickGrade(findings: readonly Finding[]): QuickGrade {
   return { tier: confirmed * 2 > judged.length ? "Promising" : "Uncertain", score };
 }
 
-/** One people search at the provider's index: its results (with full profile text) and cost. */
+/**
+ * One people search at the provider's index: its results (with full profile text) and cost. The
+ * role's saved brief (requirements, preferences and ideals, in the recruiter's words) goes as the
+ * search's objective, the provider's field for the goal a query serves and what should rank first
+ * (https://exa.ai/docs/reference/search), so this search follows the same brief as the deep search.
+ */
 async function searchPeople(
   query: string,
+  objective: string,
   numResults: number,
   options: { fetch?: typeof fetch; apiKey?: string },
 ): Promise<{ results: Row[]; costUsd: number }> {
@@ -149,6 +162,7 @@ async function searchPeople(
     headers: { "x-api-key": apiKey, "content-type": "application/json" },
     body: JSON.stringify({
       query,
+      ...(objective ? { objective } : {}),
       category: "people",
       numResults,
       // The judge reads the whole profile (P3: never a cut one; prod 12-15: most were cut at 12,000).
@@ -232,6 +246,10 @@ export async function runQuickPeopleSearch(
     select: { candidateKey: true },
   });
   const history = await roleExclusionSource(deps.prisma, run, scope.roleId);
+  const objective = (await roleSearchRequirementsSnapshot(deps.prisma, scope)).searchBrief.slice(
+    0,
+    OBJECTIVE_MAX,
+  );
   const excluded = new Set([...saved.map((row) => row.candidateKey), ...(history?.keys ?? [])]);
   const wanted = Math.min(binding.maxPeople ?? 10, progress.remaining, QUICK_PEOPLE_MAX);
   const startedAt = Date.now();
@@ -261,7 +279,7 @@ export async function runQuickPeopleSearch(
           return { people: [] as PoolPerson[], costUsd: 0 };
         })
       : { people: [] as PoolPerson[], costUsd: 0 },
-    searchPeople(query, Math.min(100, freshWanted + excluded.size), deps).catch((error: unknown) => {
+    searchPeople(query, objective, Math.min(100, freshWanted + excluded.size), deps).catch((error: unknown) => {
       log.warn("recruiting.quick_search.failed", { ...payload, error: String(error) });
       return undefined;
     }),
@@ -292,7 +310,7 @@ export async function runQuickPeopleSearch(
     roleId: scope.roleId,
     kind: creation.kind,
     resourceId,
-    args: { query, category: "people", numResults: wanted },
+    args: { query, ...(objective ? { objective } : {}), category: "people", numResults: wanted },
     binding: { ...binding, creationKey: quickCreationKey(binding.creationKey) },
     idempotencyPrefix: `${WAKE_PREFIX}${creation.id}`,
   };

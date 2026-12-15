@@ -142,13 +142,16 @@ export async function reconcileLongSearchEmails(deps: {
       });
       if (!reported && deps.now.getTime() - row.updatedAt.getTime() < REPORT_GRACE_MS) continue;
       // Claim the email once: the row moves to completed before sending.
-      const claimed = notice
+      const claimedAt = deps.now.toISOString();
+      const claimedId = notice
         ? (
             await deps.prisma.externalEffect.updateMany({
               where: { id: notice.id, status: "intended" },
-              data: { status: "completed", result: { claimedAt: deps.now.toISOString() } },
+              data: { status: "completed", result: { claimedAt } },
             })
           ).count === 1
+          ? notice.id
+          : null
         : await deps.prisma.externalEffect
             .create({
               data: {
@@ -158,15 +161,15 @@ export async function reconcileLongSearchEmails(deps: {
                 idempotencyKey: key(row.id),
                 status: "completed",
                 request: { estimateId: row.id, choice: "email", standing: true },
-                result: { claimedAt: deps.now.toISOString() },
+                result: { claimedAt },
               },
               select: { id: true },
             })
             .then(
-              () => true,
-              () => false,
+              (created) => created.id,
+              () => null,
             );
-      if (!claimed) continue;
+      if (!claimedId) continue;
       const roleId = typeof request.roleId === "string" ? request.roleId : undefined;
       const added =
         roleId && typeof request.saved === "number"
@@ -175,7 +178,20 @@ export async function reconcileLongSearchEmails(deps: {
               (await deps.prisma.recruitingCandidate.count({ where: { roleId } })) - request.saved,
             )
           : null;
-      await emailSearchDone(deps, owner, row.run.threadId, added);
+      // The row keeps what happened to the email, so a missing one can be told from a sent one.
+      const outcome = await emailSearchDone(deps, owner, row.run.threadId, added).catch(
+        (error: unknown) => {
+          getLogger().error("long search email", error);
+          return { failed: error instanceof Error ? error.message : String(error) };
+        },
+      );
+      await deps.prisma.externalEffect.update({
+        where: { id: claimedId },
+        data: {
+          status: "sent" in outcome ? "completed" : "failed",
+          result: { claimedAt, ...outcome },
+        },
+      });
     } catch (error) {
       getLogger().error("long search email", error);
     }
@@ -223,7 +239,7 @@ async function emailSearchDone(
   owner: Owner,
   threadId: string,
   added: number | null,
-) {
+): Promise<{ sent: string } | { failed: string }> {
   const [user, thread] = await Promise.all([
     deps.prisma.user.findUnique({
       where: { id: owner.userId },
@@ -237,7 +253,8 @@ async function emailSearchDone(
       },
     }),
   ]);
-  if (!deps.email || !user?.emailVerified || !user.email) return;
+  if (!deps.email) return { failed: "no account email provider" };
+  if (!user?.emailVerified || !user.email) return { failed: "the recruiter has no verified email" };
   const language =
     (await recruiterScreenLanguage(deps.prisma, owner).catch(() => undefined)) ?? "en";
   const copy = DONE_EMAIL[language];
@@ -251,4 +268,5 @@ async function emailSearchDone(
     subject: copy.subject(title),
     text: [copy.text(title, added), link ? copy.open(link) : ""].filter(Boolean).join("\n\n"),
   });
+  return { sent: new Date().toISOString() };
 }

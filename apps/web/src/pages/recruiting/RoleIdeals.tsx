@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import { rpc } from "../../lib/rpc";
 
-type Kind = "people" | "companies" | "industries";
+type Kind = "people" | "companies" | "industries" | "backgrounds";
 
 /** The role's saved ideals, or none for a version saved before ideals existed. */
 export function roleIdeals(revision: Pick<RecruitingRoleRevision, "ideals">): RecruitingRoleIdeals {
@@ -17,7 +17,8 @@ export function roleIdeals(revision: Pick<RecruitingRoleRevision, "ideals">): Re
 }
 
 /**
- * The recruiter's ideal people, companies and industries for a role: preferences that guide the
+ * The recruiter's ideal people, companies, industries and described backgrounds for a role:
+ * preferences that guide the
  * search, never requirements. Edits save through the same role update the role agent uses.
  */
 export function RoleIdeals({
@@ -135,6 +136,21 @@ export function RoleIdeals({
           ))}
         </ul>
       ) : null}
+      {ideals.backgrounds.length ? (
+        <div className="space-y-1">
+          <span className="text-muted-foreground">
+            <Trans>Backgrounds</Trans>
+          </span>
+          <ul className="space-y-1">
+            {ideals.backgrounds.map((text) => (
+              <li key={text} className="flex items-start justify-between gap-2">
+                <p className="min-w-0 break-words">{text}</p>
+                {removeButton("backgrounds", text, text)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {(["companies", "industries"] as const).map((list) =>
         ideals[list].length ? (
           <div key={list} className="flex flex-wrap items-center gap-1.5">
@@ -166,6 +182,7 @@ export function RoleIdeals({
           <NativeSelectOption value="people">{t`Person (profile link)`}</NativeSelectOption>
           <NativeSelectOption value="companies">{t`Company`}</NativeSelectOption>
           <NativeSelectOption value="industries">{t`Industry`}</NativeSelectOption>
+          <NativeSelectOption value="backgrounds">{t`Background (describe)`}</NativeSelectOption>
         </NativeSelect>
         <Input
           className="h-8 min-w-48 flex-1"
@@ -175,7 +192,9 @@ export function RoleIdeals({
               ? t`Profile link`
               : kind === "companies"
                 ? t`Company name`
-                : t`Industry`
+                : kind === "industries"
+                  ? t`Industry`
+                  : t`Kind of person or work`
           }
           value={text}
           disabled={saving}
