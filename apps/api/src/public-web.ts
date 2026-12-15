@@ -80,10 +80,12 @@ export async function createPublicWebServer(options: {
     if (resolved && resolved !== root && !resolved.startsWith(`${root}${path.sep}`))
       return c.notFound();
     // Build assets carry a content hash in their name, so a cached copy never goes stale; the
-    // CDN and browser can serve them without asking this container again.
+    // CDN and browser can serve them without asking this container again. A missing one is
+    // never cached: during a rolling deploy the other build's container answers 404 for it.
+    const asset = pathname.startsWith("/assets/");
     c.header(
       "cache-control",
-      pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+      asset ? (entry?.isFile() ? "public, max-age=31536000, immutable" : "no-store") : "no-cache",
     );
     if (pathname === HTML_PREVIEW_PATH)
       c.header("content-security-policy", "frame-ancestors 'self'; sandbox allow-scripts");

@@ -40,6 +40,7 @@ import { RecruitingChatContextProvider } from "../shell/recruiting-chat-context"
 import { RecruitingDetailPanel } from "./DetailPanel";
 import type { RecruitingDetailController, RecruitingDetailTarget } from "./detail";
 import { NotesTab, noteCandidateKeys } from "./NotesTab";
+import { clearStoredDrafts } from "../../lib/composer-draft";
 
 const ADA = "00000000-0000-4000-8000-00000000000a";
 const day = 24 * 3600 * 1000;
@@ -154,6 +155,24 @@ it("adds a note once it has text and clears the box", async () => {
   });
   expect(api.list).toHaveBeenCalledTimes(2);
   expect(view.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!.value).toBe("");
+});
+
+it("keeps an unsent note after leaving the tab, and only for that person", async () => {
+  // Regression (PM 12-15 E01): typing a note, switching to Activity and back emptied the box.
+  clearStoredDrafts();
+  const api = notesMock([]);
+  let view = await mount(tab());
+  await type(view.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!, "Ask who owned launch");
+  await cleanup?.();
+  view = await mount(tab());
+  expect(view.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!.value).toBe(
+    "Ask who owned launch",
+  );
+  expect(api.create).not.toHaveBeenCalled();
+  await cleanup?.();
+  view = await mount(<NotesTab roleId="role-1" candidateKeys={["sourced:k2"]} createKey="sourced:k2" />);
+  expect(view.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!.value).toBe("");
+  clearStoredDrafts();
 });
 
 it("edits and deletes a note", async () => {

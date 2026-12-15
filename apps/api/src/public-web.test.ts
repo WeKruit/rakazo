@@ -82,6 +82,13 @@ describe("production public listener", () => {
     const preview = await fetch(`${origin}/html-preview.html`);
     expect(preview.headers.get("cache-control")).toBe("no-cache");
   });
+  it("never lets the CDN keep a missing build asset", async () => {
+    // During a rolling deploy the old container answers 404 for the new build's chunks; a cached
+    // 404 would keep the page blank after the deploy finishes.
+    const missing = await fetch(`${origin}/assets/next-build.js`);
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("cache-control")).toBe("no-store");
+  });
   it("reads the whole build once at startup so a new container serves it warm", async () => {
     expect(await warmFiles(path.join(directory, "dist"))).toBeGreaterThanOrEqual(3);
     await vi.waitFor(() =>

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authClient } from "../lib/auth";
 import { formatBillingPrice } from "../lib/billing";
+import { clearStoredDrafts } from "../lib/composer-draft";
 import { forgetSavedRecruitingReads } from "../lib/recruiting-read-cache";
 import { clearSpaceSelection, rpc } from "../lib/rpc";
 import { savedShell } from "../lib/saved-shell";
@@ -104,6 +105,7 @@ export function PaywallPage({ status }: { status: BillingStatus }) {
               void savedThreads.clear();
               void forgetSavedRecruitingReads();
               void savedShell.clear();
+              clearStoredDrafts();
               navigate("/");
             })
           }

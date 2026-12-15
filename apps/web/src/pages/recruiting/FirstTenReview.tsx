@@ -3,6 +3,7 @@ import type { RecruitingCalibrationRound } from "@rakazo/contracts";
 import { Button, Dialog, DialogContent, DialogTitle, Input, Kbd } from "@rakazo/ui-web";
 import type { KeyboardEvent } from "react";
 import { useRef, useState } from "react";
+import { useStoredDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
 import { isApplePlatform } from "../shell/command-palette";
 import { directoryProfile, Fit } from "./CandidateDirectory";
@@ -61,8 +62,23 @@ export function FirstTenReview({
   onSkipAll: () => Promise<boolean>;
 }) {
   const { t } = useLingui();
-  const [index, setIndex] = useState(0);
-  const [draft, setDraft] = useState<ReviewDraft>({});
+  // Marks, reasons and the current person survive a reload or a closed dialog until the review
+  // is sent or skipped; keyed by role and round, so a later round never inherits them.
+  const [stored, setStored] = useStoredDraft<{ index: number; marks: ReviewDraft }>(
+    `review:${roleId}:${round.round}`,
+    { index: 0, marks: {} },
+  );
+  const latest = useRef(stored);
+  latest.current = stored;
+  const keep = (next: { index: number; marks: ReviewDraft }) => {
+    latest.current = next;
+    setStored(next);
+  };
+  const index = stored.index;
+  const draft = stored.marks;
+  const setIndex = (value: number) => keep({ ...latest.current, index: value });
+  const setDraft = (change: (marks: ReviewDraft) => ReviewDraft) =>
+    keep({ ...latest.current, marks: change(latest.current.marks) });
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const reasonInput = useRef<HTMLInputElement>(null);
@@ -146,8 +162,10 @@ export function FirstTenReview({
     setPending(true);
     setFailed(false);
     try {
-      if (await action()) onOpenChange(false);
-      else setFailed(true);
+      if (await action()) {
+        setStored(undefined);
+        onOpenChange(false);
+      } else setFailed(true);
     } catch {
       setFailed(true);
     } finally {

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/artifact-open";
 import { readFileAsBase64 } from "../../lib/pending-attachments";
 import { rpc } from "../../lib/rpc";
+import { draftBase, useStoredDraft } from "../../lib/composer-draft";
 import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import { relativeTime } from "./activity";
 import { RetryNotice } from "./RetryNotice";
@@ -32,15 +33,25 @@ function NoteForm({
   onSave,
   onCancel,
   conversation,
+  draftKey,
 }: {
   initial?: string;
   submitLabel: string;
+  /** Unsent text survives switching tabs, opening another person and reloads. */
+  draftKey: string;
   onSave: (body: string, artifactIds?: string[]) => Promise<boolean>;
   conversation?: { groupId: string } | { botId: string };
   onCancel?: () => void;
 }) {
   const { t } = useLingui();
-  const [body, setBody] = useState(initial);
+  const [body, setDraft] = useStoredDraft(draftKey, initial);
+  const setBody = (value: string) => setDraft(value === initial ? undefined : value);
+  const cancel = onCancel
+    ? () => {
+        setDraft(undefined);
+        onCancel();
+      }
+    : undefined;
   const [saving, setSaving] = useState(false);
   const [files, setFiles] = useState<{ file: File; nonce: string }[]>([]);
   const [uploadFailed, setUploadFailed] = useState(false);
@@ -68,8 +79,8 @@ function NoteForm({
             }),
           )
         : [];
-      if ((await onSave(body.trim(), artifactIds.length ? artifactIds : undefined)) && !onCancel) {
-        setBody("");
+      if (await onSave(body.trim(), artifactIds.length ? artifactIds : undefined)) {
+        setDraft(undefined);
         setFiles([]);
       }
     } catch {
@@ -156,8 +167,8 @@ function NoteForm({
         </p>
       ) : null}
       <div className="flex justify-end gap-2">
-        {onCancel ? (
-          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+        {cancel ? (
+          <Button type="button" size="sm" variant="ghost" onClick={cancel}>
             <Trans>Cancel</Trans>
           </Button>
         ) : null}
@@ -230,6 +241,7 @@ export function NotesTab({
   return (
     <section aria-label={t`Notes`} className="space-y-4 text-sm">
       <NoteForm
+        draftKey={`note:new:${roleId}:${createKey}`}
         submitLabel={t`Add note`}
         conversation={conversation}
         onSave={(body, artifactIds) =>
@@ -265,6 +277,7 @@ export function NotesTab({
             editing === note.id ? (
               <li key={note.id}>
                 <NoteForm
+                  draftKey={`note:${note.id}:${draftBase(note.body)}`}
                   initial={note.body}
                   submitLabel={t`Save`}
                   onCancel={() => setEditing(undefined)}
