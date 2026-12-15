@@ -652,7 +652,16 @@ export function pdf(lines) {
   return Buffer.from(body, "latin1");
 }
 
+const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+
+/** The image type a file name says, if it names one. */
+export function recruiterImageType(name) {
+  return IMAGE_TYPES[name.split(".").pop().toLowerCase()];
+}
+
 export function recruiterFile(name, lines) {
+  // An image file carries its own bytes (storyFile in simulated-customer.mjs).
+  if (lines.image) return { name, mimeType: recruiterImageType(name), buffer: lines.image };
   return name.endsWith(".csv")
     ? { name, mimeType: "text/csv", buffer: Buffer.from(lines.join("\n") + "\n") }
     : { name, mimeType: "application/pdf", buffer: pdf(lines) };
