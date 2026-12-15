@@ -18,7 +18,7 @@ const BATCH = 50;
  */
 export function interviewEndedPrompt(interview: EndedInterview): string {
   return [
-    "Hook: an interview on this role's calendar has ended and no outcome is recorded for it. Nobody asked for this message; you are writing first.",
+    "Hook: an interview on this role's calendar has ended and the role's interview records (recruiting_scheduling) hold no outcome for it. Nobody asked for this message; you are writing first.",
     "",
     `- "${interview.title ?? "Interview"}", ${interview.start} to ${interview.end}, round ${interview.round} with ${interview.candidateKey ? `candidate ${interview.candidateKey}` : `${interview.candidateEmail} (not saved in this role)`} (event id: ${interview.eventId})`,
     interview.attendees.length ? `  Guests: ${interview.attendees.join(", ")}` : "",
