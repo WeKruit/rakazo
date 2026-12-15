@@ -5,7 +5,7 @@ import type {
   RecruitingInterviewOutcomeRecord,
 } from "@rakazo/contracts";
 import { Badge, Button, Input, NativeSelect, NativeSelectOption, Textarea } from "@rakazo/ui-web";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { useKeyedRead } from "./shared";
 
@@ -89,6 +89,7 @@ export function InterviewOutcomeForm({
   const [nextStep, setNextStep] = useState(current?.nextStep ?? "");
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const roundId = useId();
   const roundNumber = Number(roundText);
   const valid =
     Boolean(outcome) && Number.isInteger(roundNumber) && roundNumber >= 1 && roundNumber <= 20;
@@ -139,9 +140,10 @@ export function InterviewOutcomeForm({
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <label className="flex items-center gap-1 text-sm text-muted-foreground">
+        <label htmlFor={roundId} className="flex items-center gap-1 text-sm text-muted-foreground">
           <Trans>Round</Trans>
           <Input
+            id={roundId}
             className="h-7 w-16"
             type="number"
             min={1}

@@ -102,11 +102,20 @@ export async function announceInterviewOutcome(
 ): Promise<void> {
   const [thread, saved] = await Promise.all([
     deps.prisma.thread.findFirst({
-      where: { spaceId: actor.spaceId, userId: actor.userId, activeRecruitingRoleId: record.roleId },
+      where: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        activeRecruitingRoleId: record.roleId,
+      },
       select: { id: true },
     }),
     deps.prisma.recruitingInterviewEvent.findFirst({
-      where: { roleId: record.roleId, eventId: record.eventId, userId: actor.userId, spaceId: actor.spaceId },
+      where: {
+        roleId: record.roleId,
+        eventId: record.eventId,
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+      },
       select: { event: true },
     }),
   ]);
