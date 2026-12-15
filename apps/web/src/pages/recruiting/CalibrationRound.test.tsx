@@ -248,3 +248,33 @@ it("above the table shows only the review prompt and opens the review once the f
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   expect(sessionStorage.getItem("firstTenReview:role-1:2")).toBe("1");
 });
+
+it("reviews the first ten by keyboard and sends the same message as the buttons", async () => {
+  const value = round();
+  value.candidates = value.candidates.slice(0, 3);
+  const { onSendFeedback } = await mount(value);
+  await act(async () => button("Start review").click());
+  const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+  const press = async (key: string, target: HTMLElement = dialog, init: KeyboardEventInit = {}) =>
+    act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+    });
+  await press("g");
+  await press("k");
+  await press("j");
+  await press("r");
+  const reason = document.activeElement as HTMLInputElement;
+  expect(reason.getAttribute("aria-label")).toBe("Why: Person 1");
+  await press("n", reason);
+  expect(dialog.textContent).toContain("1 of 3 reviewed");
+  await press("Escape", reason);
+  expect(document.activeElement).not.toBe(reason);
+  expect(dialog.isConnected).toBe(true);
+  await press("n");
+  await press("s");
+  expect(dialog.textContent).toContain("3 of 3 reviewed");
+  await press("Enter", dialog, { ctrlKey: true });
+  expect(onSendFeedback).toHaveBeenCalledWith(
+    "My review of these people (find the rest):\n👍 Person 0 (https://www.linkedin.com/in/person-0)\n👎 Person 1 (https://www.linkedin.com/in/person-1)",
+  );
+});
