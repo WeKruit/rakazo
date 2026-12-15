@@ -2389,10 +2389,11 @@ model RecruitingCompany {
   sourceId String @unique
   name String
   linkedinUrl String?
-  industry String?
-  description String?
-  /// The organization's homepage, from its page's "Company Details" list.
+  /// The organization's own website, from the provider's summary of its page.
   website String?
+  industry String?
+  /// One sentence on what the organization does.
+  description String?
   /// When the organization's own page was read for its industry and description; null until then.
   readAt DateTime?
   createdAt DateTime @default(now())

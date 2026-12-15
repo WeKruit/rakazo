@@ -7178,3 +7178,9 @@ msgstr "人选（主页链接）"
 #: src/pages/recruiting/RoleIdeals.tsx
 msgid "Ideal"
 msgstr "理想项"
+
+msgid "Their own words, from their profile"
+msgstr "原话，来自其个人资料"
+
+msgid "{0, plural, one {# award} other {# awards}}"
+msgstr "{0, plural, other {# 个奖项}}"

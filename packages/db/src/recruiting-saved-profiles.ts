@@ -391,6 +391,8 @@ export async function withCompanyFacts(
       (job.company_linkedin_url ? byPage.get(job.company_linkedin_url) : undefined);
     if (!company) continue;
     if (!job.company_industry?.trim() && company.industry) job.company_industry = company.industry;
-    if (!job.company_url?.trim() && company.website) job.company_url = company.website;
+    const site = company.website?.trim();
+    if (!job.company_url?.trim() && site)
+      job.company_url = /^https?:\/\//i.test(site) ? site : `https://${site}`;
   }
 }

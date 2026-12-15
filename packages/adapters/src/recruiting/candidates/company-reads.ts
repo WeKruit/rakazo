@@ -2,19 +2,21 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingCompaniesReadJob } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { readCompanyPages } from "./profile-contents.js";
+import { findCompanyPages, readCompanyPages } from "./profile-contents.js";
 
 /** Companies read per job; a full batch asks for the next one. */
 const BATCH = 100;
-const DESCRIPTION_MAX = 1_500;
+const TEXT_MAX = 1_500;
+type Page = Record<string, unknown>;
 
 /**
- * Read companies and schools people were at that no one has read yet: each company once, ever, from the
- * people search's own page for the id it gave on a job (recruiter 2026-12-14: a company table, and
- * a company we already have is never fetched again). The page's opening summary (what the company
- * does), its LinkedIn page, and the industry and homepage its "Company Details" list gives are stored
- * on the shared company row; a company the
- * search returned nothing for is marked read too, so it is not paid for again.
+ * Read companies and schools people were at that no one has read yet: each once, ever, from the
+ * people search's own page for the id it gave on a job or school (recruiter 2026-12-14: a company
+ * table, and a company we already have is never fetched again). The provider's structured summary
+ * of the page (industry, website, what it does) and its LinkedIn page are stored on the shared row
+ * (recruiter 2026-12-15: every company shows what it does, the big names above all). An id the
+ * provider has no page for is looked up once by the organization's name instead; whatever comes
+ * back, the row is marked read so it is not paid for again.
  */
 export async function readNewCompanies(
   deps: {
@@ -27,68 +29,65 @@ export async function readNewCompanies(
 ): Promise<{ read: number; costUsd: number }> {
   const companies = await deps.prisma.recruitingCompany.findMany({
     where: { readAt: null },
-    select: { id: true, sourceId: true, industry: true },
+    select: { id: true, sourceId: true, name: true, industry: true },
     // The organizations most people were at first: they matter to the most searches.
     orderBy: [{ people: { _count: "desc" } }, { createdAt: "asc" }],
     take: batch,
   });
   if (!companies.length) return { read: 0, costUsd: 0 };
-  const { results, costUsd } = await readCompanyPages(
+  const read = await readCompanyPages(
     companies.map((company) => company.sourceId),
     deps,
   );
-  const pages = new Map(results.map((page) => [String(page.id), page]));
+  const pages = new Map<string, Page>(read.results.map((page) => [String(page.id), page]));
+  const unread = companies.filter((company) => !facts(pages.get(company.sourceId)));
+  const found = await findCompanyPages(
+    unread.map((company) => company.name),
+    deps,
+  );
+  for (const company of unread) {
+    const page = found.results.get(company.name);
+    if (page) pages.set(company.sourceId, page);
+  }
   const readAt = new Date();
   for (const company of companies) {
     const page = pages.get(company.sourceId);
+    const summary = facts(page);
     const url = typeof page?.url === "string" ? page.url : null;
-    const details = typeof page?.text === "string" ? companyDetails(page.text) : {};
     await deps.prisma.recruitingCompany.update({
       where: { id: company.id },
       data: {
         readAt,
         ...(url && /^https:\/\/(www\.)?linkedin\.com\/company\//.test(url) ? { linkedinUrl: url } : {}),
-        ...(typeof page?.text === "string" ? { description: openingSummary(page.text) } : {}),
-        ...(details.website ? { website: details.website } : {}),
-        // An industry the company table already has (the one-time backfill) stays.
-        ...(details.industry && !company.industry ? { industry: details.industry } : {}),
+        ...(summary?.website ? { website: summary.website } : {}),
+        // An industry already stored (from the one-time company data fill) stays.
+        ...(summary?.industry && !company.industry ? { industry: summary.industry } : {}),
+        ...(summary?.what_it_does ? { description: summary.what_it_does } : {}),
       },
     });
   }
-  getLogger().info("recruiting.companies.read", { companies: companies.length, found: pages.size, costUsd });
+  const costUsd = read.costUsd + found.costUsd;
+  getLogger().info("recruiting.companies.read", {
+    companies: companies.length,
+    found: companies.filter((company) => facts(pages.get(company.sourceId))).length,
+    byName: found.results.size,
+    costUsd,
+  });
   if (companies.length === batch) await deps.jobs?.enqueue(recruitingCompaniesReadJob());
   return { read: companies.length, costUsd };
 }
 
-/** The page's text before its first section: the title line dropped, the summary kept. */
-function openingSummary(text: string): string | null {
-  const opening = text.split(/\n## /)[0]!.replace(/^# .*\n/, "").trim();
-  return opening ? opening.slice(0, DESCRIPTION_MAX) : null;
-}
-
-/**
- * The industry and homepage from the page's "Company Details" list: the provider's own key-value
- * lines (`- Industry: …`, `- Homepage: stripe.com`), read by key, never by the words of a value.
- */
-function companyDetails(text: string): { industry?: string; website?: string } {
-  const details = text.split(/\n## /).find((section) => section.startsWith("Company Details"));
-  if (!details) return {};
-  const fields = new Map(
-    details.split("\n").flatMap((line) => {
-      const match = /^- ([^:]+): (.+)$/.exec(line.trim());
-      return match ? [[match[1]!.trim(), match[2]!.trim()] as const] : [];
-    }),
-  );
-  const industry = fields.get("Industry");
-  const homepage = fields.get("Homepage")?.split(/[\s,]/)[0];
-  const website = homepage ? websiteUrl(homepage) : null;
-  return { ...(industry ? { industry } : {}), ...(website ? { website } : {}) };
-}
-
-function websiteUrl(homepage: string): string | null {
+/** The page's structured summary: the provider returns it as a JSON string. */
+function facts(
+  page: Page | undefined,
+): { industry?: string; website?: string; what_it_does?: string } | null {
+  if (typeof page?.summary !== "string") return null;
   try {
-    const url = new URL(/^https?:\/\//.test(homepage) ? homepage : `https://${homepage}`);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.origin + "/" : null;
+    const parsed = JSON.parse(page.summary) as Record<string, unknown>;
+    const field = (key: string) =>
+      typeof parsed[key] === "string" && parsed[key].trim() ? parsed[key].trim().slice(0, TEXT_MAX) : undefined;
+    const result = { industry: field("industry"), website: field("website"), what_it_does: field("what_it_does") };
+    return result.industry || result.what_it_does ? result : null;
   } catch {
     return null;
   }

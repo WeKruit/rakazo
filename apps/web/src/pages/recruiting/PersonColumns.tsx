@@ -1,6 +1,6 @@
 import type { RecruitingSavedProfile } from "@rakazo/contracts";
 import { Plural } from "@lingui/react/macro";
-import { Phone } from "lucide-react";
+import { Phone, Trophy } from "lucide-react";
 import { ProfileMailIcon } from "./ProfileMailIcon";
 import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import { profileImageUrl, profileLinkUrl } from "./profileAssets";
@@ -26,6 +26,39 @@ function stated(profile: Profile | undefined, section: string, extra: readonly s
 /** The skills the profile lists: the structured list and the skills section the profile states. */
 export function personSkills(profile: Profile | undefined) {
   return stated(profile, "skills", profile?.skills ?? []);
+}
+
+/** The honors and awards the profile lists (competitions, prizes, scholarships). */
+export function personHonors(profile: Profile | undefined) {
+  return stated(profile, "honors");
+}
+
+const squash = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Whether a passage is the person's own words: every part of it (the search joins quoted parts
+ * with ";") occurs exactly, apart from spacing and case, in the text their saved profile holds.
+ */
+export function quotedFromProfile(
+  profile: (Profile & Partial<Pick<RecruitingSavedProfile, "headline" | "summary" | "education">>) | undefined,
+) {
+  if (!profile) return () => false;
+  const words = squash(
+    [
+      profile.headline,
+      profile.summary,
+      ...profile.experience.flatMap((job) => [job.title, job.description]),
+      ...(profile.education ?? []).flatMap((school) => Object.values(school)),
+      ...(profile.profileEvidence ?? []).map((fact) => fact.value),
+      ...(profile.skills ?? []),
+    ]
+      .filter((value): value is string => typeof value === "string")
+      .join("\n"),
+  );
+  return (passage: string) => {
+    const parts = passage.split(";").map(squash).filter(Boolean);
+    return parts.length > 0 && parts.every((part) => words.includes(part));
+  };
 }
 
 /** The publications the profile lists. */
@@ -90,12 +123,15 @@ export function ProfilesCell({
   name,
   links,
   papers = [],
+  honors = [],
 }: {
   name: string;
   links: readonly { href: string; label: string }[];
   papers?: readonly string[];
+  honors?: readonly string[];
 }) {
-  if (!links.length && !papers.length) return <span className="text-muted-foreground">—</span>;
+  if (!links.length && !papers.length && !honors.length)
+    return <span className="text-muted-foreground">—</span>;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-0.5">
       {links.map(({ href, label }) => (
@@ -117,6 +153,15 @@ export function ProfilesCell({
           title={papers.join("\n")}
         >
           <Plural value={papers.length} one="# paper" other="# papers" />
+        </span>
+      ) : null}
+      {honors.length ? (
+        <span
+          className="flex items-center gap-0.5 whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-[11px] text-foreground"
+          title={honors.join("\n")}
+        >
+          <Trophy size={12} aria-hidden />
+          <Plural value={honors.length} one="# award" other="# awards" />
         </span>
       ) : null}
     </div>
