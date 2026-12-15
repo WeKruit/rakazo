@@ -10,6 +10,7 @@ import type {
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
 import { JSDOM } from "jsdom";
 import { publicGoogleFileUrl } from "./google-public-file.js";
+import { readJobBoard } from "./job-board.js";
 import { HttpStatusError } from "./undici-fetch.js";
 import { clampMaxChars, clampMaxResults } from "./web-limits.js";
 import type { ResolveHostname } from "./web-ssrf.js";
@@ -43,6 +44,8 @@ export type KeylessHttpWebOptions = {
   userAgent?: string;
   /** Reads a page that refuses a plain request (a sign-in wall such as LinkedIn's). */
   pageReader?: PageReader;
+  /** Renders a script-built page in a browser; the page reader stands in when it is absent or fails. */
+  renderPage?: PageReader;
 };
 
 /** Reads one page elsewhere and returns its text, already limited to maxChars. */
@@ -76,6 +79,7 @@ export class KeylessHttpWebProvider implements WebProvider {
   private readonly maxBufferBytes: number;
   private readonly userAgent: string;
   private readonly pageReader?: PageReader;
+  private readonly renderPage?: PageReader;
 
   constructor(options: KeylessHttpWebOptions = {}) {
     this.fetchImpl = options.fetch;
@@ -87,6 +91,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     this.userAgent =
       options.userAgent ?? "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
     this.pageReader = options.pageReader;
+    this.renderPage = options.renderPage;
   }
 
   describe() {
@@ -167,8 +172,36 @@ export class KeylessHttpWebProvider implements WebProvider {
     // A page Firefox Reader View would not offer (a profile, listing or script-built page) is read
     // by the page reader, which renders it; this page's own text is the fallback.
     const listing = !google && mime === "text/html" && !extracted.posting;
-    if (this.pageReader && listing && !probablyReadable(body, url)) {
-      const read = await this.pageReader(request.url, maxChars, signal).catch(() => undefined);
+    // A careers page whose jobs a hosted job board adds after load: read that board's jobs.
+    const board = listing
+      ? await readJobBoard(url, body, async (api) =>
+          JSON.parse(
+            (
+              await fetchSafeWebText(api, {
+                fetch: this.fetchImpl,
+                resolveHostname: this.resolveHostname,
+                timeoutMs: this.fetchTimeoutMs,
+                // A large company's whole board, every description included, can pass 10 MB.
+                maxBytes: 4 * this.maxBufferBytes,
+                userAgent: this.userAgent,
+                signal,
+              })
+            ).body,
+          ),
+        )
+      : undefined;
+    if (board) {
+      const truncated = board.text.length > maxChars;
+      return {
+        ...board,
+        text: truncated ? `${board.text.slice(0, maxChars)}\n\n[Content truncated]` : board.text,
+        truncated,
+      };
+    }
+    if ((this.renderPage || this.pageReader) && listing && !probablyReadable(body, url)) {
+      const read =
+        (await this.renderPage?.(request.url, maxChars, signal).catch(() => undefined)) ??
+        (await this.pageReader?.(request.url, maxChars, signal).catch(() => undefined));
       if (read) {
         const truncated = read.text.length >= maxChars;
         return { ...read, text: read.text.slice(0, maxChars), truncated };

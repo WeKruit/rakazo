@@ -44,6 +44,19 @@ function fixture(text = "\uFEFF中文😀\r\nend 🧑‍💻") {
   return { deps, row, get, findFirst };
 }
 describe("native saved artifact reading", () => {
+  it("returns an attached image as the image itself", async () => {
+    const f = fixture("\x89PNG fake bytes");
+    f.row.mimeType = "image/png";
+    const read = await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id });
+    expect(read).toMatchObject({
+      kind: "agent_tool_result",
+      content: [
+        { type: "text" },
+        { type: "image", mimeType: "image/png", data: Buffer.from("\x89PNG fake bytes").toString("base64") },
+      ],
+    });
+  });
+
   it("enforces the role's file grant before opening storage", async () => {
     const f = fixture("only the chosen role can read this source");
     const access = vi.fn(async () => false);

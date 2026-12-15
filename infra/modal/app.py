@@ -55,6 +55,9 @@ files = modal.Volume.from_name(VOLUME_NAME, create_if_missing=False)
 config = modal.Secret.from_name(SECRET_NAME)
 # Later Secrets win, so the test database URL overrides anything in the shared config.
 secrets = [config, modal.Secret.from_name(f"{APP_NAME}-db")] if TEST_ENVIRONMENT else [config]
+# The shared token between the product and its page renderer; the renderer gets nothing else.
+page_render_secret = modal.Secret.from_name(f"{APP_NAME}-page-render")
+secrets = [*secrets, page_render_secret]
 image = (
     modal.Image.from_registry("node:24.22.0-bookworm-slim", add_python="3.11")
     .apt_install("ca-certificates", "git", "openssl", "poppler-utils", "libjemalloc2")
@@ -97,6 +100,35 @@ image = (
     .env({"NODE_EXTRA_CA_CERTS": "/usr/local/share/ca-certificates/supabase.crt", "UV_THREADPOOL_SIZE": "32",
           "LD_PRELOAD": "/usr/lib/x86_64-linux-gnu/libjemalloc.so.2"})
 )
+
+
+render_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("playwright==1.66.0", "fastapi[standard]==0.168.1")
+    .run_commands("playwright install --with-deps chromium")
+    .add_local_file(ROOT / "infra/modal/page_render.py", "/root/page_render.py")
+    # The renderer's container imports this file too: the modules it imports and the file it reads
+    # (stage 12-15: without them the renderer crash-looped on "No module named 'infra'").
+    .add_local_file(ROOT / "infra/modal/release_config.py", "/app/infra/modal/release_config.py")
+    .add_local_file(ROOT / "infra/modal/topology.py", "/app/infra/modal/topology.py")
+    .add_local_file(ROOT / ".dockerignore", "/app/.dockerignore")
+)
+
+
+@app.function(image=render_image, secrets=[page_render_secret], region="us-west", cpu=1.0, memory=2048,
+              timeout=60, max_containers=4, scaledown_window=300)
+@modal.fastapi_endpoint(method="POST")
+def render_page(body: dict):
+    """A script-built public page as a browser shows it (infra/modal/page_render.py)."""
+    from fastapi import HTTPException
+    from page_render import authorized, render
+
+    if not authorized(str(body.get("token", ""))):
+        raise HTTPException(status_code=401)
+    try:
+        return render(str(body.get("url", "")), int(body.get("maxChars", 8000)))
+    except Exception as error:
+        raise HTTPException(status_code=422, detail=str(error)[:300])
 
 
 @app.server(
@@ -144,7 +176,8 @@ class Recruiting:
         self.runtime.root = ROOT
         self.runtime.release_profile = RELEASE_PROFILE
         self.runtime.service_budget = service_budget
-        self.runtime.start(Recruiting.get_url(), commit_volume=files.commit)
+        self.runtime.start(Recruiting.get_url(), commit_volume=files.commit,
+                           extra_env={"RAKAZO_PAGE_RENDER_URL": render_page.get_web_url()})
 
     @modal.exit()
     def stop(self):

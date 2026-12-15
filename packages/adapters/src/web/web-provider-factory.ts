@@ -2,6 +2,7 @@ import type { WebProvider } from "@rakazo/adapter-kit";
 import { createExaPageReader } from "./exa/exa-page-reader.js";
 import { FakeWebProvider } from "./fake-web.js";
 import { KeylessHttpWebProvider } from "./keyless-http-web.js";
+import { createRenderedPageReader } from "./rendered-page-reader.js";
 
 /**
  * Resolve the deployment web provider.
@@ -30,7 +31,12 @@ export function createWebProvider(
     case "":
       // A page that refuses a plain request (a LinkedIn profile) is read by the platform
       // people-search provider's page reader instead.
-      return new KeylessHttpWebProvider({ pageReader: createExaPageReader(), ...options });
+      // A script-built page is rendered in the product's isolated browser when the deployment has one.
+      return new KeylessHttpWebProvider({
+        pageReader: createExaPageReader(),
+        renderPage: createRenderedPageReader(),
+        ...options,
+      });
     default:
       throw new Error(`Unknown web provider "${kind}"`);
   }
