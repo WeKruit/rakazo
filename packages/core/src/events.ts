@@ -186,10 +186,10 @@ export type ResponseStreamingPreference = "on" | "off";
 export function normalizeResponseStreamingPreference(
   raw: string | null | undefined,
 ): ResponseStreamingPreference {
-  return raw?.trim().toLowerCase() === "on" ? "on" : "off";
+  return raw?.trim().toLowerCase() === "off" ? "off" : "on";
 }
 
-export function responseStreamingEnabled(preference: ResponseStreamingPreference = "off"): boolean {
+export function responseStreamingEnabled(preference: ResponseStreamingPreference = "on"): boolean {
   return preference === "on";
 }
 
