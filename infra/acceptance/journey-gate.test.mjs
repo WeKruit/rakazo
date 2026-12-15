@@ -667,6 +667,18 @@ test("the measured role state carries the per-requirement lacking counts the age
   assert.equal("notCountingLacking" in state, false);
 });
 
+test("the measured role state says when the search is held for the first-ten review (round 6 pdf-link)", async () => {
+  const { compactRoleState } = await import("./journey-gate.mjs");
+  const ten = Array.from({ length: 10 }, (_, i) => ({ candidateKey: `p${i}` }));
+  const progress = { requestId: "r", target: 10, counted: 7, remaining: 3, activeSearchRunId: null };
+  const held = compactRoleState("Role", progress, null, { candidates: ten, expansionAuthorized: false });
+  assert.equal(held.waitingForFirstTenReview, true);
+  assert.equal(held.firstTenReviewed, false);
+  assert.equal(compactRoleState("Role", progress, null, { candidates: ten.slice(0, 6), expansionAuthorized: false }).waitingForFirstTenReview, false);
+  assert.equal(compactRoleState("Role", progress, null, { candidates: ten, expansionAuthorized: true }).waitingForFirstTenReview, false);
+  assert.equal("waitingForFirstTenReview" in compactRoleState("Role", progress, null), false);
+});
+
 test("a play whose page calls one server call more than the budget a minute fails (gap board K7)", () => {
   const { verdict } = acceptedReadings(journey, evidence, [good]);
   const rpcCalls = (calls) => ({ since: "2026-12-12T00:00:00Z", until: "2026-12-12T00:10:00Z", byCall: { "recruiting/calibrationRound": calls } });
