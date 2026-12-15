@@ -155,6 +155,160 @@ describe("findEmails", () => {
     });
   });
 
+  it("keeps every address, marks the doubtful ones and puts the one without a doubt first", async () => {
+    const { fetch, calls } = provider({});
+    const asked: Record<string, unknown>[] = [];
+    const judge = {
+      resolve: async () => ({
+        choose: async (
+          questions: Readonly<
+            Record<string, { instructions: string; options: Readonly<Record<string, string>> }>
+          >,
+          state: Record<string, unknown>,
+        ) => {
+          asked.push(state);
+          const owners: Record<string, string> = {
+            "otherperson@example.com": "someone_else",
+            "bob@acme.com": "company",
+            "bobstone@example.com": "own",
+            "janedoe22@example.com": "unclear",
+            "cy@nobody.org": "own",
+          };
+          return new Map(
+            Object.entries(questions).map(([id, question]) => [
+              id,
+              owners[
+                Object.keys(owners).find((address) => question.instructions.includes(address))!
+              ]!,
+            ]),
+          );
+        },
+      }),
+    };
+    const saved = (address: string, type: "work" | "personal", status: string | null) => ({
+      address,
+      type,
+      status,
+    });
+    const result = await findEmails(
+      {
+        people: [
+          {
+            name: "Bob Stone",
+            linkedin_url: "https://www.linkedin.com/in/bob-stone",
+            company: "Acme",
+          },
+          { name: "Jane Lee", linkedin_url: "https://www.linkedin.com/in/jane-lee" },
+          { name: "Cy Nobody", linkedin_url: "https://www.linkedin.com/in/cy-nobody" },
+        ],
+      },
+      {
+        ...options,
+        fetch,
+        keys: {},
+        judge,
+        emails: new Map([
+          [
+            "linkedin:/in/bob-stone",
+            [
+              saved("otherperson@example.com", "personal", "DELIVERABLE"),
+              saved("bob@acme.com", "work", "DELIVERABLE"),
+              saved("bobstone@example.com", "personal", null),
+            ],
+          ],
+          ["linkedin:/in/jane-lee", [saved("janedoe22@example.com", "personal", "DELIVERABLE")]],
+          ["linkedin:/in/cy-nobody", [saved("cy@nobody.org", "personal", "CATCH_ALL")]],
+        ]),
+      },
+    );
+    expect(calls).toEqual([]);
+    expect(asked[0]).toEqual({ person: "Bob Stone", current_company: "Acme" });
+    expect(result.people.map((person) => person.emails)).toEqual([
+      [
+        { address: "bobstone@example.com", type: "personal", status: null, owner: "own" },
+        {
+          address: "bob@acme.com",
+          type: "work",
+          status: "DELIVERABLE",
+          owner: "company",
+          notice: "company",
+        },
+        {
+          address: "otherperson@example.com",
+          type: "personal",
+          status: "DELIVERABLE",
+          owner: "someone_else",
+          notice: "someone_else",
+        },
+      ],
+      [
+        {
+          address: "janedoe22@example.com",
+          type: "personal",
+          status: "DELIVERABLE",
+          owner: "unclear",
+          notice: "unclear_name",
+        },
+      ],
+      [
+        {
+          address: "cy@nobody.org",
+          type: "personal",
+          status: "CATCH_ALL",
+          owner: "own",
+          notice: "risky",
+        },
+      ],
+    ]);
+    expect(result.summary.with_notice).toBe(2);
+  });
+
+  it("leaves addresses unjudged when no judge answers, and never judges one twice", async () => {
+    const { fetch } = provider({});
+    let calls = 0;
+    const result = await findEmails(
+      { people: [people[0]!] },
+      {
+        ...options,
+        fetch,
+        keys: {},
+        judge: {
+          resolve: async () => ({
+            choose: async () => {
+              calls++;
+              return undefined;
+            },
+          }),
+        },
+        emails: new Map([
+          [
+            "linkedin:/in/ada-example",
+            [
+              {
+                address: "ada@acme.com",
+                type: "work" as const,
+                status: "DELIVERABLE",
+                owner: "company" as const,
+              },
+              { address: "ada@gmail.com", type: "personal" as const, status: "DELIVERABLE" },
+            ],
+          ],
+        ]),
+      },
+    );
+    expect(calls).toBe(1);
+    expect(result.people[0]!.emails).toEqual([
+      { address: "ada@gmail.com", type: "personal", status: "DELIVERABLE" },
+      {
+        address: "ada@acme.com",
+        type: "work",
+        status: "DELIVERABLE",
+        owner: "company",
+        notice: "company",
+      },
+    ]);
+  });
+
   it("does not pay a source again that already answered, when asked for another kind", async () => {
     const { fetch, calls } = provider({
       "https://api.contactout.com/": () => new Response("{}", { status: 404 }),
@@ -166,7 +320,10 @@ describe("findEmails", () => {
         fetch,
         keys: { fullenrich: "k1", contactout: "k2" },
         emails: new Map([
-          ["linkedin:/in/ada-example", [{ address: "ada@gmail.com", type: "personal" as const, status: null }]],
+          [
+            "linkedin:/in/ada-example",
+            [{ address: "ada@gmail.com", type: "personal" as const, status: null }],
+          ],
         ]),
         searched: new Map([["linkedin:/in/ada-example", new Set([1] as const)]]),
       },

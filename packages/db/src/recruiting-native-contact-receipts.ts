@@ -1,4 +1,5 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, EmailNotice, EmailOwner } from "@rakazo/contracts";
+import { EMAIL_OWNERS, EmailOwnerSchema } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
@@ -14,7 +15,53 @@ export type FoundEmail = {
   status: string | null;
   /** Set when the person published it on their own saved profile; otherwise a lookup found it. */
   origin?: "profile";
+  /** The judge's reading of whose mailbox this is; absent when it was not judged. */
+  owner?: EmailOwner;
 };
+export type { EmailNotice, EmailOwner } from "@rakazo/contracts";
+
+/** Source delivery checks that mean the mailbox exists; any other stated check is a doubt. */
+const DELIVERY_SAFE = new Set(["deliverable", "valid", "verified", "safe"]);
+
+/**
+ * The one reason, if any, to look twice before sending to an address: the judge read it as
+ * someone else's, not clearly tied to the name, or an employer's mailbox, or the source's delivery
+ * check did not pass (risky, catch-all). An unchecked address carries no notice of its own.
+ */
+export function emailNotice(email: Pick<FoundEmail, "owner" | "status">): EmailNotice | null {
+  if (email.owner === "someone_else") return "someone_else";
+  if (email.owner === "unclear") return "unclear_name";
+  if (email.owner === "company") return "company";
+  if (email.status && !DELIVERY_SAFE.has(email.status.toLowerCase())) return "risky";
+  return null;
+}
+/** The judge's stored reading of a saved address, and the notice it gives, if any. */
+export function savedEmailJudgement(value: Record<string, unknown> | undefined): {
+  owner?: EmailOwner;
+  notice?: EmailNotice;
+} {
+  const owner = EmailOwnerSchema.safeParse(value?.owner).data;
+  const notice = emailNotice({
+    owner,
+    status: typeof value?.status === "string" ? value.status : null,
+  });
+  return { ...(owner ? { owner } : {}), ...(notice ? { notice } : {}) };
+}
+const NOTICE_RANK: Record<EmailNotice | "none", number> = {
+  none: 0,
+  risky: 1,
+  unclear_name: 2,
+  company: 3,
+  someone_else: 4,
+};
+/** Orders a person's addresses: no doubt first, then personal before work, then checked first. */
+export function compareFoundEmails(a: FoundEmail, b: FoundEmail) {
+  return (
+    NOTICE_RANK[emailNotice(a) ?? "none"] - NOTICE_RANK[emailNotice(b) ?? "none"] ||
+    Number(b.type === "personal") - Number(a.type === "personal") ||
+    Number(Boolean(b.status)) - Number(Boolean(a.status))
+  );
+}
 /** Receipts read per page: each holds a full provider answer, so most callers stop early. */
 const RECEIPT_PAGE = 20;
 
@@ -130,11 +177,12 @@ export function foldContactLookups(
     const key = recruitingLinkedinPersonKey(row.linkedinUrl.trim().slice(0, 4000));
     if (!key) continue;
     const emails = Array.isArray(row.emails)
-      ? (row.emails as FoundEmail[]).map(({ address, type, status, origin }) => ({
+      ? (row.emails as FoundEmail[]).map(({ address, type, status, origin, owner }) => ({
           address,
           type,
           status,
           ...(origin === "profile" ? { origin } : {}),
+          ...(owner && (EMAIL_OWNERS as readonly string[]).includes(owner) ? { owner } : {}),
         }))
       : [];
     if (emails.length && !into.emails.has(key)) into.emails.set(key, emails);
