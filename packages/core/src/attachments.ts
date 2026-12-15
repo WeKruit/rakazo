@@ -162,6 +162,8 @@ export function blocksToAgentHistoryText(blocks: MessageBlock[]): string {
       if (block.kind === "chart") return `[chart: ${block.name}]`;
       if (block.kind === "candidate_subset") return JSON.stringify(block.result);
       if (block.kind === "role_link") return copiedCard ? "" : `[opened role: ${block.title}]`;
+      if (block.kind === "interview_outcome")
+        return `[outcome form for the interview "${block.title}", ${block.start} to ${block.end}, round ${block.round} (event id: ${block.eventId})]`;
       // The id lets another assistant vote; the count tells a later turn how it went.
       if (block.kind === "canvas")
         return `[canvas ${block.canvasId}: ${block.title}, revision ${block.revision}]`;

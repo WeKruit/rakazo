@@ -1,41 +1,28 @@
-import type { RunTrigger } from "@rakazo/contracts";
+import type { Actor, MessageBlock, RecruitingInterviewOutcomeRecord } from "@rakazo/contracts";
 import type { EndedInterview, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  appendEventInTransaction,
+  createThreadMessageInTransaction,
   endedInterviewsWithoutOutcome,
   interviewEndedWakeKey,
-  submitConversationWakeOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { conversationBots } from "../../recruiting-checkin.js";
+import { wakeRoleOnPageEdit } from "../roles/page-edit-wake.js";
 
-/** Interviews that ended longer ago than this are not announced (the first sweep after a deploy). */
+/** Interviews that ended longer ago than this are not asked about (the first sweep after a deploy). */
 const LOOKBACK_MS = 24 * 60 * 60_000;
 const BATCH = 50;
 
 /**
- * The hook's message to the role's conversation: facts only. What to do with an ended interview
- * (ask the recruiter how it went and the next step) is the interview skill's.
+ * Post-interview question, run by the job reconciler: each saved interview with a known candidate
+ * that has ended without a recorded outcome gets one outcome card in its role's conversation. The
+ * card's form writes the Interview page's record; the wake key, as the message's client nonce,
+ * keeps it to one card per interview across sweeps and restarts.
  */
-export function interviewEndedPrompt(interview: EndedInterview): string {
-  return [
-    "Hook: an interview on this role's calendar has ended and no outcome is recorded for it. Nobody asked for this message; you are writing first.",
-    "",
-    `- "${interview.title ?? "Interview"}", ${interview.start} to ${interview.end}, round ${interview.round} with ${interview.candidateKey ? `candidate ${interview.candidateKey}` : `${interview.candidateEmail} (not saved in this role)`} (event id: ${interview.eventId})`,
-    interview.attendees.length ? `  Guests: ${interview.attendees.join(", ")}` : "",
-  ]
-    .filter((line, index) => line !== "" || index === 1)
-    .join("\n");
-}
-
-/**
- * Post-interview hook, run by the job reconciler: each saved interview with a known candidate that has
- * ended without a recorded outcome reaches its role's conversation once, as a follow-up input
- * (the Agent SDK's streaming input: a live session reads it next, an idle one starts a turn).
- * The wake key keeps it to one notice per interview across sweeps and restarts.
- */
-export async function wakeEndedInterviews(deps: {
+export async function askEndedInterviewOutcomes(deps: {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "wakeSessions">;
+  events: Pick<ThreadEvents, "notify">;
   now: Date;
 }): Promise<number> {
   const ended = await endedInterviewsWithoutOutcome(deps.prisma, {
@@ -43,39 +30,102 @@ export async function wakeEndedInterviews(deps: {
     now: deps.now,
     limit: BATCH,
   });
-  const sessions: string[] = [];
+  let asked = 0;
   for (const interview of ended) {
     const bots = await conversationBots(deps.prisma, interview);
     if (!bots) continue;
-    const sessionId = await deps.prisma.$transaction(async (tx) => {
-      const submitted = await submitConversationWakeOnce(
-        tx,
-        {
-          spaceId: interview.spaceId,
-          userId: interview.userId,
-          threadId: interview.threadId,
-          botId: bots.speaker,
-        },
-        {
-          kind: "followUp",
-          trigger: "tool_background" satisfies RunTrigger,
-          payload: {
-            text: interviewEndedPrompt(interview),
-            internal: true,
-            wakeKey: interviewEndedWakeKey(interview.roleId, interview.eventId),
-          },
-        },
-      );
-      return submitted?.sessionId ?? null;
+    const eventSeq = await postOutcomeCard(deps.prisma, interview, bots.speaker);
+    if (eventSeq === null) continue;
+    await deps.events.notify(interview.threadId, eventSeq).catch((error) => {
+      getLogger().error("interview outcome card notification", error);
     });
-    if (!sessionId) continue;
-    getLogger().info("recruiting.interview_ended.woken", {
+    getLogger().info("recruiting.interview_ended.asked", {
       "recruiting.role_id": interview.roleId,
-      sessionId,
       round: interview.round,
     });
-    sessions.push(sessionId);
+    asked++;
   }
-  if (sessions.length) await deps.events.wakeSessions([...new Set(sessions)]);
-  return sessions.length;
+  return asked;
 }
+
+async function postOutcomeCard(
+  prisma: PrismaClient,
+  interview: EndedInterview,
+  botId: string,
+): Promise<number | null> {
+  const blocks: MessageBlock[] = [
+    {
+      kind: "interview_outcome",
+      roleId: interview.roleId,
+      eventId: interview.eventId,
+      title: interview.title ?? "Interview",
+      start: interview.start,
+      end: interview.end,
+      round: interview.round,
+    },
+  ];
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: interview.threadId,
+        role: "bot",
+        botId,
+        blocks,
+        clientNonce: interviewEndedWakeKey(interview.roleId, interview.eventId),
+      });
+      const event = await appendEventInTransaction(tx, {
+        spaceId: interview.spaceId,
+        threadId: interview.threadId,
+        botId,
+        type: "thread.message.created",
+        payload: { messageId: message.id, role: "bot", blocks, runIds: [] },
+      });
+      return event.seq;
+    });
+  } catch (error) {
+    // Another sweep posted it first (unique client nonce per conversation).
+    if ((error as { code?: string }).code === "P2002") return null;
+    throw error;
+  }
+}
+
+/**
+ * After the recruiter records an interview's outcome (its card or the Interview page), the role's
+ * conversation hears it once through the role page's edit wake (wakeRoleOnPageEdit), so the role
+ * can take up the next step.
+ */
+export async function announceInterviewOutcome(
+  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions"> },
+  actor: Actor,
+  record: RecruitingInterviewOutcomeRecord,
+  before: RecruitingInterviewOutcomeRecord | null,
+): Promise<void> {
+  const [thread, saved] = await Promise.all([
+    deps.prisma.thread.findFirst({
+      where: { spaceId: actor.spaceId, userId: actor.userId, activeRecruitingRoleId: record.roleId },
+      select: { id: true },
+    }),
+    deps.prisma.recruitingInterviewEvent.findFirst({
+      where: { roleId: record.roleId, eventId: record.eventId, userId: actor.userId, spaceId: actor.spaceId },
+      select: { event: true },
+    }),
+  ]);
+  if (!thread) return;
+  const title = (saved?.event as { title?: string | null } | null)?.title ?? "Interview";
+  await wakeRoleOnPageEdit(deps, actor, thread.id, {
+    subject: `outcome of the interview "${title}" (event id: ${record.eventId})`,
+    key: `interview-outcome:${record.roleId}:${record.eventId}:${record.recordedAt}`,
+    before: before ? outcomeText(before) : "",
+    after: outcomeText(record),
+  });
+}
+
+const outcomeText = (record: RecruitingInterviewOutcomeRecord) =>
+  [
+    `Round ${record.round}${record.candidateKey ? `, candidate ${record.candidateKey}` : ""}`,
+    `Outcome: ${record.outcome}`,
+    record.feedback ? `Feedback: ${record.feedback}` : "",
+    record.nextStep ? `Next step: ${record.nextStep}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");

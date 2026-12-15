@@ -18,7 +18,7 @@ import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { checkOperatorAlerts, OPERATOR_ALERT_INTERVAL_MS } from "./operations/operator-alerts.js";
-import { wakeEndedInterviews } from "./recruiting/scheduling/interview-ended.js";
+import { askEndedInterviewOutcomes } from "./recruiting/scheduling/interview-ended.js";
 import { reconcileLongSearchEmails } from "./recruiting/search/long-search-notice.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { REPLY_SAFETY_NET_MINUTES, sweepRecruitingCheckins } from "./recruiting-checkin.js";
@@ -288,7 +288,7 @@ export function createJobReconciler(
       if (deps.events && now.getTime() - interviewsCheckedAt >= INTERVIEW_ENDED_CHECK_MS) {
         interviewsCheckedAt = now.getTime();
         try {
-          await wakeEndedInterviews({ prisma: deps.prisma, events: deps.events, now });
+          await askEndedInterviewOutcomes({ prisma: deps.prisma, events: deps.events, now });
         } catch (error) {
           getLogger().error("ended interview notices", error);
         }

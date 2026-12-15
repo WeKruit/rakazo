@@ -12,7 +12,6 @@ import {
 } from "./recruiting-interview-outcomes.js";
 import { readSavedInterviews, saveRoleInterviews } from "./recruiting-interviews.js";
 import { IsolationError } from "./scope.js";
-import { submitConversationWakeOnce } from "./session-inputs.js";
 
 const url = process.env.DATABASE_URL;
 const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
@@ -288,23 +287,16 @@ database("saved Interview reads (local PostgreSQL)", () => {
       data: { activeRecruitingRoleId: roleId },
     });
 
-    // An interview announced to the role's conversation is not listed again.
-    const thread = await prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
-    await prisma.$transaction((tx) =>
-      submitConversationWakeOnce(
-        tx,
-        { spaceId: actor.spaceId, userId: actor.userId, threadId, botId: thread.botId! },
-        {
-          kind: "followUp",
-          trigger: "tool_background",
-          payload: {
-            text: "ended",
-            internal: true,
-            wakeKey: interviewEndedWakeKey(roleId, "third"),
-          },
-        },
-      ),
-    );
+    // An interview whose outcome card is in the role's conversation is not listed again.
+    await prisma.message.create({
+      data: {
+        threadId,
+        seq: 1,
+        role: "bot",
+        blocks: [{ kind: "text", text: "outcome card" }],
+        clientNonce: interviewEndedWakeKey(roleId, "third"),
+      },
+    });
     const left = await endedInterviewsWithoutOutcome(prisma, {
       since: new Date(now.getTime() - 24 * 3_600_000),
       now,

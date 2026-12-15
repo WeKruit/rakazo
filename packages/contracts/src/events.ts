@@ -676,6 +676,16 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** Opens the role at one of its pages instead of its conversation. */
     view: z.enum(["results", "brief", "sequence", "interview"]).optional(),
   }),
+  z.strictObject({
+    /** Asks the recruiter for the outcome of a role's interview that has ended; its form records it. */
+    kind: z.literal("interview_outcome"),
+    roleId: Id,
+    eventId: Id,
+    title: z.string(),
+    start: z.string(),
+    end: z.string(),
+    round: z.number().int().min(1),
+  }),
   AskBlockSchema,
   z.object({
     kind: z.literal("choice"),

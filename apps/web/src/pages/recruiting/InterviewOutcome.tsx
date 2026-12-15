@@ -4,7 +4,7 @@ import type {
   RecruitingInterviewOutcome,
   RecruitingInterviewOutcomeRecord,
 } from "@rakazo/contracts";
-import { Button, Input, NativeSelect, NativeSelectOption, Textarea } from "@rakazo/ui-web";
+import { Badge, Button, Input, NativeSelect, NativeSelectOption, Textarea } from "@rakazo/ui-web";
 import { useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { useKeyedRead } from "./shared";
@@ -70,13 +70,16 @@ export function InterviewOutcomeForm({
   current,
   onSave,
   onClose,
+  focus = true,
 }: {
   round: number | undefined;
   current?: RecruitingInterviewOutcomeRecord;
   onSave: (
     input: Omit<RecordRecruitingInterviewOutcomeInput, "roleId" | "eventId">,
   ) => Promise<unknown>;
-  onClose: () => void;
+  /** Left out where the form stays open, such as the chat's outcome card. */
+  onClose?: () => void;
+  focus?: boolean;
 }) {
   const { t } = useLingui();
   const label = useInterviewOutcomeLabel();
@@ -100,7 +103,7 @@ export function InterviewOutcomeForm({
         ...(feedback.trim() ? { feedback: feedback.trim() } : {}),
         ...(nextStep.trim() ? { nextStep: nextStep.trim() } : {}),
       });
-      onClose();
+      onClose?.();
     } catch {
       setFailed(true);
     } finally {
@@ -116,7 +119,7 @@ export function InterviewOutcomeForm({
         void submit();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
+        if (event.key === "Escape") onClose?.();
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -124,7 +127,7 @@ export function InterviewOutcomeForm({
           size="sm"
           aria-label={t`Outcome`}
           value={outcome}
-          autoFocus
+          autoFocus={focus}
           onChange={(event) => setOutcome(event.target.value as RecruitingInterviewOutcome)}
         >
           <NativeSelectOption value="" disabled>
@@ -166,9 +169,11 @@ export function InterviewOutcomeForm({
         <Button size="sm" type="submit" disabled={!valid || pending}>
           <Trans>Save</Trans>
         </Button>
-        <Button size="sm" type="button" variant="ghost" onClick={onClose}>
-          <Trans>Cancel</Trans>
-        </Button>
+        {onClose ? (
+          <Button size="sm" type="button" variant="ghost" onClick={onClose}>
+            <Trans>Cancel</Trans>
+          </Button>
+        ) : null}
         {failed ? (
           <span className="text-sm text-destructive">
             <Trans>Could not save.</Trans>
@@ -176,5 +181,73 @@ export function InterviewOutcomeForm({
         ) : null}
       </div>
     </form>
+  );
+}
+
+/**
+ * The chat's question after a role's interview has ended: the outcome form until it is recorded,
+ * then what was recorded. It writes the Interview page's same record.
+ */
+export function InterviewOutcomeCard({
+  roleId,
+  eventId,
+  title,
+  start,
+  end,
+  round,
+}: {
+  roleId: string;
+  eventId: string;
+  title: string;
+  start: string;
+  end: string;
+  round: number;
+}) {
+  const { i18n } = useLingui();
+  const label = useInterviewOutcomeLabel();
+  const { outcomes, record } = useInterviewOutcomes([roleId]);
+  const recorded = outcomes.get(outcomeKey(roleId, eventId));
+  const [editing, setEditing] = useState(false);
+  const when = `${i18n.date(start, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}–${i18n.date(end, { hour: "numeric", minute: "2-digit" })}`;
+  return (
+    <div className="flex justify-start">
+      <div className="w-full max-w-md space-y-2 rounded-[20px] bg-muted px-5 py-4">
+        <div className="text-sm font-medium">
+          <Trans>How did this interview go, and what comes next?</Trans>
+        </div>
+        <div className="text-sm text-muted-foreground">
+          {title} · {when}
+        </div>
+        {recorded && !editing ? (
+          <div className="space-y-1 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">
+                <Trans>Round {recorded.round}</Trans>
+              </Badge>
+              <Badge variant={recorded.outcome === "pass" ? "outline" : "default"}>
+                {label(recorded.outcome)}
+              </Badge>
+              <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+                <Trans>Edit</Trans>
+              </Button>
+            </div>
+            {recorded.feedback ? <p>{recorded.feedback}</p> : null}
+            {recorded.nextStep ? (
+              <p>
+                <Trans>Next step: {recorded.nextStep}</Trans>
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <InterviewOutcomeForm
+            round={round}
+            current={recorded}
+            focus={editing}
+            onSave={(input) => record({ roleId, eventId, ...input })}
+            {...(editing ? { onClose: () => setEditing(false) } : {})}
+          />
+        )}
+      </div>
+    </div>
   );
 }
