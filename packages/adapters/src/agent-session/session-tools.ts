@@ -65,6 +65,7 @@ import {
   offersCardConfirmation,
 } from "../send-confirmation.js";
 import { textContentArg } from "../tool-text.js";
+import { askActions, shortAskOptions } from "./tools/ask-card.js";
 
 // The tools an agent has in a conversation: which ones it is offered, and how each call reaches
 // the executor, from one source.
@@ -550,13 +551,7 @@ function toPlainAgentTool(
         return { reason: String(raw.reason ?? "I need you on the screen.") };
       }
       if (tool.name === "ask_user") {
-        // An over-long option keeps its start instead of failing the card (80 characters).
-        const options = Array.isArray(raw.options)
-          ? raw.options.map((option) => {
-              const text = String(option).trim();
-              return text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text;
-            })
-          : raw.options;
+        const options = shortAskOptions(raw.options);
         return {
           // An over-long question loses its leading sentences instead of failing the card.
           question: shortQuestion(String(raw.question ?? "What should I use?")),
@@ -688,10 +683,7 @@ function toPlainAgentTool(
               ...(requestedSchema
                 ? { requestedSchema }
                 : {
-                    actions: options!.map((label, index) => ({
-                      id: `choice-${index + 1}`,
-                      label,
-                    })),
+                    actions: askActions(options!),
                     ...("multiple" in parsed.data && parsed.data.multiple
                       ? { multiple: true }
                       : {}),
