@@ -14,6 +14,13 @@ export async function readMailboxCursor(
   >`SELECT mailbox_cursors -> ${key} AS state FROM recruiting_inbox_index_progress WHERE user_id=${userId} AND space_id=${spaceId}`;
   return rows[0]?.state ?? null;
 }
+/** Every mailbox cursor of the account, by key. */
+export async function readMailboxCursors(prisma: PrismaClient, { userId, spaceId }: Scope) {
+  const rows = await prisma.$queryRaw<
+    { state: Record<string, MailboxCursor> | null }[]
+  >`SELECT mailbox_cursors AS state FROM recruiting_inbox_index_progress WHERE user_id=${userId} AND space_id=${spaceId}`;
+  return rows[0]?.state ?? {};
+}
 export async function advanceMailboxCursor(
   prisma: PrismaClient,
   { userId, spaceId }: Scope,
