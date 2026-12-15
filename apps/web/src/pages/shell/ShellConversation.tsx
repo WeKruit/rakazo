@@ -196,6 +196,8 @@ export function ShellConversation({
     workspaceFull,
     roleChatWorkspace,
     roleChatHidden,
+    roleBriefOpen,
+    closeRoleBrief,
     workspaceBrief,
     openRecruitingView,
     composerRef,
@@ -357,7 +359,7 @@ export function ShellConversation({
         "isolate flex min-w-0 flex-1 flex-col bg-background",
         homeView && "hidden",
         roleChatWorkspace && "hire-role-chat-workspace",
-        roleChatWorkspace && !roleChatHidden && "hire-role-chat-open",
+        roleChatWorkspace && (!roleChatHidden || roleBriefOpen) && "hire-role-chat-open",
       )}
     >
       {workspaceFull ? (
@@ -378,6 +380,23 @@ export function ShellConversation({
             }}
           >
             <PanelLeftOpen size={19} aria-hidden="true" />
+          </Button>
+        </div>
+      ) : null}
+      {roleChatWorkspace && roleChatHidden && !archivedRouteGroup ? (
+        <div className="hire-role-actions">
+          {roleBriefOpen ? null : <RoleDetailsMenu />}
+          <Button
+            ref={roleChatTrigger}
+            size="sm"
+            className="hire-role-chat-trigger"
+            aria-label={t`Open role chat`}
+            aria-controls={roleChatId}
+            aria-expanded={false}
+            onClick={() => openRoleChat()}
+          >
+            <Sparkles size={15} aria-hidden />
+            <Trans>Open role chat</Trans>
           </Button>
         </div>
       ) : null}
@@ -610,19 +629,6 @@ export function ShellConversation({
             ) : null}
           </div>
         </div>
-      ) : null}
-      {roleChatWorkspace && roleChatHidden ? (
-        <Button
-          ref={roleChatTrigger}
-          className="hire-role-chat-trigger absolute bottom-4 end-4 z-20"
-          aria-label={t`Open role chat`}
-          aria-controls={roleChatId}
-          aria-expanded={false}
-          onClick={() => openRoleChat()}
-        >
-          <Sparkles size={17} aria-hidden />
-          <Trans>Open role chat</Trans>
-        </Button>
       ) : null}
       <div
         className={cn(
@@ -1266,6 +1272,37 @@ export function ShellConversation({
           ) : null}
         </div>
       </div>
+      {roleBriefOpen && activeSnapshot?.threadId ? (
+        <aside
+          aria-label={t`Job brief`}
+          className="hire-role-chat hire-role-brief rk-scroll overflow-y-auto"
+        >
+          <PaneResizeHandle
+            label={t`Resize job brief`}
+            edge="start"
+            className="min-[941px]:block"
+            width={clampWidth(roleChatWidth, 320, roleChatMaxWidth)}
+            min={320}
+            max={roleChatMaxWidth}
+            onResize={setRoleChatWidth}
+            onReset={() => setRoleChatWidth(clampWidth(viewportWidth * 0.34, 320, 420))}
+          />
+          <RecruitingPanel
+            key={`${userId}:${bootstrapMe?.spaceId}:${activeSnapshot.threadId}:brief`}
+            onAskChat={(text) => openRoleChat(text)}
+            workspaceRead={currentWorkspaceRead}
+            presentation="workspace"
+            summary="brief"
+            readCache={recruitingReadCache.current}
+            readCacheScope={recruitingCacheScope}
+            threadId={activeSnapshot.threadId}
+            botId={inGroup ? undefined : active?.id}
+            refreshSignal={recruitingRefresh}
+            showDiagnostics={false}
+            onClose={() => closeRoleBrief()}
+          />
+        </aside>
+      ) : null}
     </main>
   );
 }

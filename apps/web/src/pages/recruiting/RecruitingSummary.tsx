@@ -1,8 +1,8 @@
 import { lazyPanel } from "../../components/ErrorBoundary";
+import { PreferenceFileEditor, usePreferenceFiles } from "../../components/StandingChoicesSettings";
 import { withFeatureMessages } from "../../lib/i18n";
-
-import { CriteriaExpression } from "./CriteriaEditor";
 import { RoleIdeals } from "./RoleIdeals";
+import { RoleRequirements } from "./RoleRequirements";
 
 const Sources = lazyPanel(() =>
   withFeatureMessages(() => import("./SourceDocuments")).then((m) => m.Sources),
@@ -10,7 +10,7 @@ const Sources = lazyPanel(() =>
 
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@rakazo/ui-web";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { useRecruitingWorkspace } from "./useRecruitingWorkspace";
 
@@ -23,20 +23,46 @@ function isBriefLabel(key: string) {
   return key.length <= 24 && !/[_?？:：]/.test(key);
 }
 
-function BriefSection({ title, children }: { title: ReactNode; children: ReactNode }) {
+function BriefSection({
+  title,
+  hint,
+  children,
+}: {
+  title: ReactNode;
+  hint?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <Card size="sm">
       <CardHeader>
         <CardTitle>{title}</CardTitle>
+        {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       </CardHeader>
       <CardContent className="space-y-3 text-sm">{children}</CardContent>
     </Card>
   );
 }
 
+/** Which recruiter settings a group of sections holds for: this role only, or every role. */
+function ScopeHeading({ children, detail }: { children: ReactNode; detail?: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-2 pt-2">
+      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        {children}
+      </h3>
+      {detail ? (
+        <span className="min-w-0 truncate text-xs text-muted-foreground" dir="auto">
+          {detail}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /**
- * The role's job brief: must-haves, nice-to-haves, role facts, where to search and the client's
- * feedback, on one page, from the role revision the search and the count read.
+ * The role's job brief: must-haves, nice-to-haves, ideals, role facts, where to search and the
+ * client's feedback, then the recruiter's preferences for every role, from the role revision the
+ * search and the count read. What the page edits it saves through the same writes the agents use.
  */
 export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecruitingWorkspace> }) {
   const { t } = useLingui();
@@ -57,12 +83,17 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
     brief,
     briefFieldLabels,
     roleSources,
+    onClose,
   } = model;
+  const preferenceFiles = usePreferenceFiles();
   if (!summary) return null;
-  const mustHaves = criteria.filter((criterion) => criterion.priority === "hard");
-  const niceToHaves = criteria.filter((criterion) => criterion.priority !== "hard");
   const facts = brief?.fields.filter((field) => field.value !== null) ?? [];
   const preferences = workspace?.revision.preferences ?? [];
+  const saved = () => setRefresh((value) => value + 1);
+  const roleFile = preferenceFiles.files?.find(
+    (file) => workspace && file.roleId === workspace.role.id,
+  );
+  const accountFile = preferenceFiles.files?.find((file) => file.groupId === null);
   return (
     <section className="mx-auto w-full max-w-4xl space-y-4" aria-label={t`Job brief`}>
       <div className="flex items-center gap-2">
@@ -70,16 +101,26 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
           <h2 className="text-lg font-medium">
             <Trans>Job brief</Trans>
           </h2>
+          {workspace ? (
+            <p className="truncate text-sm text-muted-foreground" dir="auto">
+              {workspace.role.title}
+            </p>
+          ) : null}
         </div>
         <Button
           variant="ghost"
           size="icon-sm"
           aria-label={t`Refresh`}
           disabled={loading}
-          onClick={() => setRefresh((value) => value + 1)}
+          onClick={saved}
         >
           <RefreshCw size={15} aria-hidden />
         </Button>
+        {summary === "brief" ? (
+          <Button variant="ghost" size="icon-sm" aria-label={t`Close job brief`} onClick={onClose}>
+            <X size={17} aria-hidden />
+          </Button>
+        ) : null}
       </div>
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
@@ -91,50 +132,53 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
         </p>
       ) : workspace ? (
         <>
-          <BriefSection title={<Trans>Must-haves</Trans>}>
-            {mustHaves.length ? (
-              <ol className="list-decimal space-y-2 ps-5">
-                {mustHaves.map((criterion) => (
-                  <li key={criterion.id}>
-                    <CriteriaExpression expression={criterion.expression} />
-                    {criterion.confirmationRequired ? (
-                      <Badge variant="outline" className="mt-1">
-                        <Trans>Counts only once confirmed</Trans>
-                      </Badge>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="text-muted-foreground">
-                <Trans>
-                  No must-haves saved yet. Tell the role chat what every candidate needs.
-                </Trans>
-              </p>
-            )}
+          <ScopeHeading detail={<Trans>Changes here apply to this role only</Trans>}>
+            <Trans>This role</Trans>
+          </ScopeHeading>
+          <BriefSection
+            title={<Trans>Must-haves</Trans>}
+            hint={<Trans>Every person counted must meet each one.</Trans>}
+          >
+            <RoleRequirements
+              threadId={threadId}
+              roleId={workspace.role.id}
+              revision={workspace.revision.revision}
+              criteria={criteria}
+              priority="hard"
+              onSaved={saved}
+            />
           </BriefSection>
-          {niceToHaves.length || preferences.length ? (
-            <BriefSection title={<Trans>Nice-to-haves</Trans>}>
+          <BriefSection
+            title={<Trans>Nice-to-haves</Trans>}
+            hint={<Trans>Rank people higher; nobody is left out for missing one.</Trans>}
+          >
+            <RoleRequirements
+              threadId={threadId}
+              roleId={workspace.role.id}
+              revision={workspace.revision.revision}
+              criteria={criteria}
+              priority="preferred"
+              onSaved={saved}
+            />
+            {preferences.length ? (
               <ul className="list-disc space-y-2 ps-5">
-                {niceToHaves.map((criterion) => (
-                  <li key={criterion.id}>
-                    <CriteriaExpression expression={criterion.expression} />
-                  </li>
-                ))}
                 {preferences.map((preference) => (
                   <li key={preference} className="whitespace-pre-line break-words">
                     {preference}
                   </li>
                 ))}
               </ul>
-            </BriefSection>
-          ) : null}
-          <BriefSection title={<Trans>Ideal candidates</Trans>}>
+            ) : null}
+          </BriefSection>
+          <BriefSection
+            title={<Trans>Ideal people, companies and industries</Trans>}
+            hint={<Trans>Examples the search looks for more of; never a requirement.</Trans>}
+          >
             <RoleIdeals
               threadId={threadId}
               roleId={workspace.role.id}
               revision={workspace.revision}
-              onSaved={() => setRefresh((value) => value + 1)}
+              onSaved={saved}
             />
           </BriefSection>
           {facts.length ? (
@@ -202,6 +246,11 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
               showEmpty
             />
           </BriefSection>
+          {roleFile ? (
+            <BriefSection title={<Trans>Notes for this role</Trans>}>
+              <PreferenceFileEditor file={roleFile} onSaved={preferenceFiles.replace} />
+            </BriefSection>
+          ) : null}
           {roleSources.length ? (
             <details className="text-sm">
               <summary className="cursor-pointer text-muted-foreground">
@@ -213,6 +262,16 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
                 showDiagnostics={false}
               />
             </details>
+          ) : null}
+          {accountFile ? (
+            <>
+              <ScopeHeading detail={<Trans>Every role follows these</Trans>}>
+                <Trans>All your roles</Trans>
+              </ScopeHeading>
+              <BriefSection title={<Trans>Your preferences</Trans>}>
+                <PreferenceFileEditor file={accountFile} onSaved={preferenceFiles.replace} />
+              </BriefSection>
+            </>
           ) : null}
         </>
       ) : (

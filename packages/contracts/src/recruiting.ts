@@ -404,6 +404,29 @@ export const EditRecruitingRoleIdealsInput = z.strictObject({
 });
 export type EditRecruitingRoleIdealsInput = z.infer<typeof EditRecruitingRoleIdealsInput>;
 
+/** The recruiter's page edit of a role's must-haves and nice-to-haves: add, reword or move, remove. */
+export const EditRecruitingRequirementsInput = z.strictObject({
+  threadId: RecruitingId,
+  roleId: RecruitingId,
+  expectedRevision: Revision,
+  add: z
+    .array(z.strictObject({ statement: Text, priority: z.enum(["hard", "preferred"]) }))
+    .max(20)
+    .optional(),
+  change: z
+    .array(
+      z.strictObject({
+        criterionId: RecruitingId,
+        statement: Text.optional(),
+        priority: z.enum(["hard", "preferred"]).optional(),
+      }),
+    )
+    .max(50)
+    .optional(),
+  remove: z.array(RecruitingId).max(50).optional(),
+});
+export type EditRecruitingRequirementsInput = z.infer<typeof EditRecruitingRequirementsInput>;
+
 const RoleDefinition = {
   brief: RecruitingBriefDraftSchema.nullable().optional(),
   ideals: RecruitingRoleIdealsSchema.optional(),

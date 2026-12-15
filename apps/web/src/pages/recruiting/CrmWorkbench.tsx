@@ -32,7 +32,7 @@ import { useRecruitingDetail } from "../recruiting/detail";
 import { TabLoading, tabCacheSlot, useKeyedRead } from "../recruiting/shared";
 import type { Props, RecruitingWorkspaceRead } from "../recruiting/workspace-types";
 import type { RecruitingWorkspaceView } from "../shell/RecruitingNavigation";
-import { MustHavesLine, RoleDetailsMenu } from "./RoleDetailsMenu";
+import { MustHavesLine } from "./RoleDetailsMenu";
 
 type BoundRole = {
   roleId: string;
@@ -615,7 +615,6 @@ export function CrmRecruitingPanel(
                   );
                 })}
               </nav>
-              <RoleDetailsMenu />
             </div>
           ) : null}
           {candidateView && bound.mustHaves ? <MustHavesLine mustHaves={bound.mustHaves} /> : null}

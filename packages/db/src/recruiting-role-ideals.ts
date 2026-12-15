@@ -1,12 +1,24 @@
 import { randomUUID } from "node:crypto";
-import type { Actor, RecruitingRoleIdeals, RecruitingSourceRef } from "@rakazo/contracts";
-import { EditRecruitingRoleIdealsInput, RecruitingRoleIdealsSchema } from "@rakazo/contracts";
+import type {
+  Actor,
+  RecruitingRoleIdeals,
+  RecruitingRoleToolInput,
+  RecruitingSourceRef,
+} from "@rakazo/contracts";
+import {
+  EditRecruitingRequirementsInput,
+  EditRecruitingRoleIdealsInput,
+  RecruitingRoleIdealsSchema,
+  recruitingCriterionText,
+} from "@rakazo/contracts";
+import { RecruitingPlaybookValidationError } from "@rakazo/core";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { createThreadMessageInTransaction } from "./messages.js";
 import {
   getRecruitingWorkspace,
   mergeRecruitingRoleUpdate,
+  REQUIREMENT_CHANGE_PEOPLE_FACT,
   recruitingRoleSnapshot,
   requireRecruitingRoleForEdit,
   requireRecruitingThreadForEdit,
@@ -43,54 +55,150 @@ export function describeIdealsChange(before: RecruitingRoleIdeals, after: Recrui
   ];
 }
 
+type RoleUpdate = Extract<RecruitingRoleToolInput, { operation: "update" }>;
+type PageEditTarget = { threadId: string; roleId: string; expectedRevision: number };
+
 /**
- * The recruiter's edit of a role's ideal people, companies and industries on the page. Like a
- * requirement edit it is recorded as the recruiter's message in the role conversation, and it is
- * saved through the same merge and revision as the role agent's `recruiting_role` update, so the
- * page and the agent write one record.
+ * A recruiter's edit of a role on its page. It is recorded as the recruiter's message in the role
+ * conversation and saved through the same merge and revision as the role agent's
+ * `recruiting_role` update, so the page and the agent write one record. `change` returns the
+ * message's lines (none: nothing to save) and the update fields that the message is the source of.
  */
-export async function editRecruitingRoleIdeals(prisma: PrismaClient, actor: Actor, raw: unknown) {
-  const input = EditRecruitingRoleIdealsInput.parse(raw);
-  const loaded = await getRecruitingWorkspace(prisma, actor, { threadId: input.threadId });
-  if (loaded?.role.id !== input.roleId) throw new IsolationError();
+async function saveRolePageEdit(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: PageEditTarget,
+  change: (
+    current: Awaited<ReturnType<typeof recruitingRoleSnapshot>>,
+    source: RecruitingSourceRef,
+  ) => { heading: string; lines: string[]; update: Pick<RoleUpdate, "criteria" | "ideals"> },
+) {
+  const loaded = await getRecruitingWorkspace(prisma, actor, { threadId: target.threadId });
+  if (loaded?.role.id !== target.roleId) throw new IsolationError();
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "threads" WHERE "id" = ${input.threadId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId} FOR NO KEY UPDATE`,
+      Prisma.sql`SELECT "id" FROM "threads" WHERE "id" = ${target.threadId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId} FOR NO KEY UPDATE`,
     );
-    const thread = await requireRecruitingThreadForEdit(tx, actor, input.threadId);
-    if (thread.activeRecruitingRoleId !== input.roleId) throw new IsolationError();
-    const role = await requireRecruitingRoleForEdit(tx, actor, input.roleId, true, thread);
-    if (role.revision !== input.expectedRevision)
-      throw staleRoleRevision(role.revision, input.expectedRevision);
+    const thread = await requireRecruitingThreadForEdit(tx, actor, target.threadId);
+    if (thread.activeRecruitingRoleId !== target.roleId) throw new IsolationError();
+    const role = await requireRecruitingRoleForEdit(tx, actor, target.roleId, true, thread);
+    if (role.revision !== target.expectedRevision)
+      throw staleRoleRevision(role.revision, target.expectedRevision);
     const current = await recruitingRoleSnapshot(tx, role);
-    const before = RecruitingRoleIdealsSchema.parse(current.revision.ideals ?? {});
-    const lines = describeIdealsChange(before, input.ideals);
-    if (!lines.length) return current;
+    // The source is cited by what the edit adds; its quote is the message written below.
+    const source: RecruitingSourceRef = {
+      id: randomUUID(),
+      kind: "recruiter_verified",
+      anchor: { kind: "message", messageId: "", locator: "blocks[0].text" },
+      readState: "read",
+      readAt: new Date().toISOString(),
+      quote: "",
+    };
+    const edit = change(current, source);
+    if (!edit.lines.length) return current;
     const text = [
-      `Update the ideal people, companies and industries for ${role.title} (requirements version ${role.revision} → ${role.revision + 1}); they are preferences, not requirements:`,
-      ...lines,
+      `${edit.heading} for ${role.title} (requirements version ${role.revision} → ${role.revision + 1}):`,
+      ...edit.lines,
     ].join("\n");
     const message = await createThreadMessageInTransaction(tx, {
       threadId: thread.id,
       role: "user",
       blocks: [{ kind: "text", text }],
     });
-    const source: RecruitingSourceRef = {
-      id: randomUUID(),
-      kind: "recruiter_verified",
-      anchor: { kind: "message", messageId: message.id, locator: "blocks[0].text" },
-      readState: "read",
-      readAt: new Date().toISOString(),
+    Object.assign(source, {
+      anchor: { ...source.anchor, messageId: message.id },
       quote: text,
-    };
+    });
     const merged = mergeRecruitingRoleUpdate(current, {
       operation: "update",
       roleId: role.id,
       expectedRevision: role.revision,
       intent: { basis: "direct", quote: text },
       sourceRefs: [source],
-      ideals: input.ideals,
+      ...edit.update,
     });
     return reviseRecruitingRoleInTransaction(tx, actor, merged, role, thread);
+  });
+}
+
+/** The recruiter's edit of a role's ideal people, companies and industries on the page. */
+export async function editRecruitingRoleIdeals(prisma: PrismaClient, actor: Actor, raw: unknown) {
+  const input = EditRecruitingRoleIdealsInput.parse(raw);
+  return saveRolePageEdit(prisma, actor, input, (current) => ({
+    heading:
+      "Update the ideal people, companies and industries; they are preferences, not requirements,",
+    lines: describeIdealsChange(
+      RecruitingRoleIdealsSchema.parse(current.revision.ideals ?? {}),
+      input.ideals,
+    ),
+    update: { ideals: input.ideals },
+  }));
+}
+
+const PRIORITY_NAME = { hard: "must-have", preferred: "nice-to-have" } as const;
+
+/**
+ * The recruiter's edit of a role's must-haves and nice-to-haves on the page: add one, reword or
+ * move a one-statement requirement, or remove one. Same record and merge as the agent's update.
+ */
+export async function editRecruitingRequirements(prisma: PrismaClient, actor: Actor, raw: unknown) {
+  const input = EditRecruitingRequirementsInput.parse(raw);
+  return saveRolePageEdit(prisma, actor, input, (current, source) => {
+    const saved = new Map(current.revision.criteria.map((item) => [item.id, item]));
+    const lines: string[] = [];
+    const upsert: NonNullable<NonNullable<RoleUpdate["criteria"]>["upsert"]>[number][] = [];
+    for (const item of input.add ?? []) {
+      lines.push(`Add ${PRIORITY_NAME[item.priority]}: ${item.statement}`);
+      upsert.push({
+        id: randomUUID(),
+        priority: item.priority,
+        expression: { kind: "atom", id: randomUUID(), statement: item.statement },
+        sourceRefs: [source],
+        definitionQuestions: [],
+      });
+    }
+    for (const edit of input.change ?? []) {
+      const before = saved.get(edit.criterionId);
+      if (!before) throw new RecruitingPlaybookValidationError("Unknown criterion.");
+      const text = recruitingCriterionText(before.expression);
+      const priority = edit.priority ?? before.priority;
+      const reworded = edit.statement !== undefined && edit.statement !== text;
+      if (reworded && (before.expression.kind !== "atom" || before.expression.employmentRule))
+        throw new RecruitingPlaybookValidationError(
+          "Only a one-statement requirement can be reworded here.",
+        );
+      if (!reworded && priority === before.priority) continue;
+      lines.push(
+        reworded
+          ? `Change ${PRIORITY_NAME[before.priority]}: ${text} → ${PRIORITY_NAME[priority]}: ${edit.statement}`
+          : `Make ${PRIORITY_NAME[priority]}: ${text}`,
+      );
+      upsert.push({
+        ...before,
+        priority,
+        // A reworded requirement is a new statement: its atom gets a new id, so no finding for the
+        // old wording is read as a finding for the new one.
+        expression:
+          reworded && before.expression.kind === "atom"
+            ? { kind: "atom", id: randomUUID(), statement: edit.statement! }
+            : before.expression,
+        verificationMethod: reworded ? undefined : before.verificationMethod,
+        sourceRefs: [...before.sourceRefs, source],
+      });
+    }
+    const remove = (input.remove ?? []).filter((id) => {
+      const before = saved.get(id);
+      if (!before) throw new RecruitingPlaybookValidationError("Unknown criterion.");
+      lines.push(
+        `Remove ${PRIORITY_NAME[before.priority]}: ${recruitingCriterionText(before.expression)}`,
+      );
+      return true;
+    });
+    if (lines.length) lines.push(REQUIREMENT_CHANGE_PEOPLE_FACT);
+    return {
+      heading: "Update recruiting requirements",
+      lines,
+      update: { criteria: { upsert, remove } },
+    };
   });
 }

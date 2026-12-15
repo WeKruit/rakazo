@@ -46,7 +46,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { authClient } from "../lib/auth";
 import type { RecruitingPanelState } from "../lib/right-panel-state";
 import { RetryNotice } from "./recruiting/RetryNotice";
-import { MustHavesLine, RoleDetailsMenu } from "./recruiting/RoleDetailsMenu";
+import { MustHavesLine } from "./recruiting/RoleDetailsMenu";
 import { TabLoading } from "./recruiting/shared";
 
 // Reset all fetched records when navigation changes the source thread, even before its reads finish.
@@ -158,7 +158,6 @@ function RecruitingWorkspace(props: Props & { userId?: string }) {
                 );
               })}
             </nav>
-            {workspace ? <RoleDetailsMenu /> : null}
           </div>
           {workspace ? (
             <MustHavesLine

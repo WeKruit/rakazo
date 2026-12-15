@@ -120,7 +120,7 @@ export function StandingChoicesSettings() {
   );
 }
 
-type PreferenceFile = StandingChoices["preferences"][number];
+export type PreferenceFile = StandingChoices["preferences"][number];
 type RolePreferences = StandingChoices["roles"][number];
 
 /**
@@ -227,7 +227,7 @@ function RoleSoftRequirements({ role }: { role: RolePreferences }) {
   );
 }
 
-function PreferenceFileEditor({
+export function PreferenceFileEditor({
   file,
   onSaved,
 }: {
@@ -258,7 +258,7 @@ function PreferenceFileEditor({
     } catch (err) {
       setError(
         err instanceof ORPCError && err.code === "CONFLICT"
-          ? t`Changed meanwhile. Reopen Settings to see the latest.`
+          ? t`Changed meanwhile. Reopen to see the latest.`
           : errorText(err, t`Could not save`),
       );
     } finally {
@@ -288,4 +288,26 @@ function PreferenceFileEditor({
       </div>
     </div>
   );
+}
+
+/** The recruiter's preferences files from the one standing-choices read, kept current on save. */
+export function usePreferenceFiles() {
+  const [files, setFiles] = useState<readonly PreferenceFile[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    // Preferences are a side section: any failure, even a missing client, leaves them out.
+    Promise.resolve()
+      .then(() => rpc.standingChoices.list())
+      .then((read) => live && setFiles(read.preferences))
+      .catch(() => live && setFiles([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const replace = (saved: PreferenceFile) =>
+    setFiles(
+      (current) =>
+        current?.map((file) => (file.groupId === saved.groupId ? saved : file)) ?? current,
+    );
+  return { files, replace };
 }
