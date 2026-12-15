@@ -16,6 +16,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 import { AskCard } from "./AskCard";
+import { clearStoredDrafts } from "../lib/composer-draft";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const reply: MailReply = {
@@ -272,7 +273,7 @@ it("keeps discarded history collapsed until opened", async () => {
 });
 it("shows one edit in every place the same card appears, and sends that edit", async () => {
   // Regression: the role chat and Emails each kept their own copy of an edited follow-up.
-  localStorage.clear();
+  clearStoredDrafts();
   const chat = await mount(reply, vi.fn(async () => {}), "card-message:0");
   const emails = await mount(reply, vi.fn(async () => {}), "card-message:0");
   try {
@@ -283,6 +284,21 @@ it("shows one edit in every place the same card appears, and sends that edit", a
   } finally {
     await chat.close();
     await emails.close();
-    localStorage.clear();
+    clearStoredDrafts();
+  }
+});
+it("keeps typing when the browser refuses to store the draft", async () => {
+  clearStoredDrafts();
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("QuotaExceededError");
+  });
+  const view = await mount(reply, vi.fn(async () => {}), "full-storage:0");
+  try {
+    await type(view.container.querySelector("textarea")!, "Still typing.");
+    expect(view.container.querySelector("textarea")!.value).toBe("Still typing.");
+  } finally {
+    setItem.mockRestore();
+    await view.close();
+    clearStoredDrafts();
   }
 });

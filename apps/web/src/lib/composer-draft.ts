@@ -114,17 +114,29 @@ export function writeCardDraft(
   value: unknown,
   storage: DraftStorage | null = getLocalStorage(),
 ): void {
-  if (!storage || !cardKey) return;
+  if (!cardKey) return;
+  // This tab's copy: what every view of the key reads, also when storage refuses the write.
+  memoryDrafts.set(cardKey, value === undefined ? null : JSON.stringify(value));
   try {
-    if (value === undefined) storage.removeItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`);
+    if (!storage) {
+      // No storage on this device: the draft lives in this tab only.
+    } else if (value === undefined) storage.removeItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`);
     else storage.setItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`, JSON.stringify(value));
   } catch {
-    // Quota or private-mode failures: the card still holds it in memory.
+    // Quota or private-mode failures: the tab still holds it in memory.
   }
   for (const listener of draftListeners.get(cardKey) ?? []) listener();
 }
 
 const draftListeners = new Map<string, Set<() => void>>();
+const memoryDrafts = new Map<string, string | null>();
+
+/** A short fingerprint of the saved text an edit started from, for edit-draft keys. */
+export function draftBase(text: string): string {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+  return (hash >>> 0).toString(36);
+}
 
 function subscribeDraft(cardKey: string, listener: () => void): () => void {
   let listeners = draftListeners.get(cardKey);
@@ -135,7 +147,9 @@ function subscribeDraft(cardKey: string, listener: () => void): () => void {
   listeners.add(listener);
   // Another tab's edit to the same draft arrives as a storage event.
   const fromOtherTab = (event: StorageEvent) => {
-    if (event.key === null || event.key === `${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`) listener();
+    if (event.key !== null && event.key !== `${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`) return;
+    memoryDrafts.delete(cardKey);
+    listener();
   };
   if (typeof window !== "undefined") window.addEventListener("storage", fromOtherTab);
   return () => {
@@ -146,6 +160,7 @@ function subscribeDraft(cardKey: string, listener: () => void): () => void {
 }
 
 function readStoredDraftRaw(cardKey: string): string | null {
+  if (memoryDrafts.has(cardKey)) return memoryDrafts.get(cardKey) ?? null;
   try {
     return getLocalStorage()?.getItem(`${CARD_DRAFT_STORAGE_PREFIX}${cardKey}`) ?? null;
   } catch {
@@ -210,5 +225,6 @@ export function clearStoredDrafts(storage: Storage | null = null): void {
   } catch {
     // Storage unavailable: nothing was kept.
   }
+  memoryDrafts.clear();
   for (const listeners of draftListeners.values()) for (const listener of listeners) listener();
 }

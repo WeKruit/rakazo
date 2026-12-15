@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/artifact-open";
 import { readFileAsBase64 } from "../../lib/pending-attachments";
 import { rpc } from "../../lib/rpc";
-import { useStoredDraft } from "../../lib/composer-draft";
+import { draftBase, useStoredDraft } from "../../lib/composer-draft";
 import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import { relativeTime } from "./activity";
 import { RetryNotice } from "./RetryNotice";
@@ -277,7 +277,7 @@ export function NotesTab({
             editing === note.id ? (
               <li key={note.id}>
                 <NoteForm
-                  draftKey={`note:${note.id}`}
+                  draftKey={`note:${note.id}:${draftBase(note.body)}`}
                   initial={note.body}
                   submitLabel={t`Save`}
                   onCancel={() => setEditing(undefined)}

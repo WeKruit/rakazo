@@ -4,7 +4,7 @@ import { Button, Input } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { readCardDraft, useStoredDraft } from "../../lib/composer-draft";
+import { draftBase, readCardDraft, useStoredDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
 import { relativeTime } from "./activity";
 import { RetryNotice } from "./RetryNotice";
@@ -195,7 +195,7 @@ export function TasksTab({
                   editing === item.id ? (
                     <li key={item.id}>
                       <ReminderForm
-                        draftKey={`reminder:${item.id}`}
+                        draftKey={`reminder:${item.id}:${draftBase(`${item.title}\n${item.dueAt}`)}`}
                         initial={item}
                         onCancel={() => setEditing(undefined)}
                         onSave={(fields) => run(() => api.update({ id: item.id, ...fields }))}
