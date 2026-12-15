@@ -131,6 +131,16 @@ export class KeylessHttpWebProvider implements WebProvider {
     const signal = request.signal ?? context.signal;
     // A Google Docs or Drive link opens a script-only editor; read the file as shared instead.
     const google = publicGoogleFileUrl(request.url);
+    // LinkedIn answers a signed-out request with a refusal or a reduced page by turns (stage 12-15:
+    // a job link read as its header only, then in full), so its pages always go to the page reader.
+    if (this.pageReader && signedOutReduced(request.url)) {
+      const read = await this.pageReader(request.url, maxChars, signal).catch(() => undefined);
+      if (read?.text.trim()) {
+        const truncated = read.text.length >= maxChars;
+        return { ...read, text: read.text.slice(0, maxChars), truncated };
+      }
+      signal?.throwIfAborted();
+    }
     let page: { url: string; body: Uint8Array; contentType: string | null };
     try {
       page = await fetchSafeWebBytes(google?.url ?? request.url, {
@@ -223,6 +233,15 @@ export class KeylessHttpWebProvider implements WebProvider {
 /** A Google file whose sharing does not include anyone with the link (facts only). */
 const GOOGLE_NOT_SHARED =
   "Google did not open this file without signing in: it is shared only with specific people, private, or does not exist.";
+
+function signedOutReduced(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "linkedin.com" || host.endsWith(".linkedin.com");
+  } catch {
+    return false;
+  }
+}
 
 function probablyReadable(html: string, url: string): boolean {
   try {
