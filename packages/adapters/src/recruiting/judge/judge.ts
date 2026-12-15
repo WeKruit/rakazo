@@ -37,6 +37,15 @@ export interface TextJudge {
     signal?: AbortSignal,
   ): Promise<Map<string, number> | undefined>;
   /**
+   * Several pick-one questions about one text in one request: the option chosen for each, by
+   * question id. Undefined when the judge could not answer.
+   */
+  choose?(
+    questions: Readonly<Record<string, ChoiceQuestion>>,
+    state: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<Map<string, string> | undefined>;
+  /**
    * One person's text judged against every requirement in one request: how clearly the text
    * shows each. Undefined when the judge could not answer.
    */
@@ -46,6 +55,9 @@ export interface TextJudge {
     signal?: AbortSignal,
   ): Promise<Map<string, CriterionVerdict> | undefined>;
 }
+
+/** A pick-one question: what to judge, and each option's meaning by its name. */
+export type ChoiceQuestion = { instructions: string; options: Readonly<Record<string, string>> };
 
 /** A requirement to look for in a profile, in the words it was saved in. */
 export type CriterionQuestion = {
@@ -205,6 +217,42 @@ export function typeSafeJudge(
           if (typeof p === "number" && p >= 0 && p <= 1) answers.set(id, p);
         }
         return answers.size ? answers : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    async choose(questions, state, signal) {
+      try {
+        const ids = Object.keys(questions);
+        const timeout = AbortSignal.timeout(CRITERIA_TIMEOUT_MS);
+        const response = await fetchImpl("https://api.typesafe.ai/v1/systemone", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            model: "jev-latest",
+            state,
+            questions: Object.fromEntries(
+              ids.map((id, index) => [
+                `q${index}`,
+                {
+                  type: "choice",
+                  instructions: questions[id]!.instructions,
+                  criteria: questions[id]!.options,
+                },
+              ]),
+            ),
+          }),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+        if (!response.ok) return undefined;
+        const body = (await response.json()) as { answers?: Record<string, { choice?: unknown }> };
+        const chosen = new Map<string, string>();
+        for (const [index, id] of ids.entries()) {
+          const choice = body.answers?.[`q${index}`]?.choice;
+          if (typeof choice === "string" && Object.hasOwn(questions[id]!.options, choice))
+            chosen.set(id, choice);
+        }
+        return chosen.size ? chosen : undefined;
       } catch {
         return undefined;
       }

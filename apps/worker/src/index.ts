@@ -223,11 +223,13 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
       : undefined;
   const mcpOAuth = new McpOAuthBroker(prisma, secrets, remoteConnectors, allowPrivateEndpoint);
   const artifacts = createArtifactStore(dataDir, artifactStorage);
+  const judge = new JudgeSettings(prisma, secrets);
   const mcp = new McpConnector(
     prisma,
     secrets,
     {
       artifacts,
+      judge,
       webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
       apiUrl: process.env.API_URL,
       // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
@@ -330,7 +332,6 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
   const email = process.env.SMTP_URL
     ? new SmtpEmailProvider({ url: process.env.SMTP_URL, from: process.env.EMAIL_FROM ?? "" })
     : undefined;
-  const judge = new JudgeSettings(prisma, secrets);
   const executor = createRunExecutor({
     prisma,
     runtime,

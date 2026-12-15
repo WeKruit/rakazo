@@ -886,7 +886,7 @@ describe("native saved candidate reads", () => {
             {
               address: "maybe@example.test",
               type: "personal",
-              status: null,
+              status: "CATCH_ALL",
               provider: "fullenrich",
             },
             {

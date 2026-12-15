@@ -1,3 +1,4 @@
+import { EmailNoticeSchema, EmailOwnerSchema } from "./email-notice.js";
 import {
   ArchiveMailMaterialInput,
   ListMailMaterialsTool,
@@ -1363,6 +1364,8 @@ export const RecruitingCandidateSchema = z.strictObject({
       status: z.string().nullable(),
       /** The person published it on their own profile; otherwise a lookup found it. */
       origin: z.literal("profile").optional(),
+      owner: EmailOwnerSchema.optional(),
+      notice: EmailNoticeSchema.optional(),
     }),
   ]).optional(),
   qualification: RecruitingCandidateQualificationSchema.optional(),
@@ -2192,6 +2195,8 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
           type: z.enum(["work", "personal"]).nullable().optional(),
           /** The person published it on their own profile; otherwise a lookup found it. */
           origin: z.literal("profile").optional(),
+          owner: EmailOwnerSchema.optional(),
+          notice: EmailNoticeSchema.optional(),
         }),
       ),
       phones: z.array(z.strictObject({ number: z.string(), type: z.string().nullable() })),

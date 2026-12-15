@@ -5,11 +5,13 @@ import {
   PLACEHOLDER_NOTE,
   unfilledPlaceholder,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { EmailNotice, PrismaClient } from "@rakazo/db";
 import {
   campaignSendCardHash,
   candidateMailSinceApproval,
   earlierConfirmedSends,
+  emailNotice,
+  readContactLookups,
 } from "@rakazo/db";
 import { calendarGuests, type SendCardDisplay } from "./approval-ask.js";
 import { connectorRead, describeSend, sendCard } from "./campaign-send-card.js";
@@ -161,13 +163,16 @@ async function activationCard(
   // email that is sending or has sent) are shown as such on this one card; confirming it
   // confirms emailing them again (P17: one confirmation per send).
   const { repeats, elsewhere } = await earlierFirstEmails(input, campaignId, emails);
+  const notices = await addressNotices(input.prisma, input.context, emails);
   display.recipients = display.recipients.map((recipient) => {
     const at = repeats.get(recipient.email.toLowerCase());
     const from = elsewhere.get(recipient.email.toLowerCase());
+    const notice = notices.get(recipient.email.toLowerCase());
     return {
       ...recipient,
       ...(at ? { alreadyEmailedAt: at } : {}),
       ...(from ? { alreadyEmailedFrom: from } : {}),
+      ...(notice ? { addressNotice: notice } : {}),
     };
   });
   const stops = emails.length
@@ -215,6 +220,23 @@ async function activationCard(
       },
     },
   };
+}
+
+/** The contact lookup's doubt about each address it found, by lowercased address. */
+async function addressNotices(
+  prisma: SendCardInput["prisma"],
+  context: SendCardInput["context"],
+  emails: string[],
+) {
+  const notices = new Map<string, EmailNotice>();
+  if (!emails.length) return notices;
+  const found = await readContactLookups(prisma, context, { addresses: emails });
+  for (const saved of found.emails.values())
+    for (const email of saved) {
+      const notice = emailNotice(email);
+      if (notice) notices.set(email.address.trim().toLowerCase(), notice);
+    }
+  return notices;
 }
 
 /** Who of a send already got a first email: when (this role's sends) and from which other role. */
