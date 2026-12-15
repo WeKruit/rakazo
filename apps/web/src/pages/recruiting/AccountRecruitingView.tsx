@@ -23,6 +23,7 @@ import { AccountInbox } from "./AccountInbox";
 import { AdminPool } from "./AdminPool";
 import { AllContacts } from "./AllContacts";
 import { InterviewCalendar } from "./InterviewCalendar";
+import { useInterviewOutcomes } from "./InterviewOutcome";
 import { InterviewSchedule } from "./InterviewSchedule";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
@@ -452,6 +453,10 @@ export function AccountRecruitingView({
         `/app/g/${encodeURIComponent(groupId)}?${new URLSearchParams({ view: "interview", event: event.id })}`,
       );
   };
+  const interviewOutcomes = useInterviewOutcomes(
+    view === "interview" ? (page?.items ?? []).map((item) => item.roleId) : [],
+    refreshSignal,
+  );
   const interviewContactsIncomplete = page?.items.some((item) =>
     item.correspondence?.incompleteInterviewSources?.includes("role_contacts"),
   );
@@ -850,6 +855,8 @@ export function AccountRecruitingView({
                     }))}
                     onOpenCandidate={openInterviewCandidate}
                     onManage={openInterviewInRole}
+                    outcomes={interviewOutcomes.outcomes}
+                    onRecordOutcome={interviewOutcomes.record}
                   />
                   <InterviewCalendar events={events} />
                 </>
