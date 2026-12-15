@@ -178,7 +178,11 @@ describe("keyless HTTP web provider", () => {
         return new Response(reduced, { headers: { "content-type": "text/html" } });
       },
       resolveHostname: publicResolver,
-      pageReader: async (url) => ({ url, title: "Software Engineer II", text: "Minimum qualifications: 1.5+ years" }),
+      pageReader: async (url) => ({
+        url,
+        title: "Software Engineer II",
+        text: "Minimum qualifications: 1.5+ years",
+      }),
     });
     const result = await provider.fetch({ url: "https://www.linkedin.com/jobs/view/123" }, ctx);
     expect(result.text).toContain("Minimum qualifications");
@@ -191,9 +195,9 @@ describe("keyless HTTP web provider", () => {
         throw new Error("reader down");
       },
     });
-    expect((await fallback.fetch({ url: "https://linkedin.com/jobs/view/123" }, ctx)).text).toContain(
-      "Salt Lake City",
-    );
+    expect(
+      (await fallback.fetch({ url: "https://linkedin.com/jobs/view/123" }, ctx)).text,
+    ).toContain("Salt Lake City");
   });
 
   it("reads a profile or listing page through the page reader, its own text as the fallback", async () => {
