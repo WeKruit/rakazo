@@ -106,7 +106,7 @@ async function readSameCalendar(
     value.resourceRevision === route.resourceRevision &&
     value.toolName === route.toolName;
   await input.authorize(route);
-  const executionId = `${input.context.operationId}:calendar-${toolName}`;
+  const executionId = `${input.context.operationId}:calendar-${toolName}${typeof args.calendarId === "string" ? `:${args.calendarId}` : ""}`;
   const direct = (await input.connector.discoverTools?.(input.context))?.find((tool) =>
     same(tool.route),
   );
@@ -150,16 +150,44 @@ export async function readCalendarResult(
   return body;
 }
 
-/** Primary calendar identity from this exact connected account, before a host is promised. */
-export async function primaryCalendarOrganizer(input: Parameters<typeof readSameCalendar>[0]) {
+/**
+ * Whether invitations from this exact connected account go out as `requested`, checked before a
+ * host is promised. Google's calendar list names each calendar by its address but marks none as
+ * primary, and an event is created on the primary calendar. So the requested address must be a
+ * listed calendar whose own event-list header (title, time zone, access, last change) is the
+ * primary calendar's header. A list that does mark one primary is read by that mark.
+ */
+export async function confirmCalendarOrganizer(
+  input: Parameters<typeof readSameCalendar>[0],
+  requested: string,
+): Promise<void> {
+  const refused = () =>
+    new Error(
+      `The connected calendar cannot send an invitation as ${requested}. No guest was added.`,
+    );
   const page = await readSameCalendar(input, "list_calendars", {});
-  const primary = Array.isArray(page.calendars)
-    ? page.calendars.map(record).filter((row) => row?.primary === true)
+  const listed = Array.isArray(page.calendars)
+    ? page.calendars.map(record).filter((row): row is Row => !!row)
     : [];
-  const address = primary.length === 1 ? primary[0]?.id : null;
-  if (typeof address !== "string" || !address.includes("@"))
-    throw new Error("The connected calendar did not identify its primary organizer.");
-  return address;
+  const address = requested.toLowerCase();
+  const marked = listed.filter((row) => row.primary === true);
+  if (marked.length) {
+    if (marked.length === 1 && String(marked[0]!.id).toLowerCase() === address) return;
+    throw refused();
+  }
+  const named = listed.find((row) => String(row.id).toLowerCase() === address);
+  if (!named || typeof named.id !== "string") throw refused();
+  const start = new Date();
+  const window = {
+    startTime: start.toISOString(),
+    endTime: new Date(start.getTime() + 60_000).toISOString(),
+    pageSize: 1,
+  };
+  const header = (calendar: Row) =>
+    JSON.stringify([calendar.summary, calendar.timeZone, calendar.accessRole, calendar.updated]);
+  const primary = await readSameCalendar(input, "list_events", { calendarId: "primary", ...window });
+  const own = await readSameCalendar(input, "list_events", { calendarId: named.id, ...window });
+  if (typeof primary.updated !== "string" || header(primary) !== header(own)) throw refused();
 }
 
 const dateTime = (value: unknown) => {

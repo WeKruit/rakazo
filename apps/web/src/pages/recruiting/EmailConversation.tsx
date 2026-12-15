@@ -4,6 +4,7 @@ import { Badge, Button, NativeSelect, NativeSelectOption } from "@rakazo/ui-web"
 import { ChevronDown, Mail, Reply, UserRound } from "lucide-react";
 import { Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
+import { EmailBodyContent } from "../../components/EmailBodyContent";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { rpc } from "../../lib/rpc";
 import type { RecruitingInboxEmail } from "./InboxTab";
@@ -87,9 +88,11 @@ function MessageBody({
           <Trans>Only the start of this email is shown.</Trans>
         </p>
       ) : null}
-      <div className="break-words whitespace-pre-wrap text-sm leading-relaxed">
-        {email.body || t`Message body unavailable`}
-      </div>
+      {email.body ? (
+        <EmailBodyContent body={email.body} className="text-sm leading-relaxed" />
+      ) : (
+        <p className="text-sm leading-relaxed">{t`Message body unavailable`}</p>
+      )}
       {artifactTarget
         ? email.attachments?.map((file) => (
             <ArtifactFileCard
