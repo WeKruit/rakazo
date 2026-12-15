@@ -181,16 +181,22 @@ def import_pool(source_env, source_user):
     cursor.execute("create temp table incoming (doc jsonb) on commit drop")
     with open(POOL.format(env=source_env)) as rows:
         cursor.copy_expert(f"copy incoming (doc) from stdin with {VERBATIM}", rows)
+    # A row the other side has read with the structured summary (it has a website) replaces this
+    # side's older read; otherwise each side only fills what it lacks. An industry already set stays.
     cursor.execute(
-        'insert into recruiting_companies ("sourceId", "name", "linkedinUrl", "industry", "description", "readAt") '
-        "select r->>'sourceId', r->>'name', r->>'linkedinUrl', r->>'industry', r->>'description', "
+        'insert into recruiting_companies ("sourceId", "name", "linkedinUrl", "website", "industry", "description", "readAt") '
+        "select r->>'sourceId', r->>'name', r->>'linkedinUrl', r->>'website', r->>'industry', r->>'description', "
         "(r->>'readAt')::timestamp from (select doc->'row' as r from incoming where doc->>'kind' = 'organization') o "
         'on conflict ("sourceId") do update set '
         '"linkedinUrl" = coalesce(recruiting_companies."linkedinUrl", excluded."linkedinUrl"), '
+        '"website" = coalesce(recruiting_companies."website", excluded."website"), '
         '"industry" = coalesce(recruiting_companies."industry", excluded."industry"), '
-        '"description" = coalesce(recruiting_companies."description", excluded."description"), '
+        '"description" = case when recruiting_companies."website" is null and excluded."website" is not null '
+        'then coalesce(excluded."description", recruiting_companies."description") '
+        'else coalesce(recruiting_companies."description", excluded."description") end, '
         '"readAt" = coalesce(recruiting_companies."readAt", excluded."readAt"), "updatedAt" = now() '
-        'where (recruiting_companies."industry" is null and excluded."industry" is not null) '
+        'where (recruiting_companies."website" is null and excluded."website" is not null) '
+        'or (recruiting_companies."industry" is null and excluded."industry" is not null) '
         'or (recruiting_companies."description" is null and excluded."description" is not null) '
         'or (recruiting_companies."linkedinUrl" is null and excluded."linkedinUrl" is not null) '
         'or (recruiting_companies."readAt" is null and excluded."readAt" is not null)')
