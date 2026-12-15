@@ -13,9 +13,12 @@ import { ArrowUpRight, Mail, PanelLeftOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
+import { writeComposerDraft } from "../../lib/composer-draft";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
+import type { InboxReplyThread } from "./AccountInbox";
 import { AccountInbox } from "./AccountInbox";
+import { AdminPool } from "./AdminPool";
 import { AllContacts } from "./AllContacts";
 import { InterviewCalendar } from "./InterviewCalendar";
 import { InterviewSchedule } from "./InterviewSchedule";
@@ -110,6 +113,7 @@ export function AccountRecruitingView({
   onOpenNavigation,
   onOpenConnections,
   roleId,
+  isAdmin = false,
 }: {
   accountKey: string;
   spaceId?: string;
@@ -121,17 +125,21 @@ export function AccountRecruitingView({
   onOpenConnections: () => void;
   /** The page opened from a role's own navigation: it shows only that role. */
   roleId?: string;
+  /** WeKruit staff: the admin view of the internal pools is theirs. */
+  isAdmin?: boolean;
 }) {
   const { t } = useLingui();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const requested = params.get("view");
+  // Staff's admin view of the internal pools reads none of the account's recruiting pages.
+  const adminView = requested === "admin";
   // Sent emails and Inbox are one Emails page (decided 2026-12-14); old links still open it.
   const view =
     requested === "sequence"
       ? "inbox"
-      : isAccountRecruitingView(requested)
+      : isAccountRecruitingView(requested) && requested !== "admin"
         ? requested
         : "shortlist";
   const role = params.get("role") ?? roleId ?? "all";
@@ -191,7 +199,10 @@ export function AccountRecruitingView({
     page: AccountPage;
     mail?: Awaited<ReturnType<typeof rpc.recruiting.globalInbox>>;
   }>(
-    view === "routines" || allContacts || (globalInbox && (!spaceId || mailState === "scheduled"))
+    view === "routines" ||
+      allContacts ||
+      adminView ||
+      (globalInbox && (!spaceId || mailState === "scheduled"))
       ? null
       : readKey,
     async (signal) => {
@@ -458,6 +469,33 @@ export function AccountRecruitingView({
   };
   const workView = view === "tasks" || view === "routines";
   const globalChat = groups.find((group) => group.id.startsWith("recruiting-global-"));
+  // Replies to several people are one request: in their role's chat when they share one, else in
+  // Kruit's, which hands each role its part. The recruiter reviews and sends the draft.
+  const replyTogether = (threads: readonly InboxReplyThread[]) => {
+    const roleIds = [...new Set(threads.map((thread) => thread.roleId))];
+    const roleGroup =
+      roleIds.length === 1
+        ? page?.roles.find((item) => item.id === roleIds[0])?.groupId
+        : undefined;
+    const groupId = roleGroup ?? globalChat?.id;
+    if (!groupId) return;
+    const titleOf = (id: string) => page?.roles.find((item) => item.id === id)?.title ?? "";
+    const lines = threads.map((thread) =>
+      [
+        `- ${thread.name}`,
+        thread.email ? `<${thread.email}>` : "",
+        thread.subject ? `"${thread.subject}"` : "",
+        roleGroup ? "" : `(${titleOf(thread.roleId)})`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+    writeComposerDraft(
+      `group:${groupId}`,
+      `${t`Draft replies to the latest emails from these people:`}\n${lines.join("\n")}`,
+    );
+    navigate(`/app/g/${encodeURIComponent(groupId)}?view=conversation`);
+  };
   const candidateView = view === "contacts" || view === "shortlist";
   const viewLink = (nextView: string) => {
     const next = new URLSearchParams(params);
@@ -480,7 +518,13 @@ export function AccountRecruitingView({
           <PanelLeftOpen size={18} />
         </Button>
         <h1 className="flex-1 text-xl font-semibold">
-          {candidateView ? <Trans>Candidates</Trans> : titles[view]}
+          {adminView ? (
+            <Trans>Admin</Trans>
+          ) : candidateView ? (
+            <Trans>Candidates</Trans>
+          ) : (
+            titles[view]
+          )}
         </h1>
         {view === "inbox" ? (
           <Button
@@ -492,7 +536,7 @@ export function AccountRecruitingView({
             <ArrowUpRight size={14} aria-hidden />
           </Button>
         ) : null}
-        {view !== "routines" && !allContacts && !roleId ? (
+        {view !== "routines" && !allContacts && !adminView && !roleId ? (
           <NativeSelect
             aria-label={t`Role`}
             value={
@@ -517,7 +561,8 @@ export function AccountRecruitingView({
           </NativeSelect>
         ) : null}
       </header>
-      {candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId) ? (
+      {!adminView &&
+      (candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId)) ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {candidateView ? (
             <nav aria-label={t`Candidate views`} className="flex gap-1">
@@ -642,7 +687,20 @@ export function AccountRecruitingView({
           ) : null}
         </div>
       ) : null}
-      {view === "routines" ? (
+      {adminView ? (
+        isAdmin ? (
+          <AdminPool
+            accountKey={accountKey}
+            spaceId={spaceId}
+            groups={groups}
+            refreshSignal={refreshSignal}
+          />
+        ) : (
+          <p role="alert" className="text-sm text-muted-foreground">
+            <Trans>Only WeKruit staff can open this view</Trans>
+          </p>
+        )
+      ) : view === "routines" ? (
         <RecruitingRoutines accountKey={accountKey} groups={groups} bots={bots} />
       ) : allContacts ? (
         <AllContacts
@@ -823,6 +881,7 @@ export function AccountRecruitingView({
                     clearMailAnchor();
                   }}
                   filter={mailState}
+                  onReplyTogether={replyTogether}
                   onFilterChange={(value) => {
                     setMailState(value);
                     clearMailAnchor();

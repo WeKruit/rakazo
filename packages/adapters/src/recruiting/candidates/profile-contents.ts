@@ -23,7 +23,6 @@ import { linkedinPersonKey, peopleFromResults } from "./profiles.js";
 
 const CONTENTS = "https://api.exa.ai/contents";
 const TIMEOUT_MS = 15_000;
-const PROFILE_TEXT_MAX = 20_000;
 const BATCH = 25;
 const FACTS_QUERY =
   "Every school this person lists under education, and every skill, project, certification, language proficiency, publication, patent, honor or award, course, volunteer role and organization membership this person states on this profile, each in the profile's own words.";
@@ -101,7 +100,7 @@ async function readContents(
 
 /** The provider's own result rows, with full profile text, for profile links (search row shape). */
 export function readProfileRows(urls: readonly string[], options: ReadOptions = {}) {
-  return readContents(urls, { text: { maxCharacters: PROFILE_TEXT_MAX } }, options);
+  return readContents(urls, { text: true }, options);
 }
 
 /** The provider's pages for company ids it gave on people's jobs (one contents request per batch). */
@@ -116,7 +115,8 @@ export async function readPublicProfiles(
 ): Promise<{ profiles: Map<string, PublicProfile>; costUsd: number }> {
   const { results, costUsd } = await readContents(
     urls,
-    { text: { maxCharacters: PROFILE_TEXT_MAX } },
+    // The whole profile (P3: the judge never reads a cut one).
+    { text: true },
     options,
   );
   const profiles = new Map<string, PublicProfile>();

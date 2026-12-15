@@ -1,6 +1,6 @@
 import type { Actor, MessageBlock, RecruitingSearchTarget, SearchHit } from "@rakazo/contracts";
 import { extractLinksFromText, matchesSearchQuery, snippetAroundMatch } from "@rakazo/core";
-import { Prisma, type PrismaClient } from "@rakazo/db";
+import { Prisma, type PrismaClient, recruitingRoleMatches, recruitingRoleSearch } from "@rakazo/db";
 
 const SEARCH_LIMIT = 25;
 /** Cap name matches so content hits (messages/files/links/routines) keep most of the budget. */
@@ -13,7 +13,8 @@ export async function queryRecruitingSearchTargets(
   q: string,
 ): Promise<RecruitingSearchTarget[]> {
   const needle = q.trim();
-  if (!needle) return [];
+  const roleSearch = recruitingRoleSearch(needle);
+  if (!roleSearch) return [];
   const pattern = `%${needle.replace(/[\\%_]/g, "\\$&")}%`;
   return prisma.$queryRaw<RecruitingSearchTarget[]>(Prisma.sql`
     WITH owned_roles AS MATERIALIZED (
@@ -31,7 +32,8 @@ export async function queryRecruitingSearchTargets(
     ), role_matches AS (
       SELECT 'role'::text kind, title, id AS "roleId", title AS "roleTitle",
         "groupId", "botId", NULL::text AS "campaignId", NULL::text AS "serverId"
-      FROM owned_roles WHERE title ILIKE ${pattern} ORDER BY title,id LIMIT 8
+      FROM owned_roles r WHERE ${recruitingRoleMatches(roleSearch, actor)}
+      ORDER BY title,id LIMIT 8
     ), sequence_observations AS (
       SELECT DISTINCT ON (r.id, c."mcpServerId", c."campaignId")
         'sequence'::text kind, c."campaignName" AS title,

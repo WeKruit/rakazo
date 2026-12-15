@@ -443,6 +443,61 @@ describe("live role correspondence", () => {
     expect(execute).not.toHaveBeenCalled();
     expect(output).toMatchObject({ status: "empty", events: [], partial: false });
   });
+  it("replaces an earlier saved check issue once the calendar reads now, and records a new failure", async () => {
+    // Regression: a check saved under the previous calendar connection kept the Interview page in error.
+    const { prisma } = fixture();
+    const earlier = { status: "unsupported" as const, checkedAt: "2026-12-14T16:40:51.988Z" };
+    const output = {
+      ...empty(),
+      connections: [{ name: "calendar", status: "configured" as const, checkIssue: earlier }],
+    };
+    await refreshRecruitingCorrespondence(
+      {
+        prisma,
+        connectors: {
+          execute: vi.fn(async function* () {
+            yield { type: "result", data: { structuredContent: { events: [] } } } as const;
+          }),
+        } as Pick<ConnectorProvider, "execute">,
+      },
+      { ...actor, userId: "check-issue-user" },
+      {
+        roleId: "role",
+        threadId: "thread",
+        view: "interview",
+        contactEmails: ["candidate@example.test"],
+      },
+      [source("calendar")],
+      output,
+    );
+    expect(output).toMatchObject({ status: "empty", partial: false });
+    expect(output.connections[0]!.checkIssue).toBeNull();
+    const failing = {
+      ...empty(),
+      connections: [{ name: "calendar", status: "configured" as const, checkIssue: earlier }],
+    };
+    await refreshRecruitingCorrespondence(
+      {
+        prisma,
+        connectors: {
+          execute: vi.fn(() => {
+            throw new Error("calendar down");
+          }),
+        } as unknown as Pick<ConnectorProvider, "execute">,
+      },
+      { ...actor, userId: "check-issue-failing-user" },
+      {
+        roleId: "role",
+        threadId: "thread",
+        view: "interview",
+        contactEmails: ["candidate@example.test"],
+      },
+      [source("calendar")],
+      failing,
+    );
+    expect(failing).toMatchObject({ status: "failed", partial: true });
+    expect(failing.connections[0]!.checkIssue?.status).toBe("failed");
+  });
   it("serves an older calendar read at once and refreshes it in the background", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-30T12:00:00Z"));

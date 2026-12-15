@@ -74,11 +74,6 @@ const WelcomePage = lazy(() =>
     default: module.WelcomePage,
   })),
 );
-const AdminPage = lazy(() =>
-  withFeatureMessages(() => import("./pages/AdminPage")).then((module) => ({
-    default: module.AdminPage,
-  })),
-);
 const ArtifactsPage = lazy(() =>
   withFeatureMessages(() => import("./pages/Artifacts")).then((module) => ({
     default: module.ArtifactsPage,
@@ -243,7 +238,8 @@ function SessionApp() {
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/app" element={<ShellPage />} />
             <Route path="/app/g/:groupId" element={<ShellPage />} />
-            <Route path="/app/admin" element={<AdminPage />} />
+            {/* The admin view is a page of the app (staff only); old links still open it. */}
+            <Route path="/app/admin" element={<Navigate to="/app?view=admin" replace />} />
             <Route path="/app/artifacts" element={<ArtifactsPage />} />
             <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />
             <Route path="/app/:botId" element={<ShellPage />} />
