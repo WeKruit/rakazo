@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PROVIDER_LIMIT_FIRST_PAUSE_MS as FIRST,
   PROVIDER_LIMIT_LONGEST_PAUSE_MS as LONGEST,
@@ -46,11 +46,59 @@ describe("ProviderLimitPause", () => {
 });
 
 describe("ProviderSpacing", () => {
-  it("gives each call on a key the next free slot, so a burst is spread over the limit's minute", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(t0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const grantedAt = (calls: Promise<void>[]) => {
+    const at: (number | string)[] = calls.map(() => "waiting");
+    for (const [index, call] of calls.entries()) {
+      call.then(
+        () => {
+          at[index] = Date.now() - t0;
+        },
+        () => {
+          at[index] = "aborted";
+        },
+      );
+    }
+    return at;
+  };
+
+  it("gives each call on a key the next free slot, so a burst is spread over the limit's minute", async () => {
     const spacing = new ProviderSpacing(4_000);
-    expect([0, 0, 0, 0].map(() => spacing.slot("workspace", t0))).toEqual([0, 4_000, 8_000, 12_000]);
-    expect(spacing.slot("other", t0)).toBe(0);
+    const at = grantedAt([0, 0, 0, 0].map(() => spacing.take("workspace")));
+    const other = grantedAt([spacing.take("other")]);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(at).toEqual([0, 4_000, 8_000, 12_000]);
+    expect(other).toEqual([0]);
     // A quiet key starts at once again.
-    expect(spacing.slot("workspace", t0 + 60_000)).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const later = grantedAt([spacing.take("workspace")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(later).toEqual([72_000]);
+  });
+
+  it("serves an urgent call ahead of background calls already queued", async () => {
+    const spacing = new ProviderSpacing(4_000);
+    const background = grantedAt([0, 0, 0, 0].map(() => spacing.take("workspace")));
+    const urgent = grantedAt([spacing.take("workspace", undefined, true)]);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(urgent).toEqual([4_000]);
+    expect(background).toEqual([0, 8_000, 12_000, 16_000]);
+  });
+
+  it("gives an aborted call's slot back to the queue", async () => {
+    const spacing = new ProviderSpacing(4_000);
+    const sweep = new AbortController();
+    const swept = grantedAt([0, 0, 0].map(() => spacing.take("workspace", sweep.signal)));
+    const after = grantedAt([spacing.take("workspace")]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    sweep.abort();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(swept).toEqual([0, "aborted", "aborted"]);
+    expect(after).toEqual([4_000]);
   });
 });
