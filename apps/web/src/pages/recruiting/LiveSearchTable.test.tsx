@@ -173,3 +173,24 @@ it("shows a saved person from the stream's own fields before any read returns", 
   roleCandidates.mockReset();
   act(() => root.unmount());
 });
+
+it("lists people who do not meet the current hard requirements last, keeping arrival order otherwise", async () => {
+  // PM prod 12-15: the newest Uncertain people from each quick search filled the top of the table.
+  const graded = (key: string, tier: string, state: string) => ({
+    ...row(key, tier),
+    sourced: { tier, qualification: { state, reason: "" } },
+  });
+  roleCandidates.mockResolvedValueOnce({
+    items: [graded("u1", "Uncertain", "pending"), row("g"), graded("s1", "Strong", "verified"), graded("u2", "Uncertain", "pending"), graded("p1", "Promising", "verified")],
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<LiveSearchTable threadId="t9" groupId="g9" progress={progress(2)} />);
+  });
+  expect([...container.querySelectorAll("tbody tr")].map((tr) => tr.getAttribute("data-candidate-key"))).toEqual([
+    "g", "s1", "p1", "u1", "u2",
+  ]);
+  roleCandidates.mockReset();
+  act(() => root.unmount());
+});
