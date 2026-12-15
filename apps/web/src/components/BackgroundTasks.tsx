@@ -89,7 +89,7 @@ export function BackgroundTasks({
                     variant="outline"
                     size="sm"
                     disabled={busy !== null || task.status === "cancelling"}
-                    onClick={() => void cancel(task)}
+                    onClick={() => cancel(task)}
                   >
                     {task.status === "cancelling"
                       ? t`Cancelling…`

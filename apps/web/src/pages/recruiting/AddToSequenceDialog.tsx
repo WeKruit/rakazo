@@ -387,7 +387,7 @@ export function AddToSequenceDialog({
               </Button>
             </>
           ) : (
-            <Button disabled={!ready} onClick={() => void readPreview()}>
+            <Button disabled={!ready} onClick={() => readPreview()}>
               <Trans>Preview steps</Trans>
             </Button>
           )}

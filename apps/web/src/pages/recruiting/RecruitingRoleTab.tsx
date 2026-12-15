@@ -440,7 +440,7 @@ export function RecruitingRoleTab({
                     (!criteriaChanges.length && !searchFiltersChanged)
                   }
                   aria-busy={savingCriteria}
-                  onClick={() => void saveCriteria()}
+                  onClick={() => saveCriteria()}
                 >
                   <Trans>Save</Trans>
                 </Button>
@@ -523,7 +523,7 @@ export function RecruitingRoleTab({
                   variant="ghost"
                   disabled={loading || failed || restoringCriteria}
                   aria-busy={restoringCriteria}
-                  onClick={() => void restorePreviousCriteria()}
+                  onClick={() => restorePreviousCriteria()}
                 >
                   <Trans>Go back to the previous requirements</Trans>
                 </Button>

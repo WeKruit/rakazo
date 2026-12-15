@@ -19,6 +19,7 @@ import { readUnsentInput, writeUnsentInput } from "../lib/unsent-input";
 import { GlassSurface } from "./glass-surface";
 import { NativeActionButton } from "./native-action-button";
 import { NativeSymbol } from "./native-symbol";
+import { PendingPressable } from "./pending-pressable";
 
 export type ThreadComposerHandle = {
   snapshot: () => ComposerSnapshot;
@@ -479,11 +480,11 @@ export function ThreadComposer({
             </View>
           </View>
           {!canSend && botId && !onCall ? (
-            <Pressable
+            <PendingPressable
               accessibilityRole="button"
               accessibilityLabel={t("Call")}
               hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-              onPress={() => void startVoiceCall()}
+              onPress={() => startVoiceCall()}
               style={{ marginBottom: 8 }}
             >
               <GlassSurface
@@ -498,14 +499,14 @@ export function ThreadComposer({
                   color={tokens.primaryForeground}
                 />
               </GlassSurface>
-            </Pressable>
+            </PendingPressable>
           ) : (
-            <Pressable
+            <PendingPressable
               accessibilityRole="button"
               accessibilityLabel={t("Send")}
               disabled={sending || !canSend}
               hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-              onPress={() => void send()}
+              onPress={() => send()}
               style={{ marginBottom: 8, opacity: sending || !canSend ? 0.5 : 1 }}
             >
               <GlassSurface
@@ -520,14 +521,14 @@ export function ThreadComposer({
                   color={tokens.primaryForeground}
                 />
               </GlassSurface>
-            </Pressable>
+            </PendingPressable>
           )}
         </GlassSurface>
         {working ? (
-          <Pressable
+          <PendingPressable
             accessibilityLabel={t("Stop")}
             disabled={sending}
-            onPress={() => void stop()}
+            onPress={() => stop()}
             style={{ width: 44, height: 44, opacity: sending ? 0.5 : 1 }}
           >
             <GlassSurface
@@ -537,7 +538,7 @@ export function ThreadComposer({
             >
               <NativeSymbol ios="stop.fill" android="stop" size={15} color={tokens.foreground} />
             </GlassSurface>
-          </Pressable>
+          </PendingPressable>
         ) : null}
         {stopAll && (working || backgroundTasks.length > 0) ? (
           <MenuView

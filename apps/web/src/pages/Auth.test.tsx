@@ -251,14 +251,26 @@ it("selects a non-redirecting SSO request on desktop", async () => {
   );
 });
 
-it("keeps SSO available for retry while an authorization request is pending", async () => {
+it("starts SSO once while the start is pending and allows a retry after it fails", async () => {
   vi.mocked(fetchAuthCapabilities).mockResolvedValue(capabilities);
-  vi.mocked(authClient.signIn.social).mockReturnValue(new Promise(() => undefined));
+  let fail: () => void = () => undefined;
+  vi.mocked(authClient.signIn.social).mockReturnValueOnce(
+    new Promise((resolve) => {
+      fail = () => resolve({ data: null, error: { code: "state_mismatch" } } as never);
+    }) as never,
+  );
   await render();
   const button = Array.from(host.querySelectorAll("button")).find((button) =>
     button.textContent?.includes("Continue with"),
   )!;
-  await act(async () => button.click());
+  await act(async () => {
+    button.click();
+    button.click();
+  });
+  expect(button.disabled).toBe(true);
+  expect(authClient.signIn.social).toHaveBeenCalledTimes(1);
+  await act(async () => fail());
+  expect(host.textContent).toContain("That sign-in attempt expired or was started twice.");
   expect(button.disabled).toBe(false);
   await act(async () => button.click());
   expect(authClient.signIn.social).toHaveBeenCalledTimes(2);

@@ -4,6 +4,7 @@ import { Button, NativeSelect, NativeSelectOption, Textarea } from "@rakazo/ui-w
 import { useEffect, useRef, useState } from "react";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
+import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
 import { useKeyedRead } from "./shared";
 import type { CandidateDiscussionContext, CandidateFeedback, Props } from "./workspace-types";
 export function CandidateFeedbackForm({
@@ -29,6 +30,7 @@ export function CandidateFeedbackForm({
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [sent, setSent] = useState(false);
+  useUnsavedChangesWarning(open && Boolean(reason.trim()));
   const reasonRequired = choice === "good_example" || choice === "not_fit";
   const scope = useRef({ active: true, busy: false, generation: 0 });
   const attempt = useRef<
@@ -349,7 +351,7 @@ export function FeedbackHistory({
           size="sm"
           variant="outline"
           disabled={pending}
-          onClick={() => void read(cursor ?? undefined)}
+          onClick={() => read(cursor ?? undefined)}
         >
           {failed ? <Trans>Retry</Trans> : <Trans>More</Trans>}
         </Button>

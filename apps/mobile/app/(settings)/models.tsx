@@ -41,6 +41,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native-action-button";
 import { NativeSwitch } from "../../components/native-switch";
+import { PendingPressable } from "../../components/pending-pressable";
 import { Checkmark, Chevron } from "../../components/row-accessories";
 import type { MobileMe, MobileModel, MobileModelCredential } from "../../lib/api";
 import { rpc } from "../../lib/api";
@@ -797,7 +798,7 @@ export default function Models() {
         disabled={busy || probing || !effectiveBaseUrl}
         fill
         label={probing ? t("Finding…") : t("Find models")}
-        onPress={() => void probeServerModels()}
+        onPress={() => probeServerModels()}
         prominence="secondary"
         style={{ marginTop: 12 }}
       />
@@ -975,7 +976,7 @@ export default function Models() {
                   ? t("Replace API key")
                   : t("Connect API key")
           }
-          onPress={() => void connectKey()}
+          onPress={() => connectKey()}
           style={{ marginTop: 12 }}
         />
       </View>
@@ -1085,9 +1086,9 @@ export default function Models() {
               {oauth.mode === "auth-url" ? (
                 <>
                   <Text style={styles.secondary}>{t("Finish signing in in your browser:")}</Text>
-                  <Pressable onPress={() => void Linking.openURL(oauth.verificationUri)}>
+                  <PendingPressable onPress={() => Linking.openURL(oauth.verificationUri)}>
                     <Text style={styles.link}>{oauth.verificationUri}</Text>
-                  </Pressable>
+                  </PendingPressable>
                   <Text style={styles.secondary}>
                     {t("The final page may not load. Paste its URL or code here.")}
                   </Text>
@@ -1105,7 +1106,7 @@ export default function Models() {
                     disabled={!pasteCode.trim()}
                     fill
                     label={t("Submit")}
-                    onPress={() => void submitOAuthCode()}
+                    onPress={() => submitOAuthCode()}
                     prominence="secondary"
                     style={{ marginTop: 12 }}
                   />
@@ -1120,9 +1121,9 @@ export default function Models() {
                   <Text style={styles.secondary}>
                     {t("A sign-in page opened — enter this code there:")}
                   </Text>
-                  <Pressable onPress={() => void Linking.openURL(oauth.verificationUri)}>
+                  <PendingPressable onPress={() => Linking.openURL(oauth.verificationUri)}>
                     <Text style={styles.link}>{oauth.verificationUri}</Text>
-                  </Pressable>
+                  </PendingPressable>
                   <Text style={styles.code}>{oauth.userCode}</Text>
                   <NativeActionButton
                     fill
@@ -1157,7 +1158,7 @@ export default function Models() {
                     ? t("Sign in again")
                     : (selected.oauthLabel ?? t("Sign in"))
               }
-              onPress={() => void startSubscriptionSignIn()}
+              onPress={() => startSubscriptionSignIn()}
               prominence="secondary"
               style={{ marginTop: 12 }}
             />
@@ -1231,7 +1232,7 @@ export default function Models() {
                       ? t("Replace API key")
                       : t("Connect API key")
               }
-              onPress={() => void connectKey()}
+              onPress={() => connectKey()}
               style={{ marginTop: 12 }}
             />
           </View>
@@ -1257,7 +1258,7 @@ export default function Models() {
               ? t("Save")
               : t("Use this model")
         }
-        onPress={() => void setModelDefault()}
+        onPress={() => setModelDefault()}
         style={{ marginTop: 12 }}
       />
     ) : null;

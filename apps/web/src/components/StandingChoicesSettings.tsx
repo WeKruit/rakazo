@@ -107,7 +107,7 @@ export function StandingChoicesSettings() {
                   size="sm"
                   className="text-muted-foreground"
                   disabled={removing === row.item.id}
-                  onClick={() => void remove(row.item)}
+                  onClick={() => remove(row.item)}
                 >
                   <Trans>Remove</Trans>
                 </Button>
@@ -284,7 +284,7 @@ export function PreferenceFileEditor({
           size="sm"
           variant="outline"
           disabled={saving || draft === file.content}
-          onClick={() => void save()}
+          onClick={() => save()}
         >
           <Trans>Save</Trans>
         </Button>

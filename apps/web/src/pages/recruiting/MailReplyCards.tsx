@@ -165,11 +165,7 @@ function MailReplyCardPage({ conversation, filter, readCacheScope, refreshSignal
       {readError}
       {cards}
       {read.hasNextPage ? (
-        <Button
-          variant="outline"
-          disabled={read.isFetching}
-          onClick={() => void read.fetchNextPage()}
-        >
+        <Button variant="outline" disabled={read.isFetching} onClick={() => read.fetchNextPage()}>
           <Trans>Earlier drafts</Trans>
         </Button>
       ) : null}

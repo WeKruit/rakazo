@@ -1,17 +1,10 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native-action-button";
 import { NativeSwitch } from "../../components/native-switch";
+import { PendingPressable } from "../../components/pending-pressable";
 import { Checkmark } from "../../components/row-accessories";
 import { rpc } from "../../lib/api";
 import { mobileTokens } from "../../lib/appearance";
@@ -331,11 +324,11 @@ export default function VoiceSettings() {
         {loading ? <ActivityIndicator color={native.secondaryLabel} /> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.group}>
-          <Pressable
+          <PendingPressable
             accessibilityRole="button"
             accessibilityState={{ selected: deviceVoice }}
             disabled={pending !== null || !deviceVoiceReady}
-            onPress={() => void toggleDeviceVoice()}
+            onPress={() => toggleDeviceVoice()}
             style={({ pressed }) => [
               styles.groupRow,
               (pending !== null || !deviceVoiceReady) && styles.disabled,
@@ -351,19 +344,19 @@ export default function VoiceSettings() {
               </Text>
             </View>
             {deviceVoice ? <Checkmark /> : null}
-          </Pressable>
+          </PendingPressable>
         </View>
         {catalog.length ? (
           <View style={styles.group}>
             {catalog.map((entry, index) => {
               const connected = credentials.some((cred) => cred.provider === entry.id);
               return (
-                <Pressable
+                <PendingPressable
                   key={entry.id}
                   accessibilityRole="button"
                   accessibilityState={{ selected: !deviceVoice && provider === entry.id }}
                   disabled={pending !== null || !deviceVoiceReady}
-                  onPress={() => void chooseProvider(entry.id)}
+                  onPress={() => chooseProvider(entry.id)}
                   style={({ pressed }) => [
                     styles.groupRow,
                     index > 0 && styles.groupDivider,
@@ -382,7 +375,7 @@ export default function VoiceSettings() {
                     </Text>
                   </View>
                   {!deviceVoice && provider === entry.id ? <Checkmark /> : null}
-                </Pressable>
+                </PendingPressable>
               );
             })}
           </View>
@@ -406,13 +399,13 @@ export default function VoiceSettings() {
             <NativeActionButton
               disabled={pending !== null || apiKey.trim().length < 8}
               label={credential ? t("Replace key") : t("Connect")}
-              onPress={() => void connect()}
+              onPress={() => connect()}
             />
             {credential ? (
               <NativeActionButton
                 disabled={pending !== null}
                 label={pending === "disconnect" ? t("Disconnecting…") : t("Disconnect")}
-                onPress={() => void disconnect()}
+                onPress={() => disconnect()}
                 prominence="destructive"
               />
             ) : null}
@@ -437,12 +430,12 @@ export default function VoiceSettings() {
             {voices.length ? (
               <View style={[styles.group, styles.voices]}>
                 {voices.map((voice, index) => (
-                  <Pressable
+                  <PendingPressable
                     key={voice.id}
                     accessibilityRole="button"
                     accessibilityState={{ selected: voiceId === voice.id }}
                     disabled={pending !== null}
-                    onPress={() => void chooseVoice(voice.id)}
+                    onPress={() => chooseVoice(voice.id)}
                     style={({ pressed }) => [
                       styles.groupRow,
                       index > 0 && styles.groupDivider,
@@ -452,7 +445,7 @@ export default function VoiceSettings() {
                   >
                     <Text style={styles.voiceLabel}>{voice.label}</Text>
                     {voiceId === voice.id ? <Checkmark /> : null}
-                  </Pressable>
+                  </PendingPressable>
                 ))}
               </View>
             ) : null}
@@ -462,7 +455,7 @@ export default function VoiceSettings() {
           <NativeActionButton
             disabled={pending !== null}
             label={t("Hear a sample")}
-            onPress={() => void testVoice()}
+            onPress={() => testVoice()}
           />
         ) : null}
         <View style={styles.group}>

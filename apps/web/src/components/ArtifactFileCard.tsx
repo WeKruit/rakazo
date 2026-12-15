@@ -186,7 +186,7 @@ function FilePreview({
             aria-label={t`Download ${name}`}
             title={t`Download ${name}`}
             onClick={() =>
-              void (async () => {
+              (async () => {
                 setDownloadError(null);
                 try {
                   if (state.status === "ready") downloadArtifactBytes(name, mimeType, state.bytes);

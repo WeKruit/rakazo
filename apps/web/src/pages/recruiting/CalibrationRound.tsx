@@ -168,7 +168,7 @@ export function CalibrationRoundView({
       <Button
         variant="ghost"
         className="text-primary-foreground"
-        onClick={() => void submit(t`Skip the review of these people and find the rest.`)}
+        onClick={() => submit(t`Skip the review of these people and find the rest.`)}
       >
         <Trans>Skip all</Trans>
       </Button>

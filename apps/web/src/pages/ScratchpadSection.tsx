@@ -142,7 +142,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
                 size="xs"
                 aria-label={t`Park`}
                 disabled={busy}
-                onClick={() => void setStatus(item, "parked")}
+                onClick={() => setStatus(item, "parked")}
                 className="shrink-0 text-muted-foreground/70"
               >
                 <Trans>Park</Trans>
@@ -153,7 +153,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
                 size="xs"
                 aria-label={t`Reopen`}
                 disabled={busy}
-                onClick={() => void setStatus(item, "open")}
+                onClick={() => setStatus(item, "open")}
                 className="shrink-0 text-muted-foreground/70"
               >
                 <Trans>Open</Trans>
@@ -164,7 +164,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
               size="icon-xs"
               aria-label={t`Remove`}
               disabled={busy}
-              onClick={() => void removeItem(item)}
+              onClick={() => removeItem(item)}
               className="shrink-0 text-muted-foreground/70"
             >
               <X />
@@ -191,7 +191,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
           variant="secondary"
           className="rounded-full"
           disabled={busy || !draft.trim()}
-          onClick={() => void addItem()}
+          onClick={() => addItem()}
         >
           <Trans>Add</Trans>
         </Button>

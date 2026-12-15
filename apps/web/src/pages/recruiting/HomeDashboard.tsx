@@ -601,7 +601,7 @@ function YourTasks({
                     size="sm"
                     disabled={saving === reminder.id}
                     aria-label={t`Mark ${reminder.title} done`}
-                    onClick={() => void complete(reminder.id)}
+                    onClick={() => complete(reminder.id)}
                   >
                     <Check size={15} aria-hidden="true" />
                     <Trans>Done</Trans>

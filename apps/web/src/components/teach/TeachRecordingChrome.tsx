@@ -85,7 +85,7 @@ export function TeachRecordingChrome({
         className="mt-3"
         disabled={busy}
         data-testid="teach-stop-button"
-        onClick={() => void onStop()}
+        onClick={() => onStop()}
       >
         <Trans>Stop teaching</Trans>
       </Button>
@@ -179,7 +179,7 @@ export function TeachStopButton({
       size="sm"
       disabled={busy}
       data-testid="teach-stop-overlay"
-      onClick={() => void onStop()}
+      onClick={() => onStop()}
     >
       <Trans>Stop teaching</Trans>
     </Button>
