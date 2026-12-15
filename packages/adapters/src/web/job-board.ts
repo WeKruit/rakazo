@@ -170,6 +170,8 @@ export async function readJobBoard(
   pageUrl: string,
   html: string,
   readJson: ReadJson,
+  /** A page's own HTML, to find the board behind a job page the listing links to. */
+  readPage?: (url: string) => Promise<string>,
 ): Promise<{ url: string; title: string; text: string } | undefined> {
   const url = new URL(pageUrl);
   const page = `${pageUrl}\n${html}`;
@@ -220,19 +222,54 @@ export async function readJobBoard(
             .filter(Boolean)
             .join("\n\n"),
         };
-      return {
-        url: pageUrl,
-        title: `${jobs.length} open jobs on this company's ${board.name} job board`,
-        text: [
-          `This page lists ${jobs.length} open jobs from its ${board.name} job board${jobId ? `; job ${jobId} is not among them` : ""}. Each job's posting link opens its full description.`,
-          ...jobs.map((job, index) =>
-            [`${index + 1}. ${job.title}`, job.location, job.department, job.url]
-              .filter(Boolean)
-              .join(" | "),
-          ),
-        ].join("\n"),
-      };
+      return boardList(pageUrl, board, jobs, jobId);
+    }
+  }
+  // A listing a script draws links each job to a page on the company's own site that carries the
+  // board's job id (prod 12-15: Datadog's careers page showed 10 of 384 jobs); that job page's own
+  // HTML names the board, which must hold that job.
+  if (!readPage) return undefined;
+  const site = siteName(url);
+  const links = [...html.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)].flatMap((match) => {
+    try {
+      return [new URL(match[0])];
+    } catch {
+      return [];
+    }
+  });
+  for (const board of BOARDS) {
+    const param = board.jobParam;
+    const linked =
+      param && links.find((link) => siteName(link) === site && link.searchParams.get(param));
+    if (!param || !linked) continue;
+    const id = linked.searchParams.get(param);
+    const jobPage = await readPage(linked.href).catch(() => "");
+    const slugs = [
+      ...new Set(
+        board.slugs.flatMap((pattern) => [...jobPage.matchAll(pattern)].map((m) => m[1]!)),
+      ),
+    ].slice(0, 3);
+    for (const slug of slugs) {
+      const jobs = await readJson(board.api(slug))
+        .then((data) => board.jobs(data).filter((job) => job.id && job.title))
+        .catch(() => []);
+      if (jobs.some((job) => job.id === id)) return boardList(pageUrl, board, jobs, null);
     }
   }
   return undefined;
+}
+
+function boardList(pageUrl: string, board: Board, jobs: Job[], jobId: string | null) {
+  return {
+    url: pageUrl,
+    title: `${jobs.length} open jobs on this company's ${board.name} job board`,
+    text: [
+      `This page lists ${jobs.length} open jobs from its ${board.name} job board${jobId ? `; job ${jobId} is not among them` : ""}. Each job's posting link opens its full description.`,
+      ...jobs.map((job, index) =>
+        [`${index + 1}. ${job.title}`, job.location, job.department, job.url]
+          .filter(Boolean)
+          .join(" | "),
+      ),
+    ].join("\n"),
+  };
 }
