@@ -2,7 +2,7 @@
 # Release script for rakazo production (copied from the release session; cloud copy of the Mac release-main.sh) for rakazo production (Modal app wekruit-recruiting).
 #
 #   release-cloud.sh <SHA> check    # read-only: live revision, migration/infra diff, active-run gate
-#   release-cloud.sh <SHA> deploy   # check + unit tests (red blocks) + migrate step + modal deploy --strategy recreate + readiness/revision proof
+#   release-cloud.sh <SHA> deploy   # check + unit tests (red blocks) + migrate step + modal deploy ($RELEASE_STRATEGY) + readiness/revision proof
 #   release-cloud.sh <SHA> test     # unit tests only, no prod access; run while prod is busy so the deploy skips them
 #   release-cloud.sh <SHA> prebuild # build the Modal image for SHA only, nothing deployed
 #   release-cloud.sh main watch     # keep running: test and prebuild each new origin/main head as it lands (background)
@@ -25,12 +25,16 @@
 #   RELEASE_SCHEMA_CUTOVER=<short> ... deploy  # quiesce the old app before incompatible schema
 #                                   # changes. The same mode must pass on test before production.
 #   RELEASE_ACTOR_CUTOVER=<short>   # install and verify the restricted API role policies in this schema cutover
+#   RELEASE_STRATEGY=rolling        # Modal's rolling deploy: the new container starts while the old one
+#                                   # serves, takes traffic once ready, and the old one drains (up to two
+#                                   # containers for a minute or two). Needs artifact storage in object
+#                                   # storage (ARTIFACT_STORAGE_*), not on the Volume. Default recreate.
 #   RELEASE_TEST_DATABASE_URL=postgresql://…@localhost/scratch  # also run the real-Postgres journeys
 #                                   # (pnpm test:integration) after the unit tests; local scratch DB only
 #
-# Rules kept from the runbook: main only, one release at a time, recreate only, no new Modal
-# resources or Secrets, never prints secret values. Needs MODAL_TOKEN_ID/MODAL_TOKEN_SECRET in env.
-# Prints "RELEASE OK <short>" only after /ready serves the new revision on a single container.
+# Rules kept from the runbook: main only, one release at a time, no new Modal resources or
+# Secrets, never prints secret values. Needs MODAL_TOKEN_ID/MODAL_TOKEN_SECRET in env.
+# Prints "RELEASE OK <short>" only after /ready serves the new revision and the old container is gone.
 set -euo pipefail
 
 SHA_IN=${1:?usage: release-cloud.sh <SHA> check|deploy}
@@ -57,6 +61,15 @@ case "$TARGET" in
     WORK="$WORK/test" ;;
   *) echo "RELEASE_TARGET must be prod or test" >&2; exit 1 ;;
 esac
+
+# Rolling lets Modal run the new container beside the old one; app.py reads the container cap.
+STRATEGY=${RELEASE_STRATEGY:-recreate}
+case "$STRATEGY" in
+  recreate) export RAKAZO_MODAL_MAX_CONTAINERS=1 ;;
+  rolling) export RAKAZO_MODAL_MAX_CONTAINERS=2 ;;
+  *) echo "RELEASE_STRATEGY must be recreate or rolling" >&2; exit 1 ;;
+esac
+deploy_app() { modal deploy --strategy "$STRATEGY" infra/modal/app.py; }
 
 die() { echo "RELEASE CHECK FAILED: $*" >&2; exit 1; }
 log() { echo "$(date -u +%H:%M:%S) $*"; }
@@ -235,7 +248,7 @@ git -C "$REPO" diff --name-status "$LIVE" "$SHA" -- packages/db/prisma/migration
 N=$(containers); log "containers running: $N"
 [ "$N" = 1 ] || { [ "$TARGET" = test ] && [ "$N" = 0 ]; } || die "expected exactly 1 container (another deploy may be in progress)"
 
-# 3) Active-run gate: recreate kills in-flight runs. waiting_input cards survive recreate.
+# 3) Active-run gate: stopping the old container cuts in-flight runs (they resume on the new one). waiting_input cards survive recreate.
 # A stopped test app has no worker, so no run can be cut off; its DB is only reachable through a
 # container, so asking would wait the whole gap timeout on "unknown".
 if [ "$N" = 0 ]; then ACTIVE="[]"; log "no container: nothing running to protect"
@@ -292,7 +305,11 @@ fi
 [ -z "$PREBUILD" ] || { wait "$PREBUILD" && mkdir -p "$WORK/prebuilt" && touch "$WORK/prebuilt/$SHA" && log "image prebuilt" || log "image prebuild failed (log: $WORK/prebuild-$SHORT.log); deploy builds it"; }
 
 # 5) Deploy, sampling public /health every 2 s to measure the outage window.
-( while sleep 2; do printf '%s %s\n' "$(date +%s)" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$URL/health")"; done ) > "$WORK/health-$SHORT.log" &
+# Every 0.5 s: the app's /health and the public sign-in page; any non-200 is a failed request.
+( while sleep 0.5; do
+    printf '%s %s %s\n' "$(date +%s.%N)" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$URL/health")" \
+      "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$ORIGIN/")"
+  done ) > "$WORK/health-$SHORT.log" &
 PROBE=$!; trap 'kill $PROBE 2>/dev/null || true' EXIT
 # Uses this script's own checkout, so the guard also covers older releases and rollbacks' targets.
 (cd "$(dirname "$0")/../.." && modal run -q infra/modal/db_url_check.py) || die "database URLs are misconfigured for $TARGET; fix the Secret before deploying"
@@ -337,7 +354,7 @@ if [ -n "${RELEASE_SCHEMA_CUTOVER:-}" ]; then
     log "verifying an encrypted backup taken after the old writer stopped"
     if ! (cd "$DIR" && modal run -q infra/modal/backup_rehearsal.py); then
       log "backup verification failed before migration; restoring the previous service"
-      (cd "$previous" && modal deploy --strategy recreate infra/modal/app.py) || die "could not restore the previous service"
+      (cd "$previous" && deploy_app) || die "could not restore the previous service"
       for _ in $(seq 1 60); do [ "$(live_revision)" = "$LIVE" ] && break; sleep 3; done
       [ "$(live_revision)" = "$LIVE" ] || die "the previous service failed its readiness check"
       die "backup verification failed; previous service restored on the original schema"
@@ -353,8 +370,8 @@ migrate_release() {
   fi
 }
 (cd "$DIR" && migrate_release) || die "release migration step failed or refused for $SHORT; nothing deployed"
-log "deploying $SHORT (recreate)"
-(cd "$DIR" && modal deploy --strategy recreate infra/modal/app.py) || die "modal deploy failed for $SHORT"
+log "deploying $SHORT ($STRATEGY)"
+(cd "$DIR" && deploy_app) || die "modal deploy failed for $SHORT"
 
 # 6) Proof: the new revision serves /ready, and the smoke check passes on both hosts within 60 s.
 #    Otherwise redeploy the previous build automatically (its release folder is kept here).
@@ -364,7 +381,7 @@ rollback() {
   local prev="$WORK/releases/$LIVE"
   [ "$LIVE" != unknown ] && [ -d "$prev" ] || die "$1; NO AUTO-ROLLBACK (no local build of previous ${LIVE:0:8})"
   log "ROLLING BACK to ${LIVE:0:8}: $1"
-  (cd "$prev" && modal deploy --strategy recreate infra/modal/app.py) || die "$1; ROLLBACK DEPLOY FAILED"
+  (cd "$prev" && deploy_app) || die "$1; ROLLBACK DEPLOY FAILED"
   for _ in $(seq 1 60); do [ "$(live_revision)" = "$LIVE" ] && break; sleep 3; done
   echo "RELEASE ROLLED BACK $SHORT -> ${LIVE:0:8} (live now: $(live_revision)): $1"; exit 1
 }
@@ -454,7 +471,8 @@ for _ in $(seq 1 40); do [ "$(containers)" = 1 ] && break; sleep 3; done
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/health")" = 200 ] || die "/health not 200"
 LEDGER_AFTER=$(db_query "$LEDGER_SQL") || LEDGER_AFTER="unknown (db query failed)"
 kill $PROBE 2>/dev/null || true
-DOWN=$(awk '$2!="200"{n++} END{print n*2+0}' "$WORK/health-$SHORT.log")
+PROBES=$(wc -l < "$WORK/health-$SHORT.log")
+FAILED=$(awk '$2!="200"||$3!="200"{n++} END{print n+0}' "$WORK/health-$SHORT.log")
 log "ledger after: $LEDGER_AFTER"
 if [ "$TARGET" = test ]; then
   mkdir -p "$PASSED"
@@ -462,4 +480,4 @@ if [ "$TARGET" = test ]; then
   if [ "$SCHEMA_CUTOVER" = 1 ]; then mkdir -p "$PASSED/schema"; touch "$PASSED/schema/$SHA"; fi
   if [ "$ACTOR_CUTOVER" = 1 ]; then mkdir -p "$PASSED/actor"; touch "$PASSED/actor/$SHA"; fi
 fi
-echo "RELEASE OK ($TARGET) $SHORT live=$SHA previous=$LIVE health_non200≈${DOWN}s"
+echo "RELEASE OK ($TARGET) $SHORT live=$SHA previous=$LIVE probes=$PROBES failed=$FAILED"

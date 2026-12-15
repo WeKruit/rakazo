@@ -243,16 +243,21 @@ async function currentSearchSource(
     : source;
   if (!current || !isNativeHumanMessage(current)) throw new IsolationError();
   await tx.$queryRaw`SELECT id FROM threads WHERE id=${current.threadId} FOR NO KEY UPDATE`;
-  const newer = await tx.message.findFirst({
-    where: {
-      role: "user",
-      OR: [
-        { threadId: current.threadId, seq: { gt: current.seq } },
-        { threadId: source.threadId, seq: { gt: source.seq } },
-      ],
-    },
-    select: { id: true },
-  });
+  // A newer message the agent has already read does not hold the decision back: the SDK records
+  // a message it took in as a user entry with that input's id, or, when it arrived during the
+  // turn, as a queued_command attachment whose source_uuid is that id.
+  const [newer] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT m.id FROM messages m
+    WHERE m.role='user'
+      AND ((m."threadId"=${current.threadId} AND m.seq>${current.seq})
+        OR (m."threadId"=${source.threadId} AND m.seq>${source.seq}))
+      AND NOT EXISTS (
+        SELECT 1 FROM session_inputs i
+        JOIN session_entries e ON e."sessionId"=i."sessionId" AND e.type='claude'
+        WHERE i."messageId"=m.id
+          AND ((e.body->>'type'='user' AND e.body->>'uuid'=i.id)
+            OR (e.body->>'type'='attachment' AND e.body#>>'{attachment,source_uuid}'=i.id)))
+    LIMIT 1`;
   if (newer)
     throw new IsolationError("Read the recruiter's newer message before changing the budget.");
   return current;

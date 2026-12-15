@@ -10,6 +10,7 @@ import type {
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
 import { JSDOM } from "jsdom";
 import { publicGoogleFileUrl } from "./google-public-file.js";
+import { readJobBoard } from "./job-board.js";
 import { HttpStatusError } from "./undici-fetch.js";
 import { clampMaxChars, clampMaxResults } from "./web-limits.js";
 import type { ResolveHostname } from "./web-ssrf.js";
@@ -43,6 +44,8 @@ export type KeylessHttpWebOptions = {
   userAgent?: string;
   /** Reads a page that refuses a plain request (a sign-in wall such as LinkedIn's). */
   pageReader?: PageReader;
+  /** Renders a script-built page in a browser; the page reader stands in when it is absent or fails. */
+  renderPage?: PageReader;
 };
 
 /** Reads one page elsewhere and returns its text, already limited to maxChars. */
@@ -76,6 +79,7 @@ export class KeylessHttpWebProvider implements WebProvider {
   private readonly maxBufferBytes: number;
   private readonly userAgent: string;
   private readonly pageReader?: PageReader;
+  private readonly renderPage?: PageReader;
 
   constructor(options: KeylessHttpWebOptions = {}) {
     this.fetchImpl = options.fetch;
@@ -87,6 +91,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     this.userAgent =
       options.userAgent ?? "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
     this.pageReader = options.pageReader;
+    this.renderPage = options.renderPage;
   }
 
   describe() {
@@ -126,6 +131,16 @@ export class KeylessHttpWebProvider implements WebProvider {
     const signal = request.signal ?? context.signal;
     // A Google Docs or Drive link opens a script-only editor; read the file as shared instead.
     const google = publicGoogleFileUrl(request.url);
+    // LinkedIn answers a signed-out request with a refusal or a reduced page by turns (stage 12-15:
+    // a job link read as its header only, then in full), so its pages always go to the page reader.
+    if (this.pageReader && signedOutReduced(request.url)) {
+      const read = await this.pageReader(request.url, maxChars, signal).catch(() => undefined);
+      if (read?.text.trim()) {
+        const truncated = read.text.length >= maxChars;
+        return { ...read, text: read.text.slice(0, maxChars), truncated };
+      }
+      signal?.throwIfAborted();
+    }
     let page: { url: string; body: Uint8Array; contentType: string | null };
     try {
       page = await fetchSafeWebBytes(google?.url ?? request.url, {
@@ -167,8 +182,36 @@ export class KeylessHttpWebProvider implements WebProvider {
     // A page Firefox Reader View would not offer (a profile, listing or script-built page) is read
     // by the page reader, which renders it; this page's own text is the fallback.
     const listing = !google && mime === "text/html" && !extracted.posting;
-    if (this.pageReader && listing && !probablyReadable(body, url)) {
-      const read = await this.pageReader(request.url, maxChars, signal).catch(() => undefined);
+    // A careers page whose jobs a hosted job board adds after load: read that board's jobs.
+    const board = listing
+      ? await readJobBoard(url, body, async (api) =>
+          JSON.parse(
+            (
+              await fetchSafeWebText(api, {
+                fetch: this.fetchImpl,
+                resolveHostname: this.resolveHostname,
+                timeoutMs: this.fetchTimeoutMs,
+                // A large company's whole board, every description included, can pass 10 MB.
+                maxBytes: 4 * this.maxBufferBytes,
+                userAgent: this.userAgent,
+                signal,
+              })
+            ).body,
+          ),
+        )
+      : undefined;
+    if (board) {
+      const truncated = board.text.length > maxChars;
+      return {
+        ...board,
+        text: truncated ? `${board.text.slice(0, maxChars)}\n\n[Content truncated]` : board.text,
+        truncated,
+      };
+    }
+    if ((this.renderPage || this.pageReader) && listing && !probablyReadable(body, url)) {
+      const read =
+        (await this.renderPage?.(request.url, maxChars, signal).catch(() => undefined)) ??
+        (await this.pageReader?.(request.url, maxChars, signal).catch(() => undefined));
       if (read) {
         const truncated = read.text.length >= maxChars;
         return { ...read, text: read.text.slice(0, maxChars), truncated };
@@ -190,6 +233,15 @@ export class KeylessHttpWebProvider implements WebProvider {
 /** A Google file whose sharing does not include anyone with the link (facts only). */
 const GOOGLE_NOT_SHARED =
   "Google did not open this file without signing in: it is shared only with specific people, private, or does not exist.";
+
+function signedOutReduced(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "linkedin.com" || host.endsWith(".linkedin.com");
+  } catch {
+    return false;
+  }
+}
 
 function probablyReadable(html: string, url: string): boolean {
   try {

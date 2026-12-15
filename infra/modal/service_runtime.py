@@ -126,7 +126,7 @@ class ServiceRuntime:
         services = [(package, ["node", "--enable-source-maps", "dist/index.mjs"]) for package in services]
         for package, command in services:
             phase(f"{package}.spawn")
-            # The session-mode pooler admits 15 clients in total, and a recreate can briefly run
+            # The session-mode pooler admits 15 clients in total, and a rolling deploy runs
             # two containers. With everything on it: API 6 + worker 5 + one realtime LISTEN each
             # = 13, so an overlapping container or a stale client fills it. With queries on the
             # transaction-mode pooler, each container holds only 6 session clients (two LISTEN,
