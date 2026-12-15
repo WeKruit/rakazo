@@ -13,6 +13,7 @@ import {
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  findRecruitingRoleIds,
   getRecruitingWorkspaceRoleId,
   IsolationError,
   listRecruitingCandidateSources,
@@ -623,6 +624,16 @@ export async function executeRecruitingCandidatesTool(
       } as const;
       const operation = input.operation as keyof typeof views;
       if (!deps.connector) throw new Error("Recruiting records require a connected tool host");
+      // Kruit finds a role by its job link or title words, the way the search box does.
+      const query =
+        operation === "roles" && !roleId && "query" in input && !input.roleId
+          ? input.query
+          : undefined;
+      const matched = query
+        ? await findRecruitingRoleIds(deps.prisma, trusted.actor, query)
+        : undefined;
+      if (matched && !matched.length)
+        return { roles: [], items: [], query, matchedRoles: 0, nextCursor: null };
       const result = await readRecruitingAccountView(
         {
           ...deps,
@@ -637,8 +648,9 @@ export async function executeRecruitingCandidatesTool(
         {
           view: views[operation],
           roleId: ("roleId" in input ? input.roleId : undefined) ?? roleId ?? undefined,
+          ...(matched ? { roleIds: matched } : {}),
           since: "since" in input ? input.since : undefined,
-          cursor: input.cursor,
+          cursor: matched ? undefined : input.cursor,
           itemCursor: input.itemCursor,
           campaignId: input.campaignId,
           campaignServerId: input.campaignServerId,
