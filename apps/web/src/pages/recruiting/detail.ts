@@ -1,4 +1,5 @@
 import type {
+  CandidateEmailLookupOutput,
   RecruitingCandidate,
   RecruitingRoleCandidate,
   RecruitingSavedProfile,
@@ -71,7 +72,8 @@ export type RecruitingDetailTarget = {
   /** What the opening list can do for this person; nothing here sends a message. */
   actions?: {
     emailDraft?: () => void;
-    findEmail?: () => void;
+    /** The role's email lookup for this person, run from the page. */
+    findEmail?: () => Promise<CandidateEmailLookupOutput>;
     shortlist?: {
       shortlisted: boolean;
       set: (shortlisted: boolean) => Promise<boolean>;

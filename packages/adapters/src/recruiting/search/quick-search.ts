@@ -36,7 +36,6 @@ import { saveReturnedPeopleReceipt } from "./terminal-collection.js";
 
 const SEARCH = "https://api.exa.ai/search";
 const TIMEOUT_MS = 15_000;
-const PROFILE_TEXT_MAX = 12_000;
 /** The most people one quick search returns before exclusions; the per-run paid-test cap. */
 const QUICK_PEOPLE_MAX = 25;
 /**
@@ -152,7 +151,8 @@ async function searchPeople(
       query,
       category: "people",
       numResults,
-      contents: { text: { maxCharacters: PROFILE_TEXT_MAX } },
+      // The judge reads the whole profile (P3: never a cut one; prod 12-15: most were cut at 12,000).
+      contents: { text: true },
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });

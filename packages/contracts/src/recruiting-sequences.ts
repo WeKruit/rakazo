@@ -129,3 +129,35 @@ export const CandidateContactOutputSchema = z.strictObject({
   stopped: z.boolean(),
 });
 export type CandidateContactOutput = z.infer<typeof CandidateContactOutputSchema>;
+
+/**
+ * The candidate page's Find email, for one person or the people ticked in the role's table: the
+ * same lookup the agent's find_emails runs, on this conversation's contact-lookup connection.
+ */
+export const CandidateEmailLookupInputSchema = z.strictObject({
+  roleId: z.string().min(1),
+  candidateKeys: z.array(z.string().min(1).max(500)).min(1).max(50),
+  /** One press: the same press arriving again returns its stored answer, never a second lookup. */
+  clientNonce: z.string().min(8).max(100),
+});
+export type CandidateEmailLookupInput = z.infer<typeof CandidateEmailLookupInputSchema>;
+export const CandidateEmailLookupOutputSchema = z.strictObject({
+  people: z.array(
+    z.strictObject({
+      candidateKey: z.string(),
+      emails: z.array(
+        z.strictObject({
+          address: z.string(),
+          type: z.enum(["work", "personal"]),
+          status: z.string().nullable(),
+          origin: z.literal("profile").optional(),
+        }),
+      ),
+      /** found; none_found; still_looking (asking again reads the same lookup, unpaid); no_profile. */
+      outcome: z.enum(["found", "none_found", "still_looking", "no_profile", "not_shortlisted"]),
+    }),
+  ),
+  /** People sent to at least one paid source by this press. */
+  paidLookups: z.number().int().nonnegative(),
+});
+export type CandidateEmailLookupOutput = z.infer<typeof CandidateEmailLookupOutputSchema>;

@@ -10,6 +10,7 @@ import {
   RecruitingCandidatesToolInputSchema,
   RecruitingMaterialReadPayloadSchema,
 } from "@rakazo/contracts";
+import { CONTACTS_CSV_HEADER, contactsCsv } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -155,6 +156,8 @@ export function resultsMark(person: {
  * = 107,699 characters and the role could not name the people). Brief rows page 200 at a time.
  */
 const FULL_ROWS_PER_PAGE = 6;
+/** The most people one export from chat carries, as on the Contacts page. */
+const CONTACTS_EXPORT_MAX = 5000;
 
 /** The fields of a listed person that say what the recruiter already saw of them. */
 export type RecruiterListItem = {
@@ -575,13 +578,38 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "contacts") {
       // Simulated 11-14: "which roles have people not emailed yet" got "cannot verify" on an
       // account with 985 roles. The Contacts page's own read answers it, newest people first.
+      const filters = {
+        ...((input.roleId ?? roleId) ? { roleIds: [(input.roleId ?? roleId)!] } : {}),
+        ...(input.query ? { query: input.query } : {}),
+        ...(input.contacted !== undefined ? { contacted: input.contacted } : {}),
+        ...(input.replied !== undefined ? { replied: input.replied } : {}),
+        ...(input.personKeys ? { personKeys: input.personKeys } : {}),
+      };
+      if (input.export) {
+        // The Contacts page's Export: every matching person, the page's columns (contactsCsv).
+        const people = [];
+        let cursor: string | undefined;
+        do {
+          const next = await listRecruitingAccountContacts(deps.prisma, trusted.actor, {
+            filters,
+            sort: "added",
+            cursor,
+            limit: 100,
+          });
+          people.push(...next.items);
+          cursor = next.nextCursor ?? undefined;
+        } while (cursor && people.length < CONTACTS_EXPORT_MAX);
+        itemCount = people.length;
+        succeeded = true;
+        return {
+          operation: input.operation,
+          exported: people.length,
+          truncated: Boolean(cursor),
+          csv: contactsCsv(people, CONTACTS_CSV_HEADER),
+        };
+      }
       const page = await listRecruitingAccountContacts(deps.prisma, trusted.actor, {
-        filters: {
-          ...((input.roleId ?? roleId) ? { roleIds: [(input.roleId ?? roleId)!] } : {}),
-          ...(input.query ? { query: input.query } : {}),
-          ...(input.contacted !== undefined ? { contacted: input.contacted } : {}),
-          ...(input.replied !== undefined ? { replied: input.replied } : {}),
-        },
+        filters,
         sort: "added",
         cursor: input.cursor,
         limit: Math.min(input.limit ?? 25, 50),
