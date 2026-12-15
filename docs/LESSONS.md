@@ -696,3 +696,5 @@ that repeats into the existing line instead of adding another.
 - 2026-12-15: the job-link role search (#2394) took 80 ms as the owner on stage but 11 s through the API, because under the actor role's row security the planner scanned every message of the recruiter's threads for the link instead of reading the one cited message by id. Time a new read with EXPLAIN ANALYZE as rakazo_actor with app.user_id/app.space_id set, not as the owner.
 
 - 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
+
+- 2026-12-15: A PR said it added 8 characters to the Main tool budget, measured against a stale base; after the base merged main it added 806 and pushed Main over. Rule: measure a budget change on the current base and the head in the same run, with the generated clients rebuilt, and quote both numbers.
