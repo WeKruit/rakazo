@@ -509,8 +509,8 @@ msgid "Allowed site"
 msgstr "允许的网站"
 
 #: src/components/LiveWork.tsx
-msgid "Always"
-msgstr "以后都这样"
+msgid "Always email me"
+msgstr "以后都发邮件"
 
 #: src/components/AskCard.tsx
 msgid "Always allow this tool"
