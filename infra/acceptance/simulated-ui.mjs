@@ -364,10 +364,18 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** Opens a page by name: home, an account page, or a page inside one role's chat. */
     async openPage(name, groupId) {
       if (name === "home") return open("/");
-      if (groupId && ROLE_PAGES.includes(name))
-        return open(`/app/g/${encodeURIComponent(groupId)}?view=${name}`);
-      if (ACCOUNT_PAGES.includes(name)) return open(`/app?view=${name}&role=all`);
-      throw new Error(`no page called ${name}`);
+      const url = groupId && ROLE_PAGES.includes(name)
+        ? `/app/g/${encodeURIComponent(groupId)}?view=${name}`
+        : ACCOUNT_PAGES.includes(name) ? `/app?view=${name}&role=all` : null;
+      if (!url) throw new Error(`no page called ${name}`);
+      // Looking at the page already open closes an open menu instead of reloading it, which would
+      // drop the page's own choices, such as Contacts' Display columns (tag play 11, 12-15).
+      const current = new URL(page.url());
+      if (current.pathname + current.search === url) {
+        if (await page.locator('[role="menu"]:visible').count()) await page.keyboard.press("Escape");
+        return;
+      }
+      return open(url);
     },
     /** Types a message in the open chat's composer and sends it; false when there is none. */
     get lastPressAt() { return lastPressAt; },
