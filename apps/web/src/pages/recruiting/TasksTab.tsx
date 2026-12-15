@@ -4,6 +4,7 @@ import { Button, Input } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
+import { readCardDraft, useStoredDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
 import { relativeTime } from "./activity";
 import { RetryNotice } from "./RetryNotice";
@@ -43,14 +44,22 @@ function ReminderForm({
   initial,
   onSave,
   onCancel,
+  draftKey,
 }: {
   initial?: ReminderFields;
-  onSave: (fields: ReminderFields) => Promise<void>;
+  onSave: (fields: ReminderFields) => Promise<boolean>;
   onCancel: () => void;
+  /** An unsaved reminder survives a reload and coming back to this person. */
+  draftKey: string;
 }) {
   const { t } = useLingui();
-  const [title, setTitle] = useState(initial?.title ?? "");
-  const [due, setDue] = useState(localInput(initial?.dueAt));
+  const start = { title: initial?.title ?? "", due: localInput(initial?.dueAt) };
+  const [draft, setDraft] = useStoredDraft(draftKey, start);
+  const { title, due } = draft;
+  const keep = (next: typeof start) =>
+    setDraft(next.title === start.title && next.due === start.due ? undefined : next);
+  const setTitle = (value: string) => keep({ title: value, due });
+  const setDue = (value: string) => keep({ title, due: value });
   const [saving, setSaving] = useState(false);
   const ready = Boolean(title.trim() && due);
   const submit = async (event: FormEvent) => {
@@ -58,10 +67,15 @@ function ReminderForm({
     if (!ready) return;
     setSaving(true);
     try {
-      await onSave({ title: title.trim(), dueAt: new Date(due).toISOString() });
+      if (await onSave({ title: title.trim(), dueAt: new Date(due).toISOString() }))
+        setDraft(undefined);
     } finally {
       setSaving(false);
     }
+  };
+  const cancel = () => {
+    setDraft(undefined);
+    onCancel();
   };
   return (
     <form onSubmit={submit} className="space-y-2 rounded-lg border p-3">
@@ -81,7 +95,7 @@ function ReminderForm({
         onChange={(event) => setDue(event.target.value)}
       />
       <div className="flex justify-end gap-2">
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+        <Button type="button" size="sm" variant="ghost" onClick={cancel}>
           <Trans>Cancel</Trans>
         </Button>
         <Button type="submit" size="sm" disabled={saving || !ready}>
@@ -113,7 +127,11 @@ export function TasksTab({
   const locale = i18n?.locale || "en";
   const api = rpc.recruiting.reminders;
   const [reload, setReload] = useState(0);
-  const [editing, setEditing] = useState<string>();
+  const createDraftKey = `reminder:new:${roleId}:${candidateKey}`;
+  // A reminder started before a reload opens again with what was typed.
+  const [editing, setEditing] = useState<string | undefined>(() =>
+    readCardDraft(createDraftKey, null) ? "" : undefined,
+  );
   const [saveFailed, setSaveFailed] = useState(false);
   const read = useKeyedRead(
     JSON.stringify([roleId, candidateKey, candidateKeys]),
@@ -127,8 +145,10 @@ export function TasksTab({
       await change();
       setEditing(undefined);
       setReload((value) => value + 1);
+      return true;
     } catch {
       setSaveFailed(true);
+      return false;
     }
   };
   const now = Date.now();
@@ -145,6 +165,7 @@ export function TasksTab({
     <section aria-label={t`Tasks`} className="space-y-4 text-sm">
       {editing === "" ? (
         <ReminderForm
+          draftKey={createDraftKey}
           onCancel={() => setEditing(undefined)}
           onSave={(fields) => run(() => api.create({ ...fields, roleId, candidateKey }))}
         />
@@ -174,6 +195,7 @@ export function TasksTab({
                   editing === item.id ? (
                     <li key={item.id}>
                       <ReminderForm
+                        draftKey={`reminder:${item.id}`}
                         initial={item}
                         onCancel={() => setEditing(undefined)}
                         onSave={(fields) => run(() => api.update({ id: item.id, ...fields }))}

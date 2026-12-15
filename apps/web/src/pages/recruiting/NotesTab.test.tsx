@@ -156,6 +156,24 @@ it("adds a note once it has text and clears the box", async () => {
   expect(view.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!.value).toBe("");
 });
 
+it("keeps an unsent note after leaving the tab, and only for that person", async () => {
+  // Regression (PM 12-15 E01): typing a note, switching to Activity and back emptied the box.
+  localStorage.clear();
+  const api = notesMock([]);
+  let view = await mount(tab());
+  await type(view.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!, "Ask who owned launch");
+  await cleanup?.();
+  view = await mount(tab());
+  expect(view.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!.value).toBe(
+    "Ask who owned launch",
+  );
+  expect(api.create).not.toHaveBeenCalled();
+  await cleanup?.();
+  view = await mount(<NotesTab roleId="role-1" candidateKeys={["sourced:k2"]} createKey="sourced:k2" />);
+  expect(view.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!.value).toBe("");
+  localStorage.clear();
+});
+
 it("edits and deletes a note", async () => {
   const api = notesMock([note("n1", { body: "Call Tuesday" })]);
   const view = await mount(tab());

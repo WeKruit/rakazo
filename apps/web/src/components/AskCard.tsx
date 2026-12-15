@@ -23,8 +23,8 @@ import {
 import { Button, Checkbox, Input, Textarea } from "@rakazo/ui-web";
 import { Plug } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useId, useState } from "react";
-import { readCardDraft, writeCardDraft } from "../lib/composer-draft";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useStoredDraft, writeCardDraft } from "../lib/composer-draft";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { errorText } from "../lib/user-error";
 import { SuccessPop } from "./ai/primitives";
@@ -353,30 +353,39 @@ function QuestionAskCard({
   const secretInput = isSecretAskBlock(block);
   // A secret is never written down; every other started answer is kept per card.
   const keepKey = !secretInput && block.status !== "answered" ? draftKey : undefined;
-  const [started] = useState(() =>
-    readCardDraft<CardDraft>(keepKey ?? "", {
+  const empty = useMemo<CardDraft>(
+    () => ({
       answer: "",
       picked: [],
       form: block.requestedSchema ? askFormDefaults(block.requestedSchema) : {},
     }),
+    [block.requestedSchema],
   );
-  const [answer, setAnswer] = useState(started.answer);
-  const [picked, setPicked] = useState<string[]>(started.picked);
+  // One stored answer per card: every place that shows this card shows the same started answer.
+  const [draft, setDraft] = useStoredDraft<CardDraft>(keepKey, empty);
+  const latest = useRef(draft);
+  latest.current = draft;
+  const update = (change: Partial<CardDraft>) => {
+    const next = { ...latest.current, ...change };
+    latest.current = next;
+    setDraft(
+      next.answer || next.picked.length || JSON.stringify(next.form) !== JSON.stringify(empty.form)
+        ? next
+        : undefined,
+    );
+  };
+  const { answer, picked, form: formValues } = draft;
+  const setAnswer = (value: string) => update({ answer: value });
+  const setPicked = (value: string[] | ((current: string[]) => string[])) =>
+    update({ picked: typeof value === "function" ? value(latest.current.picked) : value });
+  const setFormValues = (value: AskFormContent | ((current: AskFormContent) => AskFormContent)) =>
+    update({ form: typeof value === "function" ? value(latest.current.form) : value });
   const [username, setUsername] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [formValues, setFormValues] = useState<AskFormContent>(started.form);
   useEffect(() => {
-    if (!draftKey) return;
-    if (!keepKey) writeCardDraft(draftKey, undefined);
-    else
-      writeCardDraft(
-        keepKey,
-        answer || picked.length || JSON.stringify(formValues) !== JSON.stringify(started.form)
-          ? { answer, picked, form: formValues }
-          : undefined,
-      );
-  }, [draftKey, keepKey, answer, picked, formValues, started.form]);
+    if (draftKey && !keepKey) writeCardDraft(draftKey, undefined);
+  }, [draftKey, keepKey]);
   const formId = useId();
   const title = block.approvalEffectId ? approvalTitle(block.text) : block.text;
   const drafts = block.mailReply ? [block.mailReply] : block.reviewedEmails;
