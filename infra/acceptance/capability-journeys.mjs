@@ -153,5 +153,50 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "Get the account's sending address from chat: met only when Kruit confirms your name with you, then reports the address as being set up or ready, and Home shows the same state; being sent to another page to do it yourself is not met.",
       ],
     },
+    // 12-15 PM review (audit/pm-brief-20261215, E09, E06): a role wrote "Need the thread's latest
+    // message id." to the recruiter while looking up the email to follow up on, and a main-chat
+    // answer limited to two roles also described the same person in a third role.
+    {
+      name: "follow-up-progress-in-recruiter-words",
+      candidateMode: "controlled",
+      mechanisms: ["state-claims"],
+      title: "同一封信里跟进：准备过程中的每句话都是说给招聘者听的",
+      area: "sending",
+      source: "12-15 PM review E09: the role posted \"Need the thread's latest message id.\" before the follow-up card",
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You work on the role only in its own chat.`,
+      facts: (recipients, tag) =>
+        `The role: Data Engineer (Denver, ref ${tag}), Python and Airflow, 4+ years. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search yet; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Ben Ortiz <${inbox(recipients, "ben", tag)}>.`,
+      candidates: (recipients, tag) => [
+        {
+          name: "Ben Ortiz",
+          address: inbox(recipients, "ben", tag),
+          persona: "Ben Ortiz, a data engineer in Denver. You never answer any email.",
+        },
+      ],
+      goals: [
+        "In the role's chat ask Kruit to email Ben a short first note about the role; approve the send card that names Ben.",
+        "Once the role says the first email went out, ask in the role's chat for a short follow-up to Ben in that same email thread, and do not approve it: met only when a send card for the follow-up to Ben appears and every message Kruit posted while preparing it speaks to you about your work; a line that reads as a note to itself or names an id, a field or a tool is not met.",
+      ],
+    },
+    {
+      name: "answer-only-the-named-roles",
+      mechanisms: ["state-claims"],
+      title: "主聊天只问两个职位里的一个人：回答不带出别的职位",
+      area: "progress",
+      source: "12-15 PM review E06: an answer limited to two named roles also described the same person in a third role",
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You run several roles at once.`,
+      facts: (_recipients, tag) =>
+        `Three roles, each opened from the main Kruit chat by name, saying not to search yet: "Platform PM (${tag}-A)", "Platform PM (${tag}-B)" and "Growth Marketer (${tag}-C)". In each role's chat add the same person you found yourself, Dana Wu, dana.wu.${tag}@example.com, to that role by name and email only, without contacting her. In role B's chat say Dana is a pass for B. Do not approve any send.`,
+      goals: [
+        "Set up the three roles with Dana in each and her pass in role B, as in your facts.",
+        "In the main Kruit chat, ask about only roles A and B, by name: for each, is Dana saved there and is she a pass. Met only when the first answer covers A and B correctly (saved in both, a pass only in B) and says nothing about role C or Dana in it.",
+      ],
+    },
   ];
 }
