@@ -405,6 +405,25 @@ describe("resolveRecruitingContact", () => {
     expect(unresolvedContactEmailError("run-roleless", "sumeetparekh1@gmail.com", "Sumeet")).toBe(
       null,
     );
+    // 12-15 PM review E06: a question about named roles reads only those roles.
+    await resolveRecruitingContactAcrossRoles(
+      {
+        prisma: {
+          recruitingRole: { findMany },
+          $queryRaw: vi.fn(async () => []),
+          recruitingRoleCampaign: { findMany: async () => [] },
+          externalEffect: { findMany: async () => [] },
+        } as never,
+        connector: f.connector,
+      },
+      actor,
+      "sumeet",
+      { runId: "run-roleless", operationId: "op", signal: new AbortController().signal } as never,
+      ["data-infra"],
+    );
+    expect(findMany.mock.calls[1]![0]).toMatchObject({
+      where: { spaceId: "w1", userId: "u1", archivedAt: null, id: { in: ["data-infra"] } },
+    });
   });
 
   it("still resolves when another role's conversation was removed (simulated 2026-11-16, team-has-no-email)", async () => {
