@@ -1,7 +1,9 @@
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { containsSecret } from "@rakazo/core";
 import type { ConversationSessionKey } from "@rakazo/db";
+import { findModelCredential } from "@rakazo/db";
 import { recruitingDraftModel } from "../ai-consent.js";
+import { deploymentProviderKey } from "../deployment-model.js";
 import { normalizePiUsage, PI_PRICING_VERSION } from "../pi-usage.js";
 import { DRAFT_WINDOW, draftInstructions, predictDraft } from "./claude-prompt-suggestion.js";
 import { createAccountModels } from "./harness-models.js";
@@ -81,13 +83,20 @@ export async function suggestRecruiterReply(
           select: { messageId: true, operationId: true, payload: true },
         }),
       async complete(prompt) {
-        const model = await resolveConnectedModelFor(
-          { ...deps.load, prisma },
-          { userId, spaceId },
-          selected.provider,
-          selected.id,
-          (values) => privateValues.push(...values),
-        );
+        // The account's own connection wins; otherwise the deployment's key for this vendor.
+        const hostedKey = deploymentProviderKey(selected.provider);
+        const own =
+          !hostedKey ||
+          (await findModelCredential(prisma, { userId, spaceId }, selected.provider, selected.id));
+        const model = own
+          ? await resolveConnectedModelFor(
+              { ...deps.load, prisma },
+              { userId, spaceId },
+              selected.provider,
+              selected.id,
+              (values) => privateValues.push(...values),
+            )
+          : { provider: selected.provider, id: selected.id, apiKey: hostedKey };
         if (!model.apiKey || signal.aborted) return null;
         // The draft grant discloses OpenAI. Never forward to an override or a proxy.
         if (model.baseUrl && new URL(model.baseUrl).origin !== "https://api.openai.com")

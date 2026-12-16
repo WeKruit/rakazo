@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
 import { DRAFT_WINDOW, suggestionModel } from "./agent-session/claude-prompt-suggestion.js";
+import { deploymentProviderKey } from "./deployment-model.js";
 import { localBaseUrl } from "./pi-local-provider.js";
 import { listPiCatalog } from "./pi-models.js";
 import { voiceCatalogEntry } from "./voice-factory.js";
@@ -68,5 +69,7 @@ export function recruitingDraftModel() {
   const key = createHash("sha256")
     .update(JSON.stringify([recipient.key, detail]))
     .digest("hex");
-  return { model, recipient: { ...recipient, detail, key } };
+  // The deployment's own key for this vendor serves accounts without their own connection.
+  const hosted = Boolean(deploymentProviderKey(model.provider));
+  return { model, hosted, recipient: { ...recipient, detail, key } };
 }

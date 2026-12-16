@@ -29,23 +29,32 @@ export function hostCredentialSource(provider: string): string {
  *
  * Vendor env names and model ids live here, in the adapter layer, not in core.
  */
-export function resolveDeploymentModel(env: NodeJS.ProcessEnv = process.env) {
-  const provider = env.PI_DEFAULT_PROVIDER?.trim() || "openrouter";
-  // A row per provider that ships a deployment key. Another adds a row here, not a
-  // branch at each call site — and an unknown provider gets no key rather than another
-  // vendor's, which a ternary on one provider would not give.
+/**
+ * The deployment's own key for one vendor, whichever provider is the default. A row per
+ * provider that ships a deployment key: another adds a row here, not a branch at each call
+ * site, and an unknown provider gets no key rather than another vendor's.
+ */
+export function deploymentProviderKey(
+  provider: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
   const keys: Record<string, string | undefined> = {
     openai: env.OPENAI_API_KEY,
     openrouter: env.OPENROUTER_API_KEY,
     anthropic: env.ANTHROPIC_API_KEY,
   };
+  return keys[provider];
+}
+
+export function resolveDeploymentModel(env: NodeJS.ProcessEnv = process.env) {
+  const provider = env.PI_DEFAULT_PROVIDER?.trim() || "openrouter";
   const models: Record<string, string> = {
     openai: "gpt-6-luna",
     openrouter: DEFAULT_OPENROUTER_MODEL_ID,
     anthropic: "claude-sonnet-5",
   };
   const explicitModel = env.PI_DEFAULT_MODEL?.trim();
-  const key = keys[provider];
+  const key = deploymentProviderKey(provider, env);
   const hostCredentials =
     !key &&
     Boolean(explicitModel) &&

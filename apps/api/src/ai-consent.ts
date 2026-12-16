@@ -102,7 +102,7 @@ export async function aiConsentStatus(
     const draft = recruitingDraftModel();
     if (
       draft &&
-      ((deps.env.deploymentModelConfigured && deps.env.defaultProvider === draft.model.provider) ||
+      (draft.hosted ||
         defaultCredential?.provider === draft.model.provider ||
         preferences.some((row) => row.credential.provider === draft.model.provider))
     ) {
