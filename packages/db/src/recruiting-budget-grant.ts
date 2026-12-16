@@ -6,6 +6,7 @@ import {
   humanMessageInclude,
   isNativeHumanMessage,
   originalRecruiterMessageId,
+  quotesText,
   type SourceMessage,
 } from "./messages.js";
 import { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
@@ -21,20 +22,6 @@ type Grant = Extract<RecruitingResearchToolInput, { operation: "set_search_budge
 type Proposal = Extract<RecruitingResearchToolInput, { operation: "propose_search_budget" }>;
 type Scope = { userId: string; spaceId: string; roleId: string; threadId: string; botId: string };
 
-function quotesText(blocks: Prisma.JsonValue, quote: string) {
-  return (
-    Array.isArray(blocks) &&
-    blocks.some(
-      (b) =>
-        b &&
-        typeof b === "object" &&
-        "kind" in b &&
-        b.kind === "text" &&
-        typeof b.text === "string" &&
-        b.text.includes(quote),
-    )
-  );
-}
 
 // Interpret language in the agent turn. Check the literal numeric witness when its
 // notation is unambiguous and reject explicitly conflicting ISO currency codes.

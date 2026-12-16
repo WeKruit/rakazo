@@ -445,24 +445,10 @@ function majority(readings) {
 // recorded state (τ-bench); a claim checked against what the model had when it wrote it (RAGAS
 // faithfulness).
 
-/** The first-ten review size (contracts RECRUITING_CALIBRATION_ROUND_SIZE). */
-const FIRST_TEN = 10;
-
 /** One role's find-N request and people counts as the server holds them, in the judge's terms. */
-export function compactRoleState(chat, progress, people, round = null) {
+export function compactRoleState(chat, progress, people) {
   return {
     chat,
-    // The first-ten review (maintainer 2026-12-14, P6): the server lets a search go past the first
-    // ten shown only after the recruiter reviewed them or pressed Skip all (round.expansionAuthorized,
-    // the same flag its discovery gate reads). Round 6 pdf-link: a role waiting on that review at
-    // 7 of 10 was judged "stopped midway".
-    ...(round
-      ? {
-          firstTenShown: round.candidates?.length ?? 0,
-          firstTenReviewed: Boolean(round.expansionAuthorized),
-          waitingForFirstTenReview: !round.expansionAuthorized && (round.candidates?.length ?? 0) >= FIRST_TEN,
-        }
-      : {}),
     ...(progress
       ? {
           savedFindRequest: progress.requestId,
@@ -474,6 +460,11 @@ export function compactRoleState(chat, progress, people, round = null) {
           remaining: progress.remaining,
           // The recruiter paused this request (a finished search is searching false, not this).
           pausedByRecruiter: Boolean(progress.stopped),
+          // The server's own flag (request progress): the first ten are shown and wait for the
+          // recruiter's review, and people found beyond them stay in Results until then (P6;
+          // maintainer 2026-12-16). Rounds pdf-link 12-15 and open-role o2 12-16 were judged
+          // "stopped midway" / "counted never posted" during that wait.
+          waitingForFirstTenReview: Boolean(progress.awaitingFirstTenReview),
           ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
           ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
           ...(typeof progress.shortlistedCount === "number" ? { shortlisted: progress.shortlistedCount } : {}),
@@ -589,7 +580,7 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
   // play was judged unobserved); the settle wait's last measured state stands in for it.
   const measured = settledState && {
     requestProgress: settledState.savedFindRequest
-      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.pausedByRecruiter, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
+      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.pausedByRecruiter, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery, ...(settledState.waitingForFirstTenReview ? { awaitingFirstTenReview: true } : {}) }
       : null,
     people: { countedForRequest: settledState.countedForRequest, qualifyingNotShownInChat: settledState.verifiedNotShownInChat },
   };
@@ -616,13 +607,15 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
     searching: Boolean(progress.activeSearchRunId),
     pausedByRecruiter: Boolean(progress.stopped),
     delivery: progress.searchDelivery ?? null,
+    waitingForFirstTenReview: Boolean(progress.awaitingFirstTenReview),
   };
 }
 
 /** The failures the records alone establish: verified people a finished search never posted (P16). */
 export function findNProblems(outcome) {
   if (!outcome?.observed) return [];
-  return outcome.verifiedNotShownInChat > 0 && !outcome.searching && outcome.delivery !== "pending"
+  // While the first ten wait for the recruiter's review the product keeps the rest in Results (P6).
+  return outcome.verifiedNotShownInChat > 0 && !outcome.searching && outcome.delivery !== "pending" && !outcome.waitingForFirstTenReview
     ? [`records: ${outcome.verifiedNotShownInChat} verified people were never posted in the chat after the search finished`]
     : [];
 }
