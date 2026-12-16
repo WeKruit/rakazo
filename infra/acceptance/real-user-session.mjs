@@ -669,8 +669,8 @@ export function recruiterFile(name, lines) {
     : { name, mimeType: "application/pdf", buffer: pdf(lines) };
 }
 
-/** `uiLocale` is the language the recruiter's screen shows, which the web composer sends with each message. */
-export async function send(rpc, groupId, text, file, uiLocale) {
+/** `uiLocale` is the language the recruiter's screen shows and `timeZone` the device's zone; the web composer sends both with each message. */
+export async function send(rpc, groupId, text, file, uiLocale, timeZone) {
   const busy = await working(rpc, groupId);
   // Same calls the web composer makes for an attachment: upload it, then send it with the text.
   const upload = file && recruiterFile(file.name, file.lines);
@@ -691,6 +691,7 @@ export async function send(rpc, groupId, text, file, uiLocale) {
     addressing: "coordinator",
     text,
     ...(uiLocale ? { uiLocale } : {}),
+    ...(timeZone ? { timeZone } : {}),
     ...(artifactIds ? { artifactIds } : {}),
     ...(busy ? { interrupt: true } : {}),
   });

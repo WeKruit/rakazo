@@ -756,6 +756,26 @@ describe("buildApprovalAskBlock", () => {
         "Ask the calendar to notify external guests only.",
       ].join("\n"),
     );
+    const inRecruiterZone = buildApprovalAskBlock(
+      "event-cancel",
+      "mcp__google-calendar__delete_event",
+      {
+        eventId: "event-1",
+        recruiterTimeZone: "America/Los_Angeles",
+        originalEvent: {
+          summary: "Interview",
+          start: "2026-12-01T20:00:00.000Z",
+          end: "2026-12-01T20:30:00.000Z",
+          timeZone: "America/Chicago",
+          attendees: [{ email: "ethan@candidate.example.test" }],
+        },
+      },
+      [],
+      { oneTimeOnly: true },
+    );
+    expect(inRecruiterZone.detail).toContain(
+      "Cancel: Interview, Tue, Dec 1, 2026, 12:00 PM PST (America/Los_Angeles)",
+    );
   });
 
   it("never names the mail server on a remote reply_to_email card", () => {
