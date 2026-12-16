@@ -73,6 +73,7 @@ import {
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
+import { REPLY_CHOICE_SCHEMA, replyChoice } from "./claude-reply-choice.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
 import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
@@ -1539,8 +1540,12 @@ async function runClaudeQuery(
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
         ],
         ...(agentsFile ? { extraArgs: { agents: agentsFile } } : {}),
+        // A recruiting turn ends with its structured reply: the choice it leaves for the recruiter.
+        ...(endpoint.recruiting
+          ? { outputFormat: { type: "json_schema" as const, schema: REPLY_CHOICE_SCHEMA } }
+          : {}),
         allowedTools: [
-          ...(endpoint.recruiting ? [clockToolName] : []),
+          ...(endpoint.recruiting ? [clockToolName, "StructuredOutput"] : []),
           "Skill",
           "ToolSearch",
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
@@ -2129,6 +2134,11 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
+        // The choice the reply states goes under it as a held-open question card (ask_user
+        // keepWorking), the same card and answer path as a question the agent asks mid-turn.
+        const choice =
+          !held && !error && m.subtype === "success" ? replyChoice(m.structured_output) : undefined;
+        if (choice) await tools.system("ask_user", { ...choice, keepWorking: true });
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           deps.load.replySuggestions &&
