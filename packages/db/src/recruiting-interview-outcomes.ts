@@ -146,18 +146,7 @@ export async function endedInterviewsWithoutOutcome(
   prisma: PrismaClient,
   window: { since: Date; now: Date; limit: number },
 ): Promise<EndedInterview[]> {
-  const due = await prisma.$queryRaw<
-    {
-      userId: string;
-      spaceId: string;
-      roleId: string;
-      threadId: string;
-      groupId: string | null;
-      botId: string | null;
-      eventId: string;
-      event: InterviewRoundEvent & { end: string; title: string | null; attendees: string[] };
-    }[]
-  >`
+  const due = await prisma.$queryRaw<SavedInterviewRow[]>`
     SELECT e."userId", e."spaceId", e."roleId", r."threadId", t."groupId", t."botId", e."eventId", e.event
     FROM recruiting_interview_events e
     JOIN recruiting_interview_reads r ON r."roleId" = e."roleId"
@@ -182,6 +171,22 @@ export async function endedInterviewsWithoutOutcome(
       AND (e.event->>'end')::timestamptz <= ${window.now}
     ORDER BY (e.event->>'end')::timestamptz, e."eventId"
     LIMIT ${window.limit}`;
+  return withRounds(prisma, due);
+}
+
+type SavedInterviewRow = {
+  userId: string;
+  spaceId: string;
+  roleId: string;
+  threadId: string;
+  groupId: string | null;
+  botId: string | null;
+  eventId: string;
+  event: InterviewRoundEvent & { end: string; title: string | null; attendees: string[] };
+};
+
+/** Saved interview rows as interviews, each with its round among the role's saved interviews. */
+async function withRounds(prisma: PrismaClient, due: SavedInterviewRow[]): Promise<EndedInterview[]> {
   if (!due.length) return [];
   const events = new Map<string, Map<string, InterviewRoundEvent[]>>();
   for (const row of due) {
@@ -214,3 +219,32 @@ export async function endedInterviewsWithoutOutcome(
     };
   });
 }
+
+/**
+ * Interviews with a known candidate (saved, or invited by address) that start after `from` and at
+ * or before `to`, were not cancelled, and still belong to their role's conversation, across
+ * accounts, soonest first: the input of the reminders before an interview.
+ */
+export async function interviewsStartingBetween(
+  prisma: PrismaClient,
+  window: { from: Date; to: Date; limit: number },
+): Promise<EndedInterview[]> {
+  const due = await prisma.$queryRaw<SavedInterviewRow[]>`
+    SELECT e."userId", e."spaceId", e."roleId", r."threadId", t."groupId", t."botId", e."eventId", e.event
+    FROM recruiting_interview_events e
+    JOIN recruiting_interview_reads r ON r."roleId" = e."roleId"
+      AND r."userId" = e."userId" AND r."spaceId" = e."spaceId"
+    JOIN recruiting_roles role ON role.id = e."roleId" AND role."archivedAt" IS NULL
+    JOIN threads t ON t.id = r."threadId" AND t."spaceId" = e."spaceId"
+      AND t."userId" = e."userId" AND t."activeRecruitingRoleId" = e."roleId"
+    WHERE e.event->>'kind' = 'event'
+      AND (e.event->>'candidateKey' IS NOT NULL OR e.event->>'candidateEmail' IS NOT NULL)
+      AND COALESCE(e.event->>'status', '') NOT IN ('cancelled', 'failed')
+      AND e.event->>'start' IS NOT NULL
+      AND (e.event->>'start')::timestamptz > ${window.from}
+      AND (e.event->>'start')::timestamptz <= ${window.to}
+    ORDER BY (e.event->>'start')::timestamptz, e."eventId"
+    LIMIT ${window.limit}`;
+  return withRounds(prisma, due);
+}
+
