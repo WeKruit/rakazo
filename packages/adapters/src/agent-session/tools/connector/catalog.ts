@@ -576,7 +576,7 @@ async function dispatchOnce(
             ...(await cardInput(deps, tool, args, call, key)), route: tool.route,
           });
           if (calendarEvidenceHash(calendar.originalEvent ?? null) !== original)
-            refusal = "The calendar event changed after review. Read it again and request a fresh approval.";
+            refusal = "The calendar event changed after this card was reviewed; nothing was changed.";
         }
       } catch (cause) {
         if (cause instanceof ApprovalSourceUnavailable) throw cause;
