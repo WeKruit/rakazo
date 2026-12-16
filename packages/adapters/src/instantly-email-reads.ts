@@ -1,3 +1,4 @@
+import { getLogger } from "@rakazo/logging";
 import { readBoundedText } from "./connector-http.js";
 
 /**
@@ -16,6 +17,7 @@ export async function readInstantlyEmailsRest(
   signal: AbortSignal,
 ): Promise<{
   isError?: boolean;
+  status?: number;
   structuredContent?: Record<string, unknown>;
   content: { type: "text"; text: string }[];
 }> {
@@ -36,8 +38,32 @@ export async function readInstantlyEmailsRest(
   if (!response.ok)
     return {
       isError: true,
+      status: response.status,
       content: [{ type: "text", text: `HTTP ${response.status}: ${text.slice(0, 300)}` }],
     };
   const body = JSON.parse(text) as Record<string, unknown>;
   return { structuredContent: body, content: [{ type: "text", text }] };
+}
+
+/**
+ * REST first; the hosted MCP stays ready behind it for when REST does not answer (network
+ * failure or a 5xx), since both read the same mail. A refusal (4xx, such as a rate limit or a
+ * missing email) is the answer and is not retried elsewhere.
+ */
+export async function readInstantlyEmailsWithFallback<T>(
+  rest: () => ReturnType<typeof readInstantlyEmailsRest>,
+  hosted: () => Promise<T>,
+  signal: AbortSignal,
+): Promise<Awaited<ReturnType<typeof readInstantlyEmailsRest>> | T> {
+  let reason: string;
+  try {
+    const answer = await rest();
+    if (!answer.isError || (answer.status ?? 0) < 500) return answer;
+    reason = `HTTP ${answer.status}`;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    reason = error instanceof Error ? error.name : "Unknown error";
+  }
+  getLogger().warn("instantly.email_read.fallback", { reason });
+  return hosted();
 }
