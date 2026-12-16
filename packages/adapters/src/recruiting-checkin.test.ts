@@ -344,6 +344,7 @@ describe("startRecruitingCheckin", () => {
       roleId: "role",
       status: "ready",
       emails: mails,
+      connections: [],
       checkedAt: new Date(now).toISOString(),
     });
     await start(deps);
@@ -362,6 +363,29 @@ describe("startRecruitingCheckin", () => {
     expect(projectRecruitingInboxMessages.mock.invocationCallOrder[0]).toBeLessThan(
       submitConversationWakeOnce.mock.invocationCallOrder[0]!,
     );
+  });
+  // Stage 12-16: a push came 18 s after the reply; the read answered from saved mail after 3 s
+  // while the mail service was still working, and nothing read again until the next sweep.
+  it("waits for the mail service and retries when it did not answer, keeping the window", async () => {
+    const deps = fixture({ replies: [], records: { occurrences: [], contacts: [], mail: [] } });
+    recruitingRoleContactScope.mockResolvedValue({
+      sourceThreadId: "thread",
+      identityIds: new Map(),
+      target: null,
+    });
+    getRecruitingCorrespondence.mockResolvedValue({
+      roleId: "role",
+      status: "ready",
+      emails: [],
+      connections: [
+        { name: "Email sending", status: "configured", checkIssue: { status: "failed" } },
+      ],
+      checkedAt: new Date(now - 3600_000).toISOString(),
+    });
+    await expect(start(deps)).rejects.toThrow("Check-in read failed: mailbox");
+    expect(getRecruitingCorrespondence.mock.calls[0]?.[6]).toMatchObject({ waitForMail: true });
+    const key = JSON.stringify(["checkin", "thread", "mailbox", "role"]);
+    expect(cursorState.get(key)?.through).not.toBe(new Date(now - 6 * 3600_000).toISOString());
   });
   it("a reply that lands while the conversation is busy enters its session at once, as a follow-up", async () => {
     const deps = fixture({ busy: true, replies: [reply("a", "Interested!")] });
@@ -496,7 +520,8 @@ describe("startRecruitingCheckin reads every reply", () => {
       if (n === 1 && down) throw Error("Source unavailable");
       return gmailThread(n, [inbound("r" + n, "p" + n + "@example.test", "Original " + n)]);
     };
-    await start(deps, mail);
+    // The failed read is retried by the job queue, after the readable thread is delivered.
+    await expect(start(deps, mail)).rejects.toThrow("Check-in read failed: gmail");
     expect(woke()).toMatchObject({ checkinReplyIds: ["r2"], checkinUnread: ["gmail"] });
     const key = (n: number) =>
       JSON.stringify(["checkin", "thread", "gmail", "gmail-server", "thread-" + n]);
@@ -534,7 +559,9 @@ describe("startRecruitingCheckin reads every reply", () => {
             : { threadId: "other-thread" },
       );
       const read = vi.fn(() => thread);
-      await start(fixture({ direct: [], calls: [receipt] }), read);
+      await expect(start(fixture({ direct: [], calls: [receipt] }), read)).rejects.toThrow(
+        "Check-in read failed",
+      );
       expect(read).toHaveBeenCalledWith(expect.objectContaining({ tool: "get_thread" }));
       expect(woke()).toBeUndefined();
       expect(JSON.stringify(projectRecruitingInboxMessages.mock.calls)).not.toContain("Private reply");
