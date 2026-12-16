@@ -480,6 +480,7 @@ export async function executeRecruitingCandidatesTool(
             trusted.actor,
             input.nameOrEmail,
             context,
+            input.roleIds,
           );
       itemCount = result.matches.length;
       succeeded = true;

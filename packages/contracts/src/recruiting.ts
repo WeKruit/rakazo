@@ -1683,6 +1683,9 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("resolve"),
     nameOrEmail: Text.max(240),
     roleId: RecruitingId.optional(),
+    // Across roles: only these roles (12-15 PM review E06: an answer about two named roles
+    // also described the person in a third, which the all-roles read had returned).
+    roleIds: z.array(RecruitingId).optional(),
     limit: z.number().optional(),
   }),
   // As for list: a role conversation always reads its own role.
