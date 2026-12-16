@@ -51,6 +51,7 @@ import { fileURLToPath } from "node:url";
 import { assertFollowUpDelivery, replyAfterInput } from "./follow-up.mjs";
 import { verifyGlobalRecruiting } from "./global-recruiting.mjs";
 import { verifyGlobalRecruitingChat } from "./global-recruiting-chat.mjs";
+import { INTEGRATIONS } from "./journey-gate.mjs";
 import { checkNotificationPolicy } from "./notification-policy.mjs";
 import { client } from "./real-user-session.mjs";
 import { restartTestApp } from "./restart-test-app.mjs";
@@ -699,6 +700,27 @@ async function cleanUp() {
   }
 }
 
+// Standard 11: the outside services this gate proved against the real providers. The simulated
+// journeys record theirs; a passing paid search case proves the people search and its judge, and
+// the contacts case the contact lookup. Anything unproven is listed as not run, never as a pass.
+const CASE_INTEGRATIONS = {
+  progress: ["people_search", "judge"],
+  midwork: ["people_search", "judge"],
+  first10: ["people_search", "judge"],
+  contacts: ["people_search", "judge", "contact_lookup"],
+};
+function integrationLines() {
+  if (!SUITE.startsWith("staging")) return [];
+  const file = path.join(OUT, "simulated", "integrations.json");
+  const recorded = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
+  const coverage = Object.fromEntries(
+    INTEGRATIONS.map((name) => [name, recorded?.realServices ? recorded.integrations[name] : "not run"]),
+  );
+  for (const result of results)
+    for (const name of CASE_INTEGRATIONS[result.name] ?? [])
+      if (coverage[name] !== "failed") coverage[name] = result.pass ? "proven" : "failed";
+  return ["", `Real integrations: ${INTEGRATIONS.map((name) => `${name} ${coverage[name]}`).join(" · ")}`];
+}
 const defined = new Map();
 const define = (name, body) => defined.set(name, body);
 let passed = false;
@@ -1774,6 +1796,7 @@ try {
         `- ${result.pass ? "PASS" : "FAIL"} ${result.name} (${result.seconds} s)${result.failures.map((failure) => `\n  - ${failure}`).join("")}`,
     ),
     ...latencyTable(),
+    ...integrationLines(),
   ].join("\n");
   fs.writeFileSync(path.join(OUT, "summary.md"), `${summary}\n`);
   log(summary);

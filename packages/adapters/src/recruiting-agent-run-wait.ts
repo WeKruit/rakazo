@@ -43,6 +43,7 @@ import {
   runningSearchEstimates,
   workEstimateCancelled,
 } from "./work-estimate.js";
+import { providerAnswer } from "./platform-tool-text.js";
 
 /**
  * A people-search agent run starts and answers at once with its id (people-search-runs.ts), then
@@ -237,7 +238,7 @@ const readIssueDescription = {
   unknown_run:
     "The service could not locate the original search. The operator can verify its reference.",
   unrecognized:
-    "The service response could not verify the original search. The operator can check the receipt.",
+    "The service answered the status check of the original search with an answer this product does not recognise.",
   rate_limited: "The service is limiting status checks.",
   temporary: "The original search status is temporarily unavailable.",
 } satisfies Record<RecruitingSearchReadIssue["reason"], string>;
@@ -249,6 +250,7 @@ function failedObservation(
   lastStatus: string,
   lastConfirmedAt: string,
   now: number,
+  answered?: unknown,
 ): ReadObservation {
   const http = typeof body?.status === "number" ? body.status : undefined;
   const reason: RecruitingSearchReadIssue["reason"] =
@@ -274,7 +276,13 @@ function failedObservation(
     lastConfirmedAt,
     checkedAt: new Date(now).toISOString(),
     attempts,
-    issue: { reason, lastStatus, lastConfirmedAt, retryAt: new Date(retryAt).toISOString() },
+    issue: {
+      reason,
+      lastStatus,
+      lastConfirmedAt,
+      retryAt: new Date(retryAt).toISOString(),
+      ...(answered === undefined ? {} : { answer: providerAnswer(answered) }),
+    },
   };
 }
 
@@ -310,7 +318,7 @@ async function recordSearchRead(
       payload: { roleId: bound.roleId },
     });
     const text = next.issue
-      ? `${readIssueDescription[next.issue.reason]} Its last confirmed status was ${next.lastStatus}. The next automatic check of the same search is scheduled for ${next.issue.retryAt}.`
+      ? `${readIssueDescription[next.issue.reason]}${next.issue.answer ? ` Its answer: ${next.issue.answer}` : ""} Its last confirmed status was ${next.lastStatus}. The next automatic check of the same search is scheduled for ${next.issue.retryAt}.`
       : `Status checks resumed on the original search. Its confirmed status is ${next.lastStatus}.`;
     const submitted = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
@@ -463,6 +471,7 @@ export async function waitForRecruitingAgentRun(
           lastStatus,
           previous?.lastConfirmedAt ?? creation.updatedAt.toISOString(),
           now,
+          read === undefined ? undefined : (body ?? read),
         );
     const notice = await recordSearchRead(deps.prisma, key, bound, previous, observation, ended);
     if (!notice && !ended) return skipped("superseded read");

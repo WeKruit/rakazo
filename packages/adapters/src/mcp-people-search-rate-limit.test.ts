@@ -126,16 +126,17 @@ afterEach(() => {
 
 describe("people search run refusals", () => {
   // Round BL 12-11: a continuation named a run still in progress and the model read only HTTP 400.
-  it("names the provider's error code, not its prose", () => {
+  // Development standard 11: the agent reads the provider's whole answer, brand-neutral.
+  it("gives the agent the provider's whole answer", () => {
     const refused = {
       status: 400,
-      error: { error: { type: "INVALID_REQUEST", code: "PREVIOUS_RUN_NOT_COMPLETED", message: "Run run_1 is still running" } },
+      error: { error: { type: "INVALID_REQUEST", code: "PREVIOUS_RUN_NOT_COMPLETED", message: "Run run_1 is still running on Exa" } },
     };
     expect(peopleSearchRunFailure(refused)).toBe(
-      "The people search returned HTTP 400 (PREVIOUS_RUN_NOT_COMPLETED).",
+      'The people search returned HTTP 400. Its answer: {"error":{"type":"INVALID_REQUEST","code":"PREVIOUS_RUN_NOT_COMPLETED","message":"Run run_1 is still running on people search"}}',
     );
     expect(peopleSearchRunFailure({ status: 502, error: "Bad gateway" })).toBe(
-      "The people search returned HTTP 502.",
+      "The people search returned HTTP 502. Its answer: Bad gateway",
     );
   });
 });
@@ -341,7 +342,7 @@ describe("people search rate limits", () => {
       const pending = f.read();
       await vi.advanceTimersByTimeAsync(20_000);
       expect(await pending).toEqual([
-        { type: "error", message: platformToolFailure("people_search", "socket disconnected") },
+        { type: "error", message: platformToolFailure("people_search", "Could not reach people search: socket disconnected") },
       ]);
       expect(f.calls).toHaveLength(2);
     } finally {
@@ -420,7 +421,7 @@ describe("people search rate limits", () => {
     }
   });
 
-  // The supplier's error words stay in the log; the model reads that the search failed (14e).
+  // The model reads the service's own answer (development standard 11).
   it.each([
     { content: [{ type: "text", text: "No results" }], isError: true },
     { content: [{ type: "text", text: "Request 429 was invalid" }], isError: true },
@@ -431,7 +432,7 @@ describe("people search rate limits", () => {
         {
           type: "result",
           data: {
-            content: [{ type: "text", text: platformToolFailure("people_search", "") }],
+            content: [{ type: "text", text: platformToolFailure("people_search", result.content[0]!.text) }],
             isError: true,
           },
         },

@@ -5110,7 +5110,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(events[0]).toMatchObject({
       type: "error",
       message:
-        "The email service's native_instantly_ensure_role_campaign failed. HTTP 400: body/sequences/0/steps/0/variants/0/subject is too long",
+        'The email service\'s native_instantly_ensure_role_campaign failed. HTTP 400: {"message":"body/sequences/0/steps/0/variants/0/subject is too long"}',
     });
   });
 
