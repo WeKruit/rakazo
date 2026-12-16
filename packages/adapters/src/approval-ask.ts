@@ -132,8 +132,17 @@ export function buildApprovalAskBlock(
   const activation = options?.instantlyActivation;
   const reply = options?.instantlyReply;
   const test = options?.instantlyTest;
+  const change = options?.instantlyEmailChange;
   const reviewedEmails:
-    | { to: string[]; subject?: string; body?: string; notice?: EmailNotice }[]
+    | {
+        to: string[];
+        subject?: string;
+        body?: string;
+        notice?: EmailNotice;
+        from?: string;
+        step?: number;
+        daysAfter?: number;
+      }[]
     | undefined = activation
     ? activation.recipients.map((person) => {
         const email = person.firstEmail ?? activation.firstEmail;
@@ -145,10 +154,25 @@ export function buildApprovalAskBlock(
         };
       })
     : reply?.to
-      ? [{ to: [reply.to], subject: reply.subject, body: reply.body }]
+      ? [{ to: [reply.to], ...(reply.from ? { from: reply.from } : {}), subject: reply.subject, body: reply.body }]
       : test
-        ? test.emails.map((email) => ({ to: test.to, subject: email.subject, body: email.body }))
-        : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
+        ? test.emails.map((email) => ({
+            to: test.to,
+            from: test.from,
+            step: email.step,
+            subject: email.subject,
+            body: email.body,
+          }))
+        : change
+          ? // Changed emails go to everyone in the role they have not reached yet: no address list.
+            change.emails.map((email) => ({
+              to: [],
+              step: email.step,
+              ...(email.daysAfter === null ? {} : { daysAfter: email.daysAfter }),
+              subject: email.subject,
+              body: email.body,
+            }))
+          : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
         ? [
             {
               to: args.to.filter((address): address is string => typeof address === "string"),
@@ -162,9 +186,12 @@ export function buildApprovalAskBlock(
     kind: "ask",
     approvalEffectId: effectId,
     ...(reviewedEmails?.length && {
-      reviewedEmails: reviewedEmails.map(({ to, subject, body, notice }, index) => ({
+      reviewedEmails: reviewedEmails.map(({ to, subject, body, notice, from, step, daysAfter }, index) => ({
         to: to.map((address) => redactSecrets(address, secrets)),
         ...(notice ? { notice } : {}),
+        ...(from ? { from: redactSecrets(from, secrets) } : {}),
+        ...(step ? { step } : {}),
+        ...(daysAfter === undefined ? {} : { daysAfter }),
         ...(subject ? { subject: redactSecrets(subject, secrets) } : {}),
         ...(body && index < REVIEWED_EMAIL_BODIES
           ? { body: truncate(redactSecrets(body, secrets), MAX_APPROVAL_DETAIL_LENGTH) }
@@ -292,11 +319,11 @@ function formatTestEmails(display: InstantlyTestDisplay) {
   ].join("\n");
 }
 
-/** The role email change card body: each email of the new sequence, in order, in full. */
+/** The role email change card body: each of the role's new emails, in order, in full. */
 function formatEmailChange(display: InstantlyEmailChangeDisplay) {
   return display.emails
     .flatMap((email) => [
-      `Email ${email.step}${email.after ? ` (${email.after})` : ""}`,
+      `Email ${email.step}${email.daysAfter === null ? "" : ` (${email.daysAfter} day${email.daysAfter === 1 ? "" : "s"} after the email before)`}`,
       `Subject: ${email.subject}`,
       email.body,
       "",

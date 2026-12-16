@@ -1369,6 +1369,17 @@ describe("test emails from the role's saved emails", () => {
     expect(() => testPerson("zoe@x.test", [], undefined)).toThrow("not in this role's sending list");
   });
 
+  it("tests emails not saved on the role as written, all of them by default", () => {
+    const drafts = [
+      { subject: "A role", body: "Hi there\n\nMore" },
+      { subject: "", body: "Following up" },
+    ];
+    expect(composeTestEmails({ campaign: undefined, binding: null, drafts })).toEqual([
+      { step: 1, subject: "[Test] A role", html: "<p>Hi there</p><p>More</p>" },
+      { step: 2, subject: "[Test] Re: A role", html: "<p>Following up</p>" },
+    ]);
+  });
+
   it("takes a first email that reads each person's own text from the role's saved record", () => {
     const templated = {
       sequences: [{ steps: [{ variants: [{ subject: OWN_EMAIL_STEP, body: OWN_EMAIL_STEP }] }] }],
