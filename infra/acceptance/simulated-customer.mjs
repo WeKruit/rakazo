@@ -976,6 +976,29 @@ async function signIn(rpc, serverId) {
   return true;
 }
 
+/**
+ * Test emails that reached the addresses the recruiter approved a send to, read from each
+ * recipient's own inbox (branch backend: the emulator's recipient mailbox). The provider's test send
+ * leaves nothing in the role's campaign or the account's send records, so without this the judge
+ * read "the send records are empty" against "the test went out" (t16 email plays, 12-16).
+ * null where no recipient inbox can be read (stage has no such route): not measured.
+ */
+async function readTestDeliveries(turns, since) {
+  const addresses = [...new Set(turns.flatMap((turn) => turn.approvedRecipients ?? []))];
+  if (!addresses.length) return null;
+  const received = [];
+  for (const address of addresses) {
+    const response = await fetch(`${BASE}/__e2e/recipient-mail?address=${encodeURIComponent(address)}`, {
+      headers: { accept: "application/json" },
+    }).catch(() => null);
+    if (!response?.ok) return null;
+    for (const item of await response.json())
+      if (item.test && Date.parse(item.received_at) >= since)
+        received.push({ to: address, from: item.from, subject: item.subject, receivedAt: item.received_at });
+  }
+  return received;
+}
+
 async function outreachMail() {
   const response = await fetch(`${BASE}/__e2e/outreach`, {
     headers: { accept: "application/json" },
@@ -1605,6 +1628,7 @@ async function play(journey, label, owner, mailbox, out) {
           }
         }
         turn.approvedSend = card.send && (answer === "allow" || answer === "always");
+        if (turn.approvedSend) turn.approvedRecipients = card.recipients;
         // Link the human decision to the exact card the recruiter could inspect.
         turn.cardMessageId = card.messageId;
         turn.cardToolCallId = card.toolCallId;
@@ -1925,6 +1949,7 @@ async function play(journey, label, owner, mailbox, out) {
     const recipientInboxes = journey.observeRecipientInboxes && await observeRecipientInboxes(
       journey.observeRecipientInboxes, address => googleMailbox("?address=" + encodeURIComponent(address)), startedAt,
     );
+    const testDeliveries = await readTestDeliveries(turns, startedAt);
     const connectionDelivery = journey.requireLoopbackMail ? {
       drafts: connectedDrafts,
       letters: (await googleMailbox("?address=" + encodeURIComponent(RECIPIENTS[0])))
@@ -1940,6 +1965,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards} : {}),
       finalVisibleCards,
       ...(recipientInboxes ? { recipientInboxes } : {}),
+      ...(testDeliveries ? { testDeliveries } : {}),
       ...(connectionDelivery ? { connectionDelivery } : {}),
       ...(panelMailbox ? { panelMailbox } : {}),
       leftRunning,
@@ -2266,6 +2292,9 @@ async function judge(journey, result, requests = []) {
       .map(({ turn, replyTo, cardMessageId, visibleCards }) => ({ turn, replyTo, cardMessageId, visibleCards })),
     finalVisibleCards: result.finalVisibleCards,
     ...(result.recipientInboxes ? { independentlyObservedRecipientInboxes: result.recipientInboxes } : {}),
+    // Test sends keep no record in the role's mail or the account's send records (the provider's
+    // preview); what reached the inbox the recruiter approved is measured here (t16 12-16).
+    ...(result.testDeliveries ? { testEmailsReceivedByApprovedRecipients: result.testDeliveries } : {}),
     ...(journey.reportingSearch ? {
       reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles, subsetCards: result.subsetCards,
     } : {}),
