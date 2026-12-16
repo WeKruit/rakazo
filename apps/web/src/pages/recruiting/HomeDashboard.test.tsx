@@ -14,6 +14,7 @@ const correspondence = vi.hoisted(() => vi.fn());
 const overview = vi.hoisted(() => vi.fn());
 const readToday = vi.hoisted(() => vi.fn());
 const markHandled = vi.hoisted(() => vi.fn());
+const clearFailedSend = vi.hoisted(() => vi.fn());
 const updateReminder = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/rpc", () => ({
   rpc: {
@@ -23,7 +24,7 @@ vi.mock("../../lib/rpc", () => ({
       roleCampaign,
       correspondence,
       overview,
-      today: { read: readToday, markHandled },
+      today: { read: readToday, markHandled, clearFailedSend },
       reminders: { update: updateReminder },
     },
   },
@@ -83,9 +84,15 @@ const reminder = (id: string, title: string, roleId: string | null, dueAt: strin
     ...extra,
   },
 });
-const today = (now: unknown[] = [], later: unknown[] = [], unavailable: string[] = []) => ({
+const today = (
+  now: unknown[] = [],
+  later: unknown[] = [],
+  unavailable: string[] = [],
+  starredWithoutNextStep: unknown[] = [],
+) => ({
   now,
   later,
+  starredWithoutNextStep,
   unavailable,
   checkedAt: "2026-12-15T00:00:00Z",
 });
@@ -348,6 +355,80 @@ it("lists everything waiting on the recruiter in one Today count and opens each"
     throughIncomingAt: "2026-12-15T10:00:00Z",
   });
   expect(text()).toContain("Today2");
+});
+
+it("counts an approved send that failed, and lists starred people and started drafts apart", async () => {
+  localStorage.setItem(
+    "rakazo.cardDraft.review:role-thread-g1:1",
+    JSON.stringify({ index: 2, marks: { a: { mark: "good" }, b: { mark: "not_fit" }, c: {} } }),
+  );
+  localStorage.setItem(
+    "rakazo.cardDraft.note:new:role-thread-g2:sourced:linkedin:/in/ada",
+    JSON.stringify("Call went well"),
+  );
+  localStorage.setItem("rakazo.cardDraft.msg-1:0", JSON.stringify({ answer: "half" }));
+  readToday.mockResolvedValue(
+    today(
+      [
+        {
+          kind: "failed_send",
+          effectId: "effect-1",
+          messageId: "msg-9",
+          groupId: "g1",
+          groupName: "Staff Engineer",
+          roleId: "role-thread-g1",
+          title: "Send first email to Kai",
+          at: "2026-12-15T09:00:00Z",
+        },
+        {
+          kind: "card",
+          card: "question",
+          messageId: "msg-1",
+          groupId: "g2",
+          groupName: "Product Designer",
+          roleId: "role-thread-g2",
+          title: "Which city?",
+          at: "2026-12-15T09:00:00Z",
+        },
+      ],
+      [],
+      [],
+      [
+        {
+          candidateKey: "sourced:linkedin:/in/ben",
+          roleId: null,
+          roleTitle: "Product Designer",
+          groupId: "g2",
+          name: "Ben Ray",
+          reason: "Great portfolio",
+          starredAt: "2026-12-15T08:00:00Z",
+        },
+      ],
+    ),
+  );
+  clearFailedSend.mockResolvedValue({ ok: true });
+  try {
+    await render();
+    expect(text()).toContain("Today2");
+    expect(container.querySelector('ul[aria-label="Today"]')?.textContent).toContain("Draft");
+    const starred = container.querySelector('ul[aria-label="Starred, no next step"]')!;
+    expect(starred.textContent).toContain("Ben Ray");
+    expect(starred.textContent).toContain("Keep warm · Great portfolio");
+    await act(async () => button("Ben Ray").click());
+    expect(onNavigate).toHaveBeenLastCalledWith(
+      "/app/g/g2?view=contacts&detail=contact.sourced%3Alinkedin%3A%2Fin%2Fben",
+    );
+    const drafts = container.querySelector('ul[aria-label="Continue where you left off"]')!;
+    expect(drafts.textContent).toContain("Review of the first people · 2 marked");
+    expect(drafts.textContent).toContain("A note you started");
+    await act(async () => button("Didn't send").click());
+    expect(onNavigate).toHaveBeenLastCalledWith("/app/g/g1?view=conversation&m=msg-9");
+    await act(async () => button("Clear Send first email to Kai").click());
+    expect(clearFailedSend).toHaveBeenCalledWith({ effectId: "effect-1" });
+    expect(text()).toContain("Today1");
+  } finally {
+    localStorage.clear();
+  }
 });
 
 it("never reports an empty Today when a source could not be read", async () => {

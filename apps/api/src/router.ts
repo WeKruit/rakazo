@@ -256,6 +256,7 @@ import {
   markRecruitingInbox,
   markRecruitingThreadHandled,
   readRecruitingToday,
+  clearRecruitingFailedSend,
   newestModelCredentialOrder,
   newestVoiceCredentialOrder,
   openVerifiedRecruitingCrmWorkspace,
@@ -4654,6 +4655,12 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           await markRecruitingThreadHandled(deps.prisma, context.actor, input);
           return { ok: true as const };
         }),
+        clearFailedSend: authed.recruiting.today.clearFailedSend.handler(
+          async ({ context, input }) => {
+            await clearRecruitingFailedSend(deps.prisma, context.actor, input.effectId);
+            return { ok: true as const };
+          },
+        ),
       },
       reminders: {
         list: authed.recruiting.reminders.list.handler(({ context, input }) =>

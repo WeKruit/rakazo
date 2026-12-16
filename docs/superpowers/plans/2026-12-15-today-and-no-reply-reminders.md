@@ -51,9 +51,18 @@ Today count is the length of one server list that Home and Kruit both read.
    reminder; Done; No reply needed) with "Later" below. The email thread header gets "Remind me
    if no reply" with 3 and 5 weekday choices showing the date, a custom date, and Cancel.
 
-Out of scope here: failed sends in Today (the role mail state is still derived per read; the
-pages-follow-records work owns it), drafts ("continue where you left off", unsent-input work), star
-and commitments (sibling work, which exports a read Today can add).
+5. **More sources (12-16, once the other PM-review work merged).**
+   - *Approved sends that failed* count in `now`, after replies and before cards (the PM's order):
+     the effect ledger's stored `failed` outcome (never `uncertain`) of an action approved on a
+     card, from the last two weeks. A later `completed` effect of the same kind in the same
+     conversation supersedes it; the recruiter's Done stores `failed_send:<effect>` in
+     `recruiting_today_cleared`. The row opens the card, which says why.
+   - *Starred, no next step* (`starredWithoutNextStep`, the star work's read, named from the role
+     the person was found in) is listed apart and not counted, like "Later".
+   - *Continue where you left off* lists the drafts this device keeps (`useStoredDraft`): a started
+     first-ten review, a new note or reminder. Drafts are device-local by design (unsent-input
+     work), so this section is the web's own and Kruit does not see it; a waiting card with a
+     started answer shows "Draft" on its Today row.
 
 ## Tests
 

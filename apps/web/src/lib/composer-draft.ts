@@ -228,3 +228,76 @@ export function clearStoredDrafts(storage: Storage | null = null): void {
   memoryDrafts.clear();
   for (const listeners of draftListeners.values()) for (const listener of listeners) listener();
 }
+
+/** Unsent work this device keeps for a role, for Today's "Continue where you left off". */
+export type StartedDraft =
+  | { kind: "review"; roleId: string; marked: number }
+  | { kind: "note" | "reminder"; roleId: string; candidateKey: string };
+
+function storedDraftEntries(storage: Storage | null): [string, unknown][] {
+  if (!storage) return [];
+  const entries: [string, unknown][] = [];
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key?.startsWith(CARD_DRAFT_STORAGE_PREFIX)) continue;
+      const cardKey = key.slice(CARD_DRAFT_STORAGE_PREFIX.length);
+      if (memoryDrafts.has(cardKey)) continue;
+      entries.push([cardKey, JSON.parse(storage.getItem(key) ?? "null")]);
+    }
+  } catch {
+    // Storage unavailable or a value that is not ours: nothing to list from it.
+  }
+  for (const [cardKey, raw] of memoryDrafts) {
+    if (raw === null) continue;
+    try {
+      entries.push([cardKey, JSON.parse(raw)]);
+    } catch {
+      // Not JSON: not a draft this list can show.
+    }
+  }
+  return entries;
+}
+
+const after = (key: string, prefix: string) => {
+  const rest = key.slice(prefix.length);
+  const cut = rest.indexOf(":");
+  return cut > 0 ? { roleId: rest.slice(0, cut), candidateKey: rest.slice(cut + 1) } : null;
+};
+
+/**
+ * A started first-ten review, new note or new reminder, read from the drafts the pages keep
+ * (`useStoredDraft` keys). Edits of saved notes and reminders and card answers are not listed:
+ * the saved item, or the card in Today, is where they continue.
+ */
+export function listStartedDrafts(
+  storage: Storage | null = typeof localStorage === "undefined" ? null : localStorage,
+): StartedDraft[] {
+  const drafts: StartedDraft[] = [];
+  for (const [key, value] of storedDraftEntries(storage)) {
+    const record = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+    if (key.startsWith("review:")) {
+      const parts = after(key, "review:");
+      const marks = record?.marks && typeof record.marks === "object" ? record.marks : {};
+      const marked = Object.values(marks).filter((mark) => mark && (mark as { mark?: unknown }).mark)
+        .length;
+      if (parts && marked) drafts.push({ kind: "review", roleId: parts.roleId, marked });
+    } else if (key.startsWith("note:new:")) {
+      const parts = after(key, "note:new:");
+      if (parts && typeof value === "string" && value.trim()) drafts.push({ kind: "note", ...parts });
+    } else if (key.startsWith("reminder:new:")) {
+      const parts = after(key, "reminder:new:");
+      if (parts && typeof record?.title === "string" && record.title.trim())
+        drafts.push({ kind: "reminder", ...parts });
+    }
+  }
+  return drafts;
+}
+
+/** Whether something was started on a card of this message (its answer or an edited email). */
+export function hasCardDraft(
+  messageId: string,
+  storage: Storage | null = typeof localStorage === "undefined" ? null : localStorage,
+): boolean {
+  return storedDraftEntries(storage).some(([key]) => key.startsWith(`${messageId}:`));
+}
