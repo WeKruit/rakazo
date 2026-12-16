@@ -444,8 +444,34 @@ describe("direct Instantly MCP email reads", () => {
     subject: "Example",
     body: { text: "Synthetic reply" },
   };
+  function instantlyFixture() {
+    // The email reads go to the mail service's REST API with the hosted tool's arguments
+    // (instantly-email-reads.ts); this fetch answers them from the same callTool mock.
+    const rest = async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      const listed = url.pathname === "/api/v2/emails";
+      const answer = (await f.callTool(
+        listed ? "list_emails" : "get_email",
+        listed
+          ? Object.fromEntries(url.searchParams)
+          : { id: decodeURIComponent(url.pathname.split("/").pop()!) },
+      )) as { structuredContent?: unknown };
+      return Response.json(answer.structuredContent ?? {});
+    };
+    const f = fixture("https://mcp.instantly.ai/mcp", {
+      network: {
+        fetch: rest as typeof fetch,
+        resolveHostname: async () => [{ address: "93.184.216.34", family: 4 }],
+      },
+    });
+    vi.spyOn(
+      f.connector as unknown as { authorizeInstantlyRest: () => Promise<{ key: string }> },
+      "authorizeInstantlyRest",
+    ).mockResolvedValue({ key: "synthetic-key" });
+    return f;
+  }
   function scopedFixture() {
-    const f = fixture("https://mcp.instantly.ai/mcp");
+    const f = instantlyFixture();
     vi.spyOn(
       f.connector as unknown as {
         instantlyCampaignScope: () => Promise<{ campaignIds: string[] }>;
@@ -460,22 +486,11 @@ describe("direct Instantly MCP email reads", () => {
     expect(
       await f.collect("list_emails", { eaccount: email.eaccount, starting_after: "cursor" }),
     ).toMatchObject([{ type: "result" }]);
-    expect(f.callTool).toHaveBeenCalledWith(
-      "list_emails",
-      { campaign_id: email.campaign_id, eaccount: email.eaccount, starting_after: "cursor" },
-      expect.anything(),
-    );
-  });
-  it("refuses direct broad list if remote schema cannot express a campaign filter", async () => {
-    const f = scopedFixture();
-    f.sessionFor.mockResolvedValue({
-      callTool: f.callTool,
-      listTools: async () => ({
-        tools: [{ name: "list_emails", inputSchema: { type: "object", properties: {} } }],
-      }),
+    expect(f.callTool).toHaveBeenCalledWith("list_emails", {
+      campaign_id: email.campaign_id,
+      eaccount: email.eaccount,
+      starting_after: "cursor",
     });
-    expect(await f.collect("list_emails")).toMatchObject([{ type: "error" }]);
-    expect(f.callTool).not.toHaveBeenCalled();
   });
   it.each(["campaign_id", "eaccount"])("rejects mismatched %s from direct list", async (field) => {
     const f = scopedFixture();
@@ -522,7 +537,7 @@ describe("direct Instantly MCP email reads", () => {
     },
   );
   it("reads imported campaign identity from the exact current CRM role before direct email dispatch", async () => {
-    const f = fixture("https://mcp.instantly.ai/mcp");
+    const f = instantlyFixture();
     f.callTool.mockImplementation(async (name, args) =>
       name === "get_crm_role" && args?.p_view === "campaigns"
         ? receipt({
