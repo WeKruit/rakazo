@@ -7,7 +7,7 @@ import { FirstTenReview, reviewFeedbackText } from "./FirstTenReview";
 import { roleCandidateProfilePath } from "./roleCandidates";
 import { SearchRequestProgress } from "./SearchRequestProgress";
 import type { RecruitingTabProps } from "./shared";
-import { tabCacheSlot, useKeyedRead } from "./shared";
+import { calibrationRoundRead, useKeyedRead } from "./shared";
 
 /**
  * One calibration round: the people it showed. Until the recruiter has reviewed the first ten (or
@@ -272,10 +272,11 @@ export function CalibrationRoundCard({
   const target =
     "groupId" in conversation ? { groupId: conversation.groupId } : { botId: conversation.botId };
   const [approvals, setApprovals] = useState(0);
+  const { key, slot } = calibrationRoundRead(cache, target, roundId);
   const read = useKeyedRead(
-    JSON.stringify(["calibrationRound", target, roundId]),
+    key,
     () => rpc.recruiting.calibrationRound({ ...target, roundId }),
-    tabCacheSlot(cache, ["calibrationRound", target, roundId]),
+    slot,
     [refreshSignal, approvals],
   );
   const round = read.data?.round;
