@@ -79,6 +79,16 @@ describe("next prompt", () => {
       text: draft,
     });
   });
+  it("reads the text of an answer that also shows its tool steps", async () => {
+    const { run, latest, complete } = fixture();
+    const steps = { kind: "steps", steps: [{ count: 1, label: "Recruiting candidates" }] };
+    latest.mockResolvedValue([{ ...reply, blocks: [steps, ...reply.blocks] }, request]);
+    await run();
+    expect(JSON.parse(complete.mock.calls[0]![0]).messages.at(-1)).toEqual({
+      role: "assistant",
+      text: reply.blocks[0]!.text,
+    });
+  });
   it("refuses hidden, stale, sensitive and oversized turns before inference", async () => {
     const { run, latest, complete } = fixture();
     for (const change of [
@@ -87,6 +97,7 @@ describe("next prompt", () => {
       { role: "user" },
       { botId: "x" },
       { blocks: [{ kind: "ask" }] },
+      { blocks: [{ kind: "steps", steps: [] }] },
       { blocks: [{ kind: "text", text: "test-credential" }] },
       { blocks: [{ kind: "text", text: "x".repeat(17000) }] },
     ]) {
