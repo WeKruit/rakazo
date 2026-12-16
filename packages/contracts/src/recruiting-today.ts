@@ -28,6 +28,21 @@ export const RecruitingTodayOutputSchema = z.strictObject({
         subject: z.string().nullable(),
         at: At,
       }),
+      /**
+       * An outside action the recruiter approved (an email, an invitation) whose provider answer
+       * was a failure, with no later success of the same kind in that conversation and not
+       * cleared by the recruiter. The card says why.
+       */
+      z.strictObject({
+        kind: z.literal("failed_send"),
+        effectId: z.string(),
+        messageId: z.string(),
+        groupId: z.string(),
+        groupName: z.string(),
+        roleId: z.string().nullable(),
+        title: z.string().nullable(),
+        at: At,
+      }),
       /** A card waiting in a conversation: a send to approve or a question to answer. One per card. */
       z.strictObject({
         kind: z.literal("card"),
@@ -43,7 +58,21 @@ export const RecruitingTodayOutputSchema = z.strictObject({
   ),
   /** Open reminders not due yet, soonest first; those waiting on a reply carry `noReply`. */
   later: z.array(ReminderItem),
-  unavailable: z.array(z.enum(["reminders", "mail", "cards"])),
+  /** The recruiter's starred people with no open reminder: who has no next step yet. */
+  starredWithoutNextStep: z.array(
+    z.strictObject({
+      candidateKey: z.string(),
+      /** null = kept warm across roles. */
+      roleId: z.string().nullable(),
+      roleTitle: z.string().nullable(),
+      /** The role conversation that opens the person (their starred role, or one they are in). */
+      groupId: z.string().nullable(),
+      name: z.string().nullable(),
+      reason: z.string().nullable(),
+      starredAt: At,
+    }),
+  ),
+  unavailable: z.array(z.enum(["reminders", "mail", "cards", "sends", "starred"])),
   checkedAt: At,
 });
 export type RecruitingTodayOutput = z.infer<typeof RecruitingTodayOutputSchema>;
@@ -55,3 +84,6 @@ export const MarkRecruitingThreadHandledInput = z.strictObject({
   throughIncomingAt: At,
 });
 export type MarkRecruitingThreadHandledInput = z.infer<typeof MarkRecruitingThreadHandledInput>;
+
+export const ClearRecruitingFailedSendInput = z.strictObject({ effectId: z.string().min(1).max(200) });
+export type ClearRecruitingFailedSendInput = z.infer<typeof ClearRecruitingFailedSendInput>;

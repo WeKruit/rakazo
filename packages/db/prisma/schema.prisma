@@ -32,6 +32,7 @@ model User {
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
   recruitingInboxCursors RecruitingInboxCursor[]
+  recruitingTodayCleared RecruitingTodayCleared[]
   recruitingContactPeople RecruitingContactPerson[]
   recruitingContactPeopleBuilds RecruitingContactPeopleBuild[]
   modelOAuthSessions ModelOAuthSession[]
@@ -231,6 +232,7 @@ model Space {
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
   recruitingInboxCursors RecruitingInboxCursor[]
+  recruitingTodayCleared RecruitingTodayCleared[]
   recruitingContactPeople RecruitingContactPerson[]
   recruitingContactPeopleBuilds RecruitingContactPeopleBuild[]
   modelOAuthSessions ModelOAuthSession[]
@@ -2925,6 +2927,20 @@ model RecruitingInboxCursor {
   @@id([userId, spaceId, threadKey])
   @@index([spaceId])
   @@map("recruiting_inbox_cursors")
+}
+
+/// Today items the recruiter cleared by hand (an approved send that failed: "Done").
+model RecruitingTodayCleared {
+  userId String @map("user_id")
+  spaceId String @map("space_id")
+  /// "failed_send:<effect id>".
+  itemKey String @map("item_key")
+  clearedAt DateTime @default(now()) @map("cleared_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  @@id([userId, spaceId, itemKey])
+  @@index([spaceId])
+  @@map("recruiting_today_cleared")
 }
 
 /// Queryable display copy; original receipts, imported corrections and artifacts stay authoritative.
