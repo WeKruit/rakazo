@@ -191,3 +191,20 @@ test("S4 12-16: the live progress line of a run started for the action is the fi
     unfollowAll(rpc);
   }
 });
+
+test("a card answered after its paused call ended is linked through the recruiter's answer message (t16 12-16)", async () => {
+  const at = (clock) => "2026-12-16T" + clock + "Z";
+  const role = "role-sample";
+  const messages = [
+    { role: "bot", id: "card", createdAt: at("21:53:30.000"), blocks: [{ kind: "ask", status: "answered" }] },
+    { role: "user", id: "answer", replyToMessageId: "card", createdAt: at("21:53:50.490"), blocks: [{ kind: "text", text: "Keep counting them" }] },
+    { role: "bot", id: "list", createdAt: at("21:53:51.399"), requestMessageIds: [], blocks: [{ kind: "text", text: "1 person this round" }] },
+    { role: "bot", id: "reply", createdAt: at("21:53:58.771"), requestMessageIds: ["answer"], blocks: [{ kind: "text", text: "Understood" }] },
+  ];
+  const rpc = async (route) => {
+    assert.equal(route, "threads/messages");
+    return { messages, olderCursor: null };
+  };
+  const times = await actionReplyTimes(rpc, Date.parse(at("21:53:49.829")), [{ groupId: role, cardId: "card" }]);
+  assert.equal(times.firstSeconds, 8.942);
+});

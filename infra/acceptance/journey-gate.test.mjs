@@ -693,6 +693,12 @@ test("the measured role state and find-N outcome carry the server's first-ten re
   const progress = { requestId: "r", target: 10, counted: 10, remaining: 0, activeSearchRunId: null, stopped: false };
   assert.equal(compactRoleState("Role", { ...progress, awaitingFirstTenReview: true }, null).waitingForFirstTenReview, true);
   assert.equal(compactRoleState("Role", progress, null).waitingForFirstTenReview, false);
+  // s21 screenshot #1: the held 11th person was still reported as counted but not shown.
+  const people = { total: 11, qualifyingNotShownInChat: 1 };
+  const held = compactRoleState("Role", { ...progress, awaitingFirstTenReview: true }, people);
+  assert.equal(held.heldInResultsUntilReview, 1);
+  assert.equal("verifiedNotShownInChat" in held, false);
+  assert.equal(compactRoleState("Role", progress, people).verifiedNotShownInChat, 1);
   const role = (held) => [{ requestProgress: { ...progress, ...(held ? { awaitingFirstTenReview: true } : {}) }, people: { countedForRequest: 16, qualifyingNotShownInChat: 6 } }];
   const journey = { findN: 10 };
   assert.deepEqual(findNProblems(findNOutcome(journey, role(true))), []);
