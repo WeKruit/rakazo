@@ -647,11 +647,11 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
                       (waitsOnUser(group) || group.unread) && "font-semibold",
                     )}
                     dir="auto"
-                    title={group.name}
+                    title={[group.name, clientOf(group)].filter(Boolean).join(" · ")}
                   >
                     <span className="hire-role-name block">{group.name}</span>
                     {clientOf(group) ? (
-                      <span className="block truncate text-xs font-normal text-muted-foreground">
+                      <span className="hire-role-client block truncate text-xs font-normal text-muted-foreground">
                         {clientOf(group)}
                       </span>
                     ) : null}

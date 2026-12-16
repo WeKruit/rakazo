@@ -322,17 +322,22 @@ export function createRepos(prisma: PrismaClient) {
             });
         if (!target) throw new IsolationError();
 
-        const name =
-          (
-            await tx.botSection.findFirst({
-              where: {
-                spaceId: actor.spaceId,
-                userId: actor.userId,
-                name: { equals: input.name, mode: "insensitive" },
-              },
-              select: { name: true },
-            })
-          )?.name ?? input.name;
+        const owner = { spaceId: actor.spaceId, userId: actor.userId };
+        const matches = await tx.botSection.findMany({
+          where: { ...owner, name: { equals: input.name, mode: "insensitive" } },
+          select: { name: true },
+          take: 2,
+        });
+        // Older accounts can have multiple clients differing only in case.
+        // An exact name is safe; any other spelling needs a manual selection.
+        if (matches.length > 1) {
+          const exact = await tx.botSection.findUnique({
+            where: { spaceId_userId_name: { ...owner, name: input.name } },
+            select: { id: true },
+          });
+          if (!exact) throw new BotSectionNameConflictError();
+        }
+        const name = matches.length === 1 ? matches[0]!.name : input.name;
         const aggregate = await tx.botSection.aggregate({
           where: { spaceId: actor.spaceId, userId: actor.userId },
           _max: { position: true },
