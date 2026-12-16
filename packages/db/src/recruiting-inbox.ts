@@ -2,6 +2,7 @@ import type {
   Actor,
   ListRecruitingInboxInput,
   MarkRecruitingInboxInput,
+  MarkRecruitingThreadHandledInput,
   RecruitingInboxReadState,
 } from "@rakazo/contracts";
 import { inboxThreadKey } from "@rakazo/contracts";
@@ -56,5 +57,21 @@ export async function markRecruitingInbox(
     ON CONFLICT (user_id, space_id, thread_key) DO UPDATE SET
       last_read_at = GREATEST(recruiting_inbox_cursors.last_read_at, EXCLUDED.last_read_at),
       unread = EXCLUDED.unread
+  `;
+}
+
+/** "No reply needed": the thread leaves Today until a message newer than this one arrives. */
+export async function markRecruitingThreadHandled(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: MarkRecruitingThreadHandledInput,
+): Promise<void> {
+  const through = new Date(input.throughIncomingAt);
+  if (through.getTime() > Date.now()) throw new Error("Invalid incoming timestamp");
+  await prisma.$executeRaw`
+    INSERT INTO recruiting_inbox_cursors (user_id, space_id, thread_key, handled_at)
+    VALUES (${actor.userId}, ${actor.spaceId}, ${input.threadKey}, ${through})
+    ON CONFLICT (user_id, space_id, thread_key) DO UPDATE SET
+      handled_at = GREATEST(recruiting_inbox_cursors.handled_at, EXCLUDED.handled_at)
   `;
 }

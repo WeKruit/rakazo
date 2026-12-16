@@ -1,10 +1,8 @@
-import type { RecruitingReminder } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import type { RoleSummary } from "./dashboard";
 import {
   bucketByWeek,
   firstName,
-  openTasks,
   outreachFunnel,
   recentRoles,
   weekStart,
@@ -103,23 +101,6 @@ describe("helpers", () => {
         group("c", "2026-10-21T00:00:00Z", "2026-10-21T00:00:00Z"),
       ]).map((item) => item.id),
     ).toEqual(["b", "a"]);
-  });
-
-  it("lists open tasks earliest due first and marks overdue ones", () => {
-    const reminder = (id: string, dueAt: string, status: RecruitingReminder["status"] = "open") =>
-      ({ id, dueAt, status }) as RecruitingReminder;
-    const tasks = openTasks(
-      [
-        reminder("later", "2026-10-30T00:00:00Z"),
-        reminder("done", "2026-10-01T00:00:00Z", "done"),
-        reminder("late", "2026-10-20T00:00:00Z"),
-      ],
-      new Date("2026-10-22T00:00:00Z"),
-    );
-    expect(tasks.map(({ reminder, overdue }) => [reminder.id, overdue])).toEqual([
-      ["late", true],
-      ["later", false],
-    ]);
   });
 
   it("greets by first name", () => {

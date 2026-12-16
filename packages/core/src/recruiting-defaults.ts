@@ -347,6 +347,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "schedule_update",
     "schedule_cancel",
     "recruiting_candidates",
+    "recruiting_reminders",
     "artifact_read",
     "web_fetch",
     "memory",

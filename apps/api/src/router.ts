@@ -254,6 +254,8 @@ import {
   mapRoutine,
   MAILBOXES_PER_PACK,
   markRecruitingInbox,
+  markRecruitingThreadHandled,
+  readRecruitingToday,
   newestModelCredentialOrder,
   newestVoiceCredentialOrder,
   openVerifiedRecruitingCrmWorkspace,
@@ -368,6 +370,12 @@ import {
   archiveRecruitingRole,
   bindRecruitingRole,
   createRecruitingCandidateNote,
+  listRecruitingCandidateFocus,
+  listRecruitingContactTouches,
+  logRecruitingContactTouch,
+  recruitingClientHandoff,
+  recruitingContactSummary,
+  setRecruitingCandidateFocus,
   createRecruitingReminder,
   createRecruitingRole,
   deleteRecruitingCandidateNote,
@@ -4638,6 +4646,15 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           return record;
         }),
       },
+      today: {
+        read: authed.recruiting.today.read.handler(({ context }) =>
+          readRecruitingToday(deps.prisma, context.actor),
+        ),
+        markHandled: authed.recruiting.today.markHandled.handler(async ({ context, input }) => {
+          await markRecruitingThreadHandled(deps.prisma, context.actor, input);
+          return { ok: true as const };
+        }),
+      },
       reminders: {
         list: authed.recruiting.reminders.list.handler(({ context, input }) =>
           listRecruitingReminders(deps.prisma, context.actor, input),
@@ -4650,6 +4667,28 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         ),
         delete: authed.recruiting.reminders.delete.handler(({ context, input }) =>
           deleteRecruitingReminder(deps.prisma, context.actor, input),
+        ),
+      },
+      focus: {
+        list: authed.recruiting.focus.list.handler(({ context, input }) =>
+          listRecruitingCandidateFocus(deps.prisma, context.actor, input),
+        ),
+        set: authed.recruiting.focus.set.handler(({ context, input }) =>
+          setRecruitingCandidateFocus(deps.prisma, context.actor, input),
+        ),
+      },
+      clientHandoff: authed.recruiting.clientHandoff.handler(({ context, input }) =>
+        recruitingClientHandoff(deps.prisma, context.actor, input),
+      ),
+      touches: {
+        list: authed.recruiting.touches.list.handler(({ context, input }) =>
+          listRecruitingContactTouches(deps.prisma, context.actor, input),
+        ),
+        log: authed.recruiting.touches.log.handler(({ context, input }) =>
+          logRecruitingContactTouch(deps.prisma, context.actor, input),
+        ),
+        summary: authed.recruiting.touches.summary.handler(({ context, input }) =>
+          recruitingContactSummary(deps.prisma, context.actor, input),
         ),
       },
       notes: {

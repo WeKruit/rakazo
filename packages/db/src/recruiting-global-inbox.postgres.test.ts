@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GlobalRecruitingInboxOutputSchema, inboxThreadKey } from "@rakazo/contracts";
-import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, noReplyDueAt } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "./client.js";
 import { createThreadMessageInTransaction } from "./messages.js";
@@ -13,7 +13,10 @@ import {
   readGlobalRecruitingInboxSummary,
   readObservedRoleMail,
 } from "./recruiting-global-inbox.js";
-import { markRecruitingInbox } from "./recruiting-inbox.js";
+import { markRecruitingInbox, markRecruitingThreadHandled } from "./recruiting-inbox.js";
+import { applyOutreachStatusToReminders } from "./recruiting-outreach-people.js";
+import { createRecruitingReminder } from "./recruiting-reminders.js";
+import { readRecruitingToday } from "./recruiting-today.js";
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
 const suite = url ? describe.sequential : describe.skip;
@@ -1583,5 +1586,133 @@ suite("stored global Inbox projection", () => {
       VALUES (${`addressed-${suffix}`},${actor.userId},${actor.spaceId},${roleId},'["source",null,"addressed-reply"]',${`addressed-dedupe-${suffix}`},'source','observed',now(),now(),'received','Addressed reply',${JSON.stringify(email)}::jsonb)`;
     const page = await read({ roleId, query: "Addressed reply" });
     expect(page.items.map((item) => item.person?.name ?? null)).toEqual(["Sam Park"]);
+  });
+
+  describe("Today and remind me if no reply", () => {
+    const day = 86_400_000;
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const threadKey = (thread: string) =>
+      inboxThreadKey({ sourceId: "source", organizationId: null, mailbox: "host@example.test", threadId: thread });
+    const sent = (id: string, thread: string, date: string, to = "Casey <casey@example.test>") =>
+      message(id, { providerThreadId: thread, direction: "sent", sender: "host@example.test", recipients: [to], date });
+    const received = (id: string, thread: string, date: string, from = "Casey <casey@example.test>") =>
+      message(id, { providerThreadId: thread, direction: "received", sender: from, date });
+    const store = (emails: RecruitingCorrespondence["emails"]) =>
+      projectRecruitingInboxMessages(prisma, actor, { roleId, emails, observedAt: new Date() });
+    const reminder = (id: string) => prisma.recruitingReminder.findUniqueOrThrow({ where: { id } });
+    const zone = "America/Chicago";
+
+    it("waits on the thread: a newer send restarts the weekdays, a replayed old message changes nothing, a reply ends it", async () => {
+      await prisma.recruitingInboxInitialization.upsert({
+        where: { userId_spaceId: { userId: actor.userId, spaceId: actor.spaceId } },
+        create: { userId: actor.userId, spaceId: actor.spaceId, initializedAt: new Date(Date.now() - 30 * day) },
+        update: { initializedAt: new Date(Date.now() - 30 * day) },
+      });
+      const first = ago(4 * day);
+      await store([received("nr-old", "nr-1", ago(5 * day)), sent("nr-s1", "nr-1", first)]);
+      const key = threadKey("nr-1");
+      const created = await createRecruitingReminder(prisma, actor, {
+        roleId,
+        title: "Follow up with Casey if no reply",
+        noReply: { threadKey: key, waitBusinessDays: 3, timeZone: zone },
+      });
+      expect(created.noReply).toMatchObject({ threadKey: key, contactEmail: "casey@example.test", sentAt: first });
+      expect(created.dueAt).toBe(noReplyDueAt(new Date(first), 3, zone).toISOString());
+      const again = await createRecruitingReminder(prisma, actor, {
+        roleId,
+        title: "Follow up with Casey if no reply",
+        noReply: { threadKey: key, waitBusinessDays: 5, timeZone: zone },
+      });
+      expect(again.id).toBe(created.id);
+      // An older message seen again (or late) is not a reply to our email.
+      await store([received("nr-old", "nr-1", ago(5 * day))]);
+      expect((await reminder(created.id)).status).toBe("open");
+      const second = ago(day);
+      await store([sent("nr-s2", "nr-1", second)]);
+      const moved = await reminder(created.id);
+      expect(moved.sentAt?.toISOString()).toBe(second);
+      expect(moved.dueAt.toISOString()).toBe(noReplyDueAt(new Date(second), 5, zone).toISOString());
+      await store([received("nr-r1", "nr-1", ago(60_000))]);
+      expect(await reminder(created.id)).toMatchObject({ status: "dismissed", outcome: "replied" });
+      await expect(
+        createRecruitingReminder(prisma, actor, {
+          roleId,
+          title: "x",
+          noReply: { threadKey: key, waitBusinessDays: 3, timeZone: zone },
+        }),
+      ).rejects.toThrow("already replied");
+    });
+
+    it("lists their reply in Today until the recruiter says no reply is needed, and again on a newer one", async () => {
+      const key = threadKey("nr-1");
+      const replies = async () =>
+        (await readRecruitingToday(prisma, actor)).now.filter(
+          (item): item is Extract<typeof item, { kind: "reply" }> =>
+            item.kind === "reply" && item.threadKey === key,
+        );
+      const [reply] = await replies();
+      expect(reply).toMatchObject({ roleId, providerMessageId: "nr-r1", from: "Casey <casey@example.test>" });
+      await markRecruitingThreadHandled(prisma, actor, { threadKey: key, throughIncomingAt: reply!.at });
+      expect(await replies()).toEqual([]);
+      await store([received("nr-r2", "nr-1", ago(1_000))]);
+      expect(await replies()).toHaveLength(1);
+      // The other owner never sees it.
+      expect((await readRecruitingToday(prisma, actors[1]!)).now).toEqual([]);
+    });
+
+    it("makes a bounce due now and ends the wait on an opt-out", async () => {
+      await store([
+        sent("nr-b", "nr-bounce", ago(day), "bounce@example.test"),
+        sent("nr-o", "nr-optout", ago(day), "Opt <optout@example.test>"),
+      ]);
+      const wait = (thread: string) =>
+        createRecruitingReminder(prisma, actor, {
+          roleId,
+          title: thread,
+          noReply: { threadKey: threadKey(thread), waitBusinessDays: 3, timeZone: zone },
+        });
+      const bounce = await wait("nr-bounce");
+      const optOut = await wait("nr-optout");
+      await applyOutreachStatusToReminders(prisma, { userId: actor.userId, spaceId: actor.spaceId, roleId }, [
+        { email: "BOUNCE@example.test", status: "bounced" },
+        { email: "optout@example.test", status: "unsubscribed" },
+        { email: "someone@example.test", status: "sent" },
+      ]);
+      expect(await reminder(optOut.id)).toMatchObject({ status: "dismissed", outcome: "opted_out" });
+      const bounced = await reminder(bounce.id);
+      expect(bounced).toMatchObject({ status: "open", outcome: "bounced" });
+      expect(bounced.dueAt.getTime()).toBeLessThanOrEqual(Date.now());
+      const today = await readRecruitingToday(prisma, actor);
+      expect(today.unavailable).toEqual([]);
+      expect(today.now.find((item) => item.kind === "reminder" && item.reminder.id === bounce.id)).toBeTruthy();
+      expect(today.later.some((item) => item.reminder.id === optOut.id)).toBe(false);
+    });
+
+    it("counts a waiting card once, only while its turn waits", async () => {
+      const group = await prisma.chatGroup.create({
+        data: { id: `today-${suffix}`, spaceId: actor.spaceId, userId: actor.userId, name: "Payments role" },
+      });
+      await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: group.id, botId: null } });
+      const run = await prisma.run.create({
+        data: { spaceId: actor.spaceId, botId: actor.userId, threadId: actor.userId, userId: actor.userId, status: "waiting_input", trigger: "user" },
+      });
+      await prisma.message.create({
+        data: {
+          threadId: actor.userId,
+          seq: 9_001,
+          role: "bot",
+          runId: run.id,
+          blocks: [{ kind: "ask", status: "pending", approvalEffectId: "effect", text: "Send first email to Casey\nBody" }],
+        },
+      });
+      const cards = async () =>
+        (await readRecruitingToday(prisma, actor)).now.filter((item) => item.kind === "card");
+      expect(await cards()).toEqual([
+        expect.objectContaining({ card: "approval", groupId: group.id, roleId, title: "Send first email to Casey" }),
+      ]);
+      await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
+      expect(await cards()).toEqual([]);
+      await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: null, botId: actor.userId } });
+    });
   });
 });

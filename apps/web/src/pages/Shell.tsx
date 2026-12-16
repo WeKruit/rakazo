@@ -602,6 +602,7 @@ export function ShellPage() {
               `/app/g/${id}?${writeShortlistWeekFilter(new URLSearchParams({ view, ...(eventId ? { event: eventId } : {}) }), filter)}`,
             )
           }
+          onNavigate={(href) => navigate(href)}
           navigationCollapsed={botsSidebarCollapsed}
           onOpenNavigation={() => {
             setBotsSidebarCollapsedPref(false);

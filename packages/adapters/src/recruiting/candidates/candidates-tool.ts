@@ -10,7 +10,7 @@ import {
   RecruitingCandidatesToolInputSchema,
   RecruitingMaterialReadPayloadSchema,
 } from "@rakazo/contracts";
-import { CONTACTS_CSV_HEADER, contactsCsv } from "@rakazo/core";
+import { CONTACTS_CSV_HEADER, clientHandoffCsv, contactsCsv } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -26,6 +26,7 @@ import {
   readRecruitingResultsMarks,
   readRecruitingRoleCriteria,readRoleReport, 
   recordRecruitingWebMaterial,
+  recruitingClientHandoff,
   scoped
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -480,6 +481,7 @@ export async function executeRecruitingCandidatesTool(
             trusted.actor,
             input.nameOrEmail,
             context,
+            input.roleIds,
           );
       itemCount = result.matches.length;
       succeeded = true;
@@ -586,6 +588,24 @@ export async function executeRecruitingCandidatesTool(
         ...(input.replied !== undefined ? { replied: input.replied } : {}),
         ...(input.personKeys ? { personKeys: input.personKeys } : {}),
       };
+      if (input.export && input.forClient) {
+        // The role table's Export for client: the same rows the page edits (recruitingClientHandoff).
+        const forRole = input.roleId ?? roleId;
+        if (!forRole) throw new Error("A client hand-off needs the role (roleId).");
+        const handoff = await recruitingClientHandoff(deps.prisma, trusted.actor, {
+          roleId: forRole,
+          candidateKeys: input.forClient,
+        });
+        itemCount = handoff.items.length;
+        succeeded = true;
+        return {
+          operation: input.operation,
+          exported: handoff.items.length,
+          missing: handoff.missing,
+          fileName: "client-handoff.csv",
+          csv: clientHandoffCsv(handoff.items),
+        };
+      }
       if (input.export) {
         // The Contacts page's Export: every matching person, the page's columns (contactsCsv).
         const people = [];
