@@ -169,6 +169,16 @@ export function operationParameterVariants(schema: Record<string, unknown>) {
   });
 }
 
+/** The union variants whose fixed (const) fields all equal the call's values. */
+function keyedVariants(schema: Record<string, unknown>, args: Record<string, unknown>) {
+  const variants = schema.oneOf ?? schema.anyOf;
+  if (!Array.isArray(variants)) return [];
+  return variants.filter((variant: { properties?: Record<string, { const?: unknown }> } | null) => {
+    const fixed = Object.entries(variant?.properties ?? {}).filter(([, field]) => field && "const" in field);
+    return fixed.length > 0 && fixed.every(([key, field]) => args[key] === field.const);
+  }) as Record<string, unknown>[];
+}
+
 // Zod summarizes failed union branches as "Invalid input". Return the declared field shape
 // at that path so an agent can correct the call without guessing its nested argument names.
 function toolArgumentDiagnostic(error: z.ZodError, schema: Record<string, unknown>, root: Record<string, unknown>) {
@@ -213,6 +223,14 @@ export function parseConnectorToolArgs(
       const selected = z.fromJSONSchema({ ...variant, $defs: inputSchema.$defs } as never).safeParse(args);
       if (!selected.success)
         throw new Error(`Expected ${signature}. ${toolArgumentDiagnostic(selected.error, variant, inputSchema)}`);
+    }
+    // A union keyed by another field (a const such as target): the variant the call names says
+    // which of its fields failed, where the union alone only reports "Invalid input".
+    const keyed = keyedVariants(inputSchema, args);
+    if (keyed.length === 1) {
+      const selected = z.fromJSONSchema({ ...keyed[0], $defs: inputSchema.$defs } as never).safeParse(args);
+      if (!selected.success)
+        throw new Error(`Tool arguments are invalid: ${toolArgumentDiagnostic(selected.error, keyed[0]!, inputSchema)}`);
     }
     throw new Error(`Tool arguments are invalid: ${toolArgumentDiagnostic(parsed.error, inputSchema, inputSchema)}`);
   }
