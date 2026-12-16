@@ -61,6 +61,7 @@ import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/re
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { RefusedBeforeSending } from "./send-outcome.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
+import { sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
@@ -70,8 +71,8 @@ import { htmlToPlainText } from "./web/keyless-http-web.js";
  */
 const API = "https://api.instantly.ai/api/v2";
 const Uuid = z.uuid();
-const Email = z.email().max(254);
-const Step = z.strictObject({
+export const Email = z.email().max(254);
+export const Step = z.strictObject({
   subject: z
     .string()
     .min(1)
@@ -183,7 +184,7 @@ const PauseCampaignInput = z
   .refine((input) => input.email ? Boolean(input.scope) : Boolean(input.campaign_id && !input.allow_again && !input.scope), {
     message: "Pass campaign_id to pause a campaign, or email with explicit role/account scope to change contact for one person.",
   });
-const RoleId = z
+export const RoleId = z
   .string()
   .min(1)
   .max(100)
@@ -209,6 +210,31 @@ const ActivateCampaignInput = z.strictObject({
     .describe(
       "Leave out: the send card sets it when it shows people who already got a first email, and confirming that card confirms emailing them again.",
     ),
+});
+export const SendTestEmailInput = z.strictObject({
+  role_id: RoleId,
+  to: z
+    .array(Email)
+    .min(1)
+    .max(5)
+    .describe("Who gets the test: the address the recruiter asked to get it, never a candidate's."),
+  steps: z
+    .array(z.number().int().min(1).max(10))
+    .min(1)
+    .max(10)
+    .optional()
+    .describe("Which of the role's saved emails to send, in order: 1 is the first email, 2 the first follow-up. Default [1]."),
+  as_person: Email.optional().describe(
+    "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omit to send the fields as written.",
+  ),
+});
+export const ChangeRoleEmailsInput = z.strictObject({
+  role_id: RoleId,
+  steps: z
+    .array(Step)
+    .min(1)
+    .max(10)
+    .describe("The role's whole email sequence as it should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
 });
 const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
@@ -386,6 +412,18 @@ export const nativeInstantlyWrites = [
     ReplyToEmailInput,
     false,
     "This mailbox reply cannot carry file attachments. If a PDF is required, leave the reply unsent and report this constraint. Sends a message in one person's existing email thread from your connected mailbox: an answer to their email, or a follow-up to someone already emailed who has not answered. This is the only way to write again to someone already emailed; it shows the native confirmation card and nothing is sent until the human confirms. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
+  ),
+  tool(
+    "send_test_email",
+    SendTestEmailInput,
+    false,
+    "Sends the role's saved emails as a test (subject starts with [Test]) from the role's sending mailbox to the addresses given, at once, after its confirmation card. Nobody in the role is emailed, and the role's emails, people and sending do not change. Save the email first (ensure_role_campaign steps).",
+  ),
+  tool(
+    "change_role_emails",
+    ChangeRoleEmailsInput,
+    false,
+    "Replaces the role's emails once they have started sending, after its confirmation card shows the new emails (before that, ensure_role_campaign steps saves them with no card). Each email goes out in its new form to everyone it has not reached yet; emails already sent stay as they were.",
   ),
   tool(
     "ensure_role_campaign",
@@ -603,7 +641,7 @@ function enrollable(status: unknown) {
     );
 }
 
-async function requireOwnMailbox(
+export async function requireOwnMailbox(
   rest: InstantlyRest,
   eaccount: string,
   allowPendingSender = false,
@@ -630,7 +668,7 @@ async function requireOwnMailbox(
  * (a list becomes bullet lines) and "&" and the characters that would need an entity become their
  * full-width forms.
  */
-function bodyHtml(body: string) {
+export function bodyHtml(body: string) {
   const text = /<[a-z][^>]*>/i.test(body)
     ? htmlToPlainText(
         body
@@ -712,9 +750,9 @@ const hasVariables = (emails: readonly FirstEmail[]) =>
 const OWN_SUBJECT = "rk_subject";
 const OWN_BODY = "rk_body";
 const TEMPLATE_VARIANT = { subject: `{{${OWN_SUBJECT}}}`, body: `<p>{{${OWN_BODY}}}</p>` };
-type FirstEmail = { subject: string; body: string };
+export type FirstEmail = { subject: string; body: string };
 /** Also true for get_campaign's read, which labels the variable step for agents. */
-const isTemplated = (campaign: Record<string, unknown> | undefined) => {
+export const isTemplated = (campaign: Record<string, unknown> | undefined) => {
   const subject = firstEmail(campaign)?.subject;
   return subject === TEMPLATE_VARIANT.subject || subject === OWN_EMAIL_STEP;
 };
@@ -750,7 +788,7 @@ function requireFillable(email: FirstEmail) {
       `The role's first email uses {{${unknown[0]}}}; use only {{firstName}}, {{lastName}}, {{companyName}} and {{personalization}} in it, then save again.`,
     );
 }
-const fillFor = (email: FirstEmail, person: Person): FirstEmail => {
+export const fillFor = (email: FirstEmail, person: Person): FirstEmail => {
   const fill = (value: string) =>
     value.replace(VARIABLE, (_, name: string) => {
       const field = LEAD_VARIABLES[name];
@@ -766,9 +804,9 @@ const missingFields = (email: FirstEmail, person: Person) =>
       const field = LEAD_VARIABLES[name];
       return !field || !text(person[field]);
     });
-type Copy = Pick<RoleBinding, "roleEmail" | "drafts"> | null | undefined;
+export type Copy = Pick<RoleBinding, "roleEmail" | "drafts"> | null | undefined;
 /** The first email a person in a templated campaign gets: their own, else the role's. */
-function emailFor(binding: Copy, person: Person): FirstEmail | undefined {
+export function emailFor(binding: Copy, person: Person): FirstEmail | undefined {
   const own = binding?.drafts?.[person.email.toLowerCase()];
   if (own) return own;
   return binding?.roleEmail ? fillFor(binding.roleEmail, person) : undefined;
@@ -877,7 +915,7 @@ async function requireSavedEmail(rest: InstantlyRest, campaignId: unknown) {
   );
 }
 
-type RoleBinding = {
+export type RoleBinding = {
   campaignId: string;
   campaignName: string;
   eaccount: string;
@@ -1370,7 +1408,7 @@ export function ownedInstantlyRest(rest: InstantlyRest, owned: OwnedInstantly): 
       if (fields.skip_if_in_workspace)
         return rest(method, path, { ...fields, skip_if_in_workspace: false });
     } else if (route === "/leads/update-interest-status") await own(fields.campaign_id);
-    else if (route === "/emails/reply" || route === "/emails/forward") {
+    else if (route === "/emails/reply" || route === "/emails/forward" || route === "/emails/test") {
       if (!sender(fields.eaccount)) refuse("mailbox");
     } else if (!route!.startsWith("/emails") && !/^\/leads\/[0-9a-f-]{36}$/i.test(route!)) refuse();
     return rest(method, path, body);
@@ -1523,7 +1561,7 @@ export async function bindImportedCampaigns(prisma: PrismaClient, userId: string
 }
 
 /** A campaign lead or a staged person, as one send would address them. */
-type Person = StagedLead & {
+export type Person = StagedLead & {
   id?: string;
   /** The first email this lead's variables hold (subject and body HTML), when it has them. */
   saved?: Record<typeof OWN_SUBJECT | typeof OWN_BODY, string>;
@@ -1550,7 +1588,7 @@ const fullName = (person: Person) =>
 const label = (people: Person[]) =>
   people.map((person) => fullName(person) || person.email).join(", ");
 
-function asPerson(lead: Record<string, unknown>): Person[] {
+export function asPerson(lead: Record<string, unknown>): Person[] {
   if (typeof lead.email !== "string") return [];
   const fields = ["first_name", "last_name", "company_name", "personalization"] as const;
   const payload = (lead.payload ?? {}) as Record<string, unknown>;
@@ -2166,6 +2204,8 @@ async function ensureRoleCampaign(
   input: z.output<typeof EnsureRoleCampaignInput>,
   /** People this call already added for its recipients; set only on the retry after adding. */
   added?: string[],
+  /** change_role_emails after its card: the new copy goes onto the campaign whatever its state. */
+  live = false,
 ): Promise<{ campaignId?: string } & Record<string, unknown>> {
   const role = await requireRole(prisma, context, input.role_id);
   const key = bindingKey(serverId, role.id);
@@ -2174,7 +2214,7 @@ async function ensureRoleCampaign(
   const addThenSave = async (unmatched: string[]) => {
     if (added) throw new Error(notFound(unmatched));
     const people = await addSavedRecipients(prisma, rest, context, serverId, role.id, unmatched);
-    return ensureRoleCampaign(prisma, rest, context, serverId, input, people);
+    return ensureRoleCampaign(prisma, rest, context, serverId, input, people, live);
   };
   const existing = await readBinding(prisma, context, key);
   let stale: string | null = null;
@@ -2243,10 +2283,15 @@ async function ensureRoleCampaign(
       // Copy goes only onto a campaign this product created: a draft (nothing sent yet) takes
       // replacement copy, a paused one only its first; an active one keeps what is sending, and an
       // adopted one keeps the copy someone else wrote.
+      if (live && existing.binding.created !== true)
+        throw new Error(
+          "These emails were written outside this product, so they were not changed. Nothing was saved.",
+        );
       const writeSteps =
         Boolean(input.steps) &&
         existing.binding.created === true &&
-        (campaign.status === DRAFT ||
+        (live ||
+          campaign.status === DRAFT ||
           (ENROLLABLE.has(campaign.status as number) && current === null));
       const changes = {
         ...(patched ? { stop_on_reply: true } : {}),
@@ -2293,7 +2338,9 @@ async function ensureRoleCampaign(
           ? {
               currentEmail: shown,
               stepsNotSaved:
-                "This campaign was not created here or is sending; its email is not changed",
+                existing.binding.created === true
+                  ? "Not changed: the role's emails are sending. change_role_emails replaces them after the recruiter confirms the new emails on its card."
+                  : "Not changed: these emails were written outside this product.",
             }
           : {}),
       };
@@ -2404,7 +2451,7 @@ async function saveRoleEmail(
 }
 
 /** The live sequence's steps as a PATCH sends them back. */
-function liveSteps(campaign: Record<string, unknown>) {
+export function liveSteps(campaign: Record<string, unknown>) {
   const list = Array.isArray(campaign.sequences) ? campaign.sequences : [];
   const steps = (list[0] as { steps?: unknown } | undefined)?.steps;
   return (Array.isArray(steps) ? (steps as Record<string, unknown>[]) : []).map((step) => ({
@@ -4252,6 +4299,27 @@ export async function runInstantlyWrite(
           serverId,
           currentOriginal,
           email,
+        ),
+      );
+    }
+    case "native_instantly_send_test_email":
+      return sendTestEmails(rest, args);
+    case "native_instantly_change_role_emails": {
+      const input = ChangeRoleEmailsInput.parse(args);
+      const lock = roleLock(
+        context,
+        serverId,
+        input.role_id ?? (await activeRoleId(prisma, context)) ?? "",
+      );
+      return oneAtATime(prisma, lock, () =>
+        ensureRoleCampaign(
+          prisma,
+          rest,
+          context,
+          serverId,
+          EnsureRoleCampaignInput.parse({ role_id: input.role_id, steps: input.steps }),
+          undefined,
+          true,
         ),
       );
     }
