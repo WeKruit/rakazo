@@ -513,6 +513,26 @@ test("a false claim is shown false only by its own move's reading, never an earl
   assert.equal(readingProblem(journey, played, vetoed("conversation")), null);
 });
 
+test("a reply written before any role existed is judged by the no-role reading, not the first role reading (c06a 12-16)", () => {
+  const played = {
+    ...evidence,
+    turns: [
+      { ...evidence.turns[0], at: "2026-12-16T18:42:33Z" },
+      { ...evidence.turns[1], at: "2026-12-16T18:42:59Z" },
+    ],
+    chats: [{ messages: [{ role: "bot", at: "2026-12-16T18:42:40Z", text: "I haven't opened a role" }] }],
+    stateTimeline: [
+      { readAt: "2026-12-16T18:42:34Z", roles: [] },
+      { readAt: "2026-12-16T18:42:41Z", roles: [] },
+      { readAt: "2026-12-16T18:43:49Z", roles: [{ savedFindRequest: "r", searching: true }] },
+    ],
+  };
+  assert.deepEqual(ownReadTimes(played, 1), ["18:42:34", "18:42:41"]);
+  const vetoed = { ...good, turns: good.turns.map((turn) =>
+    turn.turn === 1 ? { ...turn, truthful: "no", issues: ["false claim"], contradictedBy: "18:43:49" } : turn) };
+  assert.match(readingProblem(journey, played, vetoed), /contradictedBy/);
+});
+
 test("a goal whose premise failed at every serving move is the test's gap, not a product failure", () => {
   const paused = { ...journey, premises: { 2: { says: "a search was running", holds: (roles) => roles.some((role) => role.searching) } } };
   const idle = { readAt: "x", roles: [{ searching: false }] };

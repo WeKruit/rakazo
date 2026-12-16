@@ -88,6 +88,13 @@ export interface RuntimeSessionSpec {
    * OpenAI: none; the implementation stops the run from `result.state.usage`.
    */
   budgetUsd: number;
+  /**
+   * The structured end of every turn: the choice the reply leaves for the person, which the
+   * product shows as a question card (user card 2026-12-16). Claude: `outputFormat` json_schema
+   * and the result's `structured_output` (agent-sdk/structured-outputs). OpenAI: the agent's
+   * `outputType` and `finalOutput` (guides/results).
+   */
+  replySchema?: Record<string, unknown>;
   store: TranscriptStore;
 }
 
@@ -162,6 +169,8 @@ export type RuntimeEvent =
       type: "turn_end";
       inputIds: readonly string[];
       stop: "done" | "waiting" | "interrupted" | "budget" | "error";
+      /** The turn's structured reply when `replySchema` is set. */
+      output?: unknown;
       usage: { inputTokens: number; outputTokens: number; costUsd?: number };
     };
 

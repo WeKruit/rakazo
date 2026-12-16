@@ -176,8 +176,11 @@ async function testEmailCard(
       "This role's emails are not saved with a sending mailbox yet (ensure_role_campaign steps). Nothing was sent.",
     );
   const read = connectorRead(input.connector, input.route, input.executionId, input.context);
-  const campaign = await read("native_instantly_get_campaign", { campaign_id: binding.campaignId });
-  if (!campaign) throw new Error("The role's saved emails could not be read. Nothing was sent.");
+  const campaign = args.drafts
+    ? undefined
+    : await read("native_instantly_get_campaign", { campaign_id: binding.campaignId });
+  if (!args.drafts && !campaign)
+    throw new Error("The role's saved emails could not be read. Nothing was sent.");
   const leads = args.as_person
     ? (await read("native_instantly_list_leads", {
         campaign_id: binding.campaignId,
@@ -189,7 +192,7 @@ async function testEmailCard(
     Array.isArray(leads) ? (leads as Record<string, unknown>[]) : [],
     binding.staged,
   );
-  const emails = composeTestEmails({ campaign, binding, person, steps: args.steps });
+  const emails = composeTestEmails({ campaign, binding, person, steps: args.steps, drafts: args.drafts });
   const request = testEmailRequest(input.args, binding.eaccount, emails);
   return { request, display: { instantlyTest: testEmailDisplay(request) } };
 }

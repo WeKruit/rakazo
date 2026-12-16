@@ -516,7 +516,10 @@ function watchRoleStates(rpc, since, { firstPerson = false } = {}) {
   let replyPendingUntil = 0;
   const measure = async (label) => {
     const state = await playRoleStates(rpc, since, roleIds).catch(() => null);
-    if (state?.roles.length) timeline.push({ ...state, ...label });
+    // A reading with no role chat is a measured fact too: dropping it left a reply written before
+    // the role opened with only the first reading after the role existed (c06a screenshot #1 12-16:
+    // "I haven't opened a role" at 18:42:40 was judged against 18:43:49, the role opened at 18:43:05).
+    if (state) timeline.push({ ...state, ...label });
     return state;
   };
   const shown = () => timeline.some((entry) => entry.roles.some((role) => role.shownInChat > 0));
@@ -2226,7 +2229,8 @@ async function observedCalendar(journey, tag, startedAt) {
 const measuredState = (timeline) => (message) => {
   if (!timeline?.length) return "";
   const readings = statesWhileReplying(timeline, message.at);
-  const line = (entry) => `${entry.readAt.slice(11, 19)} ${JSON.stringify(entry.roles)}`;
+  const line = (entry) =>
+    `${entry.readAt.slice(11, 19)} ${entry.roles.length ? JSON.stringify(entry.roles) : "no role chat worked in during this play yet"}`;
   return readings.length
     ? `\n  [measured role state while this reply was written (the last is the first reading after it): ${readings.map(line).join("; ")}]`
     : "";
