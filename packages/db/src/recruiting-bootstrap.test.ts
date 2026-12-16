@@ -1279,6 +1279,8 @@ describe("startup recruiting account backfill", () => {
         count: vi.fn(async () => 0),
       },
       botMcpServer: { ...f.tx.botMcpServer, findMany: vi.fn(async () => []) },
+      // Kruit's weekday watch waits for its conversation's thread (recruiting-kruit-watch.ts).
+      thread: { findFirst: vi.fn(async () => null) },
     });
     return f;
   }

@@ -1635,6 +1635,8 @@ export const RECRUITING_PERSON_TABS = ["profile", "emails", "interview", "notes"
 export const RECRUITING_ROLE_PAGES = ["chat", "candidates", "brief", "sent", "interview"] as const;
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("latest_report"), roleId: RecruitingId.optional() }),
+  // What waits on the recruiter across roles: the Today list Home shows (read only).
+  z.strictObject({ operation: z.literal("today") }),
   // The role's current find-N request: the server's count and the people behind it.
   z.strictObject({
     operation: z.literal("request_state"),
