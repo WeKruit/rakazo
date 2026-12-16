@@ -40,8 +40,11 @@ export async function verifyPreparedRole(rpc, role, wait = sleep) {
     const group = (await groupsOf(rpc)).find((group) => group.id === role.groupId);
     if (group && !group.working && !group.needsInput) {
       const { messages } = await rpc("threads/messages", { groupId: role.groupId, includeReplySources: true });
+      // The role answers its own copy of the forwarded opening, or the original itself.
+      const opening = new Set([role.requestId, ...messages
+        .filter((m) => m.role === "user" && m.forwardedFromKruit).slice(0, 1).map((m) => m.id)]);
       const reply = messages.findLast((m) => m.role === "bot" && !m.internal &&
-        m.requestMessageIds?.includes(role.requestId));
+        m.requestMessageIds?.some((id) => opening.has(id)));
       if (reply) return { ...role, openingReplyId: reply.id };
     }
     await wait(1000);
