@@ -259,7 +259,7 @@ const EnsureRoleCampaignInput = z.strictObject({
     "Set sending hours only when requested. Use timing.from/to (24-hour local time) and days (0 Sunday through 6 Saturday) for an exact window, with timezone. To change just a cutoff, read the saved start, days and timezone first.",
   ),
   recipients: Recipients.describe(
-    "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
+    "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, an email the recruiter typed for someone not in Results, or a guest on this role's booked interview, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
   ),
 });
 const AddShortlistLeadsInput = z.strictObject({
