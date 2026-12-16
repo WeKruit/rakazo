@@ -1421,12 +1421,13 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     await expect(createRecruitingSchedulingPlan(prisma, actor, linked)).rejects.toThrow();
   });
   let staleCase = 0;
-  async function staleBookingFixture() {
+  async function staleBookingFixture(meet = false) {
     const start = `2026-12-${String(++staleCase).padStart(2, "0")}T06:30:00Z`;
     const end = start.replace("06:30", "07:00");
     const availability = await freeTime(start, end);
     const selected = {
       ...input,
+      ...(meet && { addGoogleMeetUrl: true as const }),
       calendar: { ...input.calendar, start, end, availabilityEffectId: availability.id },
     };
     const plan = await createRecruitingSchedulingPlan(prisma, actor, selected);
@@ -1544,6 +1545,33 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       expect((await f.bind()).confirmationEffectId).toBe(f.reply.id);
     },
   );
+  it("keeps one Meet invitation pending until that event returns a link", async () => {
+    const f = await staleBookingFixture(true);
+    const read = () =>
+      loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+        threadId: input.threadId,
+        planId: f.plan.id,
+      });
+    const pending = { bookingStatus: "pending", bookingEventId: f.booked.id };
+    expect(await read()).toMatchObject(pending);
+    // Google's event read carries the link in conferenceData, not conferenceUrl.
+    const video = { ...f.booked, conferenceData: { videoEntryPoint: { uri: "https://meet.google.com/abc-defg-hij" } } };
+    // Same slot, same guests, wrong booking. Neither the plan nor a reply may use its link.
+    await effect(calendarId, "get_event", { eventId: "other" }, { ...video, id: "other" });
+    expect(await read()).toMatchObject(pending);
+    await expect(f.bind()).rejects.toThrow();
+    await effect(calendarId, "get_event", { eventId: f.booked.id }, video);
+    expect(await read()).toMatchObject({
+      bookingStatus: "completed",
+      bookingEventId: f.booked.id,
+      bookingEffectId: f.booking.id,
+    });
+    expect((await f.bind()).confirmationEffectId).toBe(f.reply.id);
+    await effect(calendarId, "get_event", { eventId: f.booked.id }, {
+      ...video, status: "cancelled",
+    });
+    expect((await read()).bookingStatus).toBe("cancelled");
+  });
   it("settles an uncertain booking from a later read of its calendar", async () => {
     const f = await staleBookingFixture();
     const uncertain = await prisma.externalEffect.update({

@@ -99,6 +99,10 @@ function PlanTimes({ plan }: { plan: RecruitingSchedulingPlanInput }) {
   );
 }
 
+function waitingForMeet(plan: RecruitingSchedulingPlan) {
+  return plan.addGoogleMeetUrl && plan.bookingEventId && plan.bookingStatus === "pending";
+}
+
 function ReviewPlanButton({
   plan,
   onReview,
@@ -107,7 +111,8 @@ function ReviewPlanButton({
   onReview?: (handoff: SchedulingPlanHandoff) => void;
 }) {
   const { t } = useLingui();
-  const uncertain = plan.bookingStatus === "uncertain" || plan.confirmationStatus === "uncertain";
+  const uncertain =
+    waitingForMeet(plan) || plan.bookingStatus === "uncertain" || plan.confirmationStatus === "uncertain";
   const pending = plan.bookingStatus === "pending" || plan.confirmationStatus === "pending";
   const instruction = uncertain
     ? t`Check and reconcile the recorded booking and confirmation outcomes. Do not rebook or resend.`
@@ -185,7 +190,9 @@ export function SchedulingPlanHistory({
             </p>
             <PlanTimes plan={plan} />
             <p className="text-xs text-muted-foreground">
-              {plan.bookingStatus ? (
+              {waitingForMeet(plan) ? (
+                <Trans>Generating meeting link</Trans>
+              ) : plan.bookingStatus ? (
                 <>
                   <Trans>Booking</Trans> · {statusText(plan.bookingStatus)}
                 </>

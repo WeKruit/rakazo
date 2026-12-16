@@ -714,6 +714,10 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
           ? [`Already busy then: ${conflicts.map(busy).join("; ")}`]
           : ["Your calendar is free then."]
         : []),
+    ...(Array.isArray(args.calendarUncheckedEvents) && args.calendarUncheckedEvents.length
+      ? [`Not checked: ${args.calendarUncheckedEvents.length} event(s) without a set time, such as all-day events`]
+      : []),
+    ...(args.calendarMoreEvents === true ? ["Not checked: more events than one calendar page"] : []),
     "",
     args.notificationLevel === "ALL"
       ? "Ask the calendar to notify all guests."
