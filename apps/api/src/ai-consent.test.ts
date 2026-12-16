@@ -31,6 +31,21 @@ function setup() {
   return { deps, upsert, actor: { userId: "user", spaceId: "space" } as Actor };
 }
 describe("consent grants", () => {
+  it("reads the default model settings through the deployment owner, not the actor", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    const denied = vi.fn(async () => {
+      throw new Error("permission denied for table deployment_settings");
+    });
+    const owner = vi.fn(async () => ({ defaultModelProvider: null, defaultModelId: null }));
+    deps.prisma.deploymentSettings.findUnique = denied as never;
+    deps.deploymentOwnerPrisma = { deploymentSettings: { findUnique: owner } } as never;
+    await aiConsentStatus(deps, actor, { uses: ["model"] });
+    expect(denied).not.toHaveBeenCalled();
+    expect(owner).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { defaultModelProvider: true, defaultModelId: true } }),
+    );
+  });
   it("includes reachable helper models and cloud services for a targeted send", async () => {
     const { deps, actor } = setup();
     deps.env.agentRuntime = "pi";

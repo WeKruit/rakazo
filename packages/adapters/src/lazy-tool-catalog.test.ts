@@ -29,6 +29,23 @@ it("offers no separate search-target operation, and reports misplaced fields bef
   expect(() => assertConnectorToolArgs(schema, { operation: "save_search", expectedRoleRevision: 2 })).not.toThrow();
 });
 
+it("names the missing field of the variant a call chose, when the union is keyed by another field", () => {
+  // Stage 12-16: a hold on a forwarded turn came back only as "✖ Invalid input", twice, and was
+  // never saved; the call had left out sourceRefs.
+  const schema = JSON.parse(JSON.stringify(recruitingToolText("recruiting_feedback").parameters));
+  const hold = {
+    intent: { basis: "direct", quote: "don't contact her" },
+    roleId: "role-1",
+    target: "candidate",
+    summary: "Do not contact Mira Chen",
+    operation: "hold",
+    candidateKeys: ["contact:mira@example.com"],
+    candidateRevisions: [{ candidateKey: "contact:mira@example.com", expectedRevision: 0 }],
+    expectedRoleRevision: 1,
+  };
+  expect(() => assertConnectorToolArgs(schema, hold)).toThrow(/sourceRefs/);
+});
+
 function tools(count: number, group = "source"): ConnectorTool[] {
   return Array.from({ length: count }, (_, index) => ({
     name: `tool_${String(index).padStart(2, "0")}`,
