@@ -16,6 +16,7 @@ import {
   runInstantlyWrite,
 } from "./instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmailPage } from "./instantly-reply.js";
+import { composeTestEmails, testEmailRequest, testPerson } from "./instantly-test-email.js";
 import { mailReplyFromAnchor } from "./mail-reply.js";
 
 const ORIGINAL = {
@@ -1338,5 +1339,65 @@ describe("emulated outreach mail service", () => {
       body: { text: request.body_text },
     });
     expect(classifyInstantlyReplyReceipt(request, reply, answered).status).toBe("sent_recorded");
+  });
+});
+
+describe("test emails from the role's saved emails", () => {
+  const campaign = {
+    sequences: [
+      {
+        steps: [
+          { delay: 0, variants: [{ subject: "Hi {{firstName}}", body: "<p>Hi {{firstName}}, a role</p>" }] },
+          { delay: 3, variants: [{ subject: "", body: "<p>Following up, {{firstName}}</p>" }] },
+        ],
+      },
+    ],
+  };
+
+  it("sends each asked email as written, or as one person gets it, in the first email's thread", () => {
+    expect(composeTestEmails({ campaign, binding: null, steps: [1, 2] })).toEqual([
+      { step: 1, subject: "[Test] Hi {{firstName}}", html: "<p>Hi {{firstName}}, a role</p>" },
+      { step: 2, subject: "[Test] Re: Hi {{firstName}}", html: "<p>Following up, {{firstName}}</p>" },
+    ]);
+    const person = testPerson("maya@x.test", [{ email: "maya@x.test", first_name: "Maya" }], undefined);
+    expect(composeTestEmails({ campaign, binding: null, person, steps: [2] })).toEqual([
+      { step: 2, subject: "[Test] Re: Hi Maya", html: "<p>Following up, Maya</p>" },
+    ]);
+    expect(() => composeTestEmails({ campaign, binding: null, steps: [3] })).toThrow(
+      "there is no email 3",
+    );
+    expect(() => testPerson("zoe@x.test", [], undefined)).toThrow("not in this role's sending list");
+  });
+
+  it("takes a first email that reads each person's own text from the role's saved record", () => {
+    const templated = {
+      sequences: [{ steps: [{ variants: [{ subject: OWN_EMAIL_STEP, body: OWN_EMAIL_STEP }] }] }],
+    };
+    const binding = {
+      roleEmail: { subject: "A role, {{firstName}}", body: "Hi {{firstName}}\n\nMore" },
+      drafts: { "abe@x.test": { subject: "Abe's own", body: "Just for Abe" } },
+    };
+    expect(composeTestEmails({ campaign: templated, binding })[0]).toEqual({
+      step: 1,
+      subject: "[Test] A role, {{firstName}}",
+      html: "<p>Hi {{firstName}}</p><p>More</p>",
+    });
+    const abe = testPerson("abe@x.test", [{ email: "abe@x.test", first_name: "Abe" }], undefined);
+    expect(composeTestEmails({ campaign: templated, binding, person: abe })[0]?.subject).toBe(
+      "[Test] Abe's own",
+    );
+  });
+
+  it("refuses a test to an outside address on the shared stage", () => {
+    vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "true");
+    try {
+      expect(() =>
+        testEmailRequest({ to: ["someone@gmail.com"] }, "team@example.test", [
+          { step: 1, subject: "[Test] Hi", html: "<p>Hi</p>" },
+        ]),
+      ).toThrow("@wekruit.com");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

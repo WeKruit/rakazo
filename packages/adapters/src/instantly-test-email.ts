@@ -1,0 +1,180 @@
+import { z } from "zod";
+import {
+  asPerson,
+  ChangeRoleEmailsInput,
+  bodyHtml,
+  type Copy,
+  Email,
+  emailFor,
+  type FirstEmail,
+  fillFor,
+  type InstantlyRest,
+  isTemplated,
+  liveSteps,
+  type Person,
+  requireOwnMailbox,
+  SendTestEmailInput,
+} from "./instantly-native-writes.js";
+import { requireInternalRecipients } from "./stage-delivery.js";
+import { htmlToPlainText } from "./web/keyless-http-web.js";
+
+/**
+ * A test of the role's saved emails, sent to the recruiter from the role's own sending mailbox
+ * with the provider's test send (POST /api/v2/emails/test: a preview that creates nothing in a
+ * campaign or the unibox). The role's emails, people and sending are not touched, the way the
+ * recruiter's own Instantly agent sent previews (thread "Fix email sending to match Grokbot",
+ * 12-16). The card shows the exact emails and the send uses the emails the card stored.
+ */
+const TestEmail = z.strictObject({
+  step: z.number().int().min(1).max(10),
+  subject: z.string().min(1).max(600),
+  html: z.string().min(1).max(60_000),
+});
+/** What the card confirms: the tool's input with the exact emails it showed and the sender. */
+const testRequest = () =>
+  SendTestEmailInput.extend({
+    test: z.strictObject({ from: Email, emails: z.array(TestEmail).min(1).max(10) }),
+  });
+type TestRequest = z.output<ReturnType<typeof testRequest>>;
+
+export const TEST_PREFIX = "[Test] ";
+
+export type InstantlyTestDisplay = {
+  from: string;
+  to: string[];
+  emails: { step: number; subject: string; body: string }[];
+};
+
+/**
+ * The role's emails as one person (or the fields as written) would get them. `campaign` is the
+ * role's campaign as the provider or get_campaign returns it; a first step that reads each
+ * person's own email takes the text from the role's saved record.
+ */
+export function composeTestEmails(input: {
+  campaign: Record<string, unknown>;
+  binding: Copy;
+  person?: Person;
+  steps?: number[];
+}): z.output<typeof TestEmail>[] {
+  const all = liveSteps(input.campaign);
+  const wanted = input.steps?.length ? input.steps : [1];
+  const variant = (index: number) => {
+    const step = all[index];
+    const variants = step?.variants as {
+      subject?: unknown;
+      body?: unknown;
+      v_disabled?: boolean;
+    }[];
+    return variants?.find((entry) => !entry.v_disabled) ?? variants?.[0];
+  };
+  const fill = (email: FirstEmail) => (input.person ? fillFor(email, input.person) : email);
+  const emailAt = (number: number): FirstEmail => {
+    if (number < 1 || number > all.length)
+      throw new Error(
+        `The role has ${all.length} saved email${all.length === 1 ? "" : "s"}; there is no email ${number}. Nothing was sent.`,
+      );
+    if (number === 1 && isTemplated(input.campaign)) {
+      const own = input.person ? emailFor(input.binding, input.person) : input.binding?.roleEmail;
+      if (!own) throw new Error("The role's first email is not saved yet. Nothing was sent.");
+      return { subject: own.subject, body: bodyHtml(own.body) };
+    }
+    const found = variant(number - 1);
+    const subject = typeof found?.subject === "string" ? found.subject : "";
+    const body = typeof found?.body === "string" ? found.body : "";
+    if (!htmlToPlainText(body).trim())
+      throw new Error(`Email ${number} of the role has no text saved. Nothing was sent.`);
+    return fill({ subject, body });
+  };
+  const first = wanted.some((number) => number > 1) ? emailAt(1).subject : "";
+  return wanted.map((number) => {
+    const email = emailAt(number);
+    // A follow-up has no subject of its own: it goes in the first email's thread.
+    const subject = email.subject.trim() || `Re: ${first}`;
+    return { step: number, subject: `${TEST_PREFIX}${subject}`, html: email.body };
+  });
+}
+
+/** The person a test is filled in for: someone in the role's list, by the provider's record. */
+export function testPerson(
+  email: string | undefined,
+  leads: Record<string, unknown>[],
+  staged: Record<string, Person> | undefined,
+): Person | undefined {
+  if (!email) return undefined;
+  const key = email.trim().toLowerCase();
+  const lead = leads.find((entry) => String(entry.email ?? "").toLowerCase() === key);
+  const person = lead ? asPerson(lead)[0] : staged?.[key];
+  if (!person)
+    throw new Error(
+      `${email} is not in this role's sending list, so the test cannot read as theirs. Nothing was sent.`,
+    );
+  return person;
+}
+
+export const testEmailDisplay = (request: TestRequest): InstantlyTestDisplay => ({
+  from: request.test.from,
+  to: request.to,
+  emails: request.test.emails.map((email) => ({
+    step: email.step,
+    subject: email.subject,
+    body: htmlToPlainText(email.html),
+  })),
+});
+
+/** The confirmed request: the card's emails, checked again for the stage recipient rule. */
+export function confirmedTestRequest(args: unknown) {
+  const parsed = testRequest().safeParse(args);
+  if (!parsed.success)
+    throw new Error("A test email is sent only from its confirmation card. Nothing was sent.");
+  requireInternalRecipients(parsed.data.to);
+  return parsed.data;
+}
+
+/** Sends the confirmed test emails, one provider test send each, from the role's mailbox. */
+export async function sendTestEmails(rest: InstantlyRest, args: unknown) {
+  const request = confirmedTestRequest(args);
+  await requireOwnMailbox(rest, request.test.from);
+  for (const email of request.test.emails)
+    await rest("POST", "/emails/test", {
+      eaccount: request.test.from,
+      to_address_email_list: request.to.join(","),
+      subject: email.subject,
+      body: { html: email.html },
+    });
+  return {
+    sent: request.test.emails.map(({ step, subject }) => ({ step, subject })),
+    from: request.test.from,
+    to: request.to,
+    state: `Sent now as a test to ${request.to.join(", ")} from ${request.test.from}. Nobody in the role was emailed, and the role's emails and sending did not change.`,
+  };
+}
+
+/** The card's request for a test: the tool input plus the exact emails and the sending mailbox. */
+export function testEmailRequest(
+  args: Record<string, unknown>,
+  from: string,
+  emails: z.output<typeof TestEmail>[],
+) {
+  const input = SendTestEmailInput.parse(args);
+  requireInternalRecipients(input.to);
+  return testRequest().parse({ ...input, test: { from, emails } });
+}
+
+export type InstantlyEmailChangeDisplay = {
+  emails: { step: number; after: string | null; subject: string; body: string }[];
+};
+
+/** The change_role_emails card: every email of the role's new sequence, as it will be sent. */
+export function roleEmailChangeDisplay(args: Record<string, unknown>): InstantlyEmailChangeDisplay {
+  const { steps } = ChangeRoleEmailsInput.parse(args);
+  return {
+    emails: steps.map((step, index) => ({
+      step: index + 1,
+      after: index
+        ? `${step.delay_days} day${step.delay_days === 1 ? "" : "s"} after the email before`
+        : null,
+      subject: step.subject,
+      body: step.body,
+    })),
+  };
+}
