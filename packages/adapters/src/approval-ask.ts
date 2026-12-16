@@ -289,6 +289,7 @@ export function buildApprovalAskBlock(
 // provider or tool name.
 const OUTBOUND_TITLES: Record<string, string> = {
   activate_campaign: "Confirm sending the first email",
+  email_interview_guests: "Confirm sending email",
   reply_to_email: "Confirm reply",
   gmail_reply_to_thread: "Confirm reply",
   gmail_send_email: "Confirm sending email",

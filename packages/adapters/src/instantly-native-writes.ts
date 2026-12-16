@@ -62,6 +62,7 @@ import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/re
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { RefusedBeforeSending } from "./send-outcome.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
+import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
 import { sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
@@ -259,7 +260,7 @@ const EnsureRoleCampaignInput = z.strictObject({
     "Set sending hours only when requested. Use timing.from/to (24-hour local time) and days (0 Sunday through 6 Saturday) for an exact window, with timezone. To change just a cutoff, read the saved start, days and timezone first.",
   ),
   recipients: Recipients.describe(
-    "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, an email the recruiter typed for someone not in Results, or a guest on this role's booked interview, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
+    "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
   ),
 });
 const AddShortlistLeadsInput = z.strictObject({
@@ -430,6 +431,12 @@ export const nativeInstantlyWrites = [
     SendTestEmailInput,
     false,
     "Sends the role's saved emails as a test (subject starts with [Test]) from the role's sending mailbox to the addresses given, at once, after its confirmation card. Nobody in the role is emailed, and the role's emails, people and sending do not change. Save the email first (ensure_role_campaign steps).",
+  ),
+  tool(
+    "email_interview_guests",
+    InterviewGuestEmailInput,
+    false,
+    "Sends one email from the role's sending mailbox to guests already on this role's booked interview (interviewers, not the candidate), on its own: they are not added to the role's emails or sequence. Shows its confirmation card first.",
   ),
   tool(
     "change_role_emails",
@@ -4336,6 +4343,11 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_send_test_email":
       return sendTestEmails(rest, args);
+    case "native_instantly_email_interview_guests":
+      return sendInterviewGuestEmail(prisma, rest, context, args, {
+        ready: (from) => requireOwnMailbox(rest, from),
+        html: bodyHtml,
+      });
     case "native_instantly_change_role_emails": {
       const input = ChangeRoleEmailsInput.parse(args);
       const lock = roleLock(
