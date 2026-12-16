@@ -118,6 +118,16 @@ describe("explicit scheduling plan dispatch", () => {
       end: { dateTime: video.calendar.end },
     };
     expect(googleEventMatches(video, event)).toBe(false);
+    for (const conferenceUrl of [
+      "https://",
+      "http://meet.google.com/abc-defg-hij",
+      "https://meet.google.com/",
+      "https://meet.google.com@wrong.example.test/abc-defg-hij",
+      "https://meet.google.com.wrong.example.test/abc-defg-hij",
+    ]) expect(googleEventMatches(video, { ...event, conferenceUrl })).toBe(false);
+    expect(
+      googleEventMatches(video, { ...event, conferenceUrl: "https://meet.google.com/abc-defg-hij" }),
+    ).toBe(true);
     expect(
       googleEventMatches(video, { ...event, conferenceUrl: "https://meet.example.test/booked" }),
     ).toBe(true);

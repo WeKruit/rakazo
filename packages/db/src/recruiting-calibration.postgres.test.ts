@@ -767,4 +767,42 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     await round(6, 0);
     expect((await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).lowYield).toBe(false);
   });
+  // Stage 12-16: "open it and save the requirements" opened roles that saved and never searched.
+  it("records the recruiter's find-N request as a role opens, so its turn keeps going until the first ten are shown", async () => {
+    const bot = async (name: string) => (await prisma.bot.create({ data: { spaceId, userId, name, color: "blue" } })).id;
+    const roleBot = await bot("Role");
+    const roleThread = (await prisma.thread.create({ data: { spaceId, userId, botId: roleBot } })).id;
+    const kruit = (await prisma.thread.create({ data: { spaceId, userId, botId: await bot("Kruit") } })).id;
+    const asked = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId: kruit, role: "user", blocks: [{ kind: "text", text: "Open it and save the requirements" }],
+    }));
+    const nonce = roleSourceNonce(nativeRecruiterDeliveryKey(asked.id));
+    const copy = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId: roleThread, role: "user", clientNonce: nonce, blocks: [{ kind: "text", text: "Open it and save the requirements" }],
+    }));
+    const opened = await recruiting.createRecruitingRole(prisma, actor, {
+      sourceThreadId: roleThread, expectedRevision: 0, title: "Perception engineer",
+      sourceRefs: [{ id: "source-open", kind: "original_material",
+        anchor: { kind: "message", messageId: copy.id, locator: "text:0" }, readState: "read", readAt: "2026-12-16T00:00:00.000Z" }],
+      preferences: [], definitionQuestions: [], criteria: [],
+    });
+    await prisma.thread.update({ where: { id: roleThread }, data: { activeRecruitingRoleId: opened.role.id } });
+    const scope = { ...actor, roleId: opened.role.id, threadId: roleThread, botId: roleBot };
+    // Kruit's "not yet" holds the search back only with the recruiter's own words from this message.
+    const notYet = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId: roleThread, role: "user", clientNonce: "not-yet", blocks: [{ kind: "text", text: "Open it but don't search yet" }],
+    }));
+    expect(notYet.id).toBeTruthy();
+    expect(await recruiting.recordOpeningRequest(prisma, scope, "not-yet", 10, "don't search yet")).toBeNull();
+    expect(await prisma.recruitingSearchRequest.count({ where: { roleId: opened.role.id } })).toBe(0);
+    expect(await recruiting.recordOpeningRequest(prisma, scope, nonce, 10, "don't search yet")).toMatchObject({ target: 10, remaining: 10 });
+    expect(await recruiting.recordOpeningRequest(prisma, scope, nonce, 20)).toBeNull();
+    const open = await prisma.$transaction((tx) => recruiting.openRequestFacts(tx, scope, undefined, false, Number.NEGATIVE_INFINITY, true));
+    expect(open?.requestId).toBe(asked.id);
+    // The role's own reading of the same message replaces Kruit's until a list is shown.
+    const progress = await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, copy, { asked: 25 }));
+    expect(progress).toMatchObject({ target: 25 });
+    expect(await prisma.recruitingSearchRequest.count({ where: { roleId: opened.role.id } })).toBe(1);
+  });
+
 });

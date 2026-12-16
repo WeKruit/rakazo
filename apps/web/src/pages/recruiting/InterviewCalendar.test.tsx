@@ -320,6 +320,44 @@ it("opens the linked source event with its actual guest response even outside th
   expect(details?.querySelector("time")?.dateTime).toBe(tracked.start);
 });
 
+it("shows only the current confirmed Meet in both views and removes it on cancellation", async () => {
+  const { InterviewSchedule } = await import("./InterviewSchedule");
+  const first = "https://meet.google.com/abc-defg-hij";
+  const next = "https://meet.google.com/klm-nopq-rst";
+  const render = async (conferenceUrl: string, status: InterviewCalendarEvent["status"] = "booked") => {
+    const event = source({
+      start: "2026-10-21T12:30:00Z",
+      end: "2026-10-21T13:00:00Z",
+      status,
+      conferenceUrl,
+    });
+    await act(async () =>
+      root.render(
+        <>
+          <InterviewSchedule events={[event]} now={now} timeZone="UTC" />
+          <InterviewCalendar events={[event]} now={now} timeZone="UTC" initialEventId={event.id} />
+        </>,
+      ),
+    );
+    const links = [...element.querySelectorAll("a")].map((link) => link.href);
+    expect(links.filter((url) => url === event.url)).toHaveLength(2);
+    return links.filter((url) => url !== event.url);
+  };
+  expect(await render(first, "pending")).toEqual([]);
+  expect(await render(first)).toEqual([first, first]);
+  expect(await render(next)).toEqual([next, next]);
+  expect(await render(next, "cancelled")).toEqual([]);
+  for (const invalid of [
+    "https://meet.example.test/abc-defg-hij",
+    "https://meet.google.com.attacker.test/abc-defg-hij",
+    "https://user@meet.google.com/abc-defg-hij",
+    "http://meet.google.com/abc-defg-hij",
+    "https://meet.google.com/not-a-code",
+  ]) {
+    expect(await render(invalid)).toEqual([]);
+  }
+});
+
 it("lists upcoming interviews soonest first, keeps one under way upcoming and past newest first", async () => {
   const { InterviewSchedule } = await import("./InterviewSchedule");
   const open = vi.fn();

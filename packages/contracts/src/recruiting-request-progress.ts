@@ -84,6 +84,8 @@ export const RecruitingSearchReadIssueSchema = z.object({
   lastStatus: z.string(),
   lastConfirmedAt: z.string().datetime(),
   retryAt: z.string().datetime(),
+  /** What the service actually answered on the failed read, brand-neutral and bounded. */
+  answer: z.string().optional(),
 });
 export type RecruitingSearchReadIssue = z.infer<typeof RecruitingSearchReadIssueSchema>;
 export const RecruitingRequestProgressSchema = z.object({
@@ -115,6 +117,9 @@ export const RecruitingRequestProgressSchema = z.object({
   /** low_yield: the last two collected rounds each added at most two counted people; paused once
    * until the recruiter answers (maintainer card 2026-12-14). */
   limit: z.enum(["account", "provider", "request_budget", "low_yield"]).optional(),
+  /** The first ten are shown and wait for the recruiter's review (or Skip all); until then people
+   * found beyond them stay in Results (maintainer 2026-12-14, 2026-12-16). */
+  awaitingFirstTenReview: z.literal(true).optional(),
   /** Counted people each collected round of this request added, oldest first (latest three). */
   roundsAdded: z.array(z.number().int().nonnegative()).optional(),
 });

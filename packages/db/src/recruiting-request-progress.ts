@@ -11,7 +11,7 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
-import { originalRecruiterMessageId } from "./messages.js";
+import { originalRecruiterMessageId, quotesText } from "./messages.js";
 import { originalExaGradesSql } from "./recruiting-exa-grades.js";
 import {
   historicalExaEvidence,
@@ -582,6 +582,7 @@ export async function roleRequestFacts(
       role.hasRound = row.hasRound;
       role.sampleShown = row.sampleShown;
       role.awaitingCalibration = row.awaitingCalibration && !row.calibrated;
+      if (role.awaitingCalibration) role.progress.awaitingFirstTenReview = true;
       role.replacementCalibration = row.replacementCalibration && !row.calibrated;
       role.needsNewCalibrationSample = row.hasRound && !row.calibrated && !role.awaitingCalibration;
       role.calibrated = row.calibrated;
@@ -879,6 +880,7 @@ export async function openRequestFacts(
   expectedRequestId?: string,
   resumeUnsubmitted = false,
   minimumShortage = 1,
+  atStop = false,
 ) {
   await assignQualifiedRequestPeople(tx, key, "discovery", expectedRequestId);
   const facts = (await roleRequestFacts(tx, key, [key.roleId], "discovery")).get(
@@ -886,7 +888,10 @@ export async function openRequestFacts(
   );
   if (
     !facts ||
-    (!resumeUnsubmitted && !facts.calibrated && !facts.needsNewCalibrationSample) ||
+    // As the role's turn ends, a request with no list yet is open too: it was recorded as the
+    // role opened, and nothing else continues it (12-16).
+    (!resumeUnsubmitted && !facts.calibrated && !facts.needsNewCalibrationSample &&
+      !(atStop && !facts.hasRound)) ||
     (resumeUnsubmitted && facts.awaitingCalibration) ||
     facts.searching ||
     (facts.calibrated && outstandingDiscoveryPlaces(facts) < minimumShortage) ||
@@ -1081,8 +1086,19 @@ export async function setRoleSearchTarget(
               AND observer."threadId"=owner."threadId" AND observer."userId"=owner."userId")`;
     }
   } else if (latest?.sourceMessageId === key) {
-    if (latest.target !== input.asked)
-      throw new Error("This recruiter message already has a different saved target.");
+    if (latest.target !== input.asked) {
+      // The target recorded as the role opened (recordOpeningRequest) is Kruit's reading of the
+      // same message; the role's own reading replaces it until a list has been shown.
+      const shown = await tx.recruitingCalibrationRound.findFirst({
+        where: { roleId: scope.roleId },
+        select: { round: true },
+      });
+      if (shown) throw new Error("This recruiter message already has a different saved target.");
+      await tx.recruitingSearchRequest.update({
+        where: { roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: key } },
+        data: { target: input.asked },
+      });
+    }
   } else {
     if (latest && latest.sourceSeq >= source.seq)
       throw new Error("A later recruiter request is already current.");
@@ -1111,4 +1127,36 @@ export async function setRoleSearchTarget(
   }
   await assignQualifiedRequestPeople(tx, scope, "discovery");
   return roleRequestProgress(tx, scope);
+}
+
+/**
+ * Opening a role from the recruiter's request records that request's find-N target, as the role's
+ * own search would: the recruiter's copied message is its source and `asked` is how many they asked
+ * for (ten, the first round, when they named no number). A role that already has a request keeps
+ * it. Since 2026-11-15 a new role searches first; with the request recorded, the role's Stop hook
+ * (openRequestAtStop) keeps its turn going until the first ten are shown, whatever words opened it
+ * (12-16: "open it and save the requirements" opened roles that saved and never searched).
+ */
+export async function recordOpeningRequest(
+  prisma: PrismaClient,
+  scope: Scope & { threadId: string },
+  clientNonce: string,
+  asked: number,
+  /** The recruiter's words saying not to search yet; a request is recorded unless their message has them. */
+  notYetQuote?: string,
+) {
+  return prisma.$transaction(async (tx) => {
+    await lockRequestOwners(tx, scope);
+    if (await tx.recruitingSearchRequest.findFirst({ where: { roleId: scope.roleId }, select: { roleId: true } }))
+      return null;
+    const message = await tx.message.findUnique({
+      where: { threadId_clientNonce: { threadId: scope.threadId, clientNonce } },
+      select: { id: true, clientNonce: true, seq: true, createdAt: true, role: true, botId: true, blocks: true },
+    });
+    if (!message || message.role !== "user" || message.botId) return null;
+    // 12-16 stage: Kruit read "open this role and save the requirements" as "not yet" (3/3). Only
+    // the recruiter's own words, quoted from this message, hold the search back.
+    if (notYetQuote && quotesText(message.blocks, notYetQuote.trim())) return null;
+    return setRoleSearchTarget(tx, scope, message, { asked });
+  });
 }

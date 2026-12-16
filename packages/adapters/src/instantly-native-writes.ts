@@ -55,6 +55,7 @@ import {
 import { recipientParts, untypedAddressRefusal } from "./named-address.js";
 import { oneAtATime } from "./one-at-a-time.js";
 import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stops.js";
+import { providerAnswer } from "./platform-tool-text.js";
 import type { EmailNotice, FoundEmail } from "./recruiting/candidates/contact-lookup.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
@@ -108,7 +109,7 @@ const SendHours = z.union([
 type SendHours = z.output<typeof SendHours>;
 const CampaignSetup = {
   eaccount: Email.describe("Your connected sending mailbox. Never a contact address."),
-  steps: z.array(Step).min(1).max(10).optional().describe("Email sequence; first item is email 1."),
+  steps: z.array(Step).min(1).max(10).optional().describe("The role's emails; first item is email 1."),
   timezone: z
     .string()
     .max(64)
@@ -223,7 +224,18 @@ export const SendTestEmailInput = z.strictObject({
     .min(1)
     .max(10)
     .optional()
-    .describe("Which of the role's saved emails to send, in order: 1 is the first email, 2 the first follow-up. Default [1]."),
+    .describe("Which emails to send, in order: 1 is the first email, 2 the first follow-up. Default: every email in drafts, or [1] for the saved emails."),
+  drafts: z
+    .array(
+      z.strictObject({
+        subject: z.string().max(500).describe("Empty for a follow-up that goes in the first email's thread."),
+        body: z.string().min(1).max(20_000).describe('Plain text: a blank line between paragraphs, "• " to start a bullet.'),
+      }),
+    )
+    .min(1)
+    .max(10)
+    .optional()
+    .describe("Emails not saved on the role yet, tested as written; first item is email 1. Omit to test the role's saved emails. Testing them saves nothing."),
   as_person: Email.optional().describe(
     "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omit to send the fields as written.",
   ),
@@ -234,7 +246,7 @@ export const ChangeRoleEmailsInput = z.strictObject({
     .array(Step)
     .min(1)
     .max(10)
-    .describe("The role's whole email sequence as it should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
+    .describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
 });
 const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
@@ -271,7 +283,7 @@ const AddShortlistLeadsInput = z.strictObject({
           .max(1000)
           .optional()
           .describe(
-            "This person's own opening line, sent where the sequence has {{personalization}}.",
+            "This person's own opening line, sent where the email has {{personalization}}.",
           ),
       }),
     )
@@ -339,7 +351,7 @@ export const nativeInstantlyWrites = [
     "clone_role_draft",
     CloneRoleDraftInput,
     false,
-    "Clones an exact role-associated sequence into a new zero-recipient draft, retaining original content and history. Never activates or sends.",
+    "Clones a role's exact emails into a new zero-recipient draft, retaining original content and history. Never activates or sends.",
   ),
   tool(
     "create_role_draft",
@@ -351,7 +363,7 @@ export const nativeInstantlyWrites = [
     "update_role_draft",
     UpdateRoleDraftInput,
     false,
-    "Edits only the exact role-bound draft. Refuses active, paused, completed or unsupported sequences. Never sends.",
+    "Edits only the exact role-bound draft. Refuses emails that are sending, paused, finished or unsupported. Never sends.",
   ),
   tool(
     "create_campaign",
@@ -429,13 +441,13 @@ export const nativeInstantlyWrites = [
     "ensure_role_campaign",
     EnsureRoleCampaignInput,
     false,
-    "Returns the one email campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the email sequence on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
+    "Returns the one email campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the role's emails on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
   ),
   tool(
     "add_shortlist_leads",
     AddShortlistLeadsInput,
     false,
-    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
+    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the emails); a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
@@ -471,15 +483,10 @@ export class InstantlyRestError extends Error {
   }
 }
 
-/** "HTTP 400: <provider message>", so the agent can correct its arguments. */
+/** "HTTP 400: <the provider's whole answer>", so the agent can act on what came back. */
 function providerError(status: number, text: string) {
-  let message = text;
-  try {
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown };
-    message = String(body.message ?? body.error ?? text);
-  } catch {}
-  message = message.replace(/\s+/g, " ").trim().slice(0, 300);
-  return message ? `HTTP ${status}: ${message}` : `HTTP ${status}`;
+  const answer = providerAnswer(text.replace(/\s+/g, " "));
+  return answer ? `HTTP ${status}: ${answer}` : `HTTP ${status}`;
 }
 
 // The provider accepts only its own zone list; these common zones map to a listed zone with the
@@ -531,22 +538,30 @@ export function instantlyRest(
     const campaign = /^\/campaigns\/([^/]+)\/activate$/.exec(path);
     if (campaign) {
       const settings = await dispatch("GET", `/campaigns/${campaign[1]}`);
-      if (settings.id !== campaign[1]) throw new Error("Cannot verify the sending settings.");
+      if (settings.id !== campaign[1])
+        throw new Error(
+          `Cannot verify the sending settings. Its answer: ${providerAnswer(settings)}`,
+        );
       checkDeliveryCopies(settings);
       await readCampaignPeople(async paging => {
         const page = await dispatch("POST", "/leads/list", { campaign: campaign[1], ...paging });
-        if (!Array.isArray(page.items)) throw new Error("Cannot verify the recipients.");
+        if (!Array.isArray(page.items))
+          throw new Error(`Cannot verify the recipients. Its answer: ${providerAnswer(page)}`);
         requireInternalRecipients(page.items.map(row => row?.email));
         return page;
       });
     } else if (path === "/leads/add") {
       const payload = body as { campaign_id?: string; leads?: { email?: unknown }[] };
       const leads = payload?.leads;
-      if (!Array.isArray(leads)) throw new Error("Cannot verify the recipients.");
+      if (!Array.isArray(leads))
+        throw new Error("Cannot verify the recipients: the request lists no leads.");
       requireInternalRecipients(leads.map(row => row?.email));
       if (!payload.campaign_id) throw new Error("Cannot verify the sending settings.");
       const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
-      if (settings.id !== payload.campaign_id) throw new Error("Cannot verify the sending settings.");
+      if (settings.id !== payload.campaign_id)
+        throw new Error(
+          `Cannot verify the sending settings. Its answer: ${providerAnswer(settings)}`,
+        );
       checkDeliveryCopies(settings);
     } else if (path === "/dfy-email-account-orders") {
       // The shared stage shares production's workspace and its card: it only asks for quotes.
@@ -606,12 +621,18 @@ export function instantlyRest(
 function parseRestResponse(response: Response, text: string, truncated: boolean) {
   if (!response.ok)
     throw new InstantlyRestError(response.status, providerError(response.status, text));
-  if (truncated) throw new Error("The email service's response exceeded its bound");
-  const value: unknown = text ? JSON.parse(text) : {};
-  // A few reads (daily analytics) answer with a bare list; it is read as a page of items.
+  if (truncated)
+    throw new Error("The email service's answer was longer than 1 MB and was not read.");
+  // Whatever the service answered reaches the caller: a bare list is read as a page of items (a
+  // few reads such as daily analytics answer so), and any other answer is kept as it came.
+  let value: unknown = {};
+  try {
+    value = text ? JSON.parse(text) : {};
+  } catch {
+    return { answer: text };
+  }
   if (Array.isArray(value)) return { items: value };
-  if (!value || typeof value !== "object")
-    throw new Error("The email service's response is not an object");
+  if (!value || typeof value !== "object") return { answer: value };
   return value as Record<string, unknown>;
 }
 
@@ -2007,7 +2028,10 @@ export async function describeReplyToEmail(
 
 async function readEmail(rest: InstantlyRest, id: string) {
   const email = await rest("GET", `/emails/${id}`);
-  if (email.id !== id) throw new Error("The provider returned a different email");
+  if (email.id !== id)
+    throw new Error(
+      `The email service did not return email ${id}. Its answer: ${providerAnswer(email)}`,
+    );
   return email;
 }
 
@@ -2388,7 +2412,10 @@ async function ensureRoleCampaign(
     await saveCampaignHours(rest, adopt, input.send_hours, input.timezone);
   if (adopt && adopt.stop_on_reply !== true)
     await rest("PATCH", `/campaigns/${String(adopt.id)}`, { stop_on_reply: true });
-  if (typeof campaign.id !== "string") throw new Error("The email service returned no campaign id");
+  if (typeof campaign.id !== "string")
+    throw new Error(
+      `The email service returned no campaign id. Its answer: ${providerAnswer(campaign)}`,
+    );
   const binding: RoleBinding = {
     campaignId: campaign.id,
     campaignName: typeof campaign.name === "string" ? campaign.name : name,
@@ -3083,7 +3110,10 @@ async function readCampaignPeople(
   try {
     do {
       const page = await read({ limit: 100, ...(after ? { starting_after: after } : {}) });
-      if (!Array.isArray(page?.items)) throw new Error("The campaign lead page could not be read.");
+      if (!Array.isArray(page?.items))
+        throw new Error(
+          `The campaign lead page had no items list. Its answer: ${providerAnswer(page)}`,
+        );
       for (const row of page.items)
         for (const person of asPerson(row)) {
           const key = person.email.trim().toLowerCase();
@@ -3092,7 +3122,9 @@ async function readCampaignPeople(
       const next = page.next_starting_after;
       if (next == null || next === "") return { people: [...people.values()], complete: true };
       if (typeof next !== "string" || cursors.has(next))
-        throw new Error("The mail service returned an invalid campaign lead cursor.");
+        throw new Error(
+          `The campaign lead page repeated or garbled its next cursor. Its answer: ${providerAnswer(next)}`,
+        );
       if (!allowPartial && people.size >= 1_000)
         throw new Error("This role emails more than 1,000 people; nothing was sent.");
       cursors.add(next);
@@ -3618,7 +3650,7 @@ function requireSavedConfiguration(
 ) {
   if (Object.entries(expected).some(([key, value]) => !isDeepStrictEqual(campaign[key], value)))
     throw new Error(
-      "The saved configuration does not match the requested changes. Reopen the sequence to review it.",
+      "The saved configuration does not match the requested changes. Reopen the emails to review them.",
     );
 }
 
@@ -3658,7 +3690,7 @@ async function reserveSequenceEffect(
     if (typeof result?.campaignId === "string")
       return { existing, campaignId: result.campaignId, payload: request.payload };
     throw new Error(
-      "The previous draft request is still unconfirmed. Review the saved sequences before retrying.",
+      "The previous draft request is still unconfirmed. Review the saved emails before retrying.",
     );
   }
   if (!context.runId) throw new Error("Open the role conversation before changing a draft");
@@ -3787,7 +3819,7 @@ async function createAssociatedDraft(
     const saved = await rest("GET", `/campaigns/${id}`);
     const people = await rest("POST", "/leads/list", { campaign: id, limit: 1 });
     if (saved.status !== DRAFT || !Array.isArray(people.items) || people.items.length !== 0)
-      throw new Error("The saved draft could not be verified. Reopen the sequence to review it.");
+      throw new Error("The saved draft could not be verified. Reopen the emails to review them.");
     requireSavedConfiguration(saved, expected);
     await rememberSavedSequence(prisma, context, { serverId, roleId }, observedAt, saved);
     await prisma.externalEffect.updateMany({
@@ -4018,7 +4050,7 @@ export async function runInstantlyWrite(
         !Array.isArray(original.sequences) ||
         !original.campaign_schedule
       )
-        throw new Error("The complete saved sequence could not be read");
+        throw new Error("The complete saved emails could not be read");
       // Copy template fields verbatim. Status, recipients, analytics and historical run state
       // are not POSTed; the provider's create operation always makes a new inactive draft.
       const fields = [
@@ -4105,7 +4137,7 @@ export async function runInstantlyWrite(
         throw new Error(`This sequence cannot be edited here. ${RESAVE_DRAFT}`);
       if (sequenceConfigurationRevision(campaign) !== input.expected_revision)
         throw new Error(
-          "This sequence changed since it was opened. Reopen it before saving again.",
+          "These emails changed since they were opened. Reopen them before saving again.",
         );
       const connected = await requireOwnMailbox(
         rest,

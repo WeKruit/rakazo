@@ -26,6 +26,7 @@ import {
   publishMailReplyCard,
 } from "@rakazo/db";
 import { deferApprovalVerification } from "../../../approval-verification.js";
+import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { GMAIL_SENT_RECEIPT } from "../../../gmail-reply-approval.js";
@@ -43,6 +44,7 @@ import {
   candidateMailCardRefusal,
   prepareSendCard,
   requireStandaloneCorrespondence,
+  reviewInterviewCalendar,
 } from "../../../send-cards.js";
 import type { ReplySteps } from "../connector-reply.js";
 import type {
@@ -568,6 +570,14 @@ async function dispatchOnce(
                 approval.result,
               )
             : undefined);
+        const original = (approval.result as { calendarOriginalHash?: string } | null)?.calendarOriginalHash;
+        if (!refusal && original && tool.route) {
+          const calendar = await reviewInterviewCalendar({
+            ...(await cardInput(deps, tool, args, call, key)), route: tool.route,
+          });
+          if (calendarEvidenceHash(calendar.originalEvent ?? null) !== original)
+            refusal = "The calendar event changed after this card was reviewed; nothing was changed.";
+        }
       } catch (cause) {
         if (cause instanceof ApprovalSourceUnavailable) throw cause;
         refusal = failure(deps, cause).message;

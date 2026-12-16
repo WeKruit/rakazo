@@ -2698,6 +2698,8 @@ describe("saved recruiting correspondence", () => {
     "associates a live calendar event using saved Contacts without requiring a campaign or another lookup (calendar sign-in %s)",
     async (signIn) => {
       const f = contactFixture({ status: "FINISHED", results: [contactRow] });
+      // No saved calendar write receipt names an owner for this event.
+      Object.assign(f.client, { $queryRaw: vi.fn(async () => []) });
       const fullenrich = {
         id: "mail",
         name: "FullEnrich",

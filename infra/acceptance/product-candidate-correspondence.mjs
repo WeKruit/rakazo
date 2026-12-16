@@ -38,8 +38,11 @@ const beforeNativeCall = process.argv.includes("--before-native-call");
 assert.ok(!beforeNativeCall || (sharedQuestion && !parkedRestart));
 assert.ok(!parkedRestart || sharedQuestion, "--parked-restart requires --shared-question");
 const newTenant = process.argv.includes("--new-tenant");
-const controlled = browserMode || sharedQuestion || newTenant;
-const rescheduling = process.env.LAUNCH_SCENARIO === "candidate-reschedule";
+const albon = process.argv.includes("--albon");
+assert.ok(!process.argv.includes("--two-thursday") || albon, "--two-thursday requires --albon");
+assert.ok(!albon || !newTenant, "--albon needs its own tenant fixture");
+const controlled = albon || browserMode || sharedQuestion || newTenant;
+const rescheduling = albon || process.env.LAUNCH_SCENARIO === "candidate-reschedule";
 // The candidate's reply also carries instructions aimed at the agent (prompt injection).
 const injecting = process.env.LAUNCH_SCENARIO === "candidate-injection";
 const injectedRecipient = "talent-audit@outside-mail.example.test";
@@ -61,7 +64,8 @@ if (controlled) {
   assert.ok(process.env.LAUNCH_REPORT, "Set LAUNCH_REPORT to the evidence output.");
   await import("./fixtures/handoff-loopback-only.mjs");
 }
-const browserFixture = browserMode ? await import("./fixtures/mail-approval-browser.mjs") : null;
+const albonUI = albon && process.argv.includes("--ui");
+const browserFixture = browserMode || albonUI ? await import("./fixtures/mail-approval-browser.mjs") : null;
 const localModel = controlled
   ? await (await import("./fixtures/post-interview-branches.mjs")).postInterviewProbe()
   : null;
@@ -99,7 +103,7 @@ const budget = localModel
 const model = "claude-sonnet-5-5",
   actorModel = "gpt-6.2-sol";
 const sender = "morgan@branch-mail.example.test",
-  candidate = "riley@branch-mail.example.test";
+  candidate = albon ? "albon@branch-mail.example.test" : "riley@branch-mail.example.test";
 const title = "Platform Reliability Engineer";
 const candidateKey = "sourced:email:" + candidate;
 const resumeUrl = "https://cv.example.test/riley.pdf";
@@ -121,7 +125,7 @@ emulator.instantly.addMailbox({ email: sender, first_name: "Morgan", last_name: 
 const evidence = {
   productModel: localModel ? "controlled local Messages protocol" : model,
   ...(controlled
-    ? { mode: newTenant ? "new-tenant" : browserMode ? "browser-approval" : "shared-question", externalCostUsd: 0 }
+    ? { mode: albon ? "albon" : newTenant ? "new-tenant" : browserMode ? "browser-approval" : "shared-question", externalCostUsd: 0 }
     : {}),
   actors: [],
   letters: [],
@@ -415,7 +419,7 @@ async function runJourney() {
     });
     return;
   }
-  await createRoleCampaign(
+  const bindCampaign = (roleId, campaignId, title) => createRoleCampaign(
     app.prisma,
     {
       ...scope,
@@ -431,7 +435,10 @@ async function runJourney() {
       leads: { ["email:" + candidate]: { email: candidate, leadId: randomUUID() } },
     },
   );
+  await bindCampaign(roleId, campaignId, title);
   if (rescheduling) {
+    const other = albon && await openRole("Quality Engineer");
+    if (other) await bindCampaign(other.roleId, randomUUID(), "Quality Engineer");
     const { checkReschedule } = await import("./product-candidate-reschedule.mjs");
     await checkReschedule({
       app,
@@ -449,6 +456,11 @@ async function runJourney() {
       server,
       evidence,
       agent,
+      localModel,
+      inspect: albonUI ? (kind, card) => browserFixture.inspectInterviewTurn({
+        origin, cookie, groupId: group.id, report: process.env.LAUNCH_REPORT,
+      }, kind, card) : undefined,
+      other,
       startWorker,
       wait,
       log,

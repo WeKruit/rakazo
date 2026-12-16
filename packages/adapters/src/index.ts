@@ -146,6 +146,7 @@ export {
 export * from "./recruiting/judge/judge.js";
 export * from "./recruiting/roles/account.js";
 export { roleInterviews } from "./recruiting-account-interviews.js";
+export * from "./recruiting-interview-agent.js";
 export * from "./recruiting/roles/page-edit-wake.js";
 export { chooseLongSearch, reconcileLongSearchEmails, workEstimateForRecruiter } from "./recruiting/search/long-search-notice.js";
 export * from "./recruiting/search/people-search-cancel.js";

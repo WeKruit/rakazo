@@ -3,6 +3,19 @@ import type { PrismaClient } from "./client.js";
 import { confirmInterviewClock, convertInterviewTime, interviewClock } from "./scheduling-clock.js";
 
 describe("the local time proposed for an interview", () => {
+  it.each([
+    ["2027-01-12T14:00", "2027-01-12T22:00:00Z", "2027-01-12T16:00:00"],
+    ["2027-01-14T10:30", "2027-01-14T18:30:00Z", "2027-01-14T12:30:00"],
+    ["2027-01-14T11:30", "2027-01-14T19:30:00Z", "2027-01-14T13:30:00"],
+    ["2027-07-14T10:30", "2027-07-14T17:30:00Z", "2027-07-14T12:30:00"],
+  ])("renders the same Pacific interview in Chicago for %s", (local, utc, chicago) => {
+    expect(convertInterviewTime(local, "America/Los_Angeles", ["America/Chicago"])).toMatchObject({
+      needsClockChoice: false, options: [{ utc, clocks: [{ zone: "America/Los_Angeles" }, { dateTime: chicago }] }],
+    });
+  });
+  it("does not invent a source zone for an unspecified local time", () => {
+    expect(() => convertInterviewTime("2027-01-14T10:30", "", ["America/Chicago"])).toThrow();
+  });
   it("converts the source wall time across dates and preserves DST ambiguity", () => {
     expect(convertInterviewTime("2026-12-09T10:00", "Asia/Tokyo", ["America/Chicago"])).toMatchObject({
       needsClockChoice: false, options: [{ utc: "2026-12-09T01:00:00Z", clocks: [

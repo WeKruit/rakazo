@@ -422,9 +422,12 @@ export function useShellThreads({
     signal: AbortSignal,
   ): Promise<ThreadSnapshot | null> {
     const key = savedKeyFor(target);
-    const saved = key ? await savedThreads.read(key) : null;
-    if (!saved || !isCurrent()) return null;
+    const row = key ? await savedThreads.read(key) : null;
+    if (!row || !isCurrent()) return null;
+    const { needsDraftRefresh, ...saved } = row;
     commitSnapshot(saved);
+    // The cursor already includes the prediction. Only the authorized snapshot can restore it.
+    if (needsDraftRefresh) return null;
     const head = await rpc.threads.head(target, { signal }).catch(() => null);
     if (!isCurrent()) return null;
     if (

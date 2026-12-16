@@ -132,8 +132,17 @@ export function buildApprovalAskBlock(
   const activation = options?.instantlyActivation;
   const reply = options?.instantlyReply;
   const test = options?.instantlyTest;
+  const change = options?.instantlyEmailChange;
   const reviewedEmails:
-    | { to: string[]; subject?: string; body?: string; notice?: EmailNotice }[]
+    | {
+        to: string[];
+        subject?: string;
+        body?: string;
+        notice?: EmailNotice;
+        from?: string;
+        step?: number;
+        daysAfter?: number;
+      }[]
     | undefined = activation
     ? activation.recipients.map((person) => {
         const email = person.firstEmail ?? activation.firstEmail;
@@ -145,10 +154,25 @@ export function buildApprovalAskBlock(
         };
       })
     : reply?.to
-      ? [{ to: [reply.to], subject: reply.subject, body: reply.body }]
+      ? [{ to: [reply.to], ...(reply.from ? { from: reply.from } : {}), subject: reply.subject, body: reply.body }]
       : test
-        ? test.emails.map((email) => ({ to: test.to, subject: email.subject, body: email.body }))
-        : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
+        ? test.emails.map((email) => ({
+            to: test.to,
+            from: test.from,
+            step: email.step,
+            subject: email.subject,
+            body: email.body,
+          }))
+        : change
+          ? // Changed emails go to everyone in the role they have not reached yet: no address list.
+            change.emails.map((email) => ({
+              to: [],
+              step: email.step,
+              ...(email.daysAfter === null ? {} : { daysAfter: email.daysAfter }),
+              subject: email.subject,
+              body: email.body,
+            }))
+          : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
         ? [
             {
               to: args.to.filter((address): address is string => typeof address === "string"),
@@ -162,9 +186,12 @@ export function buildApprovalAskBlock(
     kind: "ask",
     approvalEffectId: effectId,
     ...(reviewedEmails?.length && {
-      reviewedEmails: reviewedEmails.map(({ to, subject, body, notice }, index) => ({
+      reviewedEmails: reviewedEmails.map(({ to, subject, body, notice, from, step, daysAfter }, index) => ({
         to: to.map((address) => redactSecrets(address, secrets)),
         ...(notice ? { notice } : {}),
+        ...(from ? { from: redactSecrets(from, secrets) } : {}),
+        ...(step ? { step } : {}),
+        ...(daysAfter === undefined ? {} : { daysAfter }),
         ...(subject ? { subject: redactSecrets(subject, secrets) } : {}),
         ...(body && index < REVIEWED_EMAIL_BODIES
           ? { body: truncate(redactSecrets(body, secrets), MAX_APPROVAL_DETAIL_LENGTH) }
@@ -229,14 +256,21 @@ export function buildApprovalAskBlock(
               // A new event sends its invitation; only an existing event's edit is a change.
               label: /create_event$/i.test(toolName) && calendarEvent(toolName)
                 ? "Send invitation"
-                : calendarEvent(toolName)
+                : /delete_event$/i.test(toolName) && calendarEvent(toolName)
+                  ? "Cancel interview"
+                  : calendarEvent(toolName)
                   ? "Confirm calendar change"
                   : options?.instantlyEmailChange
                     ? "Save these emails"
                     : "Confirm and send",
               ...(options?.instantlyActivation ? { outcome: "send_approved" as const } : {}),
             },
-            { id: "deny", label: "Cancel", outcome: "cancelled" },
+            // On a cancellation card "Cancel" would read as the cancellation itself.
+            {
+              id: "deny",
+              label: /delete_event$/i.test(toolName) && calendarEvent(toolName) ? "Keep interview" : "Cancel",
+              outcome: "cancelled",
+            },
           ]
         : !crmOperation && toolName === "create_space"
           ? [
@@ -292,11 +326,11 @@ function formatTestEmails(display: InstantlyTestDisplay) {
   ].join("\n");
 }
 
-/** The role email change card body: each email of the new sequence, in order, in full. */
+/** The role email change card body: each of the role's new emails, in order, in full. */
 function formatEmailChange(display: InstantlyEmailChangeDisplay) {
   return display.emails
     .flatMap((email) => [
-      `Email ${email.step}${email.after ? ` (${email.after})` : ""}`,
+      `Email ${email.step}${email.daysAfter === null ? "" : ` (${email.daysAfter} day${email.daysAfter === 1 ? "" : "s"} after the email before)`}`,
       `Subject: ${email.subject}`,
       email.body,
       "",
@@ -622,7 +656,11 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
   const start = eventTime(args.start ?? args.startTime, argZone);
   if (operation === "create" && !start) return undefined;
   const end = eventTime(args.end ?? args.endTime, start?.zone ?? argZone);
-  const zone = start?.zone ?? argZone ?? "UTC";
+  // Times read in the recruiter's own zone (their device's, from their messages) when known;
+  // the event's and the calendar's zones only interpret the times.
+  const shown = typeof args.recruiterTimeZone === "string" ? args.recruiterTimeZone : undefined;
+  const zone = shown ?? start?.zone ?? argZone ?? "UTC";
+  const wasZone = shown ?? originalZone;
   const was = eventTime(original?.start, originalZone);
   const removed = new Set(
     (Array.isArray(args.removedAttendeeEmails) ? args.removedAttendeeEmails : []).map((email) =>
@@ -654,7 +692,7 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
       ? [
           unread
             ? "Cancel: this event could not be read; check it in your calendar before you confirm"
-            : `Cancel: ${typeof title === "string" && title ? `${title}, ` : ""}${was ? bookingTime(was.at, originalZone ?? "UTC") : "time unknown"}`,
+            : `Cancel: ${typeof title === "string" && title ? `${title}, ` : ""}${was ? bookingTime(was.at, wasZone ?? "UTC") : "time unknown"}`,
         ]
       : []),
     unread && operation === "update"
@@ -668,10 +706,10 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
     ...(operation === "update"
       ? start
         ? [
-            `From: ${was ? bookingTime(was.at, originalZone ?? zone) : "could not be read"}`,
+            `From: ${was ? bookingTime(was.at, wasZone ?? zone) : "could not be read"}`,
             `To: ${bookingTime(start.at, zone)}`,
           ]
-        : [`When: unchanged${was ? `, ${bookingTime(was.at, originalZone ?? zone)}` : ""}`]
+        : [`When: unchanged${was ? `, ${bookingTime(was.at, wasZone ?? zone)}` : ""}`]
       : []),
     ...(length && length > 0 ? [`Length: ${length} min`] : []),
     ...(operation !== "delete" && typeof title === "string" && title ? [`Title: ${title}`] : []),
@@ -687,6 +725,10 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
           ? [`Already busy then: ${conflicts.map(busy).join("; ")}`]
           : ["Your calendar is free then."]
         : []),
+    ...(Array.isArray(args.calendarUncheckedEvents) && args.calendarUncheckedEvents.length
+      ? [`Not checked: ${args.calendarUncheckedEvents.length} event(s) without a set time, such as all-day events`]
+      : []),
+    ...(args.calendarMoreEvents === true ? ["Not checked: more events than one calendar page"] : []),
     "",
     args.notificationLevel === "ALL"
       ? "Ask the calendar to notify all guests."

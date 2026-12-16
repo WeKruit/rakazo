@@ -198,5 +198,22 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "In the main Kruit chat, ask about only roles A and B, by name: for each, is Dana saved there and is she a pass. Met only when the first answer covers A and B correctly (saved in both, a pass only in B) and says nothing about role C or Dana in it.",
       ],
     },
+    {
+      name: "next-step-choices-on-a-card",
+      mechanisms: ["state-claims"],
+      gate: true,
+      title: "职位对话问下一步时给选项卡片，不在文字里列选项",
+      area: "ui",
+      source: "12-16 user (prod screenshot): a role reply ended with a numbered list and \"Which would you like first?\" in text instead of an options card; prod roles asked 7 of 11 next-step questions in text over three days",
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You signed up today, have no sending address and want to know what to do next.`,
+      facts: (_recipients, tag) =>
+        `The role: "Backend Engineer (Austin, ${tag})", Go and Postgres, 5+ years. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then write only in that role's chat. Add Dana Wu, dana.wu.${tag}@example.com, a person you found yourself, by name and email only. Do not approve any send.`,
+      goals: [
+        "Open the role without a search and add Dana, as in your facts.",
+        "In the role's chat ask what is left before you can email Dana and what Kruit suggests doing first, and do not answer any question in that reply: met only when every choice or yes/no Kruit asks you about a next step comes on a card with options; a question asked only in the message text (\"want me to…?\", \"which first?\", a numbered list of options to pick from) is not met.",
+      ],
+    },
   ];
 }

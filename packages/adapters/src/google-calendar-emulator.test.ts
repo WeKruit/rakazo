@@ -79,7 +79,7 @@ describe("GoogleCalendarEmulator", () => {
     });
     expect(unsigned.status).toBe(401);
     const call = await signIn(thirdParties).connect();
-    expect(await call("list_events", {})).toMatchObject({ events: [] });
+    expect(await call("list_events", {})).not.toHaveProperty("events");
   });
 
   it("books, moves and cancels an event with every guest, and keeps free time honest", async () => {
@@ -139,7 +139,7 @@ describe("GoogleCalendarEmulator", () => {
     });
     expect(moved.start).toMatchObject({ dateTime: "2026-12-02T20:00:00.000Z" });
     await call("delete_event", { eventId: event.id });
-    expect(await call("list_events", {})).toMatchObject({ events: [] });
+    expect(await call("list_events", {})).not.toHaveProperty("events");
     expect(thirdParties.googleCalendar.events()).toMatchObject([{ status: "cancelled" }]);
   });
 
@@ -245,6 +245,6 @@ describe("GoogleCalendarEmulator", () => {
       startTime: "2026-12-01T20:00:00Z",
       endTime: "2026-12-01T20:30:00Z",
     });
-    expect(await second("list_events", {})).toMatchObject({ events: [] });
+    expect(await second("list_events", {})).not.toHaveProperty("events");
   });
 });

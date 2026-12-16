@@ -18,7 +18,7 @@ import {
 } from "@rakazo/adapters";
 import * as nativeAuth from "@rakazo/auth";
 import type { Actor, Bot, ProductEvent } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { AI_DISCLOSURE_VERSION, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { openScreenCapability } from "@rakazo/core/node/screen-capability";
 import type { PrismaClient } from "@rakazo/db";
 import { recruitingPresetId } from "@rakazo/db";
@@ -821,7 +821,9 @@ describe("thread stream authorization", () => {
         queued.push(event);
       }
     };
+    const grant = vi.fn();
     const prisma = {
+      aiDataConsent: { findUnique: grant },
       bot: {
         findFirst: vi.fn().mockResolvedValue({
           id: "bot-1",
@@ -849,8 +851,26 @@ describe("thread stream authorization", () => {
     const client = createRouterClient(createRouter(deps), {
       context: { actor, stillAuthorized },
     });
-    return { client, emit, follow, stillAuthorized };
+    return { client, emit, follow, stillAuthorized, grant };
   }
+
+  it("rechecks Tab consent on replay without dropping cards or the next authorized hint", async () => {
+    const { client, emit, grant } = threadStream();
+    const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
+    grant
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("consent unavailable"))
+      .mockResolvedValueOnce({ version: AI_DISCLOSURE_VERSION, grantedAt: new Date(3000) })
+      .mockResolvedValueOnce({ version: AI_DISCLOSURE_VERSION, grantedAt: new Date(1000) });
+    const hint = { type: "thread.suggestion", createdAt: new Date(2000).toISOString() } as const;
+    for (const seq of [1, 2, 3]) emit(seq, "Old hint", hint);
+    emit(4, "", { type: "thread.suggestion", payload: { card: true, text: "Remote" } });
+    emit(5, "Current hint", hint);
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 4 } });
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 5 } });
+    expect(grant).toHaveBeenCalledTimes(4);
+    await stream.return?.();
+  });
 
   it("stops delivering a busy thread once the session is revoked", async () => {
     const { client, emit, follow, stillAuthorized } = threadStream();

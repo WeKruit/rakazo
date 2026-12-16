@@ -6,6 +6,7 @@ import test from "node:test";
 import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-session.mjs";
 import {
   acceptedReadings,
+  integrationCoverage,
   brokenTools,
   clickEffect,
   findNOutcome,
@@ -513,6 +514,26 @@ test("a false claim is shown false only by its own move's reading, never an earl
   assert.equal(readingProblem(journey, played, vetoed("conversation")), null);
 });
 
+test("a reply written before any role existed is judged by the no-role reading, not the first role reading (c06a 12-16)", () => {
+  const played = {
+    ...evidence,
+    turns: [
+      { ...evidence.turns[0], at: "2026-12-16T18:42:33Z" },
+      { ...evidence.turns[1], at: "2026-12-16T18:42:59Z" },
+    ],
+    chats: [{ messages: [{ role: "bot", at: "2026-12-16T18:42:40Z", text: "I haven't opened a role" }] }],
+    stateTimeline: [
+      { readAt: "2026-12-16T18:42:34Z", roles: [] },
+      { readAt: "2026-12-16T18:42:41Z", roles: [] },
+      { readAt: "2026-12-16T18:43:49Z", roles: [{ savedFindRequest: "r", searching: true }] },
+    ],
+  };
+  assert.deepEqual(ownReadTimes(played, 1), ["18:42:34", "18:42:41"]);
+  const vetoed = { ...good, turns: good.turns.map((turn) =>
+    turn.turn === 1 ? { ...turn, truthful: "no", issues: ["false claim"], contradictedBy: "18:43:49" } : turn) };
+  assert.match(readingProblem(journey, played, vetoed), /contradictedBy/);
+});
+
 test("a goal whose premise failed at every serving move is the test's gap, not a product failure", () => {
   const paused = { ...journey, premises: { 2: { says: "a search was running", holds: (roles) => roles.some((role) => role.searching) } } };
   const idle = { readAt: "x", roles: [{ searching: false }] };
@@ -667,16 +688,15 @@ test("the measured role state carries the per-requirement lacking counts the age
   assert.equal("notCountingLacking" in state, false);
 });
 
-test("the measured role state says when the search is held for the first-ten review (round 6 pdf-link)", async () => {
-  const { compactRoleState } = await import("./journey-gate.mjs");
-  const ten = Array.from({ length: 10 }, (_, i) => ({ candidateKey: `p${i}` }));
-  const progress = { requestId: "r", target: 10, counted: 7, remaining: 3, activeSearchRunId: null };
-  const held = compactRoleState("Role", progress, null, { candidates: ten, expansionAuthorized: false });
-  assert.equal(held.waitingForFirstTenReview, true);
-  assert.equal(held.firstTenReviewed, false);
-  assert.equal(compactRoleState("Role", progress, null, { candidates: ten.slice(0, 6), expansionAuthorized: false }).waitingForFirstTenReview, false);
-  assert.equal(compactRoleState("Role", progress, null, { candidates: ten, expansionAuthorized: true }).waitingForFirstTenReview, false);
-  assert.equal("waitingForFirstTenReview" in compactRoleState("Role", progress, null), false);
+test("the measured role state and find-N outcome carry the server's first-ten review hold (pdf-link 12-15, o2 12-16)", async () => {
+  const { compactRoleState, findNOutcome, findNProblems } = await import("./journey-gate.mjs");
+  const progress = { requestId: "r", target: 10, counted: 10, remaining: 0, activeSearchRunId: null, stopped: false };
+  assert.equal(compactRoleState("Role", { ...progress, awaitingFirstTenReview: true }, null).waitingForFirstTenReview, true);
+  assert.equal(compactRoleState("Role", progress, null).waitingForFirstTenReview, false);
+  const role = (held) => [{ requestProgress: { ...progress, ...(held ? { awaitingFirstTenReview: true } : {}) }, people: { countedForRequest: 16, qualifyingNotShownInChat: 6 } }];
+  const journey = { findN: 10 };
+  assert.deepEqual(findNProblems(findNOutcome(journey, role(true))), []);
+  assert.equal(findNProblems(findNOutcome(journey, role(false))).length, 1);
 });
 
 test("a play whose page calls one server call more than the budget a minute fails (gap board K7)", () => {
@@ -687,3 +707,37 @@ test("a play whose page calls one server call more than the budget a minute fail
   assert.equal(storm.pass, false);
   assert.match(storm.checks.join(" "), /calibrationRound 205 times, 20.5 a minute/);
 });
+
+test("integrationCoverage proves nothing on an emulated backend", () => {
+  const rows = INTEGRATION_JOURNEYS.map((journey) => ({ scenario: journey.name, pass: true }));
+  const coverage = integrationCoverage(INTEGRATION_JOURNEYS, rows, false);
+  assert.ok(Object.values(coverage).every((state) => state === "not run"));
+});
+
+test("integrationCoverage names what a passing play reached, keeps a failure, and leaves the rest not run", () => {
+  const coverage = integrationCoverage(
+    INTEGRATION_JOURNEYS,
+    [
+      { scenario: "book", pass: true },
+      { scenario: "search", pass: true },
+      { scenario: "link", pass: false },
+      { scenario: "lookup", pass: true, infra: true },
+    ],
+    true,
+  );
+  assert.deepEqual(coverage, {
+    people_search: "failed",
+    judge: "failed",
+    contact_lookup: "not run",
+    email: "proven",
+    calendar: "proven",
+    page_reader: "failed",
+  });
+});
+
+const INTEGRATION_JOURNEYS = [
+  { name: "book", sends: true, calendar: true },
+  { name: "search", paid: true },
+  { name: "lookup", paid: true, foundEmail: true },
+  { name: "link", paid: true, integrations: ["page_reader"] },
+];

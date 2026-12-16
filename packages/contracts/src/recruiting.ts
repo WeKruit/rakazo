@@ -2079,6 +2079,24 @@ export function recruitingInterviewStatus(value: unknown): RecruitingInterviewSt
   return known.success ? known.data : (PROVIDER_INTERVIEW_STATUS[status] ?? null);
 }
 
+/** Only a Google Meet room, never a calendar page, credentials or an emulator link. */
+export function isGoogleMeetUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const url = URL.parse(value);
+  return !!url && !url.username && !url.password && url.origin === "https://meet.google.com" &&
+    /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/.test(url.pathname);
+}
+
+/** An event's video link as Google's calendar reports it: `conferenceUrl` on a write,
+ * `conferenceData.videoEntryPoint.uri` on an event read. */
+export function googleEventMeetLink(event: unknown): string | undefined {
+  const row = event && typeof event === "object" ? (event as Record<string, unknown>) : {};
+  if (typeof row.conferenceUrl === "string") return row.conferenceUrl;
+  const data = row.conferenceData as { videoEntryPoint?: { uri?: unknown } } | undefined;
+  const uri = data?.videoEntryPoint?.uri;
+  return typeof uri === "string" ? uri : undefined;
+}
+
 export const RecruitingCorrespondenceSchema = z.strictObject({
   outboundWork: z.array(z.object({
     id: z.string(), messageId: Id.optional(), recipient: z.string(), subject: z.string().nullable(), at: IsoDate,
@@ -2187,6 +2205,7 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
         status: z.enum(["needsAction", "tentative", "accepted", "declined"]),
       })).optional(),
       status: RecruitingInterviewStatusSchema.nullable(),
+      conferenceUrl: z.string().refine(isGoogleMeetUrl).optional(),
       location: z.string().nullable(),
       url: z.httpUrl().nullable(),
     }),

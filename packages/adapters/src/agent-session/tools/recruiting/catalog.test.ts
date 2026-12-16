@@ -11,7 +11,7 @@ import {
   recordRecruitingInterviewOutcome,
   resolveRecruitingCrmImport,
 } from "@rakazo/db";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { executeRecruitingRoleTool } from "../../../recruiting-tools.js";
 import type {
@@ -417,6 +417,11 @@ async function definitionNamed(name: string, prisma: PrismaClient, send?: never)
 }
 
 describe("recruiting_scheduling", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z"), toFake: ["Date"] });
+    vi.mocked(bindRecruitingSchedulingOperation).mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
   const plan = {
     id: "plan-1",
     calendar: { provider: "google_calendar", sourceId: "cal", sourceRevision: 1, start: "x" },
@@ -424,9 +429,10 @@ describe("recruiting_scheduling", () => {
     interviewer: { name: "Sam" },
     bookingEffectId: null,
   };
+  const interval = { startTime: "2027-01-14T18:30:00Z", endTime: "2027-01-14T19:00:00Z" };
   const request = boundDirectApprovalRequest(
     { connectorId: "mcp", resourceId: "cal", resourceRevision: 1, toolName: "create_event" },
-    { summary: "Interview" },
+    { summary: "Interview", ...interval },
     BOUND_REQUEST_MARKER,
   );
 
@@ -616,6 +622,7 @@ describe("recruiting_scheduling", () => {
 
   function withEvidence(requestHash: string) {
     const prisma = turnPrisma() as unknown as Record<string, unknown>;
+    prisma.botMcpServer = { findFirst: async () => ({ allowAllTools: true, server: { revision: 1 } }) };
     prisma.externalEffect = {
       findFirst: vi.fn(async () => ({
         kind: "create_event",
@@ -635,14 +642,93 @@ describe("recruiting_scheduling", () => {
     return prisma as unknown as PrismaClient;
   }
 
+  function bookingDeps(events: object[] = []) {
+    return {
+      prisma: withEvidence(calendarEvidenceHash(request)), events: {} as never,
+      connector: {
+        resolveCall: async (call: { route: object }) => ({ tool: { route: call.route, inputSchema: { type: "object" } }, call }),
+        async *execute() {
+          yield { type: "result", data: { content: [], structuredContent: { events } } };
+        },
+      } as never,
+    };
+  }
+
+  it("does not bind or send a previously approved slot taken while the card was open", async () => {
+    vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValue(plan as never);
+    const send = vi.fn();
+    const scheduling = schedulingTool(bookingDeps([{
+      id: "new-event", start: { dateTime: interval.startTime }, end: { dateTime: interval.endTime },
+    }]), send);
+    await expect(scheduling.dispatch(request as never, callWith(ledger()), "effect-1")).rejects.toThrow("busy");
+    expect(bindRecruitingSchedulingOperation).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["ready", 1],
+    ["delayed", 2],
+    ["pending", 3],
+    ["offline", 1],
+    ["changed", 1],
+    ["abort", 1],
+    ["expired", 1],
+  ] as const)("reads Meet on the original calendar without resending (%s)", async (state, count) => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
+    const video = {
+      ...plan,
+      addGoogleMeetUrl: true,
+      calendar: { ...plan.calendar, start: "2027-01-14T18:30:00Z", end: "2027-01-14T19:00:00Z" },
+      interviewer: { name: "Sam", email: "sam@example.test" },
+    };
+    vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValue(video as never);
+    const booked = {
+      id: "event-a",
+      start: { dateTime: video.calendar.start },
+      end: { dateTime: video.calendar.end },
+      attendees: [{ email: video.candidate.email }, { email: video.interviewer.email }],
+    };
+    const conferenceUrl = "https://meet.google.com/abc-defg-hij";
+    const send = vi.fn(async () => ({
+      status: "sent" as const, result: { structuredContent: booked },
+    }));
+    const controller = new AbortController();
+    const ids = new Set<string>();
+    const read = vi.fn(async (route: unknown, id: string, call: ToolCall) => {
+      ids.add(call.invocationId);
+      if (state === "offline") throw new Error("offline");
+      if (state === "abort") controller.abort();
+      if (state === "expired") vi.setSystemTime(new Date(video.calendar.start));
+      if (state === "changed") return { structuredContent: { ...booked, attendees: [] } };
+      return {
+        structuredContent: state === "ready" || (state === "delayed" && ids.size === 2)
+          ? { ...booked, conferenceUrl }
+          : booked,
+      };
+    });
+    const scheduling = schedulingTool(bookingDeps(), send, read);
+    const call = { ...callWith(ledger()), signal: controller.signal };
+    const dispatched = scheduling.dispatch(request as never, call, "effect-1");
+    await vi.runAllTimersAsync();
+    const ready = state === "ready" || state === "delayed";
+    await expect(dispatched).resolves.toMatchObject({
+      status: "sent",
+      result: { eventId: booked.id, ...(ready ? { conferenceUrl } : { meetingLinkPending: true }) },
+    });
+    expect(read).toHaveBeenCalledTimes(count);
+    expect(ids.size).toBe(count);
+    for (const [route, id] of read.mock.calls) {
+      expect(route).toMatchObject({ resourceId: "cal", resourceRevision: 1 });
+      expect(id).toBe(booked.id);
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("books only the request the card showed, once, through the connector send", async () => {
     vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValue(plan as never);
     const send = vi.fn(async () => ({ status: "sent" as const, result: { booked: true } }));
-    const scheduling = (await definitionNamed(
-      "recruiting_scheduling",
-      withEvidence(calendarEvidenceHash(request)),
-      send as never,
-    )) as SendToolDefinition;
+    const scheduling = schedulingTool(bookingDeps(), send);
     // A plan whose request differs from the card's is refused before anything is sent.
     const changed = (await definitionNamed(
       "recruiting_scheduling",
@@ -661,7 +747,7 @@ describe("recruiting_scheduling", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ args: { summary: "Interview" } }),
+      expect.objectContaining({ args: { summary: "Interview", ...interval }, schedulingCandidate: plan.candidate.email }),
       "effect-1",
       {},
     );

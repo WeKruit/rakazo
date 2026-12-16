@@ -14,6 +14,7 @@ import { capabilityJourneys } from "./capability-journeys.mjs";
 import { sampleConversationJourneys } from "./sample-conversation-journeys.mjs";
 import { aiRoleJourneys } from "./ai-role-journeys.mjs";
 import { recruiterInputJourneys } from "./recruiter-input-journeys.mjs";
+import { calendarJourneys } from "./calendar-journeys.mjs";
 
 // Our customer (11-14 user: 「我们的用户画像就是不耐烦的像jules一样的用户」): every persona is this
 // impatient, and the others only change language and background.
@@ -59,6 +60,19 @@ const compensationPanel = ([mailbox], tag) => {
 };
 
 export const PERSONAS = { AGENCY_RECRUITER, US_RECRUITER, IMPATIENT };
+
+// 12-16: the no-follow-up branch of role-books-interview is loopback-only. Keep this
+// controlled dialogue out of the live customer list, even when sending is enabled there.
+export const albonInterview = {
+  delegation: (candidate) =>
+    "Please coordinate my 30-minute Google Meet interview with Albon <" + candidate +
+    "> this week. Today is Monday, January 11, 2027. I am the organizer in Chicago. Show both zones. No notes. Ask for approval for each reply or calendar change.",
+  proposal: "I’m free Tuesday afternoon PT or Thursday after 10.",
+  narrow: "I can only do Thursday morning now. Could you remind me of the time?",
+  book: "Thursday works",
+  move: "Can we push it an hour?",
+  cancel: "Please cancel my interview.",
+};
 
 // Wording from the scripted scenarios these journeys replaced (real-user-scenarios.mjs, 11-29):
 // how recruiters actually wrote. Every JD, name and address is invented.
@@ -3133,5 +3147,6 @@ export const JOURNEYS = [
   ...aiRoleJourneys({ AGENCY_RECRUITER }),
   ...capabilityJourneys({ AGENCY_RECRUITER }),
   ...recruiterInputJourneys({ US_RECRUITER }),
+  ...calendarJourneys({ US_RECRUITER }),
 ];
 

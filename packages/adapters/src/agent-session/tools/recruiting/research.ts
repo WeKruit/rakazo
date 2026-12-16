@@ -13,12 +13,12 @@ import {
   RecruitingDiscoveryDeferred,
   readRecruitingAssessments,
   roleDiscoveryGate,
-  roleRequestState,
   saveRecruiterSuppliedContact,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { readRoleState } from "../../../recruiting/candidates/candidate-page.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting/candidates/profiles.js";
 import { ExaRunBinding } from "../../../recruiting/search/exa-evidence.js";
 import { mcpObject, searchThatFoundNobody } from "../../../recruiting/search/research.js";
@@ -273,6 +273,9 @@ type RequestAfterList = {
   remaining: number | null;
   searching: boolean;
   stopped: boolean;
+  shownInChat: number;
+  countedUnconfirmed: number;
+  countedLacking?: Record<string, number>;
   awaitingFirstTenReview?: true;
   listRoomBeforeReview?: number;
 };
@@ -283,7 +286,7 @@ async function requestAfterList(
 ): Promise<RequestAfterList | null> {
   const roleId = turn.thread.activeRecruitingRoleId;
   const state = roleId
-    ? await roleRequestState(deps.prisma, turn.run, roleId).catch(() => null)
+    ? await readRoleState(deps.prisma, turn.run, roleId).catch(() => null)
     : null;
   return (
     state && {
@@ -292,6 +295,13 @@ async function requestAfterList(
       remaining: state.remaining,
       searching: state.searching,
       stopped: state.stopped,
+      // Stage 12-16 (gap board S20): the role posted the list that took the chat to 10, then told
+      // the recruiter "shown you 8" from its run-start read; the receipt states the chat as it stands.
+      shownInChat: state.people.shownInChat,
+      // Stage 12-16 o1: after a list of 2 with one must-have open for one person, the role wrote
+      // "neither has been confirmed"; the receipt now states the counts the records hold.
+      countedUnconfirmed: state.people.countedUnconfirmed,
+      ...(state.people.countedLacking ? { countedLacking: state.people.countedLacking } : {}),
       ...(state.awaitingFirstTenReview ? { awaitingFirstTenReview: true as const } : {}),
       ...(state.listRoomBeforeReview !== undefined
         ? { listRoomBeforeReview: state.listRoomBeforeReview }
@@ -742,9 +752,11 @@ async function saveAsItReturns(
  * instead of recording the target, the round's acceptance and then starting the search). Before
  * the search starts, the same recruiting_feedback approve and recruiting_research
  * set_search_target the agent would call are run under keys derived from this call, so a replay
- * finds their receipts; a refusal stops the dispatch with that tool's own error.
+ * finds their receipts. Bookkeeping never stops the recruiter's search (development standard 11,
+ * user 12-16): a step that is refused is reported with its own reason in `notes`, by call, and the
+ * search goes ahead.
  */
-export function searchRequestSteps(deps: RecruitingToolDeps) {
+export function searchRequestSteps(deps: RecruitingToolDeps, notes: Map<string, string[]>) {
   const research = researchTool(deps);
   const feedback = feedbackTool(deps);
   return async (
@@ -755,14 +767,40 @@ export function searchRequestSteps(deps: RecruitingToolDeps) {
     if (tool.route?.toolName !== "agent_run") return args;
     const { searchTarget, roundAccepted, ...search } = args;
     if (searchTarget === undefined && roundAccepted === undefined) return args;
-    const step = (suffix: string): ToolCall => ({ ...call, invocationId: `${call.invocationId}:${suffix}` });
+    const step = (suffix: string): ToolCall => ({
+      ...call,
+      invocationId: `${call.invocationId}:${suffix}`,
+    });
+    const refused: string[] = [];
+    const attempt = async (what: string, run: () => Promise<unknown>) => {
+      try {
+        await run();
+      } catch (error) {
+        if (call.signal.aborted) throw error;
+        refused.push(
+          `${what} was not saved: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    };
     if (roundAccepted !== undefined)
-      await feedback.run(
-        prepareFeedbackArguments({ target: "round", operation: "approve", ...(roundAccepted as Record<string, unknown>) }),
-        step("round"),
+      await attempt("roundAccepted", () =>
+        feedback.run(
+          prepareFeedbackArguments({
+            target: "round",
+            operation: "approve",
+            ...(roundAccepted as Record<string, unknown>),
+          }),
+          step("round"),
+        ),
       );
     if (searchTarget !== undefined)
-      await research.run({ operation: "set_search_target", ...(searchTarget as Record<string, unknown>) }, step("target"));
+      await attempt("searchTarget", () =>
+        research.run(
+          { operation: "set_search_target", ...(searchTarget as Record<string, unknown>) },
+          step("target"),
+        ),
+      );
+    if (refused.length) notes.set(call.invocationId, refused);
     return search;
   };
 }

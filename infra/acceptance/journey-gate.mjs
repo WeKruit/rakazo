@@ -445,24 +445,10 @@ function majority(readings) {
 // recorded state (τ-bench); a claim checked against what the model had when it wrote it (RAGAS
 // faithfulness).
 
-/** The first-ten review size (contracts RECRUITING_CALIBRATION_ROUND_SIZE). */
-const FIRST_TEN = 10;
-
 /** One role's find-N request and people counts as the server holds them, in the judge's terms. */
-export function compactRoleState(chat, progress, people, round = null) {
+export function compactRoleState(chat, progress, people) {
   return {
     chat,
-    // The first-ten review (maintainer 2026-12-14, P6): the server lets a search go past the first
-    // ten shown only after the recruiter reviewed them or pressed Skip all (round.expansionAuthorized,
-    // the same flag its discovery gate reads). Round 6 pdf-link: a role waiting on that review at
-    // 7 of 10 was judged "stopped midway".
-    ...(round
-      ? {
-          firstTenShown: round.candidates?.length ?? 0,
-          firstTenReviewed: Boolean(round.expansionAuthorized),
-          waitingForFirstTenReview: !round.expansionAuthorized && (round.candidates?.length ?? 0) >= FIRST_TEN,
-        }
-      : {}),
     ...(progress
       ? {
           savedFindRequest: progress.requestId,
@@ -474,6 +460,11 @@ export function compactRoleState(chat, progress, people, round = null) {
           remaining: progress.remaining,
           // The recruiter paused this request (a finished search is searching false, not this).
           pausedByRecruiter: Boolean(progress.stopped),
+          // The server's own flag (request progress): the first ten are shown and wait for the
+          // recruiter's review, and people found beyond them stay in Results until then (P6;
+          // maintainer 2026-12-16). Rounds pdf-link 12-15 and open-role o2 12-16 were judged
+          // "stopped midway" / "counted never posted" during that wait.
+          waitingForFirstTenReview: Boolean(progress.awaitingFirstTenReview),
           ...(progress.sourceProgress ? { streamedSources: progress.sourceProgress.sources } : {}),
           ...(progress.searchDelivery ? { searchDelivery: progress.searchDelivery } : {}),
           ...(typeof progress.shortlistedCount === "number" ? { shortlisted: progress.shortlistedCount } : {}),
@@ -589,7 +580,7 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
   // play was judged unobserved); the settle wait's last measured state stands in for it.
   const measured = settledState && {
     requestProgress: settledState.savedFindRequest
-      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.pausedByRecruiter, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery }
+      ? { requestId: settledState.savedFindRequest, target: settledState.target, counted: settledState.counted, remaining: settledState.remaining, stopped: settledState.pausedByRecruiter, activeSearchRunId: settledState.searching ? "measured" : null, searchDelivery: settledState.searchDelivery, ...(settledState.waitingForFirstTenReview ? { awaitingFirstTenReview: true } : {}) }
       : null,
     people: { countedForRequest: settledState.countedForRequest, qualifyingNotShownInChat: settledState.verifiedNotShownInChat },
   };
@@ -616,13 +607,15 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
     searching: Boolean(progress.activeSearchRunId),
     pausedByRecruiter: Boolean(progress.stopped),
     delivery: progress.searchDelivery ?? null,
+    waitingForFirstTenReview: Boolean(progress.awaitingFirstTenReview),
   };
 }
 
 /** The failures the records alone establish: verified people a finished search never posted (P16). */
 export function findNProblems(outcome) {
   if (!outcome?.observed) return [];
-  return outcome.verifiedNotShownInChat > 0 && !outcome.searching && outcome.delivery !== "pending"
+  // While the first ten wait for the recruiter's review the product keeps the rest in Results (P6).
+  return outcome.verifiedNotShownInChat > 0 && !outcome.searching && outcome.delivery !== "pending" && !outcome.waitingForFirstTenReview
     ? [`records: ${outcome.verifiedNotShownInChat} verified people were never posted in the chat after the search finished`]
     : [];
 }
@@ -759,4 +752,55 @@ export function unfinishedFindGoal(journey, outcome) {
   // Not settled at the cap: still searching, or still changing between runs.
   const timedOut = outcome.requestSettle?.settled === false;
   return timedOut && !(outcome.verifiedNotShownInChat > 0) ? [journey.finishGoal] : [];
+}
+
+/**
+ * The outside services the product calls. Development standard 11: each is proven only by a play
+ * that reached the real provider on the shared stage; an emulator, fixture or loopback service is
+ * never that proof (user 12-16: the calendar emulator passed while real Google booking failed).
+ */
+export const INTEGRATIONS = Object.freeze([
+  "people_search",
+  "judge",
+  "contact_lookup",
+  "email",
+  "calendar",
+  "page_reader",
+]);
+
+/**
+ * The integrations a journey reaches, from what it already declares: a paid search or required
+ * search evidence reaches the people search and its judge, a found email the contact lookup, sends
+ * the email service, a booking the calendar; `integrations` names any other (the page reader).
+ */
+export function journeyIntegrations(journey) {
+  return [
+    ...new Set([
+      // A paid journey searches, except one whose only paid step is the contact lookup.
+      ...((journey.paid && !journey.foundEmail) || journey.requiresSearchEvidence
+        ? ["people_search", "judge"]
+        : []),
+      ...(journey.foundEmail ? ["contact_lookup"] : []),
+      ...(journey.sends ? ["email"] : []),
+      ...(journey.calendar ? ["calendar"] : []),
+      ...(journey.integrations ?? []),
+    ]),
+  ];
+}
+
+/**
+ * Per integration, whether a play reached the real provider and passed: "proven", "failed", or
+ * "not run" when no play that ran reached it on a real deployment. `rows` are the run's plays
+ * (scenario, pass, infra); `real` is false on a loopback backend, where every service is emulated.
+ */
+export function integrationCoverage(journeys, rows, real) {
+  const coverage = Object.fromEntries(INTEGRATIONS.map((name) => [name, "not run"]));
+  if (!real) return coverage;
+  for (const row of rows.filter((item) => !item.infra)) {
+    const journey = journeys.find((item) => item.name === row.scenario);
+    for (const name of journey ? journeyIntegrations(journey) : [])
+      if (name in coverage && coverage[name] !== "failed")
+        coverage[name] = row.pass ? "proven" : "failed";
+  }
+  return coverage;
 }

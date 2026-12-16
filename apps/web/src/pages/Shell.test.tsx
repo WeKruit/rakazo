@@ -5872,6 +5872,8 @@ describe("chat open latency with 300 ms reads", () => {
   };
   async function openSlowly(options: Parameters<typeof renderFeedbackShell>[2] = {}) {
     const view = await renderFeedbackShell("bot", undefined, { openFeedback: false, ...options });
+    // Only time the RPCs, including when this test starts with a cold chat bundle.
+    await act(async () => vi.dynamicImportSettled());
     vi.useFakeTimers();
     const get = shellApi.get.getMockImplementation()!;
     shellApi.get.mockImplementation(
@@ -5962,6 +5964,26 @@ describe("chat open latency with 300 ms reads", () => {
       { botId: "bot-2", cursor: 1 },
       expect.anything(),
     );
+  });
+
+  it("paints a saved chat but asks the server again for a previously predicted reply", async () => {
+    const view = await openSlowly();
+    vi.spyOn(savedThreads, "read").mockResolvedValue({
+      threadId: "thread-2",
+      botId: "bot-2",
+      cursor: 1,
+      olderCursor: null,
+      run: null,
+      messages: [sourcerReply],
+      needsDraftRefresh: true,
+    });
+    vi.mocked(rpc.threads.head).mockResolvedValue({ threadId: "thread-2", cursor: 1 });
+    await view.navigate("/app/bot-2");
+    expect(await msUntil("Sourcer found two leads")).toBe(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LATENCY * 2);
+    });
+    expect(shellApi.get).toHaveBeenCalledWith({ botId: "bot-2" }, expect.anything());
   });
 
   it("reads the whole saved chat again when too much changed", async () => {
