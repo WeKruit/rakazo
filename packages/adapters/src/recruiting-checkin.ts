@@ -278,16 +278,27 @@ async function mailboxRepliesSince(
   const replies: CheckinReply[] = [];
   let complete = true;
   const inbox = (page: Parameters<typeof getRecruitingCorrespondence>[6]) =>
-    getRecruitingCorrespondence(deps.prisma, actor, target, "inbox", undefined, undefined, page, {
-      connectors: deps.connector,
-      jobs: deps.jobs,
-      artifacts: deps.artifacts,
-      signal,
-      reauthorize: async () => target,
-    });
+    getRecruitingCorrespondence(
+      deps.prisma,
+      actor,
+      target,
+      "inbox",
+      undefined,
+      undefined,
+      { ...page, waitForMail: true },
+      {
+        connectors: deps.connector,
+        jobs: deps.jobs,
+        artifacts: deps.artifacts,
+        signal,
+        reauthorize: async () => target,
+      },
+    );
   for (let cursor: string | undefined, pages = 0; ; pages++) {
     const read = await inbox({ limit: 50, ...(cursor ? { cursor } : {}) });
-    if (read.status === "failed") throw new Error("mailbox read failed");
+    // A failed mail service read leaves its connection's check issue, even when saved mail fills the answer.
+    if (read.status === "failed" || read.connections.some((connection) => connection.checkIssue))
+      throw new Error("mailbox read failed");
     if (read.roleId !== roleId) throw new Error("The mailbox read belongs to another role.");
     const history = read.emails.filter((email) => !observedInbound(email));
     if (history.length) {
@@ -526,8 +537,16 @@ export async function startRecruitingCheckin(
     since,
     new Date(now - OVERLAP_MS).toISOString(),
   );
-  if (!read.readCount) return skipped("read failed");
   const { unread } = read;
+  // A source whose read failed is retried with the job queue's own backoff instead of waiting for
+  // the next sweep (hours away, or off): a push can come before the mail service answers.
+  const retryUnread = () => {
+    if (read.failed.length) throw new Error(`Check-in read failed: ${read.failed.join(", ")}`);
+  };
+  if (!read.readCount) {
+    skipped("read failed");
+    return retryUnread();
+  }
   const rows = read.rows.filter((mail) => !role || !observedInbound(mail));
   let stored = true;
   for (let offset = 0; offset < rows.length; offset += 200)
@@ -574,7 +593,8 @@ export async function startRecruitingCheckin(
   });
   if (!left.length && !(unread.length && unreadChanged)) {
     if (stored) await read.checkpoint();
-    return skipped(fresh.length ? "only automatic replies" : "nothing new");
+    skipped(fresh.length ? "only automatic replies" : "nothing new");
+    return retryUnread();
   }
   const named = recipientNames(calls);
   // Each replier's record in the role, so the reply is drafted against it.
@@ -650,11 +670,15 @@ export async function startRecruitingCheckin(
     return submitted?.sessionId ?? null;
   });
   if (stored && people.length === left.length) await read.checkpoint();
-  if (!sessionId) return skipped("already started");
+  if (!sessionId) {
+    skipped("already started");
+    return retryUnread();
+  }
   getLogger().info("recruiting.checkin.started", {
     sessionId,
     roleId: role?.id ?? null,
     replies: left.length,
   });
   await deps.events.wakeSessions([sessionId]);
+  retryUnread();
 }

@@ -1173,6 +1173,8 @@ export async function getRecruitingCorrespondence(
     shared?: AccountCorrespondenceReads;
     /** The caller shows only the role's interviews (Home): mail outcomes and imported history are not read. */
     eventsOnly?: boolean;
+    /** A background reader (the reply check-in) waits for the mail service instead of answering from saved mail. */
+    waitForMail?: boolean;
     savedReceipts?: {
       /** Worker-only exact receipt selection; the canonical owner/thread fences still apply. */
       effectId?: string;
@@ -1372,7 +1374,7 @@ export async function getRecruitingCorrespondence(
               }
             : {}),
         };
-        if (view === "inbox")
+        if (view === "inbox" && !page.waitForMail)
           await refreshInboxBehindSavedMail(
             (live, signal) =>
               refreshRecruitingCorrespondence(
