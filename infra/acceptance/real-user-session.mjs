@@ -546,6 +546,8 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
         // card is its reply, with no words of its own.
         roleCard: Boolean(roleLinkOf(message)),
         roleCardTitle: roleLinkOf(message)?.title,
+        // Files the message posts, as the page shows them (name only; the content is a record).
+        files: (message.blocks ?? []).filter((block) => block.kind === "file").map((block) => block.name),
         ...(includeReplySources && roleLinkOf(message)
           ? { roleCardGroupId: roleLinkOf(message).groupId }
           : {}),
