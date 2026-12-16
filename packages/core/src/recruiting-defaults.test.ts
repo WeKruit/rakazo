@@ -143,7 +143,18 @@ describe("recruitingAgentScope", () => {
     expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work", "memory", "request_connection"]));
     // Staging 12-15: a pasted careers page got "I can't open web pages"; it reads links as it reads files.
     expect(kruit?.tools).toEqual(expect.arrayContaining(["artifact_read", "web_fetch"]));
-    for (const work of ["recruiting_feedback", "recruiting_role", "stop_work", "web_search", "shell", "write_file"])
+    // Stage 12-16: with reminders here Kruit set reminders and stars itself and also forwarded
+    // them, so the role set them again; role actions are the role's (user card 12-15 00:42).
+    for (const work of [
+      "recruiting_feedback",
+      "recruiting_role",
+      "recruiting_reminders",
+      "recruiting_notes",
+      "stop_work",
+      "web_search",
+      "shell",
+      "write_file",
+    ])
       expect(kruit?.tools).not.toContain(work);
   });
 

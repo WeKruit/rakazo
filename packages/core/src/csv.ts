@@ -136,3 +136,53 @@ export const CONTACTS_CSV_HEADER = [
   "Last contacted",
   "Last replied",
 ] as const;
+
+/** One person in a client hand-off file, as the recruiter edited it. */
+export interface ClientHandoffExportRow {
+  name: string | null;
+  title: string | null;
+  company: string | null;
+  location: string | null;
+  linkedinUrl: string | null;
+  whyRecommended: string | null;
+  toConfirm: readonly string[];
+  notMet: readonly string[];
+  /** False writes "Not checked" in To confirm, so an unknown never reads as clear. */
+  requirementsChecked: boolean;
+  evidenceDate: string | null;
+}
+
+/** The client hand-off columns, in order; the caller supplies the header words. */
+export function clientHandoffCsv(
+  people: readonly ClientHandoffExportRow[],
+  header: readonly string[] = CLIENT_HANDOFF_CSV_HEADER,
+  notChecked = "Not checked",
+): string {
+  return writeCsv([
+    header,
+    ...people.map((person) => [
+      person.name,
+      person.title,
+      person.company,
+      person.location,
+      person.linkedinUrl,
+      person.whyRecommended,
+      person.requirementsChecked ? person.toConfirm.join("; ") : notChecked,
+      person.notMet.join("; "),
+      person.evidenceDate?.slice(0, 10),
+    ]),
+  ]);
+}
+
+/** The client hand-off's English header, for exports made from chat. */
+export const CLIENT_HANDOFF_CSV_HEADER = [
+  "Name",
+  "Current role",
+  "Company",
+  "Location",
+  "LinkedIn",
+  "Why recommended",
+  "To confirm",
+  "Not met",
+  "Evidence date",
+] as const;

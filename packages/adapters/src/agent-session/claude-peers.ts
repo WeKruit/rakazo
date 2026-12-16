@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { getLogger } from "@rakazo/logging";
 import { recruitingBotKey } from "@rakazo/core";
 import {
+  createRepos,
   ensureConversationSession,
   nativeRecruiterDeliveryKey,
   type Prisma,
@@ -576,6 +577,7 @@ export async function openClaudePeer(scope: PeerScope) {
       label: string,
       source: RecruiterSource,
       show?: (role: { groupId: string; title: string; openingRequestMessageId?: string; openedFromClientNonce?: string }) => Promise<unknown>,
+      client?: string,
     ) {
       if (!home || !source?.messageId || !label.trim())
         throw new Error("A role needs a recruiter request in Kruit.");
@@ -594,6 +596,16 @@ export async function openClaudePeer(scope: PeerScope) {
       });
       if (!opened.group.thread || !opened.roleId)
         throw new Error("The role conversation could not be opened.");
+      // Filed under its client through the same write as the sidebar's Client menu.
+      const filedUnder = client
+        ? await createRepos(prisma)
+            .createBotSection(actor, { groupId: opened.group.id, name: client })
+            .then((section) => section.name)
+            .catch((error: unknown) => {
+              getLogger().warn("recruiting.role.client_failed", { groupId: opened.group.id, error: String(error) });
+              return undefined;
+            })
+        : undefined;
       const targetId = opened.group.thread.id;
       await copyRecruiterMessageToRole(
         {
@@ -629,6 +641,7 @@ export async function openClaudePeer(scope: PeerScope) {
         groupId: opened.group.id,
         threadId: targetId,
         roleId: opened.roleId,
+        client: filedUnder ?? null,
       };
     },
   };

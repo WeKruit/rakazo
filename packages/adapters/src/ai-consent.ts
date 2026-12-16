@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
-import { suggestionModel } from "./agent-session/claude-prompt-suggestion.js";
+import { DRAFT_WINDOW, suggestionModel } from "./agent-session/claude-prompt-suggestion.js";
 import { localBaseUrl } from "./pi-local-provider.js";
 import { listPiCatalog } from "./pi-models.js";
 import { voiceCatalogEntry } from "./voice-factory.js";
 
 const PRIVACY_URLS: Record<string, string> = {
-  "cloudflare-workers-ai": "https://www.cloudflare.com/privacypolicy/",
   cursor: "https://cursor.com/privacy",
   openrouter: "https://openrouter.ai/privacy",
   openai: "https://openai.com/policies/privacy-policy/",
@@ -58,6 +57,16 @@ function recipientName(provider: string, use: AiDataUse) {
 export function recruitingDraftModel() {
   const model = suggestionModel(process.env.RAKAZO_REPLY_SUGGESTIONS ?? "openai");
   if (!model) return null;
-  const recipient = aiRecipient({ provider: model.provider, modelId: model.id, use: "model" });
-  return recipient ? { model, recipient } : null;
+  const recipient = aiRecipient({
+    provider: model.provider,
+    modelId: model.id,
+    use: "model",
+  });
+  if (!recipient) return null;
+  // Chat consent alone must never opt someone into sharing history for predictions.
+  const detail = `${model.id} · Tab suggestions share up to ${DRAFT_WINDOW} recent text messages in this chat with OpenAI. These can include candidate details.`;
+  const key = createHash("sha256")
+    .update(JSON.stringify([recipient.key, detail]))
+    .digest("hex");
+  return { model, recipient: { ...recipient, detail, key } };
 }

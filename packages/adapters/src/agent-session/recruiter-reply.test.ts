@@ -5,8 +5,8 @@ import { suggestRecruiterReply } from "./recruiter-reply.js";
 import type { SessionDriverDeps } from "./session-driver.js";
 
 const model = vi.hoisted(() => ({
-  provider: "cloudflare-workers-ai",
-  id: "@cf/ibm-granite/granite-4.0-h-micro",
+  provider: "openai",
+  id: "gpt-6-luna",
 }));
 const complete = vi.hoisted(() => vi.fn());
 const usage = vi.hoisted(() => vi.fn());
@@ -26,32 +26,46 @@ afterEach(() => {
 });
 
 it("binds billing, consent, provider and the public draft to one account and one run", async () => {
-  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "fixture-account");
-  vi.stubEnv("CLOUDFLARE_API_KEY", "fixture-secret");
+  connect.mockResolvedValue({ ...model, apiKey: "fixture-secret" });
   const append = vi.fn();
   const consent = vi.fn().mockResolvedValue({ version: AI_DISCLOSURE_VERSION });
   const spend = vi.fn().mockResolvedValue(null);
-  const latest = vi
-    .fn()
-    .mockResolvedValue({
+  const latest = vi.fn().mockResolvedValue([
+    {
       id: "answer",
       role: "bot",
       botId: "b",
       piEntryId: "e",
       runId: "r",
       blocks: [{ kind: "text", text: "Four matches." }],
-    });
+    },
+    {
+      id: "ask",
+      role: "user",
+      blocks: [{ kind: "text", text: "Show me matches." }],
+    },
+  ]);
   const deps = {
     load: { readAccountSpend: spend },
-    prisma: { message: { findFirst: latest }, aiDataConsent: { findUnique: consent } },
+    prisma: {
+      message: { findMany: latest },
+      sessionInput: { findMany: vi.fn().mockResolvedValue([]) },
+      aiDataConsent: { findUnique: consent },
+    },
     projection: { events: { append } },
   } as unknown as SessionDriverDeps;
-  const key = { userId: "u", spaceId: "s", threadId: "t", botId: "b" } as ConversationSessionKey;
+  const key = {
+    userId: "u",
+    spaceId: "s",
+    threadId: "t",
+    botId: "b",
+    sessionId: "session",
+  } as ConversationSessionKey & { sessionId: string };
   const run = () =>
     suggestRecruiterReply(
       deps,
       key,
-      { runId: "r", question: "Show me matches.", entryId: "e" },
+      { runId: "r", messageId: "ask", entryId: "e" },
       [],
       new AbortController().signal,
     );
@@ -61,10 +75,23 @@ it("binds billing, consent, provider and the public draft to one account and one
   spend.mockResolvedValueOnce({ capUsd: 1, spentUsd: 1, reached: true });
   await run();
   expect(complete).not.toHaveBeenCalled();
+  expect(latest).not.toHaveBeenCalled();
+  expect(connect).not.toHaveBeenCalled();
+  connect.mockResolvedValueOnce({
+    ...model,
+    apiKey: "fixture-secret",
+    baseUrl: "https://other.example/v1",
+  });
+  await run();
+  expect(complete).not.toHaveBeenCalled();
   expect(consent).toHaveBeenCalledWith(
     expect.objectContaining({
       where: {
-        userId_spaceId_recipientKey: { userId: "u", spaceId: "s", recipientKey: "recipient" },
+        userId_spaceId_recipientKey: {
+          userId: "u",
+          spaceId: "s",
+          recipientKey: "recipient",
+        },
       },
     }),
   );
@@ -85,14 +112,27 @@ it("binds billing, consent, provider and the public draft to one account and one
     expect.objectContaining({
       maxTokens: 80,
       maxRetries: 0,
-      env: { CLOUDFLARE_ACCOUNT_ID: "fixture-account" },
+      samplingParams: {
+        store: false,
+        text: { format: { type: "json_object" } },
+      },
     }),
   );
-  expect(connect).not.toHaveBeenCalled();
+  expect(connect).toHaveBeenCalledWith(
+    expect.anything(),
+    { userId: "u", spaceId: "s" },
+    "openai",
+    "gpt-6-luna",
+    expect.any(Function),
+  );
   expect(usage).toHaveBeenCalledWith(
     expect.anything(),
     { ...key, runId: "r" },
-    expect.objectContaining({ costUsd: 0.000004, callId: "draft:e", provider: model.provider }),
+    expect.objectContaining({
+      costUsd: 0.000004,
+      callId: "draft:e",
+      provider: model.provider,
+    }),
   );
   expect(append).toHaveBeenCalledExactlyOnceWith({
     type: "thread.suggestion",

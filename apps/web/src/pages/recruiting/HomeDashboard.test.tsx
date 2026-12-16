@@ -12,7 +12,9 @@ const roleOutreach = vi.hoisted(() => vi.fn());
 const roleCampaign = vi.hoisted(() => vi.fn());
 const correspondence = vi.hoisted(() => vi.fn());
 const overview = vi.hoisted(() => vi.fn());
-const listReminders = vi.hoisted(() => vi.fn());
+const readToday = vi.hoisted(() => vi.fn());
+const markHandled = vi.hoisted(() => vi.fn());
+const clearFailedSend = vi.hoisted(() => vi.fn());
 const updateReminder = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/rpc", () => ({
   rpc: {
@@ -22,7 +24,8 @@ vi.mock("../../lib/rpc", () => ({
       roleCampaign,
       correspondence,
       overview,
-      reminders: { list: listReminders, update: updateReminder },
+      today: { read: readToday, markHandled, clearFailedSend },
+      reminders: { update: updateReminder },
     },
   },
 }));
@@ -32,6 +35,7 @@ vi.mock("../../lib/read-retry", () => ({
 }));
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
+  Plural: ({ value, other }: { value: number; other: string }) => other.replace("#", String(value)),
   useLingui: () => ({
     t: (parts: TemplateStringsArray, ...values: unknown[]) =>
       parts.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
@@ -60,6 +64,38 @@ let serverGroups: readonly Group[] = groups;
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const onOpenRole = vi.fn();
+const onNavigate = vi.fn();
+const reminder = (id: string, title: string, roleId: string | null, dueAt: string, extra = {}) => ({
+  kind: "reminder" as const,
+  roleTitle: null,
+  reminder: {
+    id,
+    roleId,
+    candidateKey: null,
+    title,
+    note: null,
+    dueAt,
+    status: "open" as const,
+    completedAt: null,
+    createdBy: "user" as const,
+    createdAt: "2026-10-01T00:00:00Z",
+    noReply: null,
+    outcome: null,
+    ...extra,
+  },
+});
+const today = (
+  now: unknown[] = [],
+  later: unknown[] = [],
+  unavailable: string[] = [],
+  starredWithoutNextStep: unknown[] = [],
+) => ({
+  now,
+  later,
+  starredWithoutNextStep,
+  unavailable,
+  checkedAt: "2026-12-15T00:00:00Z",
+});
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -78,7 +114,7 @@ beforeEach(() => {
   });
   roleOutreach.mockResolvedValue({ contacted: 2, replied: 1 });
   roleCampaign.mockResolvedValue({ status: "none", serverId: null, campaign: null, leads: [] });
-  listReminders.mockResolvedValue({ items: [], overdueCount: 0 });
+  readToday.mockResolvedValue(today());
   overview.mockImplementation(async (_input: unknown, options: unknown) =>
     streamRecruitingOverview(
       serverGroups.filter((group) => !group.archivedAt),
@@ -124,7 +160,13 @@ async function render(props: Partial<Parameters<typeof HomeDashboard>[0]> = {}) 
   serverGroups = props.groups ?? groups;
   await act(async () => {
     root.render(
-      <HomeDashboard userName="Ada Lovelace" groups={groups} onOpenRole={onOpenRole} {...props} />,
+      <HomeDashboard
+        userName="Ada Lovelace"
+        groups={groups}
+        onOpenRole={onOpenRole}
+        onNavigate={onNavigate}
+        {...props}
+      />,
     );
   });
 }
@@ -157,7 +199,7 @@ it("opens Home while the roster is pending and only confirms an empty roster aft
 
 it("shows skeletons while the overview loads", async () => {
   getWorkspace.mockReturnValue(new Promise(() => undefined));
-  listReminders.mockReturnValue(new Promise(() => undefined));
+  readToday.mockReturnValue(new Promise(() => undefined));
   await render();
   expect(text()).toContain("Hello, Ada");
   expect(container.querySelectorAll('[role="status"]')).toHaveLength(2);
@@ -269,21 +311,131 @@ it("opens a recent role, newest first", async () => {
   expect(onOpenRole).toHaveBeenCalledWith("g2");
 });
 
-it("lists the roles waiting on the recruiter and opens one", async () => {
+it("lists everything waiting on the recruiter in one Today count and opens each", async () => {
+  readToday.mockResolvedValue(
+    today([
+      reminder("late", "Send Ada the brief", null, "2020-01-01T00:00:00Z"),
+      {
+        kind: "reply",
+        roleId: "role-thread-g1",
+        roleTitle: "Staff Engineer",
+        threadKey: "thread-key",
+        providerMessageId: "m1",
+        from: "Casey <casey@example.com>",
+        subject: "Salary?",
+        at: "2026-12-15T10:00:00Z",
+      },
+      {
+        kind: "card",
+        card: "approval",
+        messageId: "msg-1",
+        groupId: "g2",
+        groupName: "Product Designer",
+        roleId: "role-thread-g2",
+        title: "Send first email to Ben",
+        at: "2026-12-15T09:00:00Z",
+      },
+    ]),
+  );
+  markHandled.mockResolvedValue({ ok: true });
   await render();
-  expect(container.querySelector('[aria-label="Needs your attention"]')).toBeNull();
-  const waiting = [
-    { ...groups[0]!, attention: "approval" as const },
-    { ...groups[1]!, attention: "question" as const },
-  ];
-  await render({ groups: waiting });
-  const rows = [...container.querySelectorAll('[aria-label="Needs your attention"] button')];
-  expect(rows.map((item) => item.textContent)).toEqual([
-    expect.stringContaining("Needs approval"),
-    expect.stringContaining("Needs your response"),
-  ]);
-  await act(async () => (rows[0] as HTMLButtonElement).click());
-  expect(onOpenRole).toHaveBeenCalledWith("g1");
+  const list = container.querySelector('ul[aria-label="Today"]')!;
+  expect(container.querySelector("h2")?.textContent).toBeDefined();
+  expect(text()).toContain("Today3");
+  expect(list.children).toHaveLength(3);
+  await act(async () => button("Send first email to Ben").click());
+  expect(onNavigate).toHaveBeenCalledWith("/app/g/g2?view=conversation&m=msg-1");
+  await act(async () => button("wrote back").click());
+  expect(onNavigate).toHaveBeenLastCalledWith(
+    "/app?view=inbox&role=role-thread-g1&mailThread=thread-key&mailMessage=m1",
+  );
+  await act(async () => button("No reply needed").click());
+  expect(markHandled).toHaveBeenCalledWith({
+    threadKey: "thread-key",
+    throughIncomingAt: "2026-12-15T10:00:00Z",
+  });
+  expect(text()).toContain("Today2");
+});
+
+it("counts an approved send that failed, and lists starred people and started drafts apart", async () => {
+  localStorage.setItem(
+    "rakazo.cardDraft.review:role-thread-g1:1",
+    JSON.stringify({ index: 2, marks: { a: { mark: "good" }, b: { mark: "not_fit" }, c: {} } }),
+  );
+  localStorage.setItem(
+    "rakazo.cardDraft.note:new:role-thread-g2:sourced:linkedin:/in/ada",
+    JSON.stringify("Call went well"),
+  );
+  localStorage.setItem("rakazo.cardDraft.msg-1:0", JSON.stringify({ answer: "half" }));
+  readToday.mockResolvedValue(
+    today(
+      [
+        {
+          kind: "failed_send",
+          effectId: "effect-1",
+          messageId: "msg-9",
+          groupId: "g1",
+          groupName: "Staff Engineer",
+          roleId: "role-thread-g1",
+          title: "Send first email to Kai",
+          at: "2026-12-15T09:00:00Z",
+        },
+        {
+          kind: "card",
+          card: "question",
+          messageId: "msg-1",
+          groupId: "g2",
+          groupName: "Product Designer",
+          roleId: "role-thread-g2",
+          title: "Which city?",
+          at: "2026-12-15T09:00:00Z",
+        },
+      ],
+      [],
+      [],
+      [
+        {
+          candidateKey: "sourced:linkedin:/in/ben",
+          roleId: null,
+          roleTitle: "Product Designer",
+          groupId: "g2",
+          name: "Ben Ray",
+          reason: "Great portfolio",
+          starredAt: "2026-12-15T08:00:00Z",
+        },
+      ],
+    ),
+  );
+  clearFailedSend.mockResolvedValue({ ok: true });
+  try {
+    await render();
+    expect(text()).toContain("Today2");
+    expect(container.querySelector('ul[aria-label="Today"]')?.textContent).toContain("Draft");
+    const starred = container.querySelector('ul[aria-label="Starred, no next step"]')!;
+    expect(starred.textContent).toContain("Ben Ray");
+    expect(starred.textContent).toContain("Keep warm · Great portfolio");
+    await act(async () => button("Ben Ray").click());
+    expect(onNavigate).toHaveBeenLastCalledWith(
+      "/app/g/g2?view=contacts&detail=contact.sourced%3Alinkedin%3A%2Fin%2Fben",
+    );
+    const drafts = container.querySelector('ul[aria-label="Continue where you left off"]')!;
+    expect(drafts.textContent).toContain("Review of the first people · 2 marked");
+    expect(drafts.textContent).toContain("A note you started");
+    await act(async () => button("Didn't send").click());
+    expect(onNavigate).toHaveBeenLastCalledWith("/app/g/g1?view=conversation&m=msg-9");
+    await act(async () => button("Clear Send first email to Kai").click());
+    expect(clearFailedSend).toHaveBeenCalledWith({ effectId: "effect-1" });
+    expect(text()).toContain("Today1");
+  } finally {
+    localStorage.clear();
+  }
+});
+
+it("never reports an empty Today when a source could not be read", async () => {
+  readToday.mockResolvedValue(today([], [], ["mail"]));
+  await render();
+  expect(text()).toContain("Could not read email. The list may be missing items.");
+  expect(text()).not.toContain("Nothing needs you right now.");
 });
 
 it("shows an error with retry when no role can be read", async () => {
@@ -313,57 +465,31 @@ it("shows an empty overview when no role is bound yet", async () => {
   expect(listCandidates).not.toHaveBeenCalled();
 });
 
-it("lists open tasks overdue first and marks one done", async () => {
-  listReminders.mockResolvedValue({
-    overdueCount: 1,
-    items: [
-      {
-        id: "later",
-        roleId: "role-thread-g1",
-        candidateKey: null,
-        title: "Check in with Ben",
-        note: null,
-        dueAt: "2999-01-01T00:00:00Z",
-        status: "open",
-        completedAt: null,
-        createdBy: "agent",
-        createdAt: "2026-10-01T00:00:00Z",
-      },
-      {
-        id: "late",
-        roleId: null,
-        candidateKey: null,
-        title: "Send Ada the brief",
-        note: null,
-        dueAt: "2020-01-01T00:00:00Z",
-        status: "open",
-        completedAt: null,
-        createdBy: "user",
-        createdAt: "2019-12-01T00:00:00Z",
-      },
-    ],
-  });
+it("marks a due reminder done and lists later ones apart", async () => {
+  readToday.mockResolvedValue(
+    today(
+      [reminder("late", "Send Ada the brief", null, "2020-01-01T00:00:00Z")],
+      [reminder("later", "Check in with Ben", "role-thread-g1", "2999-01-01T00:00:00Z")],
+    ),
+  );
   updateReminder.mockResolvedValue({});
   await render();
-  expect(listReminders).toHaveBeenCalledWith({ status: "open" });
-  const items = [...container.querySelectorAll('ul[aria-label="Your tasks"] li')];
-  expect(items.map((item) => item.querySelector("p")?.textContent)).toEqual([
-    "Send Ada the brief",
-    "Check in with Ben",
-  ]);
-  expect(items[0]!.textContent).toContain("Overdue");
-  expect(items[1]!.textContent).toContain("Staff Engineer");
+  expect(container.querySelector('ul[aria-label="Today"]')?.textContent).toContain("Overdue");
+  const later = container.querySelector('ul[aria-label="Later"]')!;
+  expect(later.textContent).toContain("Check in with Ben");
+  expect(later.textContent).toContain("Staff Engineer");
   await act(async () => button("Mark Send Ada the brief done").click());
   expect(updateReminder).toHaveBeenCalledWith({ id: "late", status: "done" });
   expect(text()).not.toContain("Send Ada the brief");
+  expect(text()).toContain("Nothing needs you right now.");
 });
 
-it("shows a retry when tasks cannot load", async () => {
-  listReminders.mockRejectedValueOnce(new Error("down"));
+it("shows a retry when Today cannot load", async () => {
+  readToday.mockRejectedValueOnce(new Error("down"));
   await render();
-  expect(text()).toContain("Could not load your tasks.");
+  expect(text()).toContain("Could not load Today.");
   await act(async () => button("Retry").click());
-  expect(text()).toContain("No open tasks.");
+  expect(text()).toContain("Nothing needs you right now.");
 });
 
 it("filters project totals, recent roles, and tasks without starting more reads", async () => {
@@ -371,25 +497,16 @@ it("filters project totals, recent roles, and tasks without starting more reads"
     items: [{ shortlisted: true, shortlistedAt: new Date().toISOString() }],
     total: roleId === "role-thread-g1" ? 3 : 7,
   }));
-  listReminders.mockResolvedValue({
-    items: [
-      {
-        id: "one",
-        title: "First project task",
-        roleId: "role-thread-g1",
-        status: "open",
-        dueAt: "2999-01-01",
-      },
-      {
-        id: "two",
-        title: "Second project task",
-        roleId: "role-thread-g2",
-        status: "open",
-        dueAt: "2999-01-01",
-      },
-      { id: "personal", title: "Personal task", roleId: null, status: "open", dueAt: "2999-01-01" },
-    ],
-  });
+  readToday.mockResolvedValue(
+    today(
+      [],
+      [
+        reminder("one", "First project task", "role-thread-g1", "2999-01-01T00:00:00Z"),
+        reminder("two", "Second project task", "role-thread-g2", "2999-01-01T00:00:00Z"),
+        reminder("personal", "Personal task", null, "2999-01-01T00:00:00Z"),
+      ],
+    ),
+  );
   await render();
   expect(container.querySelector('[aria-label="Outreach funnel"] li')?.textContent).toBe(
     "Shortlisted10 ",
@@ -403,13 +520,13 @@ it("filters project totals, recent roles, and tasks without starting more reads"
       (item) => item.textContent,
     ),
   ).toEqual([expect.stringContaining("Product Designer")]);
-  const tasks = container.querySelector('ul[aria-label="Your tasks"]')!;
+  const tasks = container.querySelector('ul[aria-label="Later"]')!;
   expect(tasks.textContent).toContain("Second project task");
   expect(tasks.textContent).not.toContain("First project task");
   expect(tasks.textContent).not.toContain("Personal task");
   expect(getWorkspace).toHaveBeenCalledTimes(2);
   expect(listCandidates).toHaveBeenCalledTimes(2);
-  expect(listReminders).toHaveBeenCalledTimes(1);
+  expect(readToday).toHaveBeenCalledTimes(1);
   await select("Project", "");
   expect(text()).toContain("Personal task");
 });

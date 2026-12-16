@@ -176,6 +176,20 @@ import {
   UpdateRecruitingReminderInput,
 } from "./recruiting.js";
 import {
+  ListRecruitingCandidateFocusInput,
+  ListRecruitingCandidateFocusOutput,
+  ListRecruitingContactTouchesInput,
+  ListRecruitingContactTouchesOutput,
+  LogRecruitingContactTouchInput,
+  RecruitingCandidateFocusSchema,
+  RecruitingClientHandoffInput,
+  RecruitingClientHandoffOutput,
+  RecruitingContactSummaryInput,
+  RecruitingContactSummarySchema,
+  RecruitingContactTouchSchema,
+  SetRecruitingCandidateFocusInput,
+} from "./recruiting-follow-up.js";
+import {
   RecruitingAccountViewInputSchema,
   RecruitingAccountViewOutputSchema,
 } from "./recruiting-account.js";
@@ -202,6 +216,11 @@ import {
   GlobalRecruitingInboxOutputSchema,
   GlobalRecruitingInboxSummaryOutputSchema,
 } from "./recruiting-global-inbox.js";
+import {
+  ClearRecruitingFailedSendInput,
+  MarkRecruitingThreadHandledInput,
+  RecruitingTodayOutputSchema,
+} from "./recruiting-today.js";
 import {
   ListRecruitingInboxInputSchema,
   MarkRecruitingInboxInputSchema,
@@ -1143,6 +1162,15 @@ export const appContract = {
         .input(RecordRecruitingInterviewOutcomeInput)
         .output(RecruitingInterviewOutcomeRecordSchema),
     },
+    today: {
+      read: oc.output(RecruitingTodayOutputSchema),
+      markHandled: oc
+        .input(MarkRecruitingThreadHandledInput)
+        .output(z.strictObject({ ok: z.literal(true) })),
+      clearFailedSend: oc
+        .input(ClearRecruitingFailedSendInput)
+        .output(z.strictObject({ ok: z.literal(true) })),
+    },
     reminders: {
       list: oc.input(ListRecruitingRemindersInput).output(ListRecruitingRemindersOutput),
       create: oc.input(CreateRecruitingReminderInput).output(RecruitingReminderSchema),
@@ -1150,6 +1178,18 @@ export const appContract = {
       delete: oc
         .input(DeleteRecruitingReminderInput)
         .output(z.strictObject({ ok: z.literal(true) })),
+    },
+    focus: {
+      list: oc.input(ListRecruitingCandidateFocusInput).output(ListRecruitingCandidateFocusOutput),
+      set: oc
+        .input(SetRecruitingCandidateFocusInput)
+        .output(z.strictObject({ item: RecruitingCandidateFocusSchema.nullable() })),
+    },
+    clientHandoff: oc.input(RecruitingClientHandoffInput).output(RecruitingClientHandoffOutput),
+    touches: {
+      list: oc.input(ListRecruitingContactTouchesInput).output(ListRecruitingContactTouchesOutput),
+      log: oc.input(LogRecruitingContactTouchInput).output(RecruitingContactTouchSchema),
+      summary: oc.input(RecruitingContactSummaryInput).output(RecruitingContactSummarySchema),
     },
     notes: {
       materials: oc.input(ListCandidateMaterialsInput).output(ListCandidateMaterialsOutput),

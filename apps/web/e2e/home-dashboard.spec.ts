@@ -54,7 +54,7 @@ for (const { width, height } of [
     await expect(funnel.locator('[style*="height"]')).toHaveCount(0);
     await captureScreenshot(page, testInfo, `home-${width}`);
     if (width === 390) {
-      await page.getByRole("heading", { name: "Your tasks", exact: true }).scrollIntoViewIfNeeded();
+      await page.getByRole("heading", { name: /^Today/ }).scrollIntoViewIfNeeded();
       await captureScreenshot(page, testInfo, "home-tasks-390");
     }
     await page.getByRole("combobox", { name: "Shortlist period" }).selectOption("8");
@@ -91,14 +91,15 @@ for (const { width, height } of [
             .opened,
       ),
     ).toBe("g1");
-    await expect(page.getByRole("list", { name: "Your tasks" })).toContainText(
+    await expect(page.getByRole("list", { name: "Today", exact: true })).toContainText(
       "Review the platform shortlist",
     );
-    await expect(page.getByRole("list", { name: "Your tasks" })).not.toContainText(
-      "Prepare design interview questions",
+    await expect(page.getByRole("list", { name: "Later", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("list", { name: "Starred, no next step" })).toContainText(
+      "Riley Example",
     );
     await page.getByRole("button", { name: "Mark Review the platform shortlist done" }).click();
-    await expect(page.getByText("No open tasks.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
     await project.selectOption("g2");
     await page.getByRole("combobox", { name: "Shortlist period" }).selectOption("12");
     await expect(page.getByTestId("weekly-shortlist-total")).toHaveText("5");

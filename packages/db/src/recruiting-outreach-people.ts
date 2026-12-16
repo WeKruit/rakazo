@@ -71,6 +71,34 @@ export async function saveOutreachPeople(
   `);
 }
 
+/**
+ * A bounce or opt-out the mail service reports ends this role's "remind me if no reply" waits
+ * for that address: a bounce is due now as an address to check, an opt-out stops the wait.
+ */
+export async function applyOutreachStatusToReminders(
+  prisma: Pick<PrismaClient, "$executeRaw">,
+  owner: { userId: string; spaceId: string; roleId: string | null },
+  people: readonly OutreachPersonObservation[],
+  now = new Date(),
+) {
+  const ended = people.filter((p) => p.status === "bounced" || p.status === "unsubscribed");
+  if (!owner.roleId || !ended.length) return 0;
+  return prisma.$executeRaw(Prisma.sql`
+    UPDATE recruiting_reminders r SET
+      outcome = CASE WHEN p.status = 'bounced' THEN 'bounced' ELSE 'opted_out' END,
+      status = CASE WHEN p.status = 'bounced' THEN r.status ELSE 'dismissed'::"RecruitingReminderStatus" END,
+      "dueAt" = CASE WHEN p.status = 'bounced' THEN LEAST(r."dueAt", ${now}) ELSE r."dueAt" END,
+      "updatedAt" = ${now}
+    FROM unnest(
+      ${ended.map((p) => p.email.trim().toLowerCase())}::text[],
+      ${ended.map((p) => p.status)}::text[]
+    ) AS p(email, status)
+    WHERE r."ownerUserId" = ${owner.userId} AND r."spaceId" = ${owner.spaceId}
+      AND r."roleId" = ${owner.roleId} AND r."threadKey" IS NOT NULL AND r.status = 'open'
+      AND r.outcome IS NULL AND r."contactEmail" = p.email
+  `);
+}
+
 export type SentPerson = {
   email: string;
   name: string | null;

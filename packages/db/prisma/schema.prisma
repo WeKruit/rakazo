@@ -32,6 +32,7 @@ model User {
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
   recruitingInboxCursors RecruitingInboxCursor[]
+  recruitingTodayCleared RecruitingTodayCleared[]
   recruitingContactPeople RecruitingContactPerson[]
   recruitingContactPeopleBuilds RecruitingContactPeopleBuild[]
   modelOAuthSessions ModelOAuthSession[]
@@ -47,6 +48,8 @@ model User {
   recruitingCrmMessages RecruitingCrmMessage[]
   recruitingReminders RecruitingReminder[] @relation("RecruitingReminderOwner")
   recruitingCandidateNotes RecruitingCandidateNote[] @relation("RecruitingCandidateNoteOwner")
+  recruitingCandidateFocus RecruitingCandidateFocus[] @relation("RecruitingCandidateFocusOwner")
+  recruitingContactTouches RecruitingContactTouch[] @relation("RecruitingContactTouchOwner")
   recruitingSavedProfiles RecruitingSavedProfile[] @relation("RecruitingSavedProfileOwner")
   recruitingContactTags RecruitingContactTag[] @relation("RecruitingContactTagOwner")
   recruitingRoles RecruitingRole[]
@@ -229,6 +232,7 @@ model Space {
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
   recruitingInboxCursors RecruitingInboxCursor[]
+  recruitingTodayCleared RecruitingTodayCleared[]
   recruitingContactPeople RecruitingContactPerson[]
   recruitingContactPeopleBuilds RecruitingContactPeopleBuild[]
   modelOAuthSessions ModelOAuthSession[]
@@ -246,6 +250,8 @@ model Space {
   recruitingSavedProfiles RecruitingSavedProfile[]
   recruitingContactTags RecruitingContactTag[]
   recruitingCandidateNotes RecruitingCandidateNote[]
+  recruitingCandidateFocus RecruitingCandidateFocus[]
+  recruitingContactTouches RecruitingContactTouch[]
   recruitingRoles RecruitingRole[]
   id                          String                       @id
   organizationId              String
@@ -1899,6 +1905,8 @@ model RecruitingRole {
   sourcePages RecruitingCandidatePage[]
   reminders RecruitingReminder[]
   candidateNotes RecruitingCandidateNote[]
+  candidateFocus RecruitingCandidateFocus[]
+  contactTouches RecruitingContactTouch[]
   searchRequests RecruitingSearchRequest[]
   calibrationRounds RecruitingCalibrationRound[]
   labelSet RecruitingLabelSet?
@@ -2177,11 +2185,24 @@ model RecruitingReminder {
   dueAt DateTime
   status RecruitingReminderStatus @default(open)
   completedAt DateTime?
+  /// client | candidate: a promise made after recommending someone; null for any other reminder.
+  party String?
   createdByBotId String?
+  /// "Remind me if no reply": the inbox thread (view key) of roleId's mail it waits on, the
+  /// person's address, and our latest sent message there. Null for a plain reminder.
+  threadKey String?
+  contactEmail String?
+  sentAt DateTime?
+  /// Relative rule (weekdays after sentAt, 09:00 in timeZone); null keeps dueAt fixed.
+  waitBusinessDays Int?
+  timeZone String?
+  /// What ended or changed the wait: replied | bounced | opted_out.
+  outcome String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([ownerUserId, status, dueAt])
+  @@index([roleId, threadKey])
   @@index([candidateKey])
   @@index([roleId])
   @@index([spaceId])
@@ -2355,6 +2376,56 @@ model RecruitingCandidateNote {
   @@index([ownerUserId])
   @@index([roleId])
   @@map("recruiting_candidate_notes")
+}
+
+/// The recruiter's own star on a person: private to the owner, in one role, or account-wide
+/// ("keep warm") when roleId is null. It changes nothing else about the person.
+model RecruitingCandidateFocus {
+  id String @id @default(cuid())
+  spaceId String
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  ownerUserId String
+  owner User @relation("RecruitingCandidateFocusOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  roleId String?
+  role RecruitingRole? @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// "sourced:<key>" | "crm:<id>", same key space as reminders and notes.
+  candidateKey String
+  reason String?
+  createdByBotId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // One star per owner, role (or none) and person: a unique index NULLS NOT DISTINCT in the migration.
+  @@index([spaceId, ownerUserId, candidateKey])
+  @@index([ownerUserId])
+  @@index([roleId])
+  @@map("recruiting_candidate_focus")
+}
+
+/// A contact the recruiter had outside product mail (a call, LinkedIn, a meeting), as they logged it.
+model RecruitingContactTouch {
+  id String @id @default(cuid())
+  spaceId String
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  ownerUserId String
+  owner User @relation("RecruitingContactTouchOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  roleId String?
+  role RecruitingRole? @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  candidateKey String
+  /// phone | linkedin | meeting | video | message | other
+  channel String
+  happenedAt DateTime
+  outcome String
+  nextStep String?
+  /// Reminders the recruiter said this contact settled; they were marked done with it.
+  closedReminderIds String[] @default([])
+  createdByBotId String?
+  createdAt DateTime @default(now())
+
+  @@index([spaceId, ownerUserId, candidateKey, happenedAt])
+  @@index([ownerUserId])
+  @@index([roleId])
+  @@map("recruiting_contact_touches")
 }
 
 /// One person's public-profile facts saved from a profile-data lookup the agent made, owner-scoped
@@ -2849,11 +2920,27 @@ model RecruitingInboxCursor {
   threadKey String @map("thread_key")
   lastReadAt DateTime? @map("last_read_at")
   unread Boolean @default(false)
+  /// The recruiter said no reply is needed for incoming mail up to this time.
+  handledAt DateTime? @map("handled_at")
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   @@id([userId, spaceId, threadKey])
   @@index([spaceId])
   @@map("recruiting_inbox_cursors")
+}
+
+/// Today items the recruiter cleared by hand (an approved send that failed: "Done").
+model RecruitingTodayCleared {
+  userId String @map("user_id")
+  spaceId String @map("space_id")
+  /// "failed_send:<effect id>".
+  itemKey String @map("item_key")
+  clearedAt DateTime @default(now()) @map("cleared_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  @@id([userId, spaceId, itemKey])
+  @@index([spaceId])
+  @@map("recruiting_today_cleared")
 }
 
 /// Queryable display copy; original receipts, imported corrections and artifacts stay authoritative.

@@ -15,6 +15,7 @@ import {
   executeRecruitingCrmBinding,
   executeRecruitingNotesTool,
   executeRecruitingRemindersTool,
+  readRecruitingToday,
   getRecruitingCrmTarget,
   updateRecruitingContactTags,
 } from "@rakazo/db";
@@ -241,12 +242,10 @@ export function recordTools(
     }),
     internal("recruiting_reminders", async (args, call) => {
       const actor = await actorOf(call);
-      return executeRecruitingRemindersTool(
-        deps.prisma,
-        actor,
-        call.scope.botId,
-        RecruitingRemindersToolInputSchema.parse(args),
-      );
+      const input = RecruitingRemindersToolInputSchema.parse(args);
+      // The same Today list Home shows, so Kruit reports the count the recruiter sees.
+      if (input.operation === "today") return readRecruitingToday(deps.prisma, actor);
+      return executeRecruitingRemindersTool(deps.prisma, actor, call.scope.botId, input);
     }),
     // Stores a lookup this run already made.
     internal("recruiting_profiles", async (args, call) => {

@@ -26,6 +26,8 @@ export const ListRecruitingCandidatesInput = z.strictObject({
   shownInChat: z.boolean().optional(),
   /** Counted toward the role's current find-N request. */
   counted: z.boolean().optional(),
+  /** The recruiter's own stars in this role (or kept warm); "no_next_step": with no open reminder. */
+  starred: z.enum(["any", "no_next_step"]).optional(),
 });
 export type ListRecruitingCandidatesInput = z.infer<typeof ListRecruitingCandidatesInput>;
 

@@ -257,6 +257,38 @@ export function RecruitingEvidenceTab({
                 <Trans>Shortlisted only</Trans>
               </label>
             ) : null}
+            <label htmlFor={`${shortlistFilterId}-starred`} className="flex items-center gap-2">
+              <Checkbox
+                id={`${shortlistFilterId}-starred`}
+                checked={candidateFilters.starred !== undefined}
+                onCheckedChange={(checked) =>
+                  setCandidateFilters((current) => ({
+                    ...current,
+                    starred: checked ? "any" : undefined,
+                  }))
+                }
+              />
+              <Trans>Starred</Trans>
+            </label>
+            {candidateFilters.starred ? (
+              <label
+                htmlFor={`${shortlistFilterId}-no-next-step`}
+                className="flex items-center gap-2"
+              >
+                <Checkbox
+                  id={`${shortlistFilterId}-no-next-step`}
+                  checked={candidateFilters.starred === "no_next_step"}
+                  onCheckedChange={(checked) =>
+                    setCandidateFilters((current) => ({
+                      ...current,
+                      starred: checked ? "no_next_step" : "any",
+                    }))
+                  }
+                />
+                <Trans>No next step</Trans>
+              </label>
+            ) : null}
+
           </div>
           {candidatePage?.searches && !filteredShortlistWeek ? (
             <fieldset className="flex flex-wrap gap-1" aria-label={t`Searches`}>

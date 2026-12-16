@@ -2,6 +2,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { writeCsv } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
+import { useState } from "react";
+import { ClientHandoffDialog } from "./ClientHandoffDialog";
 import type { RoleCandidate } from "./useRoleCandidates";
 
 /** The actions on the people the recruiter ticked in a role's table, shared by every list. */
@@ -19,7 +21,14 @@ export function SelectedCandidatesBar({
   children?: ReactNode;
 }) {
   const { t } = useLingui();
+  const [handoff, setHandoff] = useState(false);
   if (!chosen.length) return null;
+  // The client hand-off covers the selected people the role's search saved.
+  const sourced = chosen.flatMap((row) => (row.sourced ? [row.sourced] : []));
+  const handoffRole =
+    sourced.length === chosen.length && new Set(sourced.map((row) => row.roleId)).size === 1
+      ? sourced[0]?.roleId
+      : undefined;
   const names = chosen
     .map((row) => [row.name ?? row.email ?? t`Unnamed candidate`, row.linkedinUrl].filter(Boolean).join(" · "))
     .join("\n");
@@ -89,6 +98,19 @@ export function SelectedCandidatesBar({
       <Button size="sm" variant="ghost" onClick={exportSelected}>
         <Trans>Export selected</Trans>
       </Button>
+      {handoffRole ? (
+        <>
+          <Button size="sm" variant="ghost" onClick={() => setHandoff(true)}>
+            <Trans>Export for client</Trans>
+          </Button>
+          <ClientHandoffDialog
+            roleId={handoffRole}
+            candidateKeys={sourced.slice(0, 50).map((row) => row.candidateKey)}
+            open={handoff}
+            onOpenChange={setHandoff}
+          />
+        </>
+      ) : null}
       <Button
         size="sm"
         variant="ghost"

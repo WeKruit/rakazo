@@ -102,8 +102,7 @@ export async function aiConsentStatus(
     const draft = recruitingDraftModel();
     if (
       draft &&
-      (draft.model.provider === "cloudflare-workers-ai" ||
-        (deps.env.deploymentModelConfigured && deps.env.defaultProvider === draft.model.provider) ||
+      ((deps.env.deploymentModelConfigured && deps.env.defaultProvider === draft.model.provider) ||
         defaultCredential?.provider === draft.model.provider ||
         preferences.some((row) => row.credential.provider === draft.model.provider))
     ) {

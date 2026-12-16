@@ -361,14 +361,14 @@ describe("product tools on the Claude SDK", () => {
       });
       expect(f.openRole).not.toHaveBeenCalled();
 
-      const args = { title: "Seattle" };
+      const args = { title: "Seattle", client: " Creatify " };
       expect(await f.before("self-contained", input(args))).toMatchObject({ permissionDecision: "allow" });
       f.selected.mockReturnValue({ messageId: "other" });
       const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "self-contained" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({
         title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: true,
       }) }]);
-      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole);
+      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, "Creatify");
 
       f.selected.mockReturnValue({ messageId: "human" });
       f.run.earlierMaterial.mockResolvedValueOnce("brief-file");
@@ -379,7 +379,7 @@ describe("product tools on the Claude SDK", () => {
       await f.client.callTool({ name: "new_role", arguments: answer, _meta: { "claudecode/toolUseId": "answer" } });
       expect(f.openRole).toHaveBeenLastCalledWith("Research Engineer", {
         messageId: "human", materialMessageId: "brief-file", originalRequestId: "original-brief", confirmedOriginalTerms: false,
-      }, f.run.showRole);
+      }, f.run.showRole, undefined);
     } finally {
       await f.client.close();
     }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aiRecipient } from "./ai-consent.js";
+import { aiRecipient, recruitingDraftModel } from "./ai-consent.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -8,7 +8,11 @@ describe("mobile AI recipient disclosure", () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     for (const provider of ["openrouter", "vercel-ai-gateway"]) {
-      const recipient = aiRecipient({ provider, use: "model", modelId: "any/model" });
+      const recipient = aiRecipient({
+        provider,
+        use: "model",
+        modelId: "any/model",
+      });
       expect(recipient?.detail).toBe("any/model, forwarded to its provider");
       expect(aiRecipient({ provider, use: "model" })?.detail).toBe("Forwards to model providers");
       expect(recipient?.privacyUrl).toBeTruthy();
@@ -18,7 +22,11 @@ describe("mobile AI recipient disclosure", () => {
   });
   it("uses only the model ID for direct providers", () => {
     expect(
-      aiRecipient({ provider: "openai", use: "model", modelId: "example-model" })?.detail,
+      aiRecipient({
+        provider: "openai",
+        use: "model",
+        modelId: "example-model",
+      })?.detail,
     ).toBe("example-model");
     expect(aiRecipient({ provider: "openai", use: "model" })?.detail).toBe("");
   });
@@ -43,8 +51,32 @@ describe("mobile AI recipient disclosure", () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     expect(
-      aiRecipient({ provider: "local", use: "model", baseUrl: "http://127.0.0.1:11434/v1" })?.name,
+      aiRecipient({
+        provider: "local",
+        use: "model",
+        baseUrl: "http://127.0.0.1:11434/v1",
+      })?.name,
     ).toContain("http://127.0.0.1:11434");
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it("requires a distinct grant for the disclosed recruiting history window", () => {
+  try {
+    vi.stubEnv("RAKAZO_REPLY_SUGGESTIONS", "openai");
+    const draft = recruitingDraftModel()!;
+    const chat = aiRecipient({
+      use: "model",
+      provider: draft.model.provider,
+      modelId: draft.model.id,
+    });
+    expect(draft.recipient.key).not.toBe(chat?.key);
+    expect(draft.recipient.detail).toContain("12");
+    expect(draft.recipient.detail).toContain(draft.model.id);
+    expect(recruitingDraftModel()?.recipient.key).toBe(draft.recipient.key);
+    vi.stubEnv("RAKAZO_REPLY_SUGGESTIONS", "off");
+    expect(recruitingDraftModel()).toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

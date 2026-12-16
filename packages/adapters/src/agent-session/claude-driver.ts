@@ -2114,7 +2114,7 @@ async function runClaudeQuery(
           deps.load.replySuggestions &&
           endpoint.recruiting &&
           isRecruiterMessage(run.input) &&
-          run.input?.payload.text &&
+          run.input?.messageId &&
           !run.input.payload.answeredCardId &&
           !mailInputId &&
           !held &&
@@ -2131,7 +2131,7 @@ async function runClaudeQuery(
           !isExactNoResponse(m.result)
             ? {
                 runId: id,
-                question: run.input.payload.text,
+                messageId: run.input.messageId,
                 entryId: lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid,
               }
             : undefined;

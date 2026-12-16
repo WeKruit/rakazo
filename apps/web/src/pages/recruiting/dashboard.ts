@@ -2,7 +2,7 @@
  * Pure aggregation for the recruiting Home dashboard. Counts only what existing reads return;
  * never re-scores, re-ranks or re-judges a candidate. `null` means no source reported the number.
  */
-import type { Group, RecruitingOverviewRole, RecruitingReminder } from "@rakazo/contracts";
+import type { Group, RecruitingOverviewRole } from "@rakazo/contracts";
 
 /** One role's numbers as the server's overview read reported them. */
 export type RoleSummary = Pick<
@@ -92,14 +92,3 @@ export function firstName(name: string | null | undefined) {
   return name?.trim().split(/\s+/)[0] ?? "";
 }
 
-/** Open reminders, earliest due first (so overdue ones lead), each marked overdue or not. */
-export function openTasks(reminders: readonly RecruitingReminder[], now: Date) {
-  return reminders
-    .filter((reminder) => reminder.status === "open")
-    .map((reminder) => ({ reminder, overdue: Date.parse(reminder.dueAt) < now.getTime() }))
-    .sort(
-      (left, right) =>
-        Date.parse(left.reminder.dueAt) - Date.parse(right.reminder.dueAt) ||
-        left.reminder.id.localeCompare(right.reminder.id),
-    );
-}

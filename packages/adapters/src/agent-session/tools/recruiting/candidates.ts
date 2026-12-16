@@ -271,7 +271,9 @@ export function candidatesTool(
         }
         // The Contacts page's Export, from chat: the same CSV, posted as a file in this chat.
         if (result && typeof result === "object" && "csv" in result && typeof result.csv === "string") {
-          const { csv, ...exported } = result as { csv: string } & Record<string, unknown>;
+          const { csv, fileName, ...exported } = result as { csv: string; fileName?: string } &
+            Record<string, unknown>;
+          const filePath = fileName ?? "contacts.csv";
           if (!deps.artifacts) throw new Error("Artifact storage unavailable.");
           const file = await attachWorkspaceFileToThread(
             { prisma: deps.prisma, artifacts: deps.artifacts },
@@ -281,7 +283,7 @@ export function candidatesTool(
               botId: turn.run.botId,
               ...(turn.thread.groupId ? { groupId: turn.thread.groupId } : {}),
               runId: turn.run.id,
-              filePath: "contacts.csv",
+              filePath,
               bytes: new TextEncoder().encode(csv),
               operationId: call.invocationId,
             },
@@ -292,7 +294,7 @@ export function candidatesTool(
           } catch (error) {
             if (!isUniqueViolation(error)) throw error;
           }
-          return { ...exported, file: "contacts.csv", posted: true } as ToolOutput;
+          return { ...exported, file: filePath, posted: true } as ToolOutput;
         }
         if (
           args.operation === "subset" &&
