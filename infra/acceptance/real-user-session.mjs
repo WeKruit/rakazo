@@ -196,6 +196,8 @@ function liveOf(rpc) {
       connected: new Set(),
       versions: new Map(),
       cache: new Map(),
+      // Per run: when it started and when its first live progress line (a tool step) showed.
+      runs: new Map(),
       changed: 0,
       waiters: new Set(),
       abort: new AbortController(),
@@ -212,6 +214,22 @@ function changedIn(state, groupId, activity = true) {
   for (const wake of state.waiters) wake();
   state.waiters.clear();
 }
+// The live progress line the chat draws while a run works (a tool step, such as "Finding
+// emails") is a reply the recruiter sees (maintainer 12-16: it counts as the first reply). The
+// stream's run events give each run's start and first step; messages never carry them.
+function noteRun(state, event) {
+  if (!event.runId) return;
+  const run = state.runs.get(event.runId) ?? {};
+  if (event.type === "run.started") run.startedAt ??= Date.parse(event.createdAt);
+  if (event.type === "agent.tool.called") {
+    const at = Date.parse(event.payload?.startedAt ?? event.createdAt);
+    if (Number.isFinite(at)) run.firstStepAt = Math.min(run.firstStepAt ?? at, at);
+  }
+  state.runs.set(event.runId, run);
+}
+// A chat opened late (a role the play has just found) replays its recent events, so a run that
+// started before the stream opened still has its start and first step.
+const REPLAY_EVENTS = 500;
 async function follow(rpc, state, groupId) {
   let seen = null;
   while (!state.abort.signal.aborted) {
@@ -221,14 +239,17 @@ async function follow(rpc, state, groupId) {
       // Whatever happened before the stream opened is read fresh; it is activity only when the
       // chat moved on while the stream was closed.
       changedIn(state, groupId, seen !== null && cursor > seen);
+      const from = seen ?? Math.max(0, cursor - REPLAY_EVENTS);
       seen = cursor;
-      // Heartbeats keep the connection open; they are not a change.
+      // Heartbeats keep the connection open; they are not a change. Replayed events are not either.
       for await (const event of rpc.stream(
         "threads/subscribe",
-        { groupId, cursor },
+        { groupId, cursor: from },
         state.abort.signal,
       ))
         if (event?.type && event.type !== "heartbeat") {
+          noteRun(state, event);
+          if (!((event.seq ?? Infinity) > cursor)) continue;
           seen = Math.max(seen, event.seq ?? seen);
           changedIn(state, groupId);
         }
@@ -374,7 +395,15 @@ export async function actionReplyTimes(rpc, since, action) {
       replies.push(...await during(groupId));
     }
   }
-  return replyTimes(replies.filter((m) => m.requestMessageIds?.some((id) => sources.has(id))), since);
+  const linked = replies.filter((m) => m.requestMessageIds?.some((id) => sources.has(id)));
+  // A run that started for this action shows its progress line at its first step. A run already
+  // working before the action (a steer mid-run) is showing earlier work, so only its words count.
+  const runs = live.get(rpc)?.runs;
+  const steps = [...new Set(linked.map((m) => m.runId).filter(Boolean))]
+    .map((runId) => runs?.get(runId))
+    .filter((run) => run?.startedAt >= since)
+    .map((run) => run.firstStepAt);
+  return replyTimes(linked, since, steps);
 }
 // The chat list's flag, as the sidebar shows it: the server's one read of what is running for the
 // conversation (teammates' turns and provider jobs included). Branch play 11-29,
