@@ -8,6 +8,7 @@ import { RecruitingInterviewOutcomeSchema } from "@rakazo/contracts";
 import type { InterviewRoundEvent } from "@rakazo/core";
 import { interviewRounds } from "@rakazo/core";
 import type { PrismaClient } from "./client.js";
+import { interviewBookingOwners } from "./recruiting-interviews.js";
 import { IsolationError } from "./scope.js";
 
 type Scope = Pick<Actor, "userId" | "spaceId">;
@@ -38,7 +39,7 @@ const view = (row: Row): RecruitingInterviewOutcomeRecord => ({
 
 /** A role's saved interviews (the Interview page's rows), as their rounds are counted from. */
 async function savedRoleEvents(
-  prisma: Pick<PrismaClient, "recruitingInterviewEvent">,
+  prisma: Pick<PrismaClient, "recruitingInterviewEvent" | "$queryRaw">,
   scope: Scope,
   roleIds: readonly string[],
 ): Promise<Map<string, InterviewRoundEvent[]>> {
@@ -46,8 +47,11 @@ async function savedRoleEvents(
     where: { roleId: { in: [...roleIds] }, userId: scope.userId, spaceId: scope.spaceId },
     select: { roleId: true, event: true },
   });
+  const owners = await interviewBookingOwners(prisma, scope, rows.map(r => (r.event as InterviewRoundEvent).id));
   const byRole = new Map<string, InterviewRoundEvent[]>();
   for (const row of rows) {
+    const owner = owners.get((row.event as InterviewRoundEvent).id);
+    if (owner && owner !== row.roleId) continue;
     const list = byRole.get(row.roleId) ?? [];
     list.push(row.event as InterviewRoundEvent);
     byRole.set(row.roleId, list);
@@ -189,8 +193,9 @@ export async function endedInterviewsWithoutOutcome(
       events.set(key, await savedRoleEvents(prisma, row, roleIds));
     }
   }
-  return due.map((row) => {
-    const roleEvents = events.get(`${row.spaceId}:${row.userId}`)?.get(row.roleId) ?? [row.event];
+  return due.flatMap((row) => {
+    const roleEvents = events.get(`${row.spaceId}:${row.userId}`)?.get(row.roleId);
+    if (!roleEvents?.some(event => event.id === row.eventId)) return [];
     return {
       userId: row.userId,
       spaceId: row.spaceId,

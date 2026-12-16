@@ -90,7 +90,7 @@ export async function saveRoleInterviews(
   });
 }
 
-/** Every listed role's saved Interview read in one statement; a role never read is absent. */
+/** Load saved interviews in a batch, excluding events that belong to a different role. */
 export async function readSavedInterviews(
   prisma: Pick<PrismaClient, "$queryRaw">,
   actor: Pick<Actor, "userId" | "spaceId">,
@@ -114,14 +114,55 @@ export async function readSavedInterviews(
     FROM recruiting_interview_reads r
     WHERE r."roleId" = ANY(${[...roleIds]}::text[])
       AND r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}`);
+  const owners = await interviewBookingOwners(prisma, actor, rows.flatMap(r => r.events.map(e => e.id)));
   return new Map(
     rows.map((row) => [
       row.roleId,
       {
         roleId: row.roleId,
-        correspondence: { ...row.correspondence, events: row.events },
+        correspondence: {
+          ...row.correspondence,
+          events: row.events.filter(e => !owners.has(e.id) || owners.get(e.id) === row.roleId),
+        },
         scheduling: row.scheduling ?? undefined,
       },
     ]),
   );
+}
+
+/** A guest may be a contact on many roles. Only the booking's role may see or
+ * change an event once a calendar receipt establishes which role owns it.
+ * Match the connection and provider event together, including legacy catalog calls. */
+export async function interviewBookingOwners(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  ids: string[],
+) {
+  const keys = [...new Set(ids.filter(id => id.includes(":") && !id.startsWith("plan:")))];
+  if (!keys.length) return new Map<string, string>();
+  const rows = await prisma.$queryRaw<{ id: string; role: string }[]>`
+    SELECT DISTINCT ON (b.id) b.id, b.role
+    FROM (
+      SELECT COALESCE(f.request #>> '{2,route,resourceId}', f.request #>> '{3,resourceId}')
+               || ':' || COALESCE(f.result #>> '{structuredContent,id}', f.request #>> '{2,args,eventId}',
+                   f.request #>> '{2,arguments,eventId}', (
+                     SELECT (block->>'text')::jsonb->>'id'
+                     FROM jsonb_array_elements(f.result->'content') block
+                     WHERE block->>'type' = 'text' AND pg_input_is_valid(block->>'text', 'jsonb')
+                     LIMIT 1
+                   )) AS id,
+             COALESCE(v."roleId", t."activeRecruitingRoleId") AS role, f."createdAt", f.id AS receipt
+      FROM external_effects f
+      JOIN runs r ON r.id=f."runId" AND r."spaceId"=f."spaceId"
+      JOIN threads t ON t.id=r."threadId" AND t."spaceId"=r."spaceId" AND t."userId"=r."userId"
+      LEFT JOIN recruiting_role_revisions v ON v.id=r."initialRecruitingRoleRevisionId"
+      WHERE f."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId}
+        AND f.status='completed' AND f.request->>0='__rakazoCatalogTool'
+        AND (f.kind LIKE '%create_event' OR f.kind LIKE '%update_event' OR f.kind LIKE '%delete_event')
+        AND COALESCE(f.request #>> '{2,route,connectorId}', f.request #>> '{3,connectorId}')='mcp'
+        AND COALESCE(f.request #>> '{2,route,toolName}', f.request #>> '{3,toolName}')
+          IN ('create_event','update_event','delete_event')
+    ) b WHERE b.id=ANY(${keys}::text[]) AND b.role IS NOT NULL
+    ORDER BY b.id, b."createdAt", b.receipt`;
+  return new Map(rows.map(({ id, role }) => [id, role]));
 }

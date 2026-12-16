@@ -100,6 +100,29 @@ folded into journeys on 2026-11-29.
 
 Run `python infra/modal/branch_backend.py --candidate-mail /tmp/candidate-mail.json 1.10` in the authorized Modal test environment. The optional final number caps the Sonnet test gateway in USD (maximum 3). The journey follows one candidate across three subjects. The worker files the original résumé, records that an expression of interest supplied no new material, and drafts a reply on the latest thread. After the recruiter approves the draft, the candidate supplies their preferred phone. The observer reopens the role profile, matches each submitted item to its original Inbox message and archive receipt, and checks the approved recipient, body, time and provider delivery. The JSON report includes those records and an independent model review.
 
+For the loopback-only scheduling companion to `role-books-interview`, use a fresh
+migrated `product_role_*` database on 127.0.0.1 and the native SDK. Set the isolated
+PostgreSQL, API and worker clocks to Monday, January 11, 2027 for the reference run.
+Time must advance during the test. After the proposed week these dates will be stale.
+No provider keys or sending flags are required.
+
+```sh
+pnpm --filter @rakazo/web build
+NODE_ENV=test LAUNCH_REPORT=/tmp/albon.json node --import ./infra/acceptance/fixtures/handoff-loopback-only.mjs --import tsx infra/acceptance/product-candidate-correspondence.mjs --albon --ui
+```
+
+Use Chromium for Playwright and OpenSSL as below, or omit `--ui` for RPC checks only.
+On a second fresh database, add `--two-thursday` and use another report path to occupy
+Tuesday and require a clarification after an ambiguous Thursday answer.
+
+The local Messages fixture specifies the tool choices and drafts. One recruiter message
+starts the journey. Each synthetic reply must independently wake the role and produce
+a persisted approval before the conversation is reopened. In UI mode a new browser
+checks each card and closes before the harness approves it by RPC. The report records
+receipt, wake, card, approval and provider-write times. Screenshots are placed in
+`$LAUNCH_REPORT.screens`. This exercises the real queue, worker and database with controlled
+decisions. It does not evaluate autonomous model reasoning or real Google Meet access.
+
 For the zero-cost browser flow, install the workspace dependencies, Chromium for Playwright and OpenSSL. Build the current frontend with `pnpm --filter @rakazo/web build`. Set `DATABASE_URL` to a fresh, migrated loopback PostgreSQL database named `product_role_*`, then run:
 
 ```sh
