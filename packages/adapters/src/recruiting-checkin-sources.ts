@@ -28,6 +28,7 @@ export async function readCheckinSources(
   const replies: CheckinReply[] = [];
   const rows: RecruitingCorrespondence["emails"] = [];
   const unread = new Set<string>();
+  const failed = new Set<string>();
   const checkpoints: Array<() => Promise<boolean>> = [];
   let readCount = 0;
   for (const source of sources) {
@@ -52,6 +53,7 @@ export async function readCheckinSources(
         );
     } catch (error) {
       unread.add(source.kind);
+      failed.add(source.kind);
       getLogger().warn("recruiting.checkin.source_unread", {
         threadId,
         source: source.kind,
@@ -63,6 +65,8 @@ export async function readCheckinSources(
     replies,
     rows,
     unread: [...unread].sort(),
+    /** Sources whose read threw (the service did not answer), as opposed to items left pending. */
+    failed: [...failed].sort(),
     readCount,
     checkpoint: async () => {
       for (const advance of checkpoints) await advance();

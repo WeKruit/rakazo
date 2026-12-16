@@ -2341,6 +2341,11 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       jobs: { enqueue: vi.fn(), cancel: vi.fn(), close: vi.fn() },
       connector: { execute: vi.fn() },
     };
+    // This conversation's Gmail sends cannot be read here; that read is left to the job's retry.
+    const checkin = () =>
+      startRecruitingCheckin(background, { threadId: platform }).catch((error: unknown) => {
+        if (!String(error).includes("Check-in read failed: gmail")) throw error;
+      });
     try {
       for (const first of ["sweep", "push"] as const) {
         const count = async (threadId: string) =>
@@ -2399,7 +2404,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
             ],
           };
         });
-        const sweep = () => startRecruitingCheckin(background, { threadId: platform });
+        const sweep = checkin;
         const push = () =>
           Promise.all([
             ingest(incoming),
@@ -2464,7 +2469,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         partial: false,
         nextCursor: null,
       });
-      await startRecruitingCheckin(background, { threadId: platform });
+      await checkin();
       await ingest(incoming);
       const rows = await prisma.recruitingInboxMessage.findMany({
         where: {
