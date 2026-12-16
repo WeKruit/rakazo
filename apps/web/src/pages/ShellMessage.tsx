@@ -748,7 +748,7 @@ export const MessageView = memo(function MessageView({
           );
         }
         if (block.kind === "text" && block.recruitingRoundList?.roundId && message.role === "bot" && "groupId" in artifactTarget && sendRoleFeedback)
-          return <PublishedRound key={i} conversation={artifactTarget} roundId={block.recruitingRoundList.roundId} onSend={sendRoleFeedback.send} refreshSignal={block.recruitingRoundList.roundId === sendRoleFeedback.latestRoundId ? sendRoleFeedback.refreshSignal : 0} original={<ChatMarkdown>{block.text}</ChatMarkdown>} />;
+          return <PublishedRound key={i} conversation={artifactTarget} roundId={block.recruitingRoundList.roundId} onSend={sendRoleFeedback.send} refreshSignal={block.recruitingRoundList.roundId === sendRoleFeedback.latestRoundId ? sendRoleFeedback.refreshSignal : 0} roleCalibrated={sendRoleFeedback.roleCalibrated} original={<ChatMarkdown>{block.text}</ChatMarkdown>} />;
         if (block.kind === "text") {
           return (
             <div
@@ -818,7 +818,8 @@ export const MessageView = memo(function MessageView({
             <AskCard
               postedAt={message.createdAt}
               key={i}
-              draftKey={`${message.id}:${i}`}
+              // The block's place in the whole message, as Emails keys the same card.
+              draftKey={`${message.id}:${message.blocks.indexOf(block)}`}
               block={block}
               canAnswer={canAnswer}
               onAnswer={(text, username) => onAnswer(message, text, username)}
