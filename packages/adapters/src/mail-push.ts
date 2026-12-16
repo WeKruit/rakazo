@@ -27,7 +27,8 @@ const REPLY_EVENT = "reply_received";
  * https://developer.instantly.ai/guides/webhook-events
  */
 const HOOK_EVENT = "all_events";
-const OUTREACH_EVENTS = new Set(["email_sent", "email_bounced", "lead_unsubscribed"]);
+const SENT_EVENT = "email_sent";
+const OUTREACH_EVENTS = new Set([SENT_EVENT, "email_bounced", "lead_unsubscribed"]);
 
 /** The bearer Instantly sends with each delivery, derived from the deployment's own key. */
 export function instantlyPushToken(apiKey: string): string {
@@ -79,10 +80,15 @@ export async function receiveInstantlyPush(
   payload: unknown,
 ): Promise<number> {
   const event = payload as { event_type?: unknown; campaign_id?: unknown } | null;
-  if (typeof event?.event_type === "string" && OUTREACH_EVENTS.has(event.event_type))
-    return typeof event.campaign_id === "string"
-      ? refreshOutreachPeople(deps, event.campaign_id)
-      : 0;
+  if (typeof event?.event_type === "string" && OUTREACH_EVENTS.has(event.event_type)) {
+    if (typeof event.campaign_id !== "string") return 0;
+    // A sent email is stored in its role's mail by the same read a reply starts, so the Emails
+    // list shows it when it goes out instead of when someone next opens the list.
+    if (event.event_type === SENT_EVENT)
+      for (const threadId of await checkinThreadsForCampaign(deps.prisma, event.campaign_id))
+        await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
+    return refreshOutreachPeople(deps, event.campaign_id);
+  }
   if (event?.event_type !== REPLY_EVENT) return 0;
   if (typeof event.campaign_id !== "string") {
     const mailbox = (event as { email_account?: unknown }).email_account;
