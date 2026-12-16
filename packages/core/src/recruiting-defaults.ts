@@ -206,7 +206,7 @@ export const KRUIT_WATCH_SKILL_NAME = "Watch across roles";
 export const KRUIT_WATCH_ROUTINE = {
   name: "Daily watch",
   cron: "0 9 * * 1-5",
-  prompt: `${KRUIT_WATCH_SKILL_NAME}: tell me what newly needs me across my roles. Stay silent when there is nothing to report.`,
+  prompt: `Use the ${KRUIT_WATCH_SKILL_NAME} skill: tell me what newly needs me across my roles. Stay silent when there is nothing to report.`,
 } as const;
 export const OTHER_MAIL_SKILL_NAME = "Automatic replies, bounces and referrals";
 
@@ -546,7 +546,7 @@ When the person asks about a different opening, kind of work or client, record t
   {
     name: KRUIT_WATCH_SKILL_NAME,
     description:
-      "Use on a scheduled watch across roles, or when the recruiter asks what is waiting on them.",
+      "Use before telling the recruiter what waits on them across roles: on a scheduled watch, or when they ask what needs them, what is pending or what to do next.",
     body: `Something waits on the recruiter when it needs their decision, approval or answer: a card waiting in a conversation, a reply they have not handled, an approved send that failed, a reminder that is due. Work a role is still doing on its own is not waiting on them.
 
 Read recruiting_candidates today. On a scheduled watch, also read your earlier watch messages in this conversation. Raise each item once: leave out an item an earlier message already raised unless it has changed. When a raised item has waited two more working days, remind once and say how long it has waited; after that, leave it until it changes or the recruiter asks. When nothing new needs the recruiter, stay silent, with no all-clear. When a source could not be read, say which once rather than implying nothing waits there.

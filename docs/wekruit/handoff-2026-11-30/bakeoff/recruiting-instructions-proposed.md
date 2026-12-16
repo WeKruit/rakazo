@@ -426,7 +426,7 @@
 
 **模型原文**
 
-> Use on a scheduled watch across roles, or when the recruiter asks what is waiting on them.
+> Use before telling the recruiter what waits on them across roles: on a scheduled watch, or when they ask what needs them, what is pending or what to do next.
 >
 > Something waits on the recruiter when it needs their decision, approval or answer: a card waiting in a conversation, a reply they have not handled, an approved send that failed, a reminder that is due. Work a role is still doing on its own is not waiting on them.
 >
@@ -438,7 +438,7 @@
 
 **中文对照**
 
-用于定时巡视各岗位，或招聘者问有什么在等他处理时。
+用于告诉招聘者各岗位有什么在等他之前：定时巡视时，或他问有什么需要他处理、有什么待办、下一步做什么时。
 
 需要招聘者决定、批准或回答的才算在等他：某个对话里等他按的卡片、他还没处理的回信、他批准后发送失败的邮件或邀请、到期的提醒。岗位自己还在做的工作不算。
 
