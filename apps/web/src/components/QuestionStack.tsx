@@ -68,6 +68,9 @@ export function QuestionStack({
     setChosenId(messages[later >= 0 ? later : anyOpen]!.id);
   };
   const pick = picks[current.id];
+  const picked = pick ? pickLabel(current, pick.answer) : "";
+  const page = index + 1;
+  const total = messages.length;
   const behind = Math.min(2, messages.length - 1 - index);
   return (
     <section
@@ -83,7 +86,7 @@ export function QuestionStack({
     >
       <div className="flex items-center gap-1 ps-1 text-xs text-muted-foreground">
         <span className="tabular-nums" aria-live="polite">
-          {t`Question ${index + 1} of ${messages.length}`}
+          {t`Question ${page} of ${total}`}
         </span>
         <Button
           variant="ghost"
@@ -123,7 +126,7 @@ export function QuestionStack({
                 {ask(current)?.text}
               </p>
               <p className="mt-2 text-muted-foreground" dir="auto">
-                {t`Your pick: ${pickLabel(current, pick.answer)}`}
+                {t`Your pick: ${picked}`}
               </p>
               <Button
                 variant="ghost"
