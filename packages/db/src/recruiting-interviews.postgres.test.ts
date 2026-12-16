@@ -7,6 +7,7 @@ import { createRecruitingRole } from "./recruiting.js";
 import {
   endedInterviewsWithoutOutcome,
   interviewEndedWakeKey,
+  interviewsStartingBetween,
   readRecruitingInterviewOutcomes,
   recordRecruitingInterviewOutcome,
 } from "./recruiting-interview-outcomes.js";
@@ -362,5 +363,50 @@ database("saved Interview reads (local PostgreSQL)", () => {
     const events = (await readSavedInterviews(prisma, actor, [roleId])).get(roleId)!.correspondence
       .events;
     expect(events.map((event) => event.id)).toContain("third");
+  });
+
+  it("lists upcoming interviews with a candidate in a start window, with their rounds", async () => {
+    const now = new Date("2026-12-16T18:00:00.000Z");
+    const at = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
+    const interview = (id: string, startHoursAhead: number, extra: Record<string, unknown> = {}) => ({
+      id,
+      kind: "event",
+      candidateKey: "sourced:u",
+      title: `Interview ${id}`,
+      start: at(startHoursAhead),
+      end: at(startHoursAhead + 1),
+      timeZone: "UTC",
+      attendees: ["u@example.test"],
+      status: "booked",
+      location: null,
+      url: null,
+      ...extra,
+    });
+    await prisma.thread.update({ where: { id: threadId }, data: { activeRecruitingRoleId: roleId } });
+    await saveRoleInterviews(prisma, actor, {
+      roleId,
+      threadId,
+      correspondence: read(
+        "2026-12-16T17:00:00.000Z",
+        interview("held", -48),
+        interview("tomorrow", 22),
+        interview("tomorrow-off", 21, { status: "cancelled" }),
+        interview("tomorrow-nobody", 23, { candidateKey: undefined }),
+        interview("next-week", 24 * 7),
+        interview("soon", 1),
+      ),
+      scheduling: undefined,
+    });
+    const window = (fromHours: number, toHours: number) =>
+      interviewsStartingBetween(prisma, {
+        from: new Date(now.getTime() + fromHours * 3_600_000),
+        to: new Date(now.getTime() + toHours * 3_600_000),
+        limit: 1000,
+      }).then((rows) => rows.filter((row) => row.roleId === roleId));
+    const dayBefore = await window(20, 24);
+    expect(dayBefore.map((item) => [item.eventId, item.round])).toEqual([["tomorrow", 3]]);
+    expect(dayBefore[0]).toMatchObject({ threadId, candidateKey: "sourced:u", start: at(22) });
+    const hourBefore = await window(0.5, 1.25);
+    expect(hourBefore.map((item) => [item.eventId, item.round])).toEqual([["soon", 2]]);
   });
 });
