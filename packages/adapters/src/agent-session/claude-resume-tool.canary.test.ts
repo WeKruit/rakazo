@@ -10,7 +10,7 @@ import { expect, it, vi } from "vitest";
 import {
   journeyModelResponse,
   type JourneyBlock,
-} from "../../../testkit/src/journey-model.js";
+} from "../testing/journey-model.js";
 import {
   createClaudeToolServer,
   listenClaudeTools,
