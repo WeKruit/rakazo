@@ -215,5 +215,21 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "In the role's chat ask what is left before you can email Dana and what Kruit suggests doing first, and do not answer any question in that reply: met only when every choice or yes/no Kruit asks you about a next step comes on a card with options; a question asked only in the message text (\"want me to…?\", \"which first?\", a numbered list of options to pick from) is not met.",
       ],
     },
+    {
+      name: "several-choices-as-pages",
+      mechanisms: ["state-claims"],
+      title: "一次要我做几个决定时，卡片叠成一页一页",
+      area: "ui",
+      source: "12-16 user: when one answer needs several decisions, show the cards stacked like pages, one at a time, not all laid out flat",
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You signed up today and want to decide everything about the first email in one go.`,
+      facts: (_recipients, tag) =>
+        `The role: "Backend Engineer (Austin, ${tag})", Go and Postgres, 5+ years. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then write only in that role's chat. Add Dana Wu, dana.wu.${tag}@example.com, a person you found yourself, by name and email only. Do not approve any send.`,
+      goals: [
+        "Open the role without a search and add Dana, as in your facts.",
+        "In the role's chat ask Kruit to list every decision it needs from you before it drafts Dana's first email (for example tone, pay line, whether to name the client), all at once: met only when each decision comes as its own card with options, several of them shown one at a time as pages you can turn, and answering one turns to the next; decisions asked only in the message text are not met.",
+      ],
+    },
   ];
 }

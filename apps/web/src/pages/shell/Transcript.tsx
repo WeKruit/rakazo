@@ -15,6 +15,7 @@ import {
   projectMessageReactions,
   reactionTargetId,
   screenIsChinese,
+  stackQuestions,
   timeSeparatorIds,
   trackWork,
   workStageKind,
@@ -37,6 +38,7 @@ import { createPortal } from "react-dom";
 import { ActiveBotGlyph } from "../../components/ai/CollaborationMarker";
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
+import { QuestionStack } from "../../components/QuestionStack";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { JumpToActiveAskContext } from "../../components/InactiveAsk";
 import { withFeatureMessages } from "../../lib/i18n";
@@ -553,21 +555,29 @@ export const Transcript = memo(function Transcript({
             </button>
           ) : null}
           <TranscriptWindow
-            items={groupVoiceChats(reactionView.visibleMessages).filter(
+            items={stackQuestions(groupVoiceChats(reactionView.visibleMessages)).filter(
               (item) =>
-                item.kind === "voiceChat" ||
+                item.kind !== "message" ||
                 messageHasVisibleBlocks(item.message.blocks, showToolActivity),
             )}
-            itemKey={(item) => (item.kind === "voiceChat" ? item.key : item.message.id)}
+            itemKey={(item) => (item.kind === "message" ? item.message.id : item.key)}
             containsMessage={(item, id) =>
-              item.kind === "voiceChat"
-                ? item.messages.some((message) => message.id === id)
-                : item.message.id === id
+              item.kind === "message"
+                ? item.message.id === id
+                : item.messages.some((message) => message.id === id)
             }
             scrollRef={scrollRef}
             following={following}
             jumpMessageId={scrollRequest?.messageId}
-            renderItem={(item) => {
+            renderItem={function renderItem(item) {
+              if (item.kind === "questionStack")
+                return (
+                  <QuestionStack
+                    key={item.key}
+                    messages={item.messages}
+                    renderPage={(message) => renderItem({ kind: "message", message })}
+                  />
+                );
               if (item.kind === "voiceChat") {
                 return (
                   <div key={item.key}>
