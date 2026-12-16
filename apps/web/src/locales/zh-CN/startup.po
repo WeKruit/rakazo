@@ -6504,3 +6504,23 @@ msgstr "清除筛选"
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Search evidence"
 msgstr "查看匹配依据"
+
+#: src/components/QuestionStack.tsx
+msgid "Questions"
+msgstr "问题"
+
+#: src/components/QuestionStack.tsx
+msgid "Question {page} of {total}"
+msgstr "第 {page} 个问题，共 {total} 个"
+
+#: src/components/QuestionStack.tsx
+msgid "Previous question"
+msgstr "上一个问题"
+
+#: src/components/QuestionStack.tsx
+msgid "Next question"
+msgstr "下一个问题"
+
+#: src/components/QuestionStack.tsx
+msgid "Your pick: {picked}"
+msgstr "已选：{picked}"

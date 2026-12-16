@@ -15,6 +15,7 @@ import {
   projectMessageReactions,
   reactionTargetId,
   screenIsChinese,
+  stackQuestions,
   timeSeparatorIds,
   trackWork,
   workStageKind,
@@ -37,6 +38,8 @@ import { createPortal } from "react-dom";
 import { ActiveBotGlyph } from "../../components/ai/CollaborationMarker";
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
+import type { StackPick } from "../../components/QuestionStack";
+import { QuestionStack } from "../../components/QuestionStack";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { JumpToActiveAskContext } from "../../components/InactiveAsk";
 import { withFeatureMessages } from "../../lib/i18n";
@@ -155,7 +158,12 @@ export const Transcript = memo(function Transcript({
   backgroundWork?: readonly BackgroundWorkTiming[];
   onLoadOlder: () => void | Promise<void>;
   onOpenBot: (botId: string) => void;
-  onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string) => Promise<void>;
+  onAnswer: (
+    message: ThreadMessage,
+    text: AskAnswer,
+    username?: string,
+    together?: readonly StackPick[],
+  ) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
   onQuote: (message: ThreadMessage, quote: string) => void;
   onReact: ReactToMessage;
@@ -553,21 +561,32 @@ export const Transcript = memo(function Transcript({
             </button>
           ) : null}
           <TranscriptWindow
-            items={groupVoiceChats(reactionView.visibleMessages).filter(
+            items={stackQuestions(groupVoiceChats(reactionView.visibleMessages)).filter(
               (item) =>
-                item.kind === "voiceChat" ||
+                item.kind !== "message" ||
                 messageHasVisibleBlocks(item.message.blocks, showToolActivity),
             )}
-            itemKey={(item) => (item.kind === "voiceChat" ? item.key : item.message.id)}
+            itemKey={(item) => (item.kind === "message" ? item.message.id : item.key)}
             containsMessage={(item, id) =>
-              item.kind === "voiceChat"
-                ? item.messages.some((message) => message.id === id)
-                : item.message.id === id
+              item.kind === "message"
+                ? item.message.id === id
+                : item.messages.some((message) => message.id === id)
             }
             scrollRef={scrollRef}
             following={following}
             jumpMessageId={scrollRequest?.messageId}
-            renderItem={(item) => {
+            renderItem={function renderItem(item, answer = onAnswer) {
+              if (item.kind === "questionStack")
+                return (
+                  <QuestionStack
+                    key={item.key}
+                    messages={item.messages}
+                    onAnswer={onAnswer}
+                    renderPage={(message, pageAnswer) =>
+                      renderItem({ kind: "message", message }, pageAnswer)
+                    }
+                  />
+                );
               if (item.kind === "voiceChat") {
                 return (
                   <div key={item.key}>
@@ -629,7 +648,7 @@ export const Transcript = memo(function Transcript({
                           canAnswer={answerableAskMessageIds.includes(message.id)}
                           onOpenBot={onOpenBot}
                           onOpenPeerMessages={onOpenPeerMessages}
-                          onAnswer={onAnswer}
+                          onAnswer={answer}
                           speakerName={
                             peerReceipt
                               ? undefined
