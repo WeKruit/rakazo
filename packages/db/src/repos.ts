@@ -211,6 +211,88 @@ export async function createBotInTransaction(
   });
 }
 
+/** Share one scoped filing path between manual moves and atomic role creation. */
+export async function createBotSectionInTransaction(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  input: { botId?: string; groupId?: string; name: string },
+) {
+  const target = input.botId
+    ? await tx.bot.findFirst({
+        where: {
+          id: input.botId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          archivedAt: null,
+        },
+        select: { id: true },
+      })
+    : await tx.chatGroup.findFirst({
+        where: {
+          id: input.groupId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          archivedAt: null,
+        },
+        select: { id: true },
+      });
+  if (!target) throw new IsolationError();
+
+  const owner = { spaceId: actor.spaceId, userId: actor.userId };
+  const matches = await tx.botSection.findMany({
+    where: { ...owner, name: { equals: input.name, mode: "insensitive" } },
+    select: { name: true },
+    take: 2,
+  });
+  // Older accounts can have multiple clients differing only in case.
+  // An exact name is safe; any other spelling needs a manual selection.
+  if (matches.length > 1) {
+    const exact = await tx.botSection.findUnique({
+      where: { spaceId_userId_name: { ...owner, name: input.name } },
+      select: { id: true },
+    });
+    if (!exact) throw new BotSectionNameConflictError();
+  }
+  const name = matches.length === 1 ? matches[0]!.name : input.name;
+  const aggregate = await tx.botSection.aggregate({
+    where: { spaceId: actor.spaceId, userId: actor.userId },
+    _max: { position: true },
+  });
+  await tx.botSection.createMany({
+    data: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      name,
+      position: (aggregate._max.position ?? -1) + 1,
+    },
+    skipDuplicates: true,
+  });
+  const section = await tx.botSection.findUniqueOrThrow({
+    where: {
+      spaceId_userId_name: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        name,
+      },
+    },
+  });
+  if (input.botId) {
+    await tx.bot.update({ where: { id: target.id }, data: { sectionId: section.id } });
+  } else {
+    await tx.chatGroup.update({
+      where: { id: target.id },
+      data: { sectionId: section.id },
+    });
+  }
+  return {
+    id: section.id,
+    name: section.name,
+    position: section.position,
+    createdAt: section.createdAt.toISOString(),
+    updatedAt: section.updatedAt.toISOString(),
+  } satisfies BotSection;
+}
+
 export function createRepos(prisma: PrismaClient) {
   async function listBotSectionsForSpaces(
     actor: Actor,
@@ -300,82 +382,7 @@ export function createRepos(prisma: PrismaClient) {
       actor: Pick<Actor, "spaceId" | "userId">,
       input: { botId?: string; groupId?: string; name: string },
     ) {
-      return prisma.$transaction(async (tx) => {
-        const target = input.botId
-          ? await tx.bot.findFirst({
-              where: {
-                id: input.botId,
-                spaceId: actor.spaceId,
-                userId: actor.userId,
-                archivedAt: null,
-              },
-              select: { id: true },
-            })
-          : await tx.chatGroup.findFirst({
-              where: {
-                id: input.groupId,
-                spaceId: actor.spaceId,
-                userId: actor.userId,
-                archivedAt: null,
-              },
-              select: { id: true },
-            });
-        if (!target) throw new IsolationError();
-
-        const owner = { spaceId: actor.spaceId, userId: actor.userId };
-        const matches = await tx.botSection.findMany({
-          where: { ...owner, name: { equals: input.name, mode: "insensitive" } },
-          select: { name: true },
-          take: 2,
-        });
-        // Older accounts can have multiple clients differing only in case.
-        // An exact name is safe; any other spelling needs a manual selection.
-        if (matches.length > 1) {
-          const exact = await tx.botSection.findUnique({
-            where: { spaceId_userId_name: { ...owner, name: input.name } },
-            select: { id: true },
-          });
-          if (!exact) throw new BotSectionNameConflictError();
-        }
-        const name = matches.length === 1 ? matches[0]!.name : input.name;
-        const aggregate = await tx.botSection.aggregate({
-          where: { spaceId: actor.spaceId, userId: actor.userId },
-          _max: { position: true },
-        });
-        await tx.botSection.createMany({
-          data: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            name,
-            position: (aggregate._max.position ?? -1) + 1,
-          },
-          skipDuplicates: true,
-        });
-        const section = await tx.botSection.findUniqueOrThrow({
-          where: {
-            spaceId_userId_name: {
-              spaceId: actor.spaceId,
-              userId: actor.userId,
-              name,
-            },
-          },
-        });
-        if (input.botId) {
-          await tx.bot.update({ where: { id: target.id }, data: { sectionId: section.id } });
-        } else {
-          await tx.chatGroup.update({
-            where: { id: target.id },
-            data: { sectionId: section.id },
-          });
-        }
-        return {
-          id: section.id,
-          name: section.name,
-          position: section.position,
-          createdAt: section.createdAt.toISOString(),
-          updatedAt: section.updatedAt.toISOString(),
-        } satisfies BotSection;
-      });
+      return prisma.$transaction((tx) => createBotSectionInTransaction(tx, actor, input));
     },
 
     async updateBotSection(actor: Actor, input: { sectionId: string; name: string }) {

@@ -60,9 +60,12 @@ import {
   subscribeBotsSidebarDensity,
 } from "../../lib/bots-sidebar-density-pref";
 import {
+  hasNewRoleAsk,
   readBotsSidebarCollapsed,
   readRoleChatOpen,
+  type RoleAskSnapshot,
   SIDE_BY_SIDE_CHAT_MIN_WIDTH,
+  watchRoleChatOpen,
   writeBotsSidebarCollapsed,
   writeRoleChatOpen,
 } from "../../lib/bots-sidebar-pref";
@@ -178,6 +181,7 @@ export function useShellController(visit: string | null) {
   const [roleChatOpen, setRoleChatOpenState] = useState(() => readRoleChatOpen(userId));
   useEffect(() => {
     setRoleChatOpenState(readRoleChatOpen(userId));
+    if (userId) return watchRoleChatOpen(userId, setRoleChatOpenState);
   }, [userId]);
   const setRoleChatOpen = useCallback(
     (open: boolean) => {
@@ -827,22 +831,29 @@ export function useShellController(visit: string | null) {
   }, []);
   const currentRuns = activeThreadRuns(activeSnapshot);
   // The cards that take a press, as the server wrote each card's state.
-  const currentAnswerableAskIds = openAskMessageIds(
+  const validatedSnapshot =
     validatedThreadEpoch.current === historyEpoch.current &&
       (inGroup
         ? snapshotRef.current?.groupId === groupId
         : snapshotRef.current?.botId === active?.id)
-      ? (snapshotRef.current?.messages ?? [])
-      : [],
-  );
+      ? snapshotRef.current
+      : null;
+  const currentAnswerableAskIds = openAskMessageIds(validatedSnapshot?.messages ?? []);
   // A pending card can open the side-by-side chat. On narrow screens this would cover the requested workspace.
   const pendingAskKey = currentAnswerableAskIds.join(",");
   // Same cards keep the same list, so the transcript does not re-render for unrelated changes.
   const answerableAskIds = useMemo(() => currentAnswerableAskIds, [pendingAskKey]);
   const sideBySideChat = viewportWidth >= SIDE_BY_SIDE_CHAT_MIN_WIDTH;
+  const roleThreadId = roleChatWorkspace ? validatedSnapshot?.threadId : undefined;
+  const previousAsks = useRef<RoleAskSnapshot | null>(null);
   useEffect(() => {
-    if (pendingAskKey && roleChatWorkspace && sideBySideChat) setRoleChatOpen(true);
-  }, [pendingAskKey, roleChatWorkspace, sideBySideChat]);
+    const current = roleThreadId ? { threadId: roleThreadId, ids: answerableAskIds } : null;
+    // Opening for a live question is temporary. Do not overwrite a manual collapse in other tabs.
+    if (current && sideBySideChat && hasNewRoleAsk(previousAsks.current, current)) {
+      setRoleChatOpenState(true);
+    }
+    previousAsks.current = current;
+  }, [roleThreadId, answerableAskIds, sideBySideChat]);
   const currentWorkingRuns = currentRuns.filter((run) =>
     ["running", "queued", "leased"].includes(run.status),
   );

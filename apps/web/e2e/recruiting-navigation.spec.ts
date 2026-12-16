@@ -490,7 +490,7 @@ test("collapsed recruiting navigation retains destinations, unread, search and a
   );
   await expect(sidebar.getByRole("button", { name: "Search", exact: true })).toBeVisible();
   await expect(sidebar.getByTestId("user-menu-trigger")).toBeVisible();
-  await expect(sidebar.getByRole("button", { name: "All roles", exact: true })).not.toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "Across all roles", exact: true })).not.toBeVisible();
   await test.info().attach("navigation-collapsed-1440", {
     body: await page.screenshot({ path: info.outputPath("navigation-collapsed-1440.png") }),
     contentType: "image/png",
@@ -498,7 +498,16 @@ test("collapsed recruiting navigation retains destinations, unread, search and a
   await nav.getByRole("link", { name: "Emails", exact: true }).click();
   await expect(page).toHaveURL(/\/app\?view=inbox&role=all$/);
   await sidebar.getByRole("button", { name: "Expand navigation", exact: true }).click();
-  await expect(sidebar.getByRole("button", { name: "All roles", exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "Across all roles", exact: true })).toBeVisible();
+  const search = sidebar.getByRole("button", { name: "Search", exact: true });
+  expect(await search.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    return Array.from(button.children).every((child) => {
+      const rect = child.getBoundingClientRect();
+      return rect.top >= box.top && rect.bottom <= box.bottom;
+    });
+  })).toBe(true);
+  await expect(sidebar.getByRole("button", { name: "Role directory" })).toBeVisible();
   expect(fixture.unknown).toEqual([]);
 });
 
@@ -533,7 +542,7 @@ for (const width of [320, 1440]) {
         .getByRole("button", { name: /^(Show|Open) navigation$/ })
         .first()
         .click();
-    await page.getByRole("button", { name: "All roles", exact: true }).click();
+    await page.getByRole("button", { name: "Across all roles", exact: true }).click();
     await expect(page).toHaveURL(/\/app\?view=inbox&role=all$/);
     if (width < 768)
       await page

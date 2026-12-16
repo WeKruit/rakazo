@@ -152,6 +152,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   localStorage.clear();
+  sessionStorage.clear();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -328,7 +329,7 @@ it("keeps decisions visible beside a backlog and handles only the expanded threa
     ]),
   );
   markHandled.mockResolvedValue({ ok: true });
-  await render();
+  await render({ readCacheScope: "alice" });
   expect(text()).toContain("Today7");
   expect(text()).toContain("Check for a reply");
   expect(text()).toContain("Sender 0");
@@ -336,6 +337,10 @@ it("keeps decisions visible beside a backlog and handles only the expanded threa
   await act(async () => button("Next page").click());
   expect(text()).toContain("Sender 5");
   expect(text()).not.toContain("Sender 0");
+  await render({ readCacheScope: "bob" });
+  expect(text()).toContain("Sender 0");
+  await render({ readCacheScope: "alice" });
+  expect(text()).toContain("Sender 5");
   await act(async () => button("Reply details for Sender 5").click());
   await act(async () => button("No reply needed").click());
   expect(markHandled).toHaveBeenLastCalledWith({
