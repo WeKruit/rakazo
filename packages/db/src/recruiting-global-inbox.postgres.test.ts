@@ -16,7 +16,8 @@ import {
 import { markRecruitingInbox, markRecruitingThreadHandled } from "./recruiting-inbox.js";
 import { applyOutreachStatusToReminders } from "./recruiting-outreach-people.js";
 import { createRecruitingReminder } from "./recruiting-reminders.js";
-import { readRecruitingToday } from "./recruiting-today.js";
+import { setRecruitingCandidateFocus } from "./recruiting-candidate-focus.js";
+import { clearRecruitingFailedSend, readRecruitingToday } from "./recruiting-today.js";
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
 const suite = url ? describe.sequential : describe.skip;
@@ -1712,6 +1713,66 @@ suite("stored global Inbox projection", () => {
       ]);
       await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
       expect(await cards()).toEqual([]);
+      await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: null, botId: actor.userId } });
+    });
+
+    it("lists an approved send that failed until a later success or Done, and starred people without a next step", async () => {
+      const group = await prisma.chatGroup.create({
+        data: { id: `today-failed-${suffix}`, spaceId: actor.spaceId, userId: actor.userId, name: "Payments role" },
+      });
+      await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: group.id, botId: null, activeRecruitingRoleId: roleId } });
+      const run = await prisma.run.create({
+        data: { spaceId: actor.spaceId, botId: actor.userId, threadId: actor.userId, userId: actor.userId, status: "completed", trigger: "user" },
+      });
+      const effect = (key: string, status: string, createdAt: Date) =>
+        prisma.externalEffect.create({
+          data: { spaceId: actor.spaceId, runId: run.id, kind: "mcp__mail__activate_campaign", idempotencyKey: `${key}-${suffix}`, status, request: {}, createdAt },
+        });
+      const card = (effectId: string, seq: number, text: string) =>
+        prisma.message.create({
+          data: { threadId: actor.userId, seq, role: "bot", runId: run.id, blocks: [{ kind: "ask", status: "answered", approvalEffectId: effectId, text }] },
+        });
+      const failed = await effect("send-a", "failed", new Date(Date.now() - 60_000));
+      const unknown = await effect("send-b", "uncertain", new Date(Date.now() - 50_000));
+      await card(failed.id, 9_101, "Send first email to Kai\nBody");
+      await card(unknown.id, 9_102, "Send first email to Ana");
+      const sends = async () =>
+        (await readRecruitingToday(prisma, actor)).now.filter((item) => item.kind === "failed_send");
+      // An unknown outcome is not a failure.
+      expect(await sends()).toEqual([
+        expect.objectContaining({ effectId: failed.id, groupId: group.id, roleId, title: "Send first email to Kai" }),
+      ]);
+      // A later success of the same kind in that conversation supersedes it.
+      const retried = await effect("send-c", "completed", new Date());
+      expect(await sends()).toEqual([]);
+      await prisma.externalEffect.delete({ where: { id: retried.id } });
+      expect(await sends()).toHaveLength(1);
+      // Another owner cannot clear it; the owner's Done does.
+      await expect(clearRecruitingFailedSend(prisma, actors[1]!, failed.id)).rejects.toThrow();
+      await clearRecruitingFailedSend(prisma, actor, failed.id);
+      expect(await sends()).toEqual([]);
+
+      await prisma.recruitingCandidate.create({
+        data: { roleId, candidateKey: `linkedin:/in/sky-${suffix}`, sourcingName: "Sky Lee" },
+      });
+      await setRecruitingCandidateFocus(prisma, actor, {
+        candidateKey: `sourced:linkedin:/in/sky-${suffix}`,
+        scope: "role",
+        roleId,
+        starred: true,
+        reason: "Strong systems work",
+      });
+      const starred = async () => (await readRecruitingToday(prisma, actor)).starredWithoutNextStep;
+      expect(await starred()).toEqual([
+        expect.objectContaining({ name: "Sky Lee", roleId, groupId: group.id, reason: "Strong systems work" }),
+      ]);
+      await createRecruitingReminder(prisma, actor, {
+        title: "Call Sky",
+        dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+        roleId,
+        candidateKey: `sourced:linkedin:/in/sky-${suffix}`,
+      });
+      expect(await starred()).toEqual([]);
       await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: null, botId: actor.userId } });
     });
   });

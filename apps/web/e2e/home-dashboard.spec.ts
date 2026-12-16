@@ -95,6 +95,9 @@ for (const { width, height } of [
       "Review the platform shortlist",
     );
     await expect(page.getByRole("list", { name: "Later", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("list", { name: "Starred, no next step" })).toContainText(
+      "Riley Example",
+    );
     await page.getByRole("button", { name: "Mark Review the platform shortlist done" }).click();
     await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
     await project.selectOption("g2");
