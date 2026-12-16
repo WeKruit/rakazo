@@ -321,11 +321,17 @@ export function createClaudeToolServer(
                       "The recruiter message requesting this role when multiple requests are active.",
                   },
                   peopleWanted: {
-                    type: ["integer", "null"],
+                    type: "integer",
                     minimum: 1,
                     maximum: RECRUITING_SEARCH_TARGET_MAX,
                     description:
-                      "How many people the recruiter asked to find for this role: their number, or 10 when they named none. Opening the role starts that search. Use null only when the recruiter said not to search yet.",
+                      "How many people the recruiter asked to find for this role: their number, or 10 when they named none. Opening the role starts that search.",
+                  },
+                  notYetQuote: {
+                    type: "string",
+                    minLength: 1,
+                    description:
+                      "Only when the recruiter said not to search yet: their exact words saying so, copied from their message. Opening or saving a role's requirements is not that.",
                   },
                 },
                 required: ["title", "client", "peopleWanted"],
@@ -489,7 +495,7 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
-      const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string; client?: unknown; originalTermsUnchanged?: unknown; peopleWanted?: unknown };
+      const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string; client?: unknown; originalTermsUnchanged?: unknown; peopleWanted?: unknown; notYetQuote?: unknown };
       const original = source(args.recruiterMessageId);
       if (!original)
         return decision("deny", "This role operation needs the original recruiter request.");
@@ -515,10 +521,13 @@ export function createClaudeToolServer(
       if (name === "new_role" && args.client !== null &&
           (typeof args.client !== "string" || !args.client.trim() || args.client.trim().length > 60))
         return decision("deny", "A role needs a client name of 1–60 characters or explicit null for an unknown or ambiguous employer.");
-      if (name === "new_role" && args.peopleWanted !== null &&
+      if (name === "new_role" &&
           (!Number.isInteger(args.peopleWanted) || (args.peopleWanted as number) < 1 ||
             (args.peopleWanted as number) > RECRUITING_SEARCH_TARGET_MAX))
-        return decision("deny", `peopleWanted must be a whole number from 1 to ${RECRUITING_SEARCH_TARGET_MAX}, or null when the recruiter said not to search yet.`);
+        return decision("deny", `peopleWanted must be a whole number from 1 to ${RECRUITING_SEARCH_TARGET_MAX}.`);
+      if (name === "new_role" && args.notYetQuote !== undefined &&
+          (typeof args.notYetQuote !== "string" || !args.notYetQuote.trim()))
+        return decision("deny", "notYetQuote must be the recruiter's own words, or left out.");
       run.signal.throwIfAborted();
       permitted.set(id, {
         name,
@@ -773,8 +782,10 @@ export function createClaudeToolServer(
         throw new Error("A role needs its title and original request.");
       const source = req;
       const client = typeof item.args.client === "string" ? item.args.client.trim() : undefined;
-      const wanted = typeof item.args.peopleWanted === "number" ? item.args.peopleWanted : undefined;
-      const role = await peer.openRole(item.args.title, source, item.run.showRole, client, wanted);
+      const role = await peer.openRole(item.args.title, source, item.run.showRole, client, {
+        peopleWanted: item.args.peopleWanted as number,
+        ...(typeof item.args.notYetQuote === "string" ? { notYetQuote: item.args.notYetQuote } : {}),
+      });
       // The original request goes to the role as it opens, so the role starts on it while Kruit
       // answers the recruiter (round G 12-09).
       const delivered = await peer.deliverOpening(role, source).catch((error: unknown) => {

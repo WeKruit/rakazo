@@ -11,7 +11,7 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
-import { originalRecruiterMessageId } from "./messages.js";
+import { originalRecruiterMessageId, quotesText } from "./messages.js";
 import { originalExaGradesSql } from "./recruiting-exa-grades.js";
 import {
   historicalExaEvidence,
@@ -1141,6 +1141,8 @@ export async function recordOpeningRequest(
   scope: Scope & { threadId: string },
   clientNonce: string,
   asked: number,
+  /** The recruiter's words saying not to search yet; a request is recorded unless their message has them. */
+  notYetQuote?: string,
 ) {
   return prisma.$transaction(async (tx) => {
     await lockRequestOwners(tx, scope);
@@ -1148,9 +1150,12 @@ export async function recordOpeningRequest(
       return null;
     const message = await tx.message.findUnique({
       where: { threadId_clientNonce: { threadId: scope.threadId, clientNonce } },
-      select: { id: true, clientNonce: true, seq: true, createdAt: true, role: true, botId: true },
+      select: { id: true, clientNonce: true, seq: true, createdAt: true, role: true, botId: true, blocks: true },
     });
     if (!message || message.role !== "user" || message.botId) return null;
+    // 12-16 stage: Kruit read "open this role and save the requirements" as "not yet" (3/3). Only
+    // the recruiter's own words, quoted from this message, hold the search back.
+    if (notYetQuote && quotesText(message.blocks, notYetQuote.trim())) return null;
     return setRoleSearchTarget(tx, scope, message, { asked });
   });
 }
