@@ -423,7 +423,7 @@ export const nativeInstantlyWrites = [
     "change_role_emails",
     ChangeRoleEmailsInput,
     false,
-    "Replaces the role's email sequence, also while it is sending, after its confirmation card shows the new emails. Each email goes out in its new form to everyone it has not reached yet; emails already sent stay as they were.",
+    "Replaces the role's emails once they have started sending, after its confirmation card shows the new emails (before that, ensure_role_campaign steps saves them with no card). Each email goes out in its new form to everyone it has not reached yet; emails already sent stay as they were.",
   ),
   tool(
     "ensure_role_campaign",

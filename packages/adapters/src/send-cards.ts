@@ -128,8 +128,8 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
     return activationCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === TEST_EMAIL && route.resourceId)
     return testEmailCard({ ...input, route: { ...route, resourceId: route.resourceId } });
-  if (route.toolName === CHANGE_EMAILS)
-    return { request: args, display: { instantlyEmailChange: roleEmailChangeDisplay(args) } };
+  if (route.toolName === CHANGE_EMAILS && route.resourceId)
+    return changeEmailsCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === SENDER) {
     const instantlySender = await senderApprovalDisplay(input.prisma, input.context, args);
     return instantlySender ? { request: args, display: { instantlySender } } : undefined;
@@ -192,6 +192,28 @@ async function testEmailCard(
   const emails = composeTestEmails({ campaign, binding, person, steps: args.steps });
   const request = testEmailRequest(input.args, binding.eaccount, emails);
   return { request, display: { instantlyTest: testEmailDisplay(request) } };
+}
+
+/**
+ * The card for changing emails that are already going out. A role whose emails have not started
+ * sending takes changes through ensure_role_campaign with no card, so it gets none here either.
+ */
+async function changeEmailsCard(
+  input: SendCardInput & { route: ConnectorRoute & { resourceId: string } },
+): Promise<PreparedSendCard> {
+  const roleId = (input.args.role_id as string | undefined) ?? input.roleId;
+  const binding = roleId
+    ? await readRoleCampaignBinding(input.prisma, input.context.spaceId, input.route.resourceId, roleId)
+    : undefined;
+  const read = connectorRead(input.connector, input.route, input.executionId, input.context);
+  const campaign = binding
+    ? await read("native_instantly_get_campaign", { campaign_id: binding.campaignId })
+    : undefined;
+  if (!campaign || campaign.status === 0)
+    throw new Error(
+      "This role's emails have not started sending, so ensure_role_campaign steps saves changes to them with no card. Nothing was changed.",
+    );
+  return { request: input.args, display: { instantlyEmailChange: roleEmailChangeDisplay(input.args) } };
 }
 
 async function activationCard(
