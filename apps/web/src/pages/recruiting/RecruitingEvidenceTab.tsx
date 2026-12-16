@@ -342,6 +342,17 @@ export function RecruitingEvidenceTab({
           ) : null}
           {contactsView ? (
             <ContactsTab
+              onClearFilters={
+                candidateFilters.query?.trim() ||
+                candidateFilters.rankingGroup ||
+                candidateFilters.state ||
+                candidateFilters.shortlisted ||
+                candidateFilters.starred ||
+                candidateFilters.sourceEffectId ||
+                candidatePage?.search
+                  ? () => setCandidateFilters(({ sort }) => ({ sort, search: "all" }))
+                  : undefined
+              }
               directory={{
                 page: model.contactPageIndex,
                 onPage: (page) =>

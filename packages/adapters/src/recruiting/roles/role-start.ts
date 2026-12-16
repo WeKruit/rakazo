@@ -4,6 +4,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  createBotSectionInTransaction,
   createGroupInTransaction,
   createThreadMessageInTransaction,
   lockSpaceForContentCreation,
@@ -147,6 +148,7 @@ export async function openRoleGroup(
     userId: string;
     threadId: string;
     title: string;
+    client?: string;
     askedMessageId: string;
     /** The recruiter's input the caller has actually consumed. */
     decisionMessageId?: string;
@@ -201,7 +203,23 @@ export async function openRoleGroup(
           })
         ).role.id;
       }
-      return { roleKey, group, roleId, askedMessageId: asked.id };
+      // File before commit so a failed write cannot dispatch an unfiled role.
+      // Do not move an existing role on replay after a recruiter chose another client.
+      const section = group.sectionId
+        ? await tx.botSection.findFirstOrThrow({
+            where: { id: group.sectionId, userId: actor.userId, spaceId: actor.spaceId },
+            select: { id: true, name: true },
+          })
+        : input.client && !group.thread?.activeRecruitingRoleId
+          ? await createBotSectionInTransaction(tx, actor, { groupId: group.id, name: input.client })
+          : null;
+      return {
+        roleKey,
+        group: section ? { ...group, sectionId: section.id } : group,
+        roleId,
+        askedMessageId: asked.id,
+        client: section?.name ?? null,
+      };
     }),
   );
 }

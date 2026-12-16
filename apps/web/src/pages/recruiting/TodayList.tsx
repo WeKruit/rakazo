@@ -2,7 +2,7 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { Group, RecruitingTodayItem, RecruitingTodayOutput } from "@rakazo/contracts";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from "@rakazo/ui-web";
 import { Check, ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ListPager } from "../../components/ListPager";
 import { hasCardDraft, listStartedDrafts, type StartedDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
@@ -29,21 +29,42 @@ const replyKey = (item: Reply) => `reply:${item.roleId}:${item.threadKey}`;
 
 /** Preserve the server's oldest-first order without pushing pending decisions off screen. */
 function ReplyQueue({
+  pageKey,
   replies,
   saving,
   onNavigate,
   onHandle,
 }: {
+  pageKey?: string;
   replies: Reply[];
   saving?: string;
   onNavigate: (href: string) => void;
   onHandle: (reply: Reply) => void;
 }) {
   const { t } = useLingui();
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(() => {
+    if (!pageKey) return 0;
+    try {
+      const saved = Number(sessionStorage.getItem(pageKey));
+      return Number.isSafeInteger(saved) && saved > 0 ? saved : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [expanded, setExpanded] = useState<string>();
   const pageCount = Math.ceil(replies.length / REPLIES_PER_PAGE);
   const shown = Math.min(page, pageCount - 1);
+  if (page !== shown) setPage(shown);
+  // Store only the page number, never a sender, message or thread identifier.
+  useEffect(() => {
+    if (!pageKey) return;
+    try {
+      if (shown > 0) sessionStorage.setItem(pageKey, String(shown));
+      else sessionStorage.removeItem(pageKey);
+    } catch {
+      // The queue still works in memory when browser storage is unavailable.
+    }
+  }, [pageKey, shown]);
   const start = shown * REPLIES_PER_PAGE;
   return (
     <li className="min-w-0 py-2">
@@ -68,18 +89,21 @@ function ReplyQueue({
                     onNavigate(emailThreadHref(item.roleId, item.threadKey, item.providerMessageId))
                   }
                 >
-                  <span className="truncate text-sm font-medium" dir="auto" title={from}>
+                  <span className={open ? "wrap-anywhere text-sm font-medium" : "truncate text-sm font-medium"} dir="auto" title={from}>
                     {from}
                   </span>
                   <span
-                    className="col-span-full row-start-2 truncate text-sm text-muted-foreground sm:col-span-1 sm:row-start-auto"
+                    className={`col-span-full row-start-2 wrap-anywhere text-sm text-muted-foreground sm:col-span-1 sm:row-start-auto ${open ? "" : "line-clamp-2 sm:line-clamp-1"}`}
                     dir="auto"
                     title={item.roleTitle}
                   >
                     {item.roleTitle}
                   </span>
-                  <time dateTime={item.at} className="text-xs tabular-nums text-muted-foreground">
-                    {when(item.at)}
+                  <time dateTime={item.at} title={when(item.at)} className="text-xs tabular-nums text-muted-foreground">
+                    <span className="sm:hidden">
+                      {new Date(item.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    </span>
+                    <span className="hidden sm:inline">{when(item.at)}</span>
                   </time>
                 </button>
                 <Button
@@ -93,15 +117,12 @@ function ReplyQueue({
                 </Button>
               </div>
               {open ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-2 py-2 text-sm">
-                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
-                    <p className="font-medium" dir="auto">
-                      {from}
-                    </p>
+                <div className="flex flex-col items-start gap-2 rounded-md bg-muted px-2 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 wrap-anywhere sm:flex-1">
                     {item.subject ? <p dir="auto">{item.subject}</p> : null}
-                    <p dir="auto" className="text-muted-foreground">
-                      {item.roleTitle}
-                    </p>
+                    <time dateTime={item.at} className="text-xs text-muted-foreground sm:hidden">
+                      {when(item.at)}
+                    </time>
                   </div>
                   <Button
                     size="sm"
@@ -354,6 +375,7 @@ export function TodayList({
     return (
       <ReplyQueue
         key={JSON.stringify([scope, project])}
+        pageKey={scope ? `rakazo:today:page:${JSON.stringify([scope, project])}` : undefined}
         replies={replies}
         saving={saving}
         onNavigate={onNavigate}
@@ -449,7 +471,7 @@ export function TodayList({
         <CardTitle>
           <h2 className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold">
             <Trans>Today</Trans>
-            {data ? (
+            {data && (replies.length === 0 || replies.length !== now.length) ? (
               <span className="text-sm font-medium tabular-nums">
                 {now.length} <Trans>awaiting action</Trans>
               </span>

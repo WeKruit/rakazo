@@ -553,3 +553,29 @@ it("keeps the complete grade reason available while deferring card evidence", as
   expect(disclosure.open).toBe(true);
   expect(disclosure.textContent).toContain(reason);
 });
+
+it.each([true, false])("leads with a saved criterion and keeps source passages folded (compact %s)", async (compact) => {
+  const sections = directoryProfile(row("compact-evidence")).sections;
+  const text = "### Original profile [link](https://example.test/)\nFunding round";
+  const ranking = {
+    source: "exa", state: "current", roleRevisionId: "saved-brief", sourceEffectId: "receipt",
+    grade: "Strong", score: 91, group: "strong_match", reason: text,
+  } as const;
+  const requirements = [
+    { key: "a", label: "Kubernetes", status: "unknown" as const, sourceUrls: [], text: "" },
+    { key: "b", label: "PostgreSQL", status: "match" as const, sourceUrls: [], text },
+  ];
+  const { view } = await mount(
+    <Fit ranking={ranking} sections={{ ...sections, requirements }} compact={compact} expandEvidence />,
+  );
+  const reason = view.querySelector("details")!;
+  expect(reason.querySelector("summary")?.textContent).toContain("PostgreSQL");
+  expect(reason.querySelector("summary")?.textContent).not.toContain("Funding");
+  expect(reason.open).toBe(false);
+  expect(reason.textContent).toContain(text);
+  const source = view.querySelector<HTMLDetailsElement>("details[open] details")!;
+  expect(source.open).toBe(false);
+  await act(async () => source.querySelector("summary")!.click());
+  expect(source.open).toBe(true);
+  expect(source.textContent).toContain(text);
+});
