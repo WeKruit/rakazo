@@ -111,9 +111,9 @@ it("distinguishes duplicate role titles by creation time without showing interna
     expect(onView).toHaveBeenCalledWith("inbox");
     expect(primary.textContent).not.toMatch(/New Role|Job Brief|Client feedback|Routines|Tasks/);
     expect(container.querySelector('button[aria-label="New role"]')).not.toBeNull();
-    expect(container.textContent).toContain("All roles");
+    expect(container.textContent).toContain("Across all roles");
     const allRoles = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "All roles",
+      (button) => button.textContent === "Across all roles",
     )!;
     // Only one sidebar item reads as the current page.
     expect(primary.querySelector('a[aria-current="page"]')?.textContent).toBe("Kruit");
@@ -128,7 +128,7 @@ it("distinguishes duplicate role titles by creation time without showing interna
     expect(container.textContent).not.toContain("thread-one");
     expect(container.textContent).not.toContain("space-test");
     const directory = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "View all roles",
+      (button) => button.textContent === "Role directory",
     )!;
     onView.mockClear();
     act(() => directory.click());
@@ -531,7 +531,7 @@ it("shows the client a role is filed under and finds roles by client", () => {
     const roles = () =>
       [...container.querySelectorAll('nav[aria-label="Role conversations"] button')]
         .map((button) => button.textContent)
-        .filter((text) => text && text !== "All roles");
+        .filter((text) => text && text !== "Across all roles");
     expect(roles()).toEqual(["EngineerAcme", "Designer"]);
     render("acme");
     expect(roles()).toEqual(["EngineerAcme"]);

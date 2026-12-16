@@ -851,7 +851,7 @@ it("unifies an exact canonical CRM role with its native conversation while keepi
   const nav = container!.querySelector('nav[aria-label="Role conversations"]')!;
   const rows = [...nav.querySelectorAll<HTMLButtonElement>(".hire-role-button")];
   expect(rows.map((button) => button.textContent)).toEqual([
-    "All roles",
+    "Across all roles",
     "Recruiting crew",
     "Existing role · Example client",
   ]);

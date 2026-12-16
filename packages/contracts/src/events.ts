@@ -383,10 +383,9 @@ export const AskUserInputSchema = z.union([
       .max(4)
       .refine((values) => new Set(values.map(askOptionLabel)).size === values.length),
     suggestedReply: z.string().trim().min(1).max(200).optional().describe(
-      "Only for a single choice when the recruiter's recent words clearly imply a likely reply. " +
-      "Predict one complete editable reply in their language and voice. Preserve conditions, " +
-      "timing, exclusions and scope. Omit if uncertain, for approvals, external actions, " +
-      "spending, secrets or candidate decisions. Never assume agreement with your recommendation.",
+      "Single choice only: the complete reply the recruiter's recent words clearly imply, in " +
+      "their language and voice, keeping conditions and scope. Omit when unsure, for approvals, " +
+      "sends, spending, secrets or candidate decisions, or to assume they agree with your pick.",
     ),
     multiple: AskMultiple.optional(),
     keepWorking: z.literal(true).optional(),
@@ -1075,7 +1074,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 44;
+export const EVENT_FORMAT_VERSION = 45;
 
 export const ProductEventSchema = z
   .object({
