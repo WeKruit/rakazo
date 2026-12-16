@@ -600,6 +600,38 @@ it("shows shortlist success only after persistence and lets a failed change retr
   expect(view.querySelector('[role="alert"]')).toBeNull();
 });
 
+function AllContactsDrawer() {
+  const detail = useRecruitingDetailController("thread-1");
+  return (
+    <RecruitingChatContextProvider value={{ setSelectedContact, setSelectedEmail: () => undefined }}>
+      <RecruitingDetailProvider value={detail}>
+        <button
+          type="button"
+          onClick={() =>
+            detail.open({
+              view: "contact",
+              crm: false,
+              role: { roleId: "role-1", spaceId: "space-1", conversation: { groupId: "group-1" } },
+              person: {
+                candidateId: "ada-key",
+                searchCandidateKey: "ada-key",
+                name: "Ada",
+                roles: [
+                  { id: "role-1", title: "First role", groupId: "group-1", candidateKey: "ada-key" },
+                  { id: "role-2", title: "Second role", groupId: "group-2", candidateKey: "ada-key-2" },
+                ],
+              },
+            })
+          }
+        >
+          Open Ada
+        </button>
+        <RecruitingDetailPanel controller={detail} />
+      </RecruitingDetailProvider>
+    </RecruitingChatContextProvider>
+  );
+}
+
 it("shows a person's filed résumé from every role when opened outside one role", async () => {
   // Regression (12-13 new-account walk): the all-contacts drawer read only the first role, so a
   // résumé filed in the person's other role showed as "No email materials are filed".
@@ -612,37 +644,6 @@ it("shows a person's filed résumé from every role when opened outside one role
         }] }
       : { status: "no_archived_materials", items: [] },
   );
-  function AllContactsDrawer() {
-    const detail = useRecruitingDetailController("thread-1");
-    return (
-      <RecruitingChatContextProvider value={{ setSelectedContact, setSelectedEmail: () => undefined }}>
-        <RecruitingDetailProvider value={detail}>
-          <button
-            type="button"
-            onClick={() =>
-              detail.open({
-                view: "contact",
-                crm: false,
-                role: { roleId: "role-1", spaceId: "space-1", conversation: { groupId: "group-1" } },
-                person: {
-                  candidateId: "ada-key",
-                  searchCandidateKey: "ada-key",
-                  name: "Ada",
-                  roles: [
-                    { id: "role-1", title: "First role", groupId: "group-1", candidateKey: "ada-key" },
-                    { id: "role-2", title: "Second role", groupId: "group-2", candidateKey: "ada-key-2" },
-                  ],
-                },
-              })
-            }
-          >
-            Open Ada
-          </button>
-          <RecruitingDetailPanel controller={detail} />
-        </RecruitingDetailProvider>
-      </RecruitingChatContextProvider>
-    );
-  }
   const view = await mount(<AllContactsDrawer />);
   await act(async () => button(view, "Open Ada")!.click());
   await settle();

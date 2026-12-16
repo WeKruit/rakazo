@@ -45,7 +45,7 @@ export const savedShell = createSavedShell(
 
 // Storage events reach sibling tabs only. The server remains the source of both lists.
 function rosterKey(userId: string, spaceId: string) {
-  return "rakazo:roster:" + JSON.stringify([userId, spaceId]);
+  return `rakazo:roster:${JSON.stringify([userId, spaceId])}`;
 }
 
 export function announceRosterChange(
