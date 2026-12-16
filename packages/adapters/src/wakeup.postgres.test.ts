@@ -46,6 +46,7 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "mailbox.order": vi.fn(async () => undefined),
     "recruiting_outreach.sync": vi.fn(async () => undefined),
     "recruiting_profile.project": vi.fn(async () => undefined),
+    "recruiting_inbox.sent": vi.fn(async () => undefined),
     "recruiting_contacts.build": vi.fn(async () => undefined),
     "recruiting_inbox.project": vi.fn(async () => undefined),
     "thread.reply_check": vi.fn(async () => undefined),

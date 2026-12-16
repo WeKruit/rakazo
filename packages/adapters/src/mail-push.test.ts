@@ -166,6 +166,24 @@ describe("Instantly reply push", () => {
       { threadId: "role-thread" },
       { userId: "u", spaceId: "s", roleCampaignId: "rc-1" },
     ]);
+    // A notice that names the sent email reads only that email, not the campaign list (the list
+    // read is limited to 20 a minute for the whole mail workspace).
+    jobs.enqueue.mockClear();
+    await receiveInstantlyPush(
+      { prisma, jobs },
+      { event_type: "email_sent", campaign_id: "c-1", email_id: "e-1" },
+    );
+    expect(jobs.enqueue.mock.calls.map(([job]) => job)).toEqual([
+      expect.objectContaining({
+        name: "recruiting_inbox.sent",
+        payload: { threadId: "one-off-thread", campaignId: "c-1", emailId: "e-1" },
+      }),
+      expect.objectContaining({
+        name: "recruiting_inbox.sent",
+        payload: { threadId: "role-thread", campaignId: "c-1", emailId: "e-1" },
+      }),
+      expect.objectContaining({ payload: { userId: "u", spaceId: "s", roleCampaignId: "rc-1" } }),
+    ]);
     jobs.enqueue.mockClear();
     expect(
       await receiveInstantlyPush(
