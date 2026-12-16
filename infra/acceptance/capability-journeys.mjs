@@ -216,6 +216,22 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       ],
     },
     {
+      name: "several-choices-as-pages",
+      mechanisms: ["state-claims"],
+      title: "一次要我做几个决定时，卡片叠成一页一页",
+      area: "ui",
+      source: "12-16 user: when one answer needs several decisions, show the cards stacked like pages, one at a time, not all laid out flat",
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You signed up today and like to settle everything before a search starts.`,
+      facts: (_recipients, tag) =>
+        `The role: "Backend Engineer (Austin, ${tag})", Go and Postgres, 5+ years; you have not decided remote versus on-site, seniority or whether Kubernetes is required. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then write only in that role's chat, by typing.`,
+      goals: [
+        "Open the role without a search, as in your facts.",
+        "In the role's chat ask Kruit to put every open decision about this role to you at once before it searches: met only when each decision comes as its own card with options (the page shows several as one stack you turn through, and your picks go out together after the last one); decisions asked only in the message text are not met.",
+      ],
+    },
+    {
       // A contact lookup charges for what it finds, so it plays only with --paid. Lookups are for
       // shortlisted people only (decided 2026-12-15), so the person comes from a real first search:
       // the lookup then reaches the real provider with a real profile (standard 11).
