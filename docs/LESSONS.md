@@ -728,3 +728,5 @@ that repeats into the existing line instead of adding another.
 
 - 2026-12-16: a change to bootstrap and onboarding inputs went to the release thread with only its own tests run; 3 bootstrap backfill tests and 1 Onboarding test failed on the merged stage tree. Rule: before handing off, run the existing tests of every file you changed (`vitest run <changed file>.test.*`), not only the new ones.
 - 2026-12-16: Kruit's new watch skill never reached Kruit (its conversation listed no skills at all since 12-14), and branch plays where Kruit "didn't load the skill" were read as a model choice. Rule: when an agent does not use a skill, first check the session's prompt snapshot lists it, then judge the behaviour.
+
+- 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
