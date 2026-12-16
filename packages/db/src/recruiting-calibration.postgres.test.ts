@@ -377,9 +377,9 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       ),
     ).rejects.toThrow();
     await savePage(keys("second"));
-    await expect(recordRound(keys("second"))).rejects.toThrow(
-      /calibration|decide|decision|accept/i,
-    );
+    // The refusal states how many the chat shows: a role read from a moment earlier had said
+    // "shown five" after the system had filled the first ten (stage 5e40586c).
+    await expect(recordRound(keys("second"))).rejects.toThrow(/already shows 10 people/);
     const quote =
       "I reject the calibration profile. Redo the whole sample with ten different people.";
     const sourceMessageId = await liveRun(quote);

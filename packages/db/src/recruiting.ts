@@ -7968,10 +7968,17 @@ async function planCalibrationRound(
     throw new RecruitingCalibrationRoundError(
       `Candidates already published in round ${alreadyShown.round} cannot be shown in a new calibration round.`,
     );
-  if (facts.awaitingCalibration)
+  if (facts.awaitingCalibration) {
+    // Read now, not from the run's start: the system may have filled the first ten meanwhile.
+    const shown = await tx.recruitingCalibrationRound.findMany({
+      where: { roleId: role.id },
+      select: { candidateKeys: true },
+    });
+    const inChat = new Set(shown.flatMap((row) => row.candidateKeys)).size;
     throw new RecruitingCalibrationRoundError(
-      "The first ten people shown are the calibration sample, awaiting a recruiter decision. Keep further candidates in Results until the recruiter approves the profile or requests a new sample.",
+      `Not shown: the chat already shows ${inChat} people, the first-ten sample awaiting the recruiter's review. People found beyond it stay in Results and are posted after that review.`,
     );
+  }
   const previous = await tx.recruitingCalibrationRound.findFirst({
     where: { roleId: role.id },
     orderBy: { round: "desc" },
