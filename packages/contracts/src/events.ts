@@ -547,6 +547,12 @@ export const AskBlockSchema = z
           body: z.string().optional(),
           /** Why the contact lookup's address may be wrong to send to; the recruiter decides. */
           notice: EmailNoticeSchema.optional(),
+          /** The mailbox it goes out from, where the card knows it. */
+          from: z.string().optional(),
+          /** Its place among the role's emails: 1 is the first email, 2 the first follow-up. */
+          step: z.number().int().min(1).optional(),
+          /** For a follow-up: days after the email before it. */
+          daysAfter: z.number().min(0).optional(),
         }),
       )
       .optional(),
@@ -1080,7 +1086,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 45;
+export const EVENT_FORMAT_VERSION = 46;
 
 export const ProductEventSchema = z
   .object({
