@@ -62,6 +62,7 @@ const PAGE_SIZE = 50;
 export function ContactsTab(
   props: RecruitingTabProps & {
     sourced?: SourcedCandidatesRead & SourcedCandidateActions;
+    onClearFilters?: () => void;
     directory?: {
       page: number;
       onPage: (index: number) => void;
@@ -556,6 +557,13 @@ export function ContactsTab(
         <TabNotice>
           {filter ? (
             <Trans>No loaded candidates match this date filter.</Trans>
+          ) : props.onClearFilters ? (
+            <>
+              <Trans>No candidates match these filters.</Trans>{" "}
+              <Button size="sm" variant="outline" onClick={props.onClearFilters}>
+                <Trans>Clear filters</Trans>
+              </Button>
+            </>
           ) : sourced ? (
             <Trans>No candidates yet</Trans>
           ) : (

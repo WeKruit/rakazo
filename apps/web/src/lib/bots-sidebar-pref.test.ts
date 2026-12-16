@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   botsSidebarCollapsedStorageKey,
+  hasNewRoleAsk,
+  watchRoleChatOpen,
   readBotsSidebarCollapsed,
   readRoleChatOpen,
   writeBotsSidebarCollapsed,
@@ -44,5 +46,34 @@ describe("bots sidebar collapse preference", () => {
     expect(readRoleChatOpen("user-2")).toBe(false);
     expect(readRoleChatOpen("user-1")).toBe(true);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("pending role questions", () => {
+  it("does not treat a hydrated card as a new arrival after a collapse or a role switch", () => {
+    const first = { threadId: "one", ids: ["a", "b"] };
+    expect(hasNewRoleAsk(null, first)).toBe(false);
+    expect(hasNewRoleAsk(first, { threadId: "two", ids: ["c"] })).toBe(false);
+    expect(hasNewRoleAsk(first, { threadId: "one", ids: ["b", "a"] })).toBe(false);
+    expect(hasNewRoleAsk(first, { threadId: "one", ids: ["b"] })).toBe(false);
+    expect(hasNewRoleAsk(first, { threadId: "one", ids: ["b", "c"] })).toBe(true);
+    expect(hasNewRoleAsk({ threadId: "one", ids: [] }, first)).toBe(true);
+  });
+
+  it("follows only explicit changes for this user in another tab and unsubscribes", () => {
+    const target = new EventTarget();
+    const onChange = vi.fn();
+    const stop = watchRoleChatOpen("alice", onChange, target);
+    const change = (user: string, newValue: string) =>
+      target.dispatchEvent(Object.assign(new Event("storage"), {
+        key: `rakazo:role-chat-open:${user}`,
+        newValue,
+      }));
+    change("bob", "1");
+    change("alice", "0");
+    change("alice", "1");
+    stop();
+    change("alice", "0");
+    expect(onChange.mock.calls).toEqual([[false], [true]]);
   });
 });

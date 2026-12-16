@@ -301,7 +301,14 @@ export function CriteriaRows({
                 </span>
               </span>
             </p>
-            <RequirementEvidence row={criterion} />
+            {criterion.text || criterion.pendingReason || criterion.languageEvidence || criterion.sourceUrls.length ? (
+              <details className="ms-3 min-w-0 text-sm wrap-anywhere">
+                <summary className="cursor-pointer py-1 text-muted-foreground hover:underline">
+                  <Trans>Source text</Trans>
+                </summary>
+                <RequirementEvidence row={criterion} />
+              </details>
+            ) : null}
           </div>
         );
       })}
@@ -326,6 +333,10 @@ export const Fit = memo(function Fit({
   const { t } = useLingui();
   const { original, label, summary } = useRoleMatchGrade(ranking);
   const criteria = sections.requirements;
+  // Use the search's own verdict. The grade reason may contain an entire source passage.
+  const match = criteria.find((row) => row.status === "match" && (row.brief?.name || row.label));
+  const name = match?.brief?.name || match?.label;
+  const headline = name ? [t`Match`, name].join(" · ") : t`Search evidence`;
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
       <div className="flex flex-wrap gap-1">
@@ -338,22 +349,21 @@ export const Fit = memo(function Fit({
           {original?.grade ?? summary}
         </Badge>
       </div>
-      {original?.reason && !compact ? (
-        <details className="group/reason text-sm leading-5">
-          <summary className="flex min-h-10 cursor-pointer items-start gap-1 rounded-sm text-muted-foreground hover:text-foreground">
-            <span className="line-clamp-2 min-w-0 flex-1 break-words group-open/reason:line-clamp-none">
-              {original.reason}
+      {original?.reason ? (
+        <details className="group/reason min-w-0 text-sm">
+          <summary className="flex cursor-pointer items-start gap-1 rounded-sm text-muted-foreground hover:text-foreground">
+            <span
+              className={compact ? "line-clamp-2 min-w-0 flex-1 text-xs" : "line-clamp-2 min-h-10 min-w-0 flex-1 leading-5"}
+              title={headline}
+            >
+              {headline}
             </span>
             <ChevronDown size={14} aria-hidden className="mt-1 shrink-0 group-open/reason:rotate-180" />
           </summary>
+          <p className="mt-1 max-h-48 overflow-y-auto border-s-2 ps-2 whitespace-pre-wrap wrap-anywhere">
+            {original.reason}
+          </p>
         </details>
-      ) : original?.reason ? (
-        <p
-          className={expandEvidence ? "break-words text-sm" : "line-clamp-2 break-words text-xs text-muted-foreground"}
-          title={expandEvidence ? undefined : original.reason}
-        >
-          {original.reason}
-        </p>
       ) : null}
       {showCriteria && criteria.length ? (
         <details open={expandEvidence} className="text-sm">

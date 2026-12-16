@@ -67,3 +67,26 @@ export function writeRoleChatOpen(userId: string | null | undefined, open: boole
 
 /** Drag distance (px) before the edge handle commits expand/collapse. */
 export const BOTS_SIDEBAR_EDGE_DRAG_PX = 40;
+
+export type RoleAskSnapshot = { threadId: string; ids: readonly string[] };
+
+/** The first validated read is history. Only a subsequent new question warrants opening chat. */
+export function hasNewRoleAsk(previous: RoleAskSnapshot | null, current: RoleAskSnapshot) {
+  return previous?.threadId === current.threadId &&
+    current.ids.some((id) => !previous.ids.includes(id));
+}
+
+export function watchRoleChatOpen(
+  userId: string,
+  onChange: (open: boolean) => void,
+  target: EventTarget = window,
+) {
+  const onStorage = (event: Event) => {
+    const { key, newValue } = event as StorageEvent;
+    if (key === ROLE_CHAT_PREFIX + userId && (newValue === "0" || newValue === "1")) {
+      onChange(newValue === "1");
+    }
+  };
+  target.addEventListener("storage", onStorage);
+  return () => target.removeEventListener("storage", onStorage);
+}
