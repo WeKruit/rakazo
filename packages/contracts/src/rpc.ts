@@ -1494,7 +1494,10 @@ export const appContract = {
     },
   },
   onboarding: {
-    ensureRecruiting: oc.input(z.object({})).output(z.object({ botId: Id, groupId: Id })),
+    ensureRecruiting: oc
+      /** The device's time zone, for Kruit's weekday watch. */
+      .input(z.object({ timeZone: z.string().max(100).optional() }))
+      .output(z.object({ botId: Id, groupId: Id })),
     /**
      * First-run setup facts. Gives an account on a plan its first sending address from the
      * product's pool if it has none yet (idempotent), then reports the address it sends from.
