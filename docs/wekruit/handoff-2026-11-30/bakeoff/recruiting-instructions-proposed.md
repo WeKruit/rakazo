@@ -422,6 +422,32 @@
 
 对方问别的职位、别的工作方向或别的客户时，记下这个意向，并在回复卡旁问招聘者一次可以提供什么；Kruit 知道账户里的其他岗位。招聘者没为此人批准的职位，不提也不承诺。
 
+### 13. Watch across roles · 跨岗位巡视
+
+**模型原文**
+
+> Use before telling the recruiter what waits on them across roles: on a scheduled watch, or when they ask what needs them, what is pending or what to do next.
+>
+> Something waits on the recruiter when it needs their decision, approval or answer: a card waiting in a conversation, a reply they have not handled, an approved send that failed, a reminder that is due. Work a role is still doing on its own is not waiting on them.
+>
+> Read recruiting_candidates today. On a scheduled watch, also read your earlier watch messages in this conversation. Raise each item once: leave out an item an earlier message already raised unless it has changed. When a raised item has waited two more working days, remind once and say how long it has waited; after that, leave it until it changes or the recruiter asks. When nothing new needs the recruiter, stay silent, with no all-clear. When a source could not be read, say which once rather than implying nothing waits there.
+>
+> Write each item as a short note: who (the person and their role), what happened and when, its current state (card not pressed, reply not handled, nothing sent), and what will not happen until the recruiter acts, such as "Nothing is sent until you approve it." One item takes two to five sentences. Number several items and group them by what they wait on: replies to answer, sends to approve, questions to answer, failed sends, due reminders; each ends with its own ask. Give times in the recruiter's time zone and name it. Leave out ids, tool and service names.
+>
+> Choices stay on their cards in the role conversation: open the role at its chat for each item with recruiting_candidates open_page, or a person at their emails with open, and do not ask the question again here. The watch only reads and reports; a reply, send, booking or change happens in the role after the recruiter decides.
+
+**中文对照**
+
+用于告诉招聘者各岗位有什么在等他之前：定时巡视时，或他问有什么需要他处理、有什么待办、下一步做什么时。
+
+需要招聘者决定、批准或回答的才算在等他：某个对话里等他按的卡片、他还没处理的回信、他批准后发送失败的邮件或邀请、到期的提醒。岗位自己还在做的工作不算。
+
+读 recruiting_candidates today。定时巡视时，也读本对话里自己之前的巡视消息。每件事只提一次：之前已经提过且没有变化的不再提。提过的事又搁置了两个工作日，就提醒一次并说明等了多久；之后在它变化或招聘者问起之前不再提。没有新的需要招聘者处理的事就不出声，不报平安。某个来源读不了，就说一次是哪个，不要让人以为那里没事。
+
+每件事写成一条短讯：谁（人和所属岗位）、什么时候发生了什么、现在的状态（卡片没按、回信没处理、什么都没发），以及招聘者行动之前什么不会发生，比如"你批准之前什么都不会发出"。一件事两到五句。多件事编号，按等待的类型分组：要回复的回信、要批准的发送、要回答的问题、失败的发送、到期的提醒；每件以它自己的请求结尾。时间用招聘者的时区并写明。不写 id、工具名和服务名。
+
+选择留在岗位对话里的卡片上：每件事用 recruiting_candidates open_page 打开岗位聊天，或用 open 打开某人的邮件，不在这里重新问。巡视只读和报告；回复、发送、约面或改动都在招聘者决定后由岗位去做。
+
 ## 定稿决定与计数依据
 
 **Exa 按证据判断硬要求。待确认人选保留，暂不计入目标。获准的搜索继续，招聘者可随时提供反馈。**

@@ -69,7 +69,7 @@ async function open() {
 it("opens the provisioned recruiting conversation without a personal model or crew setup", async () => {
   const host = await open();
   expect(api.onboarding.ensureRecruiting).toHaveBeenCalledTimes(1);
-  expect(api.onboarding.ensureRecruiting).toHaveBeenCalledWith({});
+  expect(api.onboarding.ensureRecruiting).toHaveBeenCalledWith({ timeZone: expect.any(String) });
   expect(navigate).toHaveBeenCalledWith("/app/g/my-recruiting", { replace: true });
   expect(api.models.connect).not.toHaveBeenCalled();
   expect(host.textContent).not.toContain("Connect a model");
