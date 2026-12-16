@@ -788,7 +788,14 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     });
     await prisma.thread.update({ where: { id: roleThread }, data: { activeRecruitingRoleId: opened.role.id } });
     const scope = { ...actor, roleId: opened.role.id, threadId: roleThread, botId: roleBot };
-    expect(await recruiting.recordOpeningRequest(prisma, scope, nonce, 10)).toMatchObject({ target: 10, remaining: 10 });
+    // Kruit's "not yet" holds the search back only with the recruiter's own words from this message.
+    const notYet = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId: roleThread, role: "user", clientNonce: "not-yet", blocks: [{ kind: "text", text: "Open it but don't search yet" }],
+    }));
+    expect(notYet.id).toBeTruthy();
+    expect(await recruiting.recordOpeningRequest(prisma, scope, "not-yet", 10, "don't search yet")).toBeNull();
+    expect(await prisma.recruitingSearchRequest.count({ where: { roleId: opened.role.id } })).toBe(0);
+    expect(await recruiting.recordOpeningRequest(prisma, scope, nonce, 10, "don't search yet")).toMatchObject({ target: 10, remaining: 10 });
     expect(await recruiting.recordOpeningRequest(prisma, scope, nonce, 20)).toBeNull();
     const open = await prisma.$transaction((tx) => recruiting.openRequestFacts(tx, scope, undefined, false, Number.NEGATIVE_INFINITY, true));
     expect(open?.requestId).toBe(asked.id);

@@ -578,8 +578,8 @@ export async function openClaudePeer(scope: PeerScope) {
       source: RecruiterSource,
       show?: (role: { groupId: string; title: string; openingRequestMessageId?: string; openedFromClientNonce?: string }) => Promise<unknown>,
       client?: string,
-      /** How many people the recruiter asked for; absent when they said not to search yet. */
-      peopleWanted?: number,
+      /** How many people the recruiter asked for, and their words when they said not to search yet. */
+      search?: { peopleWanted: number; notYetQuote?: string },
     ) {
       if (!home || !source?.messageId || !label.trim())
         throw new Error("A role needs a recruiter request in Kruit.");
@@ -621,12 +621,13 @@ export async function openClaudePeer(scope: PeerScope) {
           confirmedOriginalTerms: source.confirmedOriginalTerms,
         },
       );
-      if (peopleWanted)
+      if (search)
         await recordOpeningRequest(
           prisma,
           { ...actor, roleId: opened.roleId, threadId: targetId },
           roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
-          peopleWanted,
+          search.peopleWanted,
+          search.notYetQuote,
         ).catch((error: unknown) =>
           getLogger().warn("recruiting.role.opening_request_skipped", { roleId: opened.roleId, error: String(error) }),
         );
