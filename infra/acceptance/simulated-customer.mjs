@@ -1090,6 +1090,8 @@ async function play(journey, label, owner, mailbox, out) {
   const states = watchRoleStates(rpc, startedAt, { firstPerson: Boolean(journey.findN) });
   const initialGroups = await groupsOf(rpc);
   const groupsBefore = new Set(initialGroups.map((group) => group.id));
+  // Archived roles the account already had are not roles this play opened.
+  if (initialRole) for (const id of await newRoleGroups(rpc, groupsBefore)) groupsBefore.add(id);
   const restored = journey.account === "restored" ? initialGroups.find(group =>
     group.id === process.env.RAKAZO_RESTORED_GROUP && group.id.startsWith("role-")) : undefined;
   if (journey.account === "restored" && !restored) throw new Error("The authenticated recruiter cannot open the restored role");
