@@ -1425,6 +1425,39 @@ it("adds a conversation opened elsewhere from its own read, not the whole roster
   expect(shellApi.listSpaces.mock.calls.length).toBe(rosterReads);
 });
 
+it("shows the client of a role opened elsewhere under a client new to this sidebar", async () => {
+  const view = await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+  });
+  const known = view.navigation.current.groups[0]!;
+  const client = {
+    id: "section-lumora",
+    name: "Lumora Health",
+    position: 0,
+    createdAt: "2026-12-16T00:00:00.000Z",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+  };
+  vi.mocked(rpc.groups.get).mockResolvedValueOnce({
+    ...known,
+    id: "group-new-role",
+    name: "Senior Backend Engineer",
+    sectionId: client.id,
+    messages: [],
+  } as never);
+  view.navigation.current = {
+    ...view.navigation.current,
+    botSections: [client],
+    groups: [
+      { ...known, id: "group-new-role", name: "Senior Backend Engineer", sectionId: client.id },
+      ...view.navigation.current.groups,
+    ],
+  };
+  // Stage 12-16: Kruit filed a new role under its client, but the sidebar showed no client until reload.
+  await sendAccountFrame({ groupId: "group-new-role", name: "Senior Backend Engineer", roleId: "role-new" });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Lumora Health"));
+});
+
 it("keeps a new conversation's frames that arrive while its own read is in flight", async () => {
   const view = await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,

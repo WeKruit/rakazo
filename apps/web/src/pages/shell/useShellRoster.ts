@@ -160,6 +160,8 @@ export function useShellRoster({
   const pendingBotOrderRef = useRef<string[] | null>(null);
   const savingBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>([]);
+  const botSectionsRef = useRef(botSections);
+  botSectionsRef.current = botSections;
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [archivedBots, setArchivedBots] = useState<Bot[]>([]);
   const [archivedGroups, setArchivedGroups] = useState<Group[]>([]);
@@ -453,6 +455,12 @@ export function useShellRoster({
               );
               listsRef.current = { bots: added.bots, groups: added.groups };
               setGroups(added.groups);
+              // A role opened under a client that is new here: read the roster so its client shows.
+              if (
+                group.sectionId &&
+                !botSectionsRef.current.some((section) => section.id === group.sectionId)
+              )
+                void refreshBots().catch(() => undefined);
             })
             .catch(() => refreshBots().catch(() => undefined))
             .finally(() => readingGroups.current.delete(groupId));
