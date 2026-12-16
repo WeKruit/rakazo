@@ -36,6 +36,7 @@ export function CandidateFollowUp({
   refreshSignal?: number;
 }) {
   const { t, i18n } = useLingui();
+  const channelLabel = useChannelLabel();
   const locale = i18n?.locale || "en";
   const [reload, setReload] = useState(0);
   const [logging, setLogging] = useState(false);
@@ -150,7 +151,7 @@ export function CandidateFollowUp({
       {facts?.lastLogged ? (
         <p className="text-muted-foreground">
           <Trans>
-            Last logged contact: {channelLabel(t, facts.lastLogged.channel)},{" "}
+            Last logged contact: {channelLabel(facts.lastLogged.channel)},{" "}
             {relativeTime(facts.lastLogged.happenedAt, locale, now)}
           </Trans>
         </p>
@@ -175,7 +176,9 @@ export function CandidateFollowUp({
   );
 }
 
-function channelLabel(t: ReturnType<typeof useLingui>["t"], channel: Channel) {
+/** The lingui macro translates `t` only where it comes from useLingui() in the same scope. */
+function useChannelLabel() {
+  const { t } = useLingui();
   const labels: Record<Channel, string> = {
     phone: t`Phone`,
     linkedin: t`LinkedIn`,
@@ -184,7 +187,7 @@ function channelLabel(t: ReturnType<typeof useLingui>["t"], channel: Channel) {
     message: t`Text message`,
     other: t`Other`,
   };
-  return labels[channel];
+  return (channel: Channel) => labels[channel];
 }
 
 function StarReason({ initial, onSave }: { initial: string; onSave: (reason: string) => void }) {
@@ -222,6 +225,7 @@ function LogContactForm({
   onCancel: () => void;
 }) {
   const { t } = useLingui();
+  const channelLabel = useChannelLabel();
   const [channel, setChannel] = useState<Channel>("phone");
   const [outcome, setOutcome] = useState("");
   const [nextStep, setNextStep] = useState("");
@@ -262,7 +266,7 @@ function LogContactForm({
       >
         {channels.map((item) => (
           <NativeSelectOption key={item} value={item}>
-            {channelLabel(t, item)}
+            {channelLabel(item)}
           </NativeSelectOption>
         ))}
       </NativeSelect>
