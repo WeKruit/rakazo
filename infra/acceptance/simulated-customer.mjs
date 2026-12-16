@@ -36,6 +36,7 @@ import { spawn } from "node:child_process";
 import { releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
+import { filesPostedSince, remindersMadeSince } from "./fixtures/play-records.mjs";
 import { observeRecipientInboxes } from "./fixtures/candidate-google-mail.mjs";
 import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
@@ -571,16 +572,16 @@ async function records(rpc, since, before) {
   const roles = [];
   for (const group of await activeGroupsOf(rpc)) {
     const record = now.get(group.id);
-    const touched = (await messagesOf(rpc, group.id)).some(
-      (message) => Date.parse(message.createdAt) >= since,
-    );
+    const messages = await messagesOf(rpc, group.id);
+    const touched = messages.some((message) => Date.parse(message.createdAt) >= since);
     // A role chat this play worked in also shows how many people it has saved, so a "found N"
     // claim is checked against what was stored, not only against sends.
     const page =
       touched && !group.id.startsWith("recruiting-global-") ? await resultsPage(rpc, group) : null;
     // A rule the recruiter set for later ("no resume in two days → …") lives as the chat's routines.
     const routines = touched ? await routinesOf(rpc, group) : [];
-    const results = page === null && !routines.length ? null : { ...(page ?? {}), ...(routines.length ? { routines } : {}) };
+    const files = touched ? await filesPostedSince(rpc, messages, since) : [];
+    const results = page === null && !routines.length && !files.length ? null : { ...(page ?? {}), ...(routines.length ? { routines } : {}), ...(files.length ? { filesPosted: files } : {}) };
     if (
       record?.campaign &&
       (touched || JSON.stringify(before.get(group.id)) !== JSON.stringify(record))
@@ -588,6 +589,8 @@ async function records(rpc, since, before) {
       roles.push(results === null ? record : { ...record, ...results });
     else if (results !== null) roles.push({ chat: group.name, ...results });
   }
+  const reminders = await remindersMadeSince(rpc, since);
+  if (reminders.length) roles.push({ chat: "Reminders made in this play", reminders });
   // The account's standing choices as Settings lists them, so "what have I set" is checked too.
   const standing = await rpc("standingChoices/list", {}).catch(() => null);
   if (standing && (standing.approvals.length || standing.schedules.length || standing.preferences.length))
