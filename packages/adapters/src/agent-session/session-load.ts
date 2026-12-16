@@ -86,6 +86,7 @@ export type SessionLoadDeps = ModelDeps &
     | "ticketBoardEnabled"
     | "contextStrategy"
     | "listConnectedPluginSlugs"
+    | "judge"
   > & {
     /** Only the account's cap and measured spend leave the worker's billing service. */
     readAccountSpend?: (userId: string, now?: Date) => ReturnType<typeof accountSpend>;
