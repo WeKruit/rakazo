@@ -121,6 +121,17 @@ window.fetch = async (input, init) => {
     result = {
       now: [reminder("task-1", "role-thread-g1", "Review the platform shortlist", date(1))],
       later: [reminder("task-2", "role-thread-g2", "Prepare design interview questions", date(-1))],
+      starredWithoutNextStep: [
+        {
+          candidateKey: "sourced:linkedin:/in/riley-example",
+          roleId: null,
+          roleTitle: "Platform Engineer",
+          groupId: "g1",
+          name: "Riley Example",
+          reason: "Strong platform work",
+          starredAt: date(-2),
+        },
+      ],
       unavailable: [],
       checkedAt: date(0),
     };

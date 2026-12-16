@@ -295,11 +295,11 @@ export function createRepos(prisma: PrismaClient) {
 
     listBotSectionsForSpaces,
 
+    /** Puts a chat or role under a client, reusing the client of the same name in any letter case. */
     async createBotSection(
-      actor: Actor,
+      actor: Pick<Actor, "spaceId" | "userId">,
       input: { botId?: string; groupId?: string; name: string },
     ) {
-      const { name } = input;
       return prisma.$transaction(async (tx) => {
         const target = input.botId
           ? await tx.bot.findFirst({
@@ -322,6 +322,17 @@ export function createRepos(prisma: PrismaClient) {
             });
         if (!target) throw new IsolationError();
 
+        const name =
+          (
+            await tx.botSection.findFirst({
+              where: {
+                spaceId: actor.spaceId,
+                userId: actor.userId,
+                name: { equals: input.name, mode: "insensitive" },
+              },
+              select: { name: true },
+            })
+          )?.name ?? input.name;
         const aggregate = await tx.botSection.aggregate({
           where: { spaceId: actor.spaceId, userId: actor.userId },
           _max: { position: true },
