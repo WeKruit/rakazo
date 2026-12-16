@@ -39,6 +39,7 @@ import { applyThreadSendReceipt } from "../../lib/thread-events";
 import { turnTimer } from "../../lib/turn-timing";
 import { errorText } from "../../lib/user-error";
 import type { ComposerHandle, PendingAttachment } from "../shell/Composer";
+import type { StackPick } from "../../components/QuestionStack";
 import type { RecruitingChatContact } from "../shell/recruiting-chat-context";
 import { recruitingChatContext } from "../shell/recruiting-chat-context";
 import type { SkippedAttachment } from "./skipped-attachments";
@@ -189,7 +190,12 @@ export function useShellMessages({
     if (botId) void jumpToMessageRef.current({ botId, messageId }).catch(() => undefined);
   }, []);
   const answerMessage = useCallback(
-    async (message: ThreadMessage, text: AskAnswer, username?: string) => {
+    async (
+      message: ThreadMessage,
+      text: AskAnswer,
+      username?: string,
+      together?: readonly StackPick[],
+    ) => {
       const botId = activeBotId.current;
       const groupId = activeGroupId.current;
       if (!botId && !groupId) return;
@@ -208,6 +214,15 @@ export function useShellMessages({
         messageId: message.id,
         answer: text,
         ...(username ? { username } : {}),
+        ...(together?.length
+          ? {
+              together: together.map((pick) => ({
+                runId: pick.message.runId ?? "",
+                messageId: pick.message.id,
+                answer: pick.answer,
+              })),
+            }
+          : {}),
       });
       answering.current = answered.catch(() => undefined);
       // The server decides what the press does; its events update the card and the run.

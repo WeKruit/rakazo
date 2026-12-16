@@ -574,6 +574,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const open = await stack.getAttribute("data-open-ids", { timeout: 1000 }).catch(() => null);
       return Boolean(open?.trim()) && !open.split(" ").includes(messageId);
     },
+    /** The cards still to answer: a page already picked on a question stack waits for the rest. */
+    async unpicked(cards) {
+      const picked = await Promise.all(cards.map((card) => this.pickedInStack(card.messageId)));
+      return cards.filter((_, at) => !picked[at]);
+    },
     /** Presses a card's button, whichever language the page shows it in. */
     async clickLabel(label, { messageId, editedReply } = {}) {
       // A card on a question stack shows only on its own page: turn the stack to it first.

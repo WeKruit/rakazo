@@ -39,8 +39,12 @@ describe("QuestionStack", () => {
       root!.render(
         <QuestionStack
           messages={messages}
-          onAnswer={async (message, answer) => {
-            answered.push(`${message.id}:${String(answer)}`);
+          onAnswer={async (message, answer, _username, together = []) => {
+            answered.push(
+              [...together, { message, answer }]
+                .map((pick) => `${pick.message.id}:${String(pick.answer)}`)
+                .join(" "),
+            );
           }}
           renderPage={(message, answer) => (
             <button type="button" onClick={() => void answer(message, "yes")}>
@@ -78,6 +82,6 @@ describe("QuestionStack", () => {
 
     await press("Next question");
     await press("Question b?");
-    expect(answered).toEqual(["a:yes", "b:yes"]);
+    expect(answered).toEqual(["a:yes b:yes"]);
   });
 });

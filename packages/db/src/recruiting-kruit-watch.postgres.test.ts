@@ -43,11 +43,20 @@ pg("Kruit's weekday watch (PostgreSQL)", () => {
     const actor = { spaceId: identity.spaceId, userId: identity.userId };
     expect(await ensureKruitWatch(prisma, actor)).toBe("not_ready");
 
+    // A crew set up before the managed preset: Kruit is known by name, not by a recruiting spawn key.
     const kruit = await prisma.bot.create({
-      data: { ...actor, name: "Main", color: "blue", spawnKey: `recruiting:${actor.userId}:main` },
+      data: { ...actor, name: "Main", color: "blue", spawnKey: "onboarding:first" },
+    });
+    const sourcer = await prisma.bot.create({
+      data: { ...actor, name: "Sourcer", color: "green" },
     });
     const group = await prisma.chatGroup.create({
-      data: { ...actor, id: recruitingGlobalGroupId(actor), name: "Kruit" },
+      data: {
+        ...actor,
+        id: recruitingGlobalGroupId(actor),
+        name: "Kruit",
+        members: { create: [{ botId: sourcer.id }, { botId: kruit.id }] },
+      },
     });
     const thread = await prisma.thread.create({ data: { ...actor, groupId: group.id } });
     await createThreadMessage(prisma, {

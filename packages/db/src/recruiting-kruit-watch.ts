@@ -1,5 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
-import { KRUIT_WATCH_ROUTINE, nextCronDate } from "@rakazo/core";
+import { KRUIT_WATCH_ROUTINE, nextCronDate, recruitingBotKey } from "@rakazo/core";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
@@ -47,17 +47,21 @@ export async function ensureKruitWatch(
   const marker = { ...scope, kind: "routine", source: KRUIT_WATCH_SOURCE };
   if (await prisma.capabilityInstall.findFirst({ where: marker, select: { id: true } }))
     return "exists";
-  const [thread, kruit] = await Promise.all([
+  const groupId = recruitingGlobalGroupId(actor);
+  const [thread, members] = await Promise.all([
     prisma.thread.findFirst({
-      where: { ...scope, groupId: recruitingGlobalGroupId(actor) },
+      where: { ...scope, groupId },
       orderBy: { createdAt: "asc" },
       select: { id: true },
     }),
-    prisma.bot.findFirst({
-      where: { ...scope, spawnKey: `recruiting:${actor.userId}:main`, archivedAt: null },
-      select: { id: true },
+    // Kruit is the main role in its own conversation: a managed crew knows it by spawn key, a
+    // crew set up before the managed preset by name (recruitingBotKey covers both).
+    prisma.bot.findMany({
+      where: { ...scope, archivedAt: null, groupMembers: { some: { groupId } } },
+      select: { id: true, name: true, spawnKey: true },
     }),
   ]);
+  const kruit = members.find((bot) => recruitingBotKey(bot) === "main");
   if (!thread || !kruit) return "not_ready";
   const timezone =
     validTimeZone(options.timeZone) ??

@@ -262,7 +262,12 @@ export interface ClosedAskInput {
   answer: AskAnswer;
 }
 
-export type ClosedAskTarget = ClosedAskAnswer & { botId: string; alreadyApplied?: true };
+export type ClosedAskTarget = ClosedAskAnswer & {
+  botId: string;
+  alreadyApplied?: true;
+  /** The card's question, for answers sent together with others. */
+  question?: string;
+};
 
 /**
  * The words of a press the card's paused call could not take, and the agent they go to. Null
@@ -314,6 +319,7 @@ export async function findClosedAskAnswer(
   return {
     ...answer,
     botId: card.botId,
+    question: ask.text,
     ...(alreadyApplied ? { alreadyApplied: true } : {}),
   };
 }
