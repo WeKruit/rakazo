@@ -13,12 +13,12 @@ import {
   RecruitingDiscoveryDeferred,
   readRecruitingAssessments,
   roleDiscoveryGate,
-  roleRequestState,
   saveRecruiterSuppliedContact,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { readRoleState } from "../../../recruiting/candidates/candidate-page.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting/candidates/profiles.js";
 import { ExaRunBinding } from "../../../recruiting/search/exa-evidence.js";
 import { mcpObject, searchThatFoundNobody } from "../../../recruiting/search/research.js";
@@ -273,6 +273,7 @@ type RequestAfterList = {
   remaining: number | null;
   searching: boolean;
   stopped: boolean;
+  shownInChat: number;
   awaitingFirstTenReview?: true;
   listRoomBeforeReview?: number;
 };
@@ -283,7 +284,7 @@ async function requestAfterList(
 ): Promise<RequestAfterList | null> {
   const roleId = turn.thread.activeRecruitingRoleId;
   const state = roleId
-    ? await roleRequestState(deps.prisma, turn.run, roleId).catch(() => null)
+    ? await readRoleState(deps.prisma, turn.run, roleId).catch(() => null)
     : null;
   return (
     state && {
@@ -292,6 +293,9 @@ async function requestAfterList(
       remaining: state.remaining,
       searching: state.searching,
       stopped: state.stopped,
+      // Stage 12-16 (gap board S20): the role posted the list that took the chat to 10, then told
+      // the recruiter "shown you 8" from its run-start read; the receipt states the chat as it stands.
+      shownInChat: state.people.shownInChat,
       ...(state.awaitingFirstTenReview ? { awaitingFirstTenReview: true as const } : {}),
       ...(state.listRoomBeforeReview !== undefined
         ? { listRoomBeforeReview: state.listRoomBeforeReview }
