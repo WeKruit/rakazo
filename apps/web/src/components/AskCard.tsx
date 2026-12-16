@@ -29,7 +29,7 @@ import { connectMcpOauth } from "../lib/mcp-connect";
 import { errorText } from "../lib/user-error";
 import { useDraftSuggestion } from "./DraftSuggestion";
 import { SuccessPop } from "./ai/primitives";
-import { EmailNotice } from "./EmailNotice";
+import { EmailPreview } from "./EmailPreview";
 import { InactiveAsk } from "./InactiveAsk";
 import { MailReplyAskContent } from "./MailReplyAskContent";
 
@@ -508,31 +508,19 @@ function QuestionAskCard({
           ) : null}
           {quoted.length && canAnswer && block.status !== "answered" ? (
             // An email waiting to go out reads as written, quoted, with who it is for.
-            <div className="mt-3 space-y-4">
-              {quoted.map((email, index) => (
-                <div key={index} className="min-w-0">
-                  <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
-                    {t({ message: `To ${email.to.join(", ")}`, context: "email recipients" })}
-                    {email.subject ? ` · ${email.subject}` : ""}
-                    <EmailNotice notice={email.notice} className="ms-2" />
-                  </p>
-                  <blockquote className="mt-1.5 whitespace-pre-wrap border-s-2 border-border ps-3 text-base leading-relaxed text-foreground [overflow-wrap:anywhere]">
-                    {email.body}
-                  </blockquote>
-                </div>
-              ))}
-              <p className="text-[13px] text-muted-foreground">
-                {unquoted > 0 ? (
+            <div className="space-y-3">
+              <EmailPreview emails={quoted} />
+              {unquoted > 0 ? (
+                <p className="text-[13px] text-muted-foreground">
                   <Plural
                     value={unquoted}
-                    one="Not sent yet · # more email in the details"
-                    other="Not sent yet · # more emails in the details"
+                    one="# more email in the details"
+                    other="# more emails in the details"
                   />
-                ) : (
-                  <Trans>Not sent yet</Trans>
-                )}
-              </p>
-              {block.detail ? (
+                </p>
+              ) : null}
+              {/* Numbered emails (a test, a change of the role's emails) show everything above. */}
+              {block.detail && !quoted.every((email) => email.step) ? (
                 <details className="text-sm">
                   <summary className="cursor-pointer text-muted-foreground">
                     <Trans>View details</Trans>

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
   asPerson,
-  ChangeRoleEmailsInput,
   bodyHtml,
+  ChangeRoleEmailsInput,
   type Copy,
   Email,
   emailFor,
@@ -170,18 +170,16 @@ export function testEmailRequest(
 }
 
 export type InstantlyEmailChangeDisplay = {
-  emails: { step: number; after: string | null; subject: string; body: string }[];
+  emails: { step: number; daysAfter: number | null; subject: string; body: string }[];
 };
 
-/** The change_role_emails card: every email of the role's new sequence, as it will be sent. */
+/** The change_role_emails card: every one of the role's new emails, as it will be sent. */
 export function roleEmailChangeDisplay(args: Record<string, unknown>): InstantlyEmailChangeDisplay {
   const { steps } = ChangeRoleEmailsInput.parse(args);
   return {
     emails: steps.map((step, index) => ({
       step: index + 1,
-      after: index
-        ? `${step.delay_days} day${step.delay_days === 1 ? "" : "s"} after the email before`
-        : null,
+      daysAfter: index ? step.delay_days : null,
       subject: step.subject,
       body: step.body,
     })),
