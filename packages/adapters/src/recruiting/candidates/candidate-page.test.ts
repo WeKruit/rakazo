@@ -90,7 +90,9 @@ it("gives the role's state one pending count and list: every pending person Resu
     notCountingPeople: [{ name: "Ann", candidateKey: "in-request", grade: "Uncertain", shownInList: null, unconfirmed: ["Bay Area"] }],
   });
   const names = { recruitingCandidateOccurrence: { findMany: vi.fn(async () => [{ candidateKey: "outside", name: "Bo" }, { candidateKey: "out", name: "Cy" }]) } };
-  const state = await readRoleState({ ...prisma, ...names } as never, actor, "role", "detailed");
+  // The state and people reads run on one snapshot (12-16), so the names read uses that transaction.
+  const client: object = { ...names, $transaction: (read: (tx: object) => unknown) => read(client) };
+  const state = await readRoleState(client as never, actor, "role", "detailed");
   expect(state).toMatchObject({
     notCounting: 2,
     notCountingPeople: [

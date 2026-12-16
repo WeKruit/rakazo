@@ -38,7 +38,7 @@ it("leaves people beyond the target in Results while the first ten await review 
     recruitingRole: { findFirst: vi.fn().mockResolvedValue({ revision: 1 }) },
     run,
   } as never;
-  vi.mocked(roleRequestState).mockResolvedValueOnce({ ...state, awaitingFirstTenReview: true } as never);
+  vi.mocked(roleRequestState).mockResolvedValueOnce({ ...state, awaitingFirstTenReview: true, listRoomBeforeReview: 0 } as never);
   await postPeopleBeyondTarget({ prisma }, scope, 0);
   expect(run.findFirst).not.toHaveBeenCalled();
   vi.mocked(roleRequestState).mockResolvedValueOnce(state as never);
