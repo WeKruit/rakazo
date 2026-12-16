@@ -712,7 +712,7 @@ function render(chats, review = false, measured = () => "") {
         `## ${group.name}${review ? ` (${group.id})` : ""}\n${messages
           .map(
             (m) =>
-              `[${review ? `UTC ${m.at} ${m.id} in reply to ${m.requestMessageIds?.join(",") ?? "unobserved"}` : m.at.slice(11, 19)}] ${m.role === "user" ? (m.forwardedFromKruit ? "Recruiter (Kruit forwarded the recruiter\'s message from its own chat into this role chat)" : "Recruiter") : "Kruit"}${m.card ? " (card)" : ""}: ${m.text}${m.roleCard ? ` [Open role${m.roleCardTitle ? `: ${m.roleCardTitle}` : ""}]` : ""}${m.detail ? `\n${m.detail}` : ""}${m.controls ? `\n${m.controls}` : ""}${m.role === "user" ? "" : measured(m)}`,
+              `[${review ? `UTC ${m.at} ${m.id} in reply to ${m.requestMessageIds?.join(",") ?? "unobserved"}` : m.at.slice(11, 19)}] ${m.role === "user" ? (m.forwardedFromKruit ? "Recruiter (Kruit forwarded the recruiter\'s message from its own chat into this role chat)" : "Recruiter") : "Kruit"}${m.card ? " (card)" : ""}: ${m.text}${m.roleCard ? ` [Open role${m.roleCardTitle ? `: ${m.roleCardTitle}` : ""}]` : ""}${m.files?.length ? ` [File: ${m.files.join(", ")}]` : ""}${m.detail ? `\n${m.detail}` : ""}${m.controls ? `\n${m.controls}` : ""}${m.role === "user" ? "" : measured(m)}`,
           )
           .join("\n")}`,
     )
