@@ -4949,22 +4949,40 @@ describe("Composer", () => {
     expect(container?.querySelector("[data-testid='mention-chip']")?.textContent).toContain("Bob");
     expect(container?.textContent).not.toContain("Follow up");
   });
-  it.each(["Tab", " "])("fills a suggested draft with %j without sending", (key) => {
+  it.each([
+    ["Tab", "tab"],
+    [" ", "space"],
+    ["click", "button"],
+  ] as const)("fills an editable draft with %j and reports once without sending", async (key, method) => {
+    const { DraftFeedbackContext, createDraftFeedback } = await import("../components/DraftSuggestion");
     const onSend = vi.fn();
-    const textarea = renderComposer(onSend, { suggestion: "Find 20 more" });
-    expect(textarea.placeholder).toBe("Find 20 more");
-    act(() =>
-      textarea.dispatchEvent(
-        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-      ),
-    );
-    expect(textarea.value).toBe("Find 20 more");
-    expect(onSend).not.toHaveBeenCalled();
-    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    const report = vi.fn().mockResolvedValue({});
+    const feedback = createDraftFeedback("m1", "chat", report);
+    const suggestion = "Which matches have supporting evidence?";
+    renderComposer(onSend);
+    act(() => root?.render(
+      <DraftFeedbackContext.Provider value={feedback}>
+        <Composer {...composerProps} suggestion={suggestion} suggestionMessageId="m1" />
+      </DraftFeedbackContext.Provider>,
+    ));
+    const textarea = container!.querySelector("textarea")!;
+    expect(textarea.placeholder).toBe(suggestion);
     act(() => {
-      textarea.dispatchEvent(space);
+      if (key === "click") container!.querySelector<HTMLButtonElement>("button[aria-keyshortcuts]")!.click();
+      else textarea.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     });
+    expect(textarea.value).toBe(suggestion);
+    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    act(() => { textarea.dispatchEvent(space); });
     expect(space.defaultPrevented).toBe(false);
+    type(textarea, "Edited question");
+    expect(textarea.value).toBe("Edited question");
+    expect(onSend).not.toHaveBeenCalled();
+    const base = { messageId: "m1", source: "chat", field: "composer" };
+    expect(report.mock.calls).toEqual([
+      [{ ...base, action: "shown" }],
+      [{ ...base, action: "accepted", method }],
+    ]);
   });
 
   it("dismisses per message and never replaces an attachment or an accepted draft", () => {
