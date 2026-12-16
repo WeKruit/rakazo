@@ -6,6 +6,7 @@ import type {
   ConnectorRoute,
 } from "@rakazo/adapter-kit";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
+import { bookingTime, eventTime } from "./approval-ask.js";
 import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 
 /** The recruiter's own Google Calendar event tools whose card the reads below fill in. */
@@ -31,6 +32,7 @@ export function googleCalendarToolResult(
   args: Row,
   result: CallToolResult,
   roleCalendar?: { path: string; sourceId: string },
+  recruiterTimeZone?: string,
 ): CallToolResult {
   const read = toolName === "get_event";
   if (result.isError || (!read && !GOOGLE_CALENDAR_EVENT_WRITES.includes(toolName))) return result;
@@ -44,6 +46,10 @@ export function googleCalendarToolResult(
     record(event?.organizer) ?? attendees?.find((person) => person?.organizer === true);
   const organizerEmail =
     typeof organizer?.email === "string" ? organizer.email.toLowerCase() : null;
+  // Google returns times in the calendar's own offset; the recruiter reads them in their zone.
+  const start = eventTime(event?.start);
+  const end = eventTime(event?.end, start?.zone);
+  const shownZone = recruiterTimeZone ?? start?.zone;
   const receipt = {
     event: event && {
       id: event.id,
@@ -61,6 +67,14 @@ export function googleCalendarToolResult(
       status: event.status ?? null,
       start: event.start ?? null,
       end: event.end ?? null,
+      ...(start && end && shownZone
+        ? {
+            recruiterTime: {
+              start: bookingTime(start.at, shownZone),
+              end: bookingTime(end.at, shownZone),
+            },
+          }
+        : {}),
       organizer: organizer ?? null,
       reportedGuests:
         attendees?.filter(
