@@ -248,9 +248,10 @@ export async function googleCalendarApprovalFacts(input: {
       ...(typeof args.timeZone === "string" ? { timeZone: args.timeZone } : {}),
       pageSize: 50,
     });
-    if (!Array.isArray(page.events) || page.nextPageToken)
-      throw new Error("Calendar page incomplete");
-    facts.calendarConflicts = page.events.flatMap((value) => {
+    // Google leaves `events` out of a page with no events (an empty repeated field).
+    const events = page.events ?? [];
+    if (!Array.isArray(events) || page.nextPageToken) throw new Error("Calendar page incomplete");
+    facts.calendarConflicts = events.flatMap((value) => {
       const event = record(value);
       const start = dateTime(event?.start);
       const end = dateTime(event?.end);

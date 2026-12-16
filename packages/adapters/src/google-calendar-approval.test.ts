@@ -245,6 +245,11 @@ describe("interview changes on a role calendar", () => {
     const card = await review({ events: [] });
     expect(approvedMailRecipients(card?.evidence)).toEqual(guests.map(g => g.email));
   });
+  it("reads Google's empty page, which has no events field, as a free slot", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
+    const page = { summary: "owner@example.test", timeZone: "UTC", accessRole: "owner" };
+    await expect(review(page)).resolves.toMatchObject({ display: { calendar: { calendarConflicts: [] } } });
+  });
   it("refuses to move the same guest's interview from another role", async () => {
     await expect(review({ events: [] }, event, "B")).rejects.toThrow("different role");
   });
