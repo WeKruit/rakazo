@@ -6,7 +6,7 @@ import type { RecruitingRequestProgress, ThreadMessage } from "@rakazo/contracts
 import {
   attachmentsForThread,
   continueMessageText,
-  currentSuggestion,
+  currentReplyDraft,
   isActive,
   isApprovalAskBlock,
   retryMessageText,
@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { ComponentProps, CSSProperties } from "react";
 import { useCallback, useMemo, useState } from "react";
+import { createDraftFeedback, DraftFeedbackContext } from "../../components/DraftSuggestion";
 import { MessageSkeleton } from "../../components/ai/primitives";
 import type { AskPanel } from "../../components/ask-panel";
 import { AskPanelContext, AskSuggestionContext, RoleFeedbackContext } from "../../components/ask-panel";
@@ -312,22 +313,24 @@ export function ShellConversation({
       ) : null,
     [calibrationRound, calibrationRunId, transcriptAskIds, transcriptMessages, calibration.data?.roleId, groupId],
   );
-  // The same gray suggestion fills the newest card's answer box with Tab.
-  const composerSuggestion =
-    emptyCrmChat || !activeSnapshot ? null : currentSuggestion(activeSnapshot, currentRuns);
-  const suggestedCard = composerSuggestion
-    ? transcriptMessages.find(
-        (message) =>
-          message.id === transcriptAskIds.at(-1) &&
-          message.runId === activeSnapshot?.suggestion?.runId,
-      )
-    : undefined;
-  const askSuggestion = useMemo(
+  const newestAskId = transcriptAskIds.at(-1);
+  const askSuggestion = useMemo(() => {
+    if (emptyCrmChat || !activeSnapshot) return null;
+    const reviewing = calibrationRunId && transcriptMessages.some(
+      (message) => message.id === newestAskId && message.runId === calibrationRunId,
+    );
+    return currentReplyDraft(activeSnapshot, currentRuns, reviewing ? null : newestAskId ?? null);
+  }, [activeSnapshot, currentRuns, emptyCrmChat, newestAskId, calibrationRunId, transcriptMessages]);
+  const suggestionId = askSuggestion?.messageId;
+  const draftSource = suggestionId && suggestionId === newestAskId ? "question" : "chat";
+  const draftFeedback = useMemo(
     () =>
-      suggestedCard && composerSuggestion
-        ? { messageId: suggestedCard.id, text: composerSuggestion }
+      suggestionId
+        ? createDraftFeedback(suggestionId, draftSource, async (event) =>
+            rpc.threads.reportDraftFeedback(event),
+          )
         : null,
-    [suggestedCard, composerSuggestion],
+    [suggestionId, draftSource],
   );
   // The people a running search brings in, as a table at the end of the chat. Beside the role's
   // own pages on a wide screen the Results table already streams them, so the chat leaves it out
@@ -417,6 +420,7 @@ export function ShellConversation({
       </>
     ) : null;
   return (
+    <DraftFeedbackContext.Provider value={draftFeedback}>
     <RoleActionsContext.Provider value={roleActionsSlot(roleActions)}>
     <main
       aria-hidden={mobileSidebarOpen || undefined}
@@ -1243,7 +1247,8 @@ export function ShellConversation({
                   replyQuote={emptyCrmChat ? null : activeReplyQuote}
                   replyTargetName={emptyCrmChat ? undefined : replyTargetName}
                   onClearReply={clearReply}
-                  suggestion={composerSuggestion}
+                  suggestion={askSuggestion?.text}
+                  suggestionMessageId={askSuggestion?.messageId}
                   mentionTargets={showToolActivity ? composerMentionTargets : []}
                   agentSkills={agentSkills}
                   onSlashOpen={refreshAgentSkills}
@@ -1337,6 +1342,7 @@ export function ShellConversation({
       ) : null}
     </main>
     </RoleActionsContext.Provider>
+    </DraftFeedbackContext.Provider>
   );
 }
 

@@ -61,7 +61,7 @@ export type LiveThread = {
   /** User messages a working reply has not read yet; they stay editable until it does. */
   queuedMessageIds?: readonly string[];
   /** Guessed next user message after a run's reply; shown only while that reply is the latest. */
-  suggestion?: { runId: string; text: string; card?: true };
+  suggestion?: { runId: string; messageId?: string; text: string; card?: true };
 };
 
 export type LiveThreadEvent = {
@@ -149,8 +149,17 @@ export function currentSuggestion(
   thread: Pick<LiveThread, "messages" | "suggestion">,
   activeRuns: ReadonlyArray<{ status: string; trigger?: string | null }> = [],
 ) {
+  return currentReplyDraft(thread, activeRuns)?.text ?? null;
+}
+
+/** A question carries its own prediction. Option position is never a prediction. */
+export function currentReplyDraft(
+  thread: Pick<LiveThread, "messages" | "suggestion">,
+  activeRuns: ReadonlyArray<{ status: string; trigger?: string | null }>,
+  answerableId?: string | null,
+) {
   const suggestion = thread.suggestion;
-  if (!suggestion) return null;
+  if (!suggestion && !answerableId) return null;
   if (
     activeRuns.some(
       (run) =>
@@ -161,17 +170,69 @@ export function currentSuggestion(
     )
   )
     return null;
-  const last = thread.messages.findLast(
+  const last = latestExchange(thread.messages);
+  if (last?.role !== "bot" || !last.runId) return null;
+  const asks = last.blocks.filter((block) => block.kind === "ask");
+  const ask = asks[0];
+  if (
+    ask &&
+    (asks.length !== 1 ||
+      !isOpenAskBlock(ask) ||
+      (answerableId !== undefined && last.id !== answerableId) ||
+      ask.multiple ||
+      ask.input === "secret" ||
+      ask.requestedSchema ||
+      ask.approvalEffectId ||
+      ask.reviewedEmails ||
+      ask.mailReply ||
+      ask.standingSend ||
+      ask.connection ||
+      ask.answerTarget ||
+      ask.candidateMailInboxId ||
+      ask.actions?.some((action) => action.outcome))
+  )
+    return null;
+
+  if (ask) {
+    const text = ask.suggestedReply?.trim();
+    if (
+      text &&
+      last.id === answerableId &&
+      ask.actions?.length &&
+      ask.actions.every((action) => action.id.startsWith("choice-"))
+    ) {
+      return { messageId: last.id, text };
+    }
+    // Legacy card events only identify a run. Do not guess between two questions.
+    if (
+      !suggestion?.card ||
+      thread.messages.some(
+        (other) =>
+          other.id !== last.id &&
+          other.runId === last.runId &&
+          other.blocks.some((block) => block.kind === "ask"),
+      )
+    )
+      return null;
+  } else if (answerableId || suggestion?.card) return null;
+
+  if (
+    !suggestion ||
+    suggestion.runId !== last.runId ||
+    !suggestion.text.trim() ||
+    (suggestion.messageId && suggestion.messageId !== last.id)
+  )
+    return null;
+  return { messageId: last.id, text: suggestion.text };
+}
+
+function latestExchange(messages: LiveThread["messages"]) {
+  return messages.findLast(
     (message) =>
       !message.internal &&
       (message.role === "user" || message.role === "bot") &&
       !message.id.startsWith("progress:"),
   );
-  if (last?.role !== "bot" || last.runId !== suggestion.runId) return null;
-  // A card's suggested answer lasts only while that card still waits: the run's later replies
-  // are not answered by it.
-  if (suggestion.card && !last.blocks.some(isOpenAskBlock)) return null;
-  return suggestion.text;
 }
 
 /** Run ends and input pauses: the points where clients used to re-read the whole thread. */
@@ -364,10 +425,21 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
   if (event.type === "thread.suggestion") {
     const text = typeof payload.text === "string" ? payload.text : "";
     if (event.threadId !== prev.threadId || !event.runId || !text) return prev;
+    const messageId = typeof payload.messageId === "string" ? payload.messageId : undefined;
+    if (messageId) {
+      const latest = latestExchange(prev.messages);
+      if (latest?.id !== messageId || latest.runId !== event.runId || latest.role !== "bot")
+        return { ...prev, cursor };
+    }
     return {
       ...prev,
       cursor,
-      suggestion: { runId: event.runId, text, ...(payload.card === true ? { card: true } : {}) },
+      suggestion: {
+        runId: event.runId,
+        text,
+        ...(messageId ? { messageId } : {}),
+        ...(payload.card === true ? { card: true } : {}),
+      },
     };
   }
   if (event.type === "thread.cleared") {

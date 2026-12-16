@@ -261,6 +261,21 @@ const sidebarPage = z.object({
   limit: z.number().int().min(1).max(200).optional(),
 });
 
+const draftEvent = {
+  messageId: Id.max(128),
+  source: z.enum(["chat", "question"]),
+  field: z.enum(["composer", "card"]),
+};
+const DraftFeedbackSchema = z.discriminatedUnion("action", [
+  z.strictObject({ ...draftEvent, action: z.literal("shown") }),
+  z.strictObject({
+    ...draftEvent,
+    action: z.literal("accepted"),
+    method: z.enum(["tab", "space", "button"]),
+  }),
+]);
+export type DraftFeedback = z.infer<typeof DraftFeedbackSchema>;
+
 const TurnMs = z.number().int().nonnegative().max(86_400_000);
 const botId = z.object({ botId: Id });
 const groupId = z.object({ groupId: Id });
@@ -790,6 +805,8 @@ export const appContract = {
       .output(z.object({ ok: z.literal(true) })),
     /** The recruiter is writing here: start the conversation's session ahead of the message. */
     prepare: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    /** One optional draft shown or inserted, independent of sending and message ratings. */
+    reportDraftFeedback: oc.input(DraftFeedbackSchema).output(z.object({ ok: z.literal(true) })),
     /** Client-measured milliseconds from Send for one turn; logged only. */
     reportTiming: oc
       .input(

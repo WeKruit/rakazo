@@ -21,12 +21,13 @@ import {
   selectedAskActionLabel,
 } from "@rakazo/core";
 import { Button, Checkbox, Input, Textarea } from "@rakazo/ui-web";
-import { Plug } from "lucide-react";
+import { PencilLine, Plug } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useStoredDraft, writeCardDraft } from "../lib/composer-draft";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { errorText } from "../lib/user-error";
+import { useDraftSuggestion } from "./DraftSuggestion";
 import { SuccessPop } from "./ai/primitives";
 import { EmailNotice } from "./EmailNotice";
 import { InactiveAsk } from "./InactiveAsk";
@@ -176,7 +177,7 @@ export function AskCard({
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   /** Inputs the question needs beyond its choices (such as votes on people); they answer the card. */
   panel?: ReactNode;
-  /** The likely answer, shown gray in the empty answer box; Tab fills it in. */
+  /** An editable preview for the empty answer box. */
   suggestion?: string;
 }) {
   if (block.connection) {
@@ -413,6 +414,16 @@ function QuestionAskCard({
         answer,
       )
     : answer;
+  const answerRef = useRef<HTMLTextAreaElement>(null);
+  const hint = useDraftSuggestion(
+    !answer && !submitting && !multiple && !secretInput && !approvalActions && !panel
+      ? suggestion
+      : null,
+    draftKey,
+    answerRef,
+    setAnswer,
+    "card",
+  );
   const loginInput = secretInput && block.credential?.auth.type === "login";
   const decision = block.status === "answered" ? formatAnsweredState(
     block.answer, Boolean(block.approvalEffectId), secretInput,
@@ -854,8 +865,13 @@ function QuestionAskCard({
                       : "flex items-start gap-3 rounded-lg px-1.5 py-1.5 focus-within:bg-muted"
                   }
                 >
-                  {multiple ? null : <ChoiceLetter index={askActions.length} />}
+                  {multiple ? null : hint.text ? (
+                    <PencilLine aria-hidden className="size-7 shrink-0 p-1.5 text-muted-foreground" />
+                  ) : (
+                    <ChoiceLetter index={askActions.length} />
+                  )}
                   <Textarea
+                    ref={answerRef}
                     aria-label={t`Answer`}
                     rows={1}
                     className="min-h-7 resize-none border-0 bg-transparent p-0 py-0.5 text-base leading-6 shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent"
@@ -863,51 +879,30 @@ function QuestionAskCard({
                     disabled={submitting}
                     onChange={(event) => setAnswer(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return;
+                      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                      if (hint.handleKey(event)) return;
                       if (event.key === "Enter" && !event.shiftKey) {
                         event.preventDefault();
                         void submitAnswer(typedAnswer);
-                      } else if (
-                        suggestion &&
-                        !answer &&
-                        event.key === "Tab" &&
-                        !event.shiftKey &&
-                        !event.ctrlKey &&
-                        !event.metaKey &&
-                        !event.altKey
-                      ) {
-                        event.preventDefault();
-                        setAnswer(suggestion);
                       }
                     }}
-                    placeholder={suggestion ?? t`Something else`}
+                    placeholder={hint.text ?? t`Something else`}
                   />
+                  {hint.button}
                 </div>
               ) : (
                 <Textarea
+                  ref={answerRef}
                   aria-label={t`Answer`}
                   className="text-base leading-relaxed md:text-base"
                   value={answer}
                   disabled={submitting}
                   onChange={(event) => setAnswer(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      suggestion &&
-                      !answer &&
-                      event.key === "Tab" &&
-                      !event.shiftKey &&
-                      !event.ctrlKey &&
-                      !event.metaKey &&
-                      !event.altKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      setAnswer(suggestion);
-                    }
-                  }}
-                  placeholder={suggestion ?? t`Type your answer`}
+                  onKeyDown={hint.handleKey}
+                  placeholder={hint.text ?? t`Type your answer`}
                 />
               )}
+              {!askActions?.length && hint.button}
               {!askActions?.length || multiple || answer.trim() ? (
                 <Button
                   type="submit"

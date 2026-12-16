@@ -3019,6 +3019,20 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         await prepareConversation(deps, context.actor, input);
         return { ok: true as const };
       }),
+      reportDraftFeedback: authed.threads.reportDraftFeedback.handler(({ context, input }) => {
+        // Count distinct suggestions across tabs and reloads without logging identity or text.
+        const suggestionId = createHash("sha256")
+          .update(JSON.stringify([context.actor.spaceId, context.actor.userId, input.messageId]))
+          .digest("hex");
+        getLogger().info("client.draft.suggestion", {
+          suggestionId,
+          source: input.source,
+          field: input.field,
+          action: input.action,
+          ...(input.action === "accepted" ? { method: input.method } : {}),
+        });
+        return { ok: true as const };
+      }),
       reportTiming: authed.threads.reportTiming.handler(({ context, input }) => {
         getLogger().info("client.turn.timing", { spaceId: context.actor.spaceId, ...input });
         return { ok: true as const };
