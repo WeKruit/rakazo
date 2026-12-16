@@ -62,7 +62,7 @@ import {
 import { earlierRoleMaterial, openingQuestionBrief, typedRoleQuestion } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
-import { DRAFT_DEADLINE_MS, DRAFT_RESERVE_USD, suggestRecruiterReply } from "./recruiter-reply.js";
+import { type DraftTarget, nativeDraftGrant, publishNativeDraft } from "./recruiter-reply.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
 import {
   type ClaudeCardAnswer,
@@ -307,6 +307,7 @@ async function runClaudeQuery(
   const queue: SDKUserMessage[] = [];
   const submitted = new Map<string, Input>();
   const observedMailInputs = new Map<string, Input>();
+  let pendingDraft: DraftTarget | undefined;
   let predictionController: AbortController | undefined;
   let lastAnswer: { uuid: string; text: string } | undefined;
   // The text written after the turn's last tool call: the reply a structured turn already wrote.
@@ -354,6 +355,7 @@ async function runClaudeQuery(
   let releaseParkedPermission: (() => void) | undefined;
   const close = () => {
     closing = true;
+    pendingDraft = undefined;
     predictionController?.abort();
     releaseParkedPermission?.();
     wake?.();
@@ -380,6 +382,7 @@ async function runClaudeQuery(
     return !row || (ACTIVE_RUN_STATUSES as readonly string[]).includes(row.status) ? id : randomUUID();
   };
   const start = async (r: Run, configureEffort = true) => {
+    pendingDraft = undefined;
     predictionController?.abort();
     r.id = await openableRunId(r.id);
     run = r;
@@ -1209,6 +1212,12 @@ async function runClaudeQuery(
     const personalSkills = config.skills.flatMap((skill, index) =>
       skill.source === "user" ? [{ name: skill.name, skill: skillNames[index], revision: skill.revision }] : [],
     );
+    const draftGrantFor = (input?: Input) =>
+      endpoint.recruiting && isRecruiterMessage(input) && !input?.payload.answeredCardId
+        ? nativeDraftGrant(deps, key)
+        : null;
+    const openingInput = interrupted ?? first;
+    const draftGrant = await draftGrantFor(openingInput);
     const add = async (i: Input, skip: ReadonlySet<string>) => {
       if (i.id === resumeInput?.id || submitted.has(i.id)) return;
       if (
@@ -1418,6 +1427,14 @@ async function runClaudeQuery(
           // A suspended native tool accepts only its own human resolution. Other triggers
           // keep their original durable inputs until the decision, including across restarts.
           if (parked && row.kind !== "stop" && !humanForCard(row)) continue;
+          // The SDK reads promptSuggestions at startup. Leave the next input pending
+          // and resume the same transcript if its grant or eligibility changed.
+          if (!run && !parked && row.kind !== "stop" && row.id !== openingInput?.id &&
+            (await draftGrantFor(row)) !== draftGrant) {
+            outcome = "reload_tools";
+            close();
+            return;
+          }
           if (!run && await staleConnectionCatalog(row)) {
             // A typed reply can settle request_connection before OAuth finishes. The verified
             // answer still carries the original work and must reach a query with the new tools.
@@ -1542,8 +1559,7 @@ async function runClaudeQuery(
       prompt: inputs(),
       options: {
         cwd: peer.cwd,
-        // The optional one-shot completion below owns ordinary drafts.
-        promptSuggestions: false,
+        promptSuggestions: draftGrant !== null,
         env: {
           ...modelEnvironment(peer),
           ...(interrupted
@@ -1910,6 +1926,18 @@ async function runClaudeQuery(
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
+        if (m.type === "prompt_suggestion") {
+          if (m.session_id !== endpoint.nativeSessionId) continue;
+          const target = pendingDraft;
+          pendingDraft = undefined;
+          if (!target || closing || run || submitted.size || queue.length) continue;
+          predictionController = new AbortController();
+          const signal = AbortSignal.any([allSignals, predictionController.signal]);
+          void publishNativeDraft(deps, key, target, m.suggestion, secrets, signal).catch(() =>
+            getLogger().warn("recruiting.draft.unavailable", { step: "publish" }),
+          );
+          continue;
+        }
         // A compaction summarizes the role context away; the next turn adds it again.
         // and the SDK records the current instructions as the system prompt again.
         if (m.type === "system" && m.subtype === "compact_boundary") {
@@ -2036,6 +2064,7 @@ async function runClaudeQuery(
           }
         }
         if (m.type !== "result") continue;
+        const resultAt = Date.now();
         if (!run) continue;
         // With a structured reply the result's text is that object's JSON (structured-outputs: the
         // answer arrives as a StructuredOutput call). The agent's reply is the text it wrote after
@@ -2206,7 +2235,7 @@ async function runClaudeQuery(
         if (choice) await tools.system("ask_user", { ...choice, keepWorking: true });
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
-          deps.load.replySuggestions &&
+          draftGrant !== null &&
           endpoint.recruiting &&
           isRecruiterMessage(run.input) &&
           run.input?.messageId &&
@@ -2221,12 +2250,13 @@ async function runClaudeQuery(
             return other && other.id !== run?.input?.id && isRecruiterMessage(other);
           }) &&
           m.subtype === "success" &&
-          m.total_cost_usd + DRAFT_RESERVE_USD < RUN_COST_LIMIT_USD &&
+          m.total_cost_usd < RUN_COST_LIMIT_USD &&
           m.result.trim() &&
           !isExactNoResponse(m.result)
             ? {
                 runId: id,
-                messageId: run.input.messageId,
+                grant: draftGrant,
+                resultAt,
                 entryId: lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid,
               }
             : undefined;
@@ -2243,8 +2273,9 @@ async function runClaudeQuery(
         getLogger().info("recruiting.sdk.result", {
           id,
           terminal: m.subtype === "success" ? m.terminal_reason : m.subtype,
+          draftEnabled: draftGrant !== null,
+          draftEligible: !!prediction && !error,
           toolId: held?.id,
-          draftEligible: Boolean(prediction),
         });
         if (held) {
           const cards = await db.message.findMany({
@@ -2322,18 +2353,7 @@ async function runClaudeQuery(
           close();
           break;
         }
-        if (prediction && (closing || submitted.size || queue.length)) {
-          getLogger().info("recruiting.draft.result", {
-            stage: "dispatch", outcome: closing ? "cancelled" : "superseded",
-          });
-        } else if (prediction) {
-          predictionController = new AbortController();
-          const deadline = AbortSignal.timeout(DRAFT_DEADLINE_MS);
-          const signal = AbortSignal.any([allSignals, predictionController.signal, deadline]);
-          void suggestRecruiterReply(deps, key, prediction, secrets, signal).catch(() =>
-            getLogger().warn("recruiting.draft.unavailable", { runId: id, timeout: deadline.aborted }),
-          );
-        }
+        pendingDraft = !closing && !submitted.size && !queue.length ? prediction : undefined;
         const next = submitted.values().next().value;
         if (next) await start({ id: next.id, input: next, source: await source(next) });
         settling = false;
