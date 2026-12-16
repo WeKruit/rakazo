@@ -582,6 +582,38 @@ test("Work and Role details preserve the original actions on a compact screen", 
   expect(fixture.unknown).toEqual([]);
 });
 
+test("the role chat stays beside a role along the recruiter's real clicks and reloads", async ({
+  page,
+}, info) => {
+  // Prod 12-16: the chat was fixed for a reload after opening it, but a fresh browser, opening a role
+  // from the sidebar and moving between its pages still left only the Kruit button.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fixture = await mockRecruitingApp(page);
+  const chat = page.getByRole("region", { name: "Role conversation", exact: true });
+  await page.goto("/app");
+  await page
+    .getByRole("navigation", { name: "Role conversations", exact: true })
+    .getByRole("button", { name: "Staff Platform Engineer", exact: true })
+    .click();
+  await expect(chat).toBeVisible();
+  for (const view of ["contacts", "inbox", "interview", "results"]) {
+    await page.goto(`/app/g/${appGroupId}?view=${view}`);
+    await expect(chat).toBeVisible();
+  }
+  await page.reload();
+  await expect(chat).toBeVisible();
+  await page.getByRole("button", { name: "Collapse role chat", exact: true }).click();
+  await expect(chat).toBeHidden();
+  await page.reload();
+  await expect(chat).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open role chat", exact: true })).toBeVisible();
+  await info.attach("role-chat-default-1440", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+  expect(fixture.unknown).toEqual([]);
+});
+
 test("a role whose team is working shows it in the role list", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const fixture = await mockRecruitingApp(page, { workingRole: true });
