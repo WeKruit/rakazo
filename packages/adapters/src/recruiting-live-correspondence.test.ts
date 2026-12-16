@@ -276,14 +276,21 @@ describe("live role correspondence", () => {
     // Within the fresh window and with no change by this conversation, the read is reused.
     expect((await read())[0]?.start).toBe("2026-12-10T15:00:00Z");
     vi.advanceTimersByTime(1000);
-    const moved = at("2026-12-11T16:00:00Z");
+    const moved = { ...at("2026-12-11T16:00:00Z"), updated: "2026-12-08T12:00:06Z" };
+    // The calendar list still has the earlier start when the move receipt arrives.
+    events = [{ ...at("2026-12-10T15:00:00Z"), updated: "2026-12-08T12:00:01Z" } as typeof events[number]];
     writes = [write("update_event", { eventId: "iv" }, { structuredContent: moved })];
     expect(await read()).toEqual([
       { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "booked" },
     ]);
     expect(execute).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(1000);
-    events = [];
+    vi.advanceTimersByTime(11 * 60_000);
+    events = [{ ...moved, status: "cancelled" }];
+    expect((await read())[0]?.status).toBe("cancelled");
+    vi.advanceTimersByTime(1000);
+    // A delayed list response cannot bring back a cancelled invitation or its link.
+    events = [{ ...moved, conferenceUrl: "https://meet.google.com/abc-defg-hij" } as typeof moved];
     writes = [write("delete_event", { eventId: "iv" }, { content: [] }), ...writes];
     expect(await read()).toEqual([
       { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "cancelled" },
@@ -367,6 +374,7 @@ describe("live role correspondence", () => {
               {
                 id: "same-event",
                 summary: "Rescheduled interview",
+                conferenceUrl: "https://meet.google.com/abc-defg-hij",
                 status: "confirmed",
                 start: { dateTime: start },
                 end: { dateTime: end },
@@ -388,12 +396,34 @@ describe("live role correspondence", () => {
     expect(output.events).toHaveLength(1);
     expect(output.events[0]).toMatchObject({
       id: "calendar:same-event",
+      conferenceUrl: "https://meet.google.com/abc-defg-hij",
       start,
       roleAssociation: "booking",
       candidateKey: "linkedin:morgan",
       attendees: ["candidate@example.test"],
       attendeeResponses: [{ email: "candidate@example.test", status: "accepted" }],
     });
+  });
+  it("keeps the same guest's booked event out of the other role even on a cached calendar read", async () => {
+    const { prisma, rawQuery } = fixture();
+    rawQuery.mockResolvedValue([{ id: "calendar:other-role", role: "another" }]);
+    const execute = vi.fn(async function* () {
+      yield { type: "result", data: { structuredContent: { events: [{
+        id: "other-role", status: "confirmed", start: { dateTime: "2027-01-14T18:30:00Z" },
+        end: { dateTime: "2027-01-14T19:00:00Z" }, attendees: [{ email: "candidate@example.test" }],
+      }] } } } as const;
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const output = empty();
+      await refreshRecruitingCorrespondence(
+        { prisma, connectors: { execute } as Pick<ConnectorProvider, "execute"> },
+        { ...actor, userId: "same-guest" },
+        { roleId: "role", threadId: "thread", view: "interview" },
+        [source("calendar")], output,
+      );
+      expect(output.events).toEqual([]);
+    }
+    expect(execute).toHaveBeenCalledTimes(1);
   });
   it("names the saved candidate an event is with by a guest's saved email", async () => {
     const { prisma } = fixture();

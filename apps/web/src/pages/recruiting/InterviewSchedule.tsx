@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecordRecruitingInterviewOutcomeInput } from "@rakazo/contracts";
+import { isGoogleMeetUrl } from "@rakazo/contracts";
 import { interviewCandidate, interviewRounds } from "@rakazo/core";
 import { Badge, Button } from "@rakazo/ui-web";
 import { useState } from "react";
@@ -14,6 +15,23 @@ import { calendarInstant, validCalendarZone } from "./interviewCalendarModel";
 export type InterviewScheduleEvent = InterviewCalendarEvent & { role?: string; roleId?: string };
 
 const PAST_SHOWN = 5;
+
+export function JoinInterview({ event, now }: { event: InterviewCalendarEvent; now: number }) {
+  if (event.kind !== "event" || event.status !== "booked" || !isGoogleMeetUrl(event.conferenceUrl))
+    return null;
+  const end = calendarInstant(event.end);
+  if (!end || end.getTime() <= now) return null;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      nativeButton={false}
+      render={<a href={event.conferenceUrl} target="_blank" rel="noreferrer" />}
+    >
+      <Trans>Join meeting</Trans>
+    </Button>
+  );
+}
 
 export function useInterviewStatusLabel() {
   const { t } = useLingui();
@@ -200,7 +218,7 @@ export function InterviewSchedule({
             />
           ) : null}
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex max-w-full shrink-0 flex-wrap gap-2">
           {recordable && onRecordOutcome && editing !== event.id ? (
             <Button
               size="sm"
@@ -222,6 +240,7 @@ export function InterviewSchedule({
               <Trans>Change in role</Trans>
             </Button>
           ) : null}
+          <JoinInterview event={event} now={current} />
           {event.url && /^https?:\/\//i.test(event.url) ? (
             <Button
               size="sm"

@@ -10,9 +10,11 @@ import {
   campaignSendCardHash,
   candidateMailSinceApproval,
   earlierConfirmedSends,
+  interviewBookingOwners,
   emailNotice,
   readContactLookups,
 } from "@rakazo/db";
+import { calendarEvidenceHash } from "./calendar-approval.js";
 import { calendarGuests, type SendCardDisplay } from "./approval-ask.js";
 import { connectorRead, describeSend, sendCard } from "./campaign-send-card.js";
 import { recruiterScreenLanguage } from "./recruiter-language.js";
@@ -87,6 +89,54 @@ export async function requireStandaloneCorrespondence(
     throw new Error("Use the candidate’s owning role to prepare the invitation. For an independent conversation, read the guest’s original correspondence in this chat.");
 }
 
+/** Repeat the same scoped read before dispatch. Only the actual candidate's private
+ * proposal for this exact slot can be replaced by a booking. */
+export async function reviewInterviewCalendar(
+  input: Pick<SendCardInput, "prisma" | "context" | "args" | "roleId"> & {
+    route: ConnectorRoute;
+    connector: Pick<ConnectorProvider, "resolveCall" | "execute">;
+  },
+  candidate?: string,
+) {
+  const { args, route, roleId, context, prisma } = input;
+  if (roleId && route.resourceId && typeof args.eventId === "string") {
+    const id = `${route.resourceId}:${args.eventId}`;
+    const owner = (await interviewBookingOwners(prisma, context, [id])).get(id);
+    if (owner && owner !== roleId) throw new Error("This interview belongs to a different role.");
+  }
+  const holds = candidate && roleId && route.resourceId
+    ? await prisma.recruitingCalendarHold.findMany({
+        where: {
+          spaceId: context.spaceId, userId: context.userId, roleId, status: "held",
+          calendarSourceId: route.resourceId, candidateEmail: candidate.trim().toLowerCase(),
+        },
+        select: { eventId: true },
+      })
+    : [];
+  const calendar = await googleCalendarApprovalFacts({
+    ...input,
+    ownHolds: new Set(holds.flatMap((hold) => hold.eventId ? [hold.eventId] : [])),
+    authorize: async (read) => {
+      await requireMcpToolAssignment(prisma, context, read, read.toolName);
+    },
+  });
+  if (route.toolName !== "create_event" && !calendar.originalEvent)
+    throw new Error("The original calendar event could not be read. Open the linked event before changing it.");
+  if (route.toolName !== "delete_event" && (route.toolName === "create_event" || args.startTime || args.endTime)) {
+    const original = calendar.originalEvent as { start: string; end: string } | undefined;
+    const start = String(args.startTime ?? original?.start);
+    const end = String(args.endTime ?? original?.end);
+    if (![start, end].every((t) => /(?:Z|[+-]\d\d:\d\d)$/i.test(t) && Number.isFinite(Date.parse(t))) ||
+        Date.parse(start) <= Date.now() || Date.parse(end) <= Date.parse(start))
+      throw new Error("The interval needs a future time with an explicit offset. Propose another time.");
+    if (!Array.isArray(calendar.calendarConflicts))
+      throw new Error("Calendar availability could not be verified. Check the calendar again before booking.");
+    if (calendar.calendarConflicts.length)
+      throw new Error("This slot is busy. Check availability and propose another time for review.");
+  }
+  return calendar;
+}
+
 /** The card a sending tool shows for this call, or undefined for a send whose arguments say it. */
 export async function prepareSendCard(input: SendCardInput): Promise<PreparedSendCard | undefined> {
   const { route, args } = input;
@@ -105,23 +155,23 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
       const stops = await outreachStops(input.prisma, input.context, null, guests);
       if (stops.size) throw new Error(outreachStopRefusal(stops));
     }
-    const calendar = await googleCalendarApprovalFacts({
-      connector: input.connector,
-      context: input.context,
-      route,
-      args,
-      authorize: async (read) => {
-        await requireMcpToolAssignment(input.prisma, input.context, read, read.toolName);
-      },
-    });
-    if (route.toolName !== "create_event" && !calendar.originalEvent)
-      throw new Error(
-        "The original calendar event could not be read. Open the linked event before changing it.",
-      );
+    const calendar = await reviewInterviewCalendar({ ...input, route });
+    // A time-only change notifies existing guests even without an attendee argument.
+    // Keep cancellation available when a candidate asks to stop contact.
+    const original = calendar.originalEvent as { attendees?: unknown; organizer?: string } | undefined;
+    const updateGuests = route.toolName === "update_event"
+      ? calendarGuests(original?.attendees, args.attendees, args.attendeeEmails, args.addedAttendees)
+          .map(g => g.email.trim().toLowerCase())
+          .filter(email => email && email !== original?.organizer?.toLowerCase())
+      : [];
     return {
       request: standalone ? { ...args, notificationLevel: args.notificationLevel ?? "ALL" } : args,
       display: { calendar },
-      ...(standalone ? { evidence: { standaloneCalendarGuests: guests } } : {}),
+      evidence: {
+        ...(standalone ? { standaloneCalendarGuests: guests } : {}),
+        ...(updateGuests.length ? { calendarUpdateGuests: [...new Set(updateGuests)] } : {}),
+        calendarOriginalHash: calendarEvidenceHash(calendar.originalEvent ?? null),
+      },
     };
   }
   if (route.toolName === ACTIVATE && route.resourceId)

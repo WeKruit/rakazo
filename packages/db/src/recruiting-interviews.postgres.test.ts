@@ -21,6 +21,7 @@ database("saved Interview reads (local PostgreSQL)", () => {
   let prisma: PrismaClient;
   let close: () => Promise<void>;
   let actor: Actor;
+  let botId: string;
   let threadId: string;
   let roleId: string;
   const read = (checkedAt: string, ...events: { id: string; start: string }[]) =>
@@ -50,6 +51,7 @@ database("saved Interview reads (local PostgreSQL)", () => {
       email: "owner@example.test",
       isDeploymentOwner: false,
     };
+    botId = identity.botId;
     threadId = identity.threadId;
     const message = await prisma.message.create({
       data: {
@@ -158,6 +160,46 @@ database("saved Interview reads (local PostgreSQL)", () => {
     const saved = (await readSavedInterviews(prisma, actor, [roleId])).get(roleId)!;
     expect(saved.correspondence.events.map((event) => event.id)).toEqual(["booked"]);
     expect(saved.scheduling).toEqual({ plans: [] });
+  });
+
+  it("excludes a stale guest match from the saved page, feedback and reminders when another role booked it", async () => {
+    const { userId, spaceId } = actor;
+    const group = await prisma.chatGroup.create({ data: { userId, spaceId, name: "Other role" } });
+    const other = await prisma.thread.create({ data: { userId, spaceId, groupId: group.id } });
+    const message = await prisma.message.create({
+      data: { threadId: other.id, seq: 0, role: "user", blocks: [{ kind: "text", text: "Another role" }] },
+    });
+    const created = await createRecruitingRole(prisma, actor, {
+      sourceThreadId: other.id, expectedRevision: 0, title: "Another role",
+      sourceRefs: [{ id: "jd", kind: "original_material", anchor: { kind: "message", messageId: message.id, locator: "text:0" },
+        readState: "read", readAt: new Date().toISOString() }],
+      criteria: [], preferences: [], definitionQuestions: [],
+    });
+    const run = await prisma.run.create({
+      data: { userId, spaceId, botId, threadId: other.id, status: "completed", trigger: "user",
+        initialRecruitingRoleRevisionId: created.role.currentRevisionId },
+    });
+    await prisma.externalEffect.create({
+      data: { spaceId, runId: run.id, status: "completed", kind: "create_event", idempotencyKey: run.id,
+        request: ["__rakazoCatalogTool", "direct", { route: { connectorId: "mcp", resourceId: "calendar", toolName: "create_event" }, args: {} }],
+        result: { structuredContent: { id: "owned" } } },
+    });
+    const event = {
+      id: "calendar:owned", start: "2027-01-14T18:30:00Z", end: "2027-01-14T19:00:00Z",
+      candidateKey: "candidate", kind: "event", status: "booked", roleAssociation: "contact",
+    };
+    await saveRoleInterviews(prisma, actor, {
+      roleId, threadId, correspondence: read(event.start, event, { ...event, id: "another-calendar:owned" }), scheduling: undefined,
+    });
+    const saved = (await readSavedInterviews(prisma, actor, [roleId])).get(roleId)!;
+    expect(saved.correspondence.events.map(e => e.id)).toEqual(["another-calendar:owned"]);
+    await expect(recordRecruitingInterviewOutcome(prisma, actor, {
+      roleId, eventId: event.id, outcome: "hold",
+    }, { recordedBy: "recruiter" })).rejects.toThrow(IsolationError);
+    const ended = await endedInterviewsWithoutOutcome(prisma, {
+      since: new Date(event.start), now: new Date(event.end), limit: 100,
+    });
+    expect(ended.filter(e => e.roleId === roleId).map(e => e.eventId)).toEqual(["another-calendar:owned"]);
   });
 
   it("records interview outcomes with their round and lists ended interviews once", async () => {
