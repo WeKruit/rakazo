@@ -422,6 +422,7 @@ function QuestionAskCard({
     draftKey,
     answerRef,
     setAnswer,
+    "card",
   );
   const loginInput = secretInput && block.credential?.auth.type === "login";
   const decision = block.status === "answered" ? formatAnsweredState(

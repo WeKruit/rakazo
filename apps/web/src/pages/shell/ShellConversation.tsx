@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { ComponentProps, CSSProperties } from "react";
 import { useCallback, useMemo, useState } from "react";
+import { createDraftFeedback, DraftFeedbackContext } from "../../components/DraftSuggestion";
 import { MessageSkeleton } from "../../components/ai/primitives";
 import type { AskPanel } from "../../components/ask-panel";
 import { AskPanelContext, AskSuggestionContext, RoleFeedbackContext } from "../../components/ask-panel";
@@ -320,6 +321,17 @@ export function ShellConversation({
     );
     return currentReplyDraft(activeSnapshot, currentRuns, reviewing ? null : newestAskId ?? null);
   }, [activeSnapshot, currentRuns, emptyCrmChat, newestAskId, calibrationRunId, transcriptMessages]);
+  const suggestionId = askSuggestion?.messageId;
+  const draftSource = suggestionId && suggestionId === newestAskId ? "question" : "chat";
+  const draftFeedback = useMemo(
+    () =>
+      suggestionId
+        ? createDraftFeedback(suggestionId, draftSource, async (event) =>
+            rpc.threads.reportDraftFeedback(event),
+          )
+        : null,
+    [suggestionId, draftSource],
+  );
   // The people a running search brings in, as a table at the end of the chat. Beside the role's
   // own pages on a wide screen the Results table already streams them, so the chat leaves it out
   // (tester 12-15: a second table over the chat beside Results read as clutter). One table from the
@@ -408,6 +420,7 @@ export function ShellConversation({
       </>
     ) : null;
   return (
+    <DraftFeedbackContext.Provider value={draftFeedback}>
     <RoleActionsContext.Provider value={roleActionsSlot(roleActions)}>
     <main
       aria-hidden={mobileSidebarOpen || undefined}
@@ -1329,6 +1342,7 @@ export function ShellConversation({
       ) : null}
     </main>
     </RoleActionsContext.Provider>
+    </DraftFeedbackContext.Provider>
   );
 }
 

@@ -820,3 +820,62 @@ it("protects composition and ordinary focus traversal while a suggestion is visi
     act(() => root.unmount());
   }
 });
+
+it.each([
+  ["Tab", "tab"],
+  [" ", "space"],
+  ["click", "button"],
+] as const)(
+  "records the first successful %s fill without sending draft text",
+  async (key, method) => {
+    const { DraftFeedbackContext, createDraftFeedback } = await import("./DraftSuggestion");
+    const report = vi.fn().mockRejectedValue(new Error("offline"));
+    const feedback = createDraftFeedback("m1", "question", report);
+    const node = document.createElement("div");
+    document.body.append(node);
+    const root = createRoot(node);
+    const onAnswer = vi.fn();
+    const render = (id: string) => (
+      <DraftFeedbackContext.Provider value={feedback}>
+        <AskCard
+          key={id}
+          block={{ kind: "ask", text: "Which area?", status: "pending" }}
+          canAnswer
+          onAnswer={onAnswer}
+          suggestion="Include Vancouver"
+        />
+      </DraftFeedbackContext.Provider>
+    );
+    try {
+      act(() => root.render(render("first")));
+      const box = node.querySelector("textarea")!;
+      const press = (options: KeyboardEventInit) =>
+        act(() => {
+          box.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Tab", bubbles: true, ...options }),
+          );
+        });
+      press({ isComposing: true });
+      press({ repeat: true });
+      press({ shiftKey: true });
+      expect(report).not.toHaveBeenCalled();
+      if (key === "click") {
+        act(() => node.querySelector<HTMLButtonElement>("button[aria-keyshortcuts]")!.click());
+      } else {
+        press({ key });
+      }
+      expect(box.value).toBe("Include Vancouver");
+      // The same message can also expose the same draft in the bottom composer.
+      feedback("composer");
+      feedback("composer", "tab");
+      expect(report.mock.calls).toEqual([
+        [{ messageId: "m1", source: "question", action: "shown", field: "card" }],
+        [{ messageId: "m1", source: "question", action: "accepted", field: "card", method }],
+      ]);
+      expect(onAnswer).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+      node.remove();
+    }
+  },
+);

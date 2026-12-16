@@ -550,6 +550,7 @@ export const Composer = memo(function Composer({
     suggestionMessageId ?? draftKey,
     textareaRef,
     updateDraft,
+    "composer",
   );
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
   const replyNameRef = useRef(replyName);
