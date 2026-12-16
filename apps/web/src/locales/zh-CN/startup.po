@@ -6460,3 +6460,47 @@ msgstr "可能是别人的"
 #: src/components/EmailNotice.tsx
 msgid "Name doesn't match"
 msgstr "和本人名字对不上"
+
+#: src/pages/recruiting/TodayList.tsx
+msgid "{0, plural, one {# reply to review} other {# replies to review}}"
+msgstr "{0, plural, other {# 封回复待处理}}"
+
+#: src/pages/recruiting/TodayList.tsx
+msgid "Received · oldest first"
+msgstr "按收件时间从早到晚"
+
+#: src/pages/recruiting/TodayList.tsx
+msgid "Reply details for {from}"
+msgstr "查看 {from} 的回复详情"
+
+#: src/pages/recruiting/TodayList.tsx
+msgid "No reply needed"
+msgstr "标记为无需回复"
+
+#: src/pages/recruiting/TodayList.tsx
+msgid "awaiting action"
+msgstr "项待处理"
+
+#: src/pages/recruiting/TodayList.tsx
+msgid "Someone"
+msgstr "未知发件人"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Across all roles"
+msgstr "跨岗位查看"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Role directory"
+msgstr "岗位目录"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "No candidates match these filters."
+msgstr "没有符合当前筛选条件的候选人。"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Clear filters"
+msgstr "清除筛选"
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Search evidence"
+msgstr "查看匹配依据"

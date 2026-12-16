@@ -1110,8 +1110,10 @@ async function runClaudeQuery(
           await projection.endTool(current.id, name, id, result, isError);
           if (!roleAgent || isError || config.storedToolName(name) !== "recruiting_candidates") return;
           const subset = RecruitingCandidateSubsetResultSchema.safeParse(result.details);
-          if (subset.success && endpoint.title === `role-${subset.data.roleId}`)
-            (current.candidateSubsets ??= new Map()).set(id, subset.data);
+          if (subset.success && endpoint.title === `role-${subset.data.roleId}`) {
+            current.candidateSubsets ??= new Map();
+            current.candidateSubsets.set(id, subset.data);
+          }
         },
       };
     };
@@ -1129,7 +1131,8 @@ async function runClaudeQuery(
       withdrawn,
       (runId, address, original, opening, deliveredId) => {
         if (!run || run.id !== runId) throw new Error("The originating recruiter turn has ended.");
-        const handoffs = (run.handoffs ??= new RoleHandoffs());
+        run.handoffs ??= new RoleHandoffs();
+        const handoffs = run.handoffs;
         handoffs.prepare(address, original, opening);
         if (deliveredId) {
           handoffs.submitting(address, deliveredId);
@@ -1264,7 +1267,8 @@ async function runClaudeQuery(
           ? i.messageId
           : undefined;
       if (recruiterMessageId) {
-        const sources = (run!.recruiterSources ??= new Map());
+        run!.recruiterSources ??= new Map();
+        const sources = run!.recruiterSources;
         if (run!.source) sources.set(run!.source.messageId, run!.source);
         const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
         if (admitted) sources.set(admitted.messageId, admitted);

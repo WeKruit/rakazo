@@ -346,7 +346,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     current === target ||
     (target === "contacts" && ["shortlist", "results"].includes(current)) ||
     (target === "inbox" && ["sequence", "analytics"].includes(current));
-  // Kruit and "All roles" each mark a different kind of page, so only one is ever current.
+  // Kruit and "Across all roles" each mark a different kind of page, so only one is ever current.
   const workspaceView = [
     "roles",
     "shortlist",
@@ -390,16 +390,16 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
           variant="outline"
           aria-label={t`Search`}
           title={t`Search`}
-          className="hire-global-search mx-2 mb-2 justify-start gap-2 text-muted-foreground"
+          className="hire-global-search mx-2 mb-2 min-w-0 flex-nowrap items-center justify-start gap-2 text-muted-foreground"
           onClick={onSearch}
         >
           <Search size={15} aria-hidden />
-          <span className="hire-nav-label">
+          <span className="hire-nav-label min-w-0 truncate leading-none">
             <Trans>Search</Trans>
           </span>
-          <span className="hire-search-shortcut ms-auto text-xs" aria-hidden>
-            ⌘ K / Ctrl K
-          </span>
+          <kbd className="hire-search-shortcut ms-auto shrink-0 font-sans text-xs leading-none" aria-hidden>
+            {typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}
+          </kbd>
         </Button>
       ) : null}
       <nav aria-label={t`Recruiting workspace`} className="hire-nav">
@@ -575,11 +575,11 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
           <Button
             variant="ghost"
             className="hire-role-button w-full justify-start px-2.5 text-sm font-normal"
-            aria-current={workspaceView && !groupId && !crmSelection ? "page" : undefined}
+            aria-current={workspaceView && view !== "roles" && !groupId && !crmSelection ? "page" : undefined}
             onClick={onAllRoles ?? (() => onView(view))}
           >
             <Users size={15} aria-hidden="true" />
-            <Trans>All roles</Trans>
+            <Trans>Across all roles</Trans>
           </Button>
           {visibleGroups.map((group) => (
             <Fragment key={group.id}>
@@ -750,13 +750,14 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
             <Trans>No roles found</Trans>
           </p>
         ) : null}
-        {groups.length + unlinkedCrmRoles.length > 5 ? (
+        {onViewAllRoles ? (
           <Button
             variant="ghost"
             className="w-full justify-start text-sm text-muted-foreground"
+            aria-current={view === "roles" ? "page" : undefined}
             onClick={onViewAllRoles}
           >
-            <Trans>View all roles</Trans>
+            <Trans>Role directory</Trans>
           </Button>
         ) : null}
         {archivedGroupTotal > 0 || archivedGroups.length > 0 ? (
