@@ -42,3 +42,39 @@ export function createSavedShell(
 export const savedShell = createSavedShell(
   indexedDbStore<SavedShellRow>("rakazo-saved-shell", "shell"),
 );
+
+// Storage events reach sibling tabs only. The server remains the source of both lists.
+function rosterKey(userId: string, spaceId: string) {
+  return "rakazo:roster:" + JSON.stringify([userId, spaceId]);
+}
+
+export function announceRosterChange(
+  userId: string | undefined,
+  spaceId: string | undefined,
+  storage?: Pick<Storage, "setItem" | "removeItem">,
+) {
+  if (!userId || !spaceId) return;
+  const key = rosterKey(userId, spaceId);
+  try {
+    const target = storage ?? window.localStorage;
+    target.setItem(key, "1");
+    target.removeItem(key);
+  } catch {
+    // A browser that blocks storage must not block the initiating tab's refresh.
+  }
+}
+
+export function watchRosterChanges(
+  userId: string,
+  spaceId: string,
+  refresh: () => void,
+  target: EventTarget = window,
+) {
+  const key = rosterKey(userId, spaceId);
+  const onStorage = (event: Event) => {
+    const change = event as StorageEvent;
+    if (change.key === key && change.newValue === "1") refresh();
+  };
+  target.addEventListener("storage", onStorage);
+  return () => target.removeEventListener("storage", onStorage);
+}
