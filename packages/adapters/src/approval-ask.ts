@@ -532,7 +532,7 @@ function bookingAttendee(
   return guests.find((guest) => guest.name) ?? guests[0];
 }
 
-function bookingTime(value: string, zone: string) {
+export function bookingTime(value: string, zone: string) {
   const time = new Date(value);
   if (Number.isNaN(time.getTime())) return value;
   try {
@@ -558,7 +558,7 @@ function calendarEvent(toolName: string) {
   );
 }
 
-function eventTime(
+export function eventTime(
   value: unknown,
   fallbackZone?: string,
 ): { at: string; zone?: string } | undefined {

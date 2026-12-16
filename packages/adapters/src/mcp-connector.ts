@@ -82,6 +82,7 @@ import {
 import { accountGmailOriginal, accountGmailOriginalTools, gmailReadScope, gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
 import { GmailSendInput, isOwnGmailSend, sendGmail } from "./gmail-send.js";
 import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
+import { recruiterTimeZone } from "./recruiter-language.js";
 import {
   InstantlyRestError,
   instantlyRest,
@@ -1916,6 +1917,7 @@ export class McpConnector implements ConnectorProvider {
           path && this.options.webOrigin
             ? { path: new URL(path, this.options.webOrigin).href, sourceId: assignment.server.id }
             : undefined,
+          await recruiterTimeZone(this.prisma, context).catch(() => undefined),
         );
       }
       // A tool that reports its provider's 429 in a failed result is limited the same way.
