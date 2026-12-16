@@ -153,6 +153,7 @@ import {
   announceInterviewOutcome,
   WorkspacePathError,
   armStaleRoleCampaigns,
+  draftFeedbackId,
 } from "@rakazo/adapters";
 import type { CrmMembershipReads, CrmRoleListReads } from "@rakazo/adapters/recruiting-reads";
 import type { Auth, FirstPartySessionConfig, OidcConfig } from "@rakazo/auth";
@@ -3021,9 +3022,7 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
       }),
       reportDraftFeedback: authed.threads.reportDraftFeedback.handler(({ context, input }) => {
         // Count distinct suggestions across tabs and reloads without logging identity or text.
-        const suggestionId = createHash("sha256")
-          .update(JSON.stringify([context.actor.spaceId, context.actor.userId, input.messageId]))
-          .digest("hex");
+        const suggestionId = draftFeedbackId(context.actor, input.messageId);
         getLogger().info("client.draft.suggestion", {
           suggestionId,
           source: input.source,

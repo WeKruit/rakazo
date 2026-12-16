@@ -5,6 +5,7 @@ export * from "./agent-session/session-driver.js";
 export { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
 export * from "./agent-skills.js";
 export * from "./ai-consent.js";
+export { draftFeedbackId } from "./agent-session/claude-prompt-suggestion.js";
 export * from "./approval-args.js";
 export { buildApprovalAskBlock } from "./approval-ask.js";
 export * from "./artifact-read.js";
