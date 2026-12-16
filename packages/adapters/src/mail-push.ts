@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
-import { outreachSyncJob, recruitingCheckinStartJob } from "@rakazo/adapter-kit";
+import {
+  outreachSyncJob,
+  recruitingCheckinStartJob,
+  recruitingSentEmailJob,
+} from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, userConnectionAt } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -79,14 +83,25 @@ export async function receiveInstantlyPush(
   deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
   payload: unknown,
 ): Promise<number> {
-  const event = payload as { event_type?: unknown; campaign_id?: unknown } | null;
+  const event = payload as {
+    event_type?: unknown;
+    campaign_id?: unknown;
+    email_id?: unknown;
+  } | null;
   if (typeof event?.event_type === "string" && OUTREACH_EVENTS.has(event.event_type)) {
     if (typeof event.campaign_id !== "string") return 0;
-    // A sent email is stored in its role's mail by the same read a reply starts, so the Emails
-    // list shows it when it goes out instead of when someone next opens the list.
-    if (event.event_type === SENT_EVENT)
+    // A sent email is stored in its role's mail when it goes out, so the Emails list shows it
+    // then instead of when someone next opens the list. The notice names the email, so only that
+    // email is read; without its id the same read a reply starts lists the campaign.
+    if (event.event_type === SENT_EVENT) {
+      const emailId = typeof event.email_id === "string" ? event.email_id : "";
       for (const threadId of await checkinThreadsForCampaign(deps.prisma, event.campaign_id))
-        await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
+        await deps.jobs.enqueue(
+          emailId
+            ? recruitingSentEmailJob({ threadId, campaignId: event.campaign_id, emailId })
+            : recruitingCheckinStartJob({ threadId }),
+        );
+    }
     return refreshOutreachPeople(deps, event.campaign_id);
   }
   if (event?.event_type !== REPLY_EVENT) return 0;
