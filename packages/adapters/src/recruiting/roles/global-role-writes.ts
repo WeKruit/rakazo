@@ -5,6 +5,8 @@ const ROLE_CAMPAIGN_WRITES = new Set([
   "native_instantly_activate_campaign",
   "native_instantly_pause_campaign",
   "native_instantly_ensure_role_campaign",
+  "native_instantly_change_role_emails",
+  "native_instantly_send_test_email",
   "native_instantly_update_role_draft",
   "native_instantly_clone_role_draft",
   "native_instantly_add_leads",
