@@ -149,8 +149,17 @@ export function currentSuggestion(
   thread: Pick<LiveThread, "messages" | "suggestion">,
   activeRuns: ReadonlyArray<{ status: string; trigger?: string | null }> = [],
 ) {
+  return currentReplyDraft(thread, activeRuns)?.text ?? null;
+}
+
+/** Web can also preview option A when the newest question is still answerable in this view. */
+export function currentReplyDraft(
+  thread: Pick<LiveThread, "messages" | "suggestion">,
+  activeRuns: ReadonlyArray<{ status: string; trigger?: string | null }>,
+  answerableId?: string | null,
+) {
   const suggestion = thread.suggestion;
-  if (!suggestion) return null;
+  if (!suggestion && !answerableId) return null;
   if (
     activeRuns.some(
       (run) =>
@@ -167,11 +176,54 @@ export function currentSuggestion(
       (message.role === "user" || message.role === "bot") &&
       !message.id.startsWith("progress:"),
   );
-  if (last?.role !== "bot" || last.runId !== suggestion.runId) return null;
-  // A card's suggested answer lasts only while that card still waits: the run's later replies
-  // are not answered by it.
-  if (suggestion.card && !last.blocks.some(isOpenAskBlock)) return null;
-  return suggestion.text;
+  if (last?.role !== "bot" || !last.runId) return null;
+  const asks = last.blocks.filter((block) => block.kind === "ask");
+  const ask = asks[0];
+  if (
+    ask &&
+    (asks.length !== 1 ||
+      !isOpenAskBlock(ask) ||
+      (answerableId !== undefined && last.id !== answerableId) ||
+      ask.multiple ||
+      ask.input === "secret" ||
+      ask.requestedSchema ||
+      ask.approvalEffectId ||
+      ask.reviewedEmails ||
+      ask.mailReply ||
+      ask.standingSend ||
+      ask.connection ||
+      ask.answerTarget ||
+      ask.candidateMailInboxId ||
+      ask.actions?.some((action) => action.outcome))
+  )
+    return null;
+
+  // Saved suggestions identify a run, not a question. With two questions from the same run
+  // the answer is ambiguous. Preview only the current question's own option in that case.
+  if (suggestion?.runId === last.runId && suggestion.text.trim()) {
+    const matches = suggestion.card
+      ? ask &&
+        !thread.messages.some(
+          (other) =>
+            other.id !== last.id &&
+            other.runId === last.runId &&
+            other.blocks.some((block) => block.kind === "ask"),
+        )
+      : !ask;
+    if (matches) return { messageId: last.id, text: suggestion.text };
+  }
+
+  // Only ordinary ask_user choices use these IDs. Keep this preview out of the event log.
+  if (
+    !ask ||
+    last.id !== answerableId ||
+    !ask.actions ||
+    ask.actions.length < 2 ||
+    !ask.actions.every((action, index) => action.id === `choice-${index + 1}`)
+  )
+    return null;
+  const text = ask.actions[0]?.label.trim();
+  return text ? { messageId: last.id, text } : null;
 }
 
 /** Run ends and input pauses: the points where clients used to re-read the whole thread. */

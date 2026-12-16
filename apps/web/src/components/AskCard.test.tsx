@@ -278,7 +278,11 @@ it("keeps a half-typed card answer through a reload and forgets it once answered
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
-    act(() => root.render(<AskCard block={shown} canAnswer onAnswer={vi.fn()} draftKey="m1:0" />));
+    act(() =>
+      root.render(
+        <AskCard block={shown} canAnswer onAnswer={vi.fn()} draftKey="m1:0" suggestion="Monday" />,
+      ),
+    );
     return { container, close: () => (act(() => root.unmount()), container.remove()) };
   };
   localStorage.clear();
@@ -299,6 +303,7 @@ it("keeps a half-typed card answer through a reload and forgets it once answered
   expect(
     reopened.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Answer"]')!.value,
   ).toBe("Friday after 2pm");
+  expect(reopened.container.querySelector("button[aria-keyshortcuts]")).toBeNull();
   reopened.close();
 
   mount({ ...block, status: "answered", answer: "a" }).close();
@@ -733,5 +738,85 @@ it("names a described choice by its label and describes it with its description"
   } finally {
     act(() => root.unmount());
     container.remove();
+  }
+});
+
+it("fills by touch without answering and keeps option clicks bound to the original id", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onAnswer = vi.fn().mockResolvedValue(undefined);
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Which area?",
+    status: "pending",
+    actions: [{ id: "choice-1", label: "Widen the area" }],
+  };
+  try {
+    act(() =>
+      root.render(
+        <AskCard block={block} canAnswer onAnswer={onAnswer} suggestion="Include Vancouver" />,
+      ),
+    );
+    const box = container.querySelector("textarea")!;
+    const fill = container.querySelector<HTMLButtonElement>("button[aria-keyshortcuts]")!;
+    act(() => fill.click());
+    expect(box.value).toBe("Include Vancouver");
+    expect(document.activeElement).toBe(box);
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(container.querySelector("button[aria-keyshortcuts]")).toBeNull();
+    const option = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Widen the area",
+    )!;
+    await act(async () => option.click());
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer.mock.calls[0]?.[0]).toBe("choice-1");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("protects composition and ordinary focus traversal while a suggestion is visible", () => {
+  const rootNode = document.createElement("div");
+  const root = createRoot(rootNode);
+  const onAnswer = vi.fn();
+  try {
+    act(() =>
+      root.render(
+        <AskCard
+          block={{ kind: "ask", text: "Where?", status: "pending" }}
+          canAnswer
+          onAnswer={onAnswer}
+          suggestion="Vancouver"
+        />,
+      ),
+    );
+    const box = rootNode.querySelector("textarea")!;
+    const press = (key: string, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      });
+      act(() => {
+        box.dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+    expect(press(" ", { isComposing: true })).toBe(false);
+    expect(press("Tab", { keyCode: 229 })).toBe(false);
+    expect(press("Tab", { shiftKey: true })).toBe(false);
+    expect(press(" ", { ctrlKey: true })).toBe(false);
+    expect(press(" ", { repeat: true })).toBe(false);
+    expect(box.value).toBe("");
+    press("Escape");
+    expect(press("Tab")).toBe(false);
+    expect(press(" ")).toBe(false);
+    expect(box.value).toBe("");
+    expect(onAnswer).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
   }
 });

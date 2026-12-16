@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LiveThread } from "./thread-reducer.js";
-import { currentSuggestion, reduceThreadEvent } from "./thread-reducer.js";
+import { currentReplyDraft, currentSuggestion, reduceThreadEvent } from "./thread-reducer.js";
 
 const thread: LiveThread = {
   threadId: "t1",
@@ -107,5 +107,71 @@ describe("thread suggestion", () => {
       ],
     };
     expect(currentSuggestion(later)).toBeNull();
+  });
+});
+
+describe("question draft for the current answerable message", () => {
+  const ask = {
+    kind: "ask" as const,
+    status: "pending" as const,
+    text: "Which locations?",
+    actions: [
+      { id: "choice-1", label: "Include Vancouver" },
+      { id: "choice-2", label: "Keep the current area" },
+    ],
+  };
+  const message = { id: "q", role: "bot" as const, runId: "r", blocks: [ask] };
+  const current = { ...thread, messages: [message] };
+
+  it("previews the first option only for the latest open card and prefers a saved suggestion", () => {
+    expect(currentReplyDraft(current, [], "q")).toEqual({
+      messageId: "q",
+      text: "Include Vancouver",
+    });
+    expect(
+      currentReplyDraft(
+        { ...current, suggestion: { runId: "r", text: "Vancouver only", card: true } },
+        [],
+        "q",
+      )?.text,
+    ).toBe("Vancouver only");
+    expect(currentReplyDraft(current, [], "other")).toBeNull();
+    expect(currentReplyDraft(current, [{ status: "running", trigger: "user" }], "q")).toBeNull();
+    expect(
+      currentReplyDraft({ ...current, messages: [message, ...thread.messages] }, [], "q"),
+    ).toBeNull();
+  });
+
+  it("keeps a previous question's suggestion out of a second question in the same run", () => {
+    const next = { ...message, id: "next" };
+    const followUp = {
+      ...current,
+      messages: [message, next],
+      suggestion: { runId: "r", card: true as const, text: "Old answer" },
+    };
+    expect(currentReplyDraft(followUp, [], "next")?.text).toBe("Include Vancouver");
+    expect(currentReplyDraft(followUp, [], null)).toBeNull();
+    expect(
+      currentReplyDraft({ ...current, messages: [{ ...message, blocks: [ask, ask] }] }, [], "q"),
+    ).toBeNull();
+  });
+
+  it("never guesses for approvals, secrets, multiple choices or closed cards", () => {
+    for (const extra of [
+      { approvalEffectId: "review" },
+      { input: "secret" as const },
+      { multiple: true },
+      { status: "answered" as const },
+      { status: "expired" as const },
+      {
+        actions: [
+          { id: "allow", label: "Confirm" },
+          { id: "deny", label: "Cancel" },
+        ],
+      },
+    ]) {
+      const messages = [{ ...message, blocks: [{ ...ask, ...extra }] }];
+      expect(currentReplyDraft({ ...thread, messages }, [], "q")).toBeNull();
+    }
   });
 });

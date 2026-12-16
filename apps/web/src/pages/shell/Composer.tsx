@@ -45,6 +45,7 @@ import {
   useState,
 } from "react";
 import { BackgroundTasks } from "../../components/BackgroundTasks";
+import { useDraftSuggestion } from "../../components/DraftSuggestion";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { newClientId } from "../../lib/client-id";
 import {
@@ -125,6 +126,7 @@ export const Composer = memo(function Composer({
   contextKey,
   enterToSend,
   suggestion,
+  suggestionMessageId,
   toolbar,
 }: {
   ref?: Ref<ComposerHandle>;
@@ -166,8 +168,9 @@ export const Composer = memo(function Composer({
   onDraftInput?: () => void;
   contextKey?: string;
   enterToSend: boolean;
-  /** Likely next message, shown as gray text in an empty composer; Tab accepts it. */
+  /** Editable preview in an empty composer, dismissed per originating message. */
   suggestion?: string | null;
+  suggestionMessageId?: string;
   /** Extra controls on the composer's bottom row, beside Attach. */
   toolbar?: ReactNode;
 }) {
@@ -536,8 +539,17 @@ export const Composer = memo(function Composer({
     draft.length === 0 && selectedSkill === null && selectedMentions.length === 0;
   const draftHasUrl = URL_IN_TEXT.test(draft);
   const highlightRef = useRef<HTMLDivElement>(null);
-  const showSuggestion = Boolean(
-    suggestion && !disabled && showComposerPlaceholder && !replyTarget,
+  const hint = useDraftSuggestion(
+    showComposerPlaceholder &&
+      !disabled &&
+      !replyTarget &&
+      !pendingAttachments.length &&
+      !mentionPickerOpen
+      ? suggestion
+      : null,
+    suggestionMessageId ?? draftKey,
+    textareaRef,
+    updateDraft,
   );
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
   const replyNameRef = useRef(replyName);
@@ -861,19 +873,7 @@ export const Composer = memo(function Composer({
               onChange={(event) => updateDraft(event.target.value)}
               onPaste={handlePaste}
               onKeyDown={(event) => {
-                if (
-                  showSuggestion &&
-                  event.key === "Tab" &&
-                  !event.shiftKey &&
-                  !event.ctrlKey &&
-                  !event.metaKey &&
-                  !event.altKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  updateDraft(suggestion ?? "");
-                  return;
-                }
+                if (hint.handleKey(event)) return;
                 if (
                   event.key === "Backspace" &&
                   draft.length === 0 &&
@@ -918,13 +918,12 @@ export const Composer = memo(function Composer({
               }}
               disabled={disabled}
               placeholder={
-                showSuggestion
-                  ? (suggestion ?? undefined)
-                  : showComposerPlaceholder
-                    ? activeName && !compact
-                      ? t`Message ${activeName}`
-                      : t`Message…`
-                    : undefined
+                hint.text ??
+                (showComposerPlaceholder
+                  ? activeName && !compact
+                    ? t`Message ${activeName}`
+                    : t`Message…`
+                  : undefined)
               }
               aria-label={activeName ? t`Message ${activeName}` : t`Message`}
               role="combobox"
@@ -940,6 +939,7 @@ export const Composer = memo(function Composer({
               className={`rk-scroll relative max-h-60 ${compact ? "min-h-7" : "min-h-12"} min-w-[8rem] flex-1 resize-none overflow-y-auto bg-transparent py-0.5 text-base leading-6 ${draftHasUrl ? "text-transparent caret-foreground" : "text-foreground"} outline-none placeholder:text-muted-foreground disabled:opacity-40`}
             />
           </div>
+          {hint.button}
         </div>
         <div className="composer-actions col-start-3 row-start-2 flex shrink-0 items-center gap-2 justify-self-end">
           {onVoice && draft.trim().length === 0 ? (

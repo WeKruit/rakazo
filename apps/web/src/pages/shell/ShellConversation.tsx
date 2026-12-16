@@ -6,7 +6,7 @@ import type { RecruitingRequestProgress, ThreadMessage } from "@rakazo/contracts
 import {
   attachmentsForThread,
   continueMessageText,
-  currentSuggestion,
+  currentReplyDraft,
   isActive,
   isApprovalAskBlock,
   retryMessageText,
@@ -312,23 +312,14 @@ export function ShellConversation({
       ) : null,
     [calibrationRound, calibrationRunId, transcriptAskIds, transcriptMessages, calibration.data?.roleId, groupId],
   );
-  // The same gray suggestion fills the newest card's answer box with Tab.
-  const composerSuggestion =
-    emptyCrmChat || !activeSnapshot ? null : currentSuggestion(activeSnapshot, currentRuns);
-  const suggestedCard = composerSuggestion
-    ? transcriptMessages.find(
-        (message) =>
-          message.id === transcriptAskIds.at(-1) &&
-          message.runId === activeSnapshot?.suggestion?.runId,
-      )
-    : undefined;
-  const askSuggestion = useMemo(
-    () =>
-      suggestedCard && composerSuggestion
-        ? { messageId: suggestedCard.id, text: composerSuggestion }
-        : null,
-    [suggestedCard, composerSuggestion],
-  );
+  const newestAskId = transcriptAskIds.at(-1);
+  const askSuggestion = useMemo(() => {
+    if (emptyCrmChat || !activeSnapshot) return null;
+    const reviewing = calibrationRunId && transcriptMessages.some(
+      (message) => message.id === newestAskId && message.runId === calibrationRunId,
+    );
+    return currentReplyDraft(activeSnapshot, currentRuns, reviewing ? null : newestAskId ?? null);
+  }, [activeSnapshot, currentRuns, emptyCrmChat, newestAskId, calibrationRunId, transcriptMessages]);
   // The people a running search brings in, as a table at the end of the chat. Beside the role's
   // own pages on a wide screen the Results table already streams them, so the chat leaves it out
   // (tester 12-15: a second table over the chat beside Results read as clutter). One table from the
@@ -1243,7 +1234,8 @@ export function ShellConversation({
                   replyQuote={emptyCrmChat ? null : activeReplyQuote}
                   replyTargetName={emptyCrmChat ? undefined : replyTargetName}
                   onClearReply={clearReply}
-                  suggestion={composerSuggestion}
+                  suggestion={askSuggestion?.text}
+                  suggestionMessageId={askSuggestion?.messageId}
                   mentionTargets={showToolActivity ? composerMentionTargets : []}
                   agentSkills={agentSkills}
                   onSlashOpen={refreshAgentSkills}
