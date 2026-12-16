@@ -352,7 +352,7 @@ describe("product tools on the Claude SDK", () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
       const role = (await f.client.listTools()).tools.find((tool) => tool.name === "new_role")!;
-      expect(role.inputSchema.required).toContain("client");
+      expect(role.inputSchema.required).toEqual(expect.arrayContaining(["client", "peopleWanted"]));
       expect(role.inputSchema.properties?.client).toMatchObject({ type: ["string", "null"] });
       const input = (tool_input: Record<string, unknown>) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
       expect(await f.before("untitled", input({ title: " " }))).toMatchObject({ permissionDecision: "deny" });
@@ -363,35 +363,43 @@ describe("product tools on the Claude SDK", () => {
         permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("answers none"),
       });
       for (const bad of [{}, { client: " " }, { client: "x".repeat(61) }, { client: 1 }]) {
-        expect(await f.before("bad-client", input({ title: "Seattle", ...bad }))).toMatchObject({
+        expect(await f.before("bad-client", input({ title: "Seattle", peopleWanted: 10, ...bad }))).toMatchObject({
           permissionDecision: "deny",
           permissionDecisionReason: expect.stringContaining("client"),
         });
       }
+      // Opening a role records how many people the recruiter asked for (12-16: "open it and save
+      // the requirements" opened roles that never searched); null only for "not yet".
+      for (const bad of [{}, { peopleWanted: 0 }, { peopleWanted: 2.5 }, { peopleWanted: "ten" }]) {
+        expect(await f.before("bad-wanted", input({ title: "Seattle", client: null, ...bad }))).toMatchObject({
+          permissionDecision: "deny",
+          permissionDecisionReason: expect.stringContaining("peopleWanted"),
+        });
+      }
       expect(f.openRole).not.toHaveBeenCalled();
 
-      expect(await f.before("unknown", input({ title: "Seattle", client: null }))).toMatchObject({ permissionDecision: "allow" });
-      await f.client.callTool({ name: "new_role", arguments: { title: "Seattle", client: null }, _meta: { "claudecode/toolUseId": "unknown" } });
-      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, undefined);
-      const args = { title: "Seattle", client: " Creatify " };
+      expect(await f.before("unknown", input({ title: "Seattle", client: null, peopleWanted: null }))).toMatchObject({ permissionDecision: "allow" });
+      await f.client.callTool({ name: "new_role", arguments: { title: "Seattle", client: null, peopleWanted: null }, _meta: { "claudecode/toolUseId": "unknown" } });
+      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, undefined, undefined);
+      const args = { title: "Seattle", client: " Creatify ", peopleWanted: 10 };
       expect(await f.before("self-contained", input(args))).toMatchObject({ permissionDecision: "allow" });
       f.selected.mockReturnValue({ messageId: "other" });
       const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "self-contained" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({
         title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: true,
       }) }]);
-      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, "Creatify");
+      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, "Creatify", 10);
 
       f.selected.mockReturnValue({ messageId: "human" });
       f.run.earlierMaterial.mockResolvedValueOnce("brief-file");
       f.run.openingBrief.mockResolvedValueOnce("original-brief");
-      const answer = { title: "Research Engineer", client: "Cedar QA", priorMaterialMessageId: "brief-file", originalTermsUnchanged: false };
+      const answer = { title: "Research Engineer", client: "Cedar QA", priorMaterialMessageId: "brief-file", originalTermsUnchanged: false, peopleWanted: 25 };
       expect(await f.before("answer", input(answer))).toMatchObject({ permissionDecision: "allow" });
       expect(f.run.earlierMaterial).toHaveBeenLastCalledWith("human", "brief-file");
       await f.client.callTool({ name: "new_role", arguments: answer, _meta: { "claudecode/toolUseId": "answer" } });
       expect(f.openRole).toHaveBeenLastCalledWith("Research Engineer", {
         messageId: "human", materialMessageId: "brief-file", originalRequestId: "original-brief", confirmedOriginalTerms: false,
-      }, f.run.showRole, "Cedar QA");
+      }, f.run.showRole, "Cedar QA", 25);
     } finally {
       await f.client.close();
     }
