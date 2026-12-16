@@ -573,7 +573,7 @@ it.each([true, false])("leads with a saved criterion and keeps source passages f
   expect(reason.querySelector("summary")?.textContent).not.toContain("Funding");
   expect(reason.open).toBe(false);
   expect(reason.textContent).toContain(text);
-  const source = view.querySelector("details[open] details")!;
+  const source = view.querySelector<HTMLDetailsElement>("details[open] details")!;
   expect(source.open).toBe(false);
   await act(async () => source.querySelector("summary")!.click());
   expect(source.open).toBe(true);
