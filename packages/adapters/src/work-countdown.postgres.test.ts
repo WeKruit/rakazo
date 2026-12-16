@@ -2,6 +2,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, createRecruitingRole } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { EmailEmulator } from "./email-emulator.js";
 import {
   chooseLongSearch,
   reconcileLongSearchEmails,
@@ -345,8 +346,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
   it("emails the recruiter once when a long search they asked about ends, by choice or standing preference", async () => {
     await prisma.user.update({ where: { id: userId }, data: { emailVerified: true } });
     const owner = { spaceId, userId };
-    const sent: { to: string; subject: string; text: string }[] = [];
-    const email = { send: vi.fn(async (mail: (typeof sent)[number]) => void sent.push(mail)) };
+    const email = new EmailEmulator();
     const reconcile = () =>
       reconcileLongSearchEmails({ prisma, email, webOrigin: "https://app.example.test", now: new Date(), batchSize: 50 });
     const search = async (ref: string) => {
@@ -364,7 +364,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
       };
       return { thread, end, link: `https://app.example.test/app/g/${thread.groupId}` };
     };
-    const emailed = (link: string) => sent.filter((mail) => mail.text.includes(link)).length;
+    const emailed = (link: string) => email.sent.filter((mail) => mail.text.includes(link)).length;
 
     // This search only: asked first, then emailed exactly once after it ends and is reported.
     const once = await search(`agent_run_once_${suffix}`);
@@ -373,13 +373,13 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
       (await chooseLongSearch(prisma, owner, once.thread.id, { choice: "email", remember: false }))?.longSearch,
     ).toBe("email");
     await reconcile();
-    expect(sent).toHaveLength(0);
+    expect(email.sent).toHaveLength(0);
     await once.end(30_000);
     await reconcile();
     await reconcile();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ to: `${userId}@example.test` });
-    expect(sent[0]!.text).toContain("https://app.example.test/app/g/");
+    expect(email.sent).toHaveLength(1);
+    expect(email.sent[0]).toMatchObject({ to: `${userId}@example.test` });
+    expect(email.sent[0]!.text).toContain("https://app.example.test/app/g/");
     const notice = (ref: string) =>
       prisma.externalEffect.findUniqueOrThrow({
         where: { idempotencyKey: `long_search_notice:${ref}` },
@@ -397,7 +397,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     await chooseLongSearch(prisma, owner, unverified.thread.id, { choice: "email", remember: false });
     await unverified.end(2 * MINUTE);
     await reconcile();
-    expect(sent).toHaveLength(1);
+    expect(email.sent).toHaveLength(1);
     const unverifiedEstimate = await prisma.externalEffect.findUniqueOrThrow({
       where: { idempotencyKey: `work_estimate:agent_run_unverified_${suffix}` },
       select: { id: true },
@@ -416,7 +416,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     await quiet.end(5 * MINUTE);
     await later.end(5 * MINUTE);
     await reconcile();
-    expect(sent).toHaveLength(1);
+    expect(email.sent).toHaveLength(1);
 
     // A standing "email me" emails a search that ran past a minute, not a quick one.
     const chosen = await search(`agent_run_chosen_${suffix}`);
