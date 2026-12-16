@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecordRecruitingInterviewOutcomeInput } from "@rakazo/contracts";
-import { isGoogleMeetUrl } from "@rakazo/contracts";
+import { isMeetingLinkUrl } from "@rakazo/contracts";
 import { interviewCandidate, interviewRounds } from "@rakazo/core";
 import { Badge, Button } from "@rakazo/ui-web";
 import { useState } from "react";
@@ -17,7 +17,7 @@ export type InterviewScheduleEvent = InterviewCalendarEvent & { role?: string; r
 const PAST_SHOWN = 5;
 
 export function JoinInterview({ event, now }: { event: InterviewCalendarEvent; now: number }) {
-  if (event.kind !== "event" || event.status !== "booked" || !isGoogleMeetUrl(event.conferenceUrl))
+  if (event.kind !== "event" || event.status !== "booked" || !isMeetingLinkUrl(event.conferenceUrl))
     return null;
   const end = calendarInstant(event.end);
   if (!end || end.getTime() <= now) return null;

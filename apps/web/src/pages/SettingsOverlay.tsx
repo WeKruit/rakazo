@@ -71,6 +71,7 @@ export function SettingsOverlay({
   onSkillsChange,
   onSectionChange,
   onDraftRevoked,
+  connectionsOpen,
   initialSection = "general",
   isDeploymentOwner = false,
   billingEnabled = false,
@@ -86,6 +87,7 @@ export function SettingsOverlay({
   onSkillsChange?: () => void;
   onSectionChange?: (section: SettingsSection) => void;
   onDraftRevoked?: () => void;
+  connectionsOpen?: boolean;
   initialSection?: SettingsSection;
   isDeploymentOwner?: boolean;
   billingEnabled?: boolean;
@@ -285,6 +287,7 @@ export function SettingsOverlay({
             >
               {section === "general" ? (
                 <GeneralSettingsPanels
+                  connectionsOpen={connectionsOpen}
                   email={email}
                   name={name}
                   isDeploymentOwner={isDeploymentOwner}

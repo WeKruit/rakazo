@@ -266,7 +266,10 @@ describe("live role correspondence", () => {
         [source("calendar")],
         output,
       );
-      return output.events.map(({ id, start, status }) => ({ id, start, status }));
+      return output.events.map(({ id, start, status, location, meetingLinkInDescription, meetingLinkOutcome }) => ({
+        id, start, status, ...(location && { location }), ...(meetingLinkInDescription && { meetingLinkInDescription }),
+        ...(meetingLinkOutcome && { meetingLinkOutcome }),
+      }));
     };
     expect(await read()).toEqual([
       { id: "calendar:iv", start: "2026-12-10T15:00:00Z", status: "booked" },
@@ -276,12 +279,14 @@ describe("live role correspondence", () => {
     // Within the fresh window and with no change by this conversation, the read is reused.
     expect((await read())[0]?.start).toBe("2026-12-10T15:00:00Z");
     vi.advanceTimersByTime(1000);
-    const moved = { ...at("2026-12-11T16:00:00Z"), updated: "2026-12-08T12:00:06Z" };
+    const link = "https://zoom.us/j/81234567890?pwd=abc";
+    const moved = { ...at("2026-12-11T16:00:00Z"), updated: "2026-12-08T12:00:06Z",
+      location: link, description: "Meeting link: " + link };
     // The calendar list still has the earlier start when the move receipt arrives.
     events = [{ ...at("2026-12-10T15:00:00Z"), updated: "2026-12-08T12:00:01Z" } as typeof events[number]];
-    writes = [write("update_event", { eventId: "iv" }, { structuredContent: moved })];
+    writes = [write("update_event", { eventId: "iv" }, { structuredContent: moved, meetingLinkFollowUp: { outcome: "moved" } })];
     expect(await read()).toEqual([
-      { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "booked" },
+      { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "booked", location: link, meetingLinkInDescription: true, meetingLinkOutcome: "moved" },
     ]);
     expect(execute).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(1000);
@@ -291,9 +296,9 @@ describe("live role correspondence", () => {
     vi.advanceTimersByTime(1000);
     // A delayed list response cannot bring back a cancelled invitation or its link.
     events = [{ ...moved, conferenceUrl: "https://meet.google.com/abc-defg-hij" } as typeof moved];
-    writes = [write("delete_event", { eventId: "iv" }, { content: [] }), ...writes];
+    writes = [write("delete_event", { eventId: "iv" }, { content: [], meetingLinkFollowUp: { outcome: "deleted" } }), ...writes];
     expect(await read()).toEqual([
-      { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "cancelled" },
+      { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "cancelled", meetingLinkOutcome: "deleted" },
     ]);
   });
   it.each([true, false])(

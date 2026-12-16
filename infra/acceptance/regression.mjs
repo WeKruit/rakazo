@@ -714,7 +714,7 @@ function integrationLines() {
   const file = path.join(OUT, "simulated", "integrations.json");
   const recorded = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
   const coverage = Object.fromEntries(
-    INTEGRATIONS.map((name) => [name, recorded?.realServices ? recorded.integrations[name] : "not run"]),
+    INTEGRATIONS.map((name) => [name, recorded?.realServices ? recorded.integrations[name] ?? "not run" : "not run"]),
   );
   for (const result of results)
     for (const name of CASE_INTEGRATIONS[result.name] ?? [])
@@ -1525,6 +1525,7 @@ try {
     // Earlier gate runs sit beside this one's folder: a journey blocks once it has passed in two.
     const code = await run("simulated", "simulated-customer.mjs", [
       "--gate",
+      "--staging",
       "--out",
       out,
       "--history",

@@ -610,7 +610,7 @@ async function checkAlbon({ app, rpc, emulator, sender, candidate, group, campai
       operation: "prepare", mailSourceId: server.id, emailId: m.id,
       candidate: { name: "Albon", timeZone: "America/Los_Angeles" },
       interviewer: { name: "Morgan Reed", email: sender, timeZone: "America/Chicago" },
-      interviewerIsOrganizer: true, addGoogleMeetUrl: true, start: thursday,
+      interviewerIsOrganizer: true, addMeetingLink: true, start: thursday,
       startTimeZone: "America/Los_Angeles", lengthInMinutes: 30,
     }],
     ["recruiting_scheduling", { operation: "book" }],

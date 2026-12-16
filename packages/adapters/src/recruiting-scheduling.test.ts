@@ -1,4 +1,4 @@
-import { RecruitingSchedulingPlanSchema, SchedulingTimeZoneSchema } from "@rakazo/contracts";
+import { eventMeetingLink, RecruitingSchedulingPlanSchema, SchedulingTimeZoneSchema, zoomMeetingId } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { googleEventMatches } from "@rakazo/db";
 import {
@@ -92,6 +92,10 @@ describe("explicit scheduling plan dispatch", () => {
     expect(review).toContain("Candidate: Candidate <candidate@example.test>");
     expect(review).toContain("Invited interviewer: Host <host@example.test>");
     expect(review).toContain("Invitation: Candidate / Host: Engineer");
+    const device = schedulingPlanReview(plan, "book", "en", "America/Los_Angeles");
+    expect(device).toContain("Your time: Thursday, 3 December 2026 at 12:00 GMT-08:00 – 12:30 (America/Los_Angeles, 30 minutes)");
+    expect(device).toContain("America/New_York");
+    expect(schedulingPlanReview(plan, "book", "en", "America/New_York")).toEqual(review);
   });
   it("shows and dispatches the same candidate-facing invitation and binds edits to a new review", () => {
     const { plan } = fixture();
@@ -131,6 +135,49 @@ describe("explicit scheduling plan dispatch", () => {
     expect(
       googleEventMatches(video, { ...event, conferenceUrl: "https://meet.example.test/booked" }),
     ).toBe(true);
+  });
+  it("books a Zoom plan with its join link as the location, and names the link on the card", () => {
+    const { plan } = fixture();
+    const zoom = RecruitingSchedulingPlanSchema.parse({
+      ...plan,
+      externalMeeting: { provider: "zoom", sourceId: "zoom", sourceRevision: 1 },
+    });
+    expect(schedulingBookingArguments(zoom)).not.toHaveProperty("addGoogleMeetUrl");
+    expect(schedulingPlanReview(zoom, "book")).toContain("Meeting link: Zoom");
+    const fallback = RecruitingSchedulingPlanSchema.parse({
+      ...plan, addGoogleMeetUrl: true, meetingLinkFallback: { requested: "zoom", reason: "not_connected" },
+    });
+    expect(schedulingPlanReview(fallback, "book")).toContain("Google Meet for this interview because Zoom isn't connected");
+    expect(schedulingPlanHash(fallback)).not.toEqual(schedulingPlanHash(zoom));
+    const event = {
+      id: "booked",
+      attendees: schedulingBookingArguments(zoom).attendees,
+      start: { dateTime: zoom.calendar.start },
+      end: { dateTime: zoom.calendar.end },
+    };
+    expect(googleEventMatches(zoom, event)).toBe(false);
+    const link = "https://zoom.us/j/81234567890?pwd=x";
+    const sent = { ...event, location: link, description: `Meeting link: ${link}` };
+    expect(googleEventMatches(zoom, sent, { bookedMeetingLink: link })).toBe(true);
+    expect(googleEventMatches(zoom, { ...sent, description: "" }, { bookedMeetingLink: link })).toBe(false);
+    expect(googleEventMatches(zoom, sent, { bookedMeetingLink: "https://zoom.us/j/81234567891" })).toBe(false);
+  });
+  it("reads one meeting link from Google's conference or a Zoom join link in the location", () => {
+    expect(eventMeetingLink({ conferenceData: { videoEntryPoint: { uri: "https://meet.google.com/abc-defg-hij" } } }))
+      .toBe("https://meet.google.com/abc-defg-hij");
+    expect(eventMeetingLink({ location: " https://us02web.zoom.us/j/81234567890?pwd=x " }))
+      .toBe("https://us02web.zoom.us/j/81234567890?pwd=x");
+    // A room name or an address in the location is not a link.
+    expect(eventMeetingLink({ location: "Room 4, 1 Main St" })).toBeUndefined();
+    expect(zoomMeetingId("https://zoom.us/j/81234567890")).toBe("81234567890");
+    for (const url of [
+      "http://zoom.us/j/81234567890",
+      "https://zoom.us.evil.example/j/81234567890",
+      "https://evilzoom.us/j/81234567890",
+      "https://user@zoom.us/j/81234567890",
+      "https://zoom.us/s/81234567890",
+      "https://zoom.us/j/123",
+    ]) expect(zoomMeetingId(url)).toBeUndefined();
   });
   it.each([
     { startTime: "2026-11-01T06:30:00Z" },

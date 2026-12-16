@@ -63,7 +63,7 @@ export const STANDING_BUTTON = /(Send when I say send|always|don't ask again|一
 
 // `cookie` is the API client's session for the same account: the browser reuses it instead of
 // signing in again (sign-ins are rate limited across every test on the environment).
-export async function openUi({ origin, email, password, cookie, chinese, out, mobile = false, readCandidateDocument }) {
+export async function openUi({ origin, email, password, cookie, chinese, timeZone, out, mobile = false, readCandidateDocument }) {
   const testkit = createRequire(new URL("../../packages/testkit/package.json", import.meta.url));
   const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
   if (loopbackMail) loopbackMailOrigin(origin);
@@ -80,7 +80,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     ...(loopbackMail ? { serviceWorkers: "block" } : {}),
     locale: chinese ? "zh-CN" : "en-US",
     // A real recruiter's browser is on their local clock, not the test machine's UTC.
-    timezoneId: process.env.RAKAZO_SIM_TIME_ZONE || (chinese ? "Asia/Shanghai" : "America/New_York"),
+    timezoneId: timeZone || process.env.RAKAZO_SIM_TIME_ZONE || (chinese ? "Asia/Shanghai" : "America/New_York"),
   });
   if (loopbackMail) {
     await context.route("**/*", route => loopbackBrowserRequest(route.request().url(), origin)

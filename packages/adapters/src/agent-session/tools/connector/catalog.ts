@@ -1,3 +1,4 @@
+import type { ExternalMeeting } from "@rakazo/contracts";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type {
   AdapterContext,
@@ -23,9 +24,12 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   approvedMailRecipients,
   candidateMailDispatchLock,
+  googleEventWithMeetingLink,
   publishMailReplyCard,
 } from "@rakazo/db";
 import { deferApprovalVerification } from "../../../approval-verification.js";
+import { calendarChangeInterval } from "../../../google-calendar-approval.js";
+import { checkStageCalendarGuests } from "../../../stage-delivery.js";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
@@ -37,6 +41,7 @@ import { beginOwnMailboxDelivery, ownMailboxSendRecord } from "../../../own-mail
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting/candidates/profiles.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
+import { createMeetingLink, followMeetingLink, type ManagedEvent } from "../../../recruiting/scheduling/meeting-links.js";
 import type { SendCardInput } from "../../../send-cards.js";
 import {
   ApprovalSourceUnavailable,
@@ -473,6 +478,7 @@ export type ConnectorSend = (
     args: Record<string, unknown>;
     ownGmail?: boolean;
     schedulingCandidate?: string;
+    externalMeeting?: ExternalMeeting;
   },
   effectId: string,
   extra?: Partial<AdapterContext>,
@@ -483,7 +489,7 @@ export type ConnectorSend = (
 export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
   return async (
     call,
-    { tool, args, ownGmail, schedulingCandidate },
+    { tool, args, ownGmail, schedulingCandidate, externalMeeting },
     effectId,
     extra = {},
     options = {},
@@ -514,6 +520,7 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
     return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
       result: effect.result,
       createdAt: effect.createdAt,
+      externalMeeting,
       ownGmail,
       recipients: schedulingCandidate
         ? [schedulingCandidate]
@@ -536,7 +543,7 @@ async function dispatchOnce(
   key: string,
   from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
-  approval?: { result: unknown; createdAt: Date; recipients: string[]; ownGmail?: boolean },
+  approval?: { result: unknown; createdAt: Date; recipients: string[]; ownGmail?: boolean; externalMeeting?: ExternalMeeting },
   gmailRecovery = false,
 ): Promise<SendOutcome> {
   const begin = async () =>
@@ -544,6 +551,11 @@ async function dispatchOnce(
     (approval?.ownGmail
       ? await beginOwnMailboxDelivery(deps.prisma, call.scope, effectId, from)
       : await deps.effects.begin(effectId, from));
+  // The video link of the event an approved move or cancel changes, read behind its card.
+  let originalMeeting: ManagedEvent | undefined;
+  let meetingContext: AdapterContext | undefined;
+  const externalMeeting = approval?.externalMeeting;
+  let bookedMeetingLink: string | undefined;
   const dispatch = async (): Promise<{ result: unknown } | { unknown: unknown } | { previous: true }> => {
     let refusal: string | undefined;
     if (approval) {
@@ -572,11 +584,13 @@ async function dispatchOnce(
             : undefined);
         const original = (approval.result as { calendarOriginalHash?: string } | null)?.calendarOriginalHash;
         if (!refusal && original && tool.route) {
-          const calendar = await reviewInterviewCalendar({
-            ...(await cardInput(deps, tool, args, call, key)), route: tool.route,
-          });
+          const input = await cardInput(deps, tool, args, call, key);
+          const calendar = await reviewInterviewCalendar({ ...input, route: tool.route });
+          meetingContext = input.context;
           if (calendarEvidenceHash(calendar.originalEvent ?? null) !== original)
             refusal = "The calendar event changed after this card was reviewed; nothing was changed.";
+          const event = calendar.originalEvent as ManagedEvent | null;
+          if (event?.managedMeeting) originalMeeting = event;
         }
       } catch (cause) {
         if (cause instanceof ApprovalSourceUnavailable) throw cause;
@@ -588,8 +602,32 @@ async function dispatchOnce(
       refusal = "The approval verification expired before dispatch. Nothing was sent.";
     if (!(await begin())) return { previous: true };
     if (refusal) return { result: { error: refusal } };
+    // Create the room only inside the claimed effect, after all rechecks. A competing
+    // dispatch reads this effect's receipt and can create neither a room nor an invitation.
+    let calendarArgs = args;
+    if (externalMeeting) {
+      try {
+        await checkStageCalendarGuests("create_event", args, async () => ({}));
+      } catch (cause) {
+        return { result: { error: failure(deps, cause).message, sent: false } };
+      }
+      try {
+        meetingContext = { ...await deps.context(call.scope, call), signal: call.signal };
+        bookedMeetingLink = await createMeetingLink(
+          deps, meetingContext,
+          externalMeeting, args, effectId + ":meeting",
+        );
+        calendarArgs = googleEventWithMeetingLink(args, bookedMeetingLink);
+      } catch (cause) {
+        const providerAnswer = failure(deps, cause).message;
+        return { result: {
+          error: providerAnswer + " (MEETING_LINK_UNAVAILABLE; nothing was sent)",
+          meetingLinkUnavailable: true, sent: false, providerAnswer,
+        } };
+      }
+    }
     try {
-      return await execute(deps, tool, args, call, key, extra);
+      return await execute(deps, tool, calendarArgs, call, key, extra);
     } catch (error) {
       return { unknown: { error } };
     }
@@ -633,13 +671,46 @@ async function dispatchOnce(
     const result = {
       error: `The ${tool.name} outcome is unknown (${sanitizeConnectorError(cause, [...(deps.secrets ?? [])])}); it may have landed, and it is not sent again.`,
       uncertain: true,
+      ...(bookedMeetingLink && externalMeeting && { bookedMeetingLink, externalMeeting }),
     };
     await deps.effects.complete(effectId, "unknown", result);
     return { status: "unknown", result };
   }
   const error = failureText(executed.result);
+  // Only a definitive refusal leaves a disposable room. An uncertain calendar write may
+  // have delivered the invitation, so its room is retained for later readback.
+  const meeting = error !== undefined && bookedMeetingLink && externalMeeting
+    ? { meetingLink: bookedMeetingLink, managedMeeting: externalMeeting } : originalMeeting;
+  const changedTime = args.startTime !== undefined || args.endTime !== undefined;
+  const followed = meeting && meetingContext && (error === undefined || bookedMeetingLink)
+    ? await followMeetingLink(
+        deps, meetingContext,
+        {
+          toolName: error !== undefined ? "delete_event" : tool.route!.toolName,
+          link: meeting.meetingLink, source: meeting.managedMeeting,
+          ...(changedTime && {
+            ...calendarChangeInterval(args, meeting),
+            timeZone: args.timeZone ?? meeting.timeZone,
+          }),
+        },
+      )
+    : undefined;
+  const content = (executed.result as { content?: unknown } | null)?.content;
+  const result = (followed || bookedMeetingLink
+    ? {
+        ...(executed.result && typeof executed.result === "object" ? executed.result : { result: executed.result }),
+        ...(bookedMeetingLink && externalMeeting && { bookedMeetingLink, externalMeeting }),
+        ...(followed && {
+          meetingLinkFollowUp: followed,
+          // Native tool consumers see content. Keep the original calendar receipt parseable.
+          ...(Array.isArray(content) && { content: [
+            ...content, { type: "text", text: "Meeting link outcome\n" + JSON.stringify(followed) },
+          ] }),
+        }),
+      }
+    : executed.result) as JsonValue;
   if (error !== undefined) {
-    await deps.effects.complete(effectId, "failed", executed.result as JsonValue);
+    await deps.effects.complete(effectId, "failed", result);
     if (
       approval?.result &&
       typeof approval.result === "object" &&
@@ -647,10 +718,10 @@ async function dispatchOnce(
     ) {
       await publishMailReplyCard(deps.prisma, call.scope, effectId).catch(() => undefined);
     }
-    throw failure(deps, error);
+    throw failure(deps, followed ? error + "\nMeeting link outcome\n" + JSON.stringify(followed) : error);
   }
-  await deps.effects.complete(effectId, "succeeded", executed.result as JsonValue);
-  return { status: "sent", result: executed.result as JsonValue };
+  await deps.effects.complete(effectId, "succeeded", result);
+  return { status: "sent", result };
 }
 
 function base(tool: ConnectorTool, exposedName: string) {

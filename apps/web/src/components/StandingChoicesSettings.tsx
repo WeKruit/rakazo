@@ -1,12 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
-import type { StandingChoices } from "@rakazo/contracts";
-import { Button, Textarea } from "@rakazo/ui-web";
+import type { MeetingLinkProvider, StandingChoices } from "@rakazo/contracts";
+import { MEETING_LINK_LABELS, MeetingLinkProviderSchema } from "@rakazo/contracts";
+import { Button, Textarea, Toggle } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
+import { OpenConnectionsContext } from "../pages/recruiting/shared";
 
 /**
  * Every standing choice the recruiter made, from the one read the agent's standing_choices tool
@@ -14,13 +16,15 @@ import { errorText } from "../lib/user-error";
  * role's), each with the role it holds for. Approvals and routines are removed here; a
  * preferences file opens where it is edited (account Memory, or the role's memory).
  */
-export function StandingChoicesSettings() {
+export function StandingChoicesSettings({ connectionsOpen }: { connectionsOpen?: boolean }) {
   const { t } = useLingui();
   const [choices, setChoices] = useState<StandingChoices | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
 
   useEffect(() => {
+    // Recheck Zoom when the recruiter returns from signing in.
+    if (connectionsOpen) return;
     let live = true;
     rpc.standingChoices
       .list()
@@ -29,7 +33,7 @@ export function StandingChoicesSettings() {
     return () => {
       live = false;
     };
-  }, [t]);
+  }, [connectionsOpen, t]);
 
   async function remove(item: { id: string }) {
     setRemoving(item.id);
@@ -153,6 +157,10 @@ function PreferencesByScope({
     <div className="mt-4 space-y-3" data-testid="preferences-by-scope">
       {account ? (
         <PreferenceScope title={<Trans>All roles</Trans>}>
+          <MeetingLinkChoice
+            value={choices.meetingLink}
+            onSaved={(meetingLink) => onSaved({ ...choices, meetingLink })}
+          />
           <PreferenceFileEditor file={account} onSaved={replace} />
         </PreferenceScope>
       ) : null}
@@ -179,6 +187,72 @@ function PreferencesByScope({
           </PreferenceScope>
         );
       })}
+    </div>
+  );
+}
+
+/** How interview video links are made, through the same write the agent's standing_choices uses. */
+function MeetingLinkChoice({
+  value,
+  onSaved,
+}: {
+  value: StandingChoices["meetingLink"];
+  onSaved: (next: StandingChoices["meetingLink"]) => void;
+}) {
+  const { t } = useLingui();
+  const labelId = useId();
+  const openConnections = useContext(OpenConnectionsContext);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function choose(provider: MeetingLinkProvider) {
+    if (provider === value.provider || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await rpc.standingChoices.setMeetingLink({ provider }));
+    } catch (err) {
+      setError(errorText(err, t`Could not save it`));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const needsZoom = value.provider === "zoom" && !value.zoomConnected;
+  return (
+    <div className="mt-2" data-testid="meeting-link-choice">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span id={labelId} className="text-[13px] text-foreground/75">
+          <Trans>Meeting link</Trans>
+        </span>
+        <fieldset
+          aria-labelledby={labelId}
+          disabled={saving}
+          className="grid min-w-0 grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+        >
+          {MeetingLinkProviderSchema.options.map((provider) => (
+            <Toggle
+              key={provider}
+              pressed={value.provider === provider}
+              onPressedChange={() => void choose(provider)}
+              className="text-[13px] aria-pressed:bg-background aria-pressed:shadow-sm"
+            >
+              {MEETING_LINK_LABELS[provider]}
+            </Toggle>
+          ))}
+        </fieldset>
+      </div>
+      {needsZoom ? (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[12.5px] text-muted-foreground">
+            <Trans>Zoom isn’t connected. You can approve Google Meet for each interview.</Trans>
+          </p>
+          {openConnections ? (
+            <Button size="sm" variant="outline" onClick={openConnections}>
+              <Trans>Connect Zoom</Trans>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {error ? <p className="mt-1.5 text-[12.5px] text-destructive">{error}</p> : null}
     </div>
   );
 }

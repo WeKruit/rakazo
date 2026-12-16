@@ -24,6 +24,8 @@ import {
   humanizeToolName,
   USER_CONNECTIONS,
   userConnectionAt,
+  ZOOM_MCP_ENDPOINT,
+  ZOOM_MEETING_TOOLS,
 } from "@rakazo/core";
 import {
   Button,
@@ -145,6 +147,7 @@ export function PluginsOverlay({
   recruitingBotIds,
   memberBotIds,
   developerView = false,
+  initialSetupOpen = false,
 }: {
   onClose: () => void;
   activeBotId?: string;
@@ -152,9 +155,10 @@ export function PluginsOverlay({
   recruitingBotIds?: { outreach?: string; scheduling?: string };
   memberBotIds?: string[];
   developerView?: boolean;
+  initialSetupOpen?: boolean;
 }) {
   const { t } = useLingui();
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(initialSetupOpen);
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(CONNECTION_CATALOG_PAGE_SIZE);
   const [catalog, setCatalog] = useState<ConnectionCatalogItem[]>([]);
@@ -274,8 +278,7 @@ export function PluginsOverlay({
         ? memberBotIds.includes(assignment.botId)
         : true;
   const nativeServices = servers.flatMap((server) => {
-    // A recruiter sees only their own mailbox and calendar: the platform's services are not theirs
-    // to manage, and other services connected before P18 stay stored but hidden.
+    // Recruiters manage only the accounts listed in USER_CONNECTIONS (P18).
     if (!developerView && !personalService(server)) return [];
     const access = assignments.filter(
       (assignment) => assignment.serverId === server.id && appliesToCurrentAssistant(assignment),
@@ -424,6 +427,10 @@ export function PluginsOverlay({
       recipients.set(coordinatorBotId, GOOGLE_CALENDAR_READ_TOOLS);
       if (recruitingBotIds?.scheduling)
         recipients.set(recruitingBotIds.scheduling, GOOGLE_CALENDAR_SCHEDULING_TOOLS);
+    } else if (endpoint === ZOOM_MCP_ENDPOINT) {
+      recipients.set(coordinatorBotId, ZOOM_MEETING_TOOLS);
+      if (recruitingBotIds?.scheduling)
+        recipients.set(recruitingBotIds.scheduling, ZOOM_MEETING_TOOLS);
     } else recipients.set(coordinatorBotId, undefined);
     for (const [botId, allowedTools] of recipients) {
       if (!current()) return;

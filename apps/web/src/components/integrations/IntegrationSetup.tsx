@@ -282,7 +282,11 @@ export function IntegrationSetup({
               {featuredApps().map((app) => (
                 <div key={app.endpoint} className="flex items-center justify-between gap-3">
                   <span className="flex min-w-0 items-center gap-3">
-                    <img src={app.logo} alt="" className="size-6 shrink-0 object-contain" />
+                    {app.logo ? (
+                      <img src={app.logo} alt="" className="size-6 shrink-0 object-contain" />
+                    ) : (
+                      <span aria-hidden className="size-6 shrink-0" />
+                    )}
                     <span className="truncate">{app.name}</span>
                   </span>
                   <Button

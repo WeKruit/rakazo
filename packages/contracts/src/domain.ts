@@ -1,5 +1,6 @@
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "./conversation-limits.js";
 import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.js";
+import { MeetingLinkProviderSchema } from "./recruiting-scheduling.js";
 
 export {
   GROUP_MEMBER_MAX,
@@ -888,6 +889,11 @@ export const StandingChoicesSchema = z.object({
       updatedAt: z.string().nullable(),
     }),
   ),
+  /**
+   * How interview video links are made, for every role: Google Meet unless the recruiter chose
+   * Zoom; zoomConnected says whether a Zoom account is connected to make them.
+   */
+  meetingLink: z.object({ provider: MeetingLinkProviderSchema, zoomConnected: z.boolean() }),
   /** Each open role's soft requirements: its nice-to-haves and ideal people, companies, industries and backgrounds. */
   roles: z.array(
     z.object({

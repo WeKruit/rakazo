@@ -1,5 +1,6 @@
 import { routineJobKey } from "@rakazo/adapter-kit";
-import { listStandingChoices, removeStandingChoice } from "@rakazo/db";
+import { MeetingLinkProviderSchema } from "@rakazo/contracts";
+import { listStandingChoices, removeStandingChoice, setMeetingLinkChoice } from "@rakazo/db";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { memoryDisplayPath } from "../../../memory/memory-paths.js";
 import type { ToolDefinition } from "../contract.js";
@@ -10,7 +11,8 @@ import type { BuiltinServices } from "./services.js";
  * The recruiter's standing choices, the same business read Settings shows: don't-ask-again send
  * choices, routines and the account preferences file, each with its role. The agent may remove
  * an approval or a routine when the recruiter takes it back; only a card answer creates an
- * approval (P17), and a preference is edited with the memory tool.
+ * approval (P17), and a preference is edited with the memory tool. The meeting tool is set
+ * through the same write as Settings.
  */
 export function standingChoiceTools(services: BuiltinServices): ToolDefinition[] {
   return [
@@ -29,6 +31,11 @@ export function standingChoiceTools(services: BuiltinServices): ToolDefinition[]
           return removed
             ? { removed: { kind: removed, id } }
             : { error: `No standing choice ${id} of this recruiter.` };
+        }
+        if (args.action === "meeting_link") {
+          const provider = MeetingLinkProviderSchema.safeParse(args.meetingLink);
+          if (!provider.success) return { error: "meeting_link needs meetingLink google_meet or zoom." };
+          return { meetingLink: await setMeetingLinkChoice(services.deps.prisma, actor, provider.data) };
         }
         const choices = await listStandingChoices(services.deps.prisma, actor);
         return {

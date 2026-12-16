@@ -6,7 +6,7 @@ import type {
   JobPublisher,
 } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
-import { googleEventMeetLink, isGoogleMeetUrl, RecruitingCorrespondenceSchema, recruitingInterviewStatus } from "@rakazo/contracts";
+import { eventMeetingLink, meetingLinkInDescription, RecruitingCorrespondenceSchema, recruitingInterviewStatus } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
@@ -130,6 +130,7 @@ function calendarWrite(effect: { request: unknown; result: unknown }) {
     ? {
         id: `${route.resourceId}:${id}`,
         deleted: route.toolName === "delete_event",
+        followUp: record(record(effect.result)?.meetingLinkFollowUp)?.outcome,
         // The provider's own event as the write returned it.
         event: route.toolName === "delete_event" ? undefined : event,
       }
@@ -487,6 +488,7 @@ export async function refreshRecruitingCorrespondence(
   // calendar last returned for it, since the calendar read no longer lists it.
   const cancelled = new Map<string, Record<string, unknown> | undefined>();
   const receipts = new Map<string, Record<string, unknown>>();
+  const meetingOutcomes = new Map<string, unknown>();
   if (scope.view === "interview") {
     const latest = new Map<string, NonNullable<ReturnType<typeof calendarWrite>>>();
     const shown = new Map<string, Record<string, unknown>>();
@@ -509,6 +511,7 @@ export async function refreshRecruitingCorrespondence(
       if (change.event && !shown.has(change.id)) shown.set(change.id, change.event);
     }
     for (const [id, change] of latest) {
+      if (change.followUp) meetingOutcomes.set(id, change.followUp);
       if (change.deleted) cancelled.set(id, shown.get(id));
       else if (change.event?.id && change.event.status === "confirmed") receipts.set(id, change.event);
     }
@@ -561,6 +564,7 @@ export async function refreshRecruitingCorrespondence(
     const candidateKey =
       bookingCandidates.get(id) ??
       attendees.map((email) => candidateByEmail.get(email.toLowerCase())).find(Boolean);
+    const link = eventMeetingLink(row);
     return RecruitingCorrespondenceSchema.shape.events.element.safeParse({
       id,
       roleAssociation: bookingIds.has(id) ? "booking" : "contact",
@@ -574,12 +578,13 @@ export async function refreshRecruitingCorrespondence(
       attendees,
       ...(attendeeResponses.length ? { attendeeResponses } : {}),
       status,
-      location: typeof row.location === "string" ? row.location : null,
+      location: typeof row.location === "string" && !(status === "cancelled" && link) ? row.location : null,
+      ...(meetingOutcomes.has(id) && { meetingLinkOutcome: meetingOutcomes.get(id) }),
       url: status === "cancelled" ? null : row.htmlLink ?? null,
       ...(bookingIds.has(id) && status === "booked" && row.status === "confirmed" &&
-        !row.attendeesOmitted && isGoogleMeetUrl(googleEventMeetLink(row)) &&
+        !row.attendeesOmitted && link &&
         !attendeeResponses.some(person => person.status === "declined")
-        ? { conferenceUrl: googleEventMeetLink(row) } : {}),
+        ? { conferenceUrl: link, meetingLinkInDescription: meetingLinkInDescription(row.description, link) } : {}),
     });
   };
   const guestEmails = (row: Record<string, unknown>) =>
@@ -858,8 +863,8 @@ export async function refreshRecruitingCorrespondence(
     // A stale calendar page must not revive the event or its join link after deletion.
     const listed = events.get(id);
     if (listed) {
-      const { conferenceUrl: _oldLink, ...rest } = listed;
-      events.set(id, { ...rest, status: "cancelled", url: null });
+      const { conferenceUrl: _oldLink, meetingLinkInDescription: _oldDescription, ...rest } = listed;
+      events.set(id, { ...rest, status: "cancelled", url: null, location: eventMeetingLink(listed) ? null : listed.location });
       continue;
     }
     if (!row) continue;

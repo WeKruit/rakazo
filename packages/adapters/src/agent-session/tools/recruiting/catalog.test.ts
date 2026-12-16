@@ -307,6 +307,8 @@ function turnPrisma() {
       })),
     },
     recruitingRole: { findFirst: vi.fn(async () => null) },
+    recruitingMeetingLinkChoice: { findUnique: vi.fn(async () => null) },
+    chatGroup: { findMany: vi.fn(async () => []) },
     message: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
   } as unknown as PrismaClient;
 }
@@ -451,6 +453,9 @@ describe("recruiting_scheduling", () => {
     await expect(scheduling.run!(args, callWith(ledger()))).resolves.toMatchObject({
       invitationApproval: { operation: "book", planId: plan.id },
     });
+    expect(prepareRecruitingSchedulingPlan).toHaveBeenCalledWith(
+      prisma, expect.anything(), expect.objectContaining({ meeting: { addGoogleMeetUrl: true } }),
+    );
     expect(scheduling.confirms?.({ operation: "book", planId: plan.id })).toBe(true);
     expect(send).not.toHaveBeenCalled();
   });
@@ -751,6 +756,42 @@ describe("recruiting_scheduling", () => {
       "effect-1",
       {},
     );
+  });
+
+  it.each(["same", "nested", "missing", "changed", "wrong body", "unavailable"])("reports only the created link read on the approved calendar (%s)", async (state) => {
+    const link = "https://us02web.zoom.us/j/81234567890?pwd=abc";
+    const externalMeeting = { provider: "zoom", sourceId: "zoom", sourceRevision: 1 };
+    const zoomPlan = {
+      ...plan, externalMeeting, roleTitle: "Engineer", invitationBody: "Discuss the role",
+      calendar: { ...plan.calendar, start: interval.startTime, end: interval.endTime, lengthInMinutes: 30 },
+      interviewer: { name: "Sam", email: "sam@example.test", timeZone: "America/New_York" },
+    };
+    vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValue(zoomPlan as never);
+    const send = vi.fn(async () => ({
+      status: "sent" as const, result: { structuredContent: { id: "event-z" }, bookedMeetingLink: link },
+    }));
+    const location = state === "changed" ? "https://zoom.us/j/92345678901" : link;
+    const event = {
+      id: "event-z", start: { dateTime: interval.startTime }, end: { dateTime: interval.endTime },
+      attendees: [{ email: plan.candidate.email }, { email: zoomPlan.interviewer.email }],
+      ...(state === "missing" ? {} : { location }),
+      description: state === "wrong body" ? "Changed" : "Discuss the role\n\nMeeting link: " + location,
+    };
+    const read = vi.fn(async () => {
+      if (state === "unavailable") throw new Error("Calendar unavailable. Bearer private");
+      return { structuredContent: state === "nested" ? { result: event } : event };
+    });
+    const outcome = await schedulingTool(bookingDeps(), send, read).dispatch(request as never, callWith(ledger()), "effect-1");
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ resourceId: "cal" }), "event-z", expect.anything());
+    expect(send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ externalMeeting }), "effect-1", {});
+    if (state === "same" || state === "nested") {
+      expect(outcome.result).toMatchObject({ conferenceUrl: link });
+    } else {
+      expect(outcome.result).toMatchObject({ meetingLinkPending: true, automaticRetry: false,
+        providerAnswer: expect.stringContaining(state === "unavailable" ? "Calendar unavailable" : "event-z") });
+      expect(outcome.result).not.toHaveProperty("conferenceUrl");
+      expect(JSON.stringify(outcome.result)).not.toContain("private");
+    }
   });
 });
 

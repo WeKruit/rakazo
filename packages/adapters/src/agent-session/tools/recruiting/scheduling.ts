@@ -1,7 +1,7 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
-import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import { googleEventMeetLink, RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
+import { providerAnswer } from "../../../platform-tool-text.js";
+import { eventMeetingLink, MEETING_LINK_LABELS, RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
 import { abortableDelay, GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT, recruiterConnectBlock } from "@rakazo/core";
 import {
   bindRecruitingSchedulingOperation,
@@ -12,6 +12,7 @@ import {
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
   readRecruitingInterviewOutcomes,
+  schedulingReceipt,
 } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import { reviewInterviewCalendar } from "../../../send-cards.js";
@@ -33,6 +34,8 @@ import {
 } from "../../../recruiting-scheduling.js";
 import { takeOpenQuestions } from "../../../reply-open-questions.js";
 import { releaseCalendarHolds, roleCalendarHolds } from "../../../recruiting/scheduling/calendar-holds.js";
+import { recruiterTimeZone } from "../../../recruiter-language.js";
+import { planMeetingLink } from "../../../recruiting/scheduling/meeting-links.js";
 import type { SendToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import type { ConnectorSend } from "./sends.js";
@@ -171,7 +174,7 @@ export function schedulingTool(
       try {
         const input = RecruitingSchedulingToolInputSchema.parse(args);
         if (input.operation === "prepare") {
-          const { operation: _operation, ...prepare } = input;
+          const { operation: _operation, addMeetingLink: _addMeetingLink, meetingLink, ...prepare } = input;
           if (prepare.interviewerIsOrganizer)
             await checkOrganizer(
               turn,
@@ -188,6 +191,7 @@ export function schedulingTool(
             threadId: turn.thread.id,
             runId: turn.run.id,
             calendar: { sourceId: calendar.id, sourceRevision: calendar.revision },
+            meeting: await planMeetingLink(deps.prisma, turn.actor, meetingLink),
           });
           return { ...plan, invitationApproval: { operation: "book", planId: plan.id } };
         }
@@ -249,7 +253,7 @@ export function schedulingTool(
           if (!linked) throw new IsolationError();
           if (
             linked.runId !== call.operationId ||
-            ["completed", "uncertain", "executing", "denied"].includes(linked.status)
+            ["completed", "uncertain", "executing", "denied", "failed"].includes(linked.status)
           )
             return {
               settled: {
@@ -372,7 +376,10 @@ export function schedulingTool(
           },
         );
         const { args: sendArgs, open } = takeOpenQuestions(resolved.args);
-        const language = await turnLanguage(deps, turn);
+        const [language, recruiterZone] = await Promise.all([
+          turnLanguage(deps, turn),
+          recruiterTimeZone(deps.prisma, turn.actor),
+        ]);
         return boundSend(
           { ...resolved, args: sendArgs },
           {
@@ -389,7 +396,7 @@ export function schedulingTool(
                 ? schedulingBookingArguments(plan).attendees.map(({ email }) => email)
                 : [plan.candidate.email],
             content: [
-              schedulingPlanReview(plan, operation, language),
+              schedulingPlanReview(plan, operation, language, recruiterZone),
               ...(input.operation === "confirm"
                 ? [
                     gmailCard?.result.gmailReplyHeaders.headers.subject ?? input.subject,
@@ -444,7 +451,7 @@ export function schedulingTool(
         )
           throw new IsolationError();
         operation = evidence.operation;
-        if (operation === "book" && plan.addGoogleMeetUrl) meet = plan;
+        if (operation === "book" && (plan.addGoogleMeetUrl || plan.externalMeeting)) meet = plan;
         schedulingCandidate = plan.candidate.email;
         if (operation === "book" && plan.candidate.email && turn.thread.activeRecruitingRoleId)
           heldFor = { roleId: turn.thread.activeRecruitingRoleId, email: plan.candidate.email };
@@ -467,6 +474,7 @@ export function schedulingTool(
         {
           tool: target.tool,
           args: target.args,
+          ...(meet?.externalMeeting && { externalMeeting: meet.externalMeeting }),
           ...(schedulingCandidate ? { schedulingCandidate } : {}),
         },
         effectId,
@@ -475,27 +483,34 @@ export function schedulingTool(
       // The approved send is final even if the read fails. Only a separate read on the same
       // connection may supply the link, and the normal connector ledger keeps its evidence.
       if (meet && outcome.status === "sent") {
-        const eventId = mcpObject(outcome.result)?.id;
+        let answer: unknown = outcome.result;
+        const eventId = schedulingReceipt(answer)?.id;
+        const booked = (outcome.result as { bookedMeetingLink?: unknown } | null)?.bookedMeetingLink;
+        const bookedMeetingLink = typeof booked === "string" ? booked : undefined;
         let conferenceUrl: string | undefined;
         if (readEvent && typeof eventId === "string" && eventId) {
           const start = Date.parse(meet.calendar.start);
-          for (const wait of [0, 500, 1500]) {
+          for (const wait of meet.externalMeeting ? [0] : [0, 500, 1500]) {
             if (wait) await abortableDelay(wait, call.signal);
             if (call.signal.aborted || Date.now() >= start) break;
-            const read = await readEvent(target.route, eventId, {
+            answer = await readEvent(target.route, eventId, {
               ...call, invocationId: `${call.invocationId}:meet-readback:${wait}`,
-            }).catch(() => null);
-            const event = mcpObject(read);
+            }).catch((cause) => sanitizeConnectorError(cause));
+            const event = schedulingReceipt(answer);
             if (call.signal.aborted || Date.now() >= start || event?.id !== eventId) break;
             if (googleMeetPending(meet, event)) continue;
-            if (googleEventMatches(meet, event, { forConfirmation: true }))
-              conferenceUrl = googleEventMeetLink(event);
+            if (googleEventMatches(meet, event, { forConfirmation: true, bookedMeetingLink }))
+              conferenceUrl = eventMeetingLink(event);
             break;
           }
         }
         outcome.result = {
           eventId: typeof eventId === "string" ? eventId : null,
-          ...(conferenceUrl ? { conferenceUrl } : { meetingLinkPending: true, automaticRetry: false }),
+          ...(meet.externalMeeting && { meetingTool: MEETING_LINK_LABELS[meet.externalMeeting.provider] }),
+          ...(conferenceUrl ? { conferenceUrl } : {
+            meetingLinkPending: true, automaticRetry: false,
+            providerAnswer: sanitizeConnectorError(providerAnswer(answer)),
+          }),
         };
       }
       // A booked candidate's proposed-time holds end (calendar-holds.ts).

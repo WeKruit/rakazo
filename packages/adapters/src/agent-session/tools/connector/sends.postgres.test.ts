@@ -17,13 +17,15 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
-import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, ZOOM_MCP_ENDPOINT, boundDirectApprovalRequest } from "@rakazo/core";
 import {
   answerRunInput,
   createDb,
   conversationWork,
   ACCOUNT_PREFERENCES_FILE,
   listStandingChoices,
+  setMeetingLinkChoice,
+  readMeetingLinkChoice,
   removeStandingChoice,
   ROLE_PREFERENCES_FILE,
   createThreadMessageInTransaction,
@@ -180,6 +182,76 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     memo: invocation(operationId),
     services,
   });
+
+  it("shares one scoped meeting preference without changing another recruiter's default", async () => {
+    expect(await readMeetingLinkChoice(p, scope)).toMatchObject({ provider: "google_meet" });
+    await setMeetingLinkChoice(p, scope, "zoom");
+    expect(await readMeetingLinkChoice(p, scope)).toMatchObject({ provider: "zoom" });
+    expect(await readMeetingLinkChoice(p, { spaceId: id, userId: "another" })).toEqual({
+      provider: "google_meet", zoomConnected: false,
+    });
+    await setMeetingLinkChoice(p, scope, "google_meet");
+    expect(await p.recruitingMeetingLinkChoice.count({ where: { spaceId: id } })).toBe(1);
+  });
+
+  it.each(["success", "missing", "refused", "uncertain", "disconnected"] as const)(
+    "creates the meeting inside the one approved calendar dispatch (%s)", async (state) => {
+      const current = await run();
+      const serverId = randomUUID();
+      const secret = await p.secret.create({
+        data: { userId: id, spaceId: id, kind: "oauth", ciphertext: "fixture" },
+      });
+      await p.mcpServer.create({ data: {
+        id: serverId, spaceId: id, userId: id, name: "Zoom", slug: serverId, endpoint: ZOOM_MCP_ENDPOINT,
+        transport: "streamable_http", secretId: state === "disconnected" ? null : secret.id,
+      } });
+      await p.botMcpServer.create({ data: { botId: scope.botId, serverId, userId: id, spaceId: id } });
+      const link = "https://us02web.zoom.us/j/81234567890?pwd=abc";
+      const { services, connector, execute } = harness(({ tool }) => {
+        if (tool === "meeting_create") return [{ type: "result", data: { structuredContent:
+          state === "missing" ? { detail: "No room", start_url: "https://zoom.us/s/81234567890?zak=private" } :
+            { join_url: link } } }];
+        if (tool === "meeting_delete") return [{ type: "result", data: { content: [] } }];
+        if (state === "uncertain") return [{ type: "error", message: "no reply", outcome: "uncertain" }];
+        if (state === "refused") return [{ type: "result", data: { isError: true, content: [{ type: "text", text: "refused" }] } }];
+        return [{ type: "result", data: { structuredContent: { id: "event-z" } } }];
+      });
+      const send = createConnectorSend({
+        prisma: p, connector, effects: createEffectLedger(p),
+        context: async () => ({ ...scope, operationId: current.id, traceId: "trace", signal: new AbortController().signal }),
+      });
+      const route = { connectorId: "mcp", resourceId: "calendar", resourceRevision: 1, toolName: "create_event" };
+      const args = {
+        summary: "Interview", description: "Discuss the role", startTime: "2027-02-04T17:00:00Z",
+        endTime: "2027-02-04T17:30:00Z", timeZone: "America/Chicago",
+      };
+      const effect = await p.externalEffect.create({ data: {
+        spaceId: id, runId: current.id, kind: "create_event", status: "approved", idempotencyKey: randomUUID(),
+        request: boundDirectApprovalRequest(route, args, "__rakazoCatalogTool") as never,
+      } });
+      const dispatch = () => send(call(services, current.id), {
+        tool: { name: "create_event", route }, args,
+        externalMeeting: { provider: "zoom", sourceId: serverId, sourceRevision: 1 },
+      }, effect.id);
+      await Promise.allSettled([dispatch(), dispatch()]);
+      const row = await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } });
+      const calls = execute.mock.calls.map(([call]) => call);
+      const blocked = state === "disconnected" || state === "missing";
+      expect(calls.filter(c => c.tool === "meeting_create")).toHaveLength(state === "disconnected" ? 0 : 1);
+      expect(calls.filter(c => c.tool === "create_event")).toHaveLength(blocked ? 0 : 1);
+      expect(calls.filter(c => c.tool === "meeting_delete")).toHaveLength(state === "refused" ? 1 : 0);
+      if (blocked) {
+        expect(row).toMatchObject({ status: "failed", result: { meetingLinkUnavailable: true, sent: false } });
+        if (state === "missing") expect(JSON.stringify(row.result)).toContain("No room");
+        expect(JSON.stringify(row.result)).not.toContain("private");
+        return;
+      }
+      expect(calls[0]!.args).toEqual({ topic: "Interview", type: 2, start_time: args.startTime, duration: 30, timezone: args.timeZone });
+      expect(calls[1]!.args).toEqual({ ...args, location: link, description: "Discuss the role\n\nMeeting link: " + link });
+      expect(row.status).toBe(state === "success" ? "completed" : state === "uncertain" ? "uncertain" : "failed");
+      if (state !== "refused") expect(row.result).toMatchObject({ bookedMeetingLink: link });
+    },
+  );
 
   it("reserves the last Gmail delivery once across simultaneous approvals", async () => {
     const operation = await run();

@@ -1,9 +1,14 @@
 import type { EmailNotice, MessageBlock, RecruitingCrmTarget } from "@rakazo/contracts";
-import { RecruitingCrmImportArgsSchema, RecruitingCrmTargetSchema } from "@rakazo/contracts";
+import {
+  RecruitingCrmImportArgsSchema,
+  RecruitingCrmTargetSchema,
+  SchedulingTimeZoneSchema,
+} from "@rakazo/contracts";
 import type { ReplyLanguage } from "@rakazo/core";
 import { formatCron, humanizeToolName, redactSecrets } from "@rakazo/core";
 import { redactToolArgsForReview } from "./approval-args.js";
 import { formatCampaignApproval } from "./campaign-approval-detail.js";
+import { calendarChangeInterval, eventTime } from "./google-calendar-approval.js";
 import type {
   InstantlyActivationDisplay,
   InstantlyReplyDisplay,
@@ -532,11 +537,11 @@ function bookingAttendee(
   return guests.find((guest) => guest.name) ?? guests[0];
 }
 
-function bookingTime(value: string, zone: string) {
+function bookingTime(value: string, zone: string, until?: string) {
   const time = new Date(value);
   if (Number.isNaN(time.getTime())) return value;
   try {
-    return `${new Intl.DateTimeFormat("en-US", {
+    const formatter = new Intl.DateTimeFormat("en-US", {
       weekday: "short",
       month: "short",
       day: "numeric",
@@ -545,7 +550,11 @@ function bookingTime(value: string, zone: string) {
       minute: "2-digit",
       timeZone: zone,
       timeZoneName: "short",
-    }).format(time)} (${zone})`;
+    });
+    const label = until
+      ? formatter.formatRange(time, new Date(until)).replace(/\s+/g, " ")
+      : formatter.format(time);
+    return `${label} (${zone})`;
   } catch {
     return value;
   }
@@ -556,57 +565,6 @@ function calendarEvent(toolName: string) {
   return /calendar.*__(create|update|patch|delete)_event$|^googlecalendar_(create|update|patch|delete)_event$/i.test(
     toolName,
   );
-}
-
-function eventTime(
-  value: unknown,
-  fallbackZone?: string,
-): { at: string; zone?: string } | undefined {
-  const time = typeof value === "string" ? { dateTime: value } : (value as Record<string, unknown>);
-  const at = time?.dateTime ?? time?.date;
-  if (typeof at !== "string" || Number.isNaN(Date.parse(at))) return undefined;
-  const zone = typeof time.timeZone === "string" ? time.timeZone : fallbackZone;
-  // A calendar reads a time without an offset as wall time in the event's zone, not UTC.
-  const instant =
-    zone && /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(at) ? wallTimeIn(at, zone) : undefined;
-  return { at: instant ?? at, ...(zone ? { zone } : {}) };
-}
-
-/** The instant a wall-clock time ("2026-11-04T14:00:00") names in a time zone. */
-function wallTimeIn(wall: string, zone: string): string | undefined {
-  try {
-    const asUtc = Date.parse(`${wall}Z`);
-    const offset = (instant: number) => {
-      const parts = Object.fromEntries(
-        new Intl.DateTimeFormat("en-US", {
-          timeZone: zone,
-          hourCycle: "h23",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-        })
-          .formatToParts(instant)
-          .map((part) => [part.type, part.value]),
-      );
-      return (
-        Date.UTC(
-          Number(parts.year),
-          Number(parts.month) - 1,
-          Number(parts.day),
-          Number(parts.hour),
-          Number(parts.minute),
-          Number(parts.second),
-        ) - instant
-      );
-    };
-    const first = asUtc - offset(asUtc);
-    return new Date(asUtc - offset(first)).toISOString();
-  } catch {
-    return undefined;
-  }
 }
 
 type CalendarGuest = { email: string; name?: string };
@@ -649,19 +607,26 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
           end?: unknown;
           timeZone?: unknown;
           attendees?: unknown;
+          managedMeeting?: { provider: string };
         })
       : undefined;
+  // Only a Zoom meeting created by this booking follows the calendar change.
+  const zoomMeeting = original?.managedMeeting?.provider === "zoom";
   const originalZone = typeof original?.timeZone === "string" ? original.timeZone : undefined;
   const argZone = typeof args.timeZone === "string" ? args.timeZone : originalZone;
-  const start = eventTime(args.start ?? args.startTime, argZone);
+  const interval =
+    operation === "update" && (args.startTime !== undefined || args.endTime !== undefined)
+      ? calendarChangeInterval(args, original)
+      : args;
+  const start = eventTime(args.start ?? interval.startTime, argZone);
   if (operation === "create" && !start) return undefined;
-  const end = eventTime(args.end ?? args.endTime, start?.zone ?? argZone);
-  // Times read in the recruiter's own zone (their device's, from their messages) when known;
-  // the event's and the calendar's zones only interpret the times.
-  const shown = typeof args.recruiterTimeZone === "string" ? args.recruiterTimeZone : undefined;
+  const end = eventTime(args.end ?? interval.endTime, start?.zone ?? argZone);
+  // Interpret the input in its calendar zone, then display the instant in the recruiter's zone.
+  const shown = SchedulingTimeZoneSchema.safeParse(args.recruiterTimeZone).data;
   const zone = shown ?? start?.zone ?? argZone ?? "UTC";
   const wasZone = shown ?? originalZone;
   const was = eventTime(original?.start, originalZone);
+  const wasEnd = eventTime(original?.end, originalZone);
   const removed = new Set(
     (Array.isArray(args.removedAttendeeEmails) ? args.removedAttendeeEmails : []).map((email) =>
       String(email).toLowerCase(),
@@ -706,10 +671,12 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
     ...(operation === "update"
       ? start
         ? [
-            `From: ${was ? bookingTime(was.at, wasZone ?? zone) : "could not be read"}`,
-            `To: ${bookingTime(start.at, zone)}`,
+            `From: ${was ? bookingTime(was.at, wasZone ?? zone, wasEnd?.at) : "could not be read"}`,
+            `To: ${bookingTime(start.at, zone, end?.at)}`,
           ]
-        : [`When: unchanged${was ? `, ${bookingTime(was.at, wasZone ?? zone)}` : ""}`]
+        : end
+          ? [`Ends: ${bookingTime(end.at, zone)}`]
+          : [`When: unchanged${was ? `, ${bookingTime(was.at, wasZone ?? zone)}` : ""}`]
       : []),
     ...(length && length > 0 ? [`Length: ${length} min`] : []),
     ...(operation !== "delete" && typeof title === "string" && title ? [`Title: ${title}`] : []),
@@ -717,7 +684,9 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
       ? [`Notes: ${args.description}`]
       : []),
     ...(typeof args.location === "string" && args.location ? [`Where: ${args.location}`] : []),
-    ...(args.addGoogleMeetUrl === true ? ["Meeting: Video call"] : []),
+    ...(args.addGoogleMeetUrl === true ? ["Meeting link: Google Meet"] : []),
+    ...(zoomMeeting && operation === "update" ? ["Meeting link: Zoom, unchanged"] : []),
+    ...(zoomMeeting && operation === "delete" ? ["The Zoom meeting is deleted too"] : []),
     ...(conflicts === null
       ? ["Your calendar could not be checked for other events at this time."]
       : Array.isArray(conflicts)

@@ -47,6 +47,7 @@ export async function checkStageCalendarGuests(
     "attendees",
     "attendeeEmails",
     "addedAttendees",
+    "addedAttendeeEmails",
     "removedAttendeeEmails",
   ]) {
     const values = args[key];

@@ -250,6 +250,7 @@ it.each([
   ["completed", null, "Review in role chat", "Do not create another booking"],
   ["pending", null, "Review in role chat", "existing pending approval"],
   ["pending", null, "Check outcome", "Do not rebook or resend", "meeting-event"],
+  ["pending", null, "Check outcome", "Do not rebook or resend", "zoom-event"],
   ["completed", "completed", "Review in role chat", "existing booking and confirmation records"],
 ])(
   "keeps %s booking / %s confirmation handoff action-aware",
@@ -270,7 +271,9 @@ it.each([
           },
           calendar: slot,
           bookingStatus,
-          ...(bookingEventId && { bookingEventId, addGoogleMeetUrl: true }),
+          ...(bookingEventId === "zoom-event"
+            ? { bookingEventId, externalMeeting: { provider: "zoom", sourceId: "zoom", sourceRevision: 1 } }
+            : bookingEventId && { bookingEventId, addGoogleMeetUrl: true }),
           confirmationStatus,
         },
       ],
@@ -280,7 +283,7 @@ it.each([
     await act(async () =>
       root.render(<SchedulingPlanHistory threadId="thread-1" roleId="role-1" onReview={review} />),
     );
-    if (bookingEventId) expect(document.body.textContent).toContain("Generating meeting link");
+    if (bookingEventId) expect(document.body.textContent).toContain("Checking meeting link");
     await act(async () => button(label!).click());
     expect(review).toHaveBeenCalledWith(
       expect.objectContaining({ text: expect.stringContaining(instruction!) }),
@@ -360,6 +363,7 @@ it("reviews multiple proposed times with exact notes without saving or booking",
   }
   await act(async () => button("Next").click());
   await fill("Requested guests", "panel@example.test");
+  expect(document.body.querySelector('input[aria-label="Requested location"]')).toBeNull();
   await act(async () => button("In person").click());
   await fill("Requested location", "Room 3 / video link after review");
   const notes = "Bring the design doc.\n  Keep this indentation & exact wording.";

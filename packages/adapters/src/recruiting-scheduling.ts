@@ -2,8 +2,10 @@ import type { ReplyLanguage } from "@rakazo/core";
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { RecruitingSchedulingPlan } from "@rakazo/contracts";
 import {
+  MEETING_LINK_LABELS,
   RecruitingSchedulingApprovalEvidenceSchema,
   RecruitingSchedulingPlanInputSchema,
+  SchedulingTimeZoneSchema,
 } from "@rakazo/contracts";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { gmailSchedulingConfirmation, googleEventArguments } from "@rakazo/db";
@@ -87,6 +89,7 @@ export function schedulingPlanReview(
   plan: RecruitingSchedulingPlan,
   operation: "book" | "confirm",
   language: ReplyLanguage = "en",
+  recruiterZone?: string,
 ) {
   const zh = language === "zh";
   const field = (en: string, cn: string, value: string) =>
@@ -124,6 +127,7 @@ export function schedulingPlanReview(
         : local(timeZone, plan.calendar.end)
     } (${timeZone}, ${minutes})`;
   const sameZone = plan.candidate.timeZone === plan.interviewer.timeZone;
+  const device = SchedulingTimeZoneSchema.safeParse(recruiterZone).data;
   return [
     field("Role", "岗位", `${plan.roleTitle}`),
     field("Candidate", "候选人", `${plan.candidate.name} <${plan.candidate.email}>`),
@@ -132,6 +136,9 @@ export function schedulingPlanReview(
       plan.interviewerIsOrganizer ? "日历组织者" : "受邀面试官",
       `${plan.interviewer.name} <${plan.interviewer.email}>`,
     ),
+    ...(device && device !== plan.candidate.timeZone && device !== plan.interviewer.timeZone
+      ? [field("Your time", "你的当地时间", interval(device))]
+      : []),
     ...(sameZone
       ? [field("Time", "时间", interval(plan.candidate.timeZone))]
       : [
@@ -141,8 +148,21 @@ export function schedulingPlanReview(
     ...(plan.clockChoice
       ? [field("Time selection", "选择时间的原话", `“${plan.clockChoice.quote}”`)]
       : []),
+    ...(operation === "book" && plan.externalMeeting
+      ? [field("Meeting link", "会议链接", MEETING_LINK_LABELS[plan.externalMeeting.provider])]
+      : []),
     ...(operation === "book" && plan.addGoogleMeetUrl
-      ? [zh ? "为参与人创建 Google Meet 链接" : "Google Meet link requested for the guests"]
+      ? [
+          field(
+            "Meeting link",
+            "会议链接",
+            plan.meetingLinkFallback
+              ? zh
+                ? `Google Meet（${MEETING_LINK_LABELS[plan.meetingLinkFallback.requested]} 未连接，仅本次使用 Google Meet）`
+                : `Google Meet for this interview because ${MEETING_LINK_LABELS[plan.meetingLinkFallback.requested]} isn't connected`
+              : "Google Meet",
+          ),
+        ]
       : []),
     ...(plan.originalEmail
       ? [

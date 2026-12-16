@@ -76,9 +76,23 @@ describe("request_connection", () => {
     }
   });
 
-  // P18: users connect only their calendar (email goes through the platform since 12-07); any other
-  // service, a stored Gmail row included, gets no card, for any bot.
-  it("shows a connect card only for Google Calendar", async () => {
+  it.each([false, true])("grants only meeting operations when chat connects Zoom (existing row %s)", async (existing) => {
+    const f = fixture({
+      name: "Zoom", endpoint: "https://mcp.zoom.us/mcp/zoom/streamable", assigned: existing === false,
+    });
+    await requestConnection(f.db, scope, existing ? args : { provider: "zoom", reason: args.reason }, f.pause);
+    expect(f.prisma.botMcpServer.create).toHaveBeenCalledExactlyOnceWith({
+      data: {
+        userId: scope.userId, spaceId: scope.spaceId, botId: scope.botId,
+        serverId: existing ? args.serverId : "server-new",
+        allowAllTools: false,
+        allowedTools: ["meeting_create", "meeting_update", "meeting_delete"],
+      },
+    });
+  });
+
+  // P18: a stored Gmail row gets no card, for any bot.
+  it("shows a connect card only for the recruiter's own Google Calendar or Zoom", async () => {
     for (const [name, endpoint] of [
       ["Gmail", GMAIL],
       ["Instantly", "https://mcp.instantly.ai/mcp"],
@@ -87,13 +101,16 @@ describe("request_connection", () => {
     ] as const) {
       const f = fixture({ name, endpoint });
       expect(await requestConnection(f.db, scope, args, f.pause)).toMatchObject({
-        error: expect.stringContaining("Only Google Calendar can be connected"),
+        error: expect.stringContaining("Only Google Calendar and Zoom can be connected"),
       });
       expect(f.pause).not.toHaveBeenCalled();
     }
     const calendar = fixture({ name: "Google Calendar", endpoint: `${CALENDAR}/` });
     expect(await requestConnection(calendar.db, scope, args, calendar.pause)).toBeUndefined();
     expect(calendar.pause).toHaveBeenCalled();
+    const zoom = fixture({ name: "Zoom", endpoint: "https://mcp.zoom.us/mcp/zoom/streamable" });
+    expect(await requestConnection(zoom.db, scope, args, zoom.pause)).toBeUndefined();
+    expect(zoom.pause).toHaveBeenCalled();
   });
 
   it("pauses on one native connect card when not connected", async () => {

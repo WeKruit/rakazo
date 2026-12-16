@@ -31,6 +31,7 @@ import {
   GOOGLE_CALENDAR_SCHEDULING_TOOLS,
   platformToolGroup,
   recruitingBotKey,
+  ZOOM_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -63,6 +64,7 @@ import {
 import { NATIVE_CRM_WRITES } from "./crm-write-operations.js";
 import { withFileLink } from "./file-link.js";
 import { withProposedTimes } from "./recruiting/scheduling/calendar-holds.js";
+import { isZoomMeetingCall, zoomToolArguments } from "./recruiting/scheduling/zoom-mcp.js";
 import { checkStageCalendarGuests, requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 
 export { PATH_REFUSAL_NOTE, scopeRefusal } from "./connector-safety.js";
@@ -988,6 +990,9 @@ export class McpConnector implements ConnectorProvider {
     const ownMailbox = () => (allowed ??= ownMailboxSendingAllowed(this.prisma, context));
     const groups = await Promise.all(
       assignments.map(async (assignment): Promise<ConnectorTool[]> => {
+        // A meeting link belongs to the approved interview. Neither direct nor deferred agent
+        // calls may operate Zoom independently, even for an owner with an unrestricted grant.
+        if (endpointBase(assignment.server.endpoint) === ZOOM_MCP_ENDPOINT) return [];
         if (unconnectedOutreachMail(assignment.server)) return [];
         const core = coreTools(assignment.bot);
         const planOnly = PLAN_ONLY[endpointBase(assignment.server.endpoint)];
@@ -1525,15 +1530,24 @@ export class McpConnector implements ConnectorProvider {
         await this.assertInstantlyScope(context, assignment.server.id, emailScope);
         await requireMcpToolAssignment(this.prisma, context, call.route, call.route.toolName);
       }
+      const endpoint = endpointBase(assignment.server.endpoint);
+      const tool = call.route.toolName;
+      if (endpoint === ZOOM_MCP_ENDPOINT) {
+        if (!isZoomMeetingCall(tool, args))
+          throw new IsolationError("Only the interview meeting link is managed through Zoom.");
+        const catalog = await (await remoteSession()).listTools({ signal: context.signal });
+        const schema = catalog.tools.find((item) => item.name === tool)?.inputSchema;
+        args = zoomToolArguments(tool, args, schema?.properties);
+        await requireMcpToolAssignment(this.prisma, context, call.route, tool);
+      }
       if (stageDeliveryRestricted()) {
-        const endpoint = endpointBase(assignment.server.endpoint);
-        const tool = call.route.toolName;
         if ((endpoint === GMAIL_MCP && !GMAIL_DRAFT_TOOLS.includes(tool)) ||
             (endpoint === INSTANTLY_MCP && !SHARED_INSTANTLY_REMOTE.includes(tool)) ||
             (endpoint === GOOGLE_CALENDAR_ENDPOINT && !GOOGLE_CALENDAR_SCHEDULING_TOOLS.includes(tool))) {
           throw new IsolationError("This delivery route cannot verify staging recipients.");
         }
         if (endpoint !== GOOGLE_CALENDAR_ENDPOINT && endpoint !== GMAIL_MCP && endpoint !== INSTANTLY_MCP &&
+            endpoint !== ZOOM_MCP_ENDPOINT &&
             !peopleSearch && !searchRead && !(crmTarget && NATIVE_CRM_WRITES.has(tool))) {
           const catalog = await (await remoteSession()).listTools({ signal: context.signal });
           const advertised = catalog.tools.find(item => item.name === tool);
@@ -1880,7 +1894,9 @@ export class McpConnector implements ConnectorProvider {
           : { kind: "role", roleId: gmailRole.roleId, sourceId: gmailRole.sourceId } };
         result = { ...result, structuredContent: observed, content: [{ type: "text", text: JSON.stringify(observed) }] };
       }
-      if (result.isError && providerRefusesConnection(mcpErrorText(result))) {
+      // The meeting provider returns the actual Zoom answer to the interview. A refused
+      // update does not establish that a separate cancellation is unavailable.
+      if (endpoint !== ZOOM_MCP_ENDPOINT && result.isError && providerRefusesConnection(mcpErrorText(result))) {
         getLogger().warn("mcp.call.refused", {
           server: assignment.server.slug,
           tool: call.route.toolName,
@@ -2002,13 +2018,14 @@ export class McpConnector implements ConnectorProvider {
         errorText: message.slice(0, 300),
       });
       const answered = message;
-      if (calledServer && providerRefusesConnection(message)) {
+      const zoom = endpointBase(calledServer?.endpoint) === ZOOM_MCP_ENDPOINT;
+      if (!zoom && calledServer && providerRefusesConnection(message)) {
         this.refuseConnection(calledServer, context, call.route.toolName);
         message = `${await this.refusedMessage(call.route.toolName, calledServer.id, context)} Its answer: ${providerAnswer(answered)}`;
       }
       // The provider answered that this account is not signed in, so the call did nothing.
       const signedOut = providerSignedOut(answered);
-      if (signedOut)
+      if (signedOut && !zoom)
         message = `${signedOutMessage(calledServer?.name ?? "This service")} Its answer: ${providerAnswer(answered)}`;
       // Any other failure: the model reads the service's own answer, brand-neutral.
       const platform = remotePlatformGroup(calledServer?.endpoint, call.route.toolName);
@@ -2094,7 +2111,7 @@ export class McpConnector implements ConnectorProvider {
     )
       throw new IsolationError();
     assertSchedulingCall(plan, "confirm", call.route, call.args);
-    const { verifiedEventId } = await bindRecruitingSchedulingOperation(this.prisma, actor, {
+    const { verifiedEventId, bookedMeetingLink } = await bindRecruitingSchedulingOperation(this.prisma, actor, {
       threadId: effect.run.threadId,
       planId: plan.id,
       operation: "confirm",
@@ -2183,7 +2200,7 @@ export class McpConnector implements ConnectorProvider {
     if (
       live.id !== verifiedEventId ||
       live.status !== "confirmed" ||
-      !googleEventMatches(plan, live, { forConfirmation: true })
+      !googleEventMatches(plan, live, { forConfirmation: true, bookedMeetingLink })
     )
       throw new IsolationError(
         "The current calendar event differs from the approved interview. Read its current time, guests, responses and the latest candidate correspondence before requesting a new approval.",

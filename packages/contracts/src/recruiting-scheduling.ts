@@ -48,12 +48,32 @@ export const RecruitingSchedulingSlotSchema = z
     (value) => Date.parse(value.end) - Date.parse(value.start) === value.lengthInMinutes * 60_000,
     "The selected interval must match its explicit duration",
   );
+/**
+ * How interview video links are made, chosen by the recruiter (Settings or standing_choices):
+ * Google Meet from their Google Calendar (the default), or Zoom from their own Zoom account.
+ */
+export const MeetingLinkProviderSchema = z.enum(["google_meet", "zoom"]);
+export type MeetingLinkProvider = z.infer<typeof MeetingLinkProviderSchema>;
+export const MEETING_LINK_LABELS: Record<MeetingLinkProvider, string> = {
+  google_meet: "Google Meet",
+  zoom: "Zoom",
+};
+const ExternalProvider = MeetingLinkProviderSchema.exclude(["google_meet"]);
+export const ExternalMeetingSchema = z.strictObject({
+  provider: ExternalProvider,
+  sourceId: Id,
+  sourceRevision: z.number().int().positive(),
+});
+export type ExternalMeeting = z.infer<typeof ExternalMeetingSchema>;
 export const RecruitingSchedulingPlanInputSchema = z.strictObject({
   invitationBody: InvitationBody.optional(),
-  addGoogleMeetUrl: z
-    .literal(true)
-    .optional()
-    .describe("Request a new Google Meet link when the participants asked for video conferencing."),
+  // Google Calendar makes the Meet link with the event.
+  addGoogleMeetUrl: z.literal(true).optional(),
+  // Bound by the server, never supplied by a client or the agent.
+  externalMeeting: ExternalMeetingSchema.optional(),
+  meetingLinkFallback: z
+    .strictObject({ requested: ExternalProvider, reason: z.literal("not_connected") })
+    .optional(),
   threadId: Id,
   roleId: Id,
   expectedRoleRevision: z.number().int().positive(),
@@ -108,10 +128,13 @@ export type RecruitingSchedulingPlan = z.infer<typeof RecruitingSchedulingPlanSc
  */
 export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
   invitationBody: InvitationBody.optional(),
-  addGoogleMeetUrl: z
+  addMeetingLink: z
     .literal(true)
     .optional()
-    .describe("Request a new Google Meet link when the participants asked for video conferencing."),
+    .describe("A video link from the recruiter's meeting tool."),
+  meetingLink: MeetingLinkProviderSchema.optional().describe(
+    "One interview only, including a new Google Meet card when Zoom failed before sending.",
+  ),
   clockChoice: ClockChoice.optional().describe(
     "For a repeated local time only: quote the candidate email being read or the current recruiter's own message that distinguishes the two occurrences. If they did not choose one, ask with the two option labels offered by prepare.",
   ),

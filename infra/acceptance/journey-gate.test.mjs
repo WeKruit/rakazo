@@ -737,6 +737,7 @@ test("integrationCoverage names what a passing play reached, keeps a failure, an
     contact_lookup: "not run",
     email: "proven",
     calendar: "proven",
+    zoom: "not run",
     page_reader: "failed",
   });
 });
@@ -747,3 +748,76 @@ const INTEGRATION_JOURNEYS = [
   { name: "lookup", paid: true, foundEmail: true },
   { name: "link", paid: true, integrations: ["page_reader"] },
 ];
+
+test("only the real Zoom calendar play can prove Zoom and no invitation proves a mail integration", async () => {
+  const { calendarJourneys } = await import("./calendar-journeys.mjs");
+  const journeys = calendarJourneys({ US_RECRUITER: "Test recruiter" });
+  const coverage = (scenario, real = true, row = {}) =>
+    integrationCoverage(journeys, [{ scenario, pass: true, ...row }], real);
+  const connected = "real-zoom-book-move-cancel";
+  assert.equal(coverage(connected).zoom, "proven");
+  assert.equal(coverage(connected).calendar, "proven");
+  assert.equal(coverage(connected).email, "not run");
+  assert.equal(coverage(connected, false).zoom, "not run");
+  assert.equal(coverage(connected, true, { infra: true }).zoom, "not run");
+  assert.equal(coverage(connected, true, { pass: false }).zoom, "failed");
+  for (const name of ["real-calendar-book-move-cancel", "real-zoom-disconnected-meet"]) {
+    assert.equal(coverage(name).calendar, "proven");
+    assert.equal(coverage(name).zoom, "not run");
+    assert.equal(coverage(name).email, "not run");
+  }
+});
+
+test("live meeting evidence requires the reviewed guest, one stable link, a real move and cancellation", async () => {
+  const { meetingLinkProblems } = await import("./calendar-journeys.mjs");
+  const original = { id: "google:event", status: "booked", start: "2027-01-11T18:00:00Z",
+    guestMatches: true, provider: "zoom", linkHash: "hash", locationMatches: true, meetingLinkInDescription: true, slot: 1 };
+  const moved = { ...original, start: "2027-01-12T19:00:00Z", slot: 2, meetingLinkOutcome: "moved" };
+  const cancelled = { ...moved, status: "cancelled", linkHash: null, locationPresent: false,
+    meetingLinkInDescription: false, meetingLinkOutcome: "deleted" };
+  const read = (...events) => [{ meetingLinkRead: { status: "ready", choice: { provider: "zoom", zoomConnected: true }, events } }];
+  const evidence = (change = moved) => ({
+    turns: [
+      { records: read() },
+      ...[original, change, cancelled].map((event, index) => ({
+        cardMessageId: `approval-${index}`, approvedSend: true, records: read(event),
+      })),
+    ],
+    records: read(cancelled),
+  });
+  const problems = result => meetingLinkProblems({ meetingLink: "zoom" }, result);
+  assert.deepEqual(problems(evidence()), []);
+  for (const wrong of [{ id: "different" }, { linkHash: "other" }, { linkHash: null },
+    { guestMatches: false }, { locationMatches: false }, { meetingLinkInDescription: false },
+    { meetingLinkInDescription: undefined }, { start: original.start }, { slot: null }])
+    assert.ok(problems(evidence({ ...moved, ...wrong })).length);
+  for (const meetingLinkOutcome of [undefined, "failed", "not_connected"]) {
+    assert.ok(problems(evidence({ ...moved, meetingLinkOutcome })).length);
+    assert.ok(problems({ ...evidence(), records: read({ ...cancelled, meetingLinkOutcome }) }).length);
+  }
+  const repeated = evidence();
+  repeated.turns[2].cardMessageId = repeated.turns[1].cardMessageId;
+  assert.ok(problems(repeated).length);
+  const premature = evidence();
+  premature.turns[0].records = read(original);
+  assert.ok(problems(premature).length);
+  assert.ok(problems({ ...evidence(), records: read(moved) }).length);
+  assert.ok(problems({ ...evidence(), records: read(cancelled, moved) }).length);
+  assert.ok(problems({ ...evidence(), records: read({ ...cancelled, locationPresent: true }) }).length);
+  assert.ok(problems({ ...evidence(), records: read({ ...cancelled, meetingLinkInDescription: true }) }).length);
+  assert.ok(problems({ ...evidence(), records: [] }).length);
+  assert.ok(meetingLinkProblems({ meetingLink: "fallback" }, evidence()).length);
+  const fallback = evidence();
+  for (const { records } of [...fallback.turns, fallback]) {
+    const { choice, events } = records[0].meetingLinkRead;
+    choice.zoomConnected = false;
+    for (const event of events) {
+      event.provider = "google_meet";
+      delete event.meetingLinkOutcome;
+      delete event.meetingLinkInDescription;
+    }
+  }
+  assert.deepEqual(meetingLinkProblems({ meetingLink: "fallback" }, fallback), []);
+  fallback.records[0].meetingLinkRead.choice.provider = "google_meet";
+  assert.ok(meetingLinkProblems({ meetingLink: "fallback" }, fallback).length);
+});

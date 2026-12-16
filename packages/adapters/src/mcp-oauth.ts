@@ -23,8 +23,8 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { McpOAuthConfig } from "@rakazo/contracts";
 import { isLocalMcpHost, McpOAuthConfigInput } from "@rakazo/contracts";
-import { readBoundedResponseBytes } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import { readBoundedResponseBytes, ZOOM_MCP_ENDPOINT } from "@rakazo/core";
+import { grantZoomMeetings, type PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "./connector-safety.js";
 import type { McpRuntimeAuth } from "./mcp-transport.js";
@@ -54,6 +54,17 @@ export type OAuthMaterial = {
   headers?: Record<string, string>;
   oauth?: OAuthState;
 };
+
+// Settings and chat use the credential pointer to decide whether to offer Zoom sign-in.
+// Its client comes from the deployment, so metadata alone must not keep a revoked grant connected.
+function hasCredentialMaterial(endpoint: string | null | undefined, material: OAuthMaterial) {
+  return Boolean(
+    material.secret ||
+      Object.keys(material.env ?? {}).length ||
+      Object.keys(material.headers ?? {}).length ||
+      (endpoint === ZOOM_MCP_ENDPOINT ? material.oauth?.tokens : material.oauth),
+  );
+}
 
 /**
  * Deployment OAuth clients for MCP servers whose authorization server has no dynamic client
@@ -1272,6 +1283,11 @@ export class McpOAuthBroker {
                         }
                         if (isDeepStrictEqual(material, stagedMaterial))
                           return { material, secretId: secret.id, ref: secret.ciphertext, error };
+                        if (endpoint === ZOOM_MCP_ENDPOINT && !hasCredentialMaterial(endpoint, stagedMaterial)) {
+                          await tx.mcpServer.update({ where: { id }, data: { secretId: null } });
+                          await tx.secret.deleteMany({ where: { id: secret.id } });
+                          return { material: stagedMaterial, secretId: undefined, ref: undefined, error };
+                        }
                         // Finish a successful rotation even if its originating resource request was canceled.
                         const stored = await this.secrets.put(JSON.stringify(stagedMaterial), {
                           operationId: "mcp.oauth.persist",
@@ -1306,11 +1322,12 @@ export class McpOAuthBroker {
                       delete loaded.material[key as keyof OAuthMaterial];
                     Object.assign(loaded.material, next.material);
                     loaded.secretId = next.secretId;
-                    options.onPersisted?.({
-                      id: next.secretId,
-                      ref: next.ref,
-                      material: next.material,
-                    });
+                    if (next.secretId && next.ref)
+                      options.onPersisted?.({
+                        id: next.secretId,
+                        ref: next.ref,
+                        material: next.material,
+                      });
                     return next;
                   });
                   if (observed.error) throw observed.error;
@@ -1361,13 +1378,7 @@ export class McpOAuthBroker {
         : {};
       if (material.oauth) nextMaterial.oauth = structuredClone(material.oauth);
       else delete nextMaterial.oauth;
-      const hasMaterial = Boolean(
-        nextMaterial.secret ||
-          Object.keys(nextMaterial.env ?? {}).length ||
-          Object.keys(nextMaterial.headers ?? {}).length ||
-          nextMaterial.oauth,
-      );
-      const stored = hasMaterial
+      const stored = hasCredentialMaterial(snapshot.server.endpoint, nextMaterial)
         ? await this.secrets.put(JSON.stringify(nextMaterial), {
             operationId: "mcp.oauth.persist",
             traceId: "mcp.oauth.persist",
@@ -1420,6 +1431,9 @@ export class McpOAuthBroker {
                 ...(incrementRevision ? { revision: { increment: 1 } } : {}),
               },
             });
+            // A booking in an already-open role can follow the OAuth callback immediately.
+            if (incrementRevision && server.endpoint === ZOOM_MCP_ENDPOINT && nextMaterial.oauth?.tokens)
+              await grantZoomMeetings(tx, context, [{ id: serverId }]);
             if (server.secretId && server.secretId !== stored?.id)
               await tx.secret.deleteMany({ where: { id: server.secretId } });
             return true;
