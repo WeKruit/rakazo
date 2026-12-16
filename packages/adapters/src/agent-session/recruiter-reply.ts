@@ -13,6 +13,9 @@ import { resolveConnectedModelFor } from "./session-models.js";
 
 // Conservative spend check for 16 KiB of serialized context, instructions and 80 output tokens.
 export const DRAFT_RESERVE_USD = 0.003;
+// gpt-6-luna with reasoning off answered the draft request in 0.8–2.3 s from stage (12-16);
+// 1.5 s aborted every stage attempt. A new turn still aborts a pending draft at once.
+export const DRAFT_DEADLINE_MS = 5_000;
 
 export async function suggestRecruiterReply(
   deps: SessionDriverDeps,
