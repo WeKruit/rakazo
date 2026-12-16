@@ -73,6 +73,7 @@ import {
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
+import { REPLY_CHOICE_SCHEMA, replyChoice, replyMessage } from "./claude-reply-choice.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
 import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
@@ -301,6 +302,8 @@ async function runClaudeQuery(
   const observedMailInputs = new Map<string, Input>();
   let predictionController: AbortController | undefined;
   let lastAnswer: { uuid: string; text: string } | undefined;
+  // The text written after the turn's last tool call: the reply a structured turn already wrote.
+  let closingText: { uuid: string; text: string } | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
   const postedAtStop = new Set<string>();
@@ -1539,8 +1542,12 @@ async function runClaudeQuery(
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
         ],
         ...(agentsFile ? { extraArgs: { agents: agentsFile } } : {}),
+        // A recruiting turn ends with its structured reply: the choice it leaves for the recruiter.
+        ...(endpoint.recruiting
+          ? { outputFormat: { type: "json_schema" as const, schema: REPLY_CHOICE_SCHEMA } }
+          : {}),
         allowedTools: [
-          ...(endpoint.recruiting ? [clockToolName] : []),
+          ...(endpoint.recruiting ? [clockToolName, "StructuredOutput"] : []),
           "Skill",
           "ToolSearch",
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
@@ -1961,10 +1968,15 @@ async function runClaudeQuery(
           const text = m.message.content
             .flatMap((b) => (b.type === "text" ? [b.text] : []))
             .join("");
+          const toolStep = m.message.content.some(
+            (b) => b.type === "tool_use" && b.name !== "StructuredOutput",
+          );
+          if (toolStep) closingText = undefined;
           if (resumeInput?.kind === "cardAnswer" && run.answer?.approved && !humanDecisionSent)
             continue;
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
+            if (!toolStep) closingText = lastAnswer;
             // On a message the recruiter typed, in a role's conversation or Kruit's main chat, they
             // see the agent's words as it works, as in Claude Code (user decisions 2026-12-11 and
             // 2026-12-15). A request Kruit forwarded, notices, resumes, and mail and send-card turns
@@ -1986,6 +1998,15 @@ async function runClaudeQuery(
         }
         if (m.type !== "result") continue;
         if (!run) continue;
+        // With a structured reply the result's text is that object's JSON (structured-outputs: the
+        // answer arrives as a StructuredOutput call). The agent's reply is the text it wrote after
+        // its last tool call, already shown on a recruiter's turn; without one, it is the message.
+        const structured = m.subtype === "success" ? replyMessage(m.structured_output) : undefined;
+        if (structured !== undefined && m.subtype === "success") {
+          if (closingText) lastAnswer = closingText;
+          m.result = closingText?.text ?? structured;
+        }
+        closingText = undefined;
         settling = true;
         const id = run.id;
         let error =
@@ -2129,6 +2150,11 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
+        // The choice the reply states goes under it as a held-open question card (ask_user
+        // keepWorking), the same card and answer path as a question the agent asks mid-turn.
+        const choice =
+          !held && !error && m.subtype === "success" ? replyChoice(m.structured_output) : undefined;
+        if (choice) await tools.system("ask_user", { ...choice, keepWorking: true });
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           deps.load.replySuggestions &&
