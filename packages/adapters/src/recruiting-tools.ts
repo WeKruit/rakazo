@@ -1443,10 +1443,16 @@ export async function resolveRecruitingContactAcrossRoles(
   actor: Actor,
   nameOrEmail: string,
   context: AdapterContext,
+  roleIds?: readonly string[],
 ) {
   // ponytail: 50 active roles (cuid order ~ newest); add a cross-role name index if users keep more.
   const roles = await deps.prisma.recruitingRole.findMany({
-    where: { spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      archivedAt: null,
+      ...(roleIds ? { id: { in: [...roleIds] } } : {}),
+    },
     select: { id: true, title: true },
     orderBy: { id: "desc" },
     take: 50,

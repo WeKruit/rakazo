@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { outreachSyncJob } from "@rakazo/adapter-kit";
 import type { OutreachPersonObservation, PrismaClient } from "@rakazo/db";
-import { saveOutreachPeople, staleRoleCampaigns } from "@rakazo/db";
+import { applyOutreachStatusToReminders, saveOutreachPeople, staleRoleCampaigns } from "@rakazo/db";
 import { INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { nextSendWindow } from "./instantly-native-writes.js";
@@ -152,6 +152,12 @@ export async function syncOutreachPeople(
       campaignId: row.campaignId,
       roleId: row.roleId,
     },
+    people,
+    now,
+  );
+  await applyOutreachStatusToReminders(
+    deps.prisma,
+    { userId: payload.userId, spaceId: payload.spaceId, roleId: row.roleId },
     people,
     now,
   );

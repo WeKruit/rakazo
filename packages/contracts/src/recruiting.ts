@@ -1683,6 +1683,9 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("resolve"),
     nameOrEmail: Text.max(240),
     roleId: RecruitingId.optional(),
+    // Across roles: only these roles (12-15 PM review E06: an answer about two named roles
+    // also described the person in a third, which the all-roles read had returned).
+    roleIds: z.array(RecruitingId).optional(),
     limit: z.number().optional(),
   }),
   // As for list: a role conversation always reads its own role.
@@ -1768,6 +1771,8 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
     /** Post the matching people (every page) to the chat as the Contacts page's CSV export. */
     export: z.boolean().optional(),
+    /** With roleId and export: the client hand-off file for these role candidateKeys instead. */
+    forClient: z.array(RecruitingId).min(1).max(50).optional(),
     cursor: z
       .string()
       .regex(/^\d{1,7}$/)
@@ -1780,6 +1785,8 @@ export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesT
 /** The Contacts page's Export from chat: the same people filter, posted as a CSV file. */
 export const RecruitingExportPeopleInputSchema = z.strictObject({
   roleId: RecruitingId.optional(),
+  /** With roleId: the client hand-off file for these role candidateKeys instead of Contacts. */
+  forClient: z.array(RecruitingId).min(1).max(50).optional(),
   personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
   query: z.string().trim().min(1).max(200).optional(),
   contacted: z.boolean().optional(),
@@ -2980,7 +2987,7 @@ export const RecruitingReminderStatusSchema = z.enum(["open", "done", "dismissed
 // Keys written before the rename, in old conversations and saved links, keep working. A key given
 // as lists and Results show it (linkedin:/in/x) names a saved person: the agent was refused for
 // leaving the prefix out and then saved the reminder attached to nobody (branch play, 11-26).
-const ReminderCandidateKey = z
+export const ReminderCandidateKey = z
   .string()
   .transform((value) =>
     /^(sourced|crm):/.test(value)
@@ -3012,6 +3019,7 @@ export type RecruitingProfileView = z.infer<typeof RecruitingProfileViewSchema>;
 export type RecruitingProfileActivityInput = z.infer<typeof RecruitingProfileActivityInput>;
 export type RecordRecruitingProfileViewInput = z.infer<typeof RecordRecruitingProfileViewInput>;
 const ReminderTitle = Text.max(200);
+export const RecruitingReminderPartySchema = z.enum(["client", "candidate"]);
 const ReminderNote = z.string().max(4000);
 export const RecruitingReminderSchema = z.strictObject({
   id: RecruitingId,
@@ -3024,13 +3032,40 @@ export const RecruitingReminderSchema = z.strictObject({
   completedAt: IsoDate.nullable(),
   createdBy: z.enum(["user", "agent"]),
   createdAt: IsoDate,
+  /**
+   * "Remind me if no reply": the role's email thread it waits on, the person's address and our
+   * latest sent message there. A reply ends the wait (outcome replied), a bounce makes it due now
+   * (bounced), an opt-out ends it (opted_out); a newer sent message restarts a weekday wait.
+   */
+  noReply: z
+    .strictObject({
+      threadKey: z.string(),
+      contactEmail: z.string().nullable(),
+      sentAt: IsoDate,
+      waitBusinessDays: z.number().int().nullable(),
+      timeZone: z.string().nullable(),
+    })
+    .nullable(),
+  outcome: z.enum(["replied", "bounced", "opted_out"]).nullable(),
+  /** A promise made after recommending someone: to chase the client, or to update the candidate. */
+  party: RecruitingReminderPartySchema.nullable().optional(),
 });
 export type RecruitingReminder = z.infer<typeof RecruitingReminderSchema>;
+/** Waits on a role's email thread (the inbox thread key) instead of firing unconditionally. */
+const ReminderNoReplyInput = z.strictObject({
+  threadKey: Text.max(8192),
+  /** Weekdays after our latest sent message (09:00 in timeZone); omit to keep dueAt. */
+  waitBusinessDays: z.number().int().min(1).max(30).optional(),
+  /** IANA time zone, e.g. "America/Chicago"; required with waitBusinessDays. */
+  timeZone: Text.max(64).optional(),
+});
 export const ListRecruitingRemindersInput = z.strictObject({
   candidateKey: ReminderCandidateKey.optional(),
   /** Match any of these keys (OR with `candidateKey`), e.g. a person's search-result and CRM keys. */
   candidateKeys: z.array(ReminderCandidateKey).max(10).optional(),
   roleId: RecruitingId.optional(),
+  /** Only the "remind me if no reply" waits on this inbox thread. */
+  threadKey: z.string().min(1).max(8192).optional(),
   status: RecruitingReminderStatusSchema.optional(),
   dueBefore: IsoDate.optional(),
 });
@@ -3044,7 +3079,11 @@ export const CreateRecruitingReminderInput = z.strictObject({
   candidateKey: ReminderCandidateKey.optional(),
   title: ReminderTitle,
   note: ReminderNote.optional(),
-  dueAt: IsoDate,
+  /** Required unless noReply.waitBusinessDays sets it. */
+  dueAt: IsoDate.optional(),
+  /** Remind only if the person has not replied in this thread by then (roleId required). */
+  noReply: ReminderNoReplyInput.optional(),
+  party: RecruitingReminderPartySchema.optional(),
 });
 export type CreateRecruitingReminderInput = z.infer<typeof CreateRecruitingReminderInput>;
 export const UpdateRecruitingReminderInput = z.strictObject({
@@ -3056,13 +3095,7 @@ export const UpdateRecruitingReminderInput = z.strictObject({
 });
 export type UpdateRecruitingReminderInput = z.infer<typeof UpdateRecruitingReminderInput>;
 export const DeleteRecruitingReminderInput = z.strictObject({ id: RecruitingId });
-export const RecruitingRemindersToolInputSchema = z.discriminatedUnion("operation", [
-  ListRecruitingRemindersInput.extend({ operation: z.literal("list") }),
-  CreateRecruitingReminderInput.extend({ operation: z.literal("create") }),
-  UpdateRecruitingReminderInput.extend({ operation: z.literal("update") }),
-  DeleteRecruitingReminderInput.extend({ operation: z.literal("delete") }),
-]);
-export type RecruitingRemindersToolInput = z.infer<typeof RecruitingRemindersToolInputSchema>;
+
 
 /** Copies the user's CRM roles, contacts, role links and role mail into the product's own rows. */
 export const RecruitingCrmSyncInputFields = {

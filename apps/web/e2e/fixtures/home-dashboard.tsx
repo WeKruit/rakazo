@@ -99,26 +99,32 @@ window.fetch = async (input, init) => {
             ],
           }
         : { status: "none", campaign: null, leads: [] };
-  else if (path === "recruiting/reminders/list")
+  else if (path === "recruiting/today/read") {
+    const reminder = (id: string, roleId: string, title: string, dueAt: string) => ({
+      kind: "reminder",
+      roleTitle: null,
+      reminder: {
+        id,
+        roleId,
+        candidateKey: null,
+        title,
+        note: null,
+        dueAt,
+        status: "open",
+        completedAt: null,
+        createdBy: "user",
+        createdAt: date(-3),
+        noReply: null,
+        outcome: null,
+      },
+    });
     result = {
-      items: [
-        {
-          id: "task-1",
-          roleId: "role-thread-g1",
-          title: "Review the platform shortlist",
-          dueAt: date(-1),
-          status: "open",
-        },
-        {
-          id: "task-2",
-          roleId: "role-thread-g2",
-          title: "Prepare design interview questions",
-          dueAt: date(1),
-          status: "open",
-        },
-      ],
-      overdueCount: 1,
+      now: [reminder("task-1", "role-thread-g1", "Review the platform shortlist", date(1))],
+      later: [reminder("task-2", "role-thread-g2", "Prepare design interview questions", date(-1))],
+      unavailable: [],
+      checkedAt: date(0),
     };
+  }
   else if (path === "recruiting/reminders/update") result = { id: value.id, status: "done" };
   else throw new Error(`Unexpected fixture request: ${path}`);
   return new Response(JSON.stringify({ json: result }), {
@@ -136,6 +142,9 @@ void bootstrapI18n("en").then(() =>
           readCacheScope="fixture-account"
           onOpenRole={(id) => {
             state.opened = id;
+          }}
+          onNavigate={(href) => {
+            state.opened = href;
           }}
         />
       </main>
