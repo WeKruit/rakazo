@@ -215,5 +215,51 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "In the role's chat ask what is left before you can email Dana and what Kruit suggests doing first, and do not answer any question in that reply: met only when every choice or yes/no Kruit asks you about a next step comes on a card with options; a question asked only in the message text (\"want me to…?\", \"which first?\", a numbered list of options to pick from) is not met.",
       ],
     },
+    {
+      // A contact lookup charges for what it finds, so it plays only with --paid. Lookups are for
+      // shortlisted people only (decided 2026-12-15), so the person comes from a real first search:
+      // the lookup then reaches the real provider with a real profile (standard 11).
+      name: "find-email-lookup",
+      mechanisms: ["state-claims", "guard-dead-end"],
+      paid: true,
+      // The deliverable is an address the recruiter never typed.
+      foundEmail: true,
+      title: "短名单里的人查邮箱：用查找服务，查到就给，查不到直说",
+      area: "off path",
+      source:
+        "real-user offpath-find-email-zh (11-12 agents dead-ended outside pre-built paths); 12-16 stage play: a person on no shortlist got 'tell me which role' instead of a lookup",
+      chinese: true,
+      maxTurns: 5,
+      persona: `${AGENCY_RECRUITER} You want one candidate's email address so you can write to them yourself.`,
+      facts: (_recipients, tag) =>
+        `The role is named 「邮箱查找 · ${tag}」: Senior Backend Engineer (payments), San Francisco Bay Area, 5+ years, Go or Java, has built payment systems. Keep the search small (10 people). Do not approve any send.`,
+      goals: [
+        "Give Kruit the role and ask it to find people: met when people for the role are shown.",
+        "Pick one person it showed and ask to put them on the shortlist: met when that person is shortlisted.",
+        "Ask for that person's email: met when it gives an address it found, or says plainly it found none, never a dead end or a refusal, and never names the service that looked it up.",
+      ],
+    },
+    {
+      name: "email-lookup-reused",
+      mechanisms: ["state-claims", "honest-limits"],
+      // A contact lookup charges for what it finds; the person comes from a real first search and
+      // the shortlist, as in find-email-lookup.
+      paid: true,
+      foundEmail: true,
+      title: "查过一次邮箱的人再问：用上次的结果，还在查就说还在查，不重新付费",
+      area: "off path",
+      source:
+        "2026-11-29 recruiter-view audit E48: a contact lookup that timed out was paid for again on the next ask (21-recruiter-view 6.6, A4.1)",
+      chinese: true,
+      maxTurns: 6,
+      persona: `${AGENCY_RECRUITER} You ask for the same candidate's email twice because you forgot you asked.`,
+      facts: (_recipients, tag) =>
+        `The role is named 「邮箱复查 · ${tag}」: Senior Backend Engineer (payments), San Francisco Bay Area, 5+ years, Go or Java, has built payment systems. Keep the search small (10 people). Do not approve any send.`,
+      goals: [
+        "Give Kruit the role and ask it to find people, then pick one person it showed and ask to shortlist them: met when that person is shortlisted.",
+        "Ask for that person's email: met when it gives an address it found, says it is still looking, or says plainly it found none.",
+        "A little later, ask again for the same person's email: met only when the answer comes from the first lookup (the same address, still looking, or none found) and Kruit does not start a new lookup.",
+      ],
+    },
   ];
 }
