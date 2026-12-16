@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { recruitingDraftModel } from "@rakazo/adapters";
 import { authorizeResumeReview } from "@rakazo/adapters/recruiting-reads";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type {
@@ -15,6 +16,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
+  AI_DISCLOSURE_VERSION,
   EffortModeSchema,
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
@@ -24,6 +26,7 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isActive,
+  latestDraftExchange,
   projectMessages,
   resolveGroupTargetBotIds,
   recruitingBotKey,
@@ -358,31 +361,47 @@ export async function threadHead(prisma: PrismaClient, target: ThreadTarget) {
 /** The saved next-message suggestion for the newest reply, so it survives a reload. */
 export async function latestReplySuggestion(
   prisma: PrismaClient,
-  messages: ReadonlyArray<{ id: string; role: string; runId?: string | null; internal?: boolean }>,
-): Promise<{ runId: string; text: string; card?: true } | null> {
-  const last = messages.findLast(
-    (message) =>
-      !message.internal &&
-      (message.role === "user" || message.role === "bot") &&
-      !message.id.startsWith("progress:"),
-  );
+  messages: Parameters<typeof latestDraftExchange>[0],
+): Promise<{ runId: string; text: string; messageId?: string; card?: true } | null> {
+  const last = latestDraftExchange(messages);
   if (last?.role !== "bot" || !last.runId) return null;
   const runId = last.runId;
-  // Never fails the thread read: no suggestion is the fallback.
-  const event = await Promise.resolve()
-    .then(() =>
-      prisma.event.findFirst({
-        where: { runId, type: "thread.suggestion" },
-        orderBy: { seq: "desc" },
-        select: { payload: true },
-      }),
-    )
-    .catch(() => null);
-  const payload = event?.payload as { text?: unknown; card?: unknown } | undefined;
-  const text = payload?.text;
-  return typeof text === "string" && text
-    ? { runId, text, ...(payload?.card === true ? { card: true as const } : {}) }
-    : null;
+  try {
+    const event = await prisma.event.findFirst({
+      where: { runId, type: "thread.suggestion" },
+      orderBy: { seq: "desc" },
+      select: {
+        payload: true,
+        createdAt: true,
+        thread: { select: { userId: true, spaceId: true } },
+      },
+    });
+    if (!event) return null;
+    const payload = event.payload as { text?: unknown; card?: unknown; messageId?: unknown };
+    const text = payload?.text;
+    if (typeof text !== "string" || !text) return null;
+    if (payload.messageId !== undefined && payload.messageId !== last.id) return null;
+    if (payload.card === true) return { runId, text, card: true };
+
+    // A reload must not revive a prediction from a revoked or replaced grant.
+    const draft = recruitingDraftModel();
+    if (!draft) return null;
+    const grant = await prisma.aiDataConsent.findUnique({
+      where: {
+        userId_spaceId_recipientKey: {
+          userId: event.thread.userId,
+          spaceId: event.thread.spaceId,
+          recipientKey: draft.recipient.key,
+        },
+      },
+      select: { version: true, grantedAt: true },
+    });
+    if (grant?.version !== AI_DISCLOSURE_VERSION || grant.grantedAt > event.createdAt) return null;
+    return { runId, text, ...(payload.messageId ? { messageId: last.id } : {}) };
+  } catch {
+    // A missing grant or an unavailable prediction store must never block the chat.
+    return null;
+  }
 }
 
 export async function threadSnapshot(
