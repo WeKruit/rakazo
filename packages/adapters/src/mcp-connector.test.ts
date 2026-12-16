@@ -4263,6 +4263,7 @@ describe("local native Instantly campaign and lead tools", () => {
           return Response.json({ items: state.accounts.map((email) => ({ email })) });
         if (url.pathname === "/api/v2/campaigns" && request.method === "GET")
           return Response.json({ items: state.campaigns });
+        if (url.pathname === "/api/v2/emails/test") return Response.json({ status: "success" });
         if (url.pathname === "/api/v2/campaigns") return Response.json({ id: CAMPAIGN, ...body });
         if (url.pathname === `/api/v2/campaigns/${CAMPAIGN}`) {
           if (state.deleted) return new Response("{}", { status: 404 });
@@ -5287,6 +5288,53 @@ describe("local native Instantly campaign and lead tools", () => {
       (r) => r.method === "POST" && r.path === "/api/v2/campaigns",
     );
     expect(JSON.stringify(create?.body)).toContain("A role for you");
+  });
+
+  it("sends a confirmed test from the role's mailbox and leaves the role's sending as it was", async () => {
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    f.state.requests.length = 0;
+    // Only a request a card confirmed carries the emails; the tool's own input sends nothing.
+    const unconfirmed = await f.run("send_test_email", { to: ["me@example.test"] });
+    expect((unconfirmed[0] as { message: string }).message).toMatch(/only from its confirmation card/);
+    const test = {
+      from: "team@example.test",
+      emails: [{ step: 1, subject: "[Test] Hi", html: "<p>Hello</p>" }],
+    };
+    const out = f.result(await f.run("send_test_email", { to: ["me@example.test"], test }));
+    expect(out).toMatchObject({ to: ["me@example.test"], sent: [{ step: 1, subject: "[Test] Hi" }] });
+    const writes = f.state.requests.filter((r) => r.method !== "GET");
+    expect(writes).toEqual([
+      {
+        method: "POST",
+        path: "/api/v2/emails/test",
+        body: {
+          eaccount: "team@example.test",
+          to_address_email_list: "me@example.test",
+          subject: "[Test] Hi",
+          body: { html: "<p>Hello</p>" },
+        },
+      },
+    ]);
+    expect(f.state.campaign.status).toBe(0);
+  });
+
+  it("changes a sending role's emails only through change_role_emails", async () => {
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    f.state.campaign.status = 1;
+    f.state.requests.length = 0;
+    const steps = [
+      { subject: "Hi {{firstName}}", body: "A growth role", delay_days: 0 },
+      { subject: "Following up", body: "Still open", delay_days: 3 },
+    ];
+    const kept = f.result(await f.run("ensure_role_campaign", { role_id: "role-1", steps }));
+    expect(kept.stepsNotSaved).toMatch(/change_role_emails/);
+    expect(f.state.requests.some((r) => r.method === "PATCH")).toBe(false);
+    const changed = f.result(await f.run("change_role_emails", { role_id: "role-1", steps }));
+    expect(changed).toMatchObject({ stepsSaved: true });
+    expect(f.state.campaign.status).toBe(1);
+    expect(JSON.stringify(f.state.campaign.sequences)).toContain("Still open");
   });
 
   it("add_shortlist_leads fills in the email an earlier contact lookup saved", async () => {

@@ -30,6 +30,8 @@ export class InstantlyEmulator {
   private readonly leads = new Map<string, Lead>();
   private readonly mailboxes = new Map<string, Row>();
   private readonly emails: Row[] = [];
+  /** Test sends (POST /emails/test), which the service keeps out of its email records. */
+  readonly testEmails: Row[] = [];
   /** What each synthetic recipient's own mail server accepted, kept apart from the sender's records. */
   private readonly recipients = new Map<string, Row[]>();
   /** Webhooks set up through the API; a candidate's reply is delivered to each, as the service does. */
@@ -358,6 +360,16 @@ export class InstantlyEmulator {
       for (const field of ["cc_address_email_list", "bcc_address_email_list"] as const)
         if (typeof body[field] === "string" && body[field]) (reply as Row)[field] = body[field];
       return reply;
+    }
+    // POST /emails/test: a preview from a connected mailbox; the service keeps no email record of it.
+    if (id === "test" && method === "POST") {
+      const eaccount = String(body.eaccount ?? "").toLowerCase();
+      if (!this.mailboxes.has(eaccount)) throw new Refused(404, "Email account not found");
+      const to = String(body.to_address_email_list ?? "").trim();
+      if (!to || !body.subject || !(body.body as Row | undefined)?.html)
+        throw new Refused(400, "to_address_email_list, subject and body.html are required");
+      this.testEmails.push({ eaccount, to, subject: body.subject, html: (body.body as Row).html });
+      return { status: "success" };
     }
     const email = this.emails.find((row) => row.id === id);
     if (!email) throw new Refused(404, "Email not found");
