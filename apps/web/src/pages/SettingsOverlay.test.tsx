@@ -91,7 +91,7 @@ it.each([true, false])("lets a recruiter control only the disclosed Tab recipien
     version: "v1", scope: "space",
     recipients: [
       { key: "chat", use: "model", name: "OpenAI", detail: "Other model", allowed: false },
-      { key: "tab", use: "model", purpose: "draft", name: "OpenAI", detail: "gpt-6-luna · 12 messages", allowed },
+      { key: "tab", use: "model", purpose: "draft", name: "Anthropic", detail: "Claude · session context", allowed },
     ],
   });
   consent.status.mockResolvedValue(status(false));
@@ -102,7 +102,7 @@ it.each([true, false])("lets a recruiter control only the disclosed Tab recipien
   expect(nav?.textContent).toBe("AI data");
   await act(async () => nav!.click());
   expect(view.textContent).toContain("Tab suggestions");
-  expect(view.textContent).toContain("gpt-6-luna · 12 messages");
+  expect(view.textContent).toContain("Claude · session context");
   expect(view.textContent).not.toContain("Other model");
   const press = async (label: string) => {
     const button = [...view.querySelectorAll("button")].find(item => item.textContent === label);

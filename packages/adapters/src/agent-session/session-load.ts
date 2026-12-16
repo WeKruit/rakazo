@@ -1,3 +1,4 @@
+import { RECRUITING_CLAUDE_MODEL } from "./claude-prompt-suggestion.js";
 import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
@@ -129,7 +130,7 @@ const SESSION_TRIGGER = "user";
  * A (thread, bot) session's configuration from the database alone: the system prompt, tools,
  * models and guardrails a person's turn on the old run path gets for that bot.
  */
-export const RECRUITING_CLAUDE_MODEL = "claude-sonnet-5-5";
+export { RECRUITING_CLAUDE_MODEL };
 
 type EffortDeps = Pick<SessionLoadDeps, "prisma" | "isAccountOperator">;
 
