@@ -116,7 +116,7 @@ export function QuestionStack({
             style={{ zIndex: -1 - layer, bottom: (behind - 1 - layer) * 6, top: (layer + 1) * 6 }}
           />
         ))}
-        <div key={current.id} className="relative">
+        <div key={current.id} data-page-id={current.id} className="relative">
           {pick && waiting(current) ? (
             <div className="rounded-[20px] border border-border bg-card px-5 py-4 text-sm">
               <p className="font-medium text-foreground" dir="auto">

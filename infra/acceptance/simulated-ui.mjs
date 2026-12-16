@@ -581,7 +581,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const shownCard = () => page.locator(`[data-message-id=${JSON.stringify(messageId)}]`).count();
       for (let turn = 0; stack && turn < 4 && (await stack.count()) && !(await shownCard()); turn++) {
         const ids = ((await stack.getAttribute("data-question-ids")) ?? "").split(" ");
-        const shown = await stack.locator("[data-message-id]").first().getAttribute("data-message-id");
+        const shown = await stack.locator("[data-page-id]").first().getAttribute("data-page-id");
         const back = ids.indexOf(messageId) < ids.indexOf(shown);
         await stack
           .getByRole("button", { name: back ? /^(Previous question|上一个问题)$/ : /^(Next question|下一个问题)$/ })
