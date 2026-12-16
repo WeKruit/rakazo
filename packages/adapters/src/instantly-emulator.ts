@@ -30,7 +30,6 @@ export class InstantlyEmulator {
   private readonly leads = new Map<string, Lead>();
   private readonly mailboxes = new Map<string, Row>();
   private readonly emails: Row[] = [];
-  /** Test sends (POST /emails/test), which the service keeps out of its email records. */
   /** What each synthetic recipient's own mail server accepted, kept apart from the sender's records. */
   private readonly recipients = new Map<string, Row[]>();
   /** Webhooks set up through the API; a candidate's reply is delivered to each, as the service does. */
