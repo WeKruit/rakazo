@@ -6,6 +6,7 @@ import test from "node:test";
 import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-session.mjs";
 import {
   acceptedReadings,
+  integrationCoverage,
   brokenTools,
   clickEffect,
   findNOutcome,
@@ -692,6 +693,12 @@ test("the measured role state and find-N outcome carry the server's first-ten re
   const progress = { requestId: "r", target: 10, counted: 10, remaining: 0, activeSearchRunId: null, stopped: false };
   assert.equal(compactRoleState("Role", { ...progress, awaitingFirstTenReview: true }, null).waitingForFirstTenReview, true);
   assert.equal(compactRoleState("Role", progress, null).waitingForFirstTenReview, false);
+  // s21 screenshot #1: the held 11th person was still reported as counted but not shown.
+  const people = { total: 11, qualifyingNotShownInChat: 1 };
+  const held = compactRoleState("Role", { ...progress, awaitingFirstTenReview: true }, people);
+  assert.equal(held.heldInResultsUntilReview, 1);
+  assert.equal("verifiedNotShownInChat" in held, false);
+  assert.equal(compactRoleState("Role", progress, people).verifiedNotShownInChat, 1);
   const role = (held) => [{ requestProgress: { ...progress, ...(held ? { awaitingFirstTenReview: true } : {}) }, people: { countedForRequest: 16, qualifyingNotShownInChat: 6 } }];
   const journey = { findN: 10 };
   assert.deepEqual(findNProblems(findNOutcome(journey, role(true))), []);
@@ -706,3 +713,37 @@ test("a play whose page calls one server call more than the budget a minute fail
   assert.equal(storm.pass, false);
   assert.match(storm.checks.join(" "), /calibrationRound 205 times, 20.5 a minute/);
 });
+
+test("integrationCoverage proves nothing on an emulated backend", () => {
+  const rows = INTEGRATION_JOURNEYS.map((journey) => ({ scenario: journey.name, pass: true }));
+  const coverage = integrationCoverage(INTEGRATION_JOURNEYS, rows, false);
+  assert.ok(Object.values(coverage).every((state) => state === "not run"));
+});
+
+test("integrationCoverage names what a passing play reached, keeps a failure, and leaves the rest not run", () => {
+  const coverage = integrationCoverage(
+    INTEGRATION_JOURNEYS,
+    [
+      { scenario: "book", pass: true },
+      { scenario: "search", pass: true },
+      { scenario: "link", pass: false },
+      { scenario: "lookup", pass: true, infra: true },
+    ],
+    true,
+  );
+  assert.deepEqual(coverage, {
+    people_search: "failed",
+    judge: "failed",
+    contact_lookup: "not run",
+    email: "proven",
+    calendar: "proven",
+    page_reader: "failed",
+  });
+});
+
+const INTEGRATION_JOURNEYS = [
+  { name: "book", sends: true, calendar: true },
+  { name: "search", paid: true },
+  { name: "lookup", paid: true, foundEmail: true },
+  { name: "link", paid: true, integrations: ["page_reader"] },
+];

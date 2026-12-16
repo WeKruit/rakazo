@@ -97,8 +97,12 @@ describe("calendar evidence on the native MCP route", () => {
             organizer,
             reportedGuests: guests,
           },
-          ...(toolName === "get_event" ? {} : { requestedNotificationLevel: "ALL" }),
-          notificationOutcome: "The calendar reports neither sending nor delivery of any guest notification.",
+          ...(toolName === "get_event"
+            ? {}
+            : {
+                requestedNotificationLevel: "ALL",
+                guestEmail: "Google Calendar emails this to every guest; it returns no delivery record.",
+              }),
         });
       }
       expect(calls).toEqual(["create_event", "update_event", "get_event"]);
