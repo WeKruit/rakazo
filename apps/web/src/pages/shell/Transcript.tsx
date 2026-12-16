@@ -569,13 +569,16 @@ export const Transcript = memo(function Transcript({
             scrollRef={scrollRef}
             following={following}
             jumpMessageId={scrollRequest?.messageId}
-            renderItem={function renderItem(item) {
+            renderItem={function renderItem(item, answer = onAnswer) {
               if (item.kind === "questionStack")
                 return (
                   <QuestionStack
                     key={item.key}
                     messages={item.messages}
-                    renderPage={(message) => renderItem({ kind: "message", message })}
+                    onAnswer={onAnswer}
+                    renderPage={(message, pageAnswer) =>
+                      renderItem({ kind: "message", message }, pageAnswer)
+                    }
                   />
                 );
               if (item.kind === "voiceChat") {
@@ -639,7 +642,7 @@ export const Transcript = memo(function Transcript({
                           canAnswer={answerableAskMessageIds.includes(message.id)}
                           onOpenBot={onOpenBot}
                           onOpenPeerMessages={onOpenPeerMessages}
-                          onAnswer={onAnswer}
+                          onAnswer={answer}
                           speakerName={
                             peerReceipt
                               ? undefined

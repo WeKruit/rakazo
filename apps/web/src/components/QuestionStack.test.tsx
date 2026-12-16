@@ -33,33 +33,51 @@ describe("QuestionStack", () => {
     container?.remove();
   });
 
+  const answered: string[] = [];
   const render = (messages: ThreadMessage[]) =>
     act(() =>
       root!.render(
         <QuestionStack
           messages={messages}
-          renderPage={(message) => <p>{(message.blocks[0] as { text: string }).text}</p>}
+          onAnswer={async (message, answer) => {
+            answered.push(`${message.id}:${String(answer)}`);
+          }}
+          renderPage={(message, answer) => (
+            <button type="button" onClick={() => void answer(message, "yes")}>
+              {(message.blocks[0] as { text: string }).text}
+            </button>
+          )}
         />,
       ),
     );
+  const press = (label: string) =>
+    act(async () => {
+      [...container!.querySelectorAll("button")]
+        .find(
+          (button) => button.textContent === label || button.getAttribute("aria-label") === label,
+        )!
+        .click();
+    });
 
-  it("shows one question at a time and turns to the next one waiting once it is answered", () => {
+  it("shows one question at a time, turns the page on a pick and sends the picks together", async () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
+    const pages = [question("a", "pending"), question("b", "pending")];
 
-    render([question("a", "pending"), question("b", "pending"), question("c", "pending")]);
-    expect(container.textContent).toContain("Question 1 of 3");
-    expect(container.textContent).toContain("Question a?");
+    render(pages);
+    expect(container.textContent).toContain("Question 1 of 2");
     expect(container.textContent).not.toContain("Question b?");
 
-    render([question("a", "answered"), question("b", "pending"), question("c", "pending")]);
-    expect(container.textContent).toContain("Question 2 of 3");
-    expect(container.textContent).toContain("Question b?");
+    await press("Question a?");
+    expect(container.textContent).toContain("Question 2 of 2");
+    expect(answered).toEqual([]);
 
-    act(() =>
-      container!.querySelector<HTMLButtonElement>('[aria-label="Previous question"]')!.click(),
-    );
-    expect(container.textContent).toContain("Question a?");
+    await press("Previous question");
+    expect(container.textContent).toContain("Your pick: yes");
+
+    await press("Next question");
+    await press("Question b?");
+    expect(answered).toEqual(["a:yes", "b:yes"]);
   });
 });

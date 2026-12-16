@@ -228,7 +228,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         `The role: "Backend Engineer (Austin, ${tag})", Go and Postgres, 5+ years; you have not decided remote versus on-site, seniority or whether Kubernetes is required. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then write only in that role's chat, by typing.`,
       goals: [
         "Open the role without a search, as in your facts.",
-        "In the role's chat ask Kruit to put every open decision about this role to you at once before it searches: met only when each decision comes as its own card with options, several of them shown one at a time as pages you can turn, and answering one turns to the next; decisions asked only in the message text are not met.",
+        "In the role's chat ask Kruit to put every open decision about this role to you at once before it searches: met only when each decision comes as its own card with options (the page shows several as one stack you turn through, and your picks go out together after the last one); decisions asked only in the message text are not met.",
       ],
     },
   ];
