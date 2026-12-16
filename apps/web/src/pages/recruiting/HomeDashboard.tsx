@@ -597,7 +597,7 @@ export function HomeDashboard({
           ) : null}
           <h1
             data-testid="home-greeting"
-            className="text-2xl font-semibold tracking-tight"
+            className="text-base font-medium tracking-tight"
             dir="auto"
           >
             {name ? <Trans>Hello, {name}</Trans> : <Trans>Hello</Trans>}

@@ -119,7 +119,19 @@ window.fetch = async (input, init) => {
       },
     });
     result = {
-      now: [reminder("task-1", "role-thread-g1", "Review the platform shortlist", date(1))],
+      now: [
+        reminder("task-1", "role-thread-g1", "Review the platform shortlist", date(1)),
+        ...Array.from({ length: 6 }, (_, index) => ({
+          kind: "reply",
+          roleId: "role-thread-g2",
+          roleTitle: groups[1]!.name,
+          threadKey: `thread-${index}`,
+          providerMessageId: `message-${index}`,
+          from: `Design applicant ${index + 1} <design.applicant.${index + 1}@example.test>`,
+          subject: "Can we talk on Friday afternoon about the product design role?",
+          at: date(10 - index),
+        })),
+      ],
       later: [reminder("task-2", "role-thread-g2", "Prepare design interview questions", date(-1))],
       starredWithoutNextStep: [
         {
