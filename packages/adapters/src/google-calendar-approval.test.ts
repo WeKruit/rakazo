@@ -1,3 +1,4 @@
+import { prepareSendCard } from "./send-cards.js";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
@@ -208,5 +209,47 @@ describe("calendar evidence on the native MCP route", () => {
     const failed = { ...raw, isError: true };
     expect(googleCalendarToolResult("update_event", args, failed)).toBe(failed);
     expect(googleCalendarToolResult("suggest_time", {}, raw)).toBe(raw);
+  });
+});
+
+describe("interview changes on a role calendar", () => {
+  const slot = { startTime: "2027-01-14T19:30:00Z", endTime: "2027-01-14T20:00:00Z" };
+  const busy = { ...event, id: "other", start: { dateTime: slot.startTime }, end: { dateTime: slot.endTime } };
+  function review(page: object, original: object = event, owner = "A") {
+    const connector = {
+      resolveCall: async (call: { route: object }) => ({ tool: { route: call.route, inputSchema: { type: "object" } }, call }),
+      async *execute(call: { tool: string }) {
+        yield { type: "result", data: { content: [], structuredContent: call.tool === "get_event" ? original : page } };
+      },
+    };
+    return prepareSendCard({
+      connector, context: { botId: "main", operationId: "op" }, roleId: "A",
+      prisma: { $queryRaw: async () => [{ id: "cal:" + event.id, role: owner }], botMcpServer: { findFirst: async () => ({ allowAllTools: true, server: { revision: 1 } }) } },
+      endpoint: GOOGLE_CALENDAR_ENDPOINT,
+      route: { connectorId: "mcp", resourceId: "cal", resourceRevision: 1, toolName: "update_event" },
+      args: { eventId: event.id, ...slot },
+    } as never);
+  }
+  afterEach(() => vi.useRealTimers());
+  it.each([
+    ["occupied", { events: [busy] }],
+    ["all day", { events: [{ id: "all-day", start: { date: "2027-01-14" }, end: { date: "2027-01-15" } }] }],
+    ["incomplete", { events: [], nextPageToken: "page2" }],
+  ] as const)("does not offer a move when the calendar is %s", async (_, page) => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
+    await expect(review(page)).rejects.toThrow(/another time|availability/);
+  });
+  it("refuses to move the same guest's interview from another role", async () => {
+    await expect(review({ events: [] }, event, "B")).rejects.toThrow("different role");
+  });
+  it("rejects a late reply even with a free calendar", async () => {
+    vi.useFakeTimers({ now: Date.parse(slot.startTime) });
+    await expect(review({ events: [] })).rejects.toThrow(/another time/);
+  });
+  it("ignores the event being moved, transparent events and cancellations, but refuses a withdrawn original", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
+    const page = { events: [event, { ...busy, transparency: "transparent" }, { ...busy, status: "cancelled" }] };
+    await expect(review(page)).resolves.toMatchObject({ display: { calendar: { calendarConflicts: [] } } });
+    await expect(review(page, { ...event, status: "cancelled" })).rejects.toThrow(/original calendar event/);
   });
 });
