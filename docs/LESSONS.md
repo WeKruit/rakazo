@@ -717,3 +717,5 @@ that repeats into the existing line instead of adding another.
 - 2026-12-16: a Log a contact channel showed blank on stage because a helper took the lingui `t` as a parameter, which the macro does not transform (unit tests use a runtime shim and passed). Call `t` only where `useLingui()` from the macro is destructured in the same scope, e.g. a small hook.
 
 - 2026-12-16: #2432 "keep the role chat after refresh" was verified only by opening the chat and reloading; a tester in a fresh browser who opened a role from the sidebar still got no chat (default closed, and the shared-CRM open path closed it and wiped the saved choice). Rule: verify a UI fix along the recruiter's real click path from a fresh browser (sidebar → role → its pages → reload), as a web e2e in the owning spec, not only the one step that broke.
+
+- 2026-12-16: the agent asked 7 of 11 next-step questions on prod as reply text although the card tool was loaded, and rewording the rule passed 1 of 2 plays. A shape the UI must always get (a choice the recruiter answers) comes from a structured output the SDK validates (`outputFormat`), not from instruction text.
