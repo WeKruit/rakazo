@@ -274,6 +274,8 @@ type RequestAfterList = {
   searching: boolean;
   stopped: boolean;
   shownInChat: number;
+  countedUnconfirmed: number;
+  countedLacking?: Record<string, number>;
   awaitingFirstTenReview?: true;
   listRoomBeforeReview?: number;
 };
@@ -296,6 +298,10 @@ async function requestAfterList(
       // Stage 12-16 (gap board S20): the role posted the list that took the chat to 10, then told
       // the recruiter "shown you 8" from its run-start read; the receipt states the chat as it stands.
       shownInChat: state.people.shownInChat,
+      // Stage 12-16 o1: after a list of 2 with one must-have open for one person, the role wrote
+      // "neither has been confirmed"; the receipt now states the counts the records hold.
+      countedUnconfirmed: state.people.countedUnconfirmed,
+      ...(state.people.countedLacking ? { countedLacking: state.people.countedLacking } : {}),
       ...(state.awaitingFirstTenReview ? { awaitingFirstTenReview: true as const } : {}),
       ...(state.listRoomBeforeReview !== undefined
         ? { listRoomBeforeReview: state.listRoomBeforeReview }
