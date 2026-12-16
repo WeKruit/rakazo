@@ -248,3 +248,31 @@ export async function interviewsStartingBetween(
   return withRounds(prisma, due);
 }
 
+/**
+ * A guest on one of this role's booked interviews, as the role's saved Interview read lists it:
+ * the calendar invited that address, so the role may email them about that interview (user
+ * 2026-12-16: interviewer reminders and briefs go from the sending mailbox, only to guests
+ * already on the role's booked interview, each on its own send card).
+ */
+export async function roleInterviewGuest(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  runId: string,
+  email: string,
+): Promise<boolean> {
+  const rows = await prisma.$queryRaw<{ found: number }[]>`
+    SELECT 1 AS found
+    FROM runs r
+    JOIN threads t ON t.id = r."threadId"
+    JOIN recruiting_interview_events e ON e."roleId" = t."activeRecruitingRoleId"
+      AND e."spaceId" = t."spaceId" AND e."userId" = t."userId"
+    WHERE r.id = ${runId}
+      AND COALESCE(e.event->>'status', '') NOT IN ('cancelled', 'failed')
+      AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements_text(
+          CASE WHEN jsonb_typeof(e.event->'attendees') = 'array' THEN e.event->'attendees' ELSE '[]'::jsonb END
+        ) guest
+        WHERE lower(guest) = lower(${email.trim()})
+      )
+    LIMIT 1`;
+  return rows.length > 0;
+}

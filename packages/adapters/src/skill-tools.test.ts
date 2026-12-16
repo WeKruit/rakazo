@@ -494,6 +494,26 @@ describe("skill tools", () => {
     ).toEqual({ error: "Skill name must be at most 80 characters." });
   });
 
+  it("gives Kruit its own maintained skills in its account-wide conversation", async () => {
+    const kruit = { name: "Main", spawnKey: "onboarding:first" };
+    const groupId = "recruiting-global-1";
+    const prisma = {
+      ...makePrisma([
+        { id: "own-1", spaceId: "space-1", userId: "user-1", name: "Mine", source: "user" },
+      ]),
+      thread: {
+        findFirst: vi.fn(async () => ({ groupId, bot: kruit, activeRecruitingRole: null })),
+      },
+    };
+    const records = await listAgentSkillRecords(prisma as never, {
+      spaceId: "space-1",
+      userId: "user-1",
+      threadId: "kruit-thread",
+    });
+    const scope = recruitingAgentScope(kruit, groupId);
+    expect(skillsForAgent(records, scope).map((skill) => skill.name)).toEqual(scope!.skills);
+  });
+
   it("expands a routine that names a built-in skill into that skill at fire time", async () => {
     const records = await listAgentSkillRecords(makePrisma() as never, {
       spaceId: "space-1",

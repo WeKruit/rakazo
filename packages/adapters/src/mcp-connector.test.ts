@@ -6628,7 +6628,7 @@ describe("local native Instantly campaign and lead tools", () => {
           ).message;
         // The campaign holds abe@x.test; the agent retyped it with two letters swapped.
         expect(await message(["abe@x.tset"])).toContain(
-          "Nothing was saved: abe@x.tset is not an address anyone wrote in this conversation or a saved email of this role's candidates. The closest saved address is abe@x.test.",
+          "Nothing was saved: abe@x.tset is not an address anyone wrote in this conversation, a saved email of this role's candidates or a guest on this role's booked interview. The closest saved address is abe@x.test.",
         );
         // Two saved addresses as close says nothing about which one they meant.
         expect(await message(["p@x.test"])).not.toMatch(/closest/);
