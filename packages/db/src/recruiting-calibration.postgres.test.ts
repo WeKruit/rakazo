@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Actor } from "@rakazo/contracts";
+import { standingClientRequirement } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
@@ -376,9 +377,9 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       ),
     ).rejects.toThrow();
     await savePage(keys("second"));
-    await expect(recordRound(keys("second"))).rejects.toThrow(
-      /calibration|decide|decision|accept/i,
-    );
+    // The refusal states how many the chat shows: a role read from a moment earlier had said
+    // "shown five" after the system had filled the first ten (stage 5e40586c).
+    await expect(recordRound(keys("second"))).rejects.toThrow(/already shows 10 people/);
     const quote =
       "I reject the calibration profile. Redo the whole sample with ten different people.";
     const sourceMessageId = await liveRun(quote);
@@ -803,6 +804,33 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     const progress = await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, copy, { asked: 25 }));
     expect(progress).toMatchObject({ target: 25 });
     expect(await prisma.recruitingSearchRequest.count({ where: { roleId: opened.role.id } })).toBe(1);
+  });
+
+  it("gives a client role its standing must-have as it opens, through the page's requirement edit, so the recruiter can lift it like any other", async () => {
+    const roleBot = (await prisma.bot.create({ data: { spaceId, userId, name: "Client role", color: "blue" } })).id;
+    const roleThread = (await prisma.thread.create({ data: { spaceId, userId, botId: roleBot } })).id;
+    const asked = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId: roleThread, role: "user", blocks: [{ kind: "text", text: "Open the Lumen role" }],
+    }));
+    const opened = await recruiting.createRecruitingRole(prisma, actor, {
+      sourceThreadId: roleThread, expectedRevision: 0, title: "Perception engineer",
+      sourceRefs: [{ id: "source-client", kind: "original_material",
+        anchor: { kind: "message", messageId: asked.id, locator: "text:0" }, readState: "read", readAt: "2026-12-16T00:00:00.000Z" }],
+      preferences: [], definitionQuestions: [], criteria: [],
+    });
+    await prisma.thread.update({ where: { id: roleThread }, data: { activeRecruitingRoleId: opened.role.id } });
+    const saved = await recruiting.editRecruitingRequirements(prisma, actor, {
+      threadId: roleThread, roleId: opened.role.id, expectedRevision: opened.role.revision,
+      add: [{ statement: standingClientRequirement("Lumen Robotics"), priority: "hard" }],
+    }, "product");
+    expect(saved.revision.criteria).toHaveLength(1);
+    expect(saved.revision.criteria[0]).toMatchObject({ priority: "hard" });
+    // The product's edit is not written as the recruiter's words (stage: the role thanked the
+    // recruiter for "already adding" it).
+    const line = await prisma.message.findFirstOrThrow({
+      where: { threadId: roleThread, seq: { gt: asked.seq } }, orderBy: { seq: "desc" },
+    });
+    expect(line.role).toBe("system");
   });
 
 });
