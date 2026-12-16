@@ -11,7 +11,7 @@ export const REPLY_CHOICE_SCHEMA = {
     message: {
       type: "string",
       description:
-        "Your final reply to the recruiter, shown exactly as written; write it here and not also as text. Exactly NO_RESPONSE posts nothing.",
+        "Your final reply to the recruiter, the same words as the closing text you wrote, if any; exactly NO_RESPONSE posts nothing.",
     },
     choice: {
       description:

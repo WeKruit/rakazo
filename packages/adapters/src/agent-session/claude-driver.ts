@@ -302,6 +302,8 @@ async function runClaudeQuery(
   const observedMailInputs = new Map<string, Input>();
   let predictionController: AbortController | undefined;
   let lastAnswer: { uuid: string; text: string } | undefined;
+  // The text written after the turn's last tool call: the reply a structured turn already wrote.
+  let closingText: { uuid: string; text: string } | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
   const postedAtStop = new Set<string>();
@@ -1966,10 +1968,15 @@ async function runClaudeQuery(
           const text = m.message.content
             .flatMap((b) => (b.type === "text" ? [b.text] : []))
             .join("");
+          const toolStep = m.message.content.some(
+            (b) => b.type === "tool_use" && b.name !== "StructuredOutput",
+          );
+          if (toolStep) closingText = undefined;
           if (resumeInput?.kind === "cardAnswer" && run.answer?.approved && !humanDecisionSent)
             continue;
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
+            if (!toolStep) closingText = lastAnswer;
             // On a message the recruiter typed, in a role's conversation or Kruit's main chat, they
             // see the agent's words as it works, as in Claude Code (user decisions 2026-12-11 and
             // 2026-12-15). A request Kruit forwarded, notices, resumes, and mail and send-card turns
@@ -1991,12 +1998,15 @@ async function runClaudeQuery(
         }
         if (m.type !== "result") continue;
         if (!run) continue;
-        // With a structured reply the result's text is that object's JSON; the agent's final words
-        // are its message (structured-outputs: the answer arrives as a StructuredOutput call). The
-        // same words already written as text keep that entry, so they are not posted twice.
+        // With a structured reply the result's text is that object's JSON (structured-outputs: the
+        // answer arrives as a StructuredOutput call). The agent's reply is the text it wrote after
+        // its last tool call, already shown on a recruiter's turn; without one, it is the message.
         const structured = m.subtype === "success" ? replyMessage(m.structured_output) : undefined;
-        if (structured !== undefined && m.subtype === "success")
-          m.result = lastAnswer && lastAnswer.text.trim() === structured.trim() ? lastAnswer.text : structured;
+        if (structured !== undefined && m.subtype === "success") {
+          if (closingText) lastAnswer = closingText;
+          m.result = closingText?.text ?? structured;
+        }
+        closingText = undefined;
         settling = true;
         const id = run.id;
         let error =
