@@ -349,6 +349,8 @@ function reminder(id: string, extra: Partial<RecruitingReminder>): RecruitingRem
     completedAt: null,
     createdBy: "user",
     createdAt: ago(5),
+    noReply: null,
+    outcome: null,
     ...extra,
   };
 }

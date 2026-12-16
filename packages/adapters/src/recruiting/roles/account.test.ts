@@ -636,6 +636,8 @@ describe("account recruiting reads", () => {
               completedAt: null,
               createdBy: "user",
               createdAt: "2026-01-01T00:00:00Z",
+              noReply: null,
+              outcome: null,
             },
           ],
       overdueCount: 0,

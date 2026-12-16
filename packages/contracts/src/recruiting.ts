@@ -3029,15 +3029,40 @@ export const RecruitingReminderSchema = z.strictObject({
   completedAt: IsoDate.nullable(),
   createdBy: z.enum(["user", "agent"]),
   createdAt: IsoDate,
+  /**
+   * "Remind me if no reply": the role's email thread it waits on, the person's address and our
+   * latest sent message there. A reply ends the wait (outcome replied), a bounce makes it due now
+   * (bounced), an opt-out ends it (opted_out); a newer sent message restarts a weekday wait.
+   */
+  noReply: z
+    .strictObject({
+      threadKey: z.string(),
+      contactEmail: z.string().nullable(),
+      sentAt: IsoDate,
+      waitBusinessDays: z.number().int().nullable(),
+      timeZone: z.string().nullable(),
+    })
+    .nullable(),
+  outcome: z.enum(["replied", "bounced", "opted_out"]).nullable(),
   /** A promise made after recommending someone: to chase the client, or to update the candidate. */
   party: RecruitingReminderPartySchema.nullable().optional(),
 });
 export type RecruitingReminder = z.infer<typeof RecruitingReminderSchema>;
+/** Waits on a role's email thread (the inbox thread key) instead of firing unconditionally. */
+const ReminderNoReplyInput = z.strictObject({
+  threadKey: Text.max(8192),
+  /** Weekdays after our latest sent message (09:00 in timeZone); omit to keep dueAt. */
+  waitBusinessDays: z.number().int().min(1).max(30).optional(),
+  /** IANA time zone, e.g. "America/Chicago"; required with waitBusinessDays. */
+  timeZone: Text.max(64).optional(),
+});
 export const ListRecruitingRemindersInput = z.strictObject({
   candidateKey: ReminderCandidateKey.optional(),
   /** Match any of these keys (OR with `candidateKey`), e.g. a person's search-result and CRM keys. */
   candidateKeys: z.array(ReminderCandidateKey).max(10).optional(),
   roleId: RecruitingId.optional(),
+  /** Only the "remind me if no reply" waits on this inbox thread. */
+  threadKey: z.string().min(1).max(8192).optional(),
   status: RecruitingReminderStatusSchema.optional(),
   dueBefore: IsoDate.optional(),
 });
@@ -3051,7 +3076,10 @@ export const CreateRecruitingReminderInput = z.strictObject({
   candidateKey: ReminderCandidateKey.optional(),
   title: ReminderTitle,
   note: ReminderNote.optional(),
-  dueAt: IsoDate,
+  /** Required unless noReply.waitBusinessDays sets it. */
+  dueAt: IsoDate.optional(),
+  /** Remind only if the person has not replied in this thread by then (roleId required). */
+  noReply: ReminderNoReplyInput.optional(),
   party: RecruitingReminderPartySchema.optional(),
 });
 export type CreateRecruitingReminderInput = z.infer<typeof CreateRecruitingReminderInput>;

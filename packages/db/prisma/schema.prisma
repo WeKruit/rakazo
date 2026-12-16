@@ -2186,10 +2186,21 @@ model RecruitingReminder {
   /// client | candidate: a promise made after recommending someone; null for any other reminder.
   party String?
   createdByBotId String?
+  /// "Remind me if no reply": the inbox thread (view key) of roleId's mail it waits on, the
+  /// person's address, and our latest sent message there. Null for a plain reminder.
+  threadKey String?
+  contactEmail String?
+  sentAt DateTime?
+  /// Relative rule (weekdays after sentAt, 09:00 in timeZone); null keeps dueAt fixed.
+  waitBusinessDays Int?
+  timeZone String?
+  /// What ended or changed the wait: replied | bounced | opted_out.
+  outcome String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([ownerUserId, status, dueAt])
+  @@index([roleId, threadKey])
   @@index([candidateKey])
   @@index([roleId])
   @@index([spaceId])
@@ -2907,6 +2918,8 @@ model RecruitingInboxCursor {
   threadKey String @map("thread_key")
   lastReadAt DateTime? @map("last_read_at")
   unread Boolean @default(false)
+  /// The recruiter said no reply is needed for incoming mail up to this time.
+  handledAt DateTime? @map("handled_at")
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   @@id([userId, spaceId, threadKey])

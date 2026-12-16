@@ -254,6 +254,8 @@ import {
   mapRoutine,
   MAILBOXES_PER_PACK,
   markRecruitingInbox,
+  markRecruitingThreadHandled,
+  readRecruitingToday,
   newestModelCredentialOrder,
   newestVoiceCredentialOrder,
   openVerifiedRecruitingCrmWorkspace,
@@ -4642,6 +4644,15 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           });
           await announceInterviewOutcome(deps, context.actor, record, before ?? null);
           return record;
+        }),
+      },
+      today: {
+        read: authed.recruiting.today.read.handler(({ context }) =>
+          readRecruitingToday(deps.prisma, context.actor),
+        ),
+        markHandled: authed.recruiting.today.markHandled.handler(async ({ context, input }) => {
+          await markRecruitingThreadHandled(deps.prisma, context.actor, input);
+          return { ok: true as const };
         }),
       },
       reminders: {

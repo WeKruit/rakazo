@@ -216,6 +216,7 @@ import {
   GlobalRecruitingInboxOutputSchema,
   GlobalRecruitingInboxSummaryOutputSchema,
 } from "./recruiting-global-inbox.js";
+import { MarkRecruitingThreadHandledInput, RecruitingTodayOutputSchema } from "./recruiting-today.js";
 import {
   ListRecruitingInboxInputSchema,
   MarkRecruitingInboxInputSchema,
@@ -1156,6 +1157,12 @@ export const appContract = {
       record: oc
         .input(RecordRecruitingInterviewOutcomeInput)
         .output(RecruitingInterviewOutcomeRecordSchema),
+    },
+    today: {
+      read: oc.output(RecruitingTodayOutputSchema),
+      markHandled: oc
+        .input(MarkRecruitingThreadHandledInput)
+        .output(z.strictObject({ ok: z.literal(true) })),
     },
     reminders: {
       list: oc.input(ListRecruitingRemindersInput).output(ListRecruitingRemindersOutput),

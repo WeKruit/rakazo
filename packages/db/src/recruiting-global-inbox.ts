@@ -23,6 +23,7 @@ import { Prisma } from "./generated/prisma/client.js";
 import { candidateIndexQuery } from "./recruiting.js";
 import { productMailSql } from "./recruiting-product-mail.js";
 import { reviewedGmailDeliveriesSql } from "./recruiting-gmail-contact-addresses.js";
+import { applyMailToNoReplyReminders } from "./recruiting-no-reply.js";
 import { INTERESTED_CODES } from "./recruiting-outreach-people.js";
 import { listRecruitingSavedProfiles } from "./recruiting-saved-profiles.js";
 import { IsolationError } from "./scope.js";
@@ -174,6 +175,8 @@ export async function projectRecruitingInboxInTransaction<
         : undefined;
     await put(tx, actor, { ...input, email, kind: "observed", person });
   }
+  if (input.roleId !== undefined && input.emails.length)
+    await applyMailToNoReplyReminders(tx, actor, input.roleId);
 }
 
 /** Missing receipt rows, not fabricated progress records, form the bounded backfill cursor. */
@@ -903,4 +906,41 @@ export async function readGlobalRecruitingInboxSummary(
   });
   await authorize?.();
   return summary;
+}
+
+/**
+ * Role email threads whose newest message is the person's, received since the inbox started and
+ * after any "no reply needed" the recruiter gave; longest waiting first. Reading a thread does
+ * not handle it. The same thread rule as the list's needs_reply filter.
+ */
+export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, limit = 50) {
+  return prisma.$queryRaw<
+    {
+      role_id: string;
+      view_key: string;
+      provider_message_id: string | null;
+      sender: string | null;
+      subject: string | null;
+      latest_incoming_at: Date;
+    }[]
+  >(Prisma.sql`${corpus(actor)}, annotated AS (
+      SELECT id,role_id,conversation_id,view_key,direction,message_at,provider_message_id,
+        bool_or(direction IS NULL OR (direction='received' AND (message_at IS NULL OR message_at>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))) OVER(PARTITION BY view_key) AS unknown,
+        max(message_at) FILTER(WHERE direction='received') OVER(PARTITION BY view_key) AS latest_incoming_at,
+        max(message_at) OVER(PARTITION BY view_key) AS latest_at
+      FROM mail
+    ), waiting AS (
+      SELECT DISTINCT ON (role_id,view_key) * FROM annotated
+      WHERE conversation_id IS NULL AND NOT unknown AND direction='received'
+        AND latest_incoming_at IS NOT NULL AND latest_incoming_at>=latest_at AND message_at=latest_incoming_at
+        AND latest_incoming_at>COALESCE((SELECT initialized_at FROM recruiting_inbox_initializations
+          WHERE user_id=${actor.userId} AND space_id=${actor.spaceId}),CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+      ORDER BY role_id,view_key,id DESC
+    )
+    SELECT w.role_id,w.view_key,w.provider_message_id,original.email->>'sender' AS sender,
+      original.email->>'subject' AS subject,w.latest_incoming_at
+    FROM waiting w JOIN recruiting_inbox_messages original ON original.id=w.id
+    LEFT JOIN recruiting_inbox_cursors c ON c.user_id=${actor.userId} AND c.space_id=${actor.spaceId} AND c.thread_key=w.view_key
+    WHERE c.handled_at IS NULL OR w.latest_incoming_at>c.handled_at
+    ORDER BY w.latest_incoming_at ASC,w.view_key LIMIT ${limit}`);
 }

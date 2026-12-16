@@ -139,6 +139,7 @@ export const RecruitingRemindersToolInputSchema = z.discriminatedUnion("operatio
   ListRecruitingContactTouchesInput.omit({ roleId: true }).extend({
     operation: z.literal("contact_log"),
   }),
+  z.strictObject({ operation: z.literal("today") }),
 ]);
 
 export type RecruitingRemindersToolInput = z.infer<typeof RecruitingRemindersToolInputSchema>;
