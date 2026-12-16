@@ -73,7 +73,14 @@ import {
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
-import { REPLY_CHOICE_SCHEMA, replyChoice, replyMessage } from "./claude-reply-choice.js";
+import {
+  CHOICE_IN_TEXT_QUESTION,
+  CHOICE_IN_TEXT_THRESHOLD,
+  REPLY_CHOICE_SCHEMA,
+  choiceInTextFact,
+  replyChoice,
+  replyMessage,
+} from "./claude-reply-choice.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
 import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
@@ -304,6 +311,12 @@ async function runClaudeQuery(
   let lastAnswer: { uuid: string; text: string } | undefined;
   // The text written after the turn's last tool call: the reply a structured turn already wrote.
   let closingText: { uuid: string; text: string } | undefined;
+  // The turn's latest structured reply, whether it asked on a card itself, the live-shown texts,
+  // and whether the Stop hook sent a choice left in the reply's words back to the agent.
+  let replyOutput: unknown;
+  let askedThisTurn = false;
+  const shownLive = new Set<string>();
+  let choiceSentBack: number | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
   const postedAtStop = new Set<string>();
@@ -711,6 +724,18 @@ async function runClaudeQuery(
     };
     let awaitingBackground = false;
     let turnEndFollowups: Promise<void> = Promise.resolve();
+    const choiceLeftInText = async (): Promise<string | undefined> => {
+      if (replyOutput === undefined || replyChoice(replyOutput) || askedThisTurn) return undefined;
+      if (activeMailInput()) return undefined;
+      const reply = closingText?.text ?? replyMessage(replyOutput);
+      if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
+      const judge = await deps.load.judge?.resolve().catch(() => undefined);
+      const p = await judge?.yes(CHOICE_IN_TEXT_QUESTION, { reply }).catch(() => undefined);
+      getLogger().info("recruiting.reply_choice.checked", { runId: run?.id, p });
+      if (p === undefined || p < CHOICE_IN_TEXT_THRESHOLD) return undefined;
+      choiceSentBack = p;
+      return choiceInTextFact(Boolean(closingText && shownLive.has(closingText.uuid)));
+    };
     const beforeRoleStops = async (event: StopHookInput) => {
       await admittingPeer;
       if (event.agent_id || event.session_id !== endpoint.nativeSessionId) return {};
@@ -776,6 +801,12 @@ async function runClaudeQuery(
             await projection.postText(run.id, answer.text, answer.uuid);
           }
         }
+      }
+      // A reply whose words leave the recruiter a choice while its choice is null goes back to the
+      // agent once, as the Stop hook's fact (agent-sdk/hooks); the judge reads the words (P9).
+      if (endpoint.recruiting && !event.stop_hook_active && run) {
+        const fact = await choiceLeftInText();
+        if (fact) reasons.push(fact);
       }
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};
@@ -1959,6 +1990,11 @@ async function runClaudeQuery(
           }
         }
         if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
+          for (const block of m.message.content) {
+            if (block.type !== "tool_use") continue;
+            if (block.name === "StructuredOutput") replyOutput = block.input;
+            else if (block.name.endsWith("ask_user")) askedThisTurn = true;
+          }
           if (resumeInput?.kind === "message" && humanDecisionSent && !humanDecisionConsumed) {
             humanDecisionConsumed =
               m.user_message_uuid === resumeInput.id ||
@@ -1992,7 +2028,10 @@ async function runClaudeQuery(
               // after a Stop-hook continuation the recruiter saw a message reading "NO_RESPONSE").
               if ([...submitted.values()].some((i) => i.payload.nativePeer))
                 withheld.push(lastAnswer);
-              else if (!isExactNoResponse(text)) await projection.postText(run.id, text, m.uuid);
+              else if (!isExactNoResponse(text)) {
+                await projection.postText(run.id, text, m.uuid);
+                shownLive.add(m.uuid);
+              }
             }
           }
         }
@@ -2006,7 +2045,17 @@ async function runClaudeQuery(
           if (closingText) lastAnswer = closingText;
           m.result = closingText?.text ?? structured;
         }
+        if (choiceSentBack !== undefined)
+          getLogger().info("recruiting.reply_choice.sent_back", {
+            runId: run.id,
+            p: choiceSentBack,
+            choiceAdded: Boolean(m.subtype === "success" && replyChoice(m.structured_output)),
+          });
         closingText = undefined;
+        replyOutput = undefined;
+        askedThisTurn = false;
+        choiceSentBack = undefined;
+        shownLive.clear();
         settling = true;
         const id = run.id;
         let error =

@@ -232,13 +232,18 @@ describe("interview changes on a role calendar", () => {
     } as never);
   }
   afterEach(() => vi.useRealTimers());
-  it.each([
-    ["occupied", { events: [busy] }],
-    ["all day", { events: [{ id: "all-day", start: { date: "2027-01-14" }, end: { date: "2027-01-15" } }] }],
-    ["incomplete", { events: [], nextPageToken: "page2" }],
-  ] as const)("does not offer a move when the calendar is %s", async (_, page) => {
+  it("does not offer a move when the calendar is occupied", async () => {
     vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
-    await expect(review(page)).rejects.toThrow(/another time|availability/);
+    await expect(review({ events: [busy] })).rejects.toThrow(/busy/);
+  });
+  it("shows what it could not check on the card instead of refusing", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
+    const allDay = { id: "all-day", summary: "Offsite", start: { date: "2027-01-14" }, end: { date: "2027-01-15" } };
+    await expect(review({ events: [allDay], nextPageToken: "page2" })).resolves.toMatchObject({
+      display: { calendar: { calendarConflicts: [], calendarMoreEvents: true, calendarUncheckedEvents: [{ summary: "Offsite" }] } },
+    });
+    await expect(review({ events: "unexpected" })).resolves.toMatchObject({ display: { calendar: { calendarConflicts: [] } } });
+    await expect(review({ events: [] }, { id: "unreadable" })).resolves.toMatchObject({ display: { calendar: { originalEvent: null } } });
   });
   it("checks stops and later mail for the original guests on time-only changes", async () => {
     vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
@@ -255,12 +260,12 @@ describe("interview changes on a role calendar", () => {
   });
   it("rejects a late reply even with a free calendar", async () => {
     vi.useFakeTimers({ now: Date.parse(slot.startTime) });
-    await expect(review({ events: [] })).rejects.toThrow(/another time/);
+    await expect(review({ events: [] })).rejects.toThrow(/future time/);
   });
-  it("ignores the event being moved, transparent events and cancellations, but refuses a withdrawn original", async () => {
+  it("ignores the event being moved, transparent events and cancellations, but refuses a cancelled original", async () => {
     vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
     const page = { events: [event, { ...busy, transparency: "transparent" }, { ...busy, status: "cancelled" }] };
     await expect(review(page)).resolves.toMatchObject({ display: { calendar: { calendarConflicts: [] } } });
-    await expect(review(page, { ...event, status: "cancelled" })).rejects.toThrow(/original calendar event/);
+    await expect(review(page, { ...event, status: "cancelled" })).rejects.toThrow(/cancelled/);
   });
 });

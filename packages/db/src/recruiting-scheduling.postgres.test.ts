@@ -1554,7 +1554,8 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       });
     const pending = { bookingStatus: "pending", bookingEventId: f.booked.id };
     expect(await read()).toMatchObject(pending);
-    const video = { ...f.booked, conferenceUrl: "https://meet.google.com/abc-defg-hij" };
+    // Google's event read carries the link in conferenceData, not conferenceUrl.
+    const video = { ...f.booked, conferenceData: { videoEntryPoint: { uri: "https://meet.google.com/abc-defg-hij" } } };
     // Same slot, same guests, wrong booking. Neither the plan nor a reply may use its link.
     await effect(calendarId, "get_event", { eventId: "other" }, { ...video, id: "other" });
     expect(await read()).toMatchObject(pending);

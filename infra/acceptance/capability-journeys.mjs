@@ -201,6 +201,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
     {
       name: "next-step-choices-on-a-card",
       mechanisms: ["state-claims"],
+      gate: true,
       title: "职位对话问下一步时给选项卡片，不在文字里列选项",
       area: "ui",
       source: "12-16 user (prod screenshot): a role reply ended with a numbered list and \"Which would you like first?\" in text instead of an options card; prod roles asked 7 of 11 next-step questions in text over three days",

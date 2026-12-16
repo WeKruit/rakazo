@@ -720,4 +720,6 @@ that repeats into the existing line instead of adding another.
 
 - 2026-12-16: the agent asked 7 of 11 next-step questions on prod as reply text although the card tool was loaded, and rewording the rule passed 1 of 2 plays. A shape the UI must always get (a choice the recruiter answers) comes from a structured output the SDK validates (`outputFormat`), not from instruction text.
 
+- 2026-12-16: Interview booking broke twice on real Google Calendar (12-15 list_calendars has no `primary` flag; 12-16 list_events omits `events` on an empty page) while every test passed on our emulator, and the code refused the booking whenever a read did not fit its expected shape. Rule: verify provider behaviour against the real integration on stage and the provider's docs, not an emulator; code refuses only on a hard fact the provider stated (busy slot, cancelled event, other role), and anything it could not read is shown to the recruiter and the agent as a fact.
+
 - 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.

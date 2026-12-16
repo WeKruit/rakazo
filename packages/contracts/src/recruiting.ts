@@ -2087,6 +2087,16 @@ export function isGoogleMeetUrl(value: unknown): value is string {
     /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/.test(url.pathname);
 }
 
+/** An event's video link as Google's calendar reports it: `conferenceUrl` on a write,
+ * `conferenceData.videoEntryPoint.uri` on an event read. */
+export function googleEventMeetLink(event: unknown): string | undefined {
+  const row = event && typeof event === "object" ? (event as Record<string, unknown>) : {};
+  if (typeof row.conferenceUrl === "string") return row.conferenceUrl;
+  const data = row.conferenceData as { videoEntryPoint?: { uri?: unknown } } | undefined;
+  const uri = data?.videoEntryPoint?.uri;
+  return typeof uri === "string" ? uri : undefined;
+}
+
 export const RecruitingCorrespondenceSchema = z.strictObject({
   outboundWork: z.array(z.object({
     id: z.string(), messageId: Id.optional(), recipient: z.string(), subject: z.string().nullable(), at: IsoDate,
