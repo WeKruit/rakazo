@@ -14,6 +14,7 @@ export * from "./candidate-mail-approval.js";
 export { readRoleMailWork } from "./role-mail-work.js";
 export * from "./canvases.js";
 export * from "./client.js";
+export * from "./read-snapshot.js";
 export * from "./closed-asks.js";
 export * from "./computers.js";
 export * from "./connect-asks.js";
