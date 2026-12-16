@@ -1163,6 +1163,8 @@ export async function getRecruitingCorrespondence(
     cursor?: string;
     /** Server-selected owned stored row, never an unverified provider ID from the UI. */
     message?: RecruitingCorrespondence["emails"][number];
+    /** Internal: a sent email the mail service announced, read alone by its id and saved. */
+    sentEmail?: { campaignId: string; providerMessageId: string };
     /** Exact participant lookup from a role's live inbox, with the same assignment fences. */
     contactEmail?: string;
     /** Internal: return every contact in one read instead of one page. */
@@ -1274,7 +1276,7 @@ export async function getRecruitingCorrespondence(
       ),
     };
     timer?.mark("mailConnectionsMs");
-    if (view === "inbox" && workspace && !page.savedReceipts && !page.message && !page.cursor && !page.contactEmail)
+    if (view === "inbox" && workspace && !page.savedReceipts && !page.message && !page.sentEmail && !page.cursor && !page.contactEmail)
       output.outboundWork = await recruiting.readRoleMailWork(prisma, actor, workspace.role.id, target.threadId);
     if (page.contactEmail) {
       if (view !== "inbox" || !workspace || !crmReads) throw new ORPCError("BAD_REQUEST");
@@ -1287,6 +1289,17 @@ export async function getRecruitingCorrespondence(
           view,
           contactEmail: page.contactEmail,
         },
+        sourceRows,
+        output,
+      );
+      return output;
+    }
+    if (page.sentEmail) {
+      if (view !== "inbox" || !workspace || !crmReads) throw new ORPCError("BAD_REQUEST");
+      await refreshRecruitingCorrespondence(
+        { prisma, ...crmReads },
+        actor,
+        { threadId: target.threadId, roleId: workspace.role.id, view, sent: page.sentEmail },
         sourceRows,
         output,
       );
