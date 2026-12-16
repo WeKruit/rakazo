@@ -489,7 +489,11 @@ export function compactRoleState(chat, progress, people) {
               .map((key) => [key, people[key]]),
           ),
           shownInChat: people.shownInChat,
-          verifiedNotShownInChat: people.qualifyingNotShownInChat,
+          // During the first-ten review hold the counted people not in chat are held in Results by
+          // design, so they are named as held, not as unposted (s21 screenshot #1 12-16).
+          ...(progress?.awaitingFirstTenReview
+            ? { heldInResultsUntilReview: people.qualifyingNotShownInChat }
+            : { verifiedNotShownInChat: people.qualifyingNotShownInChat }),
         }
       : {}),
   };
