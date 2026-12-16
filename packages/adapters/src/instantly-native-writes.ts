@@ -55,6 +55,7 @@ import {
 import { recipientParts, untypedAddressRefusal } from "./named-address.js";
 import { oneAtATime } from "./one-at-a-time.js";
 import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stops.js";
+import { providerAnswer } from "./platform-tool-text.js";
 import type { EmailNotice, FoundEmail } from "./recruiting/candidates/contact-lookup.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
@@ -482,15 +483,10 @@ export class InstantlyRestError extends Error {
   }
 }
 
-/** "HTTP 400: <provider message>", so the agent can correct its arguments. */
+/** "HTTP 400: <the provider's whole answer>", so the agent can act on what came back. */
 function providerError(status: number, text: string) {
-  let message = text;
-  try {
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown };
-    message = String(body.message ?? body.error ?? text);
-  } catch {}
-  message = message.replace(/\s+/g, " ").trim().slice(0, 300);
-  return message ? `HTTP ${status}: ${message}` : `HTTP ${status}`;
+  const answer = providerAnswer(text.replace(/\s+/g, " "));
+  return answer ? `HTTP ${status}: ${answer}` : `HTTP ${status}`;
 }
 
 // The provider accepts only its own zone list; these common zones map to a listed zone with the
@@ -542,22 +538,30 @@ export function instantlyRest(
     const campaign = /^\/campaigns\/([^/]+)\/activate$/.exec(path);
     if (campaign) {
       const settings = await dispatch("GET", `/campaigns/${campaign[1]}`);
-      if (settings.id !== campaign[1]) throw new Error("Cannot verify the sending settings.");
+      if (settings.id !== campaign[1])
+        throw new Error(
+          `Cannot verify the sending settings. Its answer: ${providerAnswer(settings)}`,
+        );
       checkDeliveryCopies(settings);
       await readCampaignPeople(async paging => {
         const page = await dispatch("POST", "/leads/list", { campaign: campaign[1], ...paging });
-        if (!Array.isArray(page.items)) throw new Error("Cannot verify the recipients.");
+        if (!Array.isArray(page.items))
+          throw new Error(`Cannot verify the recipients. Its answer: ${providerAnswer(page)}`);
         requireInternalRecipients(page.items.map(row => row?.email));
         return page;
       });
     } else if (path === "/leads/add") {
       const payload = body as { campaign_id?: string; leads?: { email?: unknown }[] };
       const leads = payload?.leads;
-      if (!Array.isArray(leads)) throw new Error("Cannot verify the recipients.");
+      if (!Array.isArray(leads))
+        throw new Error("Cannot verify the recipients: the request lists no leads.");
       requireInternalRecipients(leads.map(row => row?.email));
       if (!payload.campaign_id) throw new Error("Cannot verify the sending settings.");
       const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
-      if (settings.id !== payload.campaign_id) throw new Error("Cannot verify the sending settings.");
+      if (settings.id !== payload.campaign_id)
+        throw new Error(
+          `Cannot verify the sending settings. Its answer: ${providerAnswer(settings)}`,
+        );
       checkDeliveryCopies(settings);
     } else if (path === "/dfy-email-account-orders") {
       // The shared stage shares production's workspace and its card: it only asks for quotes.
@@ -617,12 +621,18 @@ export function instantlyRest(
 function parseRestResponse(response: Response, text: string, truncated: boolean) {
   if (!response.ok)
     throw new InstantlyRestError(response.status, providerError(response.status, text));
-  if (truncated) throw new Error("The email service's response exceeded its bound");
-  const value: unknown = text ? JSON.parse(text) : {};
-  // A few reads (daily analytics) answer with a bare list; it is read as a page of items.
+  if (truncated)
+    throw new Error("The email service's answer was longer than 1 MB and was not read.");
+  // Whatever the service answered reaches the caller: a bare list is read as a page of items (a
+  // few reads such as daily analytics answer so), and any other answer is kept as it came.
+  let value: unknown = {};
+  try {
+    value = text ? JSON.parse(text) : {};
+  } catch {
+    return { answer: text };
+  }
   if (Array.isArray(value)) return { items: value };
-  if (!value || typeof value !== "object")
-    throw new Error("The email service's response is not an object");
+  if (!value || typeof value !== "object") return { answer: value };
   return value as Record<string, unknown>;
 }
 
@@ -2018,7 +2028,10 @@ export async function describeReplyToEmail(
 
 async function readEmail(rest: InstantlyRest, id: string) {
   const email = await rest("GET", `/emails/${id}`);
-  if (email.id !== id) throw new Error("The provider returned a different email");
+  if (email.id !== id)
+    throw new Error(
+      `The email service did not return email ${id}. Its answer: ${providerAnswer(email)}`,
+    );
   return email;
 }
 
@@ -2399,7 +2412,10 @@ async function ensureRoleCampaign(
     await saveCampaignHours(rest, adopt, input.send_hours, input.timezone);
   if (adopt && adopt.stop_on_reply !== true)
     await rest("PATCH", `/campaigns/${String(adopt.id)}`, { stop_on_reply: true });
-  if (typeof campaign.id !== "string") throw new Error("The email service returned no campaign id");
+  if (typeof campaign.id !== "string")
+    throw new Error(
+      `The email service returned no campaign id. Its answer: ${providerAnswer(campaign)}`,
+    );
   const binding: RoleBinding = {
     campaignId: campaign.id,
     campaignName: typeof campaign.name === "string" ? campaign.name : name,
@@ -3094,7 +3110,10 @@ async function readCampaignPeople(
   try {
     do {
       const page = await read({ limit: 100, ...(after ? { starting_after: after } : {}) });
-      if (!Array.isArray(page?.items)) throw new Error("The campaign lead page could not be read.");
+      if (!Array.isArray(page?.items))
+        throw new Error(
+          `The campaign lead page had no items list. Its answer: ${providerAnswer(page)}`,
+        );
       for (const row of page.items)
         for (const person of asPerson(row)) {
           const key = person.email.trim().toLowerCase();
@@ -3103,7 +3122,9 @@ async function readCampaignPeople(
       const next = page.next_starting_after;
       if (next == null || next === "") return { people: [...people.values()], complete: true };
       if (typeof next !== "string" || cursors.has(next))
-        throw new Error("The mail service returned an invalid campaign lead cursor.");
+        throw new Error(
+          `The campaign lead page repeated or garbled its next cursor. Its answer: ${providerAnswer(next)}`,
+        );
       if (!allowPartial && people.size >= 1_000)
         throw new Error("This role emails more than 1,000 people; nothing was sent.");
       cursors.add(next);
