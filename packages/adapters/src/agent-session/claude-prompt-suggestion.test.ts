@@ -44,7 +44,7 @@ const earlier = [
 const draft = "Which experience matches the role?";
 const prediction = JSON.stringify({ kind: "inspect", draft });
 function fixture() {
-  const append = vi.fn();
+  const append = vi.fn().mockResolvedValue(true);
   const latest = vi.fn().mockResolvedValue([reply, request]);
   const direct = vi
     .fn()
@@ -88,6 +88,36 @@ describe("next prompt", () => {
       role: "assistant",
       text: reply.blocks[0]!.text,
     });
+  });
+  it("keeps the answer when finishRun writes a steps-only receipt before or during inference", async () => {
+    const receipt = {
+      ...reply,
+      id: "work",
+      piEntryId: null,
+      blocks: [{ kind: "steps", steps: [{ count: 1, label: "Internal tool detail" }] }],
+    };
+    for (const before of [false, true]) {
+      const { run, latest, complete, append } = fixture();
+      latest
+        .mockResolvedValueOnce(before ? [receipt, reply, request] : [reply, request])
+        .mockResolvedValueOnce([receipt, reply, request]);
+      expect(await run()).toBe("published");
+      expect(complete.mock.calls[0]![0]).not.toContain("Internal tool detail");
+      expect(append).toHaveBeenCalledExactlyOnceWith({ messageId: reply.id, text: draft });
+    }
+    for (const change of [
+      { runId: "another" },
+      { botId: "another" },
+      { role: "user" },
+      { piEntryId: "another" },
+      { blocks: [...receipt.blocks, { kind: "ask" }] },
+      { blocks: [{ kind: "text", text: "new answer" }] },
+    ]) {
+      const { run, latest, complete } = fixture();
+      latest.mockResolvedValueOnce([{ ...receipt, ...change }, reply, request]);
+      await run();
+      expect(complete).not.toHaveBeenCalled();
+    }
   });
   it("refuses hidden, stale, sensitive and oversized turns before inference", async () => {
     const { run, latest, complete } = fixture();
@@ -214,6 +244,15 @@ describe("next prompt", () => {
     expect(messages[0].text).toBe("question 4");
     expect(messages.at(-1).text).toBe(reply.blocks[0]!.text);
     expect(append).toHaveBeenCalledTimes(1);
+  });
+  it("distinguishes a deliberate skip from malformed output and a superseded answer", async () => {
+    const { run, latest, complete, append } = fixture();
+    complete.mockResolvedValueOnce('{"kind":"skip","draft":""}').mockResolvedValueOnce("broken");
+    expect(await run()).toBe("model_skip");
+    expect(await run()).toBe("invalid_output");
+    latest.mockResolvedValueOnce([reply, request]).mockResolvedValueOnce([request, reply]);
+    expect(await run()).toBe("stale");
+    expect(append).not.toHaveBeenCalled();
   });
   it("only enables Luna or no call", () => {
     expect(suggestionModel("openai")?.id).toBe("gpt-6-luna");
