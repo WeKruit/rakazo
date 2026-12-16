@@ -1,7 +1,7 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import { RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
+import { googleEventMeetLink, RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
 import { abortableDelay, GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT, recruiterConnectBlock } from "@rakazo/core";
 import {
   bindRecruitingSchedulingOperation,
@@ -489,7 +489,7 @@ export function schedulingTool(
             if (call.signal.aborted || Date.now() >= start || event?.id !== eventId) break;
             if (googleMeetPending(meet, event)) continue;
             if (googleEventMatches(meet, event, { forConfirmation: true }))
-              conferenceUrl = String(event.conferenceUrl);
+              conferenceUrl = googleEventMeetLink(event);
             break;
           }
         }

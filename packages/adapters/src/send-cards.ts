@@ -120,19 +120,19 @@ export async function reviewInterviewCalendar(
       await requireMcpToolAssignment(prisma, context, read, read.toolName);
     },
   });
-  if (route.toolName !== "create_event" && !calendar.originalEvent)
-    throw new Error("The original calendar event could not be read. Open the linked event before changing it.");
+  // A cancelled interview stays cancelled (the provider's own read says so).
+  if (calendar.originalCancelled === true)
+    throw new Error("This calendar event is cancelled. Nothing was changed.");
   if (route.toolName !== "delete_event" && (route.toolName === "create_event" || args.startTime || args.endTime)) {
     const original = calendar.originalEvent as { start: string; end: string } | undefined;
     const start = String(args.startTime ?? original?.start);
     const end = String(args.endTime ?? original?.end);
     if (![start, end].every((t) => /(?:Z|[+-]\d\d:\d\d)$/i.test(t) && Number.isFinite(Date.parse(t))) ||
         Date.parse(start) <= Date.now() || Date.parse(end) <= Date.parse(start))
-      throw new Error("The interval needs a future time with an explicit offset. Propose another time.");
-    if (!Array.isArray(calendar.calendarConflicts))
-      throw new Error("Calendar availability could not be verified. Check the calendar again before booking.");
-    if (calendar.calendarConflicts.length)
-      throw new Error("This slot is busy. Check availability and propose another time for review.");
+      throw new Error("The interval is not a future time with an explicit UTC offset. Nothing was booked.");
+    // An unread calendar or event is stated on the card; only a busy slot is refused.
+    if (Array.isArray(calendar.calendarConflicts) && calendar.calendarConflicts.length)
+      throw new Error("This slot is busy on the connected calendar. Nothing was booked.");
   }
   return calendar;
 }

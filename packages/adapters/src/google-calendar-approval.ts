@@ -187,7 +187,7 @@ export async function confirmCalendarOrganizer(
     JSON.stringify([calendar.summary, calendar.timeZone, calendar.accessRole, calendar.updated]);
   const primary = await readSameCalendar(input, "list_events", { calendarId: "primary", ...window });
   const own = await readSameCalendar(input, "list_events", { calendarId: named.id, ...window });
-  if (typeof primary.updated !== "string" || header(primary) !== header(own)) throw refused();
+  if (header(primary) !== header(own)) throw refused();
 }
 
 const dateTime = (value: unknown) => {
@@ -220,6 +220,7 @@ export async function googleCalendarApprovalFacts(input: {
         ...calendarId,
       });
       const start = dateTime(event.start);
+      if (event.id === args.eventId && event.status === "cancelled") facts.originalCancelled = true;
       if (event.id !== args.eventId || event.status === "cancelled" || event.attendeesOmitted === true || !start) throw new Error("Event read changed");
       original = event;
       facts.originalEvent = {
@@ -248,21 +249,31 @@ export async function googleCalendarApprovalFacts(input: {
       ...(typeof args.timeZone === "string" ? { timeZone: args.timeZone } : {}),
       pageSize: 50,
     });
-    // Google leaves `events` out of a page with no events (an empty repeated field).
-    const events = page.events ?? [];
-    if (!Array.isArray(events) || page.nextPageToken) throw new Error("Calendar page incomplete");
+    // Google leaves `events` out of a page with no events (an empty repeated field). An event
+    // whose time is not a timed span (all-day, or an unexpected shape) and a further page are
+    // stated as facts for the card, never a reason to refuse the booking.
+    const events = Array.isArray(page.events) ? page.events : [];
+    const unchecked: Row[] = [];
+    if (page.nextPageToken) facts.calendarMoreEvents = true;
     facts.calendarConflicts = events.flatMap((value) => {
       const event = record(value);
       const start = dateTime(event?.start);
       const end = dateTime(event?.end);
-      if (!event) throw new Error("Incomplete calendar event");
+      if (!event) return [];
       if (
         (args.eventId && event.id === args.eventId) ||
         event.status === "cancelled" ||
         event.availability === "AVAILABILITY_FREE" ||
         event.transparency === "transparent"
       ) return [];
-      if (!start || !end) throw new Error("Calendar contains an unverified or all-day event");
+      if (!start || !end) {
+        unchecked.push({
+          summary: typeof event.summary === "string" ? event.summary : null,
+          start: event.start ?? null,
+          end: event.end ?? null,
+        });
+        return [];
+      }
       // A private hold can include the organizer as the only attendee.
       if (
         typeof event.id === "string" && input.ownHolds?.has(event.id) &&
@@ -272,6 +283,7 @@ export async function googleCalendarApprovalFacts(input: {
       ) return [];
       return [{ start, end }];
     });
+    if (unchecked.length) facts.calendarUncheckedEvents = unchecked;
   } catch {
     facts.calendarConflicts = null;
   }

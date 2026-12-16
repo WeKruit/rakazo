@@ -6,6 +6,7 @@ import type {
   RecruitingSchedulingPrepareInput,
 } from "@rakazo/contracts";
 import {
+  googleEventMeetLink,
   isGoogleMeetUrl,
   RecruitingCrmImportArgsSchema,
   RecruitingSchedulingPlanInputSchema,
@@ -910,17 +911,18 @@ export function googleEventMatches(
   options?: { forConfirmation: true },
 ) {
   if (plan.addGoogleMeetUrl) {
-    const url = typeof event.conferenceUrl === "string" && URL.parse(event.conferenceUrl);
+    const link = googleEventMeetLink(event);
+    const url = typeof link === "string" && URL.parse(link);
     if (!url || url.username || url.password || url.pathname === "/") return false;
     const emulator = process.env.NODE_ENV === "test" && url.origin === "https://meet.example.test";
-    if (!emulator && !isGoogleMeetUrl(event.conferenceUrl)) return false;
+    if (!emulator && !isGoogleMeetUrl(link)) return false;
   }
   return matchesInvitation(plan, event, options);
 }
 
 /** Only the missing link is transient. A changed invitation needs review, not another attempt. */
 export function googleMeetPending(plan: RecruitingSchedulingPlan, event: Record<string, unknown>) {
-  return plan.addGoogleMeetUrl && !event.conferenceUrl &&
+  return plan.addGoogleMeetUrl && !googleEventMeetLink(event) &&
     matchesInvitation(plan, event, { forConfirmation: true });
 }
 

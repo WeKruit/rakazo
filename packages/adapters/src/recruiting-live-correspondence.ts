@@ -6,7 +6,7 @@ import type {
   JobPublisher,
 } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
-import { isGoogleMeetUrl, RecruitingCorrespondenceSchema, recruitingInterviewStatus } from "@rakazo/contracts";
+import { googleEventMeetLink, isGoogleMeetUrl, RecruitingCorrespondenceSchema, recruitingInterviewStatus } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
@@ -577,9 +577,9 @@ export async function refreshRecruitingCorrespondence(
       location: typeof row.location === "string" ? row.location : null,
       url: status === "cancelled" ? null : row.htmlLink ?? null,
       ...(bookingIds.has(id) && status === "booked" && row.status === "confirmed" &&
-        !row.attendeesOmitted && isGoogleMeetUrl(row.conferenceUrl) &&
+        !row.attendeesOmitted && isGoogleMeetUrl(googleEventMeetLink(row)) &&
         !attendeeResponses.some(person => person.status === "declined")
-        ? { conferenceUrl: row.conferenceUrl } : {}),
+        ? { conferenceUrl: googleEventMeetLink(row) } : {}),
     });
   };
   const guestEmails = (row: Record<string, unknown>) =>
