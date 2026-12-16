@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
 import { createClaudeToolServer } from "./claude-tool-server.js";
@@ -204,10 +205,10 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
   });
   return driveClaudeRecruitingSession(
     {
-      prisma: db,
+      prisma: { ...db, ...(state.get("draftDb") as object) },
       workerId: "worker",
-      projection: {},
-      load: {},
+      projection: state.get("projection") ?? {},
+      load: state.get("load") ?? {},
       runner: {},
       realtime: { subscribe: async () => () => {} },
     } as unknown as Parameters<typeof driveClaudeRecruitingSession>[0],
@@ -215,6 +216,63 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     new AbortController().signal,
   );
 }
+it.each([true, false])("reopens the idle Claude query when Tab consent changes from %s", async (allowed) => {
+  const rows = [{ ...human, messageId: "typed" }];
+  const state = new Map<string, unknown>([
+    ["load", { replySuggestions: true, readAccountSpend: async () => null }],
+    ["draftDb", { aiDataConsent: { findUnique: async () => allowed
+      ? { version: AI_DISCLOSURE_VERSION, grantedAt: new Date(100) } : null } }],
+  ]);
+  const before = allowed;
+  let queries = 0;
+  await worker(rows, async function* (_stop, next, readInput) {
+    if (++queries === 1) {
+      const id = await next();
+      allowed = !before;
+      rows.push({ ...human, id: "second", messageId: "follow-up" });
+      yield { ...success(id), total_cost_usd: 0.01 };
+      expect((await readInput()).done).toBe(true);
+      return;
+    }
+    expect(await next()).toBe("second");
+    yield { ...success("second"), total_cost_usd: 0.01 };
+  }, state);
+  expect(native.query.mock.calls.map(([request]) => request.options.promptSuggestions))
+    .toEqual([before, !before]);
+  expect(native.capturedInput).toHaveBeenCalledTimes(2);
+});
+
+it("turns on native suggestions for a consenting recruiter and consumes one matching SDK event", async () => {
+  const append = vi.fn();
+  const state = new Map<string, unknown>([
+    ["load", { replySuggestions: true, readAccountSpend: async () => null }],
+    ["projection", { events: { append } }],
+    ["draftDb", {
+      aiDataConsent: { findUnique: async () => ({ version: AI_DISCLOSURE_VERSION, grantedAt: new Date(100) }) },
+      message: { findMany: async () => [
+        { id: "reply", botId: "bot", role: "bot", runId: "human", piEntryId: "public", blocks: [{ kind: "text", text: "Three" }] },
+        { id: "typed", role: "user", blocks: [{ kind: "text", text: "How many?" }] },
+      ] },
+    }],
+  ]);
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    const hint = { type: "prompt_suggestion", session_id: "native", suggestion: "Show the top three" };
+    yield hint;
+    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "Three" }] } };
+    yield { ...success(id), result: "Three", total_cost_usd: 0.01 };
+    yield { ...hint, session_id: "unrelated" };
+    yield hint;
+    yield hint;
+    await vi.waitFor(() => expect(append).toHaveBeenCalledOnce());
+  }, state);
+  expect(native.query.mock.lastCall![0].options.promptSuggestions).toBe(true);
+  expect(append).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    type: "thread.suggestion", runId: "human", payload: { messageId: "reply", text: "Show the top three" },
+  }));
+});
+
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
