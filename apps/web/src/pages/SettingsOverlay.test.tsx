@@ -82,3 +82,36 @@ it("opens saved account memory from the recruiter's settings", async () => {
   await act(async () => button!.click());
   expect(document.body.textContent).toContain("Signed-in account memory");
 });
+
+const consent = vi.hoisted(() => ({status: vi.fn(), allow: vi.fn(), revoke: vi.fn()}));
+vi.mock("../lib/rpc", () => ({rpc: {aiConsent: consent}}));
+
+it.each([true, false])("lets a recruiter control only the disclosed Tab recipient (owner %s)", async (owner) => {
+  const status = (allowed: boolean) => ({
+    version: "v1", scope: "space",
+    recipients: [
+      { key: "chat", use: "model", name: "OpenAI", detail: "Other model", allowed: false },
+      { key: "tab", use: "model", purpose: "draft", name: "OpenAI", detail: "gpt-6-luna · 12 messages", allowed },
+    ],
+  });
+  consent.status.mockResolvedValue(status(false));
+  consent.allow.mockResolvedValue(status(true));
+  consent.revoke.mockResolvedValue(status(false));
+  const view = await mount(owner);
+  const nav = view.querySelector<HTMLButtonElement>('[data-testid="settings-nav-ai-data"]');
+  expect(nav?.textContent).toBe("AI data");
+  await act(async () => nav!.click());
+  expect(view.textContent).toContain("Tab suggestions");
+  expect(view.textContent).toContain("gpt-6-luna · 12 messages");
+  expect(view.textContent).not.toContain("Other model");
+  const press = async (label: string) => {
+    const button = [...view.querySelectorAll("button")].find(item => item.textContent === label);
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+  };
+  await press("Allow");
+  expect(consent.allow).toHaveBeenLastCalledWith({scope: "space", version:"v1", keys:["tab"]});
+  await press("Revoke");
+  expect(consent.revoke).toHaveBeenLastCalledWith({key:"tab"});
+  expect(view.textContent).toContain("Allow");
+});

@@ -62,6 +62,7 @@ import {
 import { earlierRoleMaterial, openingQuestionBrief, typedRoleQuestion } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
+import { DRAFT_DEADLINE_MS, DRAFT_RESERVE_USD, suggestRecruiterReply } from "./recruiter-reply.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
 import {
   type ClaudeCardAnswer,
@@ -188,6 +189,17 @@ type Run = {
   candidateSubsets?: Map<string, RecruitingCandidateSubsetResult>;
   answer?: ClaudeCardAnswer;
 };
+function isRecruiterMessage(input: Input | undefined) {
+  return (
+    input?.kind === "message" &&
+    input.trigger === "user" &&
+    !!input.messageId &&
+    !input.payload.internal &&
+    !input.payload.forwarded &&
+    !input.payload.nativePeer
+  );
+}
+
 function roleMailInputId(input: Input | undefined) {
   if (
     input?.kind === "followUp" &&
@@ -287,6 +299,7 @@ async function runClaudeQuery(
   const queue: SDKUserMessage[] = [];
   const submitted = new Map<string, Input>();
   const observedMailInputs = new Map<string, Input>();
+  let predictionController: AbortController | undefined;
   let lastAnswer: { uuid: string; text: string } | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
@@ -324,6 +337,7 @@ async function runClaudeQuery(
   let releaseParkedPermission: (() => void) | undefined;
   const close = () => {
     closing = true;
+    predictionController?.abort();
     releaseParkedPermission?.();
     wake?.();
     client?.close();
@@ -349,6 +363,7 @@ async function runClaudeQuery(
     return !row || (ACTIVE_RUN_STATUSES as readonly string[]).includes(row.status) ? id : randomUUID();
   };
   const start = async (r: Run, configureEffort = true) => {
+    predictionController?.abort();
     r.id = await openableRunId(r.id);
     run = r;
     observedMailInputs.clear();
@@ -1110,8 +1125,10 @@ async function runClaudeQuery(
           await projection.endTool(current.id, name, id, result, isError);
           if (!roleAgent || isError || config.storedToolName(name) !== "recruiting_candidates") return;
           const subset = RecruitingCandidateSubsetResultSchema.safeParse(result.details);
-          if (subset.success && endpoint.title === `role-${subset.data.roleId}`)
-            (current.candidateSubsets ??= new Map()).set(id, subset.data);
+          if (subset.success && endpoint.title === `role-${subset.data.roleId}`) {
+            current.candidateSubsets ??= new Map();
+            current.candidateSubsets.set(id, subset.data);
+          }
         },
       };
     };
@@ -1129,7 +1146,8 @@ async function runClaudeQuery(
       withdrawn,
       (runId, address, original, opening, deliveredId) => {
         if (!run || run.id !== runId) throw new Error("The originating recruiter turn has ended.");
-        const handoffs = (run.handoffs ??= new RoleHandoffs());
+        run.handoffs ??= new RoleHandoffs();
+        const handoffs = run.handoffs;
         handoffs.prepare(address, original, opening);
         if (deliveredId) {
           handoffs.submitting(address, deliveredId);
@@ -1264,7 +1282,8 @@ async function runClaudeQuery(
           ? i.messageId
           : undefined;
       if (recruiterMessageId) {
-        const sources = (run!.recruiterSources ??= new Map());
+        run!.recruiterSources ??= new Map();
+        const sources = run!.recruiterSources;
         if (run!.source) sources.set(run!.source.messageId, run!.source);
         const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
         if (admitted) sources.set(admitted.messageId, admitted);
@@ -1435,6 +1454,9 @@ async function runClaudeQuery(
         : []),
       ...(endpoint.recruiting ? [
         "An explicit mailbox refresh requires a new Gmail read in this turn for the requested scope. The successful Gmail result's checkedAt timestamps that read. Message dates timestamp the original correspondence. Report the scopes actually checked and leave outstanding checks open.",
+        ...(!roleAgent ? [
+          "When opening a role, read both the position and hiring company from the recruiter's brief, including attachments and earlier material. Pass the hiring company as new_role.client even if it has no existing client entry or does not appear in the role title. Use null only when the employer is unknown or ambiguous. The returned client is the saved filing.",
+        ] : []),
         roleAgent
           ? "Answer questions about this role from its own records and finish once the requested outcome is clear. Keep internal handoffs private. When the recruiter explicitly requests checks across roles from this role, complete this role’s part and use native SendMessage to kruit in this turn for the outstanding roles. Include the recruiter’s exact request, originating role and your checked result. The recruiter can stay in this conversation."
           : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role. Answer the status the recruiter asked about: role membership from recruiting_candidates directory, completed sends from read_send_receipts. For a requested saved breakdown of a role's slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true.",
@@ -1473,6 +1495,8 @@ async function runClaudeQuery(
       prompt: inputs(),
       options: {
         cwd: peer.cwd,
+        // The optional one-shot completion below owns ordinary drafts.
+        promptSuggestions: false,
         env: {
           ...modelEnvironment(peer),
           ...(interrupted
@@ -1933,13 +1957,7 @@ async function runClaudeQuery(
             // 2026-12-15). A request Kruit forwarded, notices, resumes, and mail and send-card turns
             // show their answer alone.
             const input = run.input;
-            const recruiterTurn =
-              input?.kind === "message" &&
-              input.trigger === "user" &&
-              !!input.messageId &&
-              !input.payload.internal &&
-              !input.payload.forwarded &&
-              !input.payload.nativePeer;
+            const recruiterTurn = isRecruiterMessage(input);
             if (
               (!endpoint.recruiting || recruiterTurn) &&
               !activeMailInput() &&
@@ -2098,6 +2116,32 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
+        // Only the visible result of one human exchange can own a suggestion.
+        const prediction =
+          deps.load.replySuggestions &&
+          endpoint.recruiting &&
+          isRecruiterMessage(run.input) &&
+          run.input?.messageId &&
+          !run.input.payload.answeredCardId &&
+          !mailInputId &&
+          !held &&
+          !error &&
+          !run.stopKind &&
+          !incoming.length &&
+          !consumed.some((uuid) => {
+            const other = submitted.get(uuid);
+            return other && other.id !== run?.input?.id && isRecruiterMessage(other);
+          }) &&
+          m.subtype === "success" &&
+          m.total_cost_usd + DRAFT_RESERVE_USD < RUN_COST_LIMIT_USD &&
+          m.result.trim() &&
+          !isExactNoResponse(m.result)
+            ? {
+                runId: id,
+                messageId: run.input.messageId,
+                entryId: lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid,
+              }
+            : undefined;
         withheld = [];
         lastAnswer = undefined;
         if (!held && !error && awaitingBackground) {
@@ -2188,6 +2232,14 @@ async function runClaudeQuery(
         if (held || error) {
           close();
           break;
+        }
+        if (prediction && !closing && !submitted.size && !queue.length) {
+          predictionController = new AbortController();
+          const deadline = AbortSignal.timeout(DRAFT_DEADLINE_MS);
+          const signal = AbortSignal.any([allSignals, predictionController.signal, deadline]);
+          void suggestRecruiterReply(deps, key, prediction, secrets, signal).catch(() =>
+            getLogger().warn("recruiting.draft.unavailable", { runId: id, timeout: deadline.aborted }),
+          );
         }
         const next = submitted.values().next().value;
         if (next) await start({ id: next.id, input: next, source: await source(next) });

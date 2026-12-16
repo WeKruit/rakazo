@@ -50,3 +50,29 @@ it("forgets every account at sign-out", async () => {
   await saved.clear();
   expect(await saved.read("u1", null)).toBeUndefined();
 });
+
+it("refreshes the archived roster only for another tab in the same account and space", async () => {
+  const { announceRosterChange, watchRosterChanges } = await import("./saved-shell");
+  const otherTab = new EventTarget();
+  const messages: string[] = [];
+  const storage = {
+    setItem(key: string) {
+      messages.push(key);
+      otherTab.dispatchEvent(Object.assign(new Event("storage"), { key, newValue: "1" }));
+    },
+    removeItem(key: string) {
+      otherTab.dispatchEvent(Object.assign(new Event("storage"), { key, newValue: null }));
+    },
+  };
+  const calls: string[] = [];
+  const stop = watchRosterChanges("u", "s", () => calls.push("read"), otherTab);
+  announceRosterChange("other", "s", storage);
+  announceRosterChange("u", "other", storage);
+  expect(calls).toEqual([]);
+  announceRosterChange("u", "s", storage);
+  expect(calls).toEqual(["read"]);
+  stop();
+  announceRosterChange("u", "s", storage);
+  expect(calls).toEqual(["read"]);
+  expect(messages).toHaveLength(4);
+});

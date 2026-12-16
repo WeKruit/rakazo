@@ -13,6 +13,7 @@ import {
   Monitor,
   NotebookText,
   Settings,
+  ShieldCheck,
   Volume2,
   XIcon,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import {
   UpdatesSettingsPanel,
   UsageSettingsPanel,
 } from "./AccountSettingsOverlay";
+import { AiDataSettingsPanel } from "./AiDataSettingsPanel";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { FeedbackSettingsPanel } from "./FeedbackSettingsPanel";
 import { InternalCostsSettingsPanel } from "./InternalCostsSettingsPanel";
@@ -42,6 +44,7 @@ const ModelSettingsOverlay = lazyPanel(() =>
 
 export type SettingsSection =
   | "general"
+  | "ai-data"
   | "skills"
   | "memory"
   | "models"
@@ -66,6 +69,8 @@ export function SettingsOverlay({
   usage,
   onUsageOpen,
   onSkillsChange,
+  onSectionChange,
+  onDraftRevoked,
   initialSection = "general",
   isDeploymentOwner = false,
   billingEnabled = false,
@@ -79,6 +84,8 @@ export function SettingsOverlay({
   usage?: UsageCosts | null;
   onUsageOpen: () => void;
   onSkillsChange?: () => void;
+  onSectionChange?: (section: SettingsSection) => void;
+  onDraftRevoked?: () => void;
   initialSection?: SettingsSection;
   isDeploymentOwner?: boolean;
   billingEnabled?: boolean;
@@ -151,6 +158,7 @@ export function SettingsOverlay({
   const navItems = (
     [
       { id: "general", label: t`General`, icon: Settings },
+      { id: "ai-data", label: t`AI data`, icon: ShieldCheck },
       { id: "memory", label: t`Memory`, icon: NotebookText },
       { id: "skills", label: t`Skills`, icon: BookOpen },
       { id: "models", label: t`Models`, icon: Cpu },
@@ -237,7 +245,10 @@ export function SettingsOverlay({
                   data-testid={`settings-nav-${item.id}`}
                   aria-current={active ? "page" : undefined}
                   disabled={panelBusy}
-                  onClick={() => setSection(item.id)}
+                  onClick={() => {
+                    setSection(item.id);
+                    onSectionChange?.(item.id);
+                  }}
                   className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-[13.5px] transition-colors disabled:pointer-events-none disabled:opacity-50 ${
                     active
                       ? "bg-muted text-foreground"
@@ -280,6 +291,7 @@ export function SettingsOverlay({
                   staff={Boolean(usage?.canViewInternalCosts)}
                 />
               ) : null}
+              {section === "ai-data" ? <AiDataSettingsPanel onRevoked={onDraftRevoked} /> : null}
               {section === "memory" ? <SpaceMemorySection /> : null}
               {section === "skills" ? (
                 <AgentSkills personalOnly onSkillsChange={onSkillsChange} />

@@ -51,7 +51,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { readActivityMode, writeActivityMode } from "../../lib/activity-mode";
 import type { AuthSessionState } from "../../lib/auth";
 import { authClient } from "../../lib/auth";
@@ -60,9 +60,12 @@ import {
   subscribeBotsSidebarDensity,
 } from "../../lib/bots-sidebar-density-pref";
 import {
+  hasNewRoleAsk,
+  type RoleAskSnapshot,
   readBotsSidebarCollapsed,
   readRoleChatOpen,
   SIDE_BY_SIDE_CHAT_MIN_WIDTH,
+  watchRoleChatOpen,
   writeBotsSidebarCollapsed,
   writeRoleChatOpen,
 } from "../../lib/bots-sidebar-pref";
@@ -178,6 +181,7 @@ export function useShellController(visit: string | null) {
   const [roleChatOpen, setRoleChatOpenState] = useState(() => readRoleChatOpen(userId));
   useEffect(() => {
     setRoleChatOpenState(readRoleChatOpen(userId));
+    if (userId) return watchRoleChatOpen(userId, setRoleChatOpenState);
   }, [userId]);
   const setRoleChatOpen = useCallback(
     (open: boolean) => {
@@ -274,11 +278,34 @@ export function useShellController(visit: string | null) {
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
   const [localSettingsSection, setSettingsSection] = useState<SettingsSection>("general");
-  // A link opens Settings on Memory, or on Usage (the return from a purchase).
+  const settingsLocation = useLocation();
   const linkedParam = searchParams.get("settings");
   const linkedSection: SettingsSection | null =
-    linkedParam === "memory" || linkedParam === "usage" ? linkedParam : null;
+    linkedParam === "memory" || linkedParam === "usage" || linkedParam === "ai-data"
+      ? linkedParam
+      : null;
   const settingsSection = linkedSection ?? localSettingsSection;
+  function selectSettingsTab(next: SettingsSection) {
+    if (next === settingsSection) return;
+    if (next === "ai-data" || linkedSection) {
+      const params = new URLSearchParams(searchParams);
+      if (next === "ai-data") params.set("settings", next);
+      else params.delete("settings");
+      params.delete("purchase");
+      setSettingsSection(next);
+      setLocalSettingsOpen(next !== "ai-data");
+      setSearchParams(params, { state: settingsLocation.state, replace: !!linkedSection });
+    }
+  }
+  function clearDraftPredictions() {
+    for (const [key, entry] of threadSnapshotCache.current) {
+      if (entry.suggestion && !entry.suggestion.card)
+        threadSnapshotCache.current.set(key, { ...entry, suggestion: undefined });
+    }
+    updateSnapshot((entry) =>
+      entry?.suggestion && !entry.suggestion.card ? { ...entry, suggestion: undefined } : entry,
+    );
+  }
   const settingsOpen = Boolean(linkedSection) || localSettingsOpen;
   function setSettingsOpen(open: boolean) {
     setLocalSettingsOpen(open);
@@ -286,7 +313,7 @@ export function useShellController(visit: string | null) {
       const next = new URLSearchParams(searchParams);
       next.delete("settings");
       next.delete("purchase");
-      setSearchParams(next, { replace: true });
+      setSearchParams(next, { replace: true, state: settingsLocation.state });
     }
   }
   const [messagingProviders, setMessagingProviders] = useState<string[]>([]);
@@ -827,22 +854,27 @@ export function useShellController(visit: string | null) {
   }, []);
   const currentRuns = activeThreadRuns(activeSnapshot);
   // The cards that take a press, as the server wrote each card's state.
-  const currentAnswerableAskIds = openAskMessageIds(
+  const validatedSnapshot =
     validatedThreadEpoch.current === historyEpoch.current &&
-      (inGroup
-        ? snapshotRef.current?.groupId === groupId
-        : snapshotRef.current?.botId === active?.id)
-      ? (snapshotRef.current?.messages ?? [])
-      : [],
-  );
+    (inGroup ? snapshotRef.current?.groupId === groupId : snapshotRef.current?.botId === active?.id)
+      ? snapshotRef.current
+      : null;
+  const currentAnswerableAskIds = openAskMessageIds(validatedSnapshot?.messages ?? []);
   // A pending card can open the side-by-side chat. On narrow screens this would cover the requested workspace.
   const pendingAskKey = currentAnswerableAskIds.join(",");
   // Same cards keep the same list, so the transcript does not re-render for unrelated changes.
   const answerableAskIds = useMemo(() => currentAnswerableAskIds, [pendingAskKey]);
   const sideBySideChat = viewportWidth >= SIDE_BY_SIDE_CHAT_MIN_WIDTH;
+  const roleThreadId = roleChatWorkspace ? validatedSnapshot?.threadId : undefined;
+  const previousAsks = useRef<RoleAskSnapshot | null>(null);
   useEffect(() => {
-    if (pendingAskKey && roleChatWorkspace && sideBySideChat) setRoleChatOpen(true);
-  }, [pendingAskKey, roleChatWorkspace, sideBySideChat]);
+    const current = roleThreadId ? { threadId: roleThreadId, ids: answerableAskIds } : null;
+    // Opening for a live question is temporary. Do not overwrite a manual collapse in other tabs.
+    if (current && sideBySideChat && hasNewRoleAsk(previousAsks.current, current)) {
+      setRoleChatOpenState(true);
+    }
+    previousAsks.current = current;
+  }, [roleThreadId, answerableAskIds, sideBySideChat]);
   const currentWorkingRuns = currentRuns.filter((run) =>
     ["running", "queued", "leased"].includes(run.status),
   );
@@ -1422,6 +1454,8 @@ export function useShellController(visit: string | null) {
     setSettingsOpen,
     settingsSection,
     setSettingsSection,
+    selectSettingsTab,
+    clearDraftPredictions,
     messagingProviders,
     dismissedRunErrorIds,
     menuOpen,

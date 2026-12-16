@@ -295,7 +295,7 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one; recruiting_candidates operation roles with query (the job link, or the title) finds it. Clarify an ambiguous role or an attachment without an instruction. It delivers the original assignment to the role (assignmentDispatched); when that is false, send it to the returned role address with native SendMessage.",
+                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Read the hiring company from the same brief or attachment as the position. Pass it as client even for a new client, a confidential search or a recruiter-chosen title without a company. Use null only for an unknown or ambiguous employer. Check the returned client before reporting the filing. Identify the position from the file and use its existing role when it has one; recruiting_candidates operation roles with query (the job link, or the title) finds it. Clarify an ambiguous role or an attachment without an instruction. It delivers the original assignment to the role (assignmentDispatched); when that is false, send it to the returned role address with native SendMessage.",
               inputSchema: {
                 type: "object" as const,
                 properties: {
@@ -309,9 +309,10 @@ export function createClaudeToolServer(
                     description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
                   },
                   client: {
-                    type: "string",
+                    type: ["string", "null"],
+                    minLength: 1,
                     maxLength: 60,
-                    description: "The company this role hires for, as the recruiter or the brief names it. The role is filed under that client, joining the recruiter's other roles for the same company. Omit when neither names the hiring company.",
+                    description: "The hiring company named by the recruiter or brief, used to file the role under its client. Use null if unknown or ambiguous.",
                   },
                   recruiterMessageId: {
                     type: "string",
@@ -319,7 +320,7 @@ export function createClaudeToolServer(
                       "The recruiter message requesting this role when multiple requests are active.",
                   },
                 },
-                required: ["title"],
+                required: ["title", "client"],
               },
             },
           ]
@@ -480,7 +481,7 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
-      const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string; originalTermsUnchanged?: unknown };
+      const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string; client?: unknown; originalTermsUnchanged?: unknown };
       const original = source(args.recruiterMessageId);
       if (!original)
         return decision("deny", "This role operation needs the original recruiter request.");
@@ -503,6 +504,9 @@ export function createClaudeToolServer(
           roleSource = { ...roleSource, originalRequestId: brief, confirmedOriginalTerms: args.originalTermsUnchanged };
         }
       }
+      if (name === "new_role" && args.client !== null &&
+          (typeof args.client !== "string" || !args.client.trim() || args.client.trim().length > 60))
+        return decision("deny", "A role needs a client name of 1–60 characters or explicit null for an unknown or ambiguous employer.");
       run.signal.throwIfAborted();
       permitted.set(id, {
         name,
@@ -756,7 +760,7 @@ export function createClaudeToolServer(
       if (!req || typeof item.args.title !== "string")
         throw new Error("A role needs its title and original request.");
       const source = req;
-      const client = typeof item.args.client === "string" ? item.args.client.trim().slice(0, 60) : undefined;
+      const client = typeof item.args.client === "string" ? item.args.client.trim() : undefined;
       const role = await peer.openRole(item.args.title, source, item.run.showRole, client);
       // The original request goes to the role as it opens, so the role starts on it while Kruit
       // answers the recruiter (round G 12-09).

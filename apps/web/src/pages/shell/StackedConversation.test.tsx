@@ -442,3 +442,22 @@ it("resumes from its cursor after a dropped connection, without reading the conv
   expect(host!.querySelector('[data-message="after-drop"]')).not.toBeNull();
   expect(api.get).toHaveBeenCalledTimes(1);
 });
+
+it("recovers the docked chat draft after remount and clears it after acceptance", async () => {
+  api.get.mockResolvedValue(snapshot);
+  api.send.mockResolvedValue({ok:true});
+  const remount = async () => {
+    await act(async () => root!.unmount());
+    host!.remove();
+    await mountFocused();
+  };
+  await mountFocused();
+  await typeDraft("Not sent yet");
+  await remount();
+  expect(host!.querySelector("textarea")!.value).toBe("Not sent yet");
+  await act(async () => {
+    host!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await remount();
+  expect(host!.querySelector("textarea")!.value).toBe("");
+});

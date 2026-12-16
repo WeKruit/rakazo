@@ -458,3 +458,51 @@ it("keeps loaded mail readable after history paging fails and retries the same c
     globalInbox.mockReset();
   }
 });
+
+it("restores unsent replies only for their account and mailbox and clears accepted handoffs", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const onReply = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const open = async (accountKey = "account-a", mailbox = "a@example.test") => {
+    await act(async () => root.render(null));
+    await act(async () =>
+      root.render(
+        <AccountInbox
+          accountKey={accountKey}
+          roles={roles}
+          items={[item("one", [email("first", "source-one", mailbox)])]}
+          pending={[]}
+          onLoadMore={vi.fn()}
+          onRetry={vi.fn()}
+          onOpenRole={vi.fn()}
+          onReply={onReply}
+        />,
+      ),
+    );
+    return host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply"]')!;
+  };
+  const submit = () =>
+    act(async () => {
+      [...host.querySelectorAll("button")].find((button) => button.textContent === "Reply")!.click();
+    });
+  try {
+    const input = await open();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Unfinished");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect((await open("account-b")).value).toBe("");
+    expect((await open("account-a", "b@example.test")).value).toBe("");
+    expect((await open()).value).toBe("Unfinished");
+    expect(onReply).not.toHaveBeenCalled();
+    await submit();
+    expect((await open()).value).toBe("Unfinished");
+    await submit();
+    expect((await open()).value).toBe("");
+    expect(onReply).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

@@ -152,6 +152,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   localStorage.clear();
+  sessionStorage.clear();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -311,6 +312,46 @@ it("opens a recent role, newest first", async () => {
   expect(onOpenRole).toHaveBeenCalledWith("g2");
 });
 
+it("keeps decisions visible beside a backlog and handles only the expanded thread", async () => {
+  readToday.mockResolvedValue(
+    today([
+      ...Array.from({ length: 6 }, (_, i) => ({
+        kind: "reply",
+        roleId: "role-thread-g1",
+        roleTitle: "Staff Engineer",
+        threadKey: `thread-${i}`,
+        providerMessageId: `message-${i}`,
+        from: `Sender ${i}`,
+        subject: `Subject ${i}`,
+        at: "2026-12-15T10:00:00Z",
+      })),
+      reminder("follow", "Check for a reply", null, "2020-01-01T00:00:00Z"),
+    ]),
+  );
+  markHandled.mockResolvedValue({ ok: true });
+  await render({ readCacheScope: "alice" });
+  expect(text()).toContain("Today7");
+  expect(text()).toContain("Check for a reply");
+  expect(text()).toContain("Sender 0");
+  expect(text()).not.toContain("Sender 5");
+  await act(async () => button("Next page").click());
+  expect(text()).toContain("Sender 5");
+  expect(text()).not.toContain("Sender 0");
+  await render({ readCacheScope: "bob" });
+  expect(text()).toContain("Sender 0");
+  await render({ readCacheScope: "alice" });
+  expect(text()).toContain("Sender 5");
+  await act(async () => button("Reply details for Sender 5").click());
+  await act(async () => button("No reply needed").click());
+  expect(markHandled).toHaveBeenLastCalledWith({
+    threadKey: "thread-5",
+    throughIncomingAt: "2026-12-15T10:00:00Z",
+  });
+  expect(text()).toContain("Today6");
+  expect(text()).toContain("Sender 0");
+  expect(text()).not.toContain("Sender 5");
+});
+
 it("lists everything waiting on the recruiter in one Today count and opens each", async () => {
   readToday.mockResolvedValue(
     today([
@@ -345,10 +386,11 @@ it("lists everything waiting on the recruiter in one Today count and opens each"
   expect(list.children).toHaveLength(3);
   await act(async () => button("Send first email to Ben").click());
   expect(onNavigate).toHaveBeenCalledWith("/app/g/g2?view=conversation&m=msg-1");
-  await act(async () => button("wrote back").click());
+  await act(async () => button("Casey").click());
   expect(onNavigate).toHaveBeenLastCalledWith(
     "/app?view=inbox&role=role-thread-g1&mailThread=thread-key&mailMessage=m1",
   );
+  await act(async () => button("Reply details for Casey <casey@example.com>").click());
   await act(async () => button("No reply needed").click());
   expect(markHandled).toHaveBeenCalledWith({
     threadKey: "thread-key",

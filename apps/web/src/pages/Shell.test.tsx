@@ -851,7 +851,7 @@ it("unifies an exact canonical CRM role with its native conversation while keepi
   const nav = container!.querySelector('nav[aria-label="Role conversations"]')!;
   const rows = [...nav.querySelectorAll<HTMLButtonElement>(".hire-role-button")];
   expect(rows.map((button) => button.textContent)).toEqual([
-    "All roles",
+    "Across all roles",
     "Recruiting crew",
     "Existing role · Example client",
   ]);
@@ -4949,15 +4949,45 @@ describe("Composer", () => {
     expect(container?.querySelector("[data-testid='mention-chip']")?.textContent).toContain("Bob");
     expect(container?.textContent).not.toContain("Follow up");
   });
-  it("shows the suggested next message as gray text and Tab fills it in", () => {
-    const textarea = renderComposer(vi.fn(), { suggestion: "Find 20 more" });
+  it.each(["Tab", " "])("fills a suggested draft with %j without sending", (key) => {
+    const onSend = vi.fn();
+    const textarea = renderComposer(onSend, { suggestion: "Find 20 more" });
     expect(textarea.placeholder).toBe("Find 20 more");
     act(() =>
       textarea.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
       ),
     );
     expect(textarea.value).toBe("Find 20 more");
+    expect(onSend).not.toHaveBeenCalled();
+    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    act(() => {
+      textarea.dispatchEvent(space);
+    });
+    expect(space.defaultPrevented).toBe(false);
+  });
+
+  it("dismisses per message and never replaces an attachment or an accepted draft", () => {
+    const onSend = vi.fn();
+    const textarea = renderComposer(onSend, { suggestion: "Remote", suggestionMessageId: "q1" });
+    const fill = () => container?.querySelector<HTMLButtonElement>("button[aria-keyshortcuts]");
+    act(() => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(fill()).toBeNull();
+    rerenderComposer({
+      suggestionMessageId: "q2",
+      pendingAttachments: [
+        { id: "a", threadKey: "bot:bot-1", file: new File(["notes"], "notes.txt") },
+      ],
+    });
+    expect(fill()).toBeNull();
+    rerenderComposer({ pendingAttachments: [] });
+    act(() => fill()!.click());
+    rerenderComposer({ suggestion: "Office", suggestionMessageId: "q3" });
+    expect(textarea.value).toBe("Remote");
+    expect(fill()).toBeNull();
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("styles a pasted link in the draft and still sends it with Enter", async () => {

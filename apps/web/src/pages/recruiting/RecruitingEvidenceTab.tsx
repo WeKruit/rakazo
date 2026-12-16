@@ -342,6 +342,27 @@ export function RecruitingEvidenceTab({
           ) : null}
           {contactsView ? (
             <ContactsTab
+              onClearFilters={
+                candidateFilters.query?.trim() ||
+                candidateFilters.rankingGroup ||
+                candidateFilters.state ||
+                candidateFilters.shortlisted ||
+                candidateFilters.starred ||
+                candidateFilters.sourceEffectId ||
+                candidatePage?.search
+                  ? () => setCandidateFilters(({ sort }) => ({ sort, search: "all" }))
+                  : undefined
+              }
+              directory={{
+                page: model.contactPageIndex,
+                onPage: (page) =>
+                  setCandidateList((current) => ({ ...current, contactPage: page + 1 })),
+                layout: {
+                  view: candidateView,
+                  change: (next) =>
+                    setCandidateList((current) => ({ ...current, candidateView: next })),
+                },
+              }}
               selectionActions={{ roleTitle: workspace.role.title, onAskChat: model.onAskChat }}
               onImport={onImportFile}
               onAddCandidate={onAddCandidate}

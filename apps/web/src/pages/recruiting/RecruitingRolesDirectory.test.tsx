@@ -328,3 +328,33 @@ it("closes a role from its record and reopens it from Closed", async () => {
   expect(restore).toHaveBeenCalledWith({ groupId: "group-1" });
   expect(changed).toHaveBeenCalledTimes(2);
 });
+
+it("restores the filtered page on returning to its history entry without exposing client text in the URL", async () => {
+  const mount = async (key: string, scope: string) => {
+    await act(async () =>
+      root.render(
+        <Routed>
+          <RecruitingRolesDirectory
+            key={key}
+            {...base}
+            spaceId="space"
+            readCacheScope={scope}
+            onNavigate={vi.fn()}
+          />
+        </Routed>,
+      ),
+    );
+    await settle();
+  };
+  await mount("first", "one");
+  await type("Role 0");
+  await act(async () =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === "Next")!.click(),
+  );
+  expect(location).toBe("/app?view=roles");
+  await mount("return", "one");
+  expect(container.querySelector("input")!.value).toBe("Role 0");
+  expect(container.textContent).toContain("Role 025");
+  await mount("different-user", "two");
+  expect(container.querySelector("input")!.value).toBe("");
+});

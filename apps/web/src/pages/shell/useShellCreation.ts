@@ -8,6 +8,7 @@ import { scheduleFocusPrompt } from "../../lib/focus-prompt";
 import { revokePendingAttachmentPreviews } from "../../lib/pending-attachments";
 import type { Panel } from "../../lib/right-panel-state";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
+import { announceRosterChange } from "../../lib/saved-shell";
 import { errorText } from "../../lib/user-error";
 import type { PendingAttachment } from "../shell/Composer";
 import type { useShellMessages } from "./useShellMessages";
@@ -300,7 +301,10 @@ export function useShellCreation({
   function restoreGroup(groupId: string) {
     return rpc.groups
       .restore({ groupId })
-      .then(() => refreshBots(true))
+      .then(() => {
+        announceRosterChange(userId, bootstrapMe?.spaceId);
+        return refreshBots(true);
+      })
       .catch((error) => setSendError(errorText(error, t`Could not continue`)));
   }
 

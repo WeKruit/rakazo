@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
+import { DRAFT_WINDOW, suggestionModel } from "./agent-session/claude-prompt-suggestion.js";
+import { deploymentProviderKey } from "./deployment-model.js";
 import { localBaseUrl } from "./pi-local-provider.js";
 import { listPiCatalog } from "./pi-models.js";
 import { voiceCatalogEntry } from "./voice-factory.js";
@@ -50,4 +52,24 @@ function recipientName(provider: string, use: AiDataUse) {
   if (use === "voice") return voiceCatalogEntry(provider)?.name ?? provider;
   if (provider === "cursor") return "Cursor";
   return listPiCatalog().find((entry) => entry.provider === provider)?.providerName ?? provider;
+}
+
+/** API disclosure and worker checks bind the same provider and model, with no fallback. */
+export function recruitingDraftModel() {
+  const model = suggestionModel(process.env.RAKAZO_REPLY_SUGGESTIONS ?? "openai");
+  if (!model) return null;
+  const recipient = aiRecipient({
+    provider: model.provider,
+    modelId: model.id,
+    use: "model",
+  });
+  if (!recipient) return null;
+  // Chat consent alone must never opt someone into sharing history for predictions.
+  const detail = `${model.id} · Tab suggestions share up to ${DRAFT_WINDOW} recent text messages in this chat with OpenAI. These can include candidate details.`;
+  const key = createHash("sha256")
+    .update(JSON.stringify([recipient.key, detail]))
+    .digest("hex");
+  // The deployment's own key for this vendor serves accounts without their own connection.
+  const hosted = Boolean(deploymentProviderKey(model.provider));
+  return { model, hosted, recipient: { ...recipient, purpose: "draft" as const, detail, key } };
 }

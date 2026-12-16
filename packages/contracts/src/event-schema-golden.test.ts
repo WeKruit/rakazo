@@ -99,6 +99,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   43: "807a15ccef6332de5160de90b4de1bd6c72fc1b993774348037629e9436d55e0",
   // 44: interview_outcome block, the outcome card a role posts after one of its interviews ends.
   44: "8dad779be84c674aef2f9562a4f0bafe76052444cfbbff9cb6552a91caf05068",
+  // 45: optional suggestedReply on ask blocks (an editable predicted answer, never an answer).
+  45: "eac0eb2e8592c30023ce1d3c2bb222e87ce4e34d75aae303cc54ea5630047025",
 };
 
 const OLD_ROWS: unknown[] = [

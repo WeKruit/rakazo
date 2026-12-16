@@ -6,6 +6,7 @@ import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import { createRecruitingRole } from "./recruiting.js";
 import { createRepos } from "./repos.js";
+import { BotSectionNameConflictError } from "./scope.js";
 
 const url = process.env.DATABASE_URL;
 const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(url).hostname);
@@ -123,6 +124,27 @@ suite("bounded lists with 1000 synthetic rows (local PostgreSQL)", () => {
     const second = await repos.createBotSection(actor, { botId: `${suffix}-1`, name: "creatify" });
     expect(second).toMatchObject({ id: first.id, name: "Creatify" });
     expect(await prisma.botSection.count({ where: { spaceId: actor.spaceId } })).toBe(1);
+  });
+  it("does not file a role under an arbitrary legacy case variant", async () => {
+    const repos = createRepos(prisma);
+    const target = { botId: `${suffix}-2` };
+    await prisma.botSection.createMany({
+      data: ["Cedar", "CEDAR"].map((name, position) => ({
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        name,
+        position: position + 2,
+      })),
+    });
+    await expect(repos.createBotSection(actor, { ...target, name: "cedar" })).rejects.toThrow(
+      BotSectionNameConflictError,
+    );
+    expect(await prisma.bot.findUnique({ where: { id: target.botId } })).toMatchObject({
+      sectionId: null,
+    });
+    expect(await repos.createBotSection(actor, { ...target, name: "Cedar" })).toMatchObject({
+      name: "Cedar",
+    });
   });
   it("measures candidate membership lookup without materializing the 1000-row role", async () => {
     const where = { roleId, role: { spaceId: actor.spaceId, userId: actor.userId } };

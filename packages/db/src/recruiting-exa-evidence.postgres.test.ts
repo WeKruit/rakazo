@@ -3048,6 +3048,25 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       return effect.id;
     };
     const effects = await Promise.all(keys.map(make));
+    // Persist the search rows as well as the assessments. A LinkedIn key without a
+    // search occurrence is a saved contact and cannot exercise the candidate counts.
+    const artifact = await prisma.artifact.create({
+      data: {
+        userId, spaceId, groupId: f.thread.groupId, name: "history.json",
+        mimeType: "application/json", hash: "a".repeat(64), size: 2, storageKey: `history/${suffix}`,
+      },
+    });
+    await prisma.recruitingCandidatePage.create({
+      data: {
+        effectId: effects[0]!, roleId, roleRevisionId: f.role.revision.id,
+        artifactId: artifact.id, artifactHash: artifact.hash, observedAt: new Date(), rowCount: keys.length,
+      },
+    });
+    await prisma.recruitingCandidateOccurrence.createMany({
+      data: keys.map((candidateKey, rowIndex) => ({
+        pageId: effects[0]!, roleId, rowIndex, candidateKey, issues: [],
+      })),
+    });
     await prisma.recruitingCalibrationRound.create({
       data: { roleId, round: 1, candidateKeys: keys, effectId: effects[0]!, ownerBotId: botId },
     });
@@ -3100,7 +3119,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       contacts: 1,
       stageTestContacts: ["Test"],
       qualifying: 1,
-      pending: keys.length - 1,
+      notCounting: keys.length - 1,
       shownInChat: keys.length,
       countedForRequest: 1,
     });

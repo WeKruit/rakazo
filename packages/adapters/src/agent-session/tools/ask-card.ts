@@ -51,9 +51,24 @@ function redactedActions(actions: readonly AskAction[], values: Parameters<typeo
 export interface AskCard {
   toolCallId?: string;
   text: string;
+  suggestedReply?: string;
   actions?: AskAction[];
   multiple?: boolean;
   requestedSchema?: AskRequestedSchema;
+}
+
+/** Optional display data only. Never put a prediction in the offered actions or checkpoint. */
+export function questionDraft(card: AskCard, secrets: string[]): { suggestedReply?: string } {
+  const text = card.suggestedReply?.trim();
+  if (
+    !text ||
+    text.length > 200 ||
+    card.multiple ||
+    card.requestedSchema ||
+    !card.actions?.length ||
+    containsSecret(text, secrets)
+  ) return {};
+  return { suggestedReply: text };
 }
 
 /** The placeholder session-host.ts looks for: the card's answer takes its place. */
@@ -88,6 +103,7 @@ export async function showAskCard(
         text: safeText,
         status: "pending",
         actions: safeActions,
+        ...questionDraft(card, secrets.values),
         ...(card.multiple && safeActions?.length ? { multiple: true } : {}),
         requestedSchema: card.requestedSchema,
       },
@@ -115,7 +131,7 @@ export async function showAskCard(
 export async function postHeldOpenQuestion(
   services: BuiltinServices,
   env: BuiltinOperation,
-  card: { toolCallId?: string; text: string; actions: AskAction[]; multiple?: boolean },
+  card: AskCard & { actions: AskAction[] },
 ): Promise<boolean> {
   const { deps } = services;
   const { run, bot, thread, secrets } = env;
@@ -128,6 +144,7 @@ export async function postHeldOpenQuestion(
       status: "pending",
       heldOpen: true,
       actions: redactedActions(card.actions, secrets.values),
+      ...questionDraft(card, secrets.values),
       ...(card.multiple ? { multiple: true } : {}),
     },
   ]);

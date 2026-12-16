@@ -12,6 +12,7 @@ import { lazyOverlay } from "../../components/LazyOverlay";
 import { withFeatureMessages } from "../../lib/i18n";
 import { rightPanelStorageKey } from "../../lib/right-panel-state";
 import { rpc, selectedSpaceId, selectSpace } from "../../lib/rpc";
+import { announceRosterChange } from "../../lib/saved-shell";
 import { errorText } from "../../lib/user-error";
 import { TabLoading } from "../recruiting/shared";
 import { FALLBACK_BOT_COLOR } from "../shell/constants";
@@ -275,7 +276,10 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
                 ? rpc.bots.archive({ botId: contextBot.id })
                 : rpc.groups.archive({ groupId: contextGroup!.id });
               void request
-                .then(() => refreshBots(true))
+                .then(() => {
+                  announceRosterChange(userId, bootstrapMe?.spaceId);
+                  return refreshBots(true);
+                })
                 .catch((error) => setSendError(errorText(error, t`Could not continue`)));
             }}
             onDelete={() => {
@@ -612,6 +616,8 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
             usage={usage}
             onUsageOpen={refreshUsage}
             initialSection={settingsSection}
+            onSectionChange={model.selectSettingsTab}
+            onDraftRevoked={model.clearDraftPredictions}
             isDeploymentOwner={bootstrapMe?.isDeploymentOwner === true}
             billingEnabled={bootstrapMe?.billingEnabled === true}
             sandboxProvider={bootstrapMe?.sandboxProvider}

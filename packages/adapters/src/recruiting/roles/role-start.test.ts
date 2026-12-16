@@ -1,9 +1,17 @@
-import { createThreadMessageInTransaction } from "@rakazo/db";
+import { createBotSectionInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { copyRecruiterMessageToRole } from "./role-start.js";
+import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
 
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/db")>()),
+  lockSpaceForContentCreation: vi.fn(),
+  createGroupInTransaction: vi.fn(async () => ({
+    id: "group",
+    sectionId: null,
+    thread: { id: "t-role", activeRecruitingRoleId: null },
+  })),
+  openRecruitingRoleInTransaction: vi.fn(async () => ({ role: { id: "role" } })),
+  createBotSectionInTransaction: vi.fn(async () => ({ id: "section", name: "Cedar" })),
   withTransactionRetry: (fn: () => unknown) => fn(),
   createThreadMessageInTransaction: vi.fn(async (_tx: unknown, input: { blocks: unknown }) => ({
     id: "msg-role",
@@ -45,6 +53,44 @@ const mine = {
   externalTranscriptFor: null,
 };
 const copiedBlocks = () => vi.mocked(createThreadMessageInTransaction).mock.lastCall?.[1].blocks;
+
+describe("openRoleGroup", () => {
+  const request = { ...run, title: "Engineer", askedMessageId: mine.id, botIds: ["bot-main"] };
+
+  function opening() {
+    const tx = {
+      message: { findMany: async () => [{ ...mine, blocks: [{ kind: "text", text: "JD" }] }] },
+      $queryRaw: async () => [],
+    };
+    const prisma = { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
+    return { tx, prisma: prisma as unknown as Parameters<typeof openRoleGroup>[0] };
+  }
+
+  beforeEach(() => vi.mocked(createBotSectionInTransaction).mockClear());
+
+  it("files the named employer before committing the opening and returns its canonical name", async () => {
+    const { tx, prisma } = opening();
+    const result = await openRoleGroup(prisma, { ...request, client: "cedar" });
+    expect(createBotSectionInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ userId: "u", spaceId: "s" }),
+      { groupId: "group", name: "cedar" },
+    );
+    expect(result.client).toBe("Cedar");
+  });
+
+  it("does not silently open an unfiled role after a failed client write", async () => {
+    const { prisma } = opening();
+    vi.mocked(createBotSectionInTransaction).mockRejectedValueOnce(new Error("client conflict"));
+    await expect(openRoleGroup(prisma, { ...request, client: "cedar" })).rejects.toThrow("client conflict");
+  });
+
+  it("leaves an unnamed brief unfiled", async () => {
+    const { prisma } = opening();
+    await expect(openRoleGroup(prisma, request)).resolves.toMatchObject({ client: null });
+    expect(createBotSectionInTransaction).not.toHaveBeenCalled();
+  });
+});
 
 describe("copyRecruiterMessageToRole", () => {
   beforeEach(() => vi.mocked(createThreadMessageInTransaction).mockClear());

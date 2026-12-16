@@ -116,6 +116,8 @@ export const ThreadProgressPayloadSchema = RunTimingSchema.extend({
 export type ThreadProgressPayload = z.infer<typeof ThreadProgressPayloadSchema>;
 
 export const ThreadSuggestionPayloadSchema = z.object({
+  /** Exact public reply. Older suggestion events only carried a run id. */
+  messageId: Id.optional(),
   text: z.string().min(1).max(200),
   /** A suggested answer to the card the run is waiting on, not a next message after a reply. */
   card: z.literal(true).optional(),
@@ -380,6 +382,17 @@ export const AskUserInputSchema = z.union([
       .min(2)
       .max(4)
       .refine((values) => new Set(values.map(askOptionLabel)).size === values.length),
+    suggestedReply: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "Single choice only: the complete reply the recruiter's recent words clearly imply, in " +
+          "their language and voice, keeping conditions and scope. Omit when unsure, for approvals, " +
+          "sends, spending, secrets or candidate decisions, or to assume they agree with your pick.",
+      ),
     multiple: AskMultiple.optional(),
     keepWorking: z.literal(true).optional(),
   }),
@@ -516,6 +529,8 @@ export type ViewBlock = z.infer<typeof ViewBlockSchema>;
 export const AskBlockSchema = z
   .object({
     kind: z.literal("ask"),
+    /** Editable draft generated with this question. It never counts as an answer. */
+    suggestedReply: z.string().trim().min(1).max(200).optional(),
     text: z.string(),
     /** Original model tool call which displayed this card. */
     toolCallId: Id.optional(),
@@ -1065,7 +1080,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 44;
+export const EVENT_FORMAT_VERSION = 45;
 
 export const ProductEventSchema = z
   .object({

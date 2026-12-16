@@ -2,11 +2,12 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { Group, RecruitingTodayItem, RecruitingTodayOutput } from "@rakazo/contracts";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from "@rakazo/ui-web";
 import { Check, ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ListPager } from "../../components/ListPager";
 import { hasCardDraft, listStartedDrafts, type StartedDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
-import { roleCandidateProfilePath } from "./roleCandidates";
 import { RetryNotice } from "./RetryNotice";
+import { roleCandidateProfilePath } from "./roleCandidates";
 import { useKeyedRead } from "./shared";
 
 type Reminder = Extract<RecruitingTodayItem, { kind: "reminder" }>;
@@ -20,6 +21,133 @@ export function emailThreadHref(roleId: string, threadKey: string, messageId?: s
     mailThread: threadKey,
     ...(messageId ? { mailMessage: messageId } : {}),
   })}`;
+}
+
+type Reply = Extract<RecruitingTodayItem, { kind: "reply" }>;
+const REPLIES_PER_PAGE = 5;
+const replyKey = (item: Reply) => `reply:${item.roleId}:${item.threadKey}`;
+
+/** Preserve the server's oldest-first order without pushing pending decisions off screen. */
+function ReplyQueue({
+  pageKey,
+  replies,
+  saving,
+  onNavigate,
+  onHandle,
+}: {
+  pageKey?: string;
+  replies: Reply[];
+  saving?: string;
+  onNavigate: (href: string) => void;
+  onHandle: (reply: Reply) => void;
+}) {
+  const { t } = useLingui();
+  const [page, setPage] = useState(() => {
+    if (!pageKey) return 0;
+    try {
+      const saved = Number(sessionStorage.getItem(pageKey));
+      return Number.isSafeInteger(saved) && saved > 0 ? saved : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [expanded, setExpanded] = useState<string>();
+  const pageCount = Math.ceil(replies.length / REPLIES_PER_PAGE);
+  const shown = Math.min(page, pageCount - 1);
+  if (page !== shown) setPage(shown);
+  // Store only the page number, never a sender, message or thread identifier.
+  useEffect(() => {
+    if (!pageKey) return;
+    try {
+      if (shown > 0) sessionStorage.setItem(pageKey, String(shown));
+      else sessionStorage.removeItem(pageKey);
+    } catch {
+      // The queue still works in memory when browser storage is unavailable.
+    }
+  }, [pageKey, shown]);
+  const start = shown * REPLIES_PER_PAGE;
+  return (
+    <li className="min-w-0 py-2">
+      <h3 className="flex flex-wrap items-baseline justify-between gap-x-2 px-2 text-sm font-semibold">
+        <Plural value={replies.length} one="# reply to review" other="# replies to review" />
+        <span className="text-xs font-normal text-muted-foreground">
+          <Trans>Received · oldest first</Trans>
+        </span>
+      </h3>
+      <ul className="divide-y divide-border">
+        {replies.slice(start, start + REPLIES_PER_PAGE).map((item) => {
+          const key = replyKey(item);
+          const from = item.from || t`Someone`;
+          const open = expanded === key;
+          return (
+            <li key={key} className="min-w-0">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-2 py-2 text-start hover:bg-muted sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
+                  onClick={() =>
+                    onNavigate(emailThreadHref(item.roleId, item.threadKey, item.providerMessageId))
+                  }
+                >
+                  <span className={open ? "wrap-anywhere text-sm font-medium" : "truncate text-sm font-medium"} dir="auto" title={from}>
+                    {from}
+                  </span>
+                  <span
+                    className={`col-span-full row-start-2 wrap-anywhere text-sm text-muted-foreground sm:col-span-1 sm:row-start-auto ${open ? "" : "line-clamp-2 sm:line-clamp-1"}`}
+                    dir="auto"
+                    title={item.roleTitle}
+                  >
+                    {item.roleTitle}
+                  </span>
+                  <time dateTime={item.at} title={when(item.at)} className="text-xs tabular-nums text-muted-foreground">
+                    <span className="sm:hidden">
+                      {new Date(item.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    </span>
+                    <span className="hidden sm:inline">{when(item.at)}</span>
+                  </time>
+                </button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t`Reply details for ${from}`}
+                  aria-expanded={open}
+                  onClick={() => setExpanded(open ? undefined : key)}
+                >
+                  <ChevronRight className={open ? "rotate-90" : undefined} aria-hidden="true" />
+                </Button>
+              </div>
+              {open ? (
+                <div className="flex flex-col items-start gap-2 rounded-md bg-muted px-2 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 wrap-anywhere sm:flex-1">
+                    {item.subject ? <p dir="auto">{item.subject}</p> : null}
+                    <time dateTime={item.at} className="text-xs text-muted-foreground sm:hidden">
+                      {when(item.at)}
+                    </time>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={saving === key}
+                    onClick={() => onHandle(item)}
+                  >
+                    <Trans>No reply needed</Trans>
+                  </Button>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      <ListPager
+        page={shown}
+        pageCount={pageCount}
+        onPage={(next) => {
+          setExpanded(undefined);
+          setPage(next);
+        }}
+      />
+    </li>
+  );
 }
 
 const when = (value: string) =>
@@ -61,7 +189,7 @@ export function TodayList({
     item.kind === "reminder"
       ? item.reminder.id
       : item.kind === "reply"
-        ? `reply:${item.roleId}:${item.threadKey}`
+        ? replyKey(item)
         : item.kind === "failed_send"
           ? `failed_send:${item.effectId}`
           : `card:${item.messageId}`;
@@ -75,6 +203,7 @@ export function TodayList({
     );
   const data: RecruitingTodayOutput | undefined = read.data;
   const now = shown(data?.now ?? []);
+  const replies = now.filter((item) => item.kind === "reply");
   const later = shown(data?.later ?? []) as Reminder[];
   const unavailable = data?.unavailable ?? [];
   const starred = (data?.starredWithoutNextStep ?? []).filter(
@@ -202,8 +331,8 @@ export function TodayList({
           </Button>
         </li>
       );
-    const key = keyOf(item);
-    if (item.kind === "failed_send")
+    if (item.kind === "failed_send") {
+      const key = keyOf(item);
       return (
         <li key={key} className="flex items-center gap-2 px-2 py-1.5">
           <button
@@ -214,7 +343,10 @@ export function TodayList({
             <p className="truncate text-sm" dir="auto">
               {item.title ?? item.groupName}
             </p>
-            <p className="flex items-center gap-2 truncate text-xs text-muted-foreground" dir="auto">
+            <p
+              className="flex items-center gap-2 truncate text-xs text-muted-foreground"
+              dir="auto"
+            >
               <Badge variant="destructive">
                 <Trans>Didn't send · see why</Trans>
               </Badge>
@@ -237,40 +369,25 @@ export function TodayList({
           </Button>
         </li>
       );
-    const from = item.from || t`Someone`;
+    }
+    // The read model supplies one contiguous block of replies between reminders and failures.
+    if (item !== replies[0]) return null;
     return (
-      <li key={key} className="flex items-center gap-2 px-2 py-1.5">
-        <button
-          type="button"
-          className="min-w-0 flex-1 text-start"
-          onClick={() =>
-            onNavigate(emailThreadHref(item.roleId, item.threadKey, item.providerMessageId))
-          }
-        >
-          <p className="truncate text-sm" dir="auto">
-            <Trans>{from} wrote back</Trans>
-            {item.subject ? <span className="text-muted-foreground"> · {item.subject}</span> : null}
-          </p>
-          <p className="truncate text-xs text-muted-foreground" dir="auto">
-            {when(item.at)} · {item.roleTitle}
-          </p>
-        </button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={saving === key}
-          onClick={() =>
-            save(key, () =>
-              rpc.recruiting.today.markHandled({
-                threadKey: item.threadKey,
-                throughIncomingAt: item.at,
-              }),
-            )
-          }
-        >
-          <Trans>No reply needed</Trans>
-        </Button>
-      </li>
+      <ReplyQueue
+        key={JSON.stringify([scope, project])}
+        pageKey={scope ? `rakazo:today:page:${JSON.stringify([scope, project])}` : undefined}
+        replies={replies}
+        saving={saving}
+        onNavigate={onNavigate}
+        onHandle={(reply) =>
+          save(replyKey(reply), () =>
+            rpc.recruiting.today.markHandled({
+              threadKey: reply.threadKey,
+              throughIncomingAt: reply.at,
+            }),
+          )
+        }
+      />
     );
   }
 
@@ -317,9 +434,7 @@ export function TodayList({
     const role = roleGroups.get(draft.roleId);
     if (!role) return null;
     const href =
-      draft.kind === "review"
-        ? conversationHref(role.id)
-        : personHref(role.id, draft.candidateKey);
+      draft.kind === "review" ? conversationHref(role.id) : personHref(role.id, draft.candidateKey);
     return (
       <li key={`${draft.kind}:${draft.roleId}:${index}`}>
         <Button
@@ -354,9 +469,13 @@ export function TodayList({
     <Card size="sm">
       <CardHeader>
         <CardTitle>
-          <h2>
+          <h2 className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold">
             <Trans>Today</Trans>
-            {data ? <span className="ms-2 text-muted-foreground">{now.length}</span> : null}
+            {data && (replies.length === 0 || replies.length !== now.length) ? (
+              <span className="text-sm font-medium tabular-nums">
+                {now.length} <Trans>awaiting action</Trans>
+              </span>
+            ) : null}
           </h2>
         </CardTitle>
       </CardHeader>
@@ -384,7 +503,9 @@ export function TodayList({
               </p>
             ) : null}
             {now.length ? (
-              <ul aria-label={t`Today`}>{now.map(row)}</ul>
+              <ul aria-label={t`Today`} className="divide-y divide-border">
+                {now.map(row)}
+              </ul>
             ) : unavailable.length ? null : (
               <p className="px-2 text-sm text-muted-foreground">
                 <Trans>Nothing needs you right now.</Trans>
