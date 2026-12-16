@@ -5,7 +5,15 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
+/** An earlier pick of a stack, sent with its last pick as one answer. */
+export type StackPick = { message: ThreadMessage; answer: AskAnswer };
 type Answer = (message: ThreadMessage, answer: AskAnswer, username?: string) => Promise<void>;
+type SendAnswer = (
+  message: ThreadMessage,
+  answer: AskAnswer,
+  username?: string,
+  together?: readonly StackPick[],
+) => Promise<void>;
 type Pick = { answer: AskAnswer; username?: string };
 
 const ask = (message: ThreadMessage) => message.blocks.find((block) => block.kind === "ask");
@@ -22,8 +30,8 @@ function pickLabel(message: ThreadMessage, answer: AskAnswer): string {
 /**
  * Questions one turn left open together, as a stack of pages (the Claude apps' multi-question
  * card, Claude Agent SDK AskUserQuestion with several questions): one question shows at a time,
- * a pick turns to the next page, and the picks are sent together once every question has one,
- * each through its own card's answer path, in order.
+ * a pick turns to the next page, and once every question has one the picks are sent together as
+ * one answer, so the agent reads them in one turn.
  */
 export function QuestionStack({
   messages,
@@ -31,7 +39,7 @@ export function QuestionStack({
   renderPage,
 }: {
   messages: ThreadMessage[];
-  onAnswer: Answer;
+  onAnswer: SendAnswer;
   renderPage: (message: ThreadMessage, answer: Answer) => ReactNode;
 }) {
   const { t } = useLingui();
@@ -45,10 +53,13 @@ export function QuestionStack({
   const sendAll = async (all: Record<string, Pick>) => {
     setSending(true);
     try {
-      for (const message of messages) {
-        const pick = all[message.id];
-        if (pick && waiting(message)) await onAnswer(message, pick.answer, pick.username);
-      }
+      const sent = messages.filter((message) => all[message.id] && waiting(message));
+      const last = sent.at(-1);
+      if (!last) return;
+      const together = sent
+        .slice(0, -1)
+        .map((message) => ({ message, answer: all[message.id]!.answer }));
+      await onAnswer(last, all[last.id]!.answer, all[last.id]!.username, together);
     } finally {
       setSending(false);
     }

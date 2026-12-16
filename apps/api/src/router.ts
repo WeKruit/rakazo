@@ -192,7 +192,6 @@ import {
   AttachmentValidationError,
   CALL_CLIENT_NONCE_PREFIX,
   clampCatalogThinkingLevel,
-  closedAskClientNonce,
   containsSecret,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
@@ -229,7 +228,6 @@ import {
   deleteUnreferencedCredentialSecret,
   ensurePlatformServices,
   ensureRecruitingWorkspace,
-  findClosedAskAnswer,
   findDefaultModelCredential,
   findDefaultVoiceCredential,
   findModelCredential,
@@ -272,7 +270,6 @@ import {
   readSavedRoleInterest,
   readSentPeople,
   readRecruitingSearchQuality,
-  recordClosedAskAnswer,
   recordDesktopActivity,
   recruitingContactFacets,
   recruitingCrmConversationId,
@@ -308,6 +305,7 @@ import { logClientError } from "./client-errors.js";
 import { createAgentSkillsService } from "./agent-skills.js";
 import type { createPoolQuery } from "./admin-pool-query.js";
 import { aiConsentStatus, allowAiConsent } from "./ai-consent.js";
+import { answerClosedAsks } from "./closed-ask-answers.js";
 import {
   ArtifactListCursorError,
   buildUserMessageBlocks,
@@ -3373,63 +3371,47 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const answered = await deps.events.answerRunInput({
-          spaceId: context.actor.spaceId,
-          threadId: target.threadId,
-          runId: input.runId,
-          messageId: input.messageId,
-          answeredByUserId: context.actor.userId,
-          answer: input.answer,
-          clientNonce: input.clientNonce,
-          username: input.username,
-        }).catch((error: unknown) => {
-          if (error instanceof CandidateMailReviewPending)
-            throw new ORPCError("CONFLICT", { message: error.message });
-          throw error;
-        });
-        if (!answered) {
-          // The card's paused call can no longer take the press (its run ended or moved on, or
-          // it was answered): the press reaches the agent as the person's words, as typed text
-          // does, replying to the card. Nothing is refused but a secret, which is never text.
-          const card = {
+        // A question stack's picks go together, as one message (answerClosedAsks).
+        const together = input.together ?? [];
+        const answered =
+          together.length === 0 &&
+          (await deps.events.answerRunInput({
+            spaceId: context.actor.spaceId,
             threadId: target.threadId,
             runId: input.runId,
             messageId: input.messageId,
-          };
-          const closed = await findClosedAskAnswer(deps.prisma, {
-            spaceId: context.actor.spaceId,
-            ...card,
+            answeredByUserId: context.actor.userId,
             answer: input.answer,
-          });
-          if (!closed)
+            clientNonce: input.clientNonce,
+            username: input.username,
+          }).catch((error: unknown) => {
+            if (error instanceof CandidateMailReviewPending)
+              throw new ORPCError("CONFLICT", { message: error.message });
+            throw error;
+          }));
+        if (!answered) {
+          const groupId = target.kind === "group" ? target.groupId : null;
+          const seqs = await answerClosedAsks(
+            deps.prisma,
+            { spaceId: context.actor.spaceId, threadId: target.threadId },
+            [...together, { runId: input.runId, messageId: input.messageId, answer: input.answer }],
+            ({ botId, ...message }) =>
+              sendAsActor(context.actor, {
+                ...(groupId
+                  ? { groupId, mentions: [{ kind: "bot" as const, id: botId }] }
+                  : { botId }),
+                ...message,
+              }),
+          );
+          if (!seqs)
             throw new ORPCError("CONFLICT", {
               message: "This prompt is no longer awaiting an answer",
             });
-          if (closed.alreadyApplied) return { ok: true as const };
-          const groupId = target.kind === "group" ? target.groupId : null;
-          await sendAsActor(context.actor, {
-            ...(groupId
-              ? {
-                  groupId,
-                  mentions: [{ kind: "bot" as const, id: closed.botId }],
-                }
-              : { botId: closed.botId }),
-            text: closed.text,
-            replyToMessageId: card.messageId,
-            answeredCard: { messageId: card.messageId, runId: card.runId },
-            clientNonce: closedAskClientNonce(card.messageId),
-          });
-          const seq = await recordClosedAskAnswer(deps.prisma, {
-            spaceId: context.actor.spaceId,
-            ...card,
-            answer: closed,
-          });
-          if (seq !== null) {
-            await deps.events.notify(card.threadId, seq).catch((error) => {
+          for (const seq of seqs) {
+            await deps.events.notify(target.threadId, seq).catch((error) => {
               getLogger().error("closed ask realtime notification", error);
             });
           }
-          return { ok: true as const };
         }
         return { ok: true as const };
       }),

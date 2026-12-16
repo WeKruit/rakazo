@@ -1369,7 +1369,7 @@ async function play(journey, label, owner, mailbox, out) {
       if (reporting && ui) await recordSubsetCards(ui, subsetCards, "active");
       // A card can arrive while Chromium waits for the new role drawer to settle.
       // Resolve actionable IDs after reading the page shown to the recruiter.
-      const cards = (await cardsOpen(rpc)).filter(card => belongsToPlay(card.groupId));
+      const cards = await (ui ? (all) => ui.unpicked(all) : async (all) => all)((await cardsOpen(rpc)).filter(card => belongsToPlay(card.groupId)));
       // What the page showed after Kruit's reply to the last move, for the judge to check claims.
       if (screen && last && !last.screen)
         last.screen = { ...screen, text: screen.text.slice(-2500) };

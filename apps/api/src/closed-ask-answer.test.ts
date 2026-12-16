@@ -187,6 +187,32 @@ describe("answering a card whose wait expired", () => {
     );
   });
 
+  it("sends a question stack's picks as one message replying to its last card", async () => {
+    const { handler, answerRunInput } = setup({ runStatus: "running" });
+    const response = await answer(handler, {
+      botId: "sourcer",
+      answer: "onsite",
+      together: [{ runId: "run-1", messageId: "ask-0", answer: "remote" }],
+    });
+
+    expect(response.status).toBe(200);
+    expect(answerRunInput).not.toHaveBeenCalled();
+    expect(sendThreadMessage).toHaveBeenCalledOnce();
+    expect(sendThreadMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      actor,
+      expect.anything(),
+      {
+        botId: "sourcer",
+        text: "Remote or onsite?: Remote is fine\nRemote or onsite?: Onsite only",
+        replyToMessageId: "ask-1",
+        clientNonce: "closed-ask:ask-1",
+        answeredCard: { messageId: "ask-1", runId: "run-1" },
+      },
+      expect.any(Function),
+    );
+  });
+
   it("passes a press the waiting call could not take on as the person's words", async () => {
     const { handler } = setup({ runStatus: "waiting_input" });
     const response = await answer(handler, { botId: "sourcer", answer: "onsite" });

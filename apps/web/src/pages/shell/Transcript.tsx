@@ -38,6 +38,7 @@ import { createPortal } from "react-dom";
 import { ActiveBotGlyph } from "../../components/ai/CollaborationMarker";
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
+import type { StackPick } from "../../components/QuestionStack";
 import { QuestionStack } from "../../components/QuestionStack";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { JumpToActiveAskContext } from "../../components/InactiveAsk";
@@ -157,7 +158,12 @@ export const Transcript = memo(function Transcript({
   backgroundWork?: readonly BackgroundWorkTiming[];
   onLoadOlder: () => void | Promise<void>;
   onOpenBot: (botId: string) => void;
-  onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string) => Promise<void>;
+  onAnswer: (
+    message: ThreadMessage,
+    text: AskAnswer,
+    username?: string,
+    together?: readonly StackPick[],
+  ) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
   onQuote: (message: ThreadMessage, quote: string) => void;
   onReact: ReactToMessage;
