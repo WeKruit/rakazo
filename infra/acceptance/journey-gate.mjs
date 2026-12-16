@@ -769,6 +769,7 @@ export const INTEGRATIONS = Object.freeze([
   "contact_lookup",
   "email",
   "calendar",
+  "zoom",
   "page_reader",
 ]);
 
@@ -785,7 +786,8 @@ export function journeyIntegrations(journey) {
         ? ["people_search", "judge"]
         : []),
       ...(journey.foundEmail ? ["contact_lookup"] : []),
-      ...(journey.sends ? ["email"] : []),
+      // The real calendar fixture only approves calendar invitations, never a separate email.
+      ...(journey.sends && journey.account !== "realCalendar" ? ["email"] : []),
       ...(journey.calendar ? ["calendar"] : []),
       ...(journey.integrations ?? []),
     ]),

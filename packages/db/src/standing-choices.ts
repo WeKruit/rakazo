@@ -6,6 +6,7 @@ import {
 } from "@rakazo/contracts";
 import { listApprovalRules, removeApprovalRule } from "./approval-rules.js";
 import type { PrismaClient } from "./client.js";
+import { readMeetingLinkChoice } from "./recruiting-meeting-links.js";
 import { listRoutinesDto } from "./routines-read.js";
 
 /** The one account memory file of standing preferences, loaded in full into every run. */
@@ -18,17 +19,24 @@ type Scope = { spaceId: string; userId: string };
 
 type Db = Pick<
   PrismaClient,
-  "actionApprovalRule" | "thread" | "routine" | "memoryDocument" | "recruitingRole"
+  | "actionApprovalRule"
+  | "thread"
+  | "routine"
+  | "memoryDocument"
+  | "recruitingRole"
+  | "recruitingMeetingLinkChoice"
+  | "mcpServer"
 >;
 
 /**
  * Every standing choice the recruiter made, in one read with its scope, for Settings and the
  * agent alike: don't-ask-again send choices (approval rules, P17), scheduled instructions
- * (routines), the account preferences file and each role's own preferences file. A role title means the
+ * (routines), the meeting tool for interview links, the account preferences file and each role's
+ * own preferences file. A role title means the
  * choice holds for that role only; null means every role. Each store keeps owning its records.
  */
 export async function listStandingChoices(prisma: Db, actor: Scope): Promise<StandingChoices> {
-  const [rules, routines, preferences, roles] = await Promise.all([
+  const [rules, routines, preferences, roles, meetingLink] = await Promise.all([
     listApprovalRules(prisma, actor),
     listRoutinesDto(prisma, actor, { allConversations: true }),
     prisma.memoryDocument.findMany({
@@ -61,6 +69,7 @@ export async function listStandingChoices(prisma: Db, actor: Scope): Promise<Sta
         currentRevision: { select: { criteria: true, ideals: true } },
       },
     }),
+    readMeetingLinkChoice(prisma, actor),
   ]);
   const threadIds = [
     ...new Set(routines.flatMap((routine) => (routine.threadId ? [routine.threadId] : []))),
@@ -92,6 +101,7 @@ export async function listStandingChoices(prisma: Db, actor: Scope): Promise<Sta
     threads.flatMap((thread) => (thread.groupId ? [[thread.groupId, thread]] : [])),
   );
   return {
+    meetingLink,
     approvals: rules
       .filter((rule) => rule.effect === "always_allow" && rule.matchKind === "role_send")
       .map((rule) => ({

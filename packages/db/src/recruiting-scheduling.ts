@@ -6,8 +6,10 @@ import type {
   RecruitingSchedulingPrepareInput,
 } from "@rakazo/contracts";
 import {
-  googleEventMeetLink,
+  eventMeetingLink,
+  ExternalMeetingSchema,
   isGoogleMeetUrl,
+  isMeetingLinkUrl,
   RecruitingCrmImportArgsSchema,
   RecruitingSchedulingPlanInputSchema,
   RecruitingSchedulingPlanSchema,
@@ -33,6 +35,7 @@ import { assertSpaceMembership, IsolationError } from "./scope.js";
 import { reviewedCandidateAddresses } from "./recruiting-gmail-contact-addresses.js";
 
 type Tx = Prisma.TransactionClient;
+type Owner = Pick<Actor, "spaceId" | "userId">;
 const KIND = "recruiting_scheduling_plan";
 const LIMIT = 100;
 const obj = (value: unknown): Record<string, unknown> | null =>
@@ -57,25 +60,18 @@ function call(request: unknown) {
     args,
   };
 }
-function successful(effect: { status: string; result: unknown }) {
-  const envelope = obj(effect.result);
+/** Use the same receipt for immediate readback and the saved confirmation check. */
+export function schedulingReceipt(result: unknown) {
+  const envelope = obj(result);
   const body = envelope && mcpObject(envelope);
-  if (
-    effect.status !== "completed" ||
-    !envelope ||
-    envelope.error ||
-    envelope.isError ||
-    envelope.uncertain ||
-    !body ||
-    body.error ||
-    body.status === "error" ||
-    body.isError ||
-    body.uncertain
-  )
-    throw new IsolationError();
-  const value = obj(body.result) ?? body;
-  if (value.error || value.isError || value.uncertain || value.status === "error")
-    throw new IsolationError();
+  const value = obj(body?.result) ?? body;
+  if (!value || [envelope, body, value].some(row =>
+    row?.error || row?.isError || row?.uncertain || row?.status === "error")) return undefined;
+  return value;
+}
+function successful(effect: { status: string; result: unknown }) {
+  const value = effect.status === "completed" && schedulingReceipt(effect.result);
+  if (!value) throw new IsolationError();
   return value;
 }
 async function scope(prisma: PrismaClient, actor: Actor, threadId: string) {
@@ -134,7 +130,7 @@ async function effect(tx: Tx, actor: Actor, threadId: string, id: string) {
 /** The bot holds these tools on this exact, enabled source of its owner. */
 async function grantSource(
   tx: Tx,
-  actor: Actor,
+  actor: Owner,
   source: { resourceId: string; resourceRevision: number },
   botId: string,
   tools: readonly string[],
@@ -170,7 +166,7 @@ async function grantSource(
   )
     throw new IsolationError();
 }
-async function grant(tx: Tx, actor: Actor, row: Awaited<ReturnType<typeof effect>>) {
+async function grant(tx: Tx, actor: Owner, row: Awaited<ReturnType<typeof effect>>) {
   const native = call(row.request);
   await grantSource(tx, actor, native.route, row.run.botId, [native.route.toolName]);
   return native;
@@ -751,7 +747,7 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
     if (uncertain && id === plan.bookingEffectId) {
       // An unknown booking outcome is settled by the calendar itself: a later read of the plan's
       // calendar that shows its event means it was booked.
-      const event = await calendarShows(tx, actor, plan, row.updatedAt);
+      const event = await calendarShows(tx, actor, plan, row);
       if (!event) return "uncertain" as const;
       booked = event;
       return "completed" as const;
@@ -762,12 +758,12 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
     try {
       const body = successful(row);
       if (id === plan.bookingEffectId) {
-        if (!matchesInvitation(plan, body)) return "uncertain" as const;
-        booked = { uid: String(body.id), at: row.updatedAt };
-        if (plan.addGoogleMeetUrl) {
-          // Creating the invitation and generating its Meet link may finish at different times.
-          // Keep the original event identity while waiting. Never create a replacement invitation.
-          const read = await calendarShows(tx, actor, plan, row.updatedAt, booked.uid);
+        const uid = bookingEventId(plan, body);
+        if (!uid) return "uncertain" as const;
+        booked = { uid, at: row.updatedAt };
+        if (plan.addGoogleMeetUrl || plan.externalMeeting) {
+          // Keep the original event identity until a separate read verifies the guests and link.
+          const read = await calendarShows(tx, actor, plan, row, booked.uid);
           if (!read) return "pending" as const;
           if (read.status === "uncertain") return read.status;
           booked.cancelled = read.status === "cancelled";
@@ -851,6 +847,7 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
       }
       return "uncertain" as const;
     } catch {
+      if (id === plan.bookingEffectId && plan.externalMeeting) return "uncertain" as const;
       return "failed" as const;
     }
   };
@@ -904,38 +901,70 @@ export function googleEventArguments(plan: RecruitingSchedulingPlan) {
     notificationLevel: "ALL",
   };
 }
+/** Only the link created after approval may be added to the reviewed invitation. */
+export function googleEventWithMeetingLink(args: Record<string, unknown>, link: string) {
+  const body =
+    typeof args.description === "string" && args.description ? `${args.description}\n\n` : "";
+  return { ...args, location: link, description: `${body}Meeting link: ${link}` };
+}
+
+/** The link sent to Google belongs to the original booking, independent of later preferences. */
+function bookingLink(booking: { result: unknown }) {
+  const link = obj(booking.result)?.bookedMeetingLink;
+  return typeof link === "string" ? link : undefined;
+}
+
+/** A sparse create response still pins the independent read to this particular event. */
+function bookingEventId(plan: RecruitingSchedulingPlan, event: Record<string, unknown>) {
+  if (!plan.externalMeeting && !matchesInvitation(plan, event)) return undefined;
+  return typeof event.id === "string" && event.id.trim() ? event.id : undefined;
+}
+
+/** Keep the offline test calendar's synthetic room out of the public link reader. */
+function hasGoogleMeeting(event: Record<string, unknown>) {
+  if (isGoogleMeetUrl(eventMeetingLink(event))) return true;
+  if (process.env.NODE_ENV !== "test" || typeof event.conferenceUrl !== "string") return false;
+  const room = URL.parse(event.conferenceUrl);
+  return !!room && !room.username && !room.password &&
+    room.origin === "https://meet.example.test" && room.pathname !== "/";
+}
+
+type BookingMatch = { forConfirmation?: true; bookedMeetingLink?: string };
+
 /** The saved event must cover the exact reviewed guests. Calendar may also include its organizer. */
 export function googleEventMatches(
   plan: RecruitingSchedulingPlan,
   event: Record<string, unknown>,
-  options?: { forConfirmation: true },
+  options?: BookingMatch,
 ) {
-  if (plan.addGoogleMeetUrl) {
-    const link = googleEventMeetLink(event);
-    const url = typeof link === "string" && URL.parse(link);
-    if (!url || url.username || url.password || url.pathname === "/") return false;
-    const emulator = process.env.NODE_ENV === "test" && url.origin === "https://meet.example.test";
-    if (!emulator && !isGoogleMeetUrl(link)) return false;
-  }
+  if (plan.addGoogleMeetUrl && !hasGoogleMeeting(event)) return false;
   return matchesInvitation(plan, event, options);
 }
 
 /** Only the missing link is transient. A changed invitation needs review, not another attempt. */
 export function googleMeetPending(plan: RecruitingSchedulingPlan, event: Record<string, unknown>) {
-  return plan.addGoogleMeetUrl && !googleEventMeetLink(event) &&
+  return plan.addGoogleMeetUrl && !eventMeetingLink(event) && !hasGoogleMeeting(event) &&
     matchesInvitation(plan, event, { forConfirmation: true });
 }
 
 function matchesInvitation(
   plan: RecruitingSchedulingPlan,
   event: Record<string, unknown>,
-  options?: { forConfirmation: true },
+  options?: BookingMatch,
 ) {
-  if (plan.invitationBody && event.description !== plan.invitationBody) return false;
+  const invitation = googleEventArguments(plan);
+  if (plan.externalMeeting) {
+    const link = options?.bookedMeetingLink;
+    if (!isMeetingLinkUrl(link) || isGoogleMeetUrl(link)) return false;
+    const expected = googleEventWithMeetingLink(invitation, link);
+    if (
+      eventMeetingLink(event) !== link ||
+      event.location !== expected.location ||
+      event.description !== expected.description
+    ) return false;
+  } else if (plan.invitationBody && event.description !== plan.invitationBody) return false;
   if (!Array.isArray(event.attendees) || event.attendeesOmitted === true) return false;
-  const requested = new Set(
-    googleEventArguments(plan).attendees.map(({ email }) => email.toLowerCase()),
-  );
+  const requested = new Set(invitation.attendees.map(({ email }) => email.toLowerCase()));
   const observed = new Set<string>();
   const organizer = obj(event.organizer)?.email;
   if (
@@ -969,21 +998,22 @@ function matchesInvitation(
   );
 }
 /**
- * The plan's event as a read of its own calendar after `after` shows it (get_event, or a
- * list_events page), newest read first; undefined when no such read shows it.
+ * A later read of the plan's own calendar. Once creation supplied the event UID,
+ * only the newest read of that particular event counts.
  */
 async function calendarShows(
   tx: Tx,
-  actor: Actor,
+  actor: Owner,
   plan: RecruitingSchedulingPlan,
-  after: Date,
+  booking: { updatedAt: Date; result: unknown },
   eventId?: string,
 ): Promise<{ uid: string; at: Date; status?: "uncertain" | "cancelled" } | undefined> {
+  const options = { bookedMeetingLink: bookingLink(booking) };
   const reads = await tx.externalEffect.findMany({
     where: {
       spaceId: actor.spaceId,
       status: "completed",
-      createdAt: { gt: after },
+      createdAt: { gt: booking.updatedAt },
       OR: [{ kind: { endsWith: "get_event" } }, { kind: { endsWith: "list_events" } }],
       run: {
         spaceId: actor.spaceId,
@@ -996,7 +1026,8 @@ async function calendarShows(
       },
     },
     include: { run: true },
-    orderBy: { createdAt: "desc" },
+    // A lost creation reply leaves no UID. Pin the first matching event, never a later copy.
+    orderBy: { createdAt: plan.externalMeeting && !eventId ? "asc" : "desc" },
     take: LIMIT,
   });
   for (const read of reads) {
@@ -1017,14 +1048,15 @@ async function calendarShows(
         const observed = { uid: eventId, at: read.updatedAt };
         if (body.id !== eventId) return { ...observed, status: "uncertain" as const };
         if (body.status === "cancelled") return { ...observed, status: "cancelled" as const };
-        if (googleEventMatches(plan, body)) return observed;
+        if (googleEventMatches(plan, body, options)) return observed;
         if (googleMeetPending(plan, body)) return undefined;
         return { ...observed, status: "uncertain" as const };
       }
+      if (native.route.toolName === "get_event" && native.args.eventId !== body.id) continue;
       const events = native.route.toolName === "get_event" ? [body] : body.events;
       const event = (Array.isArray(events) ? events : [])
         .map(obj)
-        .find((value) => value && googleEventMatches(plan, value));
+        .find((value) => value && googleEventMatches(plan, value, options));
       if (event) return { uid: String(event.id), at: read.updatedAt };
     } catch (error) {
       if (!(error instanceof IsolationError)) throw error;
@@ -1032,6 +1064,54 @@ async function calendarShows(
   }
   return undefined;
 }
+/** Only the original interview can change its meeting. An event with a copied link cannot. */
+export async function readBookedMeeting(
+  prisma: PrismaClient,
+  actor: Owner,
+  calendar: { sourceId: string; sourceRevision: number },
+  eventId: string,
+  link: string,
+) {
+  const scope = { spaceId: actor.spaceId, run: { spaceId: actor.spaceId, userId: actor.userId } };
+  const receipts = await prisma.externalEffect.findMany({
+    where: {
+      ...scope,
+      status: { in: ["completed", "uncertain"] },
+      result: { path: ["bookedMeetingLink"], equals: link },
+      request: { path: ["2", "route", "resourceId"], equals: calendar.sourceId },
+    },
+    select: { id: true, request: true, result: true, status: true, updatedAt: true },
+  });
+  for (const receipt of receipts) {
+    const creation = boundDirectApprovalDetails(receipt.request, "__rakazoCatalogTool");
+    if (
+      creation?.route.connectorId !== "mcp" ||
+      creation.route.toolName !== "create_event" ||
+      creation.route.resourceRevision !== calendar.sourceRevision
+    ) continue;
+    const source = ExternalMeetingSchema.safeParse(obj(receipt.result)?.externalMeeting);
+    if (!source.success) continue;
+    if (receipt.status === "completed") {
+      if (schedulingReceipt(receipt.result)?.id === eventId) return source.data;
+      continue;
+    }
+    // Resolve a lost write response using the same plan and independent read as confirmation.
+    const row = await prisma.externalEffect.findFirst({
+      where: {
+        ...scope, kind: KIND, result: { path: ["bookingEffectId"], equals: receipt.id },
+      },
+      select: { id: true, createdAt: true, request: true, result: true },
+    });
+    if (!row) continue;
+    const plan = projection(row);
+    if (!plan.externalMeeting || stableJsonValue(plan.externalMeeting) !== stableJsonValue(source.data))
+      continue;
+    const read = await calendarShows(prisma, actor, plan, receipt);
+    if (read?.uid === eventId) return source.data;
+  }
+  return undefined;
+}
+
 /**
  * Saves a reviewed plan. The agent's plan belongs to the run that prepared it; the workbench's to
  * the run whose free-time read offered its time.
@@ -1110,6 +1190,11 @@ export async function prepareRecruitingSchedulingPlan(
     threadId: string;
     runId: string;
     calendar: { sourceId: string; sourceRevision: number };
+    /** How the video link is made, resolved from the recruiter's meeting tool and connections. */
+    meeting?: Pick<
+      RecruitingSchedulingPlanInput,
+      "addGoogleMeetUrl" | "externalMeeting" | "meetingLinkFallback"
+    >;
   },
 ) {
   const workspace = await scope(prisma, actor, input.threadId);
@@ -1252,7 +1337,11 @@ export async function prepareRecruitingSchedulingPlan(
     interviewer: input.interviewer,
     ...(input.interviewerIsOrganizer && { interviewerIsOrganizer: true as const }),
     ...(input.invitationBody && { invitationBody: input.invitationBody }),
-    ...(input.addGoogleMeetUrl && { addGoogleMeetUrl: true as const }),
+    ...(input.meeting?.addGoogleMeetUrl && { addGoogleMeetUrl: true as const }),
+    ...(input.meeting?.externalMeeting && { externalMeeting: input.meeting.externalMeeting }),
+    ...(input.meeting?.meetingLinkFallback && {
+      meetingLinkFallback: input.meeting.meetingLinkFallback,
+    }),
     calendar: slot,
     ...(input.guests?.length ? { requests: { guests: input.guests, notes: "" } } : {}),
   };
@@ -1324,15 +1413,18 @@ async function verifyBookingReadback(
     createHash("sha256").update(stableJsonValue(booking.request)).digest("hex")
   )
     throw new IsolationError("The bound booking request changed");
+  // A later calendar read can resolve an uncertain send, never a declined or failed one.
+  if (booking.status !== "completed" && booking.status !== "uncertain") throw new IsolationError();
+  const bookedMeetingLink = bookingLink(booking);
   let booked: { uid: string } | undefined;
   try {
-    const event = successful(booking);
-    if (matchesInvitation(plan, event)) booked = { uid: String(event.id) };
+    const uid = bookingEventId(plan, successful(booking));
+    if (uid) booked = { uid };
   } catch (error) {
     if (!(error instanceof IsolationError)) throw error;
   }
   // A booking whose outcome was unknown counts once its calendar shows the event.
-  booked ??= await calendarShows(tx, actor, plan, booking.updatedAt);
+  booked ??= await calendarShows(tx, actor, plan, booking);
   if (!booked) throw new IsolationError();
   const uidArg = "eventId";
   // A read of A cannot authorize confirmation after A was changed elsewhere. The
@@ -1455,14 +1547,15 @@ async function verifyBookingReadback(
       continue;
     await grant(tx, actor, read);
     const event = successful(read);
-    readback = event.id === booked.uid && googleEventMatches(plan, event, { forConfirmation: true });
+    readback = event.id === booked.uid &&
+      googleEventMatches(plan, event, { forConfirmation: true, bookedMeetingLink });
     break;
   }
   if (!readback)
     throw new IsolationError(
       "Read the booked event with get_event after its last calendar change before sending a confirmation.",
     );
-  return booked.uid;
+  return { verifiedEventId: booked.uid, bookedMeetingLink };
 }
 export async function loadVerifiedRecruitingSchedulingPlan(
   prisma: PrismaClient,
@@ -1670,8 +1763,17 @@ export async function bindRecruitingSchedulingOperation(
       if (other.id === plan.id || fingerprint(other) !== fingerprint(plan) || !otherId) continue;
       const earlier = await tx.externalEffect.findFirst({
         where: { id: otherId, spaceId: actor.spaceId },
-        select: { status: true },
+        select: { status: true, result: true },
       });
+      // A failed link creation never contacted Calendar. A new Meet card still needs approval.
+      if (
+        input.operation === "book" &&
+        other.externalMeeting &&
+        plan.addGoogleMeetUrl &&
+        earlier?.status === "failed" &&
+        obj(earlier.result)?.meetingLinkUnavailable === true &&
+        obj(earlier.result)?.sent === false
+      ) continue;
       // A card nobody answered (or a declined one) never reached the calendar: the new card
       // replaces it, and the old card can no longer be approved.
       if (earlier?.status === "denied") continue;
@@ -1709,7 +1811,9 @@ export async function bindRecruitingSchedulingOperation(
       throw new IsolationError("Only a new reviewed operation may be linked");
     if (plan[key] && plan[key] !== operation.id)
       throw new IsolationError("This plan already has an operation");
-    let verifiedEventId: string | null = null;
+    let verification: { verifiedEventId: string | null; bookedMeetingLink?: string } = {
+      verifiedEventId: null,
+    };
     if (input.operation === "book") {
       if (
         native.route.toolName !== "create_event" ||
@@ -1719,7 +1823,7 @@ export async function bindRecruitingSchedulingOperation(
       )
         throw new IsolationError();
     } else {
-      verifiedEventId = await verifyBookingReadback(
+      verification = await verifyBookingReadback(
         tx,
         actor,
         plan,
@@ -1770,6 +1874,6 @@ export async function bindRecruitingSchedulingOperation(
         },
       }),
     );
-    return { ...boundPlan, verifiedEventId };
+    return { ...boundPlan, ...verification };
   });
 }

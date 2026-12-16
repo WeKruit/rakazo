@@ -11,7 +11,7 @@ export function requireDeploymentOwner(actor: Actor) {
   if (!actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
 }
 
-/** A recruiter adds a server only to connect their own Gmail or Google Calendar (P18). */
+/** A recruiter can connect their own Google Calendar and Zoom (P18). */
 export function assertUserConnection(
   actor: Actor,
   input: { transport: string; endpoint?: string },

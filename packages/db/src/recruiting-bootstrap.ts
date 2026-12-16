@@ -14,6 +14,8 @@ import {
   RECRUITING_GLOBAL_AGENT_NAME,
   RECRUITING_RETIRED_SKILL_NAMES,
   recruitingBotKey,
+  ZOOM_MCP_ENDPOINT,
+  ZOOM_MEETING_TOOLS,
 } from "@rakazo/core";
 import type { Bot, BotMcpServer, CapabilityInstall, McpServer, PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
@@ -897,8 +899,12 @@ export async function ensurePlatformServices(prisma: PrismaClient, actor: Actor)
   for (const slug of PLATFORM_SERVICE_SLUGS) await ensurePlatformService(prisma, actor, slug);
   await ensureAddedTools(prisma, actor);
   await ensureSchedulingCalendar(prisma, actor);
+  await ensureZoomMeetings(prisma, actor);
   await ensureGmailSends(prisma, actor);
 }
+
+type GrantStore = Pick<PrismaClient, "bot" | "botMcpServer">;
+type GrantActor = Pick<Actor, "userId" | "spaceId">;
 
 /**
  * A Google Calendar the recruiter added lets Scheduling and Main book interviews on it, and a
@@ -909,8 +915,8 @@ export async function ensurePlatformServices(prisma: PrismaClient, actor: Actor)
  * ask for the connection. Adds only missing grants and missing tools; nothing else changes.
  */
 async function ensureGrants(
-  prisma: PrismaClient,
-  actor: Actor,
+  prisma: GrantStore,
+  actor: GrantActor,
   input: { roleKeys: readonly string[]; servers: { id: string }[]; tools: readonly string[] },
 ): Promise<void> {
   const scope = { spaceId: actor.spaceId, userId: actor.userId };
@@ -971,6 +977,30 @@ async function ensureSchedulingCalendar(prisma: PrismaClient, actor: Actor): Pro
     roleKeys: ["scheduling", "main"],
     servers,
     tools: GOOGLE_CALENDAR_SCHEDULING_TOOLS,
+  });
+}
+
+/** A Zoom the recruiter connected makes interview links when Scheduling or Main books. */
+async function ensureZoomMeetings(prisma: PrismaClient, actor: Actor): Promise<void> {
+  const servers = await prisma.mcpServer.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      endpoint: ZOOM_MCP_ENDPOINT,
+      enabled: true,
+      secretId: { not: null },
+    },
+    select: { id: true },
+  });
+  await grantZoomMeetings(prisma, actor, servers);
+}
+
+/** Apply the same scoped access at OAuth completion and on the next workspace bootstrap. */
+export function grantZoomMeetings(prisma: GrantStore, actor: GrantActor, servers: { id: string }[]) {
+  return ensureGrants(prisma, actor, {
+    roleKeys: ["scheduling", "main"],
+    servers,
+    tools: ZOOM_MEETING_TOOLS,
   });
 }
 

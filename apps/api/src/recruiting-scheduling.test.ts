@@ -19,6 +19,18 @@ const prisma = {} as PrismaClient;
 const actor = { spaceId: "space", userId: "user", email: "user@example.test" } as Actor;
 beforeEach(() => vi.resetAllMocks());
 describe("scheduling plan API session fences", () => {
+  it("resolves a web plan's meeting account on the server", async () => {
+    const db = {
+      recruitingMeetingLinkChoice: { findUnique: vi.fn(async () => ({ provider: "zoom" })) },
+      mcpServer: { findFirst: vi.fn(async () => ({ id: "own", revision: 4 })) },
+    } as unknown as PrismaClient;
+    await saveRecruitingSchedulingPlan(db, actor, {
+      threadId: "thread", addGoogleMeetUrl: true, externalMeeting: { provider: "zoom", sourceId: "other", sourceRevision: 1 },
+    } as RecruitingSchedulingPlanInput);
+    expect(service.create).toHaveBeenCalledWith(db, actor, {
+      threadId: "thread", externalMeeting: { provider: "zoom", sourceId: "own", sourceRevision: 4 },
+    });
+  });
   it("does not read or save after session revocation", async () => {
     const guard = vi.fn().mockResolvedValue(false);
     await expect(

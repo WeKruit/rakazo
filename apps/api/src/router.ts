@@ -291,6 +291,7 @@ import {
   seesOperatorSpend,
   selectSpaceModelPreference,
   selectSpaceVoicePreference,
+  setMeetingLinkChoice,
   submitConversationInput,
   submitConversationWakeOnce,
   summarizeInternalUsageCosts,
@@ -6839,6 +6840,9 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         if (!removed) throw new ORPCError("NOT_FOUND");
         return { ok: true as const };
       }),
+      setMeetingLink: authed.standingChoices.setMeetingLink.handler(({ context, input }) =>
+        setMeetingLinkChoice(deps.prisma, context.actor, input.provider),
+      ),
       savePreferences: authed.standingChoices.savePreferences.handler(({ context, input }) =>
         savePreferencesFile(deps, context.actor, input, (edit) =>
           wakeRoleOnMemoryEdit(deps, context.actor, edit),

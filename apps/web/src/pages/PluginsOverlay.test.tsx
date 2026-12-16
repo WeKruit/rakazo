@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ZOOM_MCP_ENDPOINT, ZOOM_MEETING_TOOLS } from "@rakazo/core";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -513,7 +514,7 @@ it("retains native management only in developer view", async () => {
   expect(api.capabilities).toHaveBeenCalledTimes(1);
 });
 
-it("offers ordinary users only Google Calendar, with no app search or server configuration", async () => {
+it("offers ordinary users only Google Calendar and Zoom, with no app search or server configuration", async () => {
   connections.gmail = false;
   const { IntegrationSetup } = await vi.importActual<
     typeof import("../components/integrations/IntegrationSetup")
@@ -525,7 +526,7 @@ it("offers ordinary users only Google Calendar, with no app search or server con
     expect(host.querySelector('input[aria-label="Search apps"]')).toBeNull();
     expect(host.querySelector("form")).toBeNull();
     expect(host.querySelector('[data-testid="featured-apps"]')?.textContent).toBe(
-      "Google CalendarConnect",
+      "Google CalendarConnectZoomConnect",
     );
     expect(host.querySelector('input[aria-label="Server URL"]')).toBeNull();
     expect(host.textContent).not.toMatch(/MCP|integrations\.sh|Client ID|API key/);
@@ -639,6 +640,23 @@ it("keeps personal calendar writes on managed Scheduling only", async () => {
   expect(scheduling).toContain("create_event");
   expect(main).not.toContain("call_api_operation");
   expect(scheduling).not.toContain("call_api_operation");
+});
+
+it("limits a new Zoom sign-in to the meeting tools for Main and Scheduling", async () => {
+  api.servers.mockResolvedValue([
+    server("Zoom", { endpoint: ZOOM_MCP_ENDPOINT, oauthStatus: "connected", hasSecret: true }),
+  ]);
+  api.approve.mockImplementation(async (input) => ({ ...input, allowAllTools: false }));
+  const host = await open(undefined, false, {
+    coordinatorBotId: "main",
+    recruitingBotIds: { outreach: "outreach", scheduling: "scheduling" },
+  });
+  await act(async () => button(host, "Connect an app").click());
+  await act(async () => api.setup.mock.calls.at(-1)![0].onServerConnected("Zoom"));
+  expect(api.approve.mock.calls.map(([input]) => input)).toEqual([
+    { botId: "main", serverId: "Zoom", allowedTools: ZOOM_MEETING_TOOLS },
+    { botId: "scheduling", serverId: "Zoom", allowedTools: ZOOM_MEETING_TOOLS },
+  ]);
 });
 
 it("gives Scheduling its calendar access on reconnect", async () => {

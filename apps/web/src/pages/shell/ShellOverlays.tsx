@@ -596,7 +596,8 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
               scheduling: recruitingConnectionBot("scheduling"),
             }}
             memberBotIds={inGroup || workspaceNewRole ? connectionMemberIds : undefined}
-            developerView={showToolActivity}
+            developerView={showToolActivity && !settingsOpen}
+            initialSetupOpen={settingsOpen}
             onClose={() => {
               setPluginsOpen(false);
               // A service connected or reconnected in the overlay changes what the pages can read.
@@ -610,6 +611,7 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
         {settingsOpen ? (
           <SettingsOverlay
             key={JSON.stringify([userId, searchSpaceId])}
+            connectionsOpen={pluginsOpen}
             onSkillsChange={model.refreshAgentSkills}
             name={userName}
             email={session.data?.user.email}

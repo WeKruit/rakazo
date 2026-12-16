@@ -5,6 +5,7 @@ import type {
   ConnectorProvider,
   ConnectorRoute,
 } from "@rakazo/adapter-kit";
+import { eventMeetingLink } from "@rakazo/contracts";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 
@@ -210,6 +211,83 @@ const dateTime = (value: unknown) => {
   return typeof at === "string" && Number.isFinite(Date.parse(at)) ? at : undefined;
 };
 
+export function eventTime(
+  value: unknown,
+  fallbackZone?: string,
+): { at: string; zone?: string } | undefined {
+  const time = typeof value === "string" ? { dateTime: value } : (value as Record<string, unknown>);
+  const at = time?.dateTime ?? time?.date;
+  if (typeof at !== "string" || Number.isNaN(Date.parse(at))) return undefined;
+  const zone = typeof time.timeZone === "string" ? time.timeZone : fallbackZone;
+  // A calendar reads a time without an offset as wall time in the event's zone, not UTC.
+  const instant = /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(at)
+    ? zone && wallTimeIn(at, zone)
+    : at;
+  return instant ? { at: instant, ...(zone ? { zone } : {}) } : undefined;
+}
+
+/** The instant a wall-clock time ("2026-11-04T14:00:00") names in a time zone. */
+function wallTimeIn(wall: string, zone: string): string | undefined {
+  try {
+    const asUtc = Date.parse(`${wall}Z`);
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    const offset = (instant: number) => {
+      const parts = Object.fromEntries(
+        formatter.formatToParts(instant).map((part) => [part.type, part.value]),
+      );
+      return (
+        Date.UTC(
+          Number(parts.year),
+          Number(parts.month) - 1,
+          Number(parts.day),
+          Number(parts.hour),
+          Number(parts.minute),
+          Number(parts.second),
+          new Date(instant).getUTCMilliseconds(),
+        ) - instant
+      );
+    };
+    // On the date the clocks change, a wall time can be missing or name two instants.
+    // Leave those unresolved for the existing explicit-offset check instead of guessing.
+    const day = 86_400_000;
+    const offsets = [...new Set([offset(asUtc - day), offset(asUtc + day)])];
+    const valid = offsets.filter((value) => offset(asUtc - value) === value);
+    return valid.length === 1 ? new Date(asUtc - valid[0]!).toISOString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Google preserves duration when only startTime changes. The card, conflict read and the
+ * meeting account must use that same interval. https://developers.google.com/workspace/calendar/api/v3/reference/mcp/tools_list/update_event */
+export function calendarChangeInterval(
+  args: Row,
+  original?: { start?: unknown; end?: unknown; timeZone?: unknown } | null,
+) {
+  const zone = args.timeZone ?? original?.timeZone;
+  const instant = (time: unknown) =>
+    eventTime(time, typeof zone === "string" ? zone : undefined)?.at;
+  const startTime = instant(args.startTime ?? original?.start);
+  let endTime = instant(args.endTime ?? original?.end);
+  if (
+    args.startTime !== undefined && args.endTime === undefined && startTime &&
+    typeof original?.start === "string" && typeof original.end === "string"
+  ) {
+    const end = Date.parse(startTime) + Date.parse(original.end) - Date.parse(original.start);
+    if (Number.isFinite(end)) endTime = new Date(end).toISOString();
+  }
+  return { startTime, endTime };
+}
+
 /**
  * What the recruiter needs on a Google Calendar card that the request itself does not say: the
  * event a move or cancellation changes (null when it could not be read), and the recruiter's own
@@ -237,8 +315,7 @@ export async function googleCalendarApprovalFacts(input: {
       const start = dateTime(event.start);
       if (event.id === args.eventId && event.status === "cancelled") facts.originalCancelled = true;
       if (event.id !== args.eventId || event.status === "cancelled" || event.attendeesOmitted === true || !start) throw new Error("Event read changed");
-      original = event;
-      facts.originalEvent = {
+      original = {
         updated: event.updated ?? null,
         organizer: record(event.organizer)?.email ?? null,
         summary: typeof event.summary === "string" ? event.summary : null,
@@ -246,15 +323,17 @@ export async function googleCalendarApprovalFacts(input: {
         end: dateTime(event.end) ?? null,
         timeZone: record(event.start)?.timeZone ?? null,
         attendees: Array.isArray(event.attendees) ? event.attendees : [],
+        // Its video link: a Zoom meeting moves or is deleted with the event (meeting-links.ts).
+        meetingLink: eventMeetingLink(event) ?? null,
       };
+      facts.originalEvent = original;
     } catch {
       facts.originalEvent = null;
     }
   }
   if (input.route.toolName === "delete_event" || (!args.startTime && !args.endTime)) return facts;
   try {
-    const startTime = args.startTime ?? dateTime(original?.start);
-    const endTime = args.endTime ?? dateTime(original?.end);
+    const { startTime, endTime } = calendarChangeInterval(args, original);
     if (typeof startTime !== "string" || typeof endTime !== "string")
       throw new Error("Interval unknown");
     const page = await readSameCalendar(input, "list_events", {

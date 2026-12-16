@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { ZOOM_MCP_ENDPOINT, ZOOM_MEETING_TOOLS } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthMaterial } from "./mcp-oauth.js";
@@ -223,7 +224,7 @@ describe("MCP OAuth", () => {
   }
 
   describe("stored MCP refresh concurrency", () => {
-    async function brokers(expired = false) {
+    async function brokers(expired = false, endpoint = "https://mcp.example.test/mcp") {
       const original = expiringMaterial(Date.now() - (expired ? 3 * 60 * 60_000 : 0));
       const material = {
         oauth: {
@@ -239,7 +240,7 @@ describe("MCP OAuth", () => {
       const records = new Map([["initial", JSON.stringify(material)]]);
       const server = {
         id: "server-1",
-        endpoint: "https://mcp.example.test/mcp",
+        endpoint,
         revision: 1,
         secretId: "initial",
         enabled: true,
@@ -484,6 +485,31 @@ describe("MCP OAuth", () => {
       expect(f.rotate).toHaveBeenCalledOnce();
       expect(JSON.stringify(warning.mock.calls)).not.toContain("old-access");
       expect(JSON.stringify(warning.mock.calls)).not.toContain("old-refresh");
+    });
+    it.each(["401", "expiry"])("makes a revoked Zoom login reconnectable after %s", async (trigger) => {
+      const f = await brokers(trigger === "expiry", ZOOM_MCP_ENDPOINT);
+      f.rotate.mockImplementation(async () =>
+        Response.json({ error: "invalid_grant" }, { status: 400 }),
+      );
+      const refresh = trigger === "expiry" ? () => f.providers[0]!.tokens() : await f.rejected(0);
+      await expect(refresh()).rejects.toThrow(McpReauthorizationRequiredError);
+      // Both Settings and request_connection check the server's credential pointer.
+      expect(f.server.secretId).toBeNull();
+      expect(f.tx.secret.deleteMany).toHaveBeenCalledWith({ where: { id: "initial" } });
+      expect(f.secrets.put).not.toHaveBeenCalled();
+      expect(f.timeline).toEqual([]);
+      expect(await f.providers[0]!.tokens()).toBeUndefined();
+      await expect((await f.rejected(1))()).rejects.toThrow(McpReauthorizationRequiredError);
+      expect(f.rotate).toHaveBeenCalledOnce();
+    });
+    it("keeps Zoom connected after a transient refresh failure and a later successful rotation", async () => {
+      const f = await brokers(false, ZOOM_MCP_ENDPOINT);
+      f.rotate.mockResolvedValueOnce(Response.json({ error: "server_error" }, { status: 500 }));
+      await expect((await f.rejected(0))()).rejects.toThrow();
+      expect(f.server.secretId).toBe("initial");
+      await (await f.rejected(0))();
+      expect(f.server.secretId).toBe("next-1");
+      expect(await f.providers[0]!.tokens()).toMatchObject({ access_token: "fresh-access" });
     });
     it.each(["revision", "endpoint", "disabled", "secret"])(
       "rejects a changed %s before refreshing the provider",
@@ -867,6 +893,7 @@ describe("MCP OAuth", () => {
       abortDiscovery: true,
     },
     { mcpOrigin: "https://mcp.example.test", preRegistered: true, deploymentClient: true },
+    { mcpOrigin: "https://mcp.zoom.us", preRegistered: true, deploymentClient: true, zoom: true },
   ])(
     "drives discovery, registration, PKCE, redirect, and token exchange for %j",
     async ({
@@ -877,7 +904,12 @@ describe("MCP OAuth", () => {
       tokenRejected,
       abortDiscovery,
       deploymentClient,
+      zoom,
     }) => {
+      const endpoint = zoom ? ZOOM_MCP_ENDPOINT : `${mcpOrigin}/mcp`;
+      const scopes = zoom
+        ? ["meeting:write:meeting", "meeting:update:meeting", "meeting:delete:meeting"]
+        : ["mail.readonly"];
       const redirects = vi.spyOn(StoredMcpOAuthProvider.prototype, "redirectToAuthorization");
       const verifiers = vi.spyOn(StoredMcpOAuthProvider.prototype, "saveCodeVerifier");
       const requests: string[] = [];
@@ -908,7 +940,7 @@ describe("MCP OAuth", () => {
           const url = new URL(logicalHref(input, init));
           requests.push(`${request.method} ${url.toString()}`);
 
-          if (url.href === `${mcpOrigin}/mcp` && request.method === "POST") {
+          if (url.href === endpoint && request.method === "POST") {
             if (publicInitialize) {
               const body = (await request.json()) as { id?: number; method: string };
               return body.method === "initialize"
@@ -944,7 +976,7 @@ describe("MCP OAuth", () => {
               });
             }
             return Response.json({
-              resource: `${mcpOrigin}/mcp`,
+              resource: endpoint,
               authorization_servers: ["https://auth.example.test"],
               ...(preRegistered ? { scopes_supported: ["mail.readonly", "mail.write"] } : {}),
             });
@@ -958,7 +990,7 @@ describe("MCP OAuth", () => {
                 ? { registration_endpoint: "https://auth.example.test/register" }
                 : {}),
               ...(preRegistered
-                ? { token_endpoint_auth_methods_supported: ["client_secret_post"] }
+                ? { token_endpoint_auth_methods_supported: [zoom ? "client_secret_basic" : "client_secret_post"] }
                 : {}),
               response_types_supported: ["code"],
               grant_types_supported: ["authorization_code", "refresh_token"],
@@ -977,7 +1009,11 @@ describe("MCP OAuth", () => {
             );
           }
           if (url.href === "https://auth.example.test/token" && request.method === "POST") {
-            if (preRegistered) {
+            if (zoom) {
+              const expected = Buffer.from("registered-client-id:private-client-secret").toString("base64");
+              expect(request.headers.get("authorization")).toBe(`Basic ${expected}`);
+              expect(new URLSearchParams(await request.text()).has("code_verifier")).toBe(true);
+            } else if (preRegistered) {
               const body = new URLSearchParams(await request.text());
               expect(body.get("client_id")).toBe("registered-client-id");
               expect(body.get("client_secret")).toBe("private-client-secret");
@@ -1007,9 +1043,11 @@ describe("MCP OAuth", () => {
       const tx = {
         $executeRaw: vi.fn().mockResolvedValue(1),
         $queryRaw: vi.fn().mockResolvedValue([]),
+        bot: { findMany: vi.fn().mockResolvedValue([{ id: "main" }, { id: "scheduling" }]) },
+        botMcpServer: { findMany: vi.fn().mockResolvedValue([]), createMany: vi.fn() },
         mcpServer: {
           findFirst: vi.fn().mockResolvedValue({
-            endpoint: `${mcpOrigin}/mcp`,
+            endpoint,
             revision: 1,
             secretId: existingSecret?.id ?? null,
           }),
@@ -1025,7 +1063,7 @@ describe("MCP OAuth", () => {
         mcpServer: {
           findFirst: vi.fn().mockResolvedValue({
             id: "server-1",
-            endpoint: `${mcpOrigin}/mcp`,
+            endpoint,
             revision: 1,
             secretId: existingSecret?.id ?? null,
           }),
@@ -1048,12 +1086,12 @@ describe("MCP OAuth", () => {
       const client = {
         clientId: "registered-client-id",
         clientSecret: "private-client-secret",
-        scopes: ["mail.readonly"],
-        authorizationParams: { access_type: "offline", prompt: "consent" },
+        scopes,
+        ...(!zoom && { authorizationParams: { access_type: "offline", prompt: "consent" } }),
       };
       // A deployment client reaches begin() from the environment, not from the request.
       if (deploymentClient)
-        vi.stubEnv("MCP_OAUTH_CLIENTS", JSON.stringify({ [`${mcpOrigin}/mcp/`]: client }));
+        vi.stubEnv("MCP_OAUTH_CLIENTS", JSON.stringify({ [`${endpoint}/`]: client }));
       const oauth = preRegistered && !deploymentClient ? client : undefined;
 
       const beginning = broker.begin({
@@ -1083,9 +1121,11 @@ describe("MCP OAuth", () => {
 
       if (preRegistered) {
         expect(registration).toBeUndefined();
-        expect(authorizationUrl.searchParams.get("scope")).toBe("mail.readonly");
-        expect(authorizationUrl.searchParams.get("access_type")).toBe("offline");
-        expect(authorizationUrl.searchParams.get("prompt")).toBe("consent");
+        expect(authorizationUrl.searchParams.get("scope")).toBe(scopes.join(" "));
+        if (!zoom) {
+          expect(authorizationUrl.searchParams.get("access_type")).toBe("offline");
+          expect(authorizationUrl.searchParams.get("prompt")).toBe("consent");
+        }
         expect(JSON.stringify(started)).not.toContain("private-client-secret");
       } else
         expect(registration).toMatchObject({ client_name: "Rakazo", application_type: "native" });
@@ -1131,6 +1171,15 @@ describe("MCP OAuth", () => {
         return;
       }
       await complete;
+      if (zoom)
+        expect(tx.botMcpServer.createMany).toHaveBeenCalledExactlyOnceWith({
+          data: ["main", "scheduling"].map((botId) => ({
+            botId, spaceId: "workspace-1", userId: "user-1", serverId: "server-1",
+            allowAllTools: false, allowedTools: ZOOM_MEETING_TOOLS,
+          })),
+          skipDuplicates: true,
+        });
+      else expect(tx.botMcpServer.createMany).not.toHaveBeenCalled();
 
       expect(requests).toContain("POST https://auth.example.test/token");
       expect(
@@ -1149,8 +1198,8 @@ describe("MCP OAuth", () => {
             client_id: "registered-client-id",
             client_secret: "private-client-secret",
           },
-          scope: "mail.readonly",
-          authorizationParams: { access_type: "offline", prompt: "consent" },
+          scope: scopes.join(" "),
+          ...(!zoom && { authorizationParams: { access_type: "offline", prompt: "consent" } }),
           tokens: { access_token: "access-token" },
         });
       }
@@ -1657,13 +1706,16 @@ describe("MCP OAuth", () => {
     },
   );
 
-  it("rotates the current credential inside a serialized database transaction", async () => {
+  it.each([
+    { endpoint: "https://mcp.example.test/mcp", secret: "static-token", nextId: "secret-next" },
+    { endpoint: ZOOM_MCP_ENDPOINT, secret: undefined, nextId: null },
+  ])("disconnects $endpoint inside a serialized database transaction", async ({ endpoint, secret, nextId }) => {
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(1),
       $queryRaw: vi.fn().mockResolvedValue([]),
       mcpServer: {
         findFirst: vi.fn().mockResolvedValue({
-          endpoint: "https://mcp.example.test/mcp",
+          endpoint,
           revision: 1,
           secretId: "secret-current",
         }),
@@ -1682,7 +1734,7 @@ describe("MCP OAuth", () => {
       mcpServer: {
         findFirst: vi.fn().mockResolvedValue({
           id: "server-1",
-          endpoint: "https://mcp.example.test/mcp",
+          endpoint,
           revision: 1,
           secretId: "secret-current",
         }),
@@ -1698,7 +1750,7 @@ describe("MCP OAuth", () => {
     const secrets = {
       load: vi.fn(() =>
         JSON.stringify({
-          secret: "static-token",
+          secret,
           oauth: { tokens: { access_token: "oauth-token", token_type: "bearer" } },
         }),
       ),
@@ -1712,10 +1764,14 @@ describe("MCP OAuth", () => {
       userId: "user-1",
     });
 
+    expect(prisma.mcpServer.findFirst).toHaveBeenCalledWith({
+      where: { id: "server-1", spaceId: "workspace-1", userId: "user-1" },
+    });
+    expect(secrets.put).toHaveBeenCalledTimes(nextId ? 1 : 0);
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(tx.mcpServer.update).toHaveBeenCalledWith({
       where: { id: "server-1" },
-      data: { secretId: "secret-next", revision: { increment: 1 } },
+      data: { secretId: nextId, revision: { increment: 1 } },
     });
     expect(tx.secret.deleteMany).toHaveBeenCalledWith({ where: { id: "secret-current" } });
   });

@@ -718,8 +718,8 @@ describe("buildApprovalAskBlock", () => {
         "Guests: Ethan Park <ethan@candidate.example.test>, sam@client.example.test",
         "Adding: sam@client.example.test",
         "Removing: priya@client.example.test",
-        "From: Tue, Dec 1, 2026, 2:00 PM CST (America/Chicago)",
-        "To: Wed, Dec 2, 2026, 2:00 PM CST (America/Chicago)",
+        "From: Tue, Dec 1, 2026, 2:00 – 2:30 PM CST (America/Chicago)",
+        "To: Wed, Dec 2, 2026, 2:00 – 2:30 PM CST (America/Chicago)",
         "Length: 30 min",
         "Title: Interview",
         "Your calendar is free then.",
@@ -727,6 +727,33 @@ describe("buildApprovalAskBlock", () => {
         "Ask the calendar to notify all guests.",
       ].join("\n"),
     );
+  });
+
+  it.each([
+    [{ startTime: "2026-12-02T22:00:00Z" }, "Wed, Dec 2, 2026, 2:00 – 2:30 PM", 30],
+    [{ startTime: "2026-12-02T16:00:00" }, "Wed, Dec 2, 2026, 2:00 – 2:30 PM", 30],
+    [{ endTime: "2026-12-01T20:45:00Z" }, "Tue, Dec 1, 2026, 12:00 – 12:45 PM", 45],
+  ] as const)("reviews both bounds of a partial calendar move %j", (change, interval, minutes) => {
+    const block = buildApprovalAskBlock(
+      "event-move",
+      "mcp__google-calendar__update_event",
+      {
+        eventId: "event-1",
+        recruiterTimeZone: "America/Los_Angeles",
+        originalEvent: {
+          start: "2026-12-01T20:00:00.000Z",
+          end: "2026-12-01T20:30:00.000Z",
+          timeZone: "America/Chicago",
+          managedMeeting: { provider: "zoom", sourceId: "zoom", sourceRevision: 1 },
+        },
+        ...change,
+      },
+      [],
+      { oneTimeOnly: true },
+    );
+    expect(block.detail).toContain(`To: ${interval} PST (America/Los_Angeles)`);
+    expect(block.detail).toContain(`Length: ${minutes} min`);
+    expect(block.detail).toContain("Meeting link: Zoom, unchanged");
   });
 
   it("shows what a calendar cancellation cancels and who is told", () => {
@@ -738,6 +765,7 @@ describe("buildApprovalAskBlock", () => {
         notificationLevel: "EXTERNAL_ONLY",
         originalEvent: {
           summary: "Interview",
+          meetingLink: "https://zoom.us/j/81234567890",
           start: "2026-12-01T20:00:00.000Z",
           end: "2026-12-01T20:30:00.000Z",
           timeZone: "America/Chicago",
@@ -769,6 +797,8 @@ describe("buildApprovalAskBlock", () => {
         eventId: "event-1",
         recruiterTimeZone: "America/Los_Angeles",
         originalEvent: {
+          meetingLink: "https://zoom.us/j/81234567890",
+          managedMeeting: { provider: "zoom", sourceId: "zoom", sourceRevision: 1 },
           summary: "Interview",
           start: "2026-12-01T20:00:00.000Z",
           end: "2026-12-01T20:30:00.000Z",
@@ -779,6 +809,7 @@ describe("buildApprovalAskBlock", () => {
       [],
       { oneTimeOnly: true },
     );
+    expect(inRecruiterZone.detail).toContain("The Zoom meeting is deleted too");
     expect(inRecruiterZone.detail).toContain(
       "Cancel: Interview, Tue, Dec 1, 2026, 12:00 PM PST (America/Los_Angeles)",
     );

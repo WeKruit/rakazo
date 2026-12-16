@@ -11,6 +11,7 @@ import {
   googleEventArguments,
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
+  readBookedMeeting,
 } from "./recruiting-scheduling.js";
 import { projectRecruitingInboxMessages } from "./recruiting-global-inbox.js";
 import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
@@ -1421,13 +1422,20 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     await expect(createRecruitingSchedulingPlan(prisma, actor, linked)).rejects.toThrow();
   });
   let staleCase = 0;
-  async function staleBookingFixture(meet = false) {
+  const link = "https://us02web.zoom.us/j/81234567890?pwd=guest";
+  const externalMeeting = { provider: "zoom" as const, sourceId: "zoom", sourceRevision: 1 };
+  const linkedEvent = { location: link, description: `Interview agenda\n\nMeeting link: ${link}` };
+  async function staleBookingFixture(meeting?: "meet" | "zoom") {
     const start = `2026-12-${String(++staleCase).padStart(2, "0")}T06:30:00Z`;
     const end = start.replace("06:30", "07:00");
     const availability = await freeTime(start, end);
     const selected = {
       ...input,
-      ...(meet && { addGoogleMeetUrl: true as const }),
+      ...(meeting === "meet" && { addGoogleMeetUrl: true as const }),
+      ...(meeting === "zoom" && {
+        invitationBody: "Interview agenda",
+        externalMeeting,
+      }),
       calendar: { ...input.calendar, start, end, availabilityEffectId: availability.id },
     };
     const plan = await createRecruitingSchedulingPlan(prisma, actor, selected);
@@ -1443,7 +1451,9 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       where: { id: booking.id },
       data: {
         status: "completed",
-        result: { structuredContent: booked },
+        result: meeting === "zoom"
+          ? { structuredContent: { ...booked, ...linkedEvent }, bookedMeetingLink: link, externalMeeting }
+          : { structuredContent: booked },
         createdAt: new Date(Date.now() - 2000),
         updatedAt: new Date(Date.now() - 1000),
       },
@@ -1461,7 +1471,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         operation: "confirm",
         effectId: reply.id,
       });
-    return { plan, booking, booked, read, reply, bind };
+    return { plan, booking, booked, read, reply, bind, selected };
   }
   it.each(
     ["delete_event", "update_event"].flatMap((tool) =>
@@ -1546,7 +1556,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     },
   );
   it("keeps one Meet invitation pending until that event returns a link", async () => {
-    const f = await staleBookingFixture(true);
+    const f = await staleBookingFixture("meet");
     const read = () =>
       loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
         threadId: input.threadId,
@@ -1571,6 +1581,116 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       ...video, status: "cancelled",
     });
     expect((await read()).bookingStatus).toBe("cancelled");
+  });
+  it("checks the booked Zoom link in both fields of the original Google event before confirming", async () => {
+    const f = await staleBookingFixture("zoom");
+    const status = async () =>
+      (await loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+        threadId: input.threadId, planId: f.plan.id,
+      })).bookingStatus;
+    const original = { ...f.booked, ...linkedEvent };
+    const changed = link.replace("guest", "other");
+    for (const event of [
+      { ...original, location: changed },
+      { ...original, description: linkedEvent.description.replace(link, changed) },
+      { ...original, description: linkedEvent.description.replace("agenda", "changed") },
+      { ...original, attendees: [] },
+    ]) {
+      await effect(calendarId, "get_event", { eventId: original.id }, event);
+      expect(await status()).toBe("uncertain");
+      await expect(f.bind()).rejects.toThrow();
+    }
+    await effect(calendarId, "get_event", { eventId: "other" }, { ...original, id: "other" });
+    expect(await status()).toBe("uncertain");
+    await effect(calendarId, "get_event", { eventId: original.id }, original);
+    expect(await status()).toBe("completed");
+    expect(await f.bind()).toMatchObject({ verifiedEventId: original.id, bookedMeetingLink: link });
+  });
+  it("reconciles an uncertain Zoom booking only from its exact link and a later read", async () => {
+    const f = await staleBookingFixture("zoom");
+    await prisma.externalEffect.update({
+      where: { id: f.booking.id },
+      data: { status: "uncertain", result: { uncertain: true, bookedMeetingLink: link } },
+    });
+    const status = async () =>
+      (await loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+        threadId: input.threadId, planId: f.plan.id,
+      })).bookingStatus;
+    const wrong = link.replace("guest", "other");
+    await effect(calendarId, "get_event", { eventId: "other" }, {
+      ...f.booked, id: "other", location: wrong, description: linkedEvent.description.replace(link, wrong),
+    });
+    expect(await status()).toBe("uncertain");
+    await expect(f.bind()).rejects.toThrow();
+    await effect(calendarId, "get_event", { eventId: f.booked.id }, { ...f.booked, ...linkedEvent });
+    expect(await status()).toBe("completed");
+    expect((await f.bind()).verifiedEventId).toBe(f.booked.id);
+  });
+  it("never confirms a definitively failed booking from a copied calendar entry", async () => {
+    const f = await staleBookingFixture("zoom");
+    await prisma.externalEffect.update({
+      where: { id: f.booking.id },
+      data: {
+        status: "failed", result: { bookedMeetingLink: link, externalMeeting },
+        updatedAt: new Date(Date.now() - 1000),
+      },
+    });
+    await effect(calendarId, "get_event", { eventId: f.booked.id }, { ...f.booked, ...linkedEvent });
+    await expect(f.bind()).rejects.toThrow();
+  });
+  it.each(["completed", "uncertain"])(
+    "scopes changes to the account, calendar and original event (%s)",
+    async (state) => {
+      const f = await staleBookingFixture("zoom");
+      const calendar = { sourceId: calendarId, sourceRevision: 1 };
+      const read = (eventId = f.booked.id) => readBookedMeeting(prisma, actor, calendar, eventId, link);
+      if (state === "uncertain") {
+        await prisma.externalEffect.update({
+          where: { id: f.booking.id },
+          data: { status: state, result: { uncertain: true, bookedMeetingLink: link, externalMeeting } },
+        });
+        expect(await read()).toBeUndefined();
+        await effect(calendarId, "get_event", { eventId: f.booked.id }, { ...f.booked, ...linkedEvent });
+      }
+      expect(await read()).toEqual(externalMeeting);
+      const copied = { ...f.booked, id: randomUUID(), ...linkedEvent };
+      await effect(calendarId, "get_event", { eventId: copied.id }, copied);
+      expect(await read(copied.id)).toBeUndefined();
+      expect(await read()).toEqual(externalMeeting);
+      for (const other of [{ ...calendar, sourceId: mailId }, { ...calendar, sourceRevision: 2 }]) {
+        expect(await readBookedMeeting(prisma, actor, other, f.booked.id, link)).toBeUndefined();
+      }
+      expect(await readBookedMeeting(prisma, { ...actor, userId: randomUUID() }, calendar, f.booked.id, link))
+        .toBeUndefined();
+      expect(await readBookedMeeting(prisma, actor, calendar, f.booked.id, link + "wrong"))
+        .toBeUndefined();
+    },
+  );
+  it("allows a fresh Meet approval only for a failed Zoom attempt that never sent an invite", async () => {
+    const f = await staleBookingFixture("zoom");
+    const { externalMeeting: _, ...selected } = f.selected;
+    const fallback = await createRecruitingSchedulingPlan(prisma, actor, {
+      ...selected, addGoogleMeetUrl: true,
+    });
+    const booking = await effect(calendarId, "create_event", googleEventArguments(fallback));
+    const bind = () => bindRecruitingSchedulingOperation(prisma, actor, {
+      threadId: input.threadId, planId: fallback.id, operation: "book", effectId: booking.id,
+    });
+    const unsent = { meetingLinkUnavailable: true, sent: false };
+    for (const data of [
+      { status: "uncertain", result: unsent },
+      { status: "failed", result: { sent: false } },
+      { status: "failed", result: { meetingLinkUnavailable: true } },
+    ]) {
+      await prisma.externalEffect.update({ where: { id: f.booking.id }, data });
+      await expect(bind()).rejects.toThrow("already have an operation");
+    }
+    await prisma.externalEffect.update({
+      where: { id: f.booking.id }, data: { status: "failed", result: unsent },
+    });
+    expect((await bind()).bookingEffectId).toBe(booking.id);
+    expect((await prisma.externalEffect.findUniqueOrThrow({ where: { id: booking.id } })).status)
+      .toBe("intended");
   });
   it("settles an uncertain booking from a later read of its calendar", async () => {
     const f = await staleBookingFixture();

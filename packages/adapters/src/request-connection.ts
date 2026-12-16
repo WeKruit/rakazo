@@ -1,4 +1,4 @@
-import { USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
+import { USER_CONNECTIONS, userConnectionAt, ZOOM_MEETING_TOOLS } from "@rakazo/core";
 import {
   connectAskBlock,
   findAccountConnectAsk,
@@ -12,6 +12,9 @@ import { hasPlatformMcpCredential } from "./mcp-connector.js";
 type ConnectBlock = ReturnType<typeof connectAskBlock>;
 /** roleId: the role conversation asking; its unfiled correspondence holds the card (see below). */
 type Scope = { spaceId: string; userId: string; botId: string; threadId: string; roleId?: string };
+
+const meetingGrant = (slug: string) =>
+  slug === "zoom" ? { allowAllTools: false, allowedTools: ZOOM_MEETING_TOOLS } : {};
 
 const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
@@ -57,6 +60,7 @@ async function resolveProvider(prisma: PrismaClient, scope: Scope, provider: str
           userId: scope.userId,
           botId: scope.botId,
           serverId: server.id,
+          ...meetingGrant(entry.slug),
         },
       });
       return { serverId: server.id };
@@ -106,7 +110,10 @@ export async function requestConnection(
   if (!server.assigned)
     await prisma.botMcpServer
       .create({
-        data: { spaceId: scope.spaceId, userId: scope.userId, botId: scope.botId, serverId },
+        data: {
+          spaceId: scope.spaceId, userId: scope.userId, botId: scope.botId, serverId,
+          ...meetingGrant(connection.slug),
+        },
       })
       .catch((error: unknown) => {
         // P2002: a concurrent request assigned it first.

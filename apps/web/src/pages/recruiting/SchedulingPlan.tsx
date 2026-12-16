@@ -99,8 +99,8 @@ function PlanTimes({ plan }: { plan: RecruitingSchedulingPlanInput }) {
   );
 }
 
-function waitingForMeet(plan: RecruitingSchedulingPlan) {
-  return plan.addGoogleMeetUrl && plan.bookingEventId && plan.bookingStatus === "pending";
+function waitingForMeetingLink(plan: RecruitingSchedulingPlan) {
+  return (plan.addGoogleMeetUrl || plan.externalMeeting) && plan.bookingEventId && plan.bookingStatus === "pending";
 }
 
 function ReviewPlanButton({
@@ -112,7 +112,7 @@ function ReviewPlanButton({
 }) {
   const { t } = useLingui();
   const uncertain =
-    waitingForMeet(plan) || plan.bookingStatus === "uncertain" || plan.confirmationStatus === "uncertain";
+    waitingForMeetingLink(plan) || plan.bookingStatus === "uncertain" || plan.confirmationStatus === "uncertain";
   const pending = plan.bookingStatus === "pending" || plan.confirmationStatus === "pending";
   const instruction = uncertain
     ? t`Check and reconcile the recorded booking and confirmation outcomes. Do not rebook or resend.`
@@ -190,8 +190,8 @@ export function SchedulingPlanHistory({
             </p>
             <PlanTimes plan={plan} />
             <p className="text-xs text-muted-foreground">
-              {waitingForMeet(plan) ? (
-                <Trans>Generating meeting link</Trans>
+              {waitingForMeetingLink(plan) ? (
+                <Trans>Checking meeting link</Trans>
               ) : plan.bookingStatus ? (
                 <>
                   <Trans>Booking</Trans> · {statusText(plan.bookingStatus)}
@@ -385,13 +385,10 @@ export function SchedulingPlanForm({
     .split(/[,;\n]/)
     .map((value) => value.trim())
     .filter(Boolean);
-  const customizationValid =
-    RecruitingSchedulingPlanInputSchema.shape.requests.safeParse({ guests: guestAddresses, notes })
-      .success &&
-    (!proposing ||
-      !location.trim() ||
-      locationMode === "in_person" ||
-      (URL.canParse(location) && ["https:", "http:"].includes(new URL(location).protocol)));
+  const customizationValid = RecruitingSchedulingPlanInputSchema.shape.requests.safeParse({
+    guests: guestAddresses,
+    notes,
+  }).success;
   const dirty = Boolean(
     duration ||
       minimumNotice !== "0" ||
@@ -425,7 +422,7 @@ export function SchedulingPlanForm({
         ...(guests ? [t`Requested guests (do not add to email recipients):\n${guests}`] : []),
         ...(location
           ? [
-              t`Requested location (${locationMode === "online" ? "Online" : "In person"}):\n${location}`,
+              t`Requested location (In person):\n${location}`,
               t`Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location.`,
             ]
           : []),
@@ -902,30 +899,24 @@ export function SchedulingPlanForm({
                                   <Trans>In person</Trans>
                                 </Button>
                               </fieldset>
-                              <label className="block text-sm" htmlFor={`${formId}-location`}>
-                                <Trans>Requested location</Trans>
-                                <Input
-                                  id={`${formId}-location`}
-                                  type={locationMode === "online" ? "url" : "text"}
-                                  placeholder={
-                                    locationMode === "online"
-                                      ? "https://example.test/meeting"
-                                      : t`Meeting location`
-                                  }
-                                  name="requested-location"
-                                  autoComplete="off"
-                                  aria-label={t`Requested location`}
-                                  value={location}
-                                  onChange={(event) => setLocation(event.target.value)}
-                                />
-                              </label>
+                              {locationMode === "in_person" ? (
+                                <label className="block text-sm" htmlFor={`${formId}-location`}>
+                                  <Trans>Requested location</Trans>
+                                  <Input
+                                    id={`${formId}-location`}
+                                    placeholder={t`Meeting location`}
+                                    name="requested-location"
+                                    autoComplete="off"
+                                    aria-label={t`Requested location`}
+                                    value={location}
+                                    onChange={(event) => setLocation(event.target.value)}
+                                  />
+                                </label>
+                              ) : null}
                             </div>
                           ) : (
                             <p className="text-xs text-muted-foreground">
-                              <Trans>
-                                The selected calendar event type supplies the location. Guest
-                                additions require a separate review after booking.
-                              </Trans>
+                              <Trans>The meeting link is added when you book.</Trans>
                             </p>
                           )}
                           <label className="block text-sm" htmlFor={`${formId}-notes`}>
@@ -944,8 +935,7 @@ export function SchedulingPlanForm({
                           {!customizationValid ? (
                             <p role="alert" className="text-xs text-destructive">
                               <Trans>
-                                Use unique guest email addresses, a valid meeting link, and notes up
-                                to 1000 characters.
+                                Use unique guest email addresses and notes up to 1000 characters.
                               </Trans>
                             </p>
                           ) : null}

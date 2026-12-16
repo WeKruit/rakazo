@@ -33,6 +33,7 @@ model User {
   recruitingInboxInitializations RecruitingInboxInitialization[]
   recruitingInboxCursors RecruitingInboxCursor[]
   recruitingTodayCleared RecruitingTodayCleared[]
+  recruitingMeetingLinkChoices RecruitingMeetingLinkChoice[]
   recruitingContactPeople RecruitingContactPerson[]
   recruitingContactPeopleBuilds RecruitingContactPeopleBuild[]
   modelOAuthSessions ModelOAuthSession[]
@@ -233,6 +234,7 @@ model Space {
   recruitingInboxInitializations RecruitingInboxInitialization[]
   recruitingInboxCursors RecruitingInboxCursor[]
   recruitingTodayCleared RecruitingTodayCleared[]
+  recruitingMeetingLinkChoices RecruitingMeetingLinkChoice[]
   recruitingContactPeople RecruitingContactPerson[]
   recruitingContactPeopleBuilds RecruitingContactPeopleBuild[]
   modelOAuthSessions ModelOAuthSession[]
@@ -2941,6 +2943,21 @@ model RecruitingTodayCleared {
   @@id([userId, spaceId, itemKey])
   @@index([spaceId])
   @@map("recruiting_today_cleared")
+}
+
+/// How one recruiter's interview video links are made (docs/superpowers/plans/2026-12-16-meeting-link-provider.md).
+/// No row means Google Meet.
+model RecruitingMeetingLinkChoice {
+  userId String @map("user_id")
+  spaceId String @map("space_id")
+  /// google_meet | zoom
+  provider String
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  @@id([userId, spaceId])
+  @@index([spaceId])
+  @@map("recruiting_meeting_link_choices")
 }
 
 /// Queryable display copy; original receipts, imported corrections and artifacts stay authoritative.

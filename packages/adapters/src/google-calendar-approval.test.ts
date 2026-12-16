@@ -4,7 +4,11 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { confirmCalendarOrganizer, googleCalendarToolResult } from "./google-calendar-approval.js";
+import {
+  calendarChangeInterval,
+  confirmCalendarOrganizer,
+  googleCalendarToolResult,
+} from "./google-calendar-approval.js";
 import { McpConnector } from "./mcp-connector.js";
 import { ASSIGNMENT, mcpFetch, SERVER, TEST_NETWORK } from "./testing/mcp-connector-fixture.js";
 
@@ -218,6 +222,38 @@ describe("calendar evidence on the native MCP route", () => {
 });
 
 describe("interview changes on a role calendar", () => {
+  it("uses the same instants for availability and Zoom when a local move crosses DST", () => {
+    const original = {
+      start: event.start.dateTime,
+      end: event.end.dateTime,
+      timeZone: event.start.timeZone,
+    };
+    // At 02:00 clocks advance to 03:00. Preserve the 30 elapsed minutes.
+    expect(
+      calendarChangeInterval(
+        { startTime: "2027-03-14T01:45:00", timeZone: "America/New_York" },
+        original,
+      ),
+    ).toEqual({
+      startTime: "2027-03-14T06:45:00.000Z",
+      endTime: "2027-03-14T07:15:00.000Z",
+    });
+    expect(calendarChangeInterval({ endTime: "2026-12-10T16:10:00" }, original)).toEqual({
+      startTime: original.start,
+      endTime: "2026-12-10T22:10:00.000Z",
+    });
+  });
+
+  it.each(["2027-03-14T02:15:00", "2027-11-07T01:30:00"])(
+    "leaves the missing or repeated wall time %s unresolved without an offset",
+    (startTime) => {
+      const timeZone = "America/New_York";
+      expect(calendarChangeInterval({ startTime, timeZone }).startTime).toBeUndefined();
+      const explicit = startTime + "-05:00";
+      expect(calendarChangeInterval({ startTime: explicit, timeZone }).startTime).toBe(explicit);
+    },
+  );
+
   const slot = { startTime: "2027-01-14T19:30:00Z", endTime: "2027-01-14T20:00:00Z" };
   const busy = { ...event, id: "other", start: { dateTime: slot.startTime }, end: { dateTime: slot.endTime } };
   function review(page: object, original: object = event, owner = "A") {

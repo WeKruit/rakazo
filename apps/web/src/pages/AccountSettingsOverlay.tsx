@@ -48,6 +48,7 @@ export type SettingsGeneralProps = {
   name: string;
   isDeploymentOwner?: boolean;
   staff?: boolean;
+  connectionsOpen?: boolean;
 };
 
 export function GeneralSettingsPanels({
@@ -55,6 +56,7 @@ export function GeneralSettingsPanels({
   name,
   isDeploymentOwner = false,
   staff = false,
+  connectionsOpen,
 }: SettingsGeneralProps) {
   const [accountSecurity, setAccountSecurity] = useState<AccountSecurity | null>(null);
   const [locale, setLocale] = useState<UiLocale>(() => getActiveUiLocale());
@@ -159,7 +161,7 @@ export function GeneralSettingsPanels({
         <UiLocalePicker value={locale} onChange={chooseLocale} />
       </section>
 
-      <StandingChoicesSettings />
+      <StandingChoicesSettings connectionsOpen={connectionsOpen} />
 
 
       {isDeploymentOwner ? (

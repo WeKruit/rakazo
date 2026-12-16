@@ -51,12 +51,40 @@ test("usage shows spend per role and calibration round", async ({ page }, testIn
   await captureScreenshot(page, testInfo, "usage-role-rounds");
 });
 
+test("meeting link applies to all roles and survives reopening Settings", async ({ page }, testInfo) => {
+  await setDeploymentOwner(page, false);
+  await signup(page, `meeting-link-${Date.now()}@rakazo.test`, "password12", "Recruiter");
+  await completeOnboarding(page);
+  const settings = await openUserSettings(page);
+  const choice = settings.getByTestId("meeting-link-choice");
+  const meet = choice.getByRole("button", { name: "Google Meet", exact: true });
+  const zoom = choice.getByRole("button", { name: "Zoom", exact: true });
+  await expect(settings.getByText("All roles", { exact: true }).first()).toBeVisible();
+  await expect(meet).toHaveAttribute("aria-pressed", "true");
+  await zoom.click();
+  await expect(zoom).toHaveAttribute("aria-pressed", "true");
+  const connect = choice.getByRole("button", { name: "Connect Zoom" });
+  await expect(connect).toBeVisible();
+  await choice.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "meeting-link-zoom");
+  await connect.click();
+  await expect(page.getByTestId("featured-apps")).toContainText("Zoom");
+  await page.getByRole("button", { name: "Close integrations" }).click();
+  await settings.getByRole("button", { name: "Close user settings" }).click();
+  await openUserSettings(page);
+  await expect(zoom).toHaveAttribute("aria-pressed", "true");
+  await meet.click();
+  await expect(meet).toHaveAttribute("aria-pressed", "true");
+  await expect(connect).toHaveCount(0);
+});
+
 test("account settings list every standing choice with its role", async ({ page }, testInfo) => {
   const removed: string[] = [];
   await page.route("**/rpc/standingChoices/list", (route) =>
     route.fulfill({
       json: {
         json: {
+          meetingLink: { provider: "google_meet", zoomConnected: false },
           approvals: [
             { id: "rule-1", roleTitle: "Senior Data Engineer", kind: "first_email", createdAt: "2026-12-12T09:40:00.000Z" },
           ],

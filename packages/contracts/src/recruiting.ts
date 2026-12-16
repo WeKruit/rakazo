@@ -2087,14 +2087,43 @@ export function isGoogleMeetUrl(value: unknown): value is string {
     /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/.test(url.pathname);
 }
 
-/** An event's video link as Google's calendar reports it: `conferenceUrl` on a write,
- * `conferenceData.videoEntryPoint.uri` on an event read. */
-export function googleEventMeetLink(event: unknown): string | undefined {
+/**
+ * The Zoom meeting id of a Zoom join link (https://zoom.us/j/<id>, or an account's vanity or
+ * regional host such as https://us02web.zoom.us/j/<id>?pwd=…), or undefined for anything else.
+ */
+export function zoomMeetingId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  if (/\s/.test(value.trim())) return undefined;
+  const url = URL.parse(value.trim());
+  if (!url || url.username || url.password || url.port || url.protocol !== "https:") return undefined;
+  if ([...url.searchParams.keys()].some((key) => key.toLowerCase() === "zak")) return undefined;
+  if (url.hostname !== "zoom.us" && !url.hostname.endsWith(".zoom.us")) return undefined;
+  return /^\/[jw]\/(\d{9,12})\/?$/.exec(url.pathname)?.[1];
+}
+
+/** A video room an interview's guests can join: a Google Meet room or a Zoom meeting. */
+export function isMeetingLinkUrl(value: unknown): value is string {
+  return isGoogleMeetUrl(value) || zoomMeetingId(value) !== undefined;
+}
+
+/**
+ * An event's video link, the one reader for every surface: Google's own conference (`conferenceUrl`
+ * on a write, `conferenceData.videoEntryPoint.uri` on a read), else a join link the booking put in
+ * the event's location (a Zoom meeting).
+ */
+export function eventMeetingLink(event: unknown): string | undefined {
   const row = event && typeof event === "object" ? (event as Record<string, unknown>) : {};
-  if (typeof row.conferenceUrl === "string") return row.conferenceUrl;
   const data = row.conferenceData as { videoEntryPoint?: { uri?: unknown } } | undefined;
-  const uri = data?.videoEntryPoint?.uri;
-  return typeof uri === "string" ? uri : undefined;
+  const location = typeof row.location === "string" ? row.location.trim() : undefined;
+  // An external link is the reviewed meeting even when Calendar also added a conference.
+  if (zoomMeetingId(location)) return location;
+  return [row.conferenceUrl, data?.videoEntryPoint?.uri, location].find(isMeetingLinkUrl);
+}
+
+/** The generated guest line is separate from the recruiter's invitation text. */
+export function meetingLinkInDescription(description: unknown, link: string) {
+  return typeof description === "string" &&
+    description.split("\n").some(line => line.trim() === "Meeting link: " + link);
 }
 
 export const RecruitingCorrespondenceSchema = z.strictObject({
@@ -2205,7 +2234,9 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
         status: z.enum(["needsAction", "tentative", "accepted", "declined"]),
       })).optional(),
       status: RecruitingInterviewStatusSchema.nullable(),
-      conferenceUrl: z.string().refine(isGoogleMeetUrl).optional(),
+      conferenceUrl: z.string().refine(isMeetingLinkUrl).optional(),
+      meetingLinkInDescription: z.boolean().optional(),
+      meetingLinkOutcome: z.enum(["moved", "deleted", "failed", "not_connected"]).optional(),
       location: z.string().nullable(),
       url: z.httpUrl().nullable(),
     }),

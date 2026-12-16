@@ -38,6 +38,27 @@ Conversations and judging: `simulated-customer.mjs` (the one LLM-driven customer
 people in `request-completion.mjs`, rule checks in `real-user-checks.mjs`), `real-user-session.mjs`
 (shared client), `replay-messages.mjs`, `playtest/` (instruction scoring loop, see its README).
 
+The stage release suite includes `real-zoom-book-move-cancel` from `calendar-journeys.mjs`.
+Use the stage runner's usual simulator credentials and a dedicated test recruiter in
+`RAKAZO_REAL_CALENDAR_EMAIL` and `RAKAZO_REAL_CALENDAR_PASSWORD`. That recruiter signs in to
+Google Calendar and Zoom from Settings. Set `RAKAZO_SIM_RECIPIENTS` to internal test inboxes
+under the exact domain `wekruit.com`. Each play uses a new role and a unique alias of the first
+inbox. It asks for separate approvals to invite, move and cancel, and restores the original
+meeting link preference. These plays create real meetings and send real calendar notifications.
+
+```sh
+node infra/acceptance/simulated-customer.mjs --staging --ui --journeys real-calendar-book-move-cancel,real-zoom-book-move-cancel
+```
+
+For a separate test recruiter with Google Calendar connected and Zoom disconnected, set the
+same fixture variables for that account and run `--staging --ui --journeys real-zoom-disconnected-meet`.
+The checks read the signed-in Settings and Interview records, including the Google event's
+location and description checks and Zoom's saved move and deletion outcomes. The release report
+credits Calendar and Zoom separately. A Google Meet fallback does not prove Zoom. Keep an
+independent confirmation from the host's Zoom account with the private stage evidence. The
+saved outcomes verify the writes and do not include a separate Zoom read after deletion. A missing fixture is reported as skipped in the suite and exits 2 when
+the journey is explicitly selected. A skipped play supplies no release evidence.
+
 For a staging release review, set `RAKAZO_SIM_REVIEW_STAGE=1` and, if needed,
 `RAKAZO_SIM_REVIEW_MODAL_BIN` to the authenticated Modal CLI. The observer is disabled by
 default. After the play it checks the throwaway recruiter's Gmail connection through their

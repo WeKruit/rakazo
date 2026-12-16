@@ -462,7 +462,7 @@ while IFS='|' read -r NAME PATHS JOURNEY; do
     && git -C "$REPO" diff --name-only "$LIVE" "$SHA" -- . 2>/dev/null | grep -v '\.test\.' | grep -qE "$PATHS" \
     && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
     RAKAZO_URL="$URL" RAKAZO_ORIGIN="$ORIGIN" \
-      node "$DIR/infra/acceptance/simulated-customer.mjs" --journeys "$JOURNEY" --paid \
+      node "$DIR/infra/acceptance/simulated-customer.mjs" --journeys "$JOURNEY" --staging --paid \
         --samples 1 --out "$WORK/$NAME-$SHORT" < /dev/null > "$WORK/$NAME-$SHORT.log" 2>&1 \
       && log "$NAME ok" \
       || log "WARN $NAME journey did not pass (log: $WORK/$NAME-$SHORT.log)"
@@ -472,6 +472,8 @@ while IFS='|' read -r NAME PATHS JOURNEY; do
 done <<'INTEGRATION_CHECKS'
 page-reader|^packages/adapters/src/web/|read-input-ashby-embed
 contact-lookup|^packages/adapters/src/recruiting/candidates/contact-lookup|find-email-lookup
+calendar|^packages/db/src/recruiting-scheduling[.]ts|real-calendar-book-move-cancel
+zoom|^packages/adapters/src/recruiting/scheduling/|real-zoom-book-move-cancel
 INTEGRATION_CHECKS
 # Account-level pages must read actual product and CRM records after deployment.
 if [ "$GLOBAL_CHECK" = 1 ]; then

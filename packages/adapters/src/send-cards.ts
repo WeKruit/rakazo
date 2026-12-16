@@ -14,6 +14,8 @@ import {
   emailNotice,
   readContactLookups,
 } from "@rakazo/db";
+import { meetingLinkInDescription } from "@rakazo/contracts";
+import { managedMeeting } from "./recruiting/scheduling/meeting-links.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { calendarGuests, type SendCardDisplay } from "./approval-ask.js";
 import { connectorRead, describeSend, sendCard } from "./campaign-send-card.js";
@@ -22,6 +24,7 @@ import { sendingElsewhere } from "./campaign-send-record.js";
 import { gmailReplyCard, gmailSenderForCard, isGmailReplySend } from "./gmail-reply-approval.js";
 import {
   GOOGLE_CALENDAR_EVENT_WRITES,
+  calendarChangeInterval,
   googleCalendarApprovalFacts,
 } from "./google-calendar-approval.js";
 import { readRoleCampaignBinding, SendTestEmailInput } from "./instantly-native-writes.js";
@@ -120,13 +123,27 @@ export async function reviewInterviewCalendar(
       await requireMcpToolAssignment(prisma, context, read, read.toolName);
     },
   });
+  const reviewed = calendar.originalEvent as Record<string, unknown> | null;
+  if (typeof reviewed?.meetingLink === "string" && typeof args.eventId === "string" &&
+      (!args.calendarId || args.calendarId === "primary" || args.calendarId === reviewed.organizer)) {
+    const source = await managedMeeting(prisma, context, route, args.eventId, reviewed.meetingLink);
+    if (source) {
+      reviewed.managedMeeting = source;
+      if (route.toolName === "update_event" && (
+        args.addGoogleMeetUrl === true || args.googleMeetUrl !== undefined ||
+        (args.location !== undefined && args.location !== reviewed.meetingLink) ||
+        (args.description !== undefined && !meetingLinkInDescription(args.description, reviewed.meetingLink))
+      )) throw new Error("This change would remove or replace the approved meeting link. Nothing was changed.");
+    }
+  }
   // A cancelled interview stays cancelled (the provider's own read says so).
   if (calendar.originalCancelled === true)
     throw new Error("This calendar event is cancelled. Nothing was changed.");
   if (route.toolName !== "delete_event" && (route.toolName === "create_event" || args.startTime || args.endTime)) {
     const original = calendar.originalEvent as { start: string; end: string } | undefined;
-    const start = String(args.startTime ?? original?.start);
-    const end = String(args.endTime ?? original?.end);
+    const { startTime, endTime } = calendarChangeInterval(args, original);
+    const start = String(startTime);
+    const end = String(endTime);
     if (![start, end].every((t) => /(?:Z|[+-]\d\d:\d\d)$/i.test(t) && Number.isFinite(Date.parse(t))) ||
         Date.parse(start) <= Date.now() || Date.parse(end) <= Date.parse(start))
       throw new Error("The interval is not a future time with an explicit UTC offset. Nothing was booked.");
@@ -160,7 +177,7 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
     // Keep cancellation available when a candidate asks to stop contact.
     const original = calendar.originalEvent as { attendees?: unknown; organizer?: string } | undefined;
     const updateGuests = route.toolName === "update_event"
-      ? calendarGuests(original?.attendees, args.attendees, args.attendeeEmails, args.addedAttendees)
+      ? calendarGuests(original?.attendees, args.attendees, args.attendeeEmails, args.addedAttendees, args.addedAttendeeEmails)
           .map(g => g.email.trim().toLowerCase())
           .filter(email => email && email !== original?.organizer?.toLowerCase())
       : [];

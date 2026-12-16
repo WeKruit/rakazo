@@ -230,6 +230,7 @@ import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.j
 import {
   ListRecruitingInterviewOutcomesInput,
   ListRecruitingInterviewOutcomesOutput,
+  MeetingLinkProviderSchema,
   RecordRecruitingInterviewOutcomeInput,
   RecruitingInterviewOutcomeRecordSchema,
   RecruitingSchedulingPlanInputSchema,
@@ -1020,7 +1021,9 @@ export const appContract = {
       }),
     ),
     saveSchedulingPlan: oc
-      .input(RecruitingSchedulingPlanInputSchema)
+      .input(RecruitingSchedulingPlanInputSchema.omit({
+        externalMeeting: true, addGoogleMeetUrl: true, meetingLinkFallback: true,
+      }))
       .output(RecruitingSchedulingPlanSchema),
     correspondence: oc
       .input(
@@ -1603,6 +1606,10 @@ export const appContract = {
   standingChoices: {
     list: oc.output(StandingChoicesSchema),
     remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    /** The recruiter's meeting tool for interview video links, the write the agent also uses. */
+    setMeetingLink: oc
+      .input(z.object({ provider: MeetingLinkProviderSchema }))
+      .output(StandingChoicesSchema.shape.meetingLink),
     /** Writes the account's preferences file (groupId null) or one role's, the files every run loads. */
     savePreferences: oc
       .input(

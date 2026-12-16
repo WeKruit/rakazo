@@ -16,7 +16,7 @@ const recruiter = {
 } satisfies Actor;
 const owner = { ...recruiter, isDeploymentOwner: true } satisfies Actor;
 
-function router() {
+function router(mcpOAuth?: Partial<NonNullable<RouterDeps["mcpOAuth"]>>) {
   const fail = () => {
     throw new Error("query reached");
   };
@@ -25,6 +25,8 @@ function router() {
     { get: (_target, key) => (key === "then" ? undefined : new Proxy(fail, { get: () => fail })) },
   );
   const deps = {
+    mcpOAuth,
+    remoteConnectors: { resolveHostname: async () => [{ address: "93.184.216.34", family: 4 }] },
     prisma: prisma as unknown as PrismaClient,
     secrets: { put: vi.fn(fail), load: vi.fn(fail) },
     env: {
@@ -91,6 +93,48 @@ describe("developer routes", () => {
     const call = router();
     for (const [path, input] of developerCalls)
       expect(await call(path, input, owner), path).not.toBe(403);
+  });
+
+  it("lets a recruiter add only the registered Zoom endpoint and sign in and out as themselves", async () => {
+    const begin = vi.fn().mockResolvedValue({
+      status: "authorization_required",
+      sessionId: "zoom-session",
+      authorizationUrl: "https://zoom.us/oauth/authorize",
+    });
+    const complete = vi.fn().mockResolvedValue(undefined);
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    const call = router({ begin, complete, disconnect });
+    const zoom = {
+      ...calendar,
+      slug: "zoom",
+      name: "Zoom",
+      endpoint: "https://mcp.zoom.us/mcp/zoom/streamable",
+    };
+    // The registered endpoint reaches the database stub. A lookalike fails before it.
+    expect(await call("mcp/servers/create", zoom, recruiter)).toBe(500);
+    expect(
+      await call(
+        "mcp/servers/create",
+        { ...zoom, endpoint: "https://mcp.zoom.us.invalid/mcp/zoom/streamable" },
+        recruiter,
+      ),
+    ).toBe(403);
+
+    const other = { userId: "other-user", spaceId: "other-space" };
+    const server = { ...other, serverId: "zoom-id" };
+    const redirectUri = "http://127.0.0.1:5173/mcp/oauth/callback";
+    expect(
+      await call("mcp/oauth/begin", { ...server, redirectUri: "https://other.test" }, recruiter),
+    ).toBe(400);
+    expect(begin).not.toHaveBeenCalled();
+    expect(await call("mcp/oauth/begin", { ...server, redirectUri }, recruiter)).toBe(200);
+    const session = { sessionId: "zoom-session", state: "zoom-session", code: "fixture" };
+    expect(await call("mcp/oauth/complete", { ...other, ...session }, recruiter)).toBe(200);
+    expect(await call("mcp/oauth/disconnect", server, recruiter)).toBe(200);
+    const scope = { userId: recruiter.userId, spaceId: recruiter.spaceId };
+    expect(begin).toHaveBeenCalledWith({ ...scope, serverId: "zoom-id", redirectUri });
+    expect(complete).toHaveBeenCalledWith({ ...scope, ...session });
+    expect(disconnect).toHaveBeenCalledWith({ ...scope, serverId: "zoom-id" });
   });
 
   it("lets a recruiter connect their calendar, pin a bot and read voice and model status", async () => {

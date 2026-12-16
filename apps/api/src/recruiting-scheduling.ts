@@ -1,3 +1,4 @@
+import { planMeetingLink } from "@rakazo/adapters";
 import { ORPCError } from "@orpc/server";
 import type { Actor, RecruitingSchedulingPlanInput } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -34,5 +35,10 @@ export function saveRecruitingSchedulingPlan(
   input: RecruitingSchedulingPlanInput,
   guard?: Guard,
 ) {
-  return authorized(guard, () => createRecruitingSchedulingPlan(prisma, actor, input));
+  return authorized(guard, async () => {
+    const { externalMeeting, addGoogleMeetUrl, meetingLinkFallback, ...plan } = input;
+    return createRecruitingSchedulingPlan(prisma, actor, {
+      ...plan, ...await planMeetingLink(prisma, actor, undefined),
+    });
+  });
 }

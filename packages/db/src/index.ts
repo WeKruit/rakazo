@@ -73,6 +73,7 @@ export * from "./recruiting-person-record.js";
 export * from "./recruiting-referents.js";
 export * from "./recruiting-reminders.js";
 export * from "./recruiting-no-reply.js";
+export * from "./recruiting-meeting-links.js";
 export * from "./recruiting-today.js";
 export { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
 export * from "./recruiting-request-progress.js";
