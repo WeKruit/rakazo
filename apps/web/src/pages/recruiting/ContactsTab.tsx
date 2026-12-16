@@ -8,7 +8,7 @@ import { EmailNotice } from "../../components/EmailNotice";
 import { ListPager } from "../../components/ListPager";
 import { rpc } from "../../lib/rpc";
 import { AddCandidateDialog } from "./AddCandidateDialog";
-import { CandidateDirectory } from "./CandidateDirectory";
+import { CandidateDirectory, type CandidateDirectoryProps } from "./CandidateDirectory";
 import type { ShortlistWeekFilter } from "./dashboard-drilldown";
 import { isInShortlistWeek } from "./dashboard-drilldown";
 import type { RecruitingDetailTarget } from "./detail";
@@ -62,6 +62,11 @@ const PAGE_SIZE = 50;
 export function ContactsTab(
   props: RecruitingTabProps & {
     sourced?: SourcedCandidatesRead & SourcedCandidateActions;
+    directory?: {
+      page: number;
+      onPage: (index: number) => void;
+      layout: CandidateDirectoryProps["layout"];
+    };
     shortlistWeekFilter?: ShortlistWeekFilter;
     onClearShortlistWeekFilter?: () => void;
     criterionRevision?: ProfileCriterionRevision;
@@ -117,9 +122,30 @@ export function ContactsTab(
   const loadedCount = rows.length;
   // One page of the list at a time (the same pager as all candidates); a page past the loaded rows
   // asks the list for its next server pages.
-  const [page, setPage] = useState(0);
+  const [localPage, setLocalPage] = useState(0);
   const pageScope = JSON.stringify([props.roleId, sourced?.query, filter]);
-  useEffect(() => setPage(0), [pageScope]);
+  useEffect(() => setLocalPage(0), [pageScope]);
+  // A weekly drill-down is transient. Never overwrite the underlying directory page.
+  const paging = filter ? undefined : props.directory;
+  const requested = paging?.page ?? localPage;
+  const setPage = paging?.onPage ?? setLocalPage;
+  // On restore the first read can contain just 30 people. Let the cursor load the
+  // saved page before treating a shorter, fully loaded list as the new last page.
+  const complete =
+    !list.more.hasMore &&
+    !list.more.moreFailed &&
+    !list.more.loadingMore &&
+    !list.crmRead.loading &&
+    !list.crmRead.failed &&
+    !list.sourced?.loading &&
+    !list.sourced?.failed &&
+    (!sourced || sourced.total !== null);
+  const page = complete
+    ? Math.min(requested, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1))
+    : requested;
+  useEffect(() => {
+    if (page !== requested) setPage(page);
+  }, [page, requested, setPage]);
   const offset = page * PAGE_SIZE;
   const pageRows = useMemo(() => rows.slice(offset, offset + PAGE_SIZE), [rows, offset]);
   useEffect(() => {
@@ -242,21 +268,30 @@ export function ContactsTab(
       }
     : undefined;
   const openId = detail?.current?.person.candidateId;
-  // A shared or reloaded link reopens its person once the list shows them.
+  // Shared links can name someone outside the list visible underneath the panel.
   const pendingDetail = detail?.pending;
-  // Any tab of a sourced person: "<view>.sourced:<key>" (profile, interview, notes …).
-  const key = pendingDetail?.match(/^[a-z]+\.sourced:(.+)$/)?.[1];
-  const offPage = key && !rows.some(row=>row.sourced?.candidateKey===key);
+  // Chat links prefix the source. Email and restored detail links use the raw key,
+  // including dots in addresses. Never substitute a similarly named list person.
+  const id = pendingDetail?.match(/^[a-z]+\.(.+)$/)?.[1];
+  const key = id?.startsWith("crm:") ? undefined : id?.replace(/^sourced:/, "");
+  const offPage =
+    key && !rows.some((row) => row.sourced?.candidateKey === key || row.crm?.candidateId === id);
   const profile = useKeyedRead(
-    offPage ? JSON.stringify(["publishedCandidate",props.spaceId,props.roleId,key]) : null,
-    async signal => {
+    offPage ? JSON.stringify(["publishedCandidate", props.spaceId, props.roleId, key]) : null,
+    async (signal) => {
+      if (!key) return null;
       let cursor: string | undefined;
       do {
-        const page = await rpc.recruiting.listCandidates({roleId:props.roleId,query:key!.slice(0,240),limit:30,cursor},{signal});
-        const candidate = page.items.find(item=>item.candidateKey===key && item.roleId===props.roleId);
+        const page = await rpc.recruiting.listCandidates(
+          { roleId: props.roleId, query: key.slice(0, 240), search: "all", limit: 30, cursor },
+          { signal },
+        );
+        const candidate = page.items.find(
+          (item) => item.candidateKey === key && item.roleId === props.roleId,
+        );
         if (candidate) return candidate;
-        cursor=page.nextCursor ?? undefined;
-      } while(cursor);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
       return null;
     },
   );
@@ -269,9 +304,18 @@ export function ContactsTab(
     }
     const person = profile.data;
     if (key && person?.candidateKey === key && person.roleId === props.roleId) {
-      const found = target(-1, {key:"sourced:"+key, name:person.name, title:person.title, location:person.location,
-        email:person.email ?? null, linkedinUrl:person.linkedinUrl, sourced:person, crm:null});
-      if (found) detail.restore(pendingDetailTarget(found, pendingDetail) ?? found);
+      const found = target(-1, {
+        key: `sourced:${key}`,
+        name: person.name,
+        title: person.title,
+        location: person.location,
+        email: person.email ?? null,
+        linkedinUrl: person.linkedinUrl,
+        sourced: person,
+        crm: null,
+      });
+      const restored = found && pendingDetailTarget(found, pendingDetail);
+      if (restored) detail.restore(restored);
     }
   }, [pendingDetail, rows, profile.data, props.roleId]);
 
@@ -288,9 +332,17 @@ export function ContactsTab(
         </p>
       ) : null}
       {props.onAddCandidate ? (
-        <Button size="sm" variant="outline" className="ml-auto" onClick={() => setAdding(true)}>
+        <Button
+          size="sm"
+          variant="outline"
+          title={t`Add candidate`}
+          className="ml-auto"
+          onClick={() => setAdding(true)}
+        >
           <UserPlus size={14} aria-hidden />
-          <Trans>Add candidate</Trans>
+          <span className="@lg/directory:sr-only @3xl/directory:not-sr-only">
+            <Trans>Add candidate</Trans>
+          </span>
         </Button>
       ) : null}
       {props.onAddCandidate ? (
@@ -301,10 +353,13 @@ export function ContactsTab(
           size="sm"
           variant="outline"
           className={props.onAddCandidate ? undefined : "ml-auto"}
+          title={t`Import CSV`}
           onClick={() => importInput.current?.click()}
         >
           <Upload size={14} aria-hidden />
-          <Trans>Import CSV</Trans>
+          <span className="@lg/directory:sr-only @3xl/directory:not-sr-only">
+            <Trans>Import CSV</Trans>
+          </span>
         </Button>
       ) : null}
       {props.onImport ? (
@@ -392,6 +447,7 @@ export function ContactsTab(
           selection={props.selectionActions ? { keys: selected, set: setSelected } : undefined}
           showQualification={Boolean(sourced)}
           rows={pageRows}
+          layout={props.directory?.layout}
           footer={
             loading ? null : pageCount > 1 ? (
               <div className="flex justify-end pt-2">

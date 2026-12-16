@@ -7852,3 +7852,23 @@ it("shows a candidate read that lands after the shared read cache was cleared, t
   expect(view.container.querySelector('[aria-label="Shortlist candidate-late"]')).not.toBeNull();
   expect(api.listCandidates.mock.calls.length).toBe(reads + 1);
 });
+
+it("reopens the role's merged directory at its own page and layout", async () => {
+  const navigation = { presentation: "workspace", view: "contacts" } as const;
+  const people = Array.from({ length: 51 }, (_, i) => ({
+    ...candidateFixture(`record-${i}`),
+    name: `Record ${i}`,
+  }));
+  api.listCandidates.mockResolvedValue(candidatePage(people));
+  const first = await mounted("thread-1", undefined, false, undefined, navigation);
+  await first.click("Page 2");
+  await first.click("Cards");
+  await cleanup?.();
+  const reopened = await mounted("thread-1", undefined, false, undefined, navigation);
+  expect(
+    reopened.container.querySelector('[aria-label="Contact layout"] [aria-pressed="true"]')
+      ?.textContent,
+  ).toBe("Cards");
+  expect(reopened.container.textContent).toContain("Record 50");
+  expect(reopened.container.textContent).not.toContain("Record 49");
+});

@@ -96,11 +96,10 @@ export function useRecruitingWorkspace({
   const [candidateStorageKey, setCandidateStorageKey] = useState<string | null>(initialStorageKey);
   const tabsList = useRef<HTMLDivElement>(null);
   const {
-    candidateView: storedCandidateView,
+    candidateView,
     filters: storedCandidateFilters,
     detailOpen: candidateDetailOpen,
   } = candidateList;
-  const candidateView = contactsView ? "table" : storedCandidateView;
   const filteredShortlistWeek = Boolean(shortlistWeekFilter);
   const candidateFilters = useMemo(
     (): RecruitingPanelState["filters"] =>
@@ -130,7 +129,12 @@ export function useRecruitingWorkspace({
     candidateGeneration.current++;
     setContactsLimit(CANDIDATE_PAGE);
     setCandidatePage(null);
-    setCandidateList((current) => ({ ...current, filters: update(current.filters), page: 1 }));
+    setCandidateList((current) => ({
+      ...current,
+      filters: update(current.filters),
+      page: 1,
+      contactPage: 1,
+    }));
   }
   function setCandidateDetailOpen(detailOpen: boolean) {
     setCandidateList((current) => ({ ...current, detailOpen }));
@@ -591,6 +595,7 @@ export function useRecruitingWorkspace({
           ...current,
           filters: { ...current.filters, sort: fallback },
           page: 1,
+          contactPage: 1,
         }));
         return true;
       }
@@ -1102,6 +1107,7 @@ export function useRecruitingWorkspace({
         candidatePage?.nextCursor &&
         contactsLimit > candidatePage.items.length,
     ),
+    contactPageIndex: (candidateList.contactPage ?? 1) - 1,
     goToCandidatePage,
     candidatePageIndex,
     setShortlist,

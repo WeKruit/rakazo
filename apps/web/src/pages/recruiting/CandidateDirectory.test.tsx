@@ -14,7 +14,7 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 
-import { CandidateDirectory } from "./CandidateDirectory";
+import { CandidateDirectory, directoryProfile, Fit } from "./CandidateDirectory";
 import type { RoleCandidate } from "./useRoleCandidates";
 
 let cleanup: (() => Promise<void>) | undefined;
@@ -530,4 +530,26 @@ it("keeps a saved strong grade visible beside current qualification and its reas
     expect(view.textContent).toContain("Role match grade");
     expect(view.textContent).toContain("Current hard requirements");
   }
+});
+
+it("keeps the complete grade reason available while deferring card evidence", async () => {
+  const reason = "Strong production experience. ".repeat(12);
+  const ranking = {
+    source: "exa",
+    state: "current",
+    roleRevisionId: "saved-brief",
+    sourceEffectId: "receipt",
+    grade: "Strong",
+    score: 91,
+    group: "strong_match",
+    reason,
+  } as const;
+  const { view } = await mount(
+    <Fit ranking={ranking} sections={directoryProfile(row("reason")).sections} />,
+  );
+  const disclosure = view.querySelector("details")!;
+  expect(disclosure.open).toBe(false);
+  await act(async () => disclosure.querySelector("summary")!.click());
+  expect(disclosure.open).toBe(true);
+  expect(disclosure.textContent).toContain(reason);
 });

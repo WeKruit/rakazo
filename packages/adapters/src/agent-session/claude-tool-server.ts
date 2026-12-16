@@ -309,9 +309,10 @@ export function createClaudeToolServer(
                     description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
                   },
                   client: {
-                    type: "string",
+                    type: ["string", "null"],
+                    minLength: 1,
                     maxLength: 60,
-                    description: "The company this role hires for, as the recruiter or the brief names it. The role is filed under that client, joining the recruiter's other roles for the same company. Omit when neither names the hiring company.",
+                    description: "The hiring company named by the recruiter or brief, used to file the role under its client. Use null if unknown or ambiguous.",
                   },
                   recruiterMessageId: {
                     type: "string",
@@ -319,7 +320,7 @@ export function createClaudeToolServer(
                       "The recruiter message requesting this role when multiple requests are active.",
                   },
                 },
-                required: ["title"],
+                required: ["title", "client"],
               },
             },
           ]

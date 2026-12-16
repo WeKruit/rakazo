@@ -9,6 +9,8 @@ import { Badge, Button, Checkbox, Input, Textarea } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight, Clock } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
+import { authClient } from "../../lib/auth";
+import { useStoredDraft } from "../../lib/composer-draft";
 import { isTransientReadError } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
 import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
@@ -215,6 +217,7 @@ export function AccountInbox({
   onReplyTogether,
 }: Props) {
   const { t } = useLingui();
+  const userId = authClient.useSession().data?.user.id;
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   // A conversation's mail shows its name and opens its reply cards; only a role opens a role.
   const roles = conversations?.length ? [...ownRoles, ...conversations] : ownRoles;
@@ -386,6 +389,11 @@ export function AccountInbox({
       ? conversationEmails.find(item => item.providerMessageId === requestedEmail || item.id === requestedEmail)
       : conversationEmails.find((item) => item.id === selected?.emails[0]?.id) ??
         conversationEmails[0] ?? selected?.emails[0]);
+  // The row key already distinguishes role, source, mailbox and provider thread.
+  const replyScope =
+    accountKey ?? (userId && spaceId ? JSON.stringify([userId, spaceId]) : undefined);
+  const replyKey =
+    selected && replyScope ? JSON.stringify(["inbox-reply", replyScope, selected.key]) : undefined;
   const roleTitle = (id: string) =>
     roles.find((role) => role.id === id)?.title ?? t`Role unavailable`;
   // Splits by the width its page gives it (the `inbox` container around it), not the window's:
@@ -399,32 +407,35 @@ export function AccountInbox({
         aria-label={t`Email conversations`}
         className={`${mobileDetail && !fullWidth ? "hidden @3xl/inbox:flex" : "flex"} min-h-0 min-w-0 flex-col bg-muted/20 ${fullWidth ? "" : "@3xl/inbox:border-r"}`}
       >
-        <div className="flex min-h-16 shrink-0 flex-wrap items-center gap-1 border-b bg-card px-5 py-2">
-          {(
-            [
-              ["all", t`All`],
-              ["needs_reply", t`Needs your reply`],
-              ["awaiting", t`Waiting for reply`],
-              ["scheduled", t`Scheduled`],
-              ["interested", t`Interested`],
-            ] as const
-          ).map(([value, label]) => (
-            <Button
-              key={value}
-              size="sm"
-              variant={filter === value ? "secondary" : "ghost"}
-              aria-pressed={filter === value}
-              onClick={() => {
-                setFilter(value);
-                onFilterChange?.(value);
-              }}
-            >
-              {label}
-            </Button>
-          ))}
+        <div className="shrink-0 space-y-2 border-b bg-card px-3 py-2">
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            {(
+              [
+                ["all", t`All`],
+                ["needs_reply", t`Needs your reply`],
+                ["awaiting", t`Waiting for reply`],
+                ["scheduled", t`Scheduled`],
+                ["interested", t`Interested`],
+              ] as const
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                className="shrink-0 px-2"
+                size="sm"
+                variant={filter === value ? "secondary" : "ghost"}
+                aria-pressed={filter === value}
+                onClick={() => {
+                  setFilter(value);
+                  onFilterChange?.(value);
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
           {onQueryChange ? (
             <Input
-              className="ml-2 min-w-40 flex-1"
+              className="w-full"
               aria-label={t`Search saved mail`}
               placeholder={t`Search mail…`}
               value={query ?? ""}
@@ -469,7 +480,7 @@ export function AccountInbox({
               </Button>
             </div>
           ) : null}
-          <ul aria-label={t`Email threads`} className="space-y-2.5 p-5" hidden={!visible.length}>
+          <ul aria-label={t`Email threads`} className="space-y-1 p-2" hidden={!visible.length}>
             {visible.map((row) => {
               const latest = row.emails[0]!;
               const incoming =
@@ -479,6 +490,7 @@ export function AccountInbox({
               const counterpart = conversationAddress(incoming);
               const unread = row.emails.some((message) => readState.unread(message) === true);
               const person = row.person;
+              const active = !selectedQueued && selected?.key === row.key;
               const profile = person?.sourced?.savedProfile;
               const work =
                 profile?.experience
@@ -526,9 +538,9 @@ export function AccountInbox({
                   ) : null}
                   <button
                     type="button"
-                    aria-pressed={!selectedQueued && selected?.key === row.key}
+                    aria-pressed={active}
                     aria-label={`${counterpart || t`Sender unavailable`} · ${roleTitle(row.roleId)} · ${latest.subject || t`No subject`}`}
-                    className="flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-4 text-start focus-visible:outline-2 focus-visible:outline-ring hover:bg-muted/50 aria-pressed:bg-muted"
+                    className="flex w-full min-w-0 items-start gap-2 rounded-lg border border-transparent p-2.5 text-start hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:border-foreground/30 aria-pressed:bg-card aria-pressed:shadow-sm"
                     onClick={(event) => {
                       railTrigger.current = event.currentTarget;
                       setChosenQueued(undefined);
@@ -545,9 +557,9 @@ export function AccountInbox({
                       src={profile?.profileImageUrl}
                       fallback={initials(person?.name || counterpart || "")}
                       photo
-                      className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-medium text-muted-foreground"
+                      className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-sm font-medium text-muted-foreground"
                     />
-                    <span className="min-w-0 flex-1 space-y-1">
+                    <span className="min-w-0 flex-1 space-y-0.5">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <strong className="truncate text-sm" title={counterpart ?? undefined}>
                           {person?.name || counterpart || t`Sender unavailable`}
@@ -564,7 +576,7 @@ export function AccountInbox({
                           {person.title}
                         </span>
                       ) : null}
-                      {person?.location ? (
+                      {active && person?.location ? (
                         <span
                           className="block truncate text-xs text-muted-foreground"
                           title={person.location}
@@ -572,7 +584,7 @@ export function AccountInbox({
                           {person.location}
                         </span>
                       ) : null}
-                      {work.length ? (
+                      {active && work.length ? (
                         <span className="block space-y-1 border-l pl-2 text-xs text-muted-foreground">
                           {work.map((entry, index) => (
                             <span
@@ -585,7 +597,7 @@ export function AccountInbox({
                           ))}
                         </span>
                       ) : null}
-                      {school?.school_name ? (
+                      {active && school?.school_name ? (
                         <span
                           className="block truncate text-xs text-muted-foreground"
                           title={[school.school_name, school.degree].filter(Boolean).join(" · ")}
@@ -608,7 +620,7 @@ export function AccountInbox({
                       <span className="line-clamp-1 break-words text-xs text-muted-foreground">
                         {latest.body}
                       </span>
-                      <span className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs text-muted-foreground">
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                         <span className="flex flex-wrap items-center gap-2">
                           {unread ? (
                             <Badge>
@@ -641,15 +653,12 @@ export function AccountInbox({
                             ) : null}
                           </span>
                         ) : null}
+                        {latest.eaccount ? (
+                          <span className="min-w-24 flex-1 truncate" title={latest.eaccount}>
+                            {latest.eaccount}
+                          </span>
+                        ) : null}
                       </span>
-                      {latest.eaccount ? (
-                        <span
-                          className="block truncate text-xs text-muted-foreground"
-                          title={latest.eaccount}
-                        >
-                          {latest.eaccount}
-                        </span>
-                      ) : null}
                     </span>
                   </button>
                 </li>
@@ -662,7 +671,7 @@ export function AccountInbox({
                 <button
                   type="button"
                   aria-pressed={chosenQueued === queuedKey(person)}
-                  className="flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-4 text-start focus-visible:outline-2 focus-visible:outline-ring hover:bg-muted/50 aria-pressed:bg-muted"
+                  className="flex w-full min-w-0 items-start gap-2 rounded-lg border border-transparent p-2.5 text-start hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:border-foreground/30 aria-pressed:bg-card aria-pressed:shadow-sm"
                   onClick={(event) => {
                     railTrigger.current = event.currentTarget;
                     setChosenQueued(queuedKey(person));
@@ -672,9 +681,9 @@ export function AccountInbox({
                   <ProfileImage
                     fallback={initials(person.email)}
                     photo
-                    className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-medium text-muted-foreground"
+                    className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-sm font-medium text-muted-foreground"
                   />
-                  <span className="min-w-0 flex-1 space-y-1">
+                  <span className="min-w-0 flex-1 space-y-0.5">
                     <strong className="block truncate text-sm">{person.email}</strong>
                     <span className="block truncate text-xs text-muted-foreground">
                       {roleTitle(person.roleId)}
@@ -877,7 +886,8 @@ export function AccountInbox({
               conversationEmails.length > 0 &&
               ownRoles.find((role) => role.id === selected.roleId)?.groupId ? (
                 <ThreadReply
-                  key={`reply:${selected.key}`}
+                  key={replyKey ?? selected.key}
+                  draftKey={replyKey}
                   onSend={(text) => {
                     const incoming =
                       conversationEmails.find((item) => item.direction === "received") ?? email;
@@ -991,9 +1001,17 @@ export function AccountInbox({
 }
 
 /** The recruiter's reply, typed in the thread; its confirmation card shows below once drafted. */
-function ThreadReply({ onSend }: { onSend: (text: string) => Promise<boolean> }) {
+function ThreadReply({
+  draftKey,
+  onSend,
+}: {
+  draftKey?: string;
+  onSend: (text: string) => Promise<boolean>;
+}) {
   const { t } = useLingui();
-  const [text, setText] = useState("");
+  const [text, setText] = useStoredDraft<string>(draftKey, "");
+  const currentText = useRef(text);
+  currentText.current = text;
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   useUnsavedChangesWarning(Boolean(text.trim()));
   const send = async () => {
@@ -1001,7 +1019,7 @@ function ThreadReply({ onSend }: { onSend: (text: string) => Promise<boolean> })
     setState("sending");
     const sent = await onSend(text.trim()).catch(() => false);
     setState(sent ? "sent" : "failed");
-    if (sent) setText("");
+    if (sent && currentText.current === text) setText(undefined);
   };
   return (
     <div className="mt-3 space-y-2 rounded-xl border bg-card p-3">
@@ -1010,7 +1028,7 @@ function ThreadReply({ onSend }: { onSend: (text: string) => Promise<boolean> })
         placeholder={t`Write a reply…`}
         value={text}
         onChange={(event) => {
-          setText(event.target.value);
+          setText(event.target.value || undefined);
           if (state !== "sending") setState("idle");
         }}
         onKeyDown={(event) => {
