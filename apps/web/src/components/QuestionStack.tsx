@@ -121,30 +121,11 @@ export function QuestionStack({
         ))}
         <div key={current.id} data-page-id={current.id} className="relative">
           {pick && waiting(current) ? (
-            <div className="rounded-[20px] border border-border bg-card px-5 py-4 text-sm">
-              <p className="font-medium text-foreground" dir="auto">
-                {ask(current)?.text}
-              </p>
-              <p className="mt-2 text-muted-foreground" dir="auto">
-                {t`Your pick: ${picked}`}
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-1 -ms-2"
-                disabled={sending}
-                onClick={() =>
-                  setPicks(
-                    Object.fromEntries(Object.entries(picks).filter(([id]) => id !== current.id)),
-                  )
-                }
-              >
-                {t`Change`}
-              </Button>
-            </div>
-          ) : (
-            renderPage(current, answerPage)
-          )}
+            <p className="mb-1.5 ps-1 text-xs text-muted-foreground" dir="auto">
+              {t`Your pick: ${picked}`}
+            </p>
+          ) : null}
+          {renderPage(current, answerPage)}
         </div>
       </div>
     </section>
