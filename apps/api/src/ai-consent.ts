@@ -80,7 +80,12 @@ export async function aiConsentStatus(
             })
         : [],
       modelsEnabled
-        ? deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } })
+        ? // The actor role may not read deployment settings; the owner client reads the two
+          // default-model columns, as modelSetup and deploymentDto do.
+          (deps.deploymentOwnerPrisma ?? deps.prisma).deploymentSettings.findUnique({
+            where: { id: "default" },
+            select: { defaultModelProvider: true, defaultModelId: true },
+          })
         : null,
       deps.prisma.aiDataConsent.findMany({
         where: { userId: actor.userId, spaceId: actor.spaceId, version: AI_DISCLOSURE_VERSION },
