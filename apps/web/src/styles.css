@@ -293,11 +293,19 @@ body,
   color: var(--sidebar-accent-foreground);
   font-weight: 600;
 }
-/* Secondary sidebar text (progress, client, View all roles, Archived) at ≥4.5:1 on the sidebar;
+/* Secondary sidebar text (progress, client, Role directory, Archived) at ≥4.5:1 on the sidebar;
    the shared muted colour reads at about 3.7:1 there. */
 [data-product-view="recruiting"] .hire-navigation .text-muted-foreground,
 [data-product-view="recruiting"] .hire-role-heading {
   color: color-mix(in oklab, var(--foreground) 68%, transparent);
+}
+/* Reveal the distinguishing suffix on selection and keyboard focus without moving hover targets. */
+[data-product-view="recruiting"] .hire-role-button:is([aria-current="page"], :focus-visible)
+  :is(.hire-role-name, .hire-role-client) {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-line-clamp: unset;
 }
 /* The open role's own pages, indented under it so they read as that role's, not every role's. */
 [data-product-view="recruiting"] .hire-role-pages {
@@ -427,11 +435,15 @@ body,
   gap: 2px;
 }
 [data-product-view="recruiting"] :where(.hire-role-chat) .hire-assistant-identity span {
+  display: -webkit-box;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--muted-foreground);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 @container (max-width: 680px) {
   [data-product-view="recruiting"] .hire-role-chat-open .hire-card-grid {

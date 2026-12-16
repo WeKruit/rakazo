@@ -351,6 +351,9 @@ describe("product tools on the Claude SDK", () => {
   it("opens the role Kruit names for the selected request, checking only its structured fields", async () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
+      const role = (await f.client.listTools()).tools.find((tool) => tool.name === "new_role")!;
+      expect(role.inputSchema.required).toContain("client");
+      expect(role.inputSchema.properties?.client).toMatchObject({ type: ["string", "null"] });
       const input = (tool_input: Record<string, unknown>) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
       expect(await f.before("untitled", input({ title: " " }))).toMatchObject({ permissionDecision: "deny" });
       expect(await f.before("bad-material", input({ title: "Seattle", priorMaterialMessageId: "elsewhere" }))).toMatchObject({
@@ -359,8 +362,17 @@ describe("product tools on the Claude SDK", () => {
       expect(await f.before("no-question", input({ title: "Seattle", originalTermsUnchanged: true }))).toMatchObject({
         permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("answers none"),
       });
+      for (const bad of [{}, { client: " " }, { client: "x".repeat(61) }, { client: 1 }]) {
+        expect(await f.before("bad-client", input({ title: "Seattle", ...bad }))).toMatchObject({
+          permissionDecision: "deny",
+          permissionDecisionReason: expect.stringContaining("client"),
+        });
+      }
       expect(f.openRole).not.toHaveBeenCalled();
 
+      expect(await f.before("unknown", input({ title: "Seattle", client: null }))).toMatchObject({ permissionDecision: "allow" });
+      await f.client.callTool({ name: "new_role", arguments: { title: "Seattle", client: null }, _meta: { "claudecode/toolUseId": "unknown" } });
+      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, undefined);
       const args = { title: "Seattle", client: " Creatify " };
       expect(await f.before("self-contained", input(args))).toMatchObject({ permissionDecision: "allow" });
       f.selected.mockReturnValue({ messageId: "other" });
@@ -373,13 +385,13 @@ describe("product tools on the Claude SDK", () => {
       f.selected.mockReturnValue({ messageId: "human" });
       f.run.earlierMaterial.mockResolvedValueOnce("brief-file");
       f.run.openingBrief.mockResolvedValueOnce("original-brief");
-      const answer = { title: "Research Engineer", priorMaterialMessageId: "brief-file", originalTermsUnchanged: false };
+      const answer = { title: "Research Engineer", client: "Cedar QA", priorMaterialMessageId: "brief-file", originalTermsUnchanged: false };
       expect(await f.before("answer", input(answer))).toMatchObject({ permissionDecision: "allow" });
       expect(f.run.earlierMaterial).toHaveBeenLastCalledWith("human", "brief-file");
       await f.client.callTool({ name: "new_role", arguments: answer, _meta: { "claudecode/toolUseId": "answer" } });
       expect(f.openRole).toHaveBeenLastCalledWith("Research Engineer", {
         messageId: "human", materialMessageId: "brief-file", originalRequestId: "original-brief", confirmedOriginalTerms: false,
-      }, f.run.showRole, undefined);
+      }, f.run.showRole, "Cedar QA");
     } finally {
       await f.client.close();
     }

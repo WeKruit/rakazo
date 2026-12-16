@@ -64,7 +64,7 @@ export function MailReplyAskContent({
   const labels: Record<MailReply["status"], string> = {
     needs_approval: t`Needs approval`,
     sending: t`Sending…`,
-    sent: t`Sent`,
+    sent: t`Sent email`,
     discarded: t`Discarded`,
     not_sent: t`This reply was not sent.`,
     failed: t`Failed`,
@@ -134,20 +134,15 @@ export function MailReplyAskContent({
   const heading = (
     <>
       <Mail className="size-4 shrink-0" aria-hidden="true" />
-      <span className="font-medium">
-        {status !== "needs_approval" ? (
-          <Trans>Mail</Trans>
-        ) : reply.inReplyTo.direction === "received" ? (
-          <Trans>Candidate replied</Trans>
-        ) : reply.inReplyTo.direction === "sent" ? (
-          <Trans>Follow-up draft</Trans>
-        ) : (
-          <Trans>Email draft</Trans>
-        )}
-      </span>
-      {status === "sent" ? (
-        <span className="shrink-0">
-          <Trans>Sent email</Trans>
+      {status === "needs_approval" ? (
+        <span className="font-medium">
+          {reply.inReplyTo.direction === "received" ? (
+            <Trans>Candidate replied</Trans>
+          ) : reply.inReplyTo.direction === "sent" ? (
+            <Trans>Follow-up draft</Trans>
+          ) : (
+            <Trans>Email draft</Trans>
+          )}
         </span>
       ) : null}
       <span className="min-w-0 flex-1 truncate text-muted-foreground">

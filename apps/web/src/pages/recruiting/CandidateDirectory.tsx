@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import type { VirtualItem } from "@tanstack/react-virtual";
-import { Columns3, FileText, LayoutGrid, MapPin, Table2 } from "lucide-react";
+import { ChevronDown, Columns3, FileText, LayoutGrid, MapPin, Table2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTableColumns } from "../../lib/table-columns-pref";
@@ -50,6 +50,7 @@ export type CandidateDirectoryProps = {
   showQualification?: boolean;
   rows: readonly RoleCandidate[];
   board?: boolean;
+  layout?: { view: "table" | "cards"; change: (view: "table" | "cards") => void };
   selection?: { keys: ReadonlySet<string>; set: (keys: Set<string>) => void };
   criterionRevision?: ProfileCriterionRevision;
   selectedKey?: string;
@@ -257,8 +258,8 @@ export function CriteriaRows({
                   ? t`Not checked`
                   : t`Unknown`;
         return (
-          <div key={criterion.key} className="space-y-1 py-1">
-            <p className="flex items-start gap-1.5 text-xs">
+          <div key={criterion.key} className="space-y-1 border-t border-border py-2">
+            <p className="flex items-start gap-1.5 text-sm leading-5">
               <span
                 className={`mt-1 size-1.5 shrink-0 rounded-full ${
                   criterion.status === "match"
@@ -300,7 +301,14 @@ export function CriteriaRows({
                 </span>
               </span>
             </p>
-            <RequirementEvidence row={criterion} />
+            {criterion.text || criterion.pendingReason || criterion.languageEvidence || criterion.sourceUrls.length ? (
+              <details className="ms-3 min-w-0 text-sm wrap-anywhere">
+                <summary className="cursor-pointer py-1 text-muted-foreground hover:underline">
+                  <Trans>Source text</Trans>
+                </summary>
+                <RequirementEvidence row={criterion} />
+              </details>
+            ) : null}
           </div>
         );
       })}
@@ -325,6 +333,10 @@ export const Fit = memo(function Fit({
   const { t } = useLingui();
   const { original, label, summary } = useRoleMatchGrade(ranking);
   const criteria = sections.requirements;
+  // Use the search's own verdict. The grade reason may contain an entire source passage.
+  const match = criteria.find((row) => row.status === "match" && (row.brief?.name || row.label));
+  const name = match?.brief?.name || match?.label;
+  const headline = name ? [t`Match`, name].join(" · ") : t`Search evidence`;
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
       <div className="flex flex-wrap gap-1">
@@ -338,16 +350,24 @@ export const Fit = memo(function Fit({
         </Badge>
       </div>
       {original?.reason ? (
-        <p
-          className={`text-xs text-muted-foreground ${compact && !expandEvidence ? "line-clamp-2" : ""}`}
-          title={compact && !expandEvidence ? original.reason : undefined}
-        >
-          {original.reason}
-        </p>
+        <details className="group/reason min-w-0 text-sm">
+          <summary className="flex cursor-pointer items-start gap-1 rounded-sm text-muted-foreground hover:text-foreground">
+            <span
+              className={compact ? "line-clamp-2 min-w-0 flex-1 text-xs" : "line-clamp-2 min-h-10 min-w-0 flex-1 leading-5"}
+              title={headline}
+            >
+              {headline}
+            </span>
+            <ChevronDown size={14} aria-hidden className="mt-1 shrink-0 group-open/reason:rotate-180" />
+          </summary>
+          <p className="mt-1 max-h-48 overflow-y-auto border-s-2 ps-2 whitespace-pre-wrap wrap-anywhere">
+            {original.reason}
+          </p>
+        </details>
       ) : null}
       {showCriteria && criteria.length ? (
-        <details open={!compact || expandEvidence} className="text-xs">
-          <summary className="cursor-pointer text-muted-foreground">
+        <details open={expandEvidence} className="text-sm">
+          <summary className="cursor-pointer py-1 font-medium hover:underline">
             <Trans>Criteria</Trans>
           </summary>
           <CriteriaRows criteria={criteria} compact={compact} />
@@ -390,6 +410,7 @@ const Status = memo(function Status({ row }: { row: RoleCandidate }) {
 export function CandidateDirectory({
   rows,
   board = false,
+  layout,
   showQualification = false,
   selection,
   criterionRevision,
@@ -402,7 +423,12 @@ export function CandidateDirectory({
   onEndReached,
 }: CandidateDirectoryProps) {
   const { t } = useLingui();
-  const [view, setView] = useState<"table" | "cards" | "board">("table");
+  const [localView, setLocalView] = useState<"table" | "cards" | "board">("table");
+  const view = layout?.view ?? localView;
+  const setView = (next: "table" | "cards" | "board") => {
+    if (layout && next !== "board") layout.change(next);
+    else setLocalView(next);
+  };
   useEffect(preloadCandidateDetail, []);
   const profiles = useMemo(
     () => rows.map((row) => directoryProfile(row, criterionRevision)),
@@ -478,17 +504,17 @@ export function CandidateDirectory({
   };
   if (!rows.length) return null;
   return (
-    <div className="min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center gap-2 bg-background py-2 sm:sticky sm:top-0 sm:z-20">
+    <div className="@container/directory min-w-0 space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5 bg-background py-1 sm:sticky sm:top-0 sm:z-20">
         {toolbar}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button size="sm" variant="outline" aria-label={t`Display columns`} />
+              <Button size="sm" variant="outline" aria-label={t`Display columns`} title={t`Display columns`} />
             }
           >
             <Columns3 size={15} aria-hidden />
-            <span className="sr-only sm:not-sr-only">
+            <span className="sr-only @3xl/directory:not-sr-only">
               <Trans>Display columns</Trans>
             </span>
           </DropdownMenuTrigger>
@@ -636,17 +662,17 @@ export function CandidateDirectory({
                 ) : null}
                 <th
                   scope="col"
-                  className={`sticky ${selection ? "left-10" : "left-0"} z-20 w-40 bg-muted px-3 py-2 font-medium sm:w-56`}
+                  className={`sticky ${selection ? "left-10" : "left-0"} z-20 w-36 bg-muted px-3 py-2 font-medium @lg/directory:w-44 @3xl/directory:w-56`}
                 >
                   <Trans>Name</Trans>
                 </th>
                 {showFit ? (
-                  <th scope="col" className="w-64 px-3 py-2 font-medium">
+                  <th scope="col" className="w-40 whitespace-normal px-3 py-2 font-medium @3xl/directory:w-64">
                     <Trans>Role match grade</Trans>
                   </th>
                 ) : null}
                 {showQualification ? (
-                  <th scope="col" className="w-48 px-3 py-2 font-medium">
+                  <th scope="col" className="w-48 whitespace-normal px-3 py-2 font-medium">
                     <Trans>Current hard requirements</Trans>
                   </th>
                 ) : null}
@@ -733,8 +759,11 @@ export function CandidateDirectory({
                 >
                   <div className="flex min-w-0 items-center gap-2">
                     <PersonAvatar name={name} src={profile.assets.photo} size="sm" />
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <div className="min-w-0 flex-1">
                       {nameButton(row, index)}
+                      <p className="truncate text-xs text-muted-foreground @3xl/directory:hidden" title={[row.title, profile.company].filter(Boolean).join(" · ")}>
+                        {[row.title, profile.company].filter(Boolean).join(" · ")}
+                      </p>
                       {hiddenColumns.has("profiles") ? sourceLink(profile, name) : null}
                     </div>
                   </div>
@@ -844,6 +873,7 @@ export function CandidateDirectory({
         <CandidateWindow
           key="cards"
           mode="cards"
+          cardGridClassName="grid min-w-0 grid-cols-1 gap-3 @xl/directory:grid-cols-2 @5xl/directory:grid-cols-3"
           footer={footer}
           onEndReached={onEndReached}
           itemKeys={itemKeys}
@@ -859,7 +889,7 @@ export function CandidateDirectory({
                 data-selected={selectedKey === row.key || undefined}
                 className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-4 data-selected:ring-2 data-selected:ring-ring"
               >
-                <div className="flex items-start gap-4">
+                <div className="flex min-h-28 items-start gap-3">
                   <div className="relative mb-1 shrink-0">
                     <PersonAvatar name={name} src={profile.assets.photo} />
                     {profile.company ? (
@@ -887,6 +917,23 @@ export function CandidateDirectory({
                     {sourceLink(profile, name)}
                   </div>
                 </div>
+                {showFit && hasRoleAssessment(row) ? (
+                  <div className="mt-3 border-t border-border pt-3">
+                    <p className="mb-1 text-xs text-muted-foreground">
+                      <Trans>Role match grade</Trans>
+                    </p>
+                    <Fit ranking={profile.ranking} sections={profile.sections} expandEvidence={expandEvidence} />
+                  </div>
+                ) : null}
+                {showQualification ? (
+                  <div className="mt-3">
+                    <CurrentHardRequirements
+                      qualification={row.sourced?.qualification}
+                      clamp
+                      withHeading
+                    />
+                  </div>
+                ) : null}
                 {row.location ? (
                   <p className="mt-4 flex items-start gap-2 break-words text-xs text-muted-foreground">
                     <MapPin size={13} className="shrink-0" aria-hidden />
@@ -898,27 +945,11 @@ export function CandidateDirectory({
                     <Education profile={profile} />
                   </div>
                 ) : null}
-                {showFit && hasRoleAssessment(row) ? (
-                  <div className="mt-4 flex-1 border-t border-border pt-3">
-                    <p className="mb-1 text-xs text-muted-foreground">
-                      <Trans>Role match grade</Trans>
-                    </p>
-                    <Fit ranking={profile.ranking} sections={profile.sections} />
-                  </div>
-                ) : null}
-                {showQualification ? (
-                  <div className="mt-3">
-                    <CurrentHardRequirements
-                      qualification={row.sourced?.qualification}
-                      withHeading
-                    />
-                  </div>
-                ) : null}
-                <div className="mt-3">
+                <div className="mt-3 flex-1">
                   <Status row={row} />
                 </div>
                 {renderActions ? (
-                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
                     {renderActions(row, index)}
                   </div>
                 ) : null}

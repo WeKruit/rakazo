@@ -24,6 +24,7 @@ async function readableWeekTicks(page: Page) {
 
 for (const { width, height } of [
   { width: 1440, height: 900 },
+  { width: 1363, height: 936 },
   { width: 390, height: 844 },
 ]) {
   test(`Home filters real records and keeps unavailable metrics honest at ${width}px`, async ({
@@ -53,10 +54,19 @@ for (const { width, height } of [
     await readableWeekTicks(page);
     await expect(funnel.locator('[style*="height"]')).toHaveCount(0);
     await captureScreenshot(page, testInfo, `home-${width}`);
-    if (width === 390) {
-      await page.getByRole("heading", { name: /^Today/ }).scrollIntoViewIfNeeded();
-      await captureScreenshot(page, testInfo, "home-tasks-390");
-    }
+    const today = page.getByRole("list", { name: "Today", exact: true });
+    await today.scrollIntoViewIfNeeded();
+    const details = today.getByRole("button", { name: /Reply details for Design applicant 1/ });
+    await expect(today.getByText("No reply needed")).toHaveCount(0);
+    await details.click();
+    await expect(today.getByRole("button", { name: "No reply needed" })).toBeVisible();
+    await expect(today.evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0);
+    await captureScreenshot(page, testInfo, `home-tasks-${width}`);
+    await today.getByRole("button", { name: "Next page" }).click();
+    await expect(today).toContainText("Design applicant 6");
+    await page.reload();
+    await expect(today).toContainText("Design applicant 6");
+    await expect(today.getByText("No reply needed")).toHaveCount(0);
     await page.getByRole("combobox", { name: "Shortlist period" }).selectOption("8");
     await expect(page.getByTestId("weekly-shortlist-total")).toHaveText("9");
     await readableWeekTicks(page);
@@ -101,6 +111,8 @@ for (const { width, height } of [
     await page.getByRole("button", { name: "Mark Review the platform shortlist done" }).click();
     await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
     await project.selectOption("g2");
+    await expect(today).toContainText("Design applicant 1");
+    await expect(page.getByText(/awaiting action/)).toHaveCount(0);
     await page.getByRole("combobox", { name: "Shortlist period" }).selectOption("12");
     await expect(page.getByTestId("weekly-shortlist-total")).toHaveText("5");
     await readableWeekTicks(page);

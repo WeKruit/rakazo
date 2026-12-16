@@ -79,6 +79,8 @@ export type RecruitingPanelState = {
   filters: Omit<ListRecruitingCandidatesInput, "roleId" | "cursor" | "offset" | "limit">;
   /** The numbered candidate page on screen, from 1. */
   page: number;
+  /** The merged directory paginates locally, independently of the source-only list. */
+  contactPage?: number;
   selectedCandidateKey: string | null;
   detailOpen: boolean;
   /** The recruiter picked the sort; otherwise it follows the best one the list offers. */
@@ -105,6 +107,8 @@ export function readRecruitingPanelState(key: string | null): RecruitingPanelSta
       !filters.success ||
       !Number.isSafeInteger(value.page) ||
       value.page < 1 ||
+      (value.contactPage !== undefined &&
+        (!Number.isSafeInteger(value.contactPage) || value.contactPage < 1)) ||
       (value.selectedCandidateKey !== null &&
         !ListRecruitingCandidatesInput.shape.roleId.safeParse(value.selectedCandidateKey)
           .success) ||
@@ -116,6 +120,7 @@ export function readRecruitingPanelState(key: string | null): RecruitingPanelSta
       candidateView: value.candidateView,
       filters: { ...filters.data },
       page: value.page,
+      ...(value.contactPage !== undefined ? { contactPage: value.contactPage } : {}),
       selectedCandidateKey: value.selectedCandidateKey,
       detailOpen: value.detailOpen,
       ...(value.userSort === true ? { userSort: true } : {}),

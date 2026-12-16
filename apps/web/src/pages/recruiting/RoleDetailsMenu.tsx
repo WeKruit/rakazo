@@ -62,32 +62,33 @@ export function RoleDetailsMenu() {
 export function MustHavesLine({ mustHaves }: { mustHaves: readonly string[] }) {
   const href = useRoleBriefHref();
   return (
-    <div className="min-w-0 space-y-1 text-sm" data-testid="must-haves-line">
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground">
-          <Trans>Must-haves</Trans>
-        </span>
-        <Link
-          to={href}
-          className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-        >
-          <Trans>Edit</Trans>
-        </Link>
-      </div>
-      {mustHaves.length ? (
-        <ol className="grid gap-x-6 gap-y-0.5 lg:grid-cols-2">
-          {mustHaves.map((statement, index) => (
-            <li key={statement} className="flex min-w-0 gap-1.5 leading-snug">
-              <span className="shrink-0 text-muted-foreground tabular-nums">{index + 1}.</span>
-              <span className="min-w-0 break-words">{statement}</span>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="text-muted-foreground">
-          <Trans>None saved yet</Trans>
-        </p>
-      )}
+    <div className="flex min-w-0 items-start gap-3 py-1 text-sm" data-testid="must-haves-line">
+      <details className="min-w-0">
+        <summary className="cursor-pointer font-medium hover:underline">
+          <Trans>Must-haves</Trans>{" "}
+          <span className="text-muted-foreground tabular-nums">{mustHaves.length}</span>
+        </summary>
+        {mustHaves.length ? (
+          <ol className="mt-2 max-w-prose space-y-2">
+            {mustHaves.map((statement, index) => (
+              <li key={statement} className="flex min-w-0 gap-2 leading-5">
+                <span className="shrink-0 text-muted-foreground tabular-nums">{index + 1}.</span>
+                <span className="min-w-0 break-words">{statement}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-muted-foreground">
+            <Trans>None saved yet</Trans>
+          </p>
+        )}
+      </details>
+      <Link
+        to={href}
+        className="shrink-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+      >
+        <Trans>Edit</Trans>
+      </Link>
     </div>
   );
 }

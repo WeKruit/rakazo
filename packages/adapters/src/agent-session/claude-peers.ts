@@ -3,10 +3,8 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { getLogger } from "@rakazo/logging";
 import { recruitingBotKey } from "@rakazo/core";
 import {
-  createRepos,
   ensureConversationSession,
   nativeRecruiterDeliveryKey,
   type Prisma,
@@ -590,22 +588,13 @@ export async function openClaudePeer(scope: PeerScope) {
         ...actor,
         threadId,
         title: label,
+        client,
         askedMessageId: source.originalRequestId ?? source.messageId,
         decisionMessageId: source.messageId,
         botIds: team.map((b) => b.botId),
       });
       if (!opened.group.thread || !opened.roleId)
         throw new Error("The role conversation could not be opened.");
-      // Filed under its client through the same write as the sidebar's Client menu.
-      const filedUnder = client
-        ? await createRepos(prisma)
-            .createBotSection(actor, { groupId: opened.group.id, name: client })
-            .then((section) => section.name)
-            .catch((error: unknown) => {
-              getLogger().warn("recruiting.role.client_failed", { groupId: opened.group.id, error: String(error) });
-              return undefined;
-            })
-        : undefined;
       const targetId = opened.group.thread.id;
       await copyRecruiterMessageToRole(
         {
@@ -641,7 +630,7 @@ export async function openClaudePeer(scope: PeerScope) {
         groupId: opened.group.id,
         threadId: targetId,
         roleId: opened.roleId,
-        client: filedUnder ?? null,
+        client: opened.client,
       };
     },
   };
