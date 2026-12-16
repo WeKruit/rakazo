@@ -736,6 +736,8 @@ export interface BackgroundJobPayloads {
   };
   /** Project facts from one newly saved candidate page; authorization is re-read by the worker. */
   "recruiting_profile.project": { pageEffectId: string };
+  /** Save one sent email the mail service announced, read by its id, to its role's mail. */
+  "recruiting_inbox.sent": { threadId: string; campaignId: string; emailId: string };
   /** Rebuild one account's Contacts read model; queued by the database's change triggers. */
   "recruiting_contacts.build": { userId: string; spaceId: string };
   /** Normalize a canonical native mailbox receipt without blocking its caller. */
