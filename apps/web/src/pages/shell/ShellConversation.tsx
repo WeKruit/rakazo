@@ -60,7 +60,7 @@ import { RoleActionsContext, RoleDetailsMenu } from "../recruiting/RoleDetailsMe
 import { RoleFunnel } from "../recruiting/RoleFunnel";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
-import { TabLoading, useKeyedRead } from "../recruiting/shared";
+import { calibrationRoundRead, TabLoading, useKeyedRead } from "../recruiting/shared";
 import { Composer } from "../shell/Composer";
 import { Transcript } from "../shell/Transcript";
 import type { useShellController } from "../shell/useShellController";
@@ -279,10 +279,20 @@ export function ShellConversation({
   // card of the run whose call recorded it, and once the recruiter accepted or skipped the review,
   // no earlier list in the chat asks for one (PM 12-15: "Review these 9" stayed after Skip all).
   const askKey = inGroup && !emptyCrmChat ? transcriptAskIds.join(",") : "";
+  // One read per chat, shared with the list it describes: with an open card or no list yet, the
+  // role's latest round (the Results card's read); otherwise the newest published list's read.
+  // Each was a second calibrationRound call on every change of the role (stage 12-16: 78 in one
+  // play, 16.9 a minute).
+  const calibrationRoundId = askKey || !latestRoundId ? undefined : latestRoundId;
+  const calibrationRead = calibrationRoundRead(
+    { readCache: recruitingReadCache.current, readCacheScope: recruitingCacheScope },
+    { groupId: groupId ?? "" },
+    calibrationRoundId,
+  );
   const calibration = useKeyedRead(
-    inGroup && !emptyCrmChat && groupId ? JSON.stringify(["chatCalibrationRound", groupId]) : null,
-    () => rpc.recruiting.calibrationRound({ groupId: groupId! }),
-    {},
+    inGroup && !emptyCrmChat && groupId ? calibrationRead.key : null,
+    () => rpc.recruiting.calibrationRound({ groupId: groupId!, roundId: calibrationRoundId }),
+    calibrationRead.slot,
     recruitingRefresh,
   );
   const roleCalibrated = calibration.data?.round
@@ -1010,7 +1020,7 @@ export function ShellConversation({
                   }
                 />
               ) : (
-                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh,latestRoundId,roleCalibrated} : null}>
+                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh,latestRoundId,roleCalibrated,readCache:recruitingReadCache.current,readCacheScope:recruitingCacheScope} : null}>
                 <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
