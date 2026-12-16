@@ -356,5 +356,8 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
     expect(fresh.requestAuthorized).toBeUndefined();
     expect(replay.requestAfterList).toEqual(fresh.requestAfterList);
     expect(replay.requestAfterList).toMatchObject({ awaitingFirstTenReview: true, listRoomBeforeReview: 0 });
+    // Stage 12-16 (gap board S20): the list of 2 that took the chat to 10 left no chat count in its
+    // receipt, and the role told the recruiter "shown you 8" from its run-start read.
+    expect(fresh.requestAfterList).toMatchObject({ shownInChat: 10 });
   }, 30_000);
 });
