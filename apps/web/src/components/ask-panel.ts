@@ -2,6 +2,7 @@ import type { ThreadMessage } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { createContext } from "react";
 import type { AskBlock } from "./AskCard";
+import type { RecruitingReadCache } from "../lib/recruiting-read-cache";
 
 /**
  * Extra inputs for one open card in the transcript (votes on a calibration round's people). The
@@ -30,5 +31,8 @@ export const RoleFeedbackContext = createContext<
     refreshSignal: number;
     latestRoundId?: string;
     roleCalibrated?: boolean;
+    /** The conversation's read cache: the newest list shares the conversation's read of it. */
+    readCache?: RecruitingReadCache;
+    readCacheScope?: string;
   } | null
 >(null);
