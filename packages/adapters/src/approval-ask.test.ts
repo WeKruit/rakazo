@@ -666,6 +666,23 @@ describe("buildApprovalAskBlock", () => {
     expect(block.detail).toContain(
       "Your calendar could not be checked for other events at this time.",
     );
+    const partial = buildApprovalAskBlock(
+      "event-partial",
+      "mcp__google-calendar__create_event",
+      {
+        summary: "Interview",
+        startTime: "2026-12-01T20:00:00Z",
+        endTime: "2026-12-01T20:30:00Z",
+        attendees: [{ email: "ethan@candidate.example.test" }],
+        calendarConflicts: [],
+        calendarUncheckedEvents: [{ summary: "Offsite" }],
+        calendarMoreEvents: true,
+      },
+      [],
+      { oneTimeOnly: true },
+    );
+    expect(partial.detail).toContain("Not checked: 1 event(s) without a set time");
+    expect(partial.detail).toContain("Not checked: more events than one calendar page");
   });
 
   it("shows a calendar move as the current time and the new one, with the event's guests", () => {

@@ -61,6 +61,19 @@ const compensationPanel = ([mailbox], tag) => {
 
 export const PERSONAS = { AGENCY_RECRUITER, US_RECRUITER, IMPATIENT };
 
+// 12-16: the no-follow-up branch of role-books-interview is loopback-only. Keep this
+// controlled dialogue out of the live customer list, even when sending is enabled there.
+export const albonInterview = {
+  delegation: (candidate) =>
+    "Please coordinate my 30-minute Google Meet interview with Albon <" + candidate +
+    "> this week. Today is Monday, January 11, 2027. I am the organizer in Chicago. Show both zones. No notes. Ask for approval for each reply or calendar change.",
+  proposal: "I’m free Tuesday afternoon PT or Thursday after 10.",
+  narrow: "I can only do Thursday morning now. Could you remind me of the time?",
+  book: "Thursday works",
+  move: "Can we push it an hour?",
+  cancel: "Please cancel my interview.",
+};
+
 // Wording from the scripted scenarios these journeys replaced (real-user-scenarios.mjs, 11-29):
 // how recruiters actually wrote. Every JD, name and address is invented.
 const CANDIDATE = "alex.chen.test@example.com";

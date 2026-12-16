@@ -249,10 +249,11 @@ it.each([
   ["uncertain", null, "Check outcome", "Do not rebook or resend"],
   ["completed", null, "Review in role chat", "Do not create another booking"],
   ["pending", null, "Review in role chat", "existing pending approval"],
+  ["pending", null, "Check outcome", "Do not rebook or resend", "meeting-event"],
   ["completed", "completed", "Review in role chat", "existing booking and confirmation records"],
 ])(
   "keeps %s booking / %s confirmation handoff action-aware",
-  async (bookingStatus, confirmationStatus, label, instruction) => {
+  async (bookingStatus, confirmationStatus, label, instruction, bookingEventId?: string) => {
     list.mockResolvedValue({
       plans: [
         {
@@ -269,6 +270,7 @@ it.each([
           },
           calendar: slot,
           bookingStatus,
+          ...(bookingEventId && { bookingEventId, addGoogleMeetUrl: true }),
           confirmationStatus,
         },
       ],
@@ -278,6 +280,7 @@ it.each([
     await act(async () =>
       root.render(<SchedulingPlanHistory threadId="thread-1" roleId="role-1" onReview={review} />),
     );
+    if (bookingEventId) expect(document.body.textContent).toContain("Generating meeting link");
     await act(async () => button(label!).click());
     expect(review).toHaveBeenCalledWith(
       expect.objectContaining({ text: expect.stringContaining(instruction!) }),
