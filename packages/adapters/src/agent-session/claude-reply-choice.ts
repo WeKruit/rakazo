@@ -77,3 +77,23 @@ export function replyChoice(output: unknown): ReplyChoice | undefined {
   if (valid.length < 2) return undefined;
   return { question, options: valid.slice(0, 4), ...(multiple === true ? { multiple: true } : {}) };
 }
+
+/**
+ * The turn-end check that the reply's choice field matches its words (Agent SDK hooks, Stop with
+ * `decision: "block"`: https://code.claude.com/docs/en/agent-sdk/hooks). The deployment's yes/no
+ * judge reads the reply; code reads only its probability (P9). Prod 12-16: a choice still came as
+ * text after the structured reply shipped, so the field alone does not make it a card.
+ */
+export const CHOICE_IN_TEXT_QUESTION =
+  "This is an assistant's final reply to a recruiter. Does it leave a next step that waits on the recruiter's choice or yes, such as a closing question about which to do first or whether to go ahead, or a list of options to pick from? A reply that only reports results, or asks for a fact that has no fixed options, is no.";
+
+/** The fact the Stop hook returns when the judge finds a choice in the reply's words alone. */
+export function choiceInTextFact(replyShown: boolean): string {
+  return (
+    "Your reply's words leave the recruiter a choice or a yes, and its choice is null." +
+    (replyShown ? " The reply text is already shown to the recruiter." : "")
+  );
+}
+
+/** At or above this probability the reply's words leave a choice. */
+export const CHOICE_IN_TEXT_THRESHOLD = 0.5;
