@@ -26,27 +26,28 @@ function OutcomeList({
   compact?: boolean;
 }) {
   const text = useOutcomeText();
-  return (
-    <ul className="space-y-0.5">
+  return compact ? (
+    <span className="inline-flex items-center gap-1.5">
       {outcomes.map((outcome) => (
-        <li
+        <span
           key={outcome.id}
-          className="flex min-w-0 items-start gap-1.5"
-          title={compact ? `${outcome.statement} · ${text(outcome.status)}` : undefined}
-        >
+          className={`size-2 shrink-0 rounded-full ${DOT[outcome.status]}`}
+          title={`${outcome.statement} · ${text(outcome.status)}`}
+        />
+      ))}
+    </span>
+  ) : (
+    <ul className="space-y-2">
+      {outcomes.map((outcome) => (
+        <li key={outcome.id} className="flex min-w-0 items-start gap-1.5">
           <span
             className={`mt-1.5 size-1.5 shrink-0 rounded-full ${DOT[outcome.status]}`}
             aria-hidden
           />
-          <span className={compact ? "min-w-0 truncate" : "min-w-0 break-words"}>
-            {outcome.statement}
-            <span className="sr-only"> · {text(outcome.status)}</span>
+          <span className="min-w-0 break-words">{outcome.statement}</span>
+          <span className="ms-auto shrink-0 ps-2 text-muted-foreground">
+            {text(outcome.status)}
           </span>
-          {!compact ? (
-            <span className="ms-auto shrink-0 ps-2 text-muted-foreground">
-              {text(outcome.status)}
-            </span>
-          ) : null}
         </li>
       ))}
     </ul>
@@ -66,7 +67,7 @@ export function CurrentHardRequirements({
 }: {
   qualification?: RecruitingCandidateQualification;
   withHeading?: boolean;
-  /** A table row: one line per requirement, full statements and evidence in a popover. */
+  /** A table row or summary card: one mark per requirement, full statements and evidence in a popover. */
   clamp?: boolean;
   /** The search's per-requirement evidence for this person, shown with the full statements. */
   evidence?: ReactNode;
@@ -74,11 +75,15 @@ export function CurrentHardRequirements({
   expanded?: boolean;
 }) {
   const { t } = useLingui();
+  const outcomeText = useOutcomeText();
   const reason = qualification?.reason;
   const outcomes = qualification?.requirements ?? [];
   const met = outcomes.filter((outcome) => outcome.status === "met").length;
   const total = outcomes.length;
   const more = outcomes.length - 4;
+  const firstIssue =
+    outcomes.find((outcome) => outcome.status === "not_met") ??
+    outcomes.find((outcome) => outcome.status === "open");
   const explanation =
     reason === "Awaiting sourced evidence for the current requirements."
       ? t`Awaiting sourced evidence for the current requirements.`
@@ -137,14 +142,24 @@ export function CurrentHardRequirements({
             className="block w-full min-w-0 space-y-1 rounded-sm text-left hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
           >
             {summary}
-            {outcomes.length ? <OutcomeList outcomes={outcomes.slice(0, 4)} compact /> : null}
-            {outcomes.length > 4 ? (
-              <span className="block text-muted-foreground">
-                <Plural value={more} one="# more" other="# more" />
+            <span className="flex items-center gap-2">
+              {outcomes.length ? <OutcomeList outcomes={outcomes.slice(0, 4)} compact /> : null}
+              {outcomes.length > 4 ? (
+                <span className="shrink-0 text-muted-foreground">
+                  <Plural value={more} one="# more" other="# more" />
+                </span>
+              ) : null}
+            </span>
+            {firstIssue ? (
+              <span className="block truncate" title={firstIssue.statement}>
+                {outcomeText(firstIssue.status)} · {firstIssue.statement}
               </span>
             ) : null}
           </PopoverTrigger>
-          <PopoverContent align="start" className="max-h-96 w-96 overflow-y-auto text-xs">
+          <PopoverContent
+            align="start"
+            className="max-h-96 w-96 max-w-[calc(100vw-2rem)] overflow-y-auto text-sm"
+          >
             {details}
           </PopoverContent>
         </Popover>

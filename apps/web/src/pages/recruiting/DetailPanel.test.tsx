@@ -653,3 +653,41 @@ it("shows a person's filed résumé from every role when opened outside one role
   expect(drawer.querySelector('a[href="https://resume.example.test/ada"]')).not.toBeNull();
   expect(drawer.textContent).not.toContain("No email materials are filed");
 });
+
+it("resolves a mail profile outside the visible search by exact role and key", async () => {
+  const key = "contact:off.page@example.test";
+  const controller: RecruitingDetailController = {
+    stack: [],
+    open: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    close: vi.fn(),
+    pending: `contact.${key}`,
+    restore: vi.fn(),
+  };
+  listCandidates.mockResolvedValue({
+    items: [
+      { candidateKey: key, roleId: "other", name: "Wrong role" },
+      { candidateKey: "another", roleId: "role-1", name: "Wrong person" },
+      { candidateKey: key, roleId: "role-1", name: "Off page" },
+    ],
+    nextCursor: null,
+  });
+  await mount(
+    <RecruitingDetailProvider value={controller}>
+      <ContactsTab roleId="role-1" spaceId="space-1" crmTarget={null} />
+    </RecruitingDetailProvider>,
+  );
+  await vi.waitFor(() =>
+    expect(controller.restore).toHaveBeenCalledWith(
+      expect.objectContaining({
+        view: "contact",
+        person: expect.objectContaining({ candidateId: key, name: "Off page" }),
+      }),
+    ),
+  );
+  expect(listCandidates).toHaveBeenCalledWith(
+    expect.objectContaining({ query: key, roleId: "role-1", search: "all" }),
+    expect.anything(),
+  );
+});
