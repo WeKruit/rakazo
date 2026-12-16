@@ -228,6 +228,7 @@ import {
   defaultModelCredentialCandidates,
   deleteEmptySpaceForMember,
   deleteUnreferencedCredentialSecret,
+  ensureKruitWatch,
   ensurePlatformServices,
   ensureRecruitingWorkspace,
   findClosedAskAnswer,
@@ -5826,11 +5827,15 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
       },
     },
     onboarding: {
-      ensureRecruiting: authed.onboarding.ensureRecruiting.handler(async ({ context }) => {
+      ensureRecruiting: authed.onboarding.ensureRecruiting.handler(async ({ context, input }) => {
         const workspace = await ensureRecruitingWorkspace(deps.prisma, context.actor, {
           sandboxKind: deps.env.sandboxProvider,
           firstPartyMcpUrl: deps.env.firstPartyMcpUrl,
         });
+        // The weekday watch is a convenience; setting it up never holds back the workspace.
+        await ensureKruitWatch(deps.prisma, context.actor, { timeZone: input.timeZone }).catch(
+          (error) => getLogger().warn("kruit watch setup failed", { error: String(error) }),
+        );
         // The first message usually follows within seconds; have its tools listed by then.
         void deps.jobs.enqueue(discoveryWarmJob(workspace.botId)).catch((error) => {
           getLogger().warn("discovery.warm enqueue failed", { error: String(error) });
