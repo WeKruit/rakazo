@@ -205,7 +205,11 @@ export async function editRecruitingRequirements(
     });
     if (lines.length) lines.push(REQUIREMENT_CHANGE_PEOPLE_FACT);
     return {
-      heading: "Update recruiting requirements",
+      // The product's edit says whose rule it is: the source panel shows this line as the quote.
+      heading:
+        author === "product"
+          ? "Recruiters' standing requirement for a role opened for a named client, saved as the role opened"
+          : "Update recruiting requirements",
       lines,
       update: { criteria: { upsert, remove } },
     };

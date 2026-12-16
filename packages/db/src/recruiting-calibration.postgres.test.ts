@@ -831,6 +831,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       where: { threadId: roleThread, seq: { gt: asked.seq } }, orderBy: { seq: "desc" },
     });
     expect(line.role).toBe("system");
+    expect(JSON.stringify(line.blocks)).toContain("standing requirement");
   });
 
 });
