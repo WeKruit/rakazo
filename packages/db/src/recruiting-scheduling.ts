@@ -6,6 +6,8 @@ import type {
   RecruitingSchedulingPrepareInput,
 } from "@rakazo/contracts";
 import {
+  googleEventMeetLink,
+  isGoogleMeetUrl,
   RecruitingCrmImportArgsSchema,
   RecruitingSchedulingPlanInputSchema,
   RecruitingSchedulingPlanSchema,
@@ -735,7 +737,7 @@ async function cancelled(
   return false;
 }
 async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, links: unknown) {
-  let booked: { uid: string; at: Date } | undefined;
+  let booked: { uid: string; at: Date; cancelled?: boolean } | undefined;
   const status = async (id: string | null) => {
     if (!id) return null;
     const row = await effect(tx, actor, plan.threadId, id);
@@ -760,8 +762,16 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
     try {
       const body = successful(row);
       if (id === plan.bookingEffectId) {
-        if (!googleEventMatches(plan, body)) return "uncertain" as const;
+        if (!matchesInvitation(plan, body)) return "uncertain" as const;
         booked = { uid: String(body.id), at: row.updatedAt };
+        if (plan.addGoogleMeetUrl) {
+          // Creating the invitation and generating its Meet link may finish at different times.
+          // Keep the original event identity while waiting. Never create a replacement invitation.
+          const read = await calendarShows(tx, actor, plan, row.updatedAt, booked.uid);
+          if (!read) return "pending" as const;
+          if (read.status === "uncertain") return read.status;
+          booked.cancelled = read.status === "cancelled";
+        }
         return "completed" as const;
       }
       const { route, args } = call(row.request);
@@ -849,7 +859,7 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
     ...plan,
     ...(booked ? { bookingEventId: booked.uid } : {}),
     bookingStatus:
-      booked && (await cancelled(tx, actor, plan, booked.at, booked.uid))
+      booked && (booked.cancelled || (await cancelled(tx, actor, plan, booked.at, booked.uid)))
         ? ("cancelled" as const)
         : booking,
     confirmationStatus: await status(plan.confirmationEffectId),
@@ -900,8 +910,28 @@ export function googleEventMatches(
   event: Record<string, unknown>,
   options?: { forConfirmation: true },
 ) {
+  if (plan.addGoogleMeetUrl) {
+    const link = googleEventMeetLink(event);
+    const url = typeof link === "string" && URL.parse(link);
+    if (!url || url.username || url.password || url.pathname === "/") return false;
+    const emulator = process.env.NODE_ENV === "test" && url.origin === "https://meet.example.test";
+    if (!emulator && !isGoogleMeetUrl(link)) return false;
+  }
+  return matchesInvitation(plan, event, options);
+}
+
+/** Only the missing link is transient. A changed invitation needs review, not another attempt. */
+export function googleMeetPending(plan: RecruitingSchedulingPlan, event: Record<string, unknown>) {
+  return plan.addGoogleMeetUrl && !googleEventMeetLink(event) &&
+    matchesInvitation(plan, event, { forConfirmation: true });
+}
+
+function matchesInvitation(
+  plan: RecruitingSchedulingPlan,
+  event: Record<string, unknown>,
+  options?: { forConfirmation: true },
+) {
   if (plan.invitationBody && event.description !== plan.invitationBody) return false;
-  if (plan.addGoogleMeetUrl && (typeof event.conferenceUrl !== "string" || !event.conferenceUrl.startsWith("https://"))) return false;
   if (!Array.isArray(event.attendees) || event.attendeesOmitted === true) return false;
   const requested = new Set(
     googleEventArguments(plan).attendees.map(({ email }) => email.toLowerCase()),
@@ -931,6 +961,7 @@ export function googleEventMatches(
   }
   return (
     typeof event.id === "string" &&
+    event.id.trim().length > 0 &&
     event.status !== "cancelled" &&
     Date.parse(String(obj(event.start)?.dateTime)) === Date.parse(plan.calendar.start) &&
     Date.parse(String(obj(event.end)?.dateTime)) === Date.parse(plan.calendar.end) &&
@@ -941,7 +972,13 @@ export function googleEventMatches(
  * The plan's event as a read of its own calendar after `after` shows it (get_event, or a
  * list_events page), newest read first; undefined when no such read shows it.
  */
-async function calendarShows(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, after: Date) {
+async function calendarShows(
+  tx: Tx,
+  actor: Actor,
+  plan: RecruitingSchedulingPlan,
+  after: Date,
+  eventId?: string,
+): Promise<{ uid: string; at: Date; status?: "uncertain" | "cancelled" } | undefined> {
   const reads = await tx.externalEffect.findMany({
     where: {
       spaceId: actor.spaceId,
@@ -952,6 +989,10 @@ async function calendarShows(tx: Tx, actor: Actor, plan: RecruitingSchedulingPla
         spaceId: actor.spaceId,
         userId: actor.userId,
         threadId: plan.threadId,
+        initialRecruitingRoleRevision: {
+          roleId: plan.roleId,
+          revision: plan.expectedRoleRevision,
+        },
       },
     },
     include: { run: true },
@@ -967,8 +1008,19 @@ async function calendarShows(tx: Tx, actor: Actor, plan: RecruitingSchedulingPla
         native.route.resourceRevision !== plan.calendar.sourceRevision
       )
         continue;
+      if (eventId && (native.route.toolName !== "get_event" || native.args.eventId !== eventId))
+        continue;
       await grant(tx, actor, read);
       const body = successful(read);
+      // Once creation returned a UID, an older matching read or a lookalike cannot replace it.
+      if (eventId) {
+        const observed = { uid: eventId, at: read.updatedAt };
+        if (body.id !== eventId) return { ...observed, status: "uncertain" as const };
+        if (body.status === "cancelled") return { ...observed, status: "cancelled" as const };
+        if (googleEventMatches(plan, body)) return observed;
+        if (googleMeetPending(plan, body)) return undefined;
+        return { ...observed, status: "uncertain" as const };
+      }
       const events = native.route.toolName === "get_event" ? [body] : body.events;
       const event = (Array.isArray(events) ? events : [])
         .map(obj)
@@ -1275,7 +1327,7 @@ async function verifyBookingReadback(
   let booked: { uid: string } | undefined;
   try {
     const event = successful(booking);
-    if (googleEventMatches(plan, event)) booked = { uid: String(event.id) };
+    if (matchesInvitation(plan, event)) booked = { uid: String(event.id) };
   } catch (error) {
     if (!(error instanceof IsolationError)) throw error;
   }
@@ -1402,7 +1454,8 @@ async function verifyBookingReadback(
     )
       continue;
     await grant(tx, actor, read);
-    readback = googleEventMatches(plan, successful(read), { forConfirmation: true });
+    const event = successful(read);
+    readback = event.id === booked.uid && googleEventMatches(plan, event, { forConfirmation: true });
     break;
   }
   if (!readback)

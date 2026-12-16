@@ -1,5 +1,5 @@
 import { disabledBuiltinToolSet } from "@rakazo/contracts";
-import { recruitingAgentScope, roleLeadManagesSkills } from "@rakazo/core";
+import { GOOGLE_CALENDAR_ENDPOINT, recruitingAgentScope, roleLeadManagesSkills } from "@rakazo/core";
 import { recruitingRecheckRejudgeJob } from "@rakazo/adapter-kit";
 import { isDeploymentOwnerUser, roleSearchRequirementsSnapshot } from "@rakazo/db";
 import { savedProfileTexts } from "../../../recruiting/candidates/rejudge-saved.js";
@@ -35,7 +35,6 @@ export function recruitingCatalog(
 
   const feedback = feedbackTool(deps);
   const role = roleTool(deps);
-  const scheduling = schedulingTool(deps, options.send);
   const crmImport = crmImportTool(deps, options.send);
   const research = researchTool(deps);
   const added = options.extra?.(deps) ?? [];
@@ -58,6 +57,20 @@ export function recruitingCatalog(
       // ones its owner turned off; any other bot outside the owner's account, the recruiting base.
       const allowed = recruitingAgentScope(bot, thread.groupId, { deploymentOwner })?.tools;
       const disabled = disabledBuiltinToolSet(bot.disabledBuiltinTools);
+      const scheduling = schedulingTool(deps, options.send, async (route, eventId, call) => {
+        const tool = discovered.find(
+          (t) =>
+            t.route?.connectorId === "mcp" &&
+            t.route.toolName === "get_event" &&
+            t.route.resourceId === route.resourceId &&
+            t.route.resourceRevision === route.resourceRevision,
+        );
+        if (!tool || !options.connector) return null;
+        return readDefinition(options.connector, tool, tool.name, GOOGLE_CALENDAR_ENDPOINT).run(
+          { eventId },
+          call,
+        );
+      });
       const candidates = candidatesTool(deps, async (call, allKeys, evidence) => {
         // The recruiter's card 2026-12-14: people whose full profile text is saved are re-read by
         // the judge first (rejudge-saved.ts); only the rest go to the paid search re-check.

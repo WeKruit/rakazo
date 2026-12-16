@@ -187,7 +187,7 @@ export async function confirmCalendarOrganizer(
     JSON.stringify([calendar.summary, calendar.timeZone, calendar.accessRole, calendar.updated]);
   const primary = await readSameCalendar(input, "list_events", { calendarId: "primary", ...window });
   const own = await readSameCalendar(input, "list_events", { calendarId: named.id, ...window });
-  if (typeof primary.updated !== "string" || header(primary) !== header(own)) throw refused();
+  if (header(primary) !== header(own)) throw refused();
 }
 
 const dateTime = (value: unknown) => {
@@ -198,11 +198,11 @@ const dateTime = (value: unknown) => {
 /**
  * What the recruiter needs on a Google Calendar card that the request itself does not say: the
  * event a move or cancellation changes (null when it could not be read), and the recruiter's own
- * events already in the new time (null when the calendar could not be checked). A busy time is
- * shown on the card for the recruiter to decide; it never blocks the request.
+ * events already in the new time (null when the calendar could not be checked).
  */
 export async function googleCalendarApprovalFacts(input: {
-  connector: ConnectorProvider;
+  connector: Pick<ConnectorProvider, "resolveCall" | "execute">;
+  ownHolds?: ReadonlySet<string>;
   context: AdapterContext;
   route: ConnectorRoute;
   args: Row;
@@ -220,9 +220,12 @@ export async function googleCalendarApprovalFacts(input: {
         ...calendarId,
       });
       const start = dateTime(event.start);
-      if (event.id !== args.eventId || !start) throw new Error("Event read changed");
+      if (event.id === args.eventId && event.status === "cancelled") facts.originalCancelled = true;
+      if (event.id !== args.eventId || event.status === "cancelled" || event.attendeesOmitted === true || !start) throw new Error("Event read changed");
       original = event;
       facts.originalEvent = {
+        updated: event.updated ?? null,
+        organizer: record(event.organizer)?.email ?? null,
         summary: typeof event.summary === "string" ? event.summary : null,
         start,
         end: dateTime(event.end) ?? null,
@@ -246,25 +249,41 @@ export async function googleCalendarApprovalFacts(input: {
       ...(typeof args.timeZone === "string" ? { timeZone: args.timeZone } : {}),
       pageSize: 50,
     });
-    if (!Array.isArray(page.events) || page.nextPageToken)
-      throw new Error("Calendar page incomplete");
-    facts.calendarConflicts = page.events.flatMap((value) => {
+    // Google leaves `events` out of a page with no events (an empty repeated field). An event
+    // whose time is not a timed span (all-day, or an unexpected shape) and a further page are
+    // stated as facts for the card, never a reason to refuse the booking.
+    const events = Array.isArray(page.events) ? page.events : [];
+    const unchecked: Row[] = [];
+    if (page.nextPageToken) facts.calendarMoreEvents = true;
+    facts.calendarConflicts = events.flatMap((value) => {
       const event = record(value);
       const start = dateTime(event?.start);
       const end = dateTime(event?.end);
-      // The event being moved, a cancelled one and one marked free do not make the time busy.
+      if (!event) return [];
       if (
-        !event ||
-        !start ||
-        !end ||
-        event.id === args.eventId ||
+        (args.eventId && event.id === args.eventId) ||
         event.status === "cancelled" ||
         event.availability === "AVAILABILITY_FREE" ||
         event.transparency === "transparent"
-      )
+      ) return [];
+      if (!start || !end) {
+        unchecked.push({
+          summary: typeof event.summary === "string" ? event.summary : null,
+          start: event.start ?? null,
+          end: event.end ?? null,
+        });
         return [];
+      }
+      // A private hold can include the organizer as the only attendee.
+      if (
+        typeof event.id === "string" && input.ownHolds?.has(event.id) &&
+        !event.attendeesOmitted && (!event.attendees || (Array.isArray(event.attendees) &&
+          event.attendees.every((person) => record(person)?.organizer === true))) &&
+        Date.parse(start) === Date.parse(startTime) && Date.parse(end) === Date.parse(endTime)
+      ) return [];
       return [{ start, end }];
     });
+    if (unchecked.length) facts.calendarUncheckedEvents = unchecked;
   } catch {
     facts.calendarConflicts = null;
   }
