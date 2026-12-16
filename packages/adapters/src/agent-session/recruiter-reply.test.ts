@@ -149,6 +149,14 @@ it("binds billing, consent, provider and the public draft to one account and one
     runId: "r",
     payload: { messageId: "answer", text: draft },
   });
+  // Revoking while a provider call is outstanding must suppress the late result.
+  complete.mockImplementationOnce(async () => {
+    consent.mockResolvedValue(null);
+    return result;
+  });
+  await run();
+  expect(complete).toHaveBeenCalledTimes(3);
+  expect(append).toHaveBeenCalledOnce();
 });
 
 it("uses the deployment's own key for the draft vendor unless the account connected one", async () => {
