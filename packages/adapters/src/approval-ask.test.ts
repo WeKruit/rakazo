@@ -748,6 +748,12 @@ describe("buildApprovalAskBlock", () => {
       { oneTimeOnly: true },
     );
     expect(block.text).toBe("Confirm interview cancellation → Ethan Park");
+    // "Cancel" on a cancellation card read as the cancellation itself (stage play, 12-16).
+    const sent = buildApprovalAskBlock("event-cancel", "mcp__google-calendar__delete_event", { eventId: "event-1" }, [], {
+      oneTimeOnly: true,
+      emailSend: true,
+    });
+    expect(sent.actions?.map((action) => action.label)).toEqual(["Cancel interview", "Keep interview"]);
     expect(block.detail).toBe(
       [
         "Cancel: Interview, Tue, Dec 1, 2026, 2:00 PM CST (America/Chicago)",
