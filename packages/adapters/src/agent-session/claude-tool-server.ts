@@ -308,6 +308,11 @@ export function createClaudeToolServer(
                     type: "string",
                     description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
                   },
+                  client: {
+                    type: "string",
+                    maxLength: 60,
+                    description: "The company this role hires for, as the recruiter or the brief names it. The role is filed under that client, joining the recruiter's other roles for the same company. Omit when neither names the hiring company.",
+                  },
                   recruiterMessageId: {
                     type: "string",
                     description:
@@ -751,7 +756,8 @@ export function createClaudeToolServer(
       if (!req || typeof item.args.title !== "string")
         throw new Error("A role needs its title and original request.");
       const source = req;
-      const role = await peer.openRole(item.args.title, source, item.run.showRole);
+      const client = typeof item.args.client === "string" ? item.args.client.trim().slice(0, 60) : undefined;
+      const role = await peer.openRole(item.args.title, source, item.run.showRole, client);
       // The original request goes to the role as it opens, so the role starts on it while Kruit
       // answers the recruiter (round G 12-09).
       const delivered = await peer.deliverOpening(role, source).catch((error: unknown) => {

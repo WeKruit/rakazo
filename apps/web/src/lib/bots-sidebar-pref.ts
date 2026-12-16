@@ -37,13 +37,32 @@ export function writeBotsSidebarCollapsed(
   writeFlag(STORAGE_PREFIX, userId, collapsed);
 }
 
-/** Whether the role chat beside a role's pages is open; a reload shows it as it was. */
+/** Widths where the role chat sits beside a role's pages instead of covering them. */
+export const SIDE_BY_SIDE_CHAT_MIN_WIDTH = 941;
+
+/**
+ * Whether the role chat beside a role's pages is open. It is open by default where it fits beside
+ * the page, and stays closed only after the recruiter collapses it; a reload shows it as it was.
+ */
 export function readRoleChatOpen(userId: string | null | undefined): boolean {
-  return readFlag(ROLE_CHAT_PREFIX, userId);
+  let stored: string | null = null;
+  try {
+    stored = userId ? window.localStorage.getItem(`${ROLE_CHAT_PREFIX}${userId}`) : null;
+  } catch {
+    stored = null;
+  }
+  if (stored === "1") return true;
+  if (stored === "0") return false;
+  return window.innerWidth >= SIDE_BY_SIDE_CHAT_MIN_WIDTH;
 }
 
 export function writeRoleChatOpen(userId: string | null | undefined, open: boolean): void {
-  writeFlag(ROLE_CHAT_PREFIX, userId, open);
+  if (!userId) return;
+  try {
+    window.localStorage.setItem(`${ROLE_CHAT_PREFIX}${userId}`, open ? "1" : "0");
+  } catch {
+    // Ignore quota / private-mode failures; in-memory state still applies.
+  }
 }
 
 /** Drag distance (px) before the edge handle commits expand/collapse. */

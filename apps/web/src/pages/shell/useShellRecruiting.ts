@@ -1060,7 +1060,6 @@ export function useShellRecruiting({
       setSelectedCorrespondence(null);
       setPanel(null);
       setMobileSidebarOpen(false);
-      setRoleChatOpen(view === "conversation");
       setOpeningCrmRole(null);
       const search = new URLSearchParams({ view });
       // Preserve an exact person link while converting an older role URL.

@@ -62,6 +62,7 @@ import {
 import {
   readBotsSidebarCollapsed,
   readRoleChatOpen,
+  SIDE_BY_SIDE_CHAT_MIN_WIDTH,
   writeBotsSidebarCollapsed,
   writeRoleChatOpen,
 } from "../../lib/bots-sidebar-pref";
@@ -838,7 +839,7 @@ export function useShellController(visit: string | null) {
   const pendingAskKey = currentAnswerableAskIds.join(",");
   // Same cards keep the same list, so the transcript does not re-render for unrelated changes.
   const answerableAskIds = useMemo(() => currentAnswerableAskIds, [pendingAskKey]);
-  const sideBySideChat = viewportWidth > 940;
+  const sideBySideChat = viewportWidth >= SIDE_BY_SIDE_CHAT_MIN_WIDTH;
   useEffect(() => {
     if (pendingAskKey && roleChatWorkspace && sideBySideChat) setRoleChatOpen(true);
   }, [pendingAskKey, roleChatWorkspace, sideBySideChat]);
