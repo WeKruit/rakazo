@@ -4,7 +4,7 @@
 // A PR may skip one rule on purpose with a line in its description:
 //   Standard-Exception: <rule> — <why>
 //
-//   node scripts/check-dev-standard.mjs --base origin/stage [--head HEAD] [--body-file pr.md]
+//   node scripts/check-dev-standard.mjs --base origin/main [--head HEAD] [--body-file pr.md]
 //
 // Needs only git and Node; no install.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -448,7 +448,7 @@ function main(argv) {
     const index = argv.indexOf(name);
     return index === -1 ? undefined : argv[index + 1];
   };
-  const base = arg("--base") ?? "origin/stage";
+  const base = arg("--base") ?? "origin/main";
   const head = arg("--head") ?? "HEAD";
   const bodyFile = arg("--body-file");
   const body = bodyFile ? readFileSync(bodyFile, "utf8") : undefined;
