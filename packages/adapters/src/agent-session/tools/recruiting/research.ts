@@ -766,7 +766,10 @@ export function searchRequestSteps(deps: RecruitingToolDeps) {
     const { searchTarget, roundAccepted, ...search } = args;
     if (searchTarget === undefined && roundAccepted === undefined) return args;
     const step = (suffix: string): ToolCall => ({ ...call, invocationId: `${call.invocationId}:${suffix}` });
-    if (roundAccepted !== undefined)
+    // With no round shown yet there is nothing to accept, as with a round already accepted (stage
+    // 12-16 S22: "Start the search" on a new role carried an acceptance and the refusal stopped the
+    // first search).
+    if (roundAccepted !== undefined && (await calibrationRoundRecorded(deps, call)))
       await feedback.run(
         prepareFeedbackArguments({ target: "round", operation: "approve", ...(roundAccepted as Record<string, unknown>) }),
         step("round"),
@@ -775,6 +778,13 @@ export function searchRequestSteps(deps: RecruitingToolDeps) {
       await research.run({ operation: "set_search_target", ...(searchTarget as Record<string, unknown>) }, step("target"));
     return search;
   };
+}
+
+async function calibrationRoundRecorded(deps: RecruitingToolDeps, call: ToolCall) {
+  const roleId = (await loadTurn(deps, call)).thread.activeRecruitingRoleId;
+  return Boolean(
+    roleId && (await deps.prisma.recruitingCalibrationRound.findFirst({ where: { roleId }, select: { id: true } })),
+  );
 }
 
 /**
