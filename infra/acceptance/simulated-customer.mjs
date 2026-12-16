@@ -72,6 +72,7 @@ import {
   BLOCKING,
   readHistory,
   sharedBrokenTools,
+  integrationCoverage,
 } from "./journey-gate.mjs";
 import {
   cardAnswer,
@@ -2895,7 +2896,16 @@ const passLine = (subset) =>
 const overlap = overlapSummary(ranRows);
 // Requests for people that ended with the people, a shortfall said plainly, or nothing.
 const completion = completionSummary(ranRows.flatMap((row) => row.requests ?? []));
+// Standard 11: which outside services a play proved against the real provider. A loopback or branch
+// backend (it serves the emulated candidate mailbox) emulates them, so nothing there is proof.
+const realServices =
+  ![BASE, ORIGIN].some((url) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname)) &&
+  !(await fetch(`${BASE}/__e2e/outreach`).then((response) => response.ok, () => false));
+const integrations = integrationCoverage(JOURNEYS, rows, realServices);
+fs.writeFileSync(path.join(OUT, "integrations.json"), `${JSON.stringify({ realServices, integrations }, null, 2)}\n`);
 const summary = [
+  `真实接口（standard 11）：${realServices ? Object.entries(integrations).map(([name, state]) => `${name} ${state}`).join(" · ") : "本次后端是模拟服务，不算真实接口的证明"}`,
+  "",
   ...(gateStopped
     ? [`stopped early: ${gateStopped}; ${plays.length - next} play(s) not started`, ""]
     : []),

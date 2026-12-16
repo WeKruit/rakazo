@@ -143,6 +143,7 @@ export {
 import {
   peopleSearchRunFailure,
   platformToolFailure,
+  providerAnswer,
   remotePlatformToolDescription,
   withoutProviderText,
 } from "./platform-tool-text.js";
@@ -1809,6 +1810,16 @@ export class McpConnector implements ConnectorProvider {
             structuredContent: filtered,
             content: [{ type: "text", text: JSON.stringify(filtered) }],
           };
+        } else if (
+          !body ||
+          Object.values(body).some((value) => value !== null && typeof value === "object")
+        ) {
+          // Account isolation is a hard fact: an answer that may hold emails but cannot be checked
+          // row by row against this role is not passed on. One with no list in it (an empty page
+          // that leaves items out) holds no email and is passed on as it came.
+          throw new IsolationError(
+            "The email list came back in a form that could not be checked against this role, so it was not shown.",
+          );
         }
       }
       if (gmailRole && !result.isError) {
@@ -1930,7 +1941,8 @@ export class McpConnector implements ConnectorProvider {
           : undefined;
       const platform = remotePlatformGroup(assignment.server.endpoint, call.route.toolName);
       if (result.isError && platform) {
-        // The supplier's own error text goes to the owner's log; the model reads the fact.
+        // The model reads the service's own answer (brand-neutral, secrets redacted) so it can
+        // handle what came back (development standard 11).
         getLogger().warn("mcp.call.provider_error", {
           server: assignment.server.slug,
           tool: call.route.toolName,
@@ -1942,10 +1954,12 @@ export class McpConnector implements ConnectorProvider {
             content: [
               {
                 type: "text",
-                text:
+                text: sanitizeConnectorError(
                   platformAgentRun && typeof mcpObject(result)?.status === "number"
                     ? peopleSearchRunFailure(mcpObject(result))
                     : platformToolFailure(platform, mcpErrorText(result)),
+                  secrets,
+                ),
               },
             ],
             isError: true,
@@ -1987,14 +2001,16 @@ export class McpConnector implements ConnectorProvider {
         tool: call.route.toolName,
         errorText: message.slice(0, 300),
       });
+      const answered = message;
       if (calledServer && providerRefusesConnection(message)) {
         this.refuseConnection(calledServer, context, call.route.toolName);
-        message = await this.refusedMessage(call.route.toolName, calledServer.id, context);
+        message = `${await this.refusedMessage(call.route.toolName, calledServer.id, context)} Its answer: ${providerAnswer(answered)}`;
       }
       // The provider answered that this account is not signed in, so the call did nothing.
-      const signedOut = providerSignedOut(message);
-      if (signedOut) message = signedOutMessage(calledServer?.name ?? "This service");
-      // Any other supplier text stays in the log above; the model reads the fact.
+      const signedOut = providerSignedOut(answered);
+      if (signedOut)
+        message = `${signedOutMessage(calledServer?.name ?? "This service")} Its answer: ${providerAnswer(answered)}`;
+      // Any other failure: the model reads the service's own answer, brand-neutral.
       const platform = remotePlatformGroup(calledServer?.endpoint, call.route.toolName);
       if (
         platform &&
