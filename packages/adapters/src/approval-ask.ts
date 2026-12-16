@@ -256,14 +256,21 @@ export function buildApprovalAskBlock(
               // A new event sends its invitation; only an existing event's edit is a change.
               label: /create_event$/i.test(toolName) && calendarEvent(toolName)
                 ? "Send invitation"
-                : calendarEvent(toolName)
+                : /delete_event$/i.test(toolName) && calendarEvent(toolName)
+                  ? "Cancel interview"
+                  : calendarEvent(toolName)
                   ? "Confirm calendar change"
                   : options?.instantlyEmailChange
                     ? "Save these emails"
                     : "Confirm and send",
               ...(options?.instantlyActivation ? { outcome: "send_approved" as const } : {}),
             },
-            { id: "deny", label: "Cancel", outcome: "cancelled" },
+            // On a cancellation card "Cancel" would read as the cancellation itself.
+            {
+              id: "deny",
+              label: /delete_event$/i.test(toolName) && calendarEvent(toolName) ? "Keep interview" : "Cancel",
+              outcome: "cancelled",
+            },
           ]
         : !crmOperation && toolName === "create_space"
           ? [
