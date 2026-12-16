@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { containsSecret } from "@rakazo/core";
+import { containsSecret, isDraftWorkSummary } from "@rakazo/core";
 import { z } from "zod";
 
 /** Join generation, impression and acceptance without logging the transcript or actor. */
@@ -73,6 +73,19 @@ function plainText(row: Reply) {
     : "";
 }
 
+// DB rows arrive newest first. Never look past newer text, cards or another run.
+function replyRows(target: Target, recent: Reply[]) {
+  const rows = recent.slice(0, DRAFT_WINDOW);
+  while (
+    rows[0]?.runId === target.runId &&
+    rows[0].botId === target.botId &&
+    isDraftWorkSummary(rows[0])
+  ) {
+    rows.shift();
+  }
+  return rows;
+}
+
 /** Walk backwards over whole, attributable exchanges. Do not bridge a gap or clip a restriction. */
 export function draftContext(
   target: Target,
@@ -134,7 +147,8 @@ export async function predictDraft(
     signal: AbortSignal;
   },
 ) {
-  const [rows, deliveries] = await Promise.all([io.latest(), io.direct()]);
+  const [recent, deliveries] = await Promise.all([io.latest(), io.direct()]);
+  const rows = replyRows(target, recent);
   const reply = rows[0];
   if (io.signal.aborted) return "cancelled";
   if (!reply) return "missing_reply";
@@ -153,7 +167,7 @@ export async function predictDraft(
   const result = output.safeParse(parsed);
   if (!result.success) return "invalid_output";
   if (containsSecret(result.data.draft, io.secrets)) return "sensitive_output";
-  const latest = await io.latest();
+  const latest = replyRows(target, await io.latest());
   if (
     io.signal.aborted ||
     latest[0]?.id !== reply.id ||

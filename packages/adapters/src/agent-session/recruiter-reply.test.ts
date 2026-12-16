@@ -29,6 +29,7 @@ vi.mock("./run-projection.js", () => ({ recordRunUsage: usage }));
 vi.mock("./session-models.js", () => ({ resolveConnectedModelFor: connect }));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -256,5 +257,23 @@ it("uses the deployment's own key for the draft vendor unless the account connec
   expect(connect).toHaveBeenCalledOnce();
   expect(accountModel).toHaveBeenLastCalledWith(
     expect.objectContaining({ model: { ...model, apiKey: "account-fixture" } }),
+  );
+
+  // Storage latency must not spend Luna's request budget. Simulate a late SDK success
+  // after the request timeout: charge for the response, but never publish it.
+  const timeout = new AbortController();
+  const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+  complete.mockImplementationOnce(async (_model, _context, options) => {
+    expect(timer).toHaveBeenCalledWith(5000);
+    timeout.abort(new DOMException("expired", "TimeoutError"));
+    expect(options.signal.aborted).toBe(true);
+    return reply;
+  });
+  await run();
+  expect(usage).toHaveBeenCalledTimes(3);
+  expect(deps.projection.events.append).toHaveBeenCalledTimes(2);
+  expect(info).toHaveBeenLastCalledWith(
+    "recruiting.draft.result",
+    expect.objectContaining({ outcome: "timeout", stage: "inference" }),
   );
 });

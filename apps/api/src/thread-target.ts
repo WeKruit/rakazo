@@ -26,6 +26,7 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isActive,
+  latestDraftExchange,
   projectMessages,
   resolveGroupTargetBotIds,
   recruitingBotKey,
@@ -360,14 +361,9 @@ export async function threadHead(prisma: PrismaClient, target: ThreadTarget) {
 /** The saved next-message suggestion for the newest reply, so it survives a reload. */
 export async function latestReplySuggestion(
   prisma: PrismaClient,
-  messages: ReadonlyArray<{ id: string; role: string; runId?: string | null; internal?: boolean }>,
+  messages: Parameters<typeof latestDraftExchange>[0],
 ): Promise<{ runId: string; text: string; messageId?: string; card?: true } | null> {
-  const last = messages.findLast(
-    (message) =>
-      !message.internal &&
-      (message.role === "user" || message.role === "bot") &&
-      !message.id.startsWith("progress:"),
-  );
+  const last = latestDraftExchange(messages);
   if (last?.role !== "bot" || !last.runId) return null;
   const runId = last.runId;
   try {

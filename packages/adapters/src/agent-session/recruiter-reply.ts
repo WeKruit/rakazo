@@ -21,7 +21,9 @@ import { resolveConnectedModelFor } from "./session-models.js";
 export const DRAFT_RESERVE_USD = 0.003;
 // gpt-6-luna with reasoning off answered the draft request in 0.8–2.3 s from stage (12-16);
 // 1.5 s aborted every stage attempt. A new turn still aborts a pending draft at once.
-export const DRAFT_DEADLINE_MS = 5_000;
+const MODEL_TIMEOUT_MS = 5_000;
+// Bound the entire task, including the credential, spend and consent reads on either side.
+export const DRAFT_DEADLINE_MS = 10_000;
 
 export async function suggestRecruiterReply(
   deps: SessionDriverDeps,
@@ -170,6 +172,7 @@ export async function suggestRecruiterReply(
           }
           stage = "inference";
           const modelStart = Date.now();
+          const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(MODEL_TIMEOUT_MS)]);
           const reply = await account.models.completeSimple(
             account.model,
             {
@@ -177,7 +180,7 @@ export async function suggestRecruiterReply(
               messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
             },
             {
-              signal,
+              signal: requestSignal,
               maxRetries: 0,
               maxTokens: 80,
               cacheRetention: "none",
@@ -206,6 +209,10 @@ export async function suggestRecruiterReply(
                 : {}),
             },
           );
+          if (requestSignal.aborted) {
+            blocked = "timeout";
+            return null;
+          }
           if (reply.stopReason === "error" || reply.stopReason === "aborted") {
             blocked = "provider_error";
             return null;

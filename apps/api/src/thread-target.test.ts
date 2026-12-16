@@ -2542,6 +2542,14 @@ describe("latestReplySuggestion", () => {
     });
   });
 
+  it("restores the exact prediction past its own trailing tool receipt", async () => {
+    const { prisma } = prismaWith({ text: "Compare?", messageId: "b1" });
+    const last = { ...reply[0]!, botId:"bot",blocks:[{kind:"text",text:"Three."}] };
+    const receipt = { ...last, id:"work", blocks:[{kind:"steps",steps:[]}] };
+    expect(await latestReplySuggestion(prisma, [last, receipt])).toMatchObject({messageId:"b1"});
+    expect(await latestReplySuggestion(prisma, [last, {...receipt, botId:"other"}])).toBeNull();
+  });
+
   it("does not move a prediction to a later reply from the same run", async () => {
     const { prisma } = prismaWith({ text: "Show the criteria", messageId: "earlier" });
     expect(await latestReplySuggestion(prisma, reply)).toBeNull();
