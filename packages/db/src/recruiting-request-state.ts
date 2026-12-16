@@ -3,7 +3,9 @@ import { verifiedRequestCount } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import type { RoleRequestFacts } from "./recruiting-request-progress.js";
 import { shownPeopleRecheck } from "./recruiting-assessments.js";
+import { readSnapshot } from "./read-snapshot.js";
 import { requestPeople } from "./recruiting-request-count.js";
+import { listRoom } from "./recruiting-request-ownership.js";
 import { requestSearchRunning, roleRequestFacts, supersededSearch } from "./recruiting-request-progress.js";
 
 type StateDb = Pick<PrismaClient, "$queryRaw" | "user" | "recruitingCandidateOccurrence">;
@@ -19,6 +21,17 @@ export async function roleRequestState(
   actor: Pick<Actor, "userId" | "spaceId">,
   roleId: string,
   detail: "concise" | "detailed" = "concise",
+) {
+  // One snapshot: its statements ran apart, so a list saved between them showed 17 people not in
+  // chat beside a count of 7 (reproduced 12-16 with concurrent writes).
+  return readSnapshot(db, (tx) => requestStateIn(tx, actor, roleId, detail));
+}
+
+async function requestStateIn(
+  db: StateDb,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  roleId: string,
+  detail: "concise" | "detailed",
 ) {
   const facts = (await roleRequestFacts(db, actor, [roleId])).get(roleId);
   if (!facts) return null;
@@ -81,6 +94,7 @@ export async function roleRequestState(
     // calibration_round gate); the people found beyond them stay in Results until then (prod 12-16:
     // 17 found for 10, the role could not tell why 7 were only in Results).
     ...(facts.awaitingCalibration ? { awaitingFirstTenReview: true } : {}),
+    ...(facts.calibrated ? {} : { listRoomBeforeReview: listRoom(facts) }),
     notCounting: pending.length,
     // How many of them a running evidence check can still decide; the rest change only on a new
     // search, a re-check or the recruiter's word.

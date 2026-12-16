@@ -230,18 +230,16 @@ async function shownRound(
   };
 }
 
-function roundOutcome(
-  value: unknown,
-  request?: {
-    target: number | null;
-    counted: number;
-    remaining: number | null;
-    searching: boolean;
-    stopped: boolean;
-  } | null,
-): ToolOutput {
+function roundOutcome(value: unknown, request?: RequestAfterList | null): ToolOutput {
   const { candidateKeys: _keys, ...receipt } = value as Record<string, unknown>;
-  const open = request && !request.stopped && !request.searching && (request.remaining ?? 0) > 0;
+  // Not while the first ten await review: the search waits for it (12-16: the result said sourcing
+  // was authorized while the next list was refused for the review).
+  const open =
+    request &&
+    !request.stopped &&
+    !request.searching &&
+    !request.awaitingFirstTenReview &&
+    (request.remaining ?? 0) > 0;
   return {
     ...receipt,
     ...(request ? { requestAfterList: request } : {}),
@@ -269,10 +267,44 @@ function storedRoundCall(deps: RecruitingToolDeps, turn: RecruitingTurn, call: T
   });
 }
 
+type RequestAfterList = {
+  target: number | null;
+  counted: number;
+  remaining: number | null;
+  searching: boolean;
+  stopped: boolean;
+  awaitingFirstTenReview?: true;
+  listRoomBeforeReview?: number;
+};
+
+async function requestAfterList(
+  deps: RecruitingToolDeps,
+  turn: RecruitingTurn,
+): Promise<RequestAfterList | null> {
+  const roleId = turn.thread.activeRecruitingRoleId;
+  const state = roleId
+    ? await roleRequestState(deps.prisma, turn.run, roleId).catch(() => null)
+    : null;
+  return (
+    state && {
+      target: state.target,
+      counted: state.counted,
+      remaining: state.remaining,
+      searching: state.searching,
+      stopped: state.stopped,
+      ...(state.awaitingFirstTenReview ? { awaitingFirstTenReview: true as const } : {}),
+      ...(state.listRoomBeforeReview !== undefined
+        ? { listRoomBeforeReview: state.listRoomBeforeReview }
+        : {}),
+    }
+  );
+}
+
 async function replayRound(
   deps: RecruitingToolDeps,
   turn: RecruitingTurn,
   stored: Awaited<ReturnType<typeof storedRoundCall>>,
+  request: RequestAfterList | null,
 ): Promise<ToolOutput> {
   const result = stored?.result as {
     roleId?: string;
@@ -307,7 +339,7 @@ async function replayRound(
       roleId: result.roleId,
       listed: result.candidateKeys.length,
     },
-  });
+  }, request);
 }
 
 async function savedRowsForAgent(deps: RecruitingToolDeps, roleId: string | null, output: unknown) {
@@ -344,7 +376,8 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
       const turn = await loadTurn(deps, call);
       const roundCall = raw.operation === "calibration_round";
       const previous = roundCall ? await storedRoundCall(deps, turn, call) : null;
-      if (previous?.status === "completed") return replayRound(deps, turn, previous);
+      if (previous?.status === "completed")
+        return replayRound(deps, turn, previous, await requestAfterList(deps, turn));
       if (previous?.status === "failed")
         throw new Error(
           "The previous calibration call failed. No list was published by that call.",
@@ -355,7 +388,8 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
       if ("notRecorded" in args) {
         // A simultaneous retry might have published while the arguments were being prepared.
         const completed = roundCall ? await storedRoundCall(deps, turn, call) : null;
-        if (completed?.status === "completed") return replayRound(deps, turn, completed);
+        if (completed?.status === "completed")
+          return replayRound(deps, turn, completed, await requestAfterList(deps, turn));
         throw new Error(String(args.notRecorded));
       }
       try {
@@ -521,28 +555,18 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
         if (input.operation === "import_csv" && input.mapping.linkedinUrl)
           return withSuppliedProfiles(deps, call, importEffectId, output);
         if (input.operation === "calibration_round") {
-          if (postedSeq === undefined)
-            return replayRound(deps, turn, await storedRoundCall(deps, turn, call));
-          await deps.events
-            .notify(turn.run.threadId, postedSeq)
-            .catch((error) => getLogger().error("round list realtime notification", error));
-          // The request as the list leaves it (round AN scarce, AP backend: a search ended while
-          // the first ten filled, and the role asked "shall I continue?" before the open request's
-          // continuation notice arrived seconds later).
-          const roleId = turn.thread.activeRecruitingRoleId;
-          const state = roleId
-            ? await roleRequestState(deps.prisma, turn.run, roleId).catch(() => null)
-            : null;
-          return roundOutcome(
-            output,
-            state && {
-              target: state.target,
-              counted: state.counted,
-              remaining: state.remaining,
-              searching: state.searching,
-              stopped: state.stopped,
-            },
-          );
+          if (postedSeq !== undefined)
+            await deps.events
+              .notify(turn.run.threadId, postedSeq)
+              .catch((error) => getLogger().error("round list realtime notification", error));
+          // The request as the list leaves it, on a first call and on its retry alike (round AN
+          // scarce, AP backend: a search ended while the first ten filled, and the role asked
+          // "shall I continue?" before the open request's continuation notice arrived; 12-16: a
+          // retried call came back without it).
+          const request = await requestAfterList(deps, turn);
+          return postedSeq === undefined
+            ? replayRound(deps, turn, await storedRoundCall(deps, turn, call), request)
+            : roundOutcome(output, request);
         }
         // The save's effect names its people; a fresh and a replayed call read them alike.
         return input.operation === "save_search"
