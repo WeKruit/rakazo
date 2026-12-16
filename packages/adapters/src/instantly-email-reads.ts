@@ -4,10 +4,11 @@ import { readBoundedText } from "./connector-http.js";
 /**
  * The mail service's hosted MCP `list_emails` and `get_email` are its REST email reads
  * (`GET /api/v2/emails`, `GET /api/v2/emails/{id}`) with the same arguments and the same JSON.
- * Reading REST directly takes the hosted server's connect step and its free MCP rate limit out
- * of every role mailbox read: on 12-16 that connect timed out for hours on stage and production
- * while REST answered. The answer keeps the MCP result shape the callers already verify.
- * https://developer.instantly.ai/api/v2/email/listemail
+ * Reading REST directly takes the hosted server's connect step out of every role mailbox read:
+ * on 12-16 that connect timed out for hours on stage and production while REST answered. Both
+ * paths share the list endpoint's workspace limit of 20 requests a minute. The answer keeps the
+ * MCP result shape the callers already verify.
+ * https://developer.instantly.ai/api-reference/email/list-email
  */
 export async function readInstantlyEmailsRest(
   fetch: (url: URL, init: RequestInit) => Promise<Response>,
