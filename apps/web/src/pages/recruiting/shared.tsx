@@ -103,6 +103,19 @@ export function tabCacheSlot(
 }
 
 /**
+ * The key and cache slot of one calibration-round read. The chat and the list it shows build the
+ * same read, so with the same cache they share one query.
+ */
+export function calibrationRoundRead(
+  props: Pick<RecruitingTabProps, "readCache" | "readCacheScope">,
+  target: { groupId: string } | { botId: string },
+  roundId: string | undefined,
+) {
+  const identity = ["calibrationRound", target, roundId];
+  return { key: JSON.stringify(identity), slot: tabCacheSlot(props, identity) };
+}
+
+/**
  * One keyed async read; stale responses never overwrite a newer key. With a cache slot, the last
  * data renders at once and the fresh response replaces it; a response issued before the cache
  * was cleared (sign-out, lost access) is discarded. Transient failures retry with backoff while
@@ -228,6 +241,13 @@ export function useKeyedPages<P, C>(
 }
 
 /**
+ * Queries a revalidation started in the current effect flush. Several views that share one query
+ * see the same change in the same commit: the first starts the read, which already includes the
+ * change, so the others neither start another nor queue a trailing one.
+ */
+const startedThisFlush = new Set<object>();
+
+/**
  * A live-update signal for a query whose key names its data: a new signal for the same key
  * revalidates it in place (a list, an infinite list or a single read), keeps a fetch in flight
  * and reads once more after it lands. A new key reads by itself.
@@ -262,8 +282,13 @@ export function useRefreshRevalidation(
         ? void refetch({ cancelRefetch: false })
         : void cache.client.invalidateQueries({ queryKey, exact: true });
     const query = cache.client.getQueryCache().find({ queryKey, exact: true });
+    if (query && startedThisFlush.has(query)) return;
     const inFlight = query?.state.fetchStatus === "fetching" ? query.promise : undefined;
-    if (!inFlight) return revalidate();
+    if (!inFlight) {
+      if (query && startedThisFlush.size === 0) queueMicrotask(() => startedThisFlush.clear());
+      if (query) startedThisFlush.add(query);
+      return revalidate();
+    }
     if (trailing.current) return;
     // Read the query's state, not the hook's: a render that reads `isFetching` re-renders on every
     // fetch change, which would re-create a query a cleared read cache has just removed.
