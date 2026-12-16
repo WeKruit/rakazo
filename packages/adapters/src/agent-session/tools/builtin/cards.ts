@@ -53,12 +53,17 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
         const options = "options" in parsed.data ? parsed.data.options : undefined;
         const requestedSchema =
           "requestedSchema" in parsed.data ? parsed.data.requestedSchema : undefined;
+        const prediction =
+          "suggestedReply" in parsed.data && parsed.data.suggestedReply && !parsed.data.multiple
+            ? { suggestedReply: parsed.data.suggestedReply }
+            : {};
         const env = await services.operation(call);
         if ("keepWorking" in parsed.data && parsed.data.keepWorking && options) {
           const posted = await postHeldOpenQuestion(services, env, {
             toolCallId: call.toolCallId,
             text: question,
             actions: askActions(options),
+            ...prediction,
             ...(parsed.data.multiple ? { multiple: true } : {}),
           });
           if (!posted) throw new Error("The card was not shown: this run is no longer live.");
@@ -79,6 +84,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             ? { requestedSchema }
             : {
                 actions: askActions(options ?? []),
+                ...prediction,
                 ...("multiple" in parsed.data && parsed.data.multiple ? { multiple: true } : {}),
               }),
         });
@@ -92,11 +98,16 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
       {
         prepareArguments: (raw) => {
           const options = shortAskOptions(raw.options);
+          const draft = typeof raw.suggestedReply === "string" ? raw.suggestedReply.trim() : "";
           return {
             // An over-long question loses its leading sentences instead of failing the card.
             question: shortQuestion(String(raw.question ?? "What should I use?")),
             // A missing or invalid options value stays as it is, so the schema can reject it.
             ...(options === undefined ? {} : { options }),
+            // An invalid optional draft can be omitted. Never truncate away a condition.
+            ...(draft && draft.length <= 200 && !raw.multiple && !raw.requestedSchema
+              ? { suggestedReply: draft }
+              : {}),
             ...(raw.multiple === undefined ? {} : { multiple: raw.multiple }),
             ...(raw.keepWorking === undefined ? {} : { keepWorking: raw.keepWorking }),
             ...(raw.requestedSchema === undefined ? {} : { requestedSchema: raw.requestedSchema }),

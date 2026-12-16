@@ -62,6 +62,7 @@ import {
 import { earlierRoleMaterial, openingQuestionBrief, typedRoleQuestion } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
+import { publishPromptSuggestion, type SuggestionTarget } from "./claude-prompt-suggestion.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
 import {
   type ClaudeCardAnswer,
@@ -188,6 +189,17 @@ type Run = {
   candidateSubsets?: Map<string, RecruitingCandidateSubsetResult>;
   answer?: ClaudeCardAnswer;
 };
+function isRecruiterMessage(input: Input | undefined) {
+  return (
+    input?.kind === "message" &&
+    input.trigger === "user" &&
+    !!input.messageId &&
+    !input.payload.internal &&
+    !input.payload.forwarded &&
+    !input.payload.nativePeer
+  );
+}
+
 function roleMailInputId(input: Input | undefined) {
   if (
     input?.kind === "followUp" &&
@@ -287,6 +299,7 @@ async function runClaudeQuery(
   const queue: SDKUserMessage[] = [];
   const submitted = new Map<string, Input>();
   const observedMailInputs = new Map<string, Input>();
+  let suggestionTarget: SuggestionTarget | undefined;
   let lastAnswer: { uuid: string; text: string } | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
@@ -349,6 +362,7 @@ async function runClaudeQuery(
     return !row || (ACTIVE_RUN_STATUSES as readonly string[]).includes(row.status) ? id : randomUUID();
   };
   const start = async (r: Run, configureEffort = true) => {
+    suggestionTarget = undefined;
     r.id = await openableRunId(r.id);
     run = r;
     observedMailInputs.clear();
@@ -1473,6 +1487,7 @@ async function runClaudeQuery(
       prompt: inputs(),
       options: {
         cwd: peer.cwd,
+        promptSuggestions: deps.load.replySuggestions === true,
         env: {
           ...modelEnvironment(peer),
           ...(interrupted
@@ -1835,6 +1850,17 @@ async function runClaudeQuery(
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
+        if (m.type === "prompt_suggestion") {
+          const target = suggestionTarget;
+          suggestionTarget = undefined;
+          if (target && !run && !closing && !submitted.size && !queue.length) {
+            // Optional UI data must never delay the next turn or fail a completed one.
+            void publishPromptSuggestion(db, deps.projection.events, key, target, m, secrets).catch(
+              () => getLogger().warn("recruiting.sdk.suggestion_unavailable", { runId: target.runId }),
+            );
+          }
+          continue;
+        }
         // A compaction summarizes the role context away; the next turn adds it again.
         // and the SDK records the current instructions as the system prompt again.
         if (m.type === "system" && m.subtype === "compact_boundary") {
@@ -1933,13 +1959,7 @@ async function runClaudeQuery(
             // 2026-12-15). A request Kruit forwarded, notices, resumes, and mail and send-card turns
             // show their answer alone.
             const input = run.input;
-            const recruiterTurn =
-              input?.kind === "message" &&
-              input.trigger === "user" &&
-              !!input.messageId &&
-              !input.payload.internal &&
-              !input.payload.forwarded &&
-              !input.payload.nativePeer;
+            const recruiterTurn = isRecruiterMessage(input);
             if (
               (!endpoint.recruiting || recruiterTurn) &&
               !activeMailInput() &&
@@ -2098,6 +2118,25 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
+        // An SDK suggestion has a session id but no parent id. Arm it for just the gap
+        // after a successful human exchange, before another input starts.
+        const prediction =
+          deps.load.replySuggestions &&
+          isRecruiterMessage(run.input) &&
+          !mailInputId &&
+          !held &&
+          !error &&
+          !run.stopKind &&
+          !incoming.length &&
+          m.subtype === "success" &&
+          m.result.trim() &&
+          !isExactNoResponse(m.result)
+            ? {
+                sessionId: endpoint.nativeSessionId,
+                runId: id,
+                entryId: lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid,
+              }
+            : undefined;
         withheld = [];
         lastAnswer = undefined;
         if (!held && !error && awaitingBackground) {
@@ -2189,6 +2228,7 @@ async function runClaudeQuery(
           close();
           break;
         }
+        suggestionTarget = prediction;
         const next = submitted.values().next().value;
         if (next) await start({ id: next.id, input: next, source: await source(next) });
         settling = false;

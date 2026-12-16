@@ -116,6 +116,8 @@ export const ThreadProgressPayloadSchema = RunTimingSchema.extend({
 export type ThreadProgressPayload = z.infer<typeof ThreadProgressPayloadSchema>;
 
 export const ThreadSuggestionPayloadSchema = z.object({
+  /** Exact public reply. Older suggestion events only carried a run id. */
+  messageId: Id.optional(),
   text: z.string().min(1).max(200),
   /** A suggested answer to the card the run is waiting on, not a next message after a reply. */
   card: z.literal(true).optional(),
@@ -380,6 +382,12 @@ export const AskUserInputSchema = z.union([
       .min(2)
       .max(4)
       .refine((values) => new Set(values.map(askOptionLabel)).size === values.length),
+    suggestedReply: z.string().trim().min(1).max(200).optional().describe(
+      "Only for a single choice when the recruiter's recent words clearly imply a likely reply. " +
+      "Predict one complete editable reply in their language and voice. Preserve conditions, " +
+      "timing, exclusions and scope. Omit if uncertain, for approvals, external actions, " +
+      "spending, secrets or candidate decisions. Never assume agreement with your recommendation.",
+    ),
     multiple: AskMultiple.optional(),
     keepWorking: z.literal(true).optional(),
   }),
@@ -516,6 +524,8 @@ export type ViewBlock = z.infer<typeof ViewBlockSchema>;
 export const AskBlockSchema = z
   .object({
     kind: z.literal("ask"),
+    /** Editable draft generated with this question. It never counts as an answer. */
+    suggestedReply: z.string().trim().min(1).max(200).optional(),
     text: z.string(),
     /** Original model tool call which displayed this card. */
     toolCallId: Id.optional(),

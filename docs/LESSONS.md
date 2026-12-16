@@ -714,3 +714,5 @@ that repeats into the existing line instead of adding another.
 
 - 2026-12-15: A PR added web copy to the en and zh-CN catalogs only (extract churned unrelated entries), and `apps/web/src/lib/i18n-catalog.test.ts` failed for every other locale. New copy goes into every locale's catalog, and that test runs before the PR is handed to release.
 - 2026-12-15: The first rolling stage deploy left every page blank: during the 11 s overlap the old container answered 404 for a new build chunk with the year-long immutable header, and Cloudflare kept that 404. Rule: long cache headers go only on a response that found its file; errors are no-store.
+
+- 2026-12-15: Previewing the first question label discarded conditions and confused a recommendation with a predicted recruiter reply. Test the producer, abstention, reordered choices and the final submitted wording separately from the acceptance shortcut.

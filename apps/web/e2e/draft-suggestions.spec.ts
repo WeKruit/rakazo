@@ -26,9 +26,10 @@ test("a Kruit question can be drafted in either field without submitting", async
                 text: "Which locations should I include?",
                 status: "pending",
                 heldOpen: true,
+                suggestedReply: "Keep the Bay Area and add Vancouver for remote roles.",
                 actions: [
-                  { id: "choice-1", label: "Include Vancouver" },
-                  { id: "choice-2", label: "Bay Area only" },
+                  { id: "choice-1", label: "Bay Area only" },
+                  { id: "choice-2", label: "Include Vancouver" },
                 ],
               },
             ],
@@ -44,15 +45,16 @@ test("a Kruit question can be drafted in either field without submitting", async
     .getByRole("navigation", { name: "Recruiting workspace" })
     .getByRole("link", { name: "Kruit", exact: true })
     .click();
+  const predicted = "Keep the Bay Area and add Vancouver for remote roles.";
   const answer = page.getByRole("textbox", { name: "Answer", exact: true });
   const composer = page.locator('textarea[name="chat-message"]');
-  await expect(answer).toHaveAttribute("placeholder", "Include Vancouver");
-  await expect(composer).toHaveAttribute("placeholder", "Include Vancouver");
+  await expect(answer).toHaveAttribute("placeholder", predicted);
+  await expect(composer).toHaveAttribute("placeholder", predicted);
   await captureScreenshot(page, info, "kruit-draft-shortcuts");
   await answer.press("Space");
-  await expect(answer).toHaveValue("Include Vancouver");
+  await expect(answer).toHaveValue(predicted);
   await expect(composer).toHaveValue("");
   await composer.press("Tab");
-  await expect(composer).toHaveValue("Include Vancouver");
+  await expect(composer).toHaveValue(predicted);
   await expect(page.getByRole("button", { name: "Bay Area only" })).toBeVisible();
 });
