@@ -1,3 +1,4 @@
+import { providerAnswer } from "../../platform-tool-text.js";
 import type { PageReader } from "../keyless-http-web.js";
 
 const ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_fetch_exa";
@@ -27,8 +28,12 @@ export function createExaPageReader(
         params: { name: "web_fetch_exa", arguments: { urls: [url], maxCharacters: maxChars } },
       }),
     });
-    if (!response.ok) throw new Error(`page reader failed: HTTP ${response.status}`);
-    return readerPage(await response.text(), url);
+    const body = await response.text();
+    if (!response.ok)
+      throw new Error(
+        `page reader failed: HTTP ${response.status}. Its answer: ${providerAnswer(body)}`,
+      );
+    return readerPage(body, url);
   };
 }
 
@@ -43,12 +48,17 @@ export function readerPage(
         .split("\n")
         .find((line) => line.startsWith("data:"))
         ?.slice(5);
-  if (!json) throw new Error("page reader returned nothing");
-  const result = JSON.parse(json)?.result;
+  let result: { content?: { type?: string; text?: unknown }[]; isError?: unknown } | undefined;
+  try {
+    result = json ? JSON.parse(json)?.result : undefined;
+  } catch {}
+  if (!result)
+    throw new Error(`page reader returned no result. Its answer: ${providerAnswer(body)}`);
   const text = result?.content?.find((item: { type?: string }) => item.type === "text")?.text;
-  if (typeof text !== "string" || !text.trim()) throw new Error("page reader returned no text");
+  if (typeof text !== "string" || !text.trim())
+    throw new Error(`page reader returned no text. Its answer: ${providerAnswer(result)}`);
   // A page it can't read is an error, such as a profile that does not exist.
-  if (result?.isError) throw new Error(text.slice(0, 300));
+  if (result?.isError) throw new Error(providerAnswer(text));
   const lines = text.split("\n");
   const title = /^#\s+(.+)$/.exec(lines[0] ?? "")?.[1]?.trim() ?? "";
   const pageUrl = /^URL:\s*(\S+)/.exec(lines[1] ?? "")?.[1] ?? url;

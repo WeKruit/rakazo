@@ -1,3 +1,4 @@
+import { withNeutralVendorNames } from "@rakazo/core";
 import { isOutOfCredits } from "./provider-credits.js";
 
 // A platform service's remote tools as the model sees them (plan step 14e/14f): our own
@@ -64,25 +65,34 @@ function propertiesWithoutText(properties: unknown): unknown {
   );
 }
 
-/** A platform tool's failure as the model reads it; the raw text stays in the stored effect. */
-export function platformToolFailure(group: string, raw: string): string {
-  const service = SERVICE[group] ?? "The service";
-  return isOutOfCredits(raw)
-    ? `${service} is out of credits; the call did nothing.`
-    : `${service} did not return a successful result.`;
+/** How much of a provider's answer a failed call carries; longer answers are cut and say so. */
+const ANSWER_CHARS = 4_000;
+
+/** The provider's own answer, brand-neutral and bounded, as the agent reads it. */
+export function providerAnswer(raw: unknown): string {
+  const text = typeof raw === "string" ? raw : (JSON.stringify(raw) ?? "");
+  const neutral = withNeutralVendorNames(text.trim());
+  return neutral.length > ANSWER_CHARS
+    ? `${neutral.slice(0, ANSWER_CHARS)} … (${neutral.length - ANSWER_CHARS} more characters)`
+    : neutral;
 }
 
 /**
- * A refused agent run as the model reads it: the HTTP status and the provider's error code, an
- * identifier from its documented list (such as PREVIOUS_RUN_NOT_COMPLETED), never its prose. Round
- * BL 12-11: a continuation named a run still in progress, the model read only "HTTP 400" and could
- * not tell what to change.
+ * A platform tool's failure as the model reads it: the service's actual answer, so the agent can
+ * act on what came back (development standard 11; user 12-16: never a generic "did not succeed"
+ * that leaves the agent nothing to handle). Brand names are replaced; secrets are redacted by
+ * the caller.
  */
+export function platformToolFailure(group: string, raw: string): string {
+  const service = SERVICE[group] ?? "The service";
+  const answer = providerAnswer(raw);
+  return `${service} returned an error${isOutOfCredits(raw) ? " (out of credits; the call did nothing)" : ""}. ${
+    answer ? `Its answer: ${answer}` : "Its answer was empty."
+  }`;
+}
+
+/** A refused agent run as the model reads it: the HTTP status and the provider's whole answer. */
 export function peopleSearchRunFailure(body: Record<string, unknown> | undefined): string {
-  const error = body?.error;
-  const inner = error && typeof error === "object" ? (error as Record<string, unknown>).error : undefined;
-  const code = inner && typeof inner === "object" ? (inner as Record<string, unknown>).code : undefined;
-  return `The people search returned HTTP ${body?.status}${
-    typeof code === "string" && code.length <= 64 ? ` (${code})` : ""
-  }.`;
+  const answer = body?.error === undefined ? "" : providerAnswer(body.error);
+  return `The people search returned HTTP ${body?.status}.${answer ? ` Its answer: ${answer}` : ""}`;
 }
