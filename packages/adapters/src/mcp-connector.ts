@@ -11,7 +11,7 @@ import type {
   JobPublisher,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { recruitingInterviewsRefreshJob, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { RecruitingCrmTarget } from "@rakazo/contracts";
 import {
   isLocalMcpHost,
@@ -696,6 +696,7 @@ const accountWideRead = (tool: ConnectorTool) =>
 const OUTREACH_CORE = [
   "ensure_role_campaign",
   "send_test_email",
+  "email_interview_guests",
   "change_role_emails",
   "add_shortlist_leads",
   "activate_campaign",
@@ -1908,7 +1909,9 @@ export class McpConnector implements ConnectorProvider {
       if (endpointBase(assignment.server.endpoint) === GOOGLE_CALENDAR_ENDPOINT) {
         const linkEvent = this.options.webOrigin && context.runId && !result.isError &&
           ["get_event", "create_event", "update_event"].includes(call.route.toolName);
-        const roleRun = linkEvent
+        const wrote = context.runId && !result.isError &&
+          ["create_event", "update_event", "delete_event"].includes(call.route.toolName);
+        const roleRun = linkEvent || wrote
           ? await this.prisma.run.findFirst({
               where: {
                 id: context.runId,
@@ -1916,9 +1919,14 @@ export class McpConnector implements ConnectorProvider {
                 userId: context.userId,
                 thread: { activeRecruitingRoleId: { not: null } },
               },
-              select: { thread: { select: { groupId: true, botId: true } } },
+              select: { threadId: true, thread: { select: { groupId: true, botId: true } } },
             })
           : null;
+        // The role's saved interviews follow the write (recruiting_interviews.refresh).
+        if (wrote && roleRun)
+          await this.options.jobs
+            ?.enqueue(recruitingInterviewsRefreshJob(roleRun.threadId))
+            .catch(() => undefined);
         const thread = roleRun?.thread;
         const path = thread?.groupId
           ? "/app/g/" + encodeURIComponent(thread.groupId)

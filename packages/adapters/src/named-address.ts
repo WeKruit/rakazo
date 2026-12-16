@@ -1,5 +1,4 @@
 import type { PrismaClient } from "@rakazo/db";
-import { roleInterviewGuest } from "@rakazo/db";
 import { editDistance } from "./edit-distance.js";
 
 const fold = (text: string) =>
@@ -104,17 +103,12 @@ export async function addressTypedInConversation(
  * one closest saved address when it is a letter or two off.
  */
 export async function untypedAddressRefusal(
-  prisma: Pick<PrismaClient, "message" | "$queryRaw">,
+  prisma: Pick<PrismaClient, "message">,
   runId: string | undefined,
   address: string,
   known: readonly string[],
 ): Promise<string | null> {
-  if (
-    !runId ||
-    (await addressTypedInConversation(prisma, runId, address)) ||
-    (await roleInterviewGuest(prisma, runId, address))
-  )
-    return null;
+  if (!runId || (await addressTypedInConversation(prisma, runId, address))) return null;
   const wanted = address.trim().toLowerCase();
   const near = [...new Set(known.map((email) => email.trim().toLowerCase()))]
     .map((email) => ({ email, distance: editDistance(wanted, email) }))
@@ -122,7 +116,7 @@ export async function untypedAddressRefusal(
     .sort((a, b) => a.distance - b.distance);
   // Named only when one address is the closest; two as close could be either person.
   const closest = near[0] && near[1]?.distance !== near[0].distance ? near[0] : undefined;
-  return `Nothing was saved: ${address} is not an address anyone wrote in this conversation, a saved email of this role's candidates or a guest on this role's booked interview.${closest ? ` The closest saved address is ${closest.email}.` : ""}`;
+  return `Nothing was saved: ${address} is not an address anyone wrote in this conversation or a saved email of this role's candidates.${closest ? ` The closest saved address is ${closest.email}.` : ""}`;
 }
 
 /** "Ada Chen <ada@x.test>", the usual way to write a person with their address, or one value. */
