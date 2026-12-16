@@ -1652,7 +1652,7 @@ async function play(journey, label, owner, mailbox, out) {
             at = sent.requestedAt;
             turn.at = new Date(at).toISOString();
           }
-          if (pressed && !(await answered(rpc, card))) {
+          if (pressed && !(await ui.pickedInStack(card.messageId)) && !(await answered(rpc, card))) {
             pressed = false;
             problems.push("the selected card remained pending after the browser submitted the answer");
           }

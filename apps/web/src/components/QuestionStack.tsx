@@ -49,7 +49,6 @@ export function QuestionStack({
         const pick = all[message.id];
         if (pick && waiting(message)) await onAnswer(message, pick.answer, pick.username);
       }
-      setPicks({});
     } finally {
       setSending(false);
     }
@@ -73,6 +72,11 @@ export function QuestionStack({
   return (
     <section
       data-testid="question-stack"
+      data-question-ids={messages.map((message) => message.id).join(" ")}
+      data-open-ids={messages
+        .filter(open)
+        .map((message) => message.id)
+        .join(" ")}
       aria-label={t`Questions`}
       aria-busy={sending || undefined}
       className="relative flex flex-col gap-1.5 self-start"

@@ -565,8 +565,28 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       }
       return { clicked: false, acknowledged: false };
     },
+    /**
+     * Whether a press on this card only picked its answer on a question stack's page: the stack
+     * sends its picks together after the last page, so other pages are still open.
+     */
+    async pickedInStack(messageId) {
+      const stack = page.locator(`[data-question-ids~=${JSON.stringify(messageId)}]`);
+      const open = await stack.getAttribute("data-open-ids", { timeout: 1000 }).catch(() => null);
+      return Boolean(open?.trim()) && !open.split(" ").includes(messageId);
+    },
     /** Presses a card's button, whichever language the page shows it in. */
     async clickLabel(label, { messageId, editedReply } = {}) {
+      // A card on a question stack shows only on its own page: turn the stack to it first.
+      const stack = messageId && page.locator(`[data-question-ids~=${JSON.stringify(messageId)}]`);
+      const shownCard = () => page.locator(`[data-message-id=${JSON.stringify(messageId)}]`).count();
+      for (let turn = 0; stack && turn < 4 && (await stack.count()) && !(await shownCard()); turn++) {
+        const ids = ((await stack.getAttribute("data-question-ids")) ?? "").split(" ");
+        const shown = await stack.locator("[data-message-id]").first().getAttribute("data-message-id");
+        const back = ids.indexOf(messageId) < ids.indexOf(shown);
+        await stack
+          .getByRole("button", { name: back ? /^(Previous question|上一个问题)$/ : /^(Next question|下一个问题)$/ })
+          .click();
+      }
       const card = messageId ? page.locator(`[data-message-id=${JSON.stringify(messageId)}]`) : page;
       if (editedReply) {
         const body = card.getByTestId("mail-reply-card").locator("textarea:visible");

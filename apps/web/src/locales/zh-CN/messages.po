@@ -7338,3 +7338,27 @@ msgstr "什么样的人或做过什么"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Generating meeting link"
 msgstr "正在生成会议链接"
+
+#: src/components/QuestionStack.tsx
+msgid "Questions"
+msgstr "问题"
+
+#: src/components/QuestionStack.tsx
+msgid "Question {0} of {1}"
+msgstr "第 {0} 个问题，共 {1} 个"
+
+#: src/components/QuestionStack.tsx
+msgid "Previous question"
+msgstr "上一个问题"
+
+#: src/components/QuestionStack.tsx
+msgid "Next question"
+msgstr "下一个问题"
+
+#: src/components/QuestionStack.tsx
+msgid "Your pick: {0}"
+msgstr "已选：{0}"
+
+#: src/components/QuestionStack.tsx
+msgid "Change"
+msgstr "修改"
