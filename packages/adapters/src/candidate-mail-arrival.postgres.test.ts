@@ -2325,6 +2325,61 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       }),
     ).toBe(0);
   });
+  it("keeps a delayed campaign reply on its role when the sender was contacted more recently elsewhere", async () => {
+    const address = randomUUID() + "@example.test";
+    const campaignId = randomUUID();
+    const campaign = await createRoleCampaign(
+      prisma,
+      { ...scope, key: randomUUID(), roleId: platform, mcpServerId: source, link: "history" },
+      { campaignId, eaccount: sender },
+    );
+    for (const [roleId, date] of [[platform, "2026-11-01"], [analytics, "2026-12-01"]] as const)
+      await projectRecruitingInboxMessages(prisma, actor, {
+        roleId,
+        emails: [{ ...email(address, "Invitation", "sent"), date: new Date(date).toISOString() }],
+        observedAt: new Date(date),
+      });
+    // No cached sent thread matches this original. Only the campaign binds it to Platform.
+    const reply = () => ({
+      ...email(address, "Interview", "received"),
+      campaignId,
+      body: "Thursday works.",
+    });
+    const arrival = reply();
+    const foreign = { ...reply(), campaignId: randomUUID() };
+    const wakes = (mail: ReturnType<typeof email>) =>
+      prisma.sessionInput.findMany({
+        where: {
+          session: { ...scope },
+          payload: { path: ["checkinReplyIds"], array_contains: [mail.providerMessageId] },
+        },
+        select: { session: { select: { threadId: true } } },
+      });
+    await ingest(foreign);
+    expect(await wakes(foreign)).toEqual([]);
+    await Promise.all([ingest(arrival), ingest(arrival)]);
+    expect(await wakes(arrival)).toEqual([{ session: { threadId: platform } }]);
+    expect(await roleMayReadCandidateMail(prisma, actor, analytics, arrival)).toBe(false);
+
+    // The provider can file a later message under the newest campaign. Preserve the actual thread.
+    const second = await createRoleCampaign(
+      prisma,
+      { ...scope, key: randomUUID(), roleId: analytics, mcpServerId: source, link: "own" },
+      { campaignId: randomUUID(), eaccount: sender },
+    );
+    const moved = {
+      ...reply(), campaignId: second.campaignId, providerThreadId: arrival.providerThreadId,
+    };
+    await ingest(moved);
+    expect(await wakes(moved)).toEqual([{ session: { threadId: platform } }]);
+
+    // The campaign row survives its role's deletion. A later reply cannot migrate to Analytics.
+    await prisma.recruitingRoleCampaign.update({ where: { id: campaign.id }, data: { roleId: null } });
+    const late = reply();
+    await ingest(late);
+    expect(await wakes(late)).toEqual([]);
+    expect(await roleMayReadCandidateMail(prisma, actor, analytics, late)).toBe(false);
+  });
   it("dispatches the same complete original once in either sweep/push order and keeps colliding provider IDs in different mailboxes separate", async () => {
     const otherSource = await prisma.mcpServer.create({
       data: {
