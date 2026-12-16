@@ -1,5 +1,5 @@
 // Every recruiting turn ends with a structured reply (Agent SDK structured outputs,
-// https://code.claude.com/docs/en/agent-sdk/structured-outputs): the agent states the choice its
+// https://code.claude.com/docs/en/agent-sdk/structured-outputs): its final message and the choice its
 // reply leaves for the recruiter, or null. The product shows a stated choice as the same held-open
 // question card ask_user keepWorking posts, so a next step that waits on the recruiter is always a
 // card and never only words in the reply (prod 12-14 to 12-16: 7 of 11 such questions were text).
@@ -8,6 +8,11 @@
 export const REPLY_CHOICE_SCHEMA = {
   type: "object",
   properties: {
+    message: {
+      type: "string",
+      description:
+        "Your final reply to the recruiter, shown exactly as written; write it here and not also as text. Exactly NO_RESPONSE posts nothing.",
+    },
     choice: {
       description:
         "The question your reply leaves for the recruiter to choose or confirm, shown as a card with these options under your reply; null when no next step waits on them or ask_user already asked it. Its question and options stay out of the reply text.",
@@ -39,7 +44,7 @@ export const REPLY_CHOICE_SCHEMA = {
       ],
     },
   },
-  required: ["choice"],
+  required: ["message", "choice"],
   additionalProperties: false,
 } as const;
 
@@ -47,6 +52,13 @@ export interface ReplyChoice {
   question: string;
   options: { label: string; description?: string }[];
   multiple?: boolean;
+}
+
+/** The final reply a turn's structured output carries, when it carries one. */
+export function replyMessage(output: unknown): string | undefined {
+  if (!output || typeof output !== "object") return undefined;
+  const message = (output as { message?: unknown }).message;
+  return typeof message === "string" ? message : undefined;
 }
 
 /** The choice a turn's structured output states, when it states one the card can show. */

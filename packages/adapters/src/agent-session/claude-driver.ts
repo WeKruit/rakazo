@@ -73,7 +73,7 @@ import {
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
-import { REPLY_CHOICE_SCHEMA, replyChoice } from "./claude-reply-choice.js";
+import { REPLY_CHOICE_SCHEMA, replyChoice, replyMessage } from "./claude-reply-choice.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
 import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
@@ -1991,9 +1991,12 @@ async function runClaudeQuery(
         }
         if (m.type !== "result") continue;
         if (!run) continue;
-        // With a structured reply the result's text is that object's JSON; the agent's own final
-        // words are its last text (structured-outputs: the answer arrives as a StructuredOutput call).
-        if (m.subtype === "success" && m.structured_output !== undefined) m.result = lastAnswer?.text ?? "";
+        // With a structured reply the result's text is that object's JSON; the agent's final words
+        // are its message (structured-outputs: the answer arrives as a StructuredOutput call). The
+        // same words already written as text keep that entry, so they are not posted twice.
+        const structured = m.subtype === "success" ? replyMessage(m.structured_output) : undefined;
+        if (structured !== undefined && m.subtype === "success")
+          m.result = lastAnswer && lastAnswer.text.trim() === structured.trim() ? lastAnswer.text : structured;
         settling = true;
         const id = run.id;
         let error =
