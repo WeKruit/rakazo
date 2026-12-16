@@ -276,12 +276,18 @@ describe("live role correspondence", () => {
     // Within the fresh window and with no change by this conversation, the read is reused.
     expect((await read())[0]?.start).toBe("2026-12-10T15:00:00Z");
     vi.advanceTimersByTime(1000);
-    const moved = at("2026-12-11T16:00:00Z");
+    const moved = { ...at("2026-12-11T16:00:00Z"), updated: "2026-12-08T12:00:06Z" };
+    // The calendar list still has the earlier start when the move receipt arrives.
+    events = [{ ...at("2026-12-10T15:00:00Z"), updated: "2026-12-08T12:00:01Z" } as typeof events[number]];
     writes = [write("update_event", { eventId: "iv" }, { structuredContent: moved })];
     expect(await read()).toEqual([
       { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "booked" },
     ]);
     expect(execute).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(11 * 60_000);
+    events = [{ ...moved, status: "cancelled" }];
+    expect((await read())[0]?.status).toBe("cancelled");
     vi.advanceTimersByTime(1000);
     // A delayed list response cannot bring back a cancelled invitation or its link.
     events = [{ ...moved, conferenceUrl: "https://meet.google.com/abc-defg-hij" } as typeof moved];

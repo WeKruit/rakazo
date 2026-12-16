@@ -482,6 +482,7 @@ export async function refreshRecruitingCorrespondence(
   // The latest completed write to each event; a deleted one is shown as cancelled from what the
   // calendar last returned for it, since the calendar read no longer lists it.
   const cancelled = new Map<string, Record<string, unknown> | undefined>();
+  const receipts = new Map<string, Record<string, unknown>>();
   if (scope.view === "interview") {
     const latest = new Map<string, NonNullable<ReturnType<typeof calendarWrite>>>();
     const shown = new Map<string, Record<string, unknown>>();
@@ -503,7 +504,10 @@ export async function refreshRecruitingCorrespondence(
       if (!latest.has(change.id)) latest.set(change.id, change);
       if (change.event && !shown.has(change.id)) shown.set(change.id, change.event);
     }
-    for (const [id, change] of latest) if (change.deleted) cancelled.set(id, shown.get(id));
+    for (const [id, change] of latest) {
+      if (change.deleted) cancelled.set(id, shown.get(id));
+      else if (change.event?.id && change.event.status === "confirmed") receipts.set(id, change.event);
+    }
   }
   for (const plan of plans.plans) {
     contactEmails.add(plan.candidate.email.toLowerCase());
@@ -806,7 +810,14 @@ export async function refreshRecruitingCorrespondence(
               !guests.some((email) => contactEmails.has(email.toLowerCase()))
             )
               continue;
-            const event = calendarRow(id, row, attendees);
+            // Compare provider timestamps only. A lagging list must not undo a move.
+            // A cancellation always wins, including a host withdrawal outside this role.
+            const receipt = receipts.get(id);
+            const newer = receipt && row.status === "confirmed" &&
+              Date.parse(String(receipt.updated)) > Date.parse(String(row.updated));
+            const event = newer
+              ? calendarRow(id, receipt, guestEmails(receipt))
+              : calendarRow(id, row, attendees);
             if (event.success) events.set(event.data.id, event.data);
             else output.partial = true;
           }

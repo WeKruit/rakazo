@@ -146,11 +146,20 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
       if (stops.size) throw new Error(outreachStopRefusal(stops));
     }
     const calendar = await reviewInterviewCalendar({ ...input, route });
+    // A time-only change notifies existing guests even without an attendee argument.
+    // Keep cancellation available when a candidate asks to stop contact.
+    const original = calendar.originalEvent as { attendees?: unknown; organizer?: string } | undefined;
+    const updateGuests = route.toolName === "update_event"
+      ? calendarGuests(original?.attendees, args.attendees, args.attendeeEmails, args.addedAttendees)
+          .map(g => g.email.trim().toLowerCase())
+          .filter(email => email && email !== original?.organizer?.toLowerCase())
+      : [];
     return {
       request: standalone ? { ...args, notificationLevel: args.notificationLevel ?? "ALL" } : args,
       display: { calendar },
       evidence: {
         ...(standalone ? { standaloneCalendarGuests: guests } : {}),
+        ...(updateGuests.length ? { calendarUpdateGuests: [...new Set(updateGuests)] } : {}),
         calendarOriginalHash: calendarEvidenceHash(calendar.originalEvent ?? null),
       },
     };

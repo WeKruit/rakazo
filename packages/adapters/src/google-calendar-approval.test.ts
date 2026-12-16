@@ -1,3 +1,4 @@
+import { approvedMailRecipients } from "@rakazo/db";
 import { prepareSendCard } from "./send-cards.js";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
@@ -238,6 +239,11 @@ describe("interview changes on a role calendar", () => {
   ] as const)("does not offer a move when the calendar is %s", async (_, page) => {
     vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
     await expect(review(page)).rejects.toThrow(/another time|availability/);
+  });
+  it("checks stops and later mail for the original guests on time-only changes", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-11T18:00:00Z") });
+    const card = await review({ events: [] });
+    expect(approvedMailRecipients(card?.evidence)).toEqual(guests.map(g => g.email));
   });
   it("refuses to move the same guest's interview from another role", async () => {
     await expect(review({ events: [] }, event, "B")).rejects.toThrow("different role");
