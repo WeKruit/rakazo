@@ -351,7 +351,15 @@ export async function actionReplyTimes(rpc, since, action) {
     const messages = await during(groupId);
     replies.push(...messages);
     for (const ref of action.filter((item) => item.groupId === groupId)) {
-      if (ref.cardId) sources.add(ref.cardId);
+      if (ref.cardId) {
+        sources.add(ref.cardId);
+        // A card whose paused call had ended takes the answer as the recruiter's message replying
+        // to the card (threads/answer, closed ask), and the reply then names that message (t16
+        // open-role-save-requirements #1, 12-16: the count card's answer was never linked).
+        for (const m of messages)
+          if (m.role === "user" && m.replyToMessageId === ref.cardId && Date.parse(m.createdAt) >= since)
+            sources.add(m.id);
+      }
       if (Number.isInteger(ref.seq)) {
         const userMessage = messages.find((m) => m.seq === ref.seq && m.role === "user" && !handoff(m) && !m.internal);
         if (userMessage) ref.messageId = userMessage.id;
