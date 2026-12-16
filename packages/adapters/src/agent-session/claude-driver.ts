@@ -62,7 +62,7 @@ import {
 import { earlierRoleMaterial, openingQuestionBrief, typedRoleQuestion } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
-import { DRAFT_RESERVE_USD, suggestRecruiterReply } from "./recruiter-reply.js";
+import { DRAFT_DEADLINE_MS, DRAFT_RESERVE_USD, suggestRecruiterReply } from "./recruiter-reply.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
 import {
   type ClaudeCardAnswer,
@@ -2235,7 +2235,7 @@ async function runClaudeQuery(
         }
         if (prediction && !closing && !submitted.size && !queue.length) {
           predictionController = new AbortController();
-          const deadline = AbortSignal.timeout(1500);
+          const deadline = AbortSignal.timeout(DRAFT_DEADLINE_MS);
           const signal = AbortSignal.any([allSignals, predictionController.signal, deadline]);
           void suggestRecruiterReply(deps, key, prediction, secrets, signal).catch(() =>
             getLogger().warn("recruiting.draft.unavailable", { runId: id, timeout: deadline.aborted }),
