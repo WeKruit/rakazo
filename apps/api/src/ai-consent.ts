@@ -4,6 +4,7 @@ import {
   aiRecipient,
   cloudAgentsEnabled,
   parseModelSecret,
+  recruitingDraftModel,
   selectConfiguredModel,
 } from "@rakazo/adapters";
 import type { Actor, AiConsentQuery, AiConsentStatus, AiRecipient } from "@rakazo/contracts";
@@ -98,6 +99,16 @@ export async function aiConsentStatus(
     (!target || (await isRecruitingThreadTarget(deps.prisma, actor, target)))
   ) {
     add(aiRecipient({ use: "model", provider: "anthropic", modelId: "claude-sonnet-5-5" }));
+    const draft = recruitingDraftModel();
+    if (
+      draft &&
+      (draft.model.provider === "cloudflare-workers-ai" ||
+        (deps.env.deploymentModelConfigured && deps.env.defaultProvider === draft.model.provider) ||
+        defaultCredential?.provider === draft.model.provider ||
+        preferences.some((row) => row.credential.provider === draft.model.provider))
+    ) {
+      add(draft.recipient);
+    }
   }
   if (modelsEnabled) {
     const deployment = deps.env.deploymentModelConfigured

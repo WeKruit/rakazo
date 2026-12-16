@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
+import { suggestionModel } from "./agent-session/claude-prompt-suggestion.js";
 import { localBaseUrl } from "./pi-local-provider.js";
 import { listPiCatalog } from "./pi-models.js";
 import { voiceCatalogEntry } from "./voice-factory.js";
 
 const PRIVACY_URLS: Record<string, string> = {
+  "cloudflare-workers-ai": "https://www.cloudflare.com/privacypolicy/",
   cursor: "https://cursor.com/privacy",
   openrouter: "https://openrouter.ai/privacy",
   openai: "https://openai.com/policies/privacy-policy/",
@@ -50,4 +52,12 @@ function recipientName(provider: string, use: AiDataUse) {
   if (use === "voice") return voiceCatalogEntry(provider)?.name ?? provider;
   if (provider === "cursor") return "Cursor";
   return listPiCatalog().find((entry) => entry.provider === provider)?.providerName ?? provider;
+}
+
+/** API disclosure and worker checks bind the same provider and model, with no fallback. */
+export function recruitingDraftModel() {
+  const model = suggestionModel(process.env.RAKAZO_REPLY_SUGGESTIONS ?? "openai");
+  if (!model) return null;
+  const recipient = aiRecipient({ provider: model.provider, modelId: model.id, use: "model" });
+  return recipient ? { model, recipient } : null;
 }
