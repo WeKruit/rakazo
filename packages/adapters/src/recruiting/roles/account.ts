@@ -26,6 +26,7 @@ import {
   listRoutinesDto,
   Prisma,
   readSavedInterviews,
+  readSnapshot,
   roleRequestFacts,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -74,8 +75,19 @@ type RoleStatusFacts = Omit<
   "savedPeople"
 >;
 
-/** Saved counts, latest activity and any open card per role, in five bounded reads. */
-async function readRoleStatuses(
+/**
+ * Saved counts, latest activity and any open card per role, in five bounded reads of one snapshot,
+ * so a role's progress and its grade counts describe the same moment (data-access standard D2).
+ */
+function readRoleStatuses(
+  prisma: PrismaClient,
+  actor: Actor,
+  roles: readonly { id: string; sourceThreadId: string }[],
+): Promise<Map<string, RoleStatusFacts>> {
+  return readSnapshot(prisma, (tx) => roleStatusesIn(tx, actor, roles));
+}
+
+async function roleStatusesIn(
   prisma: PrismaClient,
   actor: Actor,
   roles: readonly { id: string; sourceThreadId: string }[],

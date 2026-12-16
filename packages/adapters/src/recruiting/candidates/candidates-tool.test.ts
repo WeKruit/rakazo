@@ -55,6 +55,19 @@ vi.mock("@rakazo/db", async (original) => ({
   readRecruitingRoleCriteria: db.roleCriteria,
 }));
 
+const contactReads = vi.hoisted(() => ({
+  across: vi.fn(),
+  records: vi.fn(async (_p: unknown, _a: unknown, input: { roleId: string }) => new Map<string, unknown>()),
+}));
+vi.mock("../../recruiting-tools.js", async (original) => ({
+  ...(await original<object>()),
+  resolveRecruitingContactAcrossRoles: contactReads.across,
+}));
+vi.mock("./candidate-record.js", async (original) => ({
+  ...(await original<object>()),
+  readCandidateRecords: contactReads.records,
+}));
+
 const actor: Actor = {
   spaceId: "space",
   userId: "owner",
@@ -1569,6 +1582,39 @@ describe("native cross-role recruiting reads", () => {
       counts: { messages: 2, people: 1, complete: false },
       nextCursor: "next-role",
     });
+  });
+});
+
+describe("resolve across roles", () => {
+  // Branch play 12-16 (answer-only-the-named-roles): Kruit's read of roles A and B had no record per
+  // role, so it said Dana's pass in B was "not in the records" and offered to record it again.
+  it("gives each match its record in its own role, as a read in one role does", async () => {
+    const f = fixture();
+    db.roleId.mockResolvedValueOnce(null);
+    const dana = { name: "Dana Wu", email: "dana@example.test" };
+    contactReads.across.mockResolvedValueOnce({
+      scope: "all_user_roles",
+      status: "ambiguous",
+      matches: [
+        { ...dana, roleId: "role-a", roleTitle: "A" },
+        { ...dana, roleId: "role-b", roleTitle: "B" },
+      ],
+      crm: [],
+    });
+    const pass = { email: dana.email, decision: { operation: "pass", at: "2026-12-16T16:07:00.000Z" } };
+    contactReads.records.mockImplementation(async (_p, _a, input) =>
+      new Map(input.roleId === "role-b" ? [[dana.email, pass]] : []),
+    );
+    const result = (await executeRecruitingCandidatesTool(
+      f.deps,
+      trusted,
+      { operation: "resolve", nameOrEmail: "Dana", roleIds: ["role-a", "role-b"] },
+      context,
+    )) as unknown as { matches: { roleId: string; record: unknown }[] };
+    expect(result.matches.map((match) => [match.roleId, match.record])).toEqual([
+      ["role-a", null],
+      ["role-b", pass],
+    ]);
   });
 });
 

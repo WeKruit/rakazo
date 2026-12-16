@@ -3,7 +3,7 @@ import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID, type UUID } from "node:crypto";
 import { mkdirSync, symlinkSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type EffortLevel,
@@ -320,6 +320,7 @@ async function runClaudeQuery(
   let language: string | undefined;
   let peer: Peer | undefined;
   let toolEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
+  let clockEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
   let releaseResident: (() => void) | undefined;
@@ -1158,6 +1159,18 @@ async function runClaudeQuery(
     toolEndpoint = await listenClaudeTools(tools.server);
     skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
     const skillNames = await writeClaudeSkills(skillsDir, config.skills);
+    // Specialists and the clock go in the startup flags (--agents, --mcp-config) rather than
+    // the SDK's initialize message: a session resumed on a deferred tool call starts that turn
+    // before initialize-borne agents and in-process MCP servers are registered (stage 12-16:
+    // after a send card was approved the role lost both and converted a time by hand).
+    const specialists = roleAgent
+      ? claudeRecruitingSpecialists(config)
+      : endpoint.recruiting
+        ? claudeStandaloneOutreach()
+        : undefined;
+    const agentsFile = specialists && join(skillsDir, "agents.json");
+    if (agentsFile) await writeFile(agentsFile, JSON.stringify(specialists), { mode: 0o600 });
+    if (endpoint.recruiting) clockEndpoint = await listenClaudeTools(recruitingClockServer());
     const loadedSkills = JSON.stringify(config.skills);
     const personalSkills = config.skills.flatMap((skill, index) =>
       skill.source === "user" ? [{ name: skill.name, skill: skillNames[index], revision: skill.revision }] : [],
@@ -1525,7 +1538,7 @@ async function runClaudeQuery(
           ...(endpoint.recruiting ? ["Agent"] : []),
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
         ],
-        agents: roleAgent ? claudeRecruitingSpecialists(config) : endpoint.recruiting ? claudeStandaloneOutreach() : undefined,
+        ...(agentsFile ? { extraArgs: { agents: agentsFile } } : {}),
         allowedTools: [
           ...(endpoint.recruiting ? [clockToolName] : []),
           "Skill",
@@ -1533,7 +1546,7 @@ async function runClaudeQuery(
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
           ...(endpoint.recruiting ? ["Agent"] : []),
         ],
-        mcpServers: { recruiting: toolEndpoint.config, ...(endpoint.recruiting ? { clock: recruitingClockServer() } : {}) },
+        mcpServers: { recruiting: toolEndpoint.config, ...(clockEndpoint ? { clock: clockEndpoint.config } : {}) },
         canUseTool: async (name, args, request) => {
           // The SDK asks again when a worker opens a suspended session. A system wake
           // cannot supply a denial. A real decision reopens the saved tool checkpoint.
@@ -2450,6 +2463,7 @@ async function runClaudeQuery(
     allSignals.removeEventListener("abort", onAbort);
     if (skillsDir) await rm(skillsDir, { recursive: true, force: true });
     await toolEndpoint?.close();
+    await clockEndpoint?.close();
     await peer?.closed();
     await releaseSessionLease(db, lease);
   }
