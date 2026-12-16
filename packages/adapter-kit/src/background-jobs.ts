@@ -24,6 +24,11 @@ const payloadSchemas = {
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
   "recruiting_checkin.start": z.object({ threadId: z.string().min(1) }),
   "recruiting_profile.project": z.strictObject({ pageEffectId: z.string().min(1) }),
+  "recruiting_inbox.sent": z.strictObject({
+    threadId: z.string().min(1),
+    campaignId: z.string().min(1),
+    emailId: z.string().min(1),
+  }),
   "recruiting_contacts.build": z.strictObject({
     userId: z.string().min(1),
     spaceId: z.string().min(1),
@@ -132,6 +137,18 @@ export function recruitingCandidateProfilesJob(pageEffectId: string): Background
     name: "recruiting_profile.project",
     payload: { pageEffectId },
     replaceKey: `recruiting_profile.project:${pageEffectId}`,
+    keepExisting: true,
+  };
+}
+
+/** Save one announced sent email to its role's mail, once per conversation and email. */
+export function recruitingSentEmailJob(
+  payload: BackgroundJobPayloads["recruiting_inbox.sent"],
+): BackgroundJob {
+  return {
+    name: "recruiting_inbox.sent",
+    payload,
+    replaceKey: `recruiting_inbox.sent:${payload.threadId}:${payload.emailId}`,
     keepExisting: true,
   };
 }
