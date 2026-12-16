@@ -16,7 +16,13 @@ const output = z
     draft: z.string().trim().min(1).max(160),
   })
   .strict();
-const textOnly = z.array(z.object({ kind: z.literal("text"), text: z.string() })).min(1);
+// A reply that used a tool carries its step summary beside the text; any other block refuses it.
+const textOnly = z.array(
+  z.union([
+    z.object({ kind: z.literal("text"), text: z.string() }),
+    z.object({ kind: z.literal("steps") }),
+  ]),
+);
 
 type Reply = {
   id: string;
@@ -52,7 +58,7 @@ function plainText(row: Reply) {
   const blocks = textOnly.safeParse(row.blocks);
   return blocks.success
     ? blocks.data
-        .map((b) => b.text)
+        .flatMap((b) => ("text" in b ? [b.text] : []))
         .join("\n")
         .trim()
     : "";
