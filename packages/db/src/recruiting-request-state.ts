@@ -77,6 +77,10 @@ export async function roleRequestState(
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
     qualifyingNotShownInChat: notShown.map(person),
+    // While the first ten wait for the recruiter's review, no further list can be posted (the
+    // calibration_round gate); the people found beyond them stay in Results until then (prod 12-16:
+    // 17 found for 10, the role could not tell why 7 were only in Results).
+    ...(facts.awaitingCalibration ? { awaitingFirstTenReview: true } : {}),
     notCounting: pending.length,
     // How many of them a running evidence check can still decide; the rest change only on a new
     // search, a re-check or the recruiter's word.
