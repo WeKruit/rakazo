@@ -163,6 +163,10 @@ import {
 } from "./recruiting-scheduling.js";
 import { unresolvedContactEmailError } from "./recruiting-tools.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
+import {
+  readInstantlyEmailsRest,
+  readInstantlyEmailsWithFallback,
+} from "./instantly-email-reads.js";
 import { createSafeRemoteFetch } from "./remote-mcp.js";
 import { withOpenQuestions } from "./reply-open-questions.js";
 import { writeOutcomeUnknown } from "./send-outcome.js";
@@ -689,6 +693,8 @@ const accountWideRead = (tool: ConnectorTool) =>
   (tool.readOnly ?? REMOTE_READ.test(tool.route?.toolName ?? ""));
 const OUTREACH_CORE = [
   "ensure_role_campaign",
+  "send_test_email",
+  "change_role_emails",
   "add_shortlist_leads",
   "activate_campaign",
   "get_campaign",
@@ -1401,7 +1407,11 @@ export class McpConnector implements ConnectorProvider {
       };
       // Native agent_run uses the platform REST key. Its paid POST and GET have no MCP session.
       const remoteSession = () => usedSession ?? connectRemote();
-      if (!platformAgentRun) await connectRemote();
+      // The mail service's email reads go to its REST API, not its hosted MCP (instantly-email-reads.ts).
+      const instantlyEmailRead =
+        assignment.server.endpoint === INSTANTLY_MCP &&
+        SHARED_INSTANTLY_REMOTE.includes(call.route.toolName);
+      if (!platformAgentRun && !instantlyEmailRead) await connectRemote();
       context.signal.throwIfAborted();
       let emailScope: Awaited<ReturnType<typeof this.instantlyCampaignScope>> = null;
       try {
@@ -1448,9 +1458,11 @@ export class McpConnector implements ConnectorProvider {
       let args = profileLookupArgs(assignment.server, toolName, await prepareSearch());
       if (emailScope && call.route.toolName === "list_emails") {
         const campaignId = scopedInstantlyCampaign(args, emailScope.campaignIds);
-        const catalog = await (await remoteSession()).listTools({ signal: context.signal });
-        const schema = catalog.tools.find((tool) => tool.name === "list_emails")?.inputSchema;
-        if (!schema?.properties || !("campaign_id" in schema.properties))
+        const catalog = instantlyEmailRead
+          ? null
+          : await (await remoteSession()).listTools({ signal: context.signal });
+        const schema = catalog?.tools.find((tool) => tool.name === "list_emails")?.inputSchema;
+        if (catalog && (!schema?.properties || !("campaign_id" in schema.properties)))
           throw new IsolationError(
             "This email list cannot filter by role campaign; use the scoped mailbox or contact email tool",
           );
@@ -1551,7 +1563,28 @@ export class McpConnector implements ConnectorProvider {
         try {
           result = platformAgentRun
             ? await callPeopleSearchRun(args, { signal: context.signal })
-            : await (await remoteSession()).callTool(call.route.toolName, args, {
+            : instantlyEmailRead
+              ? ((await readInstantlyEmailsWithFallback(
+                  async () =>
+                    readInstantlyEmailsRest(
+                      createSafeRemoteFetch(
+                        this.options.network?.fetch,
+                        this.options.network?.resolveHostname,
+                      ),
+                      (await this.authorizeInstantlyRest(call, context, [])).key,
+                      call.route!.toolName as "list_emails" | "get_email",
+                      args,
+                      readTimeout ? AbortSignal.any([context.signal, readTimeout]) : context.signal,
+                    ),
+                  async () =>
+                    (await remoteSession()).callTool(call.route!.toolName, args, {
+                      signal: readTimeout
+                        ? AbortSignal.any([context.signal, readTimeout])
+                        : context.signal,
+                    }),
+                  context.signal,
+                )) as Awaited<ReturnType<McpSession["callTool"]>>)
+              : await (await remoteSession()).callTool(call.route.toolName, args, {
                 signal: readTimeout
                   ? AbortSignal.any([context.signal, readTimeout])
                   : context.signal,

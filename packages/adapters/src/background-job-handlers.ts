@@ -43,6 +43,7 @@ import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.j
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
 import { projectRecruitingInboxJob } from "./recruiting-reads.js";
+import { storeSentRecruitingEmail } from "./recruiting-sent-mail.js";
 import {
   pauseRoutineAfterRepeatedFailures,
   skipRoutineWithoutNewActivity,
@@ -175,6 +176,17 @@ export function createBackgroundJobHandlers(deps: {
     },
     "recruiting_inbox.project": async (payload) => {
       await projectRecruitingInboxJob({ prisma: deps.prisma, events: deps.events }, payload);
+    },
+    "recruiting_inbox.sent": async (payload) => {
+      await storeSentRecruitingEmail(
+        {
+          prisma: deps.prisma,
+          jobs: deps.jobs,
+          connector: deps.connector,
+          artifacts: deps.artifacts,
+        },
+        payload,
+      );
     },
     "recruiting_contacts.build": async (payload) => {
       // Background reads take the account's scope only, like the check-in and mail jobs.

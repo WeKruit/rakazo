@@ -186,6 +186,8 @@ export async function refreshRecruitingCorrespondence(
     view: "inbox" | "interview" | "contacts";
     pageEnd?: number;
     message?: RecruitingCorrespondence["emails"][number];
+    /** A sent email the mail service announced by its id, read alone instead of listing the campaign. */
+    sent?: { campaignId: string; providerMessageId: string };
     contactEmails?: readonly string[];
     /** One participant whose role-scoped campaign history is being refreshed. */
     contactEmail?: string;
@@ -195,6 +197,8 @@ export async function refreshRecruitingCorrespondence(
   sources: Source[],
   output: RecruitingCorrespondence,
 ) {
+  // One email read by its id (the service's per-email read) instead of a campaign list.
+  const one = scope.message ?? scope.sent;
   if (
     scope.view === "contacts" ||
     (scope.view === "inbox" &&
@@ -203,7 +207,7 @@ export async function refreshRecruitingCorrespondence(
           source.enabled &&
           source.provider?.kind === "instantly" &&
           source.assignments.some((permission) =>
-            allows(permission, scope.message ? "get_email" : "list_emails"),
+            allows(permission, one ? "get_email" : "list_emails"),
           ),
       ))
   )
@@ -215,7 +219,7 @@ export async function refreshRecruitingCorrespondence(
     email: NonNullable<ReturnType<typeof readInstantlyEmail>>,
   ) => {
     const botId = source.assignments.find((permission) =>
-      allows(permission, scope.message ? "get_email" : "list_emails"),
+      allows(permission, one ? "get_email" : "list_emails"),
     )?.botId;
     if (!deps.artifacts || !botId || !email.attachment_json?.files.length) return [];
     groupId ??= deps.prisma.thread
@@ -592,7 +596,7 @@ export async function refreshRecruitingCorrespondence(
           ? "list_events"
           : null
         : source.provider?.kind === "instantly"
-          ? scope.message
+          ? one
             ? "get_email"
             : "list_emails"
           : null;
@@ -624,7 +628,7 @@ export async function refreshRecruitingCorrespondence(
           if (
             typeof campaignId !== "string" ||
             readCampaigns.has(campaignId) ||
-            (scope.message && campaignId !== scope.message.campaignId)
+            (one && campaignId !== one.campaignId)
           )
             continue;
           readCampaigns.add(campaignId);
@@ -636,9 +640,9 @@ export async function refreshRecruitingCorrespondence(
             const body = record(
               await execute(
                 source,
-                scope.message ? "native_instantly_get_email" : tool,
-                scope.message
-                  ? { id: scope.message.providerMessageId }
+                one ? "native_instantly_get_email" : tool,
+                one
+                  ? { id: one.providerMessageId }
                   : {
                       campaign_id: campaignId,
                       ...(scope.contactEmail ? { lead: scope.contactEmail } : {}),
@@ -650,7 +654,7 @@ export async function refreshRecruitingCorrespondence(
                 },
               ),
             );
-            const values = scope.message ? [body] : body?.items;
+            const values = one ? [body] : body?.items;
             if (!Array.isArray(values)) throw new Error("Invalid mail page");
             fetched += values.length;
             const observed: RecruitingCorrespondence["emails"] = [];
@@ -659,6 +663,7 @@ export async function refreshRecruitingCorrespondence(
               if (
                 !email ||
                 email.campaign_id !== campaignId ||
+                (scope.sent && email.id !== scope.sent.providerMessageId) ||
                 (scope.message &&
                   (email.id !== scope.message.providerMessageId ||
                     email.thread_id !== scope.message.providerThreadId ||
@@ -676,7 +681,7 @@ export async function refreshRecruitingCorrespondence(
             }
             store(source, campaignId, read.value, observed);
             cursor =
-              !scope.message && typeof body?.next_starting_after === "string"
+              !one && typeof body?.next_starting_after === "string"
                 ? body.next_starting_after
                 : undefined;
             if (cursor) {
@@ -692,7 +697,7 @@ export async function refreshRecruitingCorrespondence(
         // of this account's own campaigns is the role's when the role emailed that person: the
         // rule the reply anchor and get_email use. Only campaigns a confirmed send of this account
         // emailed one of those people from can hold such a reply, so only those are read.
-        if (!scope.message && readCampaigns.size) {
+        if (!one && readCampaigns.size) {
           const emailed = new Set(contactEmails);
           for (const row of emails.values())
             if (row.direction === "sent" && row.campaignId && readCampaigns.has(row.campaignId))

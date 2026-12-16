@@ -8,6 +8,7 @@ import type {
   InstantlyActivationDisplay,
   InstantlyReplyDisplay,
 } from "./instantly-native-writes.js";
+import type { InstantlyEmailChangeDisplay, InstantlyTestDisplay } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 const MAX_APPROVAL_SUMMARY_LENGTH = 500;
@@ -27,6 +28,8 @@ export type SendCardDisplay = {
   instantlyActivation?: InstantlyActivationDisplay;
   instantlyReply?: InstantlyReplyDisplay;
   instantlySender?: { email: string; displayName: string; select: boolean };
+  instantlyTest?: InstantlyTestDisplay;
+  instantlyEmailChange?: InstantlyEmailChangeDisplay;
 };
 
 export function buildApprovalAskBlock(
@@ -46,6 +49,8 @@ export function buildApprovalAskBlock(
     instantlyActivation?: InstantlyActivationDisplay;
     instantlyReply?: InstantlyReplyDisplay;
     instantlySender?: { email: string; displayName: string; select: boolean };
+    instantlyTest?: InstantlyTestDisplay;
+    instantlyEmailChange?: InstantlyEmailChangeDisplay;
   },
 ): Extract<MessageBlock, { kind: "ask" }> {
   const scheduleUpdate = toolName === "schedule_update";
@@ -107,7 +112,11 @@ export function buildApprovalAskBlock(
       ? formatCampaignApproval(options.instantlyActivation, options.language)
       : options?.instantlyReply
         ? formatInstantlyReply(options.instantlyReply)
-        : formatApprovalDetail(
+        : options?.instantlyTest
+          ? formatTestEmails(options.instantlyTest)
+          : options?.instantlyEmailChange
+            ? formatEmailChange(options.instantlyEmailChange)
+            : formatApprovalDetail(
             toolName,
             redactToolArgsForReview(args, secrets),
             options?.reviewReason,
@@ -122,6 +131,7 @@ export function buildApprovalAskBlock(
     outboundAction && (bookingAttendee(toolName, args)?.name ?? pickScopeLabel(args));
   const activation = options?.instantlyActivation;
   const reply = options?.instantlyReply;
+  const test = options?.instantlyTest;
   const reviewedEmails:
     | { to: string[]; subject?: string; body?: string; notice?: EmailNotice }[]
     | undefined = activation
@@ -136,7 +146,9 @@ export function buildApprovalAskBlock(
       })
     : reply?.to
       ? [{ to: [reply.to], subject: reply.subject, body: reply.body }]
-      : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
+      : test
+        ? test.emails.map((email) => ({ to: test.to, subject: email.subject, body: email.body }))
+        : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
         ? [
             {
               to: args.to.filter((address): address is string => typeof address === "string"),
@@ -167,6 +179,10 @@ export function buildApprovalAskBlock(
             ? "Use this sending address?"
             : options?.instantlyActivation
               ? "Confirm sending the first email"
+              : test
+                ? "Send this test email?"
+                : options?.instantlyEmailChange
+                  ? "Change the role's emails?"
               : outbound
                 ? outbound
                 : crmTarget
@@ -215,7 +231,9 @@ export function buildApprovalAskBlock(
                 ? "Send invitation"
                 : calendarEvent(toolName)
                   ? "Confirm calendar change"
-                  : "Confirm and send",
+                  : options?.instantlyEmailChange
+                    ? "Save these emails"
+                    : "Confirm and send",
               ...(options?.instantlyActivation ? { outcome: "send_approved" as const } : {}),
             },
             { id: "deny", label: "Cancel", outcome: "cancelled" },
@@ -263,6 +281,28 @@ function outboundTitle(toolName: string): string | undefined {
   // A connected calendar's own tool (mcp__google-calendar__create_event) is named without its app.
   const app = parts.length > 2 ? parts.at(-2)!.replace(/[^a-z]/g, "") : "";
   return OUTBOUND_TITLES[operation] ?? OUTBOUND_TITLES[`${app}_${operation}`];
+}
+
+/** The test email card body: who gets it, from which mailbox, and each email in full. */
+function formatTestEmails(display: InstantlyTestDisplay) {
+  return [
+    `To: ${display.to.join(", ")}`,
+    `From: ${display.from}`,
+    ...display.emails.flatMap((email) => ["", `Subject: ${email.subject}`, email.body]),
+  ].join("\n");
+}
+
+/** The role email change card body: each email of the new sequence, in order, in full. */
+function formatEmailChange(display: InstantlyEmailChangeDisplay) {
+  return display.emails
+    .flatMap((email) => [
+      `Email ${email.step}${email.after ? ` (${email.after})` : ""}`,
+      `Subject: ${email.subject}`,
+      email.body,
+      "",
+    ])
+    .concat("Each email goes out in this form to everyone it has not reached yet.")
+    .join("\n");
 }
 
 /** The reply confirmation card body: recipient, sender mailbox, subject, original and full text; no vendor, no ids. */

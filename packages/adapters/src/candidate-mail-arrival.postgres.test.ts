@@ -23,6 +23,7 @@ import {
   readRoleMailWork,
   recruitingGlobalGroupId,
   releaseSessionLease,
+  roleCampaignKey,
   roleRequestFacts,
   setRecruitingCandidateShortlist,
   setRoleSearchTarget,
@@ -61,6 +62,7 @@ import { readCandidateRecords } from "./recruiting/candidates/candidate-record.j
 import { executeRecruitingCandidatesTool } from "./recruiting/candidates/candidates-tool.js";
 import { listRecruitingAccountContacts } from "./recruiting/roles/account.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
+import { storeSentRecruitingEmail } from "./recruiting-sent-mail.js";
 import * as correspondence from "./recruiting-reads.js";
 import { candidateMailCardRefusal, requireStandaloneCorrespondence } from "./send-cards.js";
 import { mcpFetch, TEST_NETWORK } from "./testing/mcp-connector-fixture.js";
@@ -1298,6 +1300,61 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       mail: { sent: 1, received: 1 },
     });
   });
+  it("saves an announced sent email by reading only that email, never listing the campaign", async () => {
+    const campaignId = randomUUID();
+    const to = "sent-by-id-" + id + "@candidate.example.test";
+    const key = "linkedin:/in/sent-by-id-" + id;
+    await createRoleCampaign(
+      prisma,
+      { ...scope, key: roleCampaignKey(source, platform), roleId: platform, mcpServerId: source, link: "sequence" },
+      { campaignId, leads: { [key]: { email: to, leadId: "sent-by-id-lead" } } },
+    );
+    const emailId = randomUUID();
+    const date = new Date().toISOString();
+    const calls: Array<{ tool: string; args: Record<string, unknown> }> = [];
+    const connector: Pick<ConnectorProvider, "execute"> = {
+      async *execute(call) {
+        calls.push({ tool: call.tool, args: call.args as Record<string, unknown> });
+        yield {
+          type: "result",
+          data: {
+            structuredContent: {
+              source: "local_native_instantly_rest",
+              result: {
+                id: emailId,
+                thread_id: randomUUID(),
+                timestamp_created: date,
+                timestamp_email: date,
+                message_id: "<sent-by-id@example.test>",
+                subject: "Intro",
+                body: { text: "Hello" },
+                from_address_email: sender,
+                to_address_email_list: to,
+                eaccount: sender,
+                campaign_id: campaignId,
+                organization_id: id,
+                ue_type: 1,
+              },
+            },
+          },
+        } as never;
+      },
+    };
+    const jobs = { enqueue: async () => undefined } as never;
+    // The deployment's own mail key connects the platform mailbox.
+    vi.stubEnv("INSTANTLY_API_KEY", "local-only");
+    try {
+      await storeSentRecruitingEmail({ prisma, jobs, connector }, { threadId: platform, campaignId, emailId });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(calls).toEqual([{ tool: "native_instantly_get_email", args: { id: emailId } }]);
+    expect(
+      await prisma.recruitingInboxMessage.count({
+        where: { roleId: platform, direction: "sent", email: { path: ["providerMessageId"], equals: emailId } },
+      }),
+    ).toBe(1);
+  });
   it("recognizes only unique identities in the role's attached CRM and keeps different people sharing an address separate", async () => {
     const address = "crm-" + id + "@candidate.example.test",
       profile = "crm-" + id;
@@ -2396,6 +2453,11 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       jobs: { enqueue: vi.fn(), cancel: vi.fn(), close: vi.fn() },
       connector: { execute: vi.fn() },
     };
+    // This conversation's Gmail sends cannot be read here; that read is left to the job's retry.
+    const checkin = () =>
+      startRecruitingCheckin(background, { threadId: platform }).catch((error: unknown) => {
+        if (!String(error).includes("Check-in read failed: gmail")) throw error;
+      });
     try {
       for (const first of ["sweep", "push"] as const) {
         const count = async (threadId: string) =>
@@ -2454,7 +2516,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
             ],
           };
         });
-        const sweep = () => startRecruitingCheckin(background, { threadId: platform });
+        const sweep = checkin;
         const push = () =>
           Promise.all([
             ingest(incoming),
@@ -2519,7 +2581,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         partial: false,
         nextCursor: null,
       });
-      await startRecruitingCheckin(background, { threadId: platform });
+      await checkin();
       await ingest(incoming);
       const rows = await prisma.recruitingInboxMessage.findMany({
         where: {

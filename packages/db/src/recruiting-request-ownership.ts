@@ -1,6 +1,8 @@
 import {
   type Actor,
   ExaRunBinding,
+  RECRUITING_CALIBRATION_ROUND_SIZE,
+  RECRUITING_ROUND_MAX_PEOPLE,
   verifiedRequestCount,
 } from "@rakazo/contracts";
 import { exaAssessments } from "@rakazo/core";
@@ -159,5 +161,24 @@ export function requestPresentationPeople(
     throw new RecruitingCalibrationRoundError(
       "A candidate already credited to an earlier request cannot fill this request.",
     );
+  const room = listRoom(facts);
+  if (candidateKeys.length > room && room > 0)
+    throw new RecruitingCalibrationRoundError(
+      `Until the recruiter reviews the first ${RECRUITING_CALIBRATION_ROUND_SIZE} people, a list can show ${room} more (${facts.sampleShown} shown so far); the others stay in Results until that review.`,
+    );
   return { keys: [...candidateKeys], calibrating };
+}
+
+/**
+ * How many people a list may show now. Before the recruiter reviews the first ten (or skips the
+ * review), only what fills that sample; afterwards a round's maximum. The role's own lists and the
+ * system's post beyond the target follow this one rule (12-16: the same 17 people reached the chat
+ * as 17, 10 or 8 + 2 depending on timing).
+ */
+export function listRoom(
+  facts: Pick<RoleRequestFacts, "calibrated" | "replacementCalibration" | "sampleShown">,
+): number {
+  if (facts.calibrated) return RECRUITING_ROUND_MAX_PEOPLE;
+  if (facts.replacementCalibration) return RECRUITING_CALIBRATION_ROUND_SIZE;
+  return Math.max(0, RECRUITING_CALIBRATION_ROUND_SIZE - facts.sampleShown);
 }

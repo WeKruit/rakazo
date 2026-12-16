@@ -6,6 +6,7 @@ import {
   readRoleCrmDecisionPeople,
   readRolePeople,
   roleRequestState,
+  readSnapshot,
   savedEmailJudgement,
   selectRolePeople,
 } from "@rakazo/db";
@@ -144,10 +145,18 @@ export async function readRoleState(
   roleId: string,
   detail: "concise" | "detailed" = "concise",
 ) {
-  const [state, people] = await Promise.all([
-    roleRequestState(db, actor, roleId, detail),
-    readRolePeople(db, actor, roleId),
-  ]);
+  // One snapshot for both reads, so the people counts and the request state agree.
+  return readSnapshot(db, (tx) => roleStateIn(tx as PrismaClient, actor, roleId, detail));
+}
+
+async function roleStateIn(
+  db: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  roleId: string,
+  detail: "concise" | "detailed",
+) {
+  const state = await roleRequestState(db, actor, roleId, detail);
+  const people = await readRolePeople(db, actor, roleId);
   if (!state) return null;
   // Pending is role-wide, as Results and the people facet count it: the request's own pending list
   // left out people saved by earlier requests (round AS backend: 4 named, Results held 7).

@@ -24,7 +24,15 @@ import {
   GOOGLE_CALENDAR_EVENT_WRITES,
   googleCalendarApprovalFacts,
 } from "./google-calendar-approval.js";
+import { readRoleCampaignBinding, SendTestEmailInput } from "./instantly-native-writes.js";
 import { senderApprovalDisplay } from "./instantly-senders.js";
+import {
+  composeTestEmails,
+  roleEmailChangeDisplay,
+  testEmailDisplay,
+  testEmailRequest,
+  testPerson,
+} from "./instantly-test-email.js";
 import { requireMcpToolAssignment } from "./mcp-connector.js";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 
@@ -38,6 +46,8 @@ import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 
 const ACTIVATE = "native_instantly_activate_campaign";
 const SENDER = "native_instantly_ensure_sender";
+const TEST_EMAIL = "native_instantly_send_test_email";
+const CHANGE_EMAILS = "native_instantly_change_role_emails";
 
 export interface SendCardInput {
   prisma: PrismaClient;
@@ -166,6 +176,10 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
   }
   if (route.toolName === ACTIVATE && route.resourceId)
     return activationCard({ ...input, route: { ...route, resourceId: route.resourceId } });
+  if (route.toolName === TEST_EMAIL && route.resourceId)
+    return testEmailCard({ ...input, route: { ...route, resourceId: route.resourceId } });
+  if (route.toolName === CHANGE_EMAILS && route.resourceId)
+    return changeEmailsCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === SENDER) {
     const instantlySender = await senderApprovalDisplay(input.prisma, input.context, args);
     return instantlySender ? { request: args, display: { instantlySender } } : undefined;
@@ -188,6 +202,68 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
     };
   }
   return undefined;
+}
+
+/**
+ * The test email card: the role's saved emails exactly as the test sends them, read live from the
+ * role's own sending record; the confirmed request carries those emails, so the send is what was
+ * shown.
+ */
+async function testEmailCard(
+  input: SendCardInput & { route: ConnectorRoute & { resourceId: string } },
+): Promise<PreparedSendCard> {
+  const args = SendTestEmailInput.parse(input.args);
+  const roleId = args.role_id ?? input.roleId;
+  if (!roleId) throw new Error("A test email is sent from a role's conversation. Nothing was sent.");
+  const binding = await readRoleCampaignBinding(
+    input.prisma,
+    input.context.spaceId,
+    input.route.resourceId,
+    roleId,
+  );
+  if (!binding)
+    throw new Error(
+      "This role's emails are not saved with a sending mailbox yet (ensure_role_campaign steps). Nothing was sent.",
+    );
+  const read = connectorRead(input.connector, input.route, input.executionId, input.context);
+  const campaign = await read("native_instantly_get_campaign", { campaign_id: binding.campaignId });
+  if (!campaign) throw new Error("The role's saved emails could not be read. Nothing was sent.");
+  const leads = args.as_person
+    ? (await read("native_instantly_list_leads", {
+        campaign_id: binding.campaignId,
+        email: args.as_person,
+      }))?.items
+    : undefined;
+  const person = testPerson(
+    args.as_person,
+    Array.isArray(leads) ? (leads as Record<string, unknown>[]) : [],
+    binding.staged,
+  );
+  const emails = composeTestEmails({ campaign, binding, person, steps: args.steps });
+  const request = testEmailRequest(input.args, binding.eaccount, emails);
+  return { request, display: { instantlyTest: testEmailDisplay(request) } };
+}
+
+/**
+ * The card for changing emails that are already going out. A role whose emails have not started
+ * sending takes changes through ensure_role_campaign with no card, so it gets none here either.
+ */
+async function changeEmailsCard(
+  input: SendCardInput & { route: ConnectorRoute & { resourceId: string } },
+): Promise<PreparedSendCard> {
+  const roleId = (input.args.role_id as string | undefined) ?? input.roleId;
+  const binding = roleId
+    ? await readRoleCampaignBinding(input.prisma, input.context.spaceId, input.route.resourceId, roleId)
+    : undefined;
+  const read = connectorRead(input.connector, input.route, input.executionId, input.context);
+  const campaign = binding
+    ? await read("native_instantly_get_campaign", { campaign_id: binding.campaignId })
+    : undefined;
+  if (!campaign || campaign.status === 0)
+    throw new Error(
+      "This role's emails have not started sending, so ensure_role_campaign steps saves changes to them with no card. Nothing was changed.",
+    );
+  return { request: input.args, display: { instantlyEmailChange: roleEmailChangeDisplay(input.args) } };
 }
 
 async function activationCard(
