@@ -17,7 +17,7 @@ import {
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { calendarGuests, type SendCardDisplay } from "./approval-ask.js";
 import { connectorRead, describeSend, sendCard } from "./campaign-send-card.js";
-import { recruiterScreenLanguage } from "./recruiter-language.js";
+import { recruiterScreenLanguage, recruiterTimeZone } from "./recruiter-language.js";
 import { sendingElsewhere } from "./campaign-send-record.js";
 import { gmailReplyCard, gmailSenderForCard, isGmailReplySend } from "./gmail-reply-approval.js";
 import {
@@ -166,7 +166,12 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
       : [];
     return {
       request: standalone ? { ...args, notificationLevel: args.notificationLevel ?? "ALL" } : args,
-      display: { calendar },
+      display: {
+        calendar: {
+          ...calendar,
+          recruiterTimeZone: await recruiterTimeZone(input.prisma, input.context).catch(() => undefined),
+        },
+      },
       evidence: {
         ...(standalone ? { standaloneCalendarGuests: guests } : {}),
         ...(updateGuests.length ? { calendarUpdateGuests: [...new Set(updateGuests)] } : {}),
