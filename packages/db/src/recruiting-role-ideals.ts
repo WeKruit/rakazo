@@ -58,10 +58,12 @@ export function describeIdealsChange(before: RecruitingRoleIdeals, after: Recrui
 
 type RoleUpdate = Extract<RecruitingRoleToolInput, { operation: "update" }>;
 type PageEditTarget = { threadId: string; roleId: string; expectedRevision: number };
+/** Who made an edit: the recruiter on the page, or the product applying a standing requirement. */
+type PageEditAuthor = "recruiter" | "product";
 
 /**
  * A recruiter's edit of a role on its page. It is recorded as the recruiter's message in the role
- * conversation and saved through the same merge and revision as the role agent's
+ * conversation (a product edit as a system line, so nobody reads it as the recruiter's words) and saved through the same merge and revision as the role agent's
  * `recruiting_role` update, so the page and the agent write one record. `change` returns the
  * message's lines (none: nothing to save) and the update fields that the message is the source of.
  */
@@ -69,6 +71,7 @@ async function saveRolePageEdit(
   prisma: PrismaClient,
   actor: Actor,
   target: PageEditTarget,
+  author: PageEditAuthor,
   change: (
     current: Awaited<ReturnType<typeof recruitingRoleSnapshot>>,
     source: RecruitingSourceRef,
@@ -103,7 +106,7 @@ async function saveRolePageEdit(
     ].join("\n");
     const message = await createThreadMessageInTransaction(tx, {
       threadId: thread.id,
-      role: "user",
+      role: author === "product" ? "system" : "user",
       blocks: [{ kind: "text", text }],
     });
     Object.assign(source, {
@@ -125,7 +128,7 @@ async function saveRolePageEdit(
 /** The recruiter's edit of a role's ideal people, companies and industries on the page. */
 export async function editRecruitingRoleIdeals(prisma: PrismaClient, actor: Actor, raw: unknown) {
   const input = EditRecruitingRoleIdealsInput.parse(raw);
-  return saveRolePageEdit(prisma, actor, input, (current) => ({
+  return saveRolePageEdit(prisma, actor, input, "recruiter", (current) => ({
     heading:
       "Update the ideal people, companies, industries and backgrounds; they are preferences, not requirements,",
     lines: describeIdealsChange(
@@ -142,9 +145,14 @@ const PRIORITY_NAME = { hard: "must-have", preferred: "nice-to-have" } as const;
  * The recruiter's edit of a role's must-haves and nice-to-haves on the page: add one, reword or
  * move a one-statement requirement, or remove one. Same record and merge as the agent's update.
  */
-export async function editRecruitingRequirements(prisma: PrismaClient, actor: Actor, raw: unknown) {
+export async function editRecruitingRequirements(
+  prisma: PrismaClient,
+  actor: Actor,
+  raw: unknown,
+  author: PageEditAuthor = "recruiter",
+) {
   const input = EditRecruitingRequirementsInput.parse(raw);
-  return saveRolePageEdit(prisma, actor, input, (current, source) => {
+  return saveRolePageEdit(prisma, actor, input, author, (current, source) => {
     const saved = new Map(current.revision.criteria.map((item) => [item.id, item]));
     const lines: string[] = [];
     const upsert: NonNullable<NonNullable<RoleUpdate["criteria"]>["upsert"]>[number][] = [];
@@ -197,7 +205,11 @@ export async function editRecruitingRequirements(prisma: PrismaClient, actor: Ac
     });
     if (lines.length) lines.push(REQUIREMENT_CHANGE_PEOPLE_FACT);
     return {
-      heading: "Update recruiting requirements",
+      // The product's edit says whose rule it is: the source panel shows this line as the quote.
+      heading:
+        author === "product"
+          ? "Recruiters' standing requirement for a role opened for a named client, saved as the role opened"
+          : "Update recruiting requirements",
       lines,
       update: { criteria: { upsert, remove } },
     };
