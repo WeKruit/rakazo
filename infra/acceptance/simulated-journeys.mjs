@@ -14,6 +14,7 @@ import { capabilityJourneys } from "./capability-journeys.mjs";
 import { sampleConversationJourneys } from "./sample-conversation-journeys.mjs";
 import { aiRoleJourneys } from "./ai-role-journeys.mjs";
 import { recruiterInputJourneys } from "./recruiter-input-journeys.mjs";
+import { calendarJourneys } from "./calendar-journeys.mjs";
 
 // Our customer (11-14 user: 「我们的用户画像就是不耐烦的像jules一样的用户」): every persona is this
 // impatient, and the others only change language and background.
@@ -3133,5 +3134,6 @@ export const JOURNEYS = [
   ...aiRoleJourneys({ AGENCY_RECRUITER }),
   ...capabilityJourneys({ AGENCY_RECRUITER }),
   ...recruiterInputJourneys({ US_RECRUITER }),
+  ...calendarJourneys({ US_RECRUITER }),
 ];
 
