@@ -1991,6 +1991,9 @@ async function runClaudeQuery(
         }
         if (m.type !== "result") continue;
         if (!run) continue;
+        // With a structured reply the result's text is that object's JSON; the agent's own final
+        // words are its last text (structured-outputs: the answer arrives as a StructuredOutput call).
+        if (m.subtype === "success" && m.structured_output !== undefined) m.result = lastAnswer?.text ?? "";
         settling = true;
         const id = run.id;
         let error =
