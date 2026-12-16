@@ -51,13 +51,20 @@ export type InstantlyTestDisplay = {
  * person's own email takes the text from the role's saved record.
  */
 export function composeTestEmails(input: {
-  campaign: Record<string, unknown>;
+  campaign: Record<string, unknown> | undefined;
   binding: Copy;
   person?: Person;
   steps?: number[];
+  /** Emails not saved on the role yet: tested as written instead of the saved ones. */
+  drafts?: { subject: string; body: string }[];
 }): z.output<typeof TestEmail>[] {
-  const all = liveSteps(input.campaign);
-  const wanted = input.steps?.length ? input.steps : [1];
+  const all = input.drafts ? [] : liveSteps(input.campaign ?? {});
+  const count = input.drafts?.length ?? all.length;
+  const wanted = input.steps?.length
+    ? input.steps
+    : input.drafts
+      ? input.drafts.map((_, index) => index + 1)
+      : [1];
   const variant = (index: number) => {
     const step = all[index];
     const variants = step?.variants as {
@@ -69,10 +76,12 @@ export function composeTestEmails(input: {
   };
   const fill = (email: FirstEmail) => (input.person ? fillFor(email, input.person) : email);
   const emailAt = (number: number): FirstEmail => {
-    if (number < 1 || number > all.length)
+    if (number < 1 || number > count)
       throw new Error(
-        `The role has ${all.length} saved email${all.length === 1 ? "" : "s"}; there is no email ${number}. Nothing was sent.`,
+        `There ${count === 1 ? "is 1 email" : `are ${count} emails`} to test; there is no email ${number}. Nothing was sent.`,
       );
+    const draft = input.drafts?.[number - 1];
+    if (draft) return fill({ subject: draft.subject, body: bodyHtml(draft.body) });
     if (number === 1 && isTemplated(input.campaign)) {
       const own = input.person ? emailFor(input.binding, input.person) : input.binding?.roleEmail;
       if (!own) throw new Error("The role's first email is not saved yet. Nothing was sent.");
