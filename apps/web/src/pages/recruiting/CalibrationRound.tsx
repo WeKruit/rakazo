@@ -24,6 +24,7 @@ export function CalibrationRoundView({
   onApprove,
   compact = false,
   searchDone = false,
+  targetMet = false,
   roleCalibrated = false,
 }: {
   round: RecruitingCalibrationRound;
@@ -33,6 +34,8 @@ export function CalibrationRoundView({
   compact?: boolean;
   /** The first search has finished: the review opens by itself once (maintainer, 2026-12-14). */
   searchDone?: boolean;
+  /** The request already counts its target, so the people beyond these wait in Results. */
+  targetMet?: boolean;
   /** The role whose saved people the review reads; without it the review cannot open. */
   roleId?: string;
   groupId?: string;
@@ -164,7 +167,11 @@ export function CalibrationRoundView({
   const prompt = awaitingReview ? (
     <div className="flex flex-wrap items-center gap-3 rounded-lg bg-primary p-4 text-primary-foreground">
       <p className="min-w-0 flex-1 font-medium">
-        <Trans>The search waits for your review of these people before finding the rest.</Trans>
+        {targetMet ? (
+          <Trans>The others found are in Results and come here after you review these people.</Trans>
+        ) : (
+          <Trans>The search waits for your review of these people before finding the rest.</Trans>
+        )}
       </p>
       <Button variant="secondary" disabled={!roleId} onClick={() => setReviewing(true)}>
         <Trans>Start review</Trans>
@@ -291,6 +298,7 @@ export function CalibrationRoundCard({
         roleCalibrated={roleCalibrated}
         compact={hideWhenAccepted}
         searchDone={(read.data?.progress ?? round.progress)?.activeSearchRunId === null}
+        targetMet={(read.data?.progress ?? round.progress)?.remaining === 0}
         onSendFeedback={onSend}
         onApprove={async () => {
           await rpc.recruiting.approveCalibrationRound({ ...target, round: round.round });

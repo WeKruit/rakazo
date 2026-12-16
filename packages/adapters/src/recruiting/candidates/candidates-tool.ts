@@ -485,25 +485,31 @@ export async function executeRecruitingCandidatesTool(
           );
       itemCount = result.matches.length;
       succeeded = true;
-      if (!resolveRoleId) return result;
-      // Each match's record in the role, so a reply to them is drafted against it.
-      const records = await readCandidateRecords(deps.prisma, trusted.actor, {
-        roleId: resolveRoleId,
-        threadId: trusted.threadId,
-        emails: result.matches.flatMap((match) => (match.email ? [match.email] : [])),
-      }).catch(() => "unread" as const);
-      return {
-        ...result,
-        matches: result.matches.map((match) => ({
+      // Each match's record in its role (the recruiter's hold or pass, mail, interviews), so a reply
+      // is drafted against it and an answer about several roles reads the same record as one role
+      // (12-16: Kruit read Dana's pass in role B as missing because the cross-role read had none).
+      const withRecord = async <M extends { email?: string | null }>(roleOf: string, matches: M[]) => {
+        const records = await readCandidateRecords(deps.prisma, trusted.actor, {
+          roleId: roleOf,
+          threadId: trusted.threadId,
+          emails: matches.flatMap((match) => (match.email ? [match.email] : [])),
+        }).catch(() => "unread" as const);
+        return matches.map((match) => ({
           ...match,
           record:
             records === "unread"
-              ? "unread"
+              ? ("unread" as const)
               : match.email
                 ? (records.get(match.email.trim().toLowerCase()) ?? null)
                 : null,
-        })),
+        }));
       };
+      if (resolveRoleId) return { ...result, matches: await withRecord(resolveRoleId, result.matches) };
+      const across = result as Awaited<ReturnType<typeof resolveRecruitingContactAcrossRoles>>;
+      const matches = [];
+      for (const id of new Set(across.matches.map((match) => match.roleId)))
+        matches.push(...(await withRecord(id, across.matches.filter((match) => match.roleId === id))));
+      return { ...across, matches };
     }
     if (input.operation === "recheck") {
       if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");

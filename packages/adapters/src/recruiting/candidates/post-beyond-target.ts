@@ -53,12 +53,22 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     roleRequestState(prisma, scope, roleId),
     prisma.recruitingRole.findFirst({ where: { id: roleId }, select: { revision: true } }),
   ]);
-  if (!state?.requestId || state.remaining !== 0 || !state.qualifyingNotShownInChat.length || !role) return;
+  // The calibration_round gate's rule (listRoom): before the review of the first ten, only what fills
+  // them is listed; the role's turn after the review posts the rest (it used to try, be refused and
+  // log, or post all of them as the sample).
+  if (
+    !state?.requestId ||
+    state.remaining !== 0 ||
+    state.listRoomBeforeReview === 0 ||
+    !state.qualifyingNotShownInChat.length ||
+    !role
+  )
+    return;
   const input = {
     operation: "calibration_round" as const,
     expectedRoleRevision: role.revision,
     candidateKeys: state.qualifyingNotShownInChat
-      .slice(0, RECRUITING_ROUND_MAX_PEOPLE)
+      .slice(0, state.listRoomBeforeReview ?? RECRUITING_ROUND_MAX_PEOPLE)
       .map((person) => person.candidateKey),
     requestId: state.requestId,
   };
@@ -96,21 +106,38 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
   if (!run) return;
   const own = !active;
   let eventSeq: number | undefined;
+  let effectId: string | undefined;
   try {
-    const effect = await prisma.externalEffect.create({
-      data: {
-        id: randomUUID(),
-        idempotencyKey: `recruiting-beyond-target:${run.id}:${createHash("sha256")
-          .update(input.candidateKeys.join("\n"))
-          .digest("hex")}`,
-        spaceId: scope.spaceId,
-        runId: run.id,
-        kind: "recruiting_research",
-        status: "executing",
-        request: input,
-      },
-      select: { id: true },
+    const idempotencyKey = `recruiting-beyond-target:${run.id}:${createHash("sha256")
+      .update(input.candidateKeys.join("\n"))
+      .digest("hex")}`;
+    // A post of the same people in the same run happens once: a completed or running one is left
+    // alone, and a failed one is tried again under its own record (12-16: a refused post stayed
+    // executing and every retry hit the unique key).
+    const prior = await prisma.externalEffect.findUnique({
+      where: { idempotencyKey },
+      select: { id: true, status: true },
     });
+    if (prior && prior.status !== "failed") return;
+    const effect = prior
+      ? await prisma.externalEffect.update({
+          where: { id: prior.id },
+          data: { status: "executing" },
+          select: { id: true },
+        })
+      : await prisma.externalEffect.create({
+          data: {
+            id: randomUUID(),
+            idempotencyKey,
+            spaceId: scope.spaceId,
+            runId: run.id,
+            kind: "recruiting_research",
+            status: "executing",
+            request: input,
+          },
+          select: { id: true },
+        });
+    effectId = effect.id;
     const chinese =
       (await recruiterScreenLanguage(prisma, scope).catch(() => undefined)) === "zh";
     await saveRecruitingCalibrationRound(
@@ -157,6 +184,10 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     // Another list took these people first, or the role changed: they stay in Results and the
     // next save tries again.
     getLogger().warn("recruiting.beyond_target.skipped", { roleId, error: String(error) });
+    if (effectId)
+      await prisma.externalEffect
+        .update({ where: { id: effectId }, data: { status: "failed", result: { error: String(error) } } })
+        .catch(() => undefined);
   } finally {
     if (own)
       await prisma.run.update({
