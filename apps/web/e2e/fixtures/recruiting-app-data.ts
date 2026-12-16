@@ -1247,7 +1247,10 @@ export async function mockRecruitingApp(
       } as RecruitingSchedulingPlan;
       plans.push(plan);
       value = plan;
-    } else if (method === "recruiting/correspondence")
+    } else if (method === "recruiting/today/read")
+      value = { now: [], later: [], unavailable: [], checkedAt: new Date().toISOString() };
+    else if (method === "recruiting/interviewOutcomes/list") value = { items: [] };
+    else if (method === "recruiting/correspondence")
       value = {
         roleId: role.id,
         status: "ready",
