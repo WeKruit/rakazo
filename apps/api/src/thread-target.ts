@@ -358,6 +358,32 @@ export async function threadHead(prisma: PrismaClient, target: ThreadTarget) {
   return { threadId: target.threadId, cursor: latest?.seq ?? -1 };
 }
 
+/** Both snapshot reads and stream replays can outlive the original Tab grant. */
+export async function canReadReplyPrediction(
+  prisma: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  createdAt: number,
+) {
+  try {
+    const draft = recruitingDraftModel();
+    if (!draft) return false;
+    const grant = await prisma.aiDataConsent.findUnique({
+      where: {
+        userId_spaceId_recipientKey: {
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          recipientKey: draft.recipient.key,
+        },
+      },
+      select: { version: true, grantedAt: true },
+    });
+    return grant?.version === AI_DISCLOSURE_VERSION && grant.grantedAt.getTime() <= createdAt;
+  } catch {
+    // A failed grant read skips this hint without interrupting the conversation.
+    return false;
+  }
+}
+
 /** The saved next-message suggestion for the newest reply, so it survives a reload. */
 export async function latestReplySuggestion(
   prisma: PrismaClient,
@@ -383,20 +409,7 @@ export async function latestReplySuggestion(
     if (payload.messageId !== undefined && payload.messageId !== last.id) return null;
     if (payload.card === true) return { runId, text, card: true };
 
-    // A reload must not revive a prediction from a revoked or replaced grant.
-    const draft = recruitingDraftModel();
-    if (!draft) return null;
-    const grant = await prisma.aiDataConsent.findUnique({
-      where: {
-        userId_spaceId_recipientKey: {
-          userId: event.thread.userId,
-          spaceId: event.thread.spaceId,
-          recipientKey: draft.recipient.key,
-        },
-      },
-      select: { version: true, grantedAt: true },
-    });
-    if (grant?.version !== AI_DISCLOSURE_VERSION || grant.grantedAt > event.createdAt) return null;
+    if (!(await canReadReplyPrediction(prisma, event.thread, event.createdAt.getTime()))) return null;
     return { runId, text, ...(payload.messageId ? { messageId: last.id } : {}) };
   } catch {
     // A missing grant or an unavailable prediction store must never block the chat.
