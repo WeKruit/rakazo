@@ -50,6 +50,7 @@ export * from "./account-plans.js";
 export * from "./recruiting-analytics.js";
 export * from "./recruiting-assessments.js";
 export * from "./recruiting-bootstrap.js";
+export * from "./recruiting-kruit-watch.js";
 export { readRoleMailContacts, readRoleMailContactAliases } from "./recruiting-role-mail-contacts.js";
 export {
   isRoleCrmDecisionKey,
