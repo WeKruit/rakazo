@@ -44,7 +44,7 @@ const earlier = [
 const draft = "Which experience matches the role?";
 const prediction = JSON.stringify({ kind: "inspect", draft });
 function fixture() {
-  const append = vi.fn();
+  const append = vi.fn().mockResolvedValue(true);
   const latest = vi.fn().mockResolvedValue([reply, request]);
   const direct = vi
     .fn()
@@ -214,6 +214,15 @@ describe("next prompt", () => {
     expect(messages[0].text).toBe("question 4");
     expect(messages.at(-1).text).toBe(reply.blocks[0]!.text);
     expect(append).toHaveBeenCalledTimes(1);
+  });
+  it("distinguishes a deliberate skip from malformed output and a superseded answer", async () => {
+    const { run, latest, complete, append } = fixture();
+    complete.mockResolvedValueOnce('{"kind":"skip","draft":""}').mockResolvedValueOnce("broken");
+    expect(await run()).toBe("model_skip");
+    expect(await run()).toBe("invalid_output");
+    latest.mockResolvedValueOnce([reply, request]).mockResolvedValueOnce([request, reply]);
+    expect(await run()).toBe("stale");
+    expect(append).not.toHaveBeenCalled();
   });
   it("only enables Luna or no call", () => {
     expect(suggestionModel("openai")?.id).toBe("gpt-6-luna");

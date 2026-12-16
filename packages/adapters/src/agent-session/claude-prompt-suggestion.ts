@@ -1,5 +1,13 @@
+import { createHash } from "node:crypto";
 import { containsSecret } from "@rakazo/core";
 import { z } from "zod";
+
+/** Join generation, impression and acceptance without logging the transcript or actor. */
+export function draftFeedbackId(actor: { spaceId: string; userId: string }, messageId: string) {
+  return createHash("sha256")
+    .update(JSON.stringify([actor.spaceId, actor.userId, messageId]))
+    .digest("hex");
+}
 
 export function suggestionModel(provider: string) {
   if (provider === "openai") return { provider, id: "gpt-6-luna" };
@@ -10,6 +18,7 @@ export const draftInstructions = `Predict the recruiter's next message to their 
 Use kind "inspect" only for a clearly implied, read-only request to inspect or compare existing recruiting facts. Write one short complete question in the recruiter's language and voice. Preserve the scope and all restrictions. Avoid asking for information already given.
 Otherwise use kind "skip" with an empty draft. Always skip choices, new decisions, approvals, candidate communication or selection, scheduling, missing facts, personal details, secrets, changes and external actions. Never speak for the assistant or candidate. Never guess agreement, availability or commitments.`;
 
+const skipped = z.object({ kind: z.literal("skip"), draft: z.literal("") }).strict();
 const output = z
   .object({
     kind: z.literal("inspect"),
@@ -120,32 +129,38 @@ export async function predictDraft(
     latest(): Promise<Reply[]>;
     direct(): Promise<Delivery[]>;
     complete(prompt: string): Promise<string | null>;
-    append(payload: { messageId: string; text: string }): Promise<unknown>;
+    append(payload: { messageId: string; text: string }): Promise<boolean>;
     secrets: string[];
     signal: AbortSignal;
   },
 ) {
   const [rows, deliveries] = await Promise.all([io.latest(), io.direct()]);
   const reply = rows[0];
-  if (!reply || io.signal.aborted) return;
+  if (io.signal.aborted) return "cancelled";
+  if (!reply) return "missing_reply";
   const prompt = draftContext(target, rows, deliveries, io.secrets);
-  if (!prompt) return;
+  if (!prompt) return "context_unavailable";
   const raw = await io.complete(prompt);
-  if (!raw || io.signal.aborted) return;
+  if (io.signal.aborted) return "cancelled";
+  if (!raw) return "empty";
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return;
+    return "invalid_output";
   }
+  if (skipped.safeParse(parsed).success) return "model_skip";
   const result = output.safeParse(parsed);
-  if (!result.success || containsSecret(result.data.draft, io.secrets)) return;
+  if (!result.success) return "invalid_output";
+  if (containsSecret(result.data.draft, io.secrets)) return "sensitive_output";
   const latest = await io.latest();
   if (
     io.signal.aborted ||
     latest[0]?.id !== reply.id ||
     draftContext(target, latest, deliveries, io.secrets) !== prompt
   )
-    return;
-  await io.append({ messageId: reply.id, text: result.data.draft });
+    return "stale";
+  return (await io.append({ messageId: reply.id, text: result.data.draft }))
+    ? "published"
+    : "grant_changed";
 }

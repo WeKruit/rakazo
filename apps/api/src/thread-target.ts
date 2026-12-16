@@ -361,7 +361,7 @@ export async function threadHead(prisma: PrismaClient, target: ThreadTarget) {
 export async function latestReplySuggestion(
   prisma: PrismaClient,
   messages: ReadonlyArray<{ id: string; role: string; runId?: string | null; internal?: boolean }>,
-): Promise<{ runId: string; text: string; card?: true } | null> {
+): Promise<{ runId: string; text: string; messageId?: string; card?: true } | null> {
   const last = messages.findLast(
     (message) =>
       !message.internal &&
@@ -401,7 +401,7 @@ export async function latestReplySuggestion(
       select: { version: true, grantedAt: true },
     });
     if (grant?.version !== AI_DISCLOSURE_VERSION || grant.grantedAt > event.createdAt) return null;
-    return { runId, text };
+    return { runId, text, ...(payload.messageId ? { messageId: last.id } : {}) };
   } catch {
     // A missing grant or an unavailable prediction store must never block the chat.
     return null;

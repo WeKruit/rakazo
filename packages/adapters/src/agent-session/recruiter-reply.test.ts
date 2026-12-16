@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { suggestRecruiterReply } from "./recruiter-reply.js";
 import type { SessionDriverDeps } from "./session-driver.js";
 
+const info = vi.hoisted(() => vi.fn());
+vi.mock("@rakazo/logging", () => ({ getLogger: () => ({ info }) }));
 const model = vi.hoisted(() => ({
   provider: "openai",
   id: "gpt-6-luna",
@@ -157,6 +159,28 @@ it("binds billing, consent, provider and the public draft to one account and one
   await run();
   expect(complete).toHaveBeenCalledTimes(3);
   expect(append).toHaveBeenCalledOnce();
+  expect(info.mock.calls.map(([, fields]) => fields.outcome)).toEqual([
+    "no_grant",
+    "no_grant",
+    "budget",
+    "endpoint",
+    "incomplete",
+    "published",
+    "grant_changed",
+  ]);
+  const published = info.mock.calls.find(([, fields]) => fields.outcome === "published");
+  expect(published).toEqual([
+    "recruiting.draft.result",
+    {
+      outcome: "published",
+      stage: "publish",
+      elapsedMs: expect.any(Number),
+      modelMs: expect.any(Number),
+      suggestionId: expect.stringMatching(/^[a-f0-9]{64}$/),
+    },
+  ]);
+  for (const value of [draft, "fixture-secret", "answer", "Four matches."])
+    expect(JSON.stringify(info.mock.calls)).not.toContain(value);
 });
 
 it("uses the deployment's own key for the draft vendor unless the account connected one", async () => {
@@ -204,7 +228,24 @@ it("uses the deployment's own key for the draft vendor unless the account connec
       new AbortController().signal,
     );
   owned.mockResolvedValueOnce(null);
-  await run();
+  // Slow usage persistence must not make an on-time prediction miss its deadline.
+  let release!: () => void;
+  usage.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const finished = vi.fn();
+  const pending = run().then(finished);
+  try {
+    await vi.waitFor(() => expect(deps.projection.events.append).toHaveBeenCalledOnce(), {
+      timeout: 500,
+    });
+    expect(finished).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await pending;
+  }
   expect(connect).not.toHaveBeenCalled();
   expect(accountModel).toHaveBeenLastCalledWith(
     expect.objectContaining({ model: { ...model, apiKey: "deployment-fixture" } }),

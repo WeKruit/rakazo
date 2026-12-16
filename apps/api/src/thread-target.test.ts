@@ -2535,6 +2535,13 @@ describe("latestReplySuggestion", () => {
     );
   });
 
+  it("keeps the exact answer identity on hydration for later same-run updates", async () => {
+    const { prisma } = prismaWith({ text: "Compare?", messageId: "b1" });
+    expect(await latestReplySuggestion(prisma, reply)).toEqual({
+      runId: "run-2", messageId: "b1", text: "Compare?",
+    });
+  });
+
   it("does not move a prediction to a later reply from the same run", async () => {
     const { prisma } = prismaWith({ text: "Show the criteria", messageId: "earlier" });
     expect(await latestReplySuggestion(prisma, reply)).toBeNull();
