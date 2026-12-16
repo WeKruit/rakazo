@@ -4,7 +4,7 @@ import { Button, buttonVariants, Input, Skeleton, Tabs } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight, PanelLeftOpen, Search } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import {
   CountUp,
   ROLE_FUNNEL_TRANSITION,
@@ -95,9 +95,15 @@ export function RecruitingRolesDirectory({
 }) {
   const { t } = useLingui();
   const [params, setParams] = useSearchParams();
-  const [query, setQuery] = useState("");
+  // Keep private client searches on this history entry, out of URLs and server logs.
+  const { state } = useLocation();
+  const scope = readCacheScope ?? spaceId;
+  const saved = scope && state?.roleDirectory?.scope === scope ? state.roleDirectory : null;
+  const query: string = typeof saved?.query === "string" ? saved.query : "";
+  const requestedPage: number = Number.isSafeInteger(saved?.page) && saved.page > 0 ? saved.page : 0;
+  const remember = (query: string, page: number) =>
+    setParams(params, { replace: true, state: { ...state, roleDirectory: { scope, query, page } } });
   const [reload, setReload] = useState(0);
-  const [pagination, setPagination] = useState({ query: "", page: 0 });
   const closed = params.get("state") === "closed";
   const read = useKeyedRead(
     spaceId ? JSON.stringify(["roles-directory", spaceId]) : null,
@@ -126,7 +132,7 @@ export function RecruitingRolesDirectory({
     )
     .map(({ role }) => role);
   const pages = Math.max(1, Math.ceil(roles.length / PAGE_SIZE));
-  const page = pagination.query === needle ? Math.min(pagination.page, pages - 1) : 0;
+  const page = Math.min(requestedPage, pages - 1);
   const offset = page * PAGE_SIZE;
   const visible = roles.slice(offset, offset + PAGE_SIZE);
   const selectedId = params.get("detail");
@@ -155,7 +161,7 @@ export function RecruitingRolesDirectory({
     if (value) next.set(name, value);
     else next.delete(name);
     if (name === "state") next.delete("detail");
-    setParams(next);
+    setParams(next, { state });
   };
   const select = (roleId: string | null) => setParam("detail", roleId);
   // A role's title and funnel numbers move between its row, its record and its conversation.
@@ -248,8 +254,7 @@ export function RecruitingRolesDirectory({
               placeholder={t`Search roles or clients`}
               value={query}
               onChange={(event) => {
-                setQuery(event.target.value);
-                setPagination({ query: event.target.value.trim().toLocaleLowerCase(), page: 0 });
+                remember(event.target.value, 0);
               }}
               className="ps-9"
             />
@@ -412,7 +417,7 @@ export function RecruitingRolesDirectory({
                 variant="outline"
                 size="sm"
                 disabled={page === 0}
-                onClick={() => setPagination({ query: needle, page: page - 1 })}
+                onClick={() => remember(query, page - 1)}
               >
                 <Trans>Previous</Trans>
               </Button>
@@ -425,7 +430,7 @@ export function RecruitingRolesDirectory({
                 variant="outline"
                 size="sm"
                 disabled={page + 1 === pages}
-                onClick={() => setPagination({ query: needle, page: page + 1 })}
+                onClick={() => remember(query, page + 1)}
               >
                 <Trans>Next</Trans>
               </Button>

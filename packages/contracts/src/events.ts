@@ -382,11 +382,17 @@ export const AskUserInputSchema = z.union([
       .min(2)
       .max(4)
       .refine((values) => new Set(values.map(askOptionLabel)).size === values.length),
-    suggestedReply: z.string().trim().min(1).max(200).optional().describe(
-      "Single choice only: the complete reply the recruiter's recent words clearly imply, in " +
-      "their language and voice, keeping conditions and scope. Omit when unsure, for approvals, " +
-      "sends, spending, secrets or candidate decisions, or to assume they agree with your pick.",
-    ),
+    suggestedReply: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "Single choice only: the complete reply the recruiter's recent words clearly imply, in " +
+          "their language and voice, keeping conditions and scope. Omit when unsure, for approvals, " +
+          "sends, spending, secrets or candidate decisions, or to assume they agree with your pick.",
+      ),
     multiple: AskMultiple.optional(),
     keepWorking: z.literal(true).optional(),
   }),

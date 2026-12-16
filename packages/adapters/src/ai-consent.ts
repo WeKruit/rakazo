@@ -71,5 +71,5 @@ export function recruitingDraftModel() {
     .digest("hex");
   // The deployment's own key for this vendor serves accounts without their own connection.
   const hosted = Boolean(deploymentProviderKey(model.provider));
-  return { model, hosted, recipient: { ...recipient, detail, key } };
+  return { model, hosted, recipient: { ...recipient, purpose: "draft" as const, detail, key } };
 }

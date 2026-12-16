@@ -120,7 +120,11 @@ describe("company site", () => {
     const searchOrganizations = vi.fn(async () => [
       { url: "https://acme-tools.com/", title: "Acme Tools" },
     ]);
-    const resolver = createCompanySiteResolver({ fetch, searchOrganizations });
+    const resolver = createCompanySiteResolver({
+      fetch,
+      searchOrganizations,
+      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
+    });
     expect(await resolver.companySite("Acme Robotics")).toEqual({ host: null });
     expect(fetch).toHaveBeenCalled();
   });

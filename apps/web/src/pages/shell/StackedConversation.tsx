@@ -17,6 +17,13 @@ import { ArrowDown, ArrowLeft, Maximize2, Paperclip, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { lazyPanel } from "../../components/ErrorBoundary";
+import {
+  beginComposerDraftSubmission,
+  readComposerDraft,
+  settleComposerDraftSubmission,
+  subscribeComposerDraftAccepted,
+  writeComposerDraft,
+} from "../../lib/composer-draft";
 import { newClientId } from "../../lib/client-id";
 import { localTimezone } from "../../lib/local-timezone";
 import { isRunPhase, threadTailLabel } from "../../lib/roster-status";
@@ -84,7 +91,15 @@ export function StackedConversation({
   const error = actionError ?? loadError;
   // From an answer until the run it resumes shows; a sent message shows as its own echo instead.
   const [answerInFlight, setAnswerInFlight] = useState(false);
-  const [draft, setDraft] = useState("");
+  // The stacked and full views are two presentations of the same group conversation.
+  const draftKey = `group:${groupId}`;
+  const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+  useEffect(
+    () => subscribeComposerDraftAccepted(draftKey, (text) => {
+      setDraft((current) => current === text ? "" : current);
+    }),
+    [draftKey],
+  );
   const [sending, setSending] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const picked = attachmentsForThread(attachments.pendingAttachments, groupId);
@@ -234,6 +249,7 @@ export function StackedConversation({
     const text = draft.trim();
     if ((!text && !picked.length) || sending) return;
     const revision = editRevision.current;
+    const submission = beginComposerDraftSubmission(draftKey, draft);
     const clientNonce = newClientId();
     followRoleOpening(groupId, clientNonce);
     const echo = (change: (thread: ThreadSnapshot) => ThreadSnapshot) => {
@@ -261,9 +277,11 @@ export function StackedConversation({
         },
         { keepTrying: () => current.current === groupId },
       );
+      settleComposerDraftSubmission(draftKey, submission, true);
       for (const item of picked) attachments.removeAttachment(item);
       if (editRevision.current === revision) setDraft("");
     } catch (err) {
+      settleComposerDraftSubmission(draftKey, submission, false);
       echo((thread) => removePendingUserMessage(thread, clientNonce));
       setActionError(errorText(err, t`Could not send`));
     } finally {
@@ -437,6 +455,7 @@ export function StackedConversation({
           onChange={(event) => {
             editRevision.current += 1;
             setDraft(event.target.value);
+            writeComposerDraft(draftKey, event.target.value);
             if (event.target.value.trim()) prepareConversation(groupId);
           }}
           onKeyDown={(event) => {

@@ -118,6 +118,7 @@ it("distinguishes duplicate role titles by creation time without showing interna
     // Only one sidebar item reads as the current page.
     expect(primary.querySelector('a[aria-current="page"]')?.textContent).toBe("Kruit");
     expect(allRoles.getAttribute("aria-current")).toBeNull();
+    expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     const times = [...container.querySelectorAll("time")];
     expect(times.map((item) => item.dateTime)).toEqual(
       groups
@@ -488,12 +489,13 @@ it("shows the client a role is filed under and finds roles by client", () => {
     preview: "",
     unread: false,
   });
-  const render = (query: string) =>
+  const render = (query: string, groupId?: string) =>
     act(() =>
       root.render(
         <RecruitingNavigation
           viewHref={(view) => `/app?view=${view}`}
           kruitHref="/app?view=conversation"
+          groupId={groupId}
           groups={[group("one", "Engineer", "client-acme"), group("two", "Designer", null)]}
           clients={[
             {
@@ -535,6 +537,10 @@ it("shows the client a role is filed under and finds roles by client", () => {
     expect(roles()).toEqual(["EngineerAcme", "Designer"]);
     render("acme");
     expect(roles()).toEqual(["EngineerAcme"]);
+    render("", "one");
+    const current = container.querySelectorAll('[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]?.textContent).toBe("Candidates");
   } finally {
     act(() => root.unmount());
   }

@@ -34,7 +34,7 @@ export async function suggestRecruiterReply(
     prisma,
     projection: { events },
   } = deps;
-  const [consent, spend] = await Promise.all([
+  const readGrant = () =>
     prisma.aiDataConsent.findUnique({
       where: {
         userId_spaceId_recipientKey: {
@@ -43,10 +43,17 @@ export async function suggestRecruiterReply(
           recipientKey: recipient.key,
         },
       },
-      select: { version: true },
-    }),
-    readAccountSpend(userId),
-  ]);
+      select: { version: true, grantedAt: true },
+    });
+  const [consent, spend] = await Promise.all([readGrant(), readAccountSpend(userId)]);
+  const grantIsCurrent = async () => {
+    const current = await readGrant();
+    return (
+      current?.version === AI_DISCLOSURE_VERSION &&
+      current.grantedAt?.getTime() === consent?.grantedAt?.getTime() &&
+      !signal.aborted
+    );
+  };
   if (
     consent?.version !== AI_DISCLOSURE_VERSION ||
     signal.aborted ||
@@ -105,7 +112,7 @@ export async function suggestRecruiterReply(
         if (model.baseUrl && new URL(model.baseUrl).origin !== "https://api.openai.com")
           return null;
         privateValues.push(model.apiKey);
-        if (containsSecret(prompt, privateValues)) return null;
+        if (containsSecret(prompt, privateValues) || !(await grantIsCurrent())) return null;
         const account = createAccountModels({ model, tools: [] });
         if (
           !account ||
@@ -154,15 +161,18 @@ export async function suggestRecruiterReply(
           ? reply.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")
           : null;
       },
-      append: (payload) =>
-        events.append({
+      async append(payload) {
+        // A revocation (including a new grant after it) invalidates an in-flight prediction.
+        if (!(await grantIsCurrent())) return;
+        return events.append({
           spaceId,
           threadId,
           botId,
           runId,
           type: "thread.suggestion",
           payload,
-        }),
+        });
+      },
     },
   );
 }

@@ -346,16 +346,9 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     current === target ||
     (target === "contacts" && ["shortlist", "results"].includes(current)) ||
     (target === "inbox" && ["sequence", "analytics"].includes(current));
-  // Kruit and "Across all roles" each mark a different kind of page, so only one is ever current.
-  const workspaceView = [
-    "roles",
-    "shortlist",
-    "contacts",
-    "sequence",
-    "inbox",
-    "interview",
-    "analytics",
-  ].includes(view);
+  // Scope selectors expand a destination. Only its most specific link is the current page.
+  const hasDestination = destinations.some(({ view: target }) => matches(target, view));
+  const rolePage = !kruitCurrent && view !== "home" && view !== "roles";
   return (
     <div
       className="hire-navigation flex min-h-0 flex-1 flex-col"
@@ -447,7 +440,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
           <Button
             key={target}
             variant="ghost"
-            aria-current={!inRole && matches(target, view) ? "page" : undefined}
+            aria-current={rolePage && !inRole && matches(target, view) ? "page" : undefined}
             role="link"
             aria-label={label}
             title={label}
@@ -575,7 +568,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
           <Button
             variant="ghost"
             className="hire-role-button w-full justify-start px-2.5 text-sm font-normal"
-            aria-current={workspaceView && view !== "roles" && !groupId && !crmSelection ? "page" : undefined}
+            aria-current={rolePage && !inRole && !hasDestination ? "page" : undefined}
             onClick={onAllRoles ?? (() => onView(view))}
           >
             <Users size={15} aria-hidden="true" />
@@ -587,7 +580,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
                 <Button
                   variant="ghost"
                   className="hire-role-button h-auto min-h-9 min-w-0 flex-1 justify-start gap-3 rounded-lg px-2.5 py-1.5 text-start text-sm font-normal disabled:opacity-100"
-                  aria-current={group.id === groupId ? "page" : undefined}
+                  aria-expanded={group.id === groupId}
+                  aria-current={rolePage && group.id === groupId && !hasDestination ? "page" : undefined}
                   aria-busy={creating(group) || undefined}
                   disabled={creating(group)}
                   onMouseEnter={() => onPrefetchRole?.(group.id)}
@@ -698,7 +692,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
                       <li key={target}>
                         <a
                           href={(roleViewHref ?? viewHref)(roleTarget)}
-                          aria-current={matches(target, view) ? "page" : undefined}
+                          aria-current={rolePage && matches(target, view) ? "page" : undefined}
                           className="hire-role-page"
                           onClick={(event) => {
                             if (
@@ -730,7 +724,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
                 className="hire-role-button h-auto min-h-9 min-w-0 flex-1 justify-start gap-3 rounded-lg px-2.5 py-1.5 text-start text-sm font-normal"
                 disabled={currentCrm?.loading}
                 aria-current={
-                  crmSelection?.serverId === role.selection.serverId &&
+                  rolePage && !groupId && crmSelection?.serverId === role.selection.serverId &&
                   crmSelection.organizationId === role.selection.organizationId &&
                   crmSelection.crmRoleId === role.crmRoleId
                     ? "page"

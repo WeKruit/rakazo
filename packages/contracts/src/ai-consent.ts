@@ -23,6 +23,7 @@ export const AiRecipientSchema = z.object({
   key: z.string(),
   name: z.string(),
   use: AiDataUseSchema,
+  purpose: z.literal("draft").optional(),
   detail: z.string(),
   privacyUrl: z.string().url().optional(),
   allowed: z.boolean(),
