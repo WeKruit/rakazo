@@ -84,6 +84,8 @@ export const RecruitingSearchReadIssueSchema = z.object({
   lastStatus: z.string(),
   lastConfirmedAt: z.string().datetime(),
   retryAt: z.string().datetime(),
+  /** What the service actually answered on the failed read, brand-neutral and bounded. */
+  answer: z.string().optional(),
 });
 export type RecruitingSearchReadIssue = z.infer<typeof RecruitingSearchReadIssueSchema>;
 export const RecruitingRequestProgressSchema = z.object({

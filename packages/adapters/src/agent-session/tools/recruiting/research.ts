@@ -752,9 +752,11 @@ async function saveAsItReturns(
  * instead of recording the target, the round's acceptance and then starting the search). Before
  * the search starts, the same recruiting_feedback approve and recruiting_research
  * set_search_target the agent would call are run under keys derived from this call, so a replay
- * finds their receipts; a refusal stops the dispatch with that tool's own error.
+ * finds their receipts. Bookkeeping never stops the recruiter's search (development standard 11,
+ * user 12-16): a step that is refused is reported with its own reason in `notes`, by call, and the
+ * search goes ahead.
  */
-export function searchRequestSteps(deps: RecruitingToolDeps) {
+export function searchRequestSteps(deps: RecruitingToolDeps, notes: Map<string, string[]>) {
   const research = researchTool(deps);
   const feedback = feedbackTool(deps);
   return async (
@@ -765,26 +767,42 @@ export function searchRequestSteps(deps: RecruitingToolDeps) {
     if (tool.route?.toolName !== "agent_run") return args;
     const { searchTarget, roundAccepted, ...search } = args;
     if (searchTarget === undefined && roundAccepted === undefined) return args;
-    const step = (suffix: string): ToolCall => ({ ...call, invocationId: `${call.invocationId}:${suffix}` });
-    // With no round shown yet there is nothing to accept, as with a round already accepted (stage
-    // 12-16 S22: "Start the search" on a new role carried an acceptance and the refusal stopped the
-    // first search).
-    if (roundAccepted !== undefined && (await calibrationRoundRecorded(deps, call)))
-      await feedback.run(
-        prepareFeedbackArguments({ target: "round", operation: "approve", ...(roundAccepted as Record<string, unknown>) }),
-        step("round"),
+    const step = (suffix: string): ToolCall => ({
+      ...call,
+      invocationId: `${call.invocationId}:${suffix}`,
+    });
+    const refused: string[] = [];
+    const attempt = async (what: string, run: () => Promise<unknown>) => {
+      try {
+        await run();
+      } catch (error) {
+        if (call.signal.aborted) throw error;
+        refused.push(
+          `${what} was not saved: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    };
+    if (roundAccepted !== undefined)
+      await attempt("roundAccepted", () =>
+        feedback.run(
+          prepareFeedbackArguments({
+            target: "round",
+            operation: "approve",
+            ...(roundAccepted as Record<string, unknown>),
+          }),
+          step("round"),
+        ),
       );
     if (searchTarget !== undefined)
-      await research.run({ operation: "set_search_target", ...(searchTarget as Record<string, unknown>) }, step("target"));
+      await attempt("searchTarget", () =>
+        research.run(
+          { operation: "set_search_target", ...(searchTarget as Record<string, unknown>) },
+          step("target"),
+        ),
+      );
+    if (refused.length) notes.set(call.invocationId, refused);
     return search;
   };
-}
-
-async function calibrationRoundRecorded(deps: RecruitingToolDeps, call: ToolCall) {
-  const roleId = (await loadTurn(deps, call)).thread.activeRecruitingRoleId;
-  return Boolean(
-    roleId && (await deps.prisma.recruitingCalibrationRound.findFirst({ where: { roleId }, select: { id: true } })),
-  );
 }
 
 /**

@@ -15,6 +15,7 @@ import { oneAtATime } from "./one-at-a-time.js";
 import { roleContactAddressRows } from "./recruiting/candidates/candidate-contact-address.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { lookedUpContactEmails } from "./recruiting/search/research.js";
+import { providerAnswer } from "./platform-tool-text.js";
 
 /**
  * Who an outside send must not reach, read from records, never from words: a person the recruiter
@@ -305,15 +306,24 @@ async function stopContactUnderDispatchLock(
       contacts: [email],
       limit: 100,
     });
-    if (!Array.isArray(listed.items)) throw new Error("New sends are blocked; queued follow-ups could not be verified.");
+    if (!Array.isArray(listed.items))
+      throw new Error(
+        `New sends are blocked; queued follow-ups could not be verified. Its answer: ${providerAnswer(listed)}`,
+      );
     const leads = listed.items as {
       id?: unknown;
       email?: unknown;
     }[];
     for (const lead of leads) {
-      if (typeof lead.email !== "string") throw new Error("Could not verify the queued recipient.");
+      if (typeof lead.email !== "string")
+        throw new Error(
+          `Could not verify the queued recipient. Its answer: ${providerAnswer(lead)}`,
+        );
       if (address(lead.email) !== email) continue;
-      if (typeof lead.id !== "string") throw new Error("The queued recipient could not be removed.");
+      if (typeof lead.id !== "string")
+        throw new Error(
+          `The queued recipient has no id to remove. Its answer: ${providerAnswer(lead)}`,
+        );
       await rest("DELETE", `/leads/${lead.id}`);
       if (!stoppedIn.includes(campaignId)) stoppedIn.push(campaignId);
     }
