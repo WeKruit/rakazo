@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { EmailOwnerJudge } from "./email-owner.js";
 import { judgeEmailOwners } from "./email-owner.js";
 import { linkedinPersonKey } from "./profiles.js";
+import { providerAnswer } from "../../platform-tool-text.js";
 
 /** One person to look up, as the agent reads them from the role's saved candidates. */
 export const FindEmailsInput = z.strictObject({
@@ -151,16 +152,37 @@ const failure = (error: unknown) =>
     ? error.message
     : error instanceof Error && error.name === "TimeoutError"
       ? NO_ANSWER
-      : "request failed";
+      : `request failed: ${error instanceof Error ? error.message : String(error)}`;
 
+/**
+ * A lookup's answer. Whatever the provider said on a refusal or an answer that is not a JSON
+ * object is kept in the failure's detail, so the agent reads what came back (standard 11).
+ */
 async function json(response: Response) {
-  if (response.status === 402) throw new ProviderError("no credits left");
+  const raw = await response.text().catch(() => "");
+  const answer = raw.trim() ? `; its answer: ${providerAnswer(raw)}` : "";
+  if (response.status === 402) throw new ProviderError(`no credits left${answer}`);
   if (response.status === 401 || response.status === 403)
-    throw new ProviderError(`key refused (HTTP ${response.status})`);
+    throw new ProviderError(`key refused (HTTP ${response.status})${answer}`);
   if (response.status === 404) return undefined;
-  if (!response.ok) throw new ProviderError(`HTTP ${response.status}`);
-  return record(await response.json().catch(() => undefined));
+  if (!response.ok) throw new ProviderError(`HTTP ${response.status}${answer}`);
+  let body: unknown;
+  try {
+    body = raw.trim() ? JSON.parse(raw) : {};
+  } catch {}
+  const value = record(body);
+  if (!value) throw new ProviderError(`answer was not a JSON object${answer}`);
+  return value;
 }
+
+/**
+ * A lookup that answered without the fields this product reads keeps the answer, so a "not found"
+ * that came from an answer of another shape can be read and checked (standard 11).
+ */
+const unmatched = (body: unknown, fields: readonly string[]) => {
+  const value = record(body);
+  return value && fields.some((field) => Array.isArray(value[field])) ? undefined : providerAnswer(body);
+};
 
 function splitName(name: string) {
   const parts = name
@@ -412,7 +434,8 @@ async function fullEnrich(
         );
         const id = text(body?.enrichment_id);
         sent(id || undefined);
-        if (!id) mark(fresh, "failed", "no lookup id returned");
+        if (!id)
+          mark(fresh, "failed", `no lookup id returned; its answer: ${providerAnswer(body)}`);
         else {
           for (const person of fresh) charged.add(person);
           jobs.set(id, [...(jobs.get(id) ?? []), ...fresh]);
@@ -465,10 +488,12 @@ async function readBulk(
         ? mark(people, "pending", status, id)
         : mark(people, "failed", status || "no result");
     const byKey = new Map(people.map((person) => [person.key, person]));
+    const rows = new Map<Person, unknown>();
     for (const row of Array.isArray(body?.datas) ? body.datas : []) {
       const entry = record(row);
       const person = byKey.get(text(record(entry?.custom)?.person));
       if (!person) continue;
+      rows.set(person, row);
       const contact = record(entry?.contact);
       for (const [field, type] of [
         ["emails", "work"],
@@ -479,7 +504,16 @@ async function readBulk(
           add(person, { address: text(value?.email), type, status: text(value?.status) || null });
         }
     }
-    for (const person of people) mark([person], person.emails.length ? "found" : "not_found");
+    for (const person of people)
+      mark(
+        [person],
+        person.emails.length ? "found" : "not_found",
+        person.emails.length
+          ? undefined
+          : rows.has(person)
+            ? unmatched(record(record(rows.get(person))?.contact), ["emails", "personal_emails"])
+            : `the lookup's answer has no row for this person: ${providerAnswer(Array.isArray(body?.datas) ? { status: body?.status, rows: body.datas.length } : body)}`,
+      );
   } catch (error) {
     if (options.signal.aborted) throw error;
     mark(people, "failed", failure(error));
@@ -515,7 +549,14 @@ async function contactOut(
         type: "work",
         status: text(checks[text(address)]) || null,
       });
-    person.lookups.push({ source: 2, outcome: person.emails.length ? "found" : "not_found" });
+    person.lookups.push(
+      person.emails.length
+        ? { source: 2, outcome: "found" }
+        : (() => {
+            const detail = body && unmatched(record(body.profile), ["personal_email", "work_email"]);
+            return { source: 2 as const, outcome: "not_found" as const, ...(detail ? { detail } : {}) };
+          })(),
+    );
   } catch (error) {
     if (options.signal.aborted) throw error;
     person.lookups.push({ source: 2, outcome: "failed", detail: failure(error) });
@@ -544,7 +585,14 @@ async function leadMagic(
     charged.add(person);
     for (const address of Array.isArray(body?.personal_emails) ? body.personal_emails : [])
       add(person, { address: text(address), type: "personal", status: null });
-    person.lookups.push({ source: 3, outcome: person.emails.length ? "found" : "not_found" });
+    person.lookups.push(
+      person.emails.length
+        ? { source: 3, outcome: "found" }
+        : (() => {
+            const detail = body && unmatched(body, ["personal_emails"]);
+            return { source: 3 as const, outcome: "not_found" as const, ...(detail ? { detail } : {}) };
+          })(),
+    );
   } catch (error) {
     if (options.signal.aborted) throw error;
     person.lookups.push({ source: 3, outcome: "failed", detail: failure(error) });

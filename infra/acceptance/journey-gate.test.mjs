@@ -6,6 +6,7 @@ import test from "node:test";
 import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-session.mjs";
 import {
   acceptedReadings,
+  integrationCoverage,
   brokenTools,
   clickEffect,
   findNOutcome,
@@ -706,3 +707,37 @@ test("a play whose page calls one server call more than the budget a minute fail
   assert.equal(storm.pass, false);
   assert.match(storm.checks.join(" "), /calibrationRound 205 times, 20.5 a minute/);
 });
+
+test("integrationCoverage proves nothing on an emulated backend", () => {
+  const rows = INTEGRATION_JOURNEYS.map((journey) => ({ scenario: journey.name, pass: true }));
+  const coverage = integrationCoverage(INTEGRATION_JOURNEYS, rows, false);
+  assert.ok(Object.values(coverage).every((state) => state === "not run"));
+});
+
+test("integrationCoverage names what a passing play reached, keeps a failure, and leaves the rest not run", () => {
+  const coverage = integrationCoverage(
+    INTEGRATION_JOURNEYS,
+    [
+      { scenario: "book", pass: true },
+      { scenario: "search", pass: true },
+      { scenario: "link", pass: false },
+      { scenario: "lookup", pass: true, infra: true },
+    ],
+    true,
+  );
+  assert.deepEqual(coverage, {
+    people_search: "failed",
+    judge: "failed",
+    contact_lookup: "not run",
+    email: "proven",
+    calendar: "proven",
+    page_reader: "failed",
+  });
+});
+
+const INTEGRATION_JOURNEYS = [
+  { name: "book", sends: true, calendar: true },
+  { name: "search", paid: true },
+  { name: "lookup", paid: true, foundEmail: true },
+  { name: "link", paid: true, integrations: ["page_reader"] },
+];

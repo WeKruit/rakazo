@@ -360,9 +360,10 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
     // receipt, and the role told the recruiter "shown you 8" from its run-start read.
     expect(fresh.requestAfterList).toMatchObject({ shownInChat: 10, countedUnconfirmed: expect.any(Number) });
   }, 30_000);
-  it("starts a role's first search when its dispatch carries an acceptance but no round was shown yet", async () => {
+  it("starts the search when a bookkeeping step it carries is refused, and says what was not saved", async () => {
     // Stage 12-16 (S22): "Start the search" on a new role sent roundAccepted with the first search;
-    // approving a round that does not exist refused the whole dispatch.
+    // approving a round that does not exist refused the whole dispatch. Development standard 11:
+    // bookkeeping never stops the recruiter's ask; the refusal is reported beside the search.
     const f = await role(10, []);
     const ledger = createEffectLedger(prisma);
     const call = {
@@ -374,16 +375,21 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
       progress: () => {},
       services: { effects: ledger, confirmation: createSendConfirmation({ prisma, effects: ledger }) },
     };
-    const steps = searchRequestSteps({
-      prisma,
-      artifacts: {},
-      events: { notify: async () => {}, publishTransient: async () => {} },
-    } as never);
+    const notes = new Map<string, string[]>();
+    const steps = searchRequestSteps(
+      {
+        prisma,
+        artifacts: {},
+        events: { notify: async () => {}, publishTransient: async () => {} },
+      } as never,
+      notes,
+    );
     const args = await steps(call as never, { route: { toolName: "agent_run" } } as never, {
       query: "Engineers",
       roundAccepted: { summary: "Start the search", intent: { basis: "direct", quote: "Start the search" } },
     });
     expect(args).toEqual({ query: "Engineers" });
     expect(await prisma.recruitingCalibrationRound.count({ where: { roleId: f.roleId } })).toBe(0);
+    expect(notes.get(call.invocationId)).toEqual([expect.stringMatching(/^roundAccepted was not saved: ./)]);
   }, 30_000);
 });

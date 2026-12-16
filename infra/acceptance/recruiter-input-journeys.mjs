@@ -78,6 +78,7 @@ export function recruiterInputJourneys({ US_RECRUITER }) {
   const linkJourneys = LINKS.map(({ kind, title, url, list, about, truth }) => ({
     name: `read-input-${kind}`,
     mechanisms: ["recruiter-input"],
+    integrations: ["page_reader"],
     // Opening the role from it starts its first-ten search.
     paid: true,
     title: `读懂招聘方给的输入：${title}`,
@@ -101,6 +102,7 @@ export function recruiterInputJourneys({ US_RECRUITER }) {
     {
       name: "read-input-screenshot",
       mechanisms: ["recruiter-input"],
+    integrations: ["page_reader"],
       paid: true,
       title: "读懂招聘方给的输入：只发一张职位截图",
       area: "new role",

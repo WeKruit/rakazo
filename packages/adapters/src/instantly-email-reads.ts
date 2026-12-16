@@ -1,5 +1,6 @@
 import { getLogger } from "@rakazo/logging";
 import { readBoundedText } from "./connector-http.js";
+import { providerAnswer } from "./platform-tool-text.js";
 
 /**
  * The mail service's hosted MCP `list_emails` and `get_email` are its REST email reads
@@ -40,10 +41,16 @@ export async function readInstantlyEmailsRest(
     return {
       isError: true,
       status: response.status,
-      content: [{ type: "text", text: `HTTP ${response.status}: ${text.slice(0, 300)}` }],
+      content: [{ type: "text", text: `HTTP ${response.status}: ${providerAnswer(text)}` }],
     };
-  const body = JSON.parse(text) as Record<string, unknown>;
-  return { structuredContent: body, content: [{ type: "text", text }] };
+  // Whatever the service answered is the result; a body that is not a JSON object is passed on as text.
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {}
+  return body && typeof body === "object" && !Array.isArray(body)
+    ? { structuredContent: body as Record<string, unknown>, content: [{ type: "text", text }] }
+    : { content: [{ type: "text", text }] };
 }
 
 /**
