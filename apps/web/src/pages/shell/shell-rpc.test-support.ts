@@ -73,6 +73,7 @@ export const shellApi = {
     },
     profileActivity: { recordView: rpcMock() },
     crmData: rpcMock(),
+    calibrationRound: rpcMock().mockResolvedValue({ roleId: null, round: null, runId: null }),
     correspondence: rpcMock(),
     getWorkspace: rpcMock(),
     readView: rpcMock(),
