@@ -130,10 +130,12 @@ export function useDraftSuggestion(
       onClick={() => fill("button")}
     >
       {t`Fill draft`}
+      {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a kbd is not focusable; the button's aria-keyshortcuts names the keys. */}
       <kbd
         aria-hidden="true"
         className="hidden rounded border px-1 text-xs sm:inline"
       >{t`Tab`}</kbd>
+      {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a kbd is not focusable; the button's aria-keyshortcuts names the keys. */}
       <kbd
         aria-hidden="true"
         className="hidden rounded border px-1 text-xs sm:inline"

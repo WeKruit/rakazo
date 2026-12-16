@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   botsSidebarCollapsedStorageKey,
   hasNewRoleAsk,
-  watchRoleChatOpen,
   readBotsSidebarCollapsed,
   readRoleChatOpen,
+  watchRoleChatOpen,
   writeBotsSidebarCollapsed,
   writeRoleChatOpen,
 } from "./bots-sidebar-pref";
@@ -65,10 +65,12 @@ describe("pending role questions", () => {
     const onChange = vi.fn();
     const stop = watchRoleChatOpen("alice", onChange, target);
     const change = (user: string, newValue: string) =>
-      target.dispatchEvent(Object.assign(new Event("storage"), {
-        key: `rakazo:role-chat-open:${user}`,
-        newValue,
-      }));
+      target.dispatchEvent(
+        Object.assign(new Event("storage"), {
+          key: `rakazo:role-chat-open:${user}`,
+          newValue,
+        }),
+      );
     change("bob", "1");
     change("alice", "0");
     change("alice", "1");

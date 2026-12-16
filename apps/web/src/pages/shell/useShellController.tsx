@@ -61,9 +61,9 @@ import {
 } from "../../lib/bots-sidebar-density-pref";
 import {
   hasNewRoleAsk,
+  type RoleAskSnapshot,
   readBotsSidebarCollapsed,
   readRoleChatOpen,
-  type RoleAskSnapshot,
   SIDE_BY_SIDE_CHAT_MIN_WIDTH,
   watchRoleChatOpen,
   writeBotsSidebarCollapsed,
@@ -281,7 +281,9 @@ export function useShellController(visit: string | null) {
   const settingsLocation = useLocation();
   const linkedParam = searchParams.get("settings");
   const linkedSection: SettingsSection | null =
-    linkedParam === "memory" || linkedParam === "usage" || linkedParam === "ai-data" ? linkedParam : null;
+    linkedParam === "memory" || linkedParam === "usage" || linkedParam === "ai-data"
+      ? linkedParam
+      : null;
   const settingsSection = linkedSection ?? localSettingsSection;
   function selectSettingsTab(next: SettingsSection) {
     if (next === settingsSection) return;
@@ -854,9 +856,7 @@ export function useShellController(visit: string | null) {
   // The cards that take a press, as the server wrote each card's state.
   const validatedSnapshot =
     validatedThreadEpoch.current === historyEpoch.current &&
-      (inGroup
-        ? snapshotRef.current?.groupId === groupId
-        : snapshotRef.current?.botId === active?.id)
+    (inGroup ? snapshotRef.current?.groupId === groupId : snapshotRef.current?.botId === active?.id)
       ? snapshotRef.current
       : null;
   const currentAnswerableAskIds = openAskMessageIds(validatedSnapshot?.messages ?? []);

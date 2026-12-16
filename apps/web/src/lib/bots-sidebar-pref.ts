@@ -72,8 +72,9 @@ export type RoleAskSnapshot = { threadId: string; ids: readonly string[] };
 
 /** The first validated read is history. Only a subsequent new question warrants opening chat. */
 export function hasNewRoleAsk(previous: RoleAskSnapshot | null, current: RoleAskSnapshot) {
-  return previous?.threadId === current.threadId &&
-    current.ids.some((id) => !previous.ids.includes(id));
+  return (
+    previous?.threadId === current.threadId && current.ids.some((id) => !previous.ids.includes(id))
+  );
 }
 
 export function watchRoleChatOpen(

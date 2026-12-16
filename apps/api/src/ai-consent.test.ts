@@ -106,8 +106,9 @@ describe("consent grants", () => {
     deps.env.agentRuntime = "pi";
     deps.env.recruitingModelConfigured = true;
     const tab = async () =>
-      (await aiConsentStatus(deps, actor, { uses: ["model"] })).recipients.some((recipient) =>
-        recipient.purpose === "draft" && recipient.detail?.includes("Tab suggestions"),
+      (await aiConsentStatus(deps, actor, { uses: ["model"] })).recipients.some(
+        (recipient) =>
+          recipient.purpose === "draft" && recipient.detail?.includes("Tab suggestions"),
       );
     vi.stubEnv("OPENAI_API_KEY", "");
     expect(await tab()).toBe(false);
