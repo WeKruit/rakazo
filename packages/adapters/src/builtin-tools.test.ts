@@ -118,7 +118,9 @@ describe("recruiting tool budget", () => {
       // forClient posts the client hand-off file, the role table's Export for client.
       // +520 (12-15): recruiting_reminders sets "remind me if no reply" on an email thread and
       // reads the Today list, the same write and read as the Emails page and Home (PM review 12-15).
-      expect(chars).toBeLessThanOrEqual(101_120);
+      // +330 (12-16): ask_user suggestedReply predicts the recruiter's likely answer so a single
+      // choice card fills with Tab, Space or a tap (#2466, user's stage request 12-16).
+      expect(chars).toBeLessThanOrEqual(101_450);
     },
   );
 });

@@ -568,7 +568,7 @@ it.each([true, false])("leads with a saved criterion and keeps source passages f
   const { view } = await mount(
     <Fit ranking={ranking} sections={{ ...sections, requirements }} compact={compact} expandEvidence />,
   );
-  const reason = view.querySelector("details")!;
+  const reason = view.querySelector<HTMLDetailsElement>("details")!;
   expect(reason.querySelector("summary")?.textContent).toContain("PostgreSQL");
   expect(reason.querySelector("summary")?.textContent).not.toContain("Funding");
   expect(reason.open).toBe(false);

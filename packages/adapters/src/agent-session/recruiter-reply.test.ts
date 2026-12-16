@@ -11,11 +11,17 @@ const model = vi.hoisted(() => ({
 const complete = vi.hoisted(() => vi.fn());
 const usage = vi.hoisted(() => vi.fn());
 const connect = vi.hoisted(() => vi.fn());
+const owned = vi.hoisted(() => vi.fn());
+const accountModel = vi.hoisted(() => vi.fn());
 vi.mock("../ai-consent.js", () => ({
   recruitingDraftModel: () => ({ model, recipient: { key: "recipient" } }),
 }));
+vi.mock("@rakazo/db", () => ({ findModelCredential: owned }));
 vi.mock("./harness-models.js", () => ({
-  createAccountModels: () => ({ model, models: { completeSimple: complete } }),
+  createAccountModels: (request: unknown) => {
+    accountModel(request);
+    return { model, models: { completeSimple: complete } };
+  },
 }));
 vi.mock("./run-projection.js", () => ({ recordRunUsage: usage }));
 vi.mock("./session-models.js", () => ({ resolveConnectedModelFor: connect }));
@@ -26,6 +32,7 @@ afterEach(() => {
 });
 
 it("binds billing, consent, provider and the public draft to one account and one run", async () => {
+  vi.stubEnv("OPENAI_API_KEY", "");
   connect.mockResolvedValue({ ...model, apiKey: "fixture-secret" });
   const append = vi.fn();
   const consent = vi.fn().mockResolvedValue({ version: AI_DISCLOSURE_VERSION });
@@ -142,4 +149,63 @@ it("binds billing, consent, provider and the public draft to one account and one
     runId: "r",
     payload: { messageId: "answer", text: draft },
   });
+});
+
+it("uses the deployment's own key for the draft vendor unless the account connected one", async () => {
+  vi.stubEnv("OPENAI_API_KEY", "deployment-fixture");
+  const reply = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ kind: "inspect", draft: "Which ones?" }) }],
+    usage: { input: 1, output: 1, cost: { total: 0 } },
+  };
+  complete.mockResolvedValue(reply);
+  const deps = {
+    load: { readAccountSpend: vi.fn().mockResolvedValue(null) },
+    prisma: {
+      message: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "answer",
+            role: "bot",
+            botId: "b",
+            piEntryId: "e",
+            runId: "r",
+            blocks: [{ kind: "text", text: "Four matches." }],
+          },
+          { id: "ask", role: "user", blocks: [{ kind: "text", text: "Show me matches." }] },
+        ]),
+      },
+      sessionInput: { findMany: vi.fn().mockResolvedValue([]) },
+      aiDataConsent: { findUnique: vi.fn().mockResolvedValue({ version: AI_DISCLOSURE_VERSION }) },
+    },
+    projection: { events: { append: vi.fn() } },
+  } as unknown as SessionDriverDeps;
+  const key = {
+    userId: "u",
+    spaceId: "s",
+    threadId: "t",
+    botId: "b",
+    sessionId: "session",
+  } as ConversationSessionKey & { sessionId: string };
+  const run = () =>
+    suggestRecruiterReply(
+      deps,
+      key,
+      { runId: "r", messageId: "ask", entryId: "e" },
+      [],
+      new AbortController().signal,
+    );
+  owned.mockResolvedValueOnce(null);
+  await run();
+  expect(connect).not.toHaveBeenCalled();
+  expect(accountModel).toHaveBeenLastCalledWith(
+    expect.objectContaining({ model: { ...model, apiKey: "deployment-fixture" } }),
+  );
+  owned.mockResolvedValueOnce({ id: "own" });
+  connect.mockResolvedValueOnce({ ...model, apiKey: "account-fixture" });
+  await run();
+  expect(connect).toHaveBeenCalledOnce();
+  expect(accountModel).toHaveBeenLastCalledWith(
+    expect.objectContaining({ model: { ...model, apiKey: "account-fixture" } }),
+  );
 });
