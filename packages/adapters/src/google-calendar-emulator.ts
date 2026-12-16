@@ -444,17 +444,19 @@ export class GoogleCalendarEmulator {
         const from = args.startTime ? instant(String(args.startTime), zone) : -Infinity;
         const to = args.endTime ? instant(String(args.endTime), zone) : Infinity;
         const text = typeof args.fullText === "string" ? args.fullText.toLowerCase() : "";
+        const events = live().filter(
+          (event) =>
+            Date.parse(event.end.dateTime) > from &&
+            Date.parse(event.start.dateTime) < to &&
+            (!text || event.summary.toLowerCase().includes(text)),
+        );
+        // Like Google's server, a page with no events has no `events` field.
         return {
           summary: calendar.owner,
           timeZone: "UTC",
           accessRole: "owner",
           updated: CALENDAR_UPDATED,
-          events: live().filter(
-            (event) =>
-              Date.parse(event.end.dateTime) > from &&
-              Date.parse(event.start.dateTime) < to &&
-              (!text || event.summary.toLowerCase().includes(text)),
-          ),
+          ...(events.length ? { events } : {}),
         };
       }
       case "get_event":
