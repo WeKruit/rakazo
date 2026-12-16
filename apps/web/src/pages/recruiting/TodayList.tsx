@@ -2,12 +2,15 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { Group, RecruitingTodayItem, RecruitingTodayOutput } from "@rakazo/contracts";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from "@rakazo/ui-web";
 import { Check, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { hasCardDraft, listStartedDrafts, type StartedDraft } from "../../lib/composer-draft";
 import { rpc } from "../../lib/rpc";
+import { roleCandidateProfilePath } from "./roleCandidates";
 import { RetryNotice } from "./RetryNotice";
 import { useKeyedRead } from "./shared";
 
 type Reminder = Extract<RecruitingTodayItem, { kind: "reminder" }>;
+type Starred = RecruitingTodayOutput["starredWithoutNextStep"][number];
 
 /** Where an email thread opens: the Emails page on that role's thread. */
 export function emailThreadHref(roleId: string, threadKey: string, messageId?: string | null) {
@@ -59,12 +62,14 @@ export function TodayList({
       ? item.reminder.id
       : item.kind === "reply"
         ? `reply:${item.roleId}:${item.threadKey}`
-        : `card:${item.messageId}`;
+        : item.kind === "failed_send"
+          ? `failed_send:${item.effectId}`
+          : `card:${item.messageId}`;
   const shown = (items: readonly RecruitingTodayItem[]) =>
     items.filter(
       (item) =>
         !cleared.has(keyOf(item)) &&
-        (item.kind === "card"
+        (item.kind === "card" || item.kind === "failed_send"
           ? inProject(item.roleId, item.groupId)
           : inProject(item.kind === "reminder" ? item.reminder.roleId : item.roleId)),
     );
@@ -72,6 +77,23 @@ export function TodayList({
   const now = shown(data?.now ?? []);
   const later = shown(data?.later ?? []) as Reminder[];
   const unavailable = data?.unavailable ?? [];
+  const starred = (data?.starredWithoutNextStep ?? []).filter(
+    (person) => !project || person.roleId === null || inProject(person.roleId),
+  );
+  // Drafts live on this device (the pages keep them); read again whenever Today reloads.
+  const drafts = useMemo(
+    () => listStartedDrafts().filter((draft) => inProject(draft.roleId)),
+    [data, project],
+  );
+  const conversationHref = (groupId: string, messageId?: string) =>
+    `/app/g/${encodeURIComponent(groupId)}?${new URLSearchParams({
+      view: "conversation",
+      ...(messageId ? { m: messageId } : {}),
+    })}`;
+  const personHref = (groupId: string, candidateKey: string) =>
+    candidateKey.startsWith("sourced:")
+      ? roleCandidateProfilePath(groupId, candidateKey.slice("sourced:".length))
+      : conversationHref(groupId);
 
   async function save(key: string, write: () => Promise<unknown>) {
     setSaving(key);
@@ -154,11 +176,7 @@ export function TodayList({
           <Button
             variant="ghost"
             className="h-auto w-full justify-start gap-3 px-2 py-2 text-start font-normal"
-            onClick={() =>
-              onNavigate(
-                `/app/g/${encodeURIComponent(item.groupId)}?view=conversation&m=${encodeURIComponent(item.messageId)}`,
-              )
-            }
+            onClick={() => onNavigate(conversationHref(item.groupId, item.messageId))}
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm" dir="auto">
@@ -168,6 +186,11 @@ export function TodayList({
                 {item.groupName}
               </span>
             </span>
+            {hasCardDraft(item.messageId) ? (
+              <Badge variant="outline" className="shrink-0 font-normal">
+                <Trans>Draft</Trans>
+              </Badge>
+            ) : null}
             <Badge variant="secondary" className="shrink-0 font-normal">
               {item.card === "approval" ? (
                 <Trans>Needs approval</Trans>
@@ -180,6 +203,40 @@ export function TodayList({
         </li>
       );
     const key = keyOf(item);
+    if (item.kind === "failed_send")
+      return (
+        <li key={key} className="flex items-center gap-2 px-2 py-1.5">
+          <button
+            type="button"
+            className="min-w-0 flex-1 text-start"
+            onClick={() => onNavigate(conversationHref(item.groupId, item.messageId))}
+          >
+            <p className="truncate text-sm" dir="auto">
+              {item.title ?? item.groupName}
+            </p>
+            <p className="flex items-center gap-2 truncate text-xs text-muted-foreground" dir="auto">
+              <Badge variant="destructive">
+                <Trans>Didn't send · see why</Trans>
+              </Badge>
+              <span className="truncate">
+                {when(item.at)} · {item.groupName}
+              </span>
+            </p>
+          </button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={saving === key}
+            aria-label={t`Clear ${item.title ?? item.groupName}`}
+            onClick={() =>
+              save(key, () => rpc.recruiting.today.clearFailedSend({ effectId: item.effectId }))
+            }
+          >
+            <Check size={15} aria-hidden="true" />
+            <Trans>Done</Trans>
+          </Button>
+        </li>
+      );
     const from = item.from || t`Someone`;
     return (
       <li key={key} className="flex items-center gap-2 px-2 py-1.5">
@@ -221,7 +278,78 @@ export function TodayList({
     reminders: t`reminders`,
     mail: t`email`,
     cards: t`cards to decide`,
+    sends: t`failed sends`,
+    starred: t`starred people`,
   } as const;
+
+  function starredRow(person: Starred) {
+    const name = person.name ?? t`A starred person`;
+    const body = (
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm" dir="auto">
+          {name}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground" dir="auto">
+          {person.roleId === null ? <Trans>Keep warm</Trans> : person.roleTitle}
+          {person.reason ? ` · ${person.reason}` : null}
+        </span>
+      </span>
+    );
+    return (
+      <li key={`${person.roleId ?? "account"}:${person.candidateKey}`}>
+        {person.groupId ? (
+          <Button
+            variant="ghost"
+            className="h-auto w-full justify-start gap-3 px-2 py-2 text-start font-normal"
+            onClick={() => onNavigate(personHref(person.groupId!, person.candidateKey))}
+          >
+            {body}
+            <ChevronRight size={15} aria-hidden="true" />
+          </Button>
+        ) : (
+          <div className="px-2 py-2">{body}</div>
+        )}
+      </li>
+    );
+  }
+
+  function draftRow(draft: StartedDraft, index: number) {
+    const role = roleGroups.get(draft.roleId);
+    if (!role) return null;
+    const href =
+      draft.kind === "review"
+        ? conversationHref(role.id)
+        : personHref(role.id, draft.candidateKey);
+    return (
+      <li key={`${draft.kind}:${draft.roleId}:${index}`}>
+        <Button
+          variant="ghost"
+          className="h-auto w-full justify-start gap-3 px-2 py-2 text-start font-normal"
+          onClick={() => onNavigate(href)}
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm">
+              {draft.kind === "review" ? (
+                <Plural
+                  value={draft.marked}
+                  one="Review of the first people · # marked"
+                  other="Review of the first people · # marked"
+                />
+              ) : draft.kind === "note" ? (
+                <Trans>A note you started</Trans>
+              ) : (
+                <Trans>A reminder you started</Trans>
+              )}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground" dir="auto">
+              {role.name}
+            </span>
+          </span>
+          <ChevronRight size={15} aria-hidden="true" />
+        </Button>
+      </li>
+    );
+  }
   return (
     <Card size="sm">
       <CardHeader>
@@ -272,6 +400,26 @@ export function TodayList({
                   />
                 </h3>
                 <ul aria-label={t`Later`}>{later.map(reminderRow)}</ul>
+              </section>
+            ) : null}
+            {starred.length ? (
+              <section className="mt-3">
+                <h3 className="px-2 pb-1 text-xs font-medium text-muted-foreground">
+                  <Plural
+                    value={starred.length}
+                    one="Starred, no next step · #"
+                    other="Starred, no next step · #"
+                  />
+                </h3>
+                <ul aria-label={t`Starred, no next step`}>{starred.map(starredRow)}</ul>
+              </section>
+            ) : null}
+            {drafts.some((draft) => roleGroups.has(draft.roleId)) ? (
+              <section className="mt-3">
+                <h3 className="px-2 pb-1 text-xs font-medium text-muted-foreground">
+                  <Trans>Continue where you left off</Trans>
+                </h3>
+                <ul aria-label={t`Continue where you left off`}>{drafts.map(draftRow)}</ul>
               </section>
             ) : null}
           </>
