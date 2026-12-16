@@ -1452,7 +1452,7 @@ it("shows the client of a role opened elsewhere under a client new to this sideb
       { ...known, id: "group-new-role", name: "Senior Backend Engineer", sectionId: client.id },
       ...view.navigation.current.groups,
     ],
-  };
+  } as never;
   // Stage 12-16: Kruit filed a new role under its client, but the sidebar showed no client until reload.
   await sendAccountFrame({ groupId: "group-new-role", name: "Senior Backend Engineer", roleId: "role-new" });
   await vi.waitFor(() => expect(document.body.textContent).toContain("Lumora Health"));
