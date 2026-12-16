@@ -6,13 +6,14 @@ import type {
   JobPublisher,
 } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
-import { RecruitingCorrespondenceSchema, recruitingInterviewStatus } from "@rakazo/contracts";
+import { isGoogleMeetUrl, RecruitingCorrespondenceSchema, recruitingInterviewStatus } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import {
   confirmedSendRecipients,
   googleEventArguments,
+  interviewBookingOwners,
   IsolationError,
   listRecruitingSchedulingPlans,
   listRoleCampaigns,
@@ -566,7 +567,11 @@ export async function refreshRecruitingCorrespondence(
       ...(attendeeResponses.length ? { attendeeResponses } : {}),
       status,
       location: typeof row.location === "string" ? row.location : null,
-      url: row.htmlLink ?? null,
+      url: status === "cancelled" ? null : row.htmlLink ?? null,
+      ...(bookingIds.has(id) && status === "booked" && row.status === "confirmed" &&
+        !row.attendeesOmitted && isGoogleMeetUrl(row.conferenceUrl) &&
+        !attendeeResponses.some(person => person.status === "declined")
+        ? { conferenceUrl: row.conferenceUrl } : {}),
     });
   };
   const guestEmails = (row: Record<string, unknown>) =>
@@ -834,13 +839,23 @@ export async function refreshRecruitingCorrespondence(
     const plan = [...planBookingIds].find(([, bookingId]) => bookingId === id)?.[0];
     const planned = plan ? events.get(plan) : undefined;
     if (planned) events.set(plan!, { ...planned, status: "cancelled" });
-    // The calendar's own row wins; otherwise the event as the calendar last returned it.
-    if (events.has(id) || !row) continue;
+    // A stale calendar page must not revive the event or its join link after deletion.
+    const listed = events.get(id);
+    if (listed) {
+      const { conferenceUrl: _oldLink, ...rest } = listed;
+      events.set(id, { ...rest, status: "cancelled", url: null });
+      continue;
+    }
+    if (!row) continue;
     const event = calendarRow(id, row, guestEmails(row), "cancelled");
     if (event.success) events.set(id, event.data);
   }
   for (const [planId, bookingId] of planBookingIds)
     if (events.has(bookingId)) events.delete(planId);
+  if (scope.view === "interview") {
+    const owners = await interviewBookingOwners(deps.prisma, actor, [...events.keys()].filter(id => !id.startsWith("plan:")));
+    for (const [id, owner] of owners) if (owner !== scope.roleId) events.delete(id);
+  }
   output.events = [...events.values()].sort(
     (a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id),
   );
