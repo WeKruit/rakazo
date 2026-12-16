@@ -342,6 +342,16 @@ export function RecruitingEvidenceTab({
           ) : null}
           {contactsView ? (
             <ContactsTab
+              directory={{
+                page: model.contactPageIndex,
+                onPage: (page) =>
+                  setCandidateList((current) => ({ ...current, contactPage: page + 1 })),
+                layout: {
+                  view: candidateView,
+                  change: (next) =>
+                    setCandidateList((current) => ({ ...current, candidateView: next })),
+                },
+              }}
               selectionActions={{ roleTitle: workspace.role.title, onAskChat: model.onAskChat }}
               onImport={onImportFile}
               onAddCandidate={onAddCandidate}

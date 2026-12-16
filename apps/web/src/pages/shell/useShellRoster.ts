@@ -26,7 +26,7 @@ import { publishRecruitingChange } from "../../lib/recruiting-changes";
 import { savedRecruitingReadsLoaded } from "../../lib/recruiting-read-cache";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc, selectedSpaceId, selectSpace } from "../../lib/rpc";
-import { savedShell } from "../../lib/saved-shell";
+import { savedShell, watchRosterChanges } from "../../lib/saved-shell";
 import { getToolActivityEnabled, subscribeToolActivity } from "../../lib/tool-activity-preference";
 import { sidebarGroupsForSpaces } from "../shell/space-sidebar";
 
@@ -396,6 +396,14 @@ export function useShellRoster({
     },
     [navigate],
   );
+  useEffect(() => {
+    const spaceId = bootstrapMe?.spaceId;
+    if (!spaceId || !userId) return;
+    return watchRosterChanges(userId, spaceId, () => {
+      void refreshBots(true).catch(() => undefined);
+    });
+  }, [userId, bootstrapMe?.spaceId, refreshBots]);
+
   // The account's one live stream keeps every bot and role current, in every tab, and passes on
   // recruiting data changes; each (re)connect opens with the full state, so nothing polls.
   const listsRef = useRef({ bots, groups });
