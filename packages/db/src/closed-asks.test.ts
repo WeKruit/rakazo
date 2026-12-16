@@ -98,6 +98,7 @@ describe("closed cards", () => {
     });
     await expect(findClosedAskAnswer(db, { ...target, answer: "Cancelled" })).resolves.toEqual({
       botId: "sourcer",
+      question: "Choose a location",
       text: "Cancelled",
       recorded: "Cancelled",
     });
@@ -142,7 +143,12 @@ describe("closed cards", () => {
     const { prisma } = client({ runStatus: "cancelled" });
     await expect(
       findClosedAskAnswer(prisma as unknown as PrismaClient, { ...target, answer: "onsite" }),
-    ).resolves.toEqual({ botId: "sourcer", text: "Onsite only", recorded: "onsite" });
+    ).resolves.toEqual({
+      botId: "sourcer",
+      question: "Remote or onsite?",
+      text: "Onsite only",
+      recorded: "onsite",
+    });
   });
 
   it("gives a press the waiting call could not take as words, even while a run waits", async () => {
@@ -150,7 +156,12 @@ describe("closed cards", () => {
       const { prisma } = client({ runStatus, newerCard: true });
       await expect(
         findClosedAskAnswer(prisma as unknown as PrismaClient, { ...target, answer: "onsite" }),
-      ).resolves.toEqual({ botId: "sourcer", text: "Onsite only", recorded: "onsite" });
+      ).resolves.toEqual({
+        botId: "sourcer",
+        question: "Remote or onsite?",
+        text: "Onsite only",
+        recorded: "onsite",
+      });
     }
   });
 
