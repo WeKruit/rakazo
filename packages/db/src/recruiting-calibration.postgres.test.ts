@@ -377,9 +377,9 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       ),
     ).rejects.toThrow();
     await savePage(keys("second"));
-    await expect(recordRound(keys("second"))).rejects.toThrow(
-      /calibration|decide|decision|accept/i,
-    );
+    // The refusal states how many the chat shows: a role read from a moment earlier had said
+    // "shown five" after the system had filled the first ten (stage 5e40586c).
+    await expect(recordRound(keys("second"))).rejects.toThrow(/already shows 10 people/);
     const quote =
       "I reject the calibration profile. Redo the whole sample with ten different people.";
     const sourceMessageId = await liveRun(quote);
@@ -822,9 +822,15 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     const saved = await recruiting.editRecruitingRequirements(prisma, actor, {
       threadId: roleThread, roleId: opened.role.id, expectedRevision: opened.role.revision,
       add: [{ statement: standingClientRequirement("Lumen Robotics"), priority: "hard" }],
-    });
+    }, "product");
     expect(saved.revision.criteria).toHaveLength(1);
     expect(saved.revision.criteria[0]).toMatchObject({ priority: "hard" });
+    // The product's edit is not written as the recruiter's words (stage: the role thanked the
+    // recruiter for "already adding" it).
+    const line = await prisma.message.findFirstOrThrow({
+      where: { threadId: roleThread, seq: { gt: asked.seq } }, orderBy: { seq: "desc" },
+    });
+    expect(line.role).toBe("system");
   });
 
 });

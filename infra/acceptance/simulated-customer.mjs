@@ -72,6 +72,7 @@ import {
   BLOCKING,
   readHistory,
   sharedBrokenTools,
+  integrationCoverage,
 } from "./journey-gate.mjs";
 import {
   cardAnswer,
@@ -177,7 +178,10 @@ const BATCH = [process.env.RAKAZO_BATCH_EMAIL, process.env.RAKAZO_BATCH_PASSWORD
 const ONBOARDED = [process.env.RAKAZO_ONBOARDED_EMAIL, process.env.RAKAZO_ONBOARDED_PASSWORD];
 /** Fixture accounts one play at a time: side by side, each judge would read the other plays' replies. */
 const RESTORED = [process.env.RAKAZO_RESTORED_EMAIL, process.env.RAKAZO_RESTORED_PASSWORD];
-const SHARED = { batch: BATCH, onboarded: ONBOARDED, restored: RESTORED };
+// The test recruiter whose Google Calendar is really connected on the shared stage (account:
+// "realCalendar"). Plays stay inside their own new role; the account's other chats are left alone.
+const REAL_CALENDAR = [process.env.RAKAZO_REAL_CALENDAR_EMAIL, process.env.RAKAZO_REAL_CALENDAR_PASSWORD];
+const SHARED = { batch: BATCH, onboarded: ONBOARDED, restored: RESTORED, realCalendar: REAL_CALENDAR };
 // A backend of its own (pnpm sim:branch) gives every mailbox play a new account with the next
 // emulated mailbox ("sender{n}@…"), so no play reads another's roles or sends.
 // A branch backend serves the emulated mail; without an address pattern given, its mailboxes are used.
@@ -197,6 +201,9 @@ const missing = (journey) => [
     : []),
   ...(journey.account === "onboarded" && !ONBOARDED.every(Boolean)
     ? ["RAKAZO_ONBOARDED_EMAIL", "RAKAZO_ONBOARDED_PASSWORD"]
+    : []),
+  ...(journey.account === "realCalendar" && !REAL_CALENDAR.every(Boolean)
+    ? ["RAKAZO_REAL_CALENDAR_EMAIL", "RAKAZO_REAL_CALENDAR_PASSWORD"]
     : []),
   ...(journey.sends && !RECIPIENTS.length ? ["RAKAZO_SIM_RECIPIENTS"] : []),
 ];
@@ -1031,11 +1038,14 @@ async function play(journey, label, owner, mailbox, out) {
   }
   // A reused account first goes quiet and loses what earlier plays left; a new one has nothing to clear.
   if (journey.account && !credentials.fresh && journey.account !== "restored") {
-    // Waiting for a reused account to go quiet watches only its working chats, not every role.
-    watchFrom(user.rpc, Date.now());
-    await stopAll(user.rpc);
-    await settle(user.rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
-    await closeStaleCards(user.rpc, label);
+    // The real-calendar recruiter's other chats are not ours to stop or answer.
+    if (journey.account !== "realCalendar") {
+      // Waiting for a reused account to go quiet watches only its working chats, not every role.
+      watchFrom(user.rpc, Date.now());
+      await stopAll(user.rpc);
+      await settle(user.rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
+      await closeStaleCards(user.rpc, label);
+    }
     // Roles earlier plays of this journey left behind (idle an hour, so not a play running now).
     if (journey.leftover) {
       const old = (await groupsOf(user.rpc)).filter((group) =>
@@ -1364,7 +1374,7 @@ async function play(journey, label, owner, mailbox, out) {
       const action = [];
       const sendTracked = async (groupId, text, file) => {
         const requestedAt = Date.now();
-        const result = await send(rpc, groupId, text, file, screenLocale);
+        const result = await send(rpc, groupId, text, file, screenLocale, journey.timeZone);
         action.push({ groupId, seq: result.seq, requestedAt });
       };
       // Done before asking anything is the recruiter reading an earlier session, not a result.
@@ -2895,7 +2905,16 @@ const passLine = (subset) =>
 const overlap = overlapSummary(ranRows);
 // Requests for people that ended with the people, a shortfall said plainly, or nothing.
 const completion = completionSummary(ranRows.flatMap((row) => row.requests ?? []));
+// Standard 11: which outside services a play proved against the real provider. A loopback or branch
+// backend (it serves the emulated candidate mailbox) emulates them, so nothing there is proof.
+const realServices =
+  ![BASE, ORIGIN].some((url) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname)) &&
+  !(await fetch(`${BASE}/__e2e/outreach`).then((response) => response.ok, () => false));
+const integrations = integrationCoverage(JOURNEYS, rows, realServices);
+fs.writeFileSync(path.join(OUT, "integrations.json"), `${JSON.stringify({ realServices, integrations }, null, 2)}\n`);
 const summary = [
+  `真实接口（standard 11）：${realServices ? Object.entries(integrations).map(([name, state]) => `${name} ${state}`).join(" · ") : "本次后端是模拟服务，不算真实接口的证明"}`,
+  "",
   ...(gateStopped
     ? [`stopped early: ${gateStopped}; ${plays.length - next} play(s) not started`, ""]
     : []),

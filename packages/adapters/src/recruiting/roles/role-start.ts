@@ -421,5 +421,5 @@ export async function holdClientStandingRequirement(
     roleId: role.roleId,
     expectedRevision: current.revision,
     add: [{ statement: standingClientRequirement(role.client), priority: "hard" }],
-  });
+  }, "product");
 }

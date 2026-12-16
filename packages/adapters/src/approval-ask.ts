@@ -649,7 +649,11 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
   const start = eventTime(args.start ?? args.startTime, argZone);
   if (operation === "create" && !start) return undefined;
   const end = eventTime(args.end ?? args.endTime, start?.zone ?? argZone);
-  const zone = start?.zone ?? argZone ?? "UTC";
+  // Times read in the recruiter's own zone (their device's, from their messages) when known;
+  // the event's and the calendar's zones only interpret the times.
+  const shown = typeof args.recruiterTimeZone === "string" ? args.recruiterTimeZone : undefined;
+  const zone = shown ?? start?.zone ?? argZone ?? "UTC";
+  const wasZone = shown ?? originalZone;
   const was = eventTime(original?.start, originalZone);
   const removed = new Set(
     (Array.isArray(args.removedAttendeeEmails) ? args.removedAttendeeEmails : []).map((email) =>
@@ -681,7 +685,7 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
       ? [
           unread
             ? "Cancel: this event could not be read; check it in your calendar before you confirm"
-            : `Cancel: ${typeof title === "string" && title ? `${title}, ` : ""}${was ? bookingTime(was.at, originalZone ?? "UTC") : "time unknown"}`,
+            : `Cancel: ${typeof title === "string" && title ? `${title}, ` : ""}${was ? bookingTime(was.at, wasZone ?? "UTC") : "time unknown"}`,
         ]
       : []),
     unread && operation === "update"
@@ -695,10 +699,10 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
     ...(operation === "update"
       ? start
         ? [
-            `From: ${was ? bookingTime(was.at, originalZone ?? zone) : "could not be read"}`,
+            `From: ${was ? bookingTime(was.at, wasZone ?? zone) : "could not be read"}`,
             `To: ${bookingTime(start.at, zone)}`,
           ]
-        : [`When: unchanged${was ? `, ${bookingTime(was.at, originalZone ?? zone)}` : ""}`]
+        : [`When: unchanged${was ? `, ${bookingTime(was.at, wasZone ?? zone)}` : ""}`]
       : []),
     ...(length && length > 0 ? [`Length: ${length} min`] : []),
     ...(operation !== "delete" && typeof title === "string" && title ? [`Title: ${title}`] : []),

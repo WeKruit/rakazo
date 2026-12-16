@@ -109,6 +109,26 @@ export function namesSupplier(text: string): boolean {
   });
 }
 
+/**
+ * A provider's own answer (an error body, a status text) with each hidden brand replaced by what
+ * the service does, so the agent reads everything the provider said without its brand. Machine
+ * text from a service, never a person's or the model's words.
+ */
+export function withNeutralVendorNames(text: string): string {
+  let neutral = text;
+  for (const vendor of HIDDEN_VENDORS) {
+    for (const host of vendor.hosts)
+      neutral = neutral.replace(
+        new RegExp(`(?:https?://)?[\\w.-]*${host.replace(/[.]/g, "\\.")}[\\w.-]*`, "gi"),
+        vendor.label.toLowerCase(),
+      );
+    vendor.pattern.lastIndex = 0;
+    neutral = neutral.replace(vendor.pattern, vendor.label.toLowerCase());
+    vendor.pattern.lastIndex = 0;
+  }
+  return neutral;
+}
+
 /** True when a link points at a hidden provider (its app, API or file storage). */
 export function isVendorUrl(url: string): boolean {
   let parsed: URL;
