@@ -23,7 +23,7 @@ import { openScreenCapability } from "@rakazo/core/node/screen-capability";
 import type { PrismaClient } from "@rakazo/db";
 import { recruitingPresetId } from "@rakazo/db";
 import { withLatestThreadRows } from "@rakazo/db/test-support";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPoolQuery } from "./admin-pool-query.js";
 import type { RouterDeps } from "./router.js";
@@ -170,6 +170,32 @@ describe("account preferences", () => {
       client: createRouterClient(createRouter(f.deps), { context: { actor: f.actor } }),
     };
   }
+
+  it("pairs a draft impression and acceptance without logging the message or the recruiter", async () => {
+    const sink = createTestSink();
+    const previous = getLogger();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    try {
+      const { client, actor } = bootstrapDeps();
+      const draft = { messageId: "draft-message", source: "chat", field: "composer" } as const;
+      await client.threads.reportDraftFeedback({ ...draft, action: "shown" });
+      await client.threads.reportDraftFeedback({ ...draft, action: "accepted", method: "tab" });
+      const events = sink.events.filter((event) => event.message === "client.draft.suggestion");
+      expect(events).toHaveLength(2);
+      const suggestionId = events[0]!.suggestionId;
+      expect(suggestionId).toMatch(/^[a-f0-9]{64}$/);
+      expect(events[0]).toMatchObject({ action: "shown", source: "chat", field: "composer" });
+      expect(events[1]).toMatchObject({ action: "accepted", suggestionId, method: "tab" });
+      for (const event of events) {
+        expect(event).not.toHaveProperty("text");
+        expect(Object.values(event)).not.toContain(draft.messageId);
+        expect(Object.values(event)).not.toContain(actor.userId);
+        expect(Object.values(event)).not.toContain(actor.spaceId);
+      }
+    } finally {
+      installLogger(previous);
+    }
+  });
 
   it("returns bootstrap navigation without waiting for an unselected bot's reads", async () => {
     const f = bootstrapDeps();
