@@ -163,7 +163,10 @@ import {
 } from "./recruiting-scheduling.js";
 import { unresolvedContactEmailError } from "./recruiting-tools.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
-import { readInstantlyEmailsRest } from "./instantly-email-reads.js";
+import {
+  readInstantlyEmailsRest,
+  readInstantlyEmailsWithFallback,
+} from "./instantly-email-reads.js";
 import { createSafeRemoteFetch } from "./remote-mcp.js";
 import { withOpenQuestions } from "./reply-open-questions.js";
 import { writeOutcomeUnknown } from "./send-outcome.js";
@@ -1559,16 +1562,26 @@ export class McpConnector implements ConnectorProvider {
           result = platformAgentRun
             ? await callPeopleSearchRun(args, { signal: context.signal })
             : instantlyEmailRead
-              ? await readInstantlyEmailsRest(
-                  createSafeRemoteFetch(
-                    this.options.network?.fetch,
-                    this.options.network?.resolveHostname,
-                  ),
-                  (await this.authorizeInstantlyRest(call, context, [])).key,
-                  call.route.toolName as "list_emails" | "get_email",
-                  args,
-                  readTimeout ? AbortSignal.any([context.signal, readTimeout]) : context.signal,
-                )
+              ? ((await readInstantlyEmailsWithFallback(
+                  async () =>
+                    readInstantlyEmailsRest(
+                      createSafeRemoteFetch(
+                        this.options.network?.fetch,
+                        this.options.network?.resolveHostname,
+                      ),
+                      (await this.authorizeInstantlyRest(call, context, [])).key,
+                      call.route!.toolName as "list_emails" | "get_email",
+                      args,
+                      readTimeout ? AbortSignal.any([context.signal, readTimeout]) : context.signal,
+                    ),
+                  async () =>
+                    (await remoteSession()).callTool(call.route!.toolName, args, {
+                      signal: readTimeout
+                        ? AbortSignal.any([context.signal, readTimeout])
+                        : context.signal,
+                    }),
+                  context.signal,
+                )) as Awaited<ReturnType<McpSession["callTool"]>>)
               : await (await remoteSession()).callTool(call.route.toolName, args, {
                 signal: readTimeout
                   ? AbortSignal.any([context.signal, readTimeout])

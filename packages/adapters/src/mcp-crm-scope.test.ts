@@ -444,10 +444,11 @@ describe("direct Instantly MCP email reads", () => {
     subject: "Example",
     body: { text: "Synthetic reply" },
   };
-  function instantlyFixture() {
+  function instantlyFixture(restDown = false) {
     // The email reads go to the mail service's REST API with the hosted tool's arguments
     // (instantly-email-reads.ts); this fetch answers them from the same callTool mock.
     const rest = async (input: string | URL | Request) => {
+      if (restDown) return new Response("unavailable", { status: 503 });
       const url = new URL(String(input));
       const listed = url.pathname === "/api/v2/emails";
       const answer = (await f.callTool(
@@ -536,6 +537,22 @@ describe("direct Instantly MCP email reads", () => {
       expect(f.callTool).not.toHaveBeenCalled();
     },
   );
+  it("reads the hosted tool when REST does not answer, with the same campaign checks", async () => {
+    const f = instantlyFixture(true);
+    vi.spyOn(
+      f.connector as unknown as { instantlyCampaignScope: () => Promise<unknown> },
+      "instantlyCampaignScope",
+    ).mockResolvedValue({ campaignIds: [email.campaign_id] });
+    f.callTool.mockResolvedValue({ structuredContent: { items: [email] } } as never);
+    expect(await f.collect("list_emails", { eaccount: email.eaccount })).toMatchObject([
+      { type: "result" },
+    ]);
+    expect(f.callTool).toHaveBeenCalledWith(
+      "list_emails",
+      { campaign_id: email.campaign_id, eaccount: email.eaccount },
+      expect.anything(),
+    );
+  });
   it("reads imported campaign identity from the exact current CRM role before direct email dispatch", async () => {
     const f = instantlyFixture();
     f.callTool.mockImplementation(async (name, args) =>
