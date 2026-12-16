@@ -6524,7 +6524,3 @@ msgstr "下一个问题"
 #: src/components/QuestionStack.tsx
 msgid "Your pick: {picked}"
 msgstr "已选：{picked}"
-
-#: src/components/QuestionStack.tsx
-msgid "Change"
-msgstr "修改"

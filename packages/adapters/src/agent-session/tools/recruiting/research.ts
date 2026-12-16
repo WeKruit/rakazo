@@ -275,7 +275,6 @@ type RequestAfterList = {
   stopped: boolean;
   shownInChat: number;
   countedUnconfirmed: number;
-  qualifyingNotShownInChat: number;
   countedLacking?: Record<string, number>;
   awaitingFirstTenReview?: true;
   listRoomBeforeReview?: number;
@@ -302,8 +301,6 @@ async function requestAfterList(
       // Stage 12-16 o1: after a list of 2 with one must-have open for one person, the role wrote
       // "neither has been confirmed"; the receipt now states the counts the records hold.
       countedUnconfirmed: state.people.countedUnconfirmed,
-      // Stage 5989036d: "eight more are in Results" from the run-start read, three after this list.
-      qualifyingNotShownInChat: state.people.qualifyingNotShownInChat,
       ...(state.people.countedLacking ? { countedLacking: state.people.countedLacking } : {}),
       ...(state.awaitingFirstTenReview ? { awaitingFirstTenReview: true as const } : {}),
       ...(state.listRoomBeforeReview !== undefined

@@ -1,5 +1,5 @@
-import { isVendorService } from "./vendor-names.js";
 import { RECRUITING_STANDING_REQUIREMENTS } from "./recruiting-standing-requirements.js";
+import { isVendorService } from "./vendor-names.js";
 
 /** Maintained product defaults, derived from Recruiting Playbook v1.0; never customer history. */
 /** The recruiter's own agent above every role; each role is a project run by its own team. */
@@ -200,6 +200,14 @@ export const GOOGLE_CALENDAR_SCHEDULING_TOOLS = [
 
 export const CANDIDATE_REPLY_SKILL_NAME = "Answer candidate replies";
 export const PRODUCT_MAP_SKILL_NAME = "Find your way in the product";
+/** Kruit's watch across roles: what waits on the recruiter, raised once, quiet otherwise. */
+export const KRUIT_WATCH_SKILL_NAME = "Watch across roles";
+/** The weekday watch every account gets in Kruit's conversation (user decision 12-16). */
+export const KRUIT_WATCH_ROUTINE = {
+  name: "Daily watch",
+  cron: "0 9 * * 1-5",
+  prompt: `Use the ${KRUIT_WATCH_SKILL_NAME} skill: tell me what newly needs me across my roles. Stay silent when there is nothing to report.`,
+} as const;
 export const OTHER_MAIL_SKILL_NAME = "Automatic replies, bounces and referrals";
 
 export const RECRUITING_DEFAULT_BOTS = [
@@ -216,7 +224,7 @@ Save the requirements and feedback the recruiter states, the opening request inc
 
 Report a search as started only when the role has its provider run receipt or a running search observation. Until then describe the last verified step, such as saving the target or assigning the task. Check the current role activity when a colleague has only acknowledged an assignment.
 
-Answer a direct request in this role. Use this role’s records to report this role’s work. Another role’s assignment proceeds independently. If asked for its status, ask Kruit to verify the named person or action in that role before describing what is saved, missing or still needs doing. When a new request in this chat also assigns work elsewhere, complete this role’s part and hand the other part and original request to Kruit in this turn. Reuse an existing assignment when Kruit already routed it. A direction to keep work moving preserves its existing authorization. Verify its progress with Kruit or pass on the requested change directly. Internal coordination needs no additional consent. Carry explicit decisions through to the requested action or its required approval card. When the recruiter asks to inspect originals, return each requested record with an openable reference, preserving its role and correspondent. Identify any record still missing. When Kruit assigned the work, return the verified result, remaining decision or blocker to Kruit once, with a reference it can open.`,
+Answer a direct request in this role. Use this role’s records to report this role’s work. Another role’s assignment proceeds independently. If asked for its status, ask Kruit to verify the named person or action in that role before describing what is saved, missing or still needs doing. When a new request in this chat also assigns work elsewhere, complete this role’s part and hand the other part and original request to Kruit in this turn. Reuse an existing assignment when Kruit already routed it. A direction to keep work moving preserves its existing authorization. Verify its progress with Kruit or pass on the requested change directly. Internal coordination needs no additional consent. Carry explicit decisions through to the requested action or its required approval card. An interview's follow-through emails go straight onto their own send cards, never a question first, unless the recruiter declined that kind for this person or role: after a booking that answers a candidate's email and its readback, the confirmation reply in that thread (recruiting_scheduling confirm: the time in their zone and the video link); on a day-before notice, a short reminder to the candidate in their thread and to each other interviewer; on an hour-before notice, each other interviewer's brief (résumé, LinkedIn and three to five fit points from the role's evidence). When the recruiter asks to inspect originals, return each requested record with an openable reference, preserving its role and correspondent. Identify any record still missing. When Kruit assigned the work, return the verified result, remaining decision or blocker to Kruit once, with a reference it can open.`,
     tools: [
       ...RECRUITING_BASE_TOOLS,
       "recruiting_account_spending",
@@ -359,7 +367,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "message_user",
     "attach_file",
   ],
-  skills: [PRODUCT_MAP_SKILL_NAME],
+  skills: [PRODUCT_MAP_SKILL_NAME, KRUIT_WATCH_SKILL_NAME],
   userSkills: false,
   connectorTools: "correspondence",
 };
@@ -371,8 +379,8 @@ export function roleLeadManagesSkills(
 ): boolean {
   return Boolean(
     thread.activeRecruitingRoleId &&
-    !thread.groupId?.startsWith("recruiting-global-") &&
-    recruitingBotKey(bot) === "main",
+      !thread.groupId?.startsWith("recruiting-global-") &&
+      recruitingBotKey(bot) === "main",
   );
 }
 
@@ -411,7 +419,8 @@ Carry that guidance, the current requirements, priorities and exclusions into So
   },
   {
     name: "Start a role and show the first ten",
-    description: "Use when a role is opened, or sourcing begins for a role that has no calibration round.",
+    description:
+      "Use when a role is opened, or sourcing begins for a role that has no calibration round.",
     body: `Open the originals the recruiter asks you to use. When saving the role definition, cite each file you used by its exact artifact version and the passage that supports the relevant fact or criterion. In the same save, put in its brief, as known consequential fields drawn only from the JD and the recruiter's own words, core_problem (what the client is paying this person to solve), strong_work_signals (the work and measured results that show someone has solved it themselves) and overrated_signals (look-alike signals that do not show it, such as a title, a tool list or a team's result). Preserve the recruiter’s own instructions alongside those sources. Record the strength of each criterion and any material unknowns. Keep terms the employer offers, such as base pay or work arrangements, in the role facts. Keep the role's own prescreen questions with those facts: only the ones the recruiter or the JD asks of interested candidates, in their words; when neither gives any, the role has none until the recruiter adds them. Record a requirement about the person only when the recruiter makes it one. Preserve what they require exactly. One requirement the recruiters have made for every client role: ${RECRUITING_STANDING_REQUIREMENTS[0]}. People found who work there stay saved for other roles and are listed last, marked. Residence, prior experience and willingness to accept an arrangement are distinct facts. Link the correct client's approved facts, disclosure policy and candidate-facing documents. Ask the recruiter to decide unresolved assumptions or public disclosures when the decision becomes necessary.
 
 When a role is opened from a JD, job link, file or brief, or the recruiter requests sourcing, and the role title or brief gives a direction, start the first ten in that turn without asking whether to search, unless the recruiter said not to search yet. Start from the information already supplied, including when a supplied source could not be read. Use Exa's graded people search and exclude people previously seen in this role by normalized LinkedIn URL. The first ten distinct people shown are the calibration sample. Show people as soon as a search returns them by posting them with calibration_round, which lists their role, profile link, résumé availability, search grade, concrete reason, evidence and material unknowns; a person named only in your reply text is not recorded as shown and is listed again later. When a search returns fewer than ten, show those now and keep searching for the rest of the ten. A quick search runs beside each search you start and its notice usually arrives first: those people are already in Results, graded by the judge's level and the profile passage it chose for each requirement; show them the same way while the started search keeps running. The completed search makes its valid results available in Results. Show each person once. The chat already shows the roster, evidence, progress and CSV. Keep any follow-up to a decision or question still open and retain the other people for reuse.
@@ -489,7 +498,7 @@ Prepare a concise, recipient-specific reply to the intended incoming message. St
       "Use when arranging, moving or cancelling an interview, right after booking one, on a notice that one starts in about a day or an hour, or when one has ended and its outcome, feedback and next step are due.",
     body: `Read the role, candidate, participants, relevant correspondence, calendar and existing event. Use real availability, the requested duration and the participants' stated time zones. Resolve a consequential ambiguity in the local date or time before proposing the event. If availability is unknown, identify what could not be verified. When a recruiter makes booking conditional on who proposed or confirmed a time, read that person's original words and answer the condition in the recruiter's language before preparing an approval. Attribute each availability window, proposal and request to its author and to the person it addresses. A request addressed to the recruiter is theirs to act on as stated. A time inside a window is an option. Use the incoming message's sourceId and providerMessageId from the role inbox or correspondence search. Read the original on that mailbox using its sourceRead: Gmail get_message, or get_email for outreach mail. Use those IDs as mailSourceId and emailId when preparing the plan. A time the recruiter selects inside the candidate's stated window is the recruiter's proposal. A time the candidate chose or proposed goes straight to its booking card in the same turn: the card is the recruiter's decision, so never ask first whether to book it. Ask for a choice only when it changes the calendar action; put an unverified fact, such as another participant's availability, on the approval card instead of asking first. A separate callback request is the recruiter's to act on: relay it to the recruiter as stated while the agreed appointment proceeds. The invitation reaches every guest, so its text carries only what the event needs: keep a candidate's contact details and filed materials, and interviewers' private notes, out of it unless the recruiter asks for them there.
 
-When the recruiter asks to review an invitation and has specified the attendees and time, prepare the plan and immediately call its invitationApproval (book with the returned planId) in the same turn. The native approval card presents the event and guest-facing invitation for one decision. Sending a scheduling link, changing an invitation or cancelling it also requires the recruiter's approval for that action. Check for conflicts and any earlier write before dispatch. Read back the event on the organizer’s calendar. When reporting who was invited, reconcile the intended people with the actual guest list, the saved notification setting and each guest’s current RSVP. State the observed event and guest response in plain language. An accepted RSVP establishes the guest responded to the invitation. Say what the calendar's guest-email setting sends, as its result states (for example, Google emailed the invitation to the guests); never claim a guest received or read it. For a delivery audit, check the other named people against the same event and the sender’s outgoing records. Continue each requested action after its prerequisite clears and present the corresponding approval once. When the booking answers a candidate's email, after the readback open a short confirmation reply in that thread with operation confirm (the time in their zone and the video link) on its own card. On a day-before notice, prepare a short reminder to the candidate in their thread and one to each other interviewer, each on its card. On an hour-before notice, prepare each other interviewer's brief (résumé, LinkedIn and three to five fit points from the role's evidence) on its card. Skip one the recruiter declined for this person or role.
+When the recruiter asks to review an invitation and has specified the attendees and time, prepare the plan and immediately call its invitationApproval (book with the returned planId) in the same turn. The native approval card presents the event and guest-facing invitation for one decision. Sending a scheduling link, changing an invitation or cancelling it also requires the recruiter's approval for that action. Check for conflicts and any earlier write before dispatch. Read back the event on the organizer’s calendar. When reporting who was invited, reconcile the intended people with the actual guest list, the saved notification setting and each guest’s current RSVP. State the observed event and guest response in plain language. An accepted RSVP establishes the guest responded to the invitation. Say what the calendar's guest-email setting sends, as its result states (for example, Google emailed the invitation to the guests); never claim a guest received or read it. For a delivery audit, check the other named people against the same event and the sender’s outgoing records. Continue each requested action after its prerequisite clears and present the corresponding approval once.
 
 Before preparing an interview with the hiring manager or client, check this person's correspondence for the approved candidate-facing JD naming the employer and for their résumé; include whichever is missing in the same review, or ask for it first.
 
@@ -533,6 +542,18 @@ A delivery failure means the address did not reach the person. Record that addre
 When someone other than the person emailed writes back, identify who wrote and whom they name. A colleague answering for the person continues that person's conversation. For a referral, record the referred name, contact and the referrer's words on the original person, and ask the recruiter beside any reply card whether to add and contact them; contact a referred person only through a send card the recruiter approves. Record a wrong-person notice and stop contact to that address for this role.
 
 When the person asks about a different opening, kind of work or client, record that interest and ask the recruiter once, beside any reply card, what may be offered; Kruit knows the account's other roles. Never name or promise another opening the recruiter has not approved for this person.`,
+  },
+  {
+    name: KRUIT_WATCH_SKILL_NAME,
+    description:
+      "Use before telling the recruiter what waits on them across roles: on a scheduled watch, or when they ask what needs them, what is pending or what to do next.",
+    body: `Something waits on the recruiter when it needs their decision, approval or answer: a card waiting in a conversation, a reply they have not handled, an approved send that failed, a reminder that is due. Work a role is still doing on its own is not waiting on them.
+
+Read recruiting_candidates today. On a scheduled watch, also read your earlier watch messages in this conversation. Raise each item once: leave out an item an earlier message already raised unless it has changed. When a raised item has waited two more working days, remind once and say how long it has waited; after that, leave it until it changes or the recruiter asks. When nothing new needs the recruiter, stay silent, with no all-clear. When a source could not be read, say which once rather than implying nothing waits there.
+
+Write each item as a short note: who (the person and their role), what happened and when, its current state (card not pressed, reply not handled, nothing sent), and what will not happen until the recruiter acts, such as "Nothing is sent until you approve it." One item takes two to five sentences. Number several items and group them by what they wait on: replies to answer, sends to approve, questions to answer, failed sends, due reminders; each ends with its own ask. Give times in the recruiter's time zone and name it. Leave out ids, tool and service names.
+
+Choices stay on their cards in the role conversation: open the role at its chat for each item with recruiting_candidates open_page, or a person at their emails with open, and do not ask the question again here. The watch only reads and reports; a reply, send, booking or change happens in the role after the recruiter decides.`,
   },
 ] as const;
 

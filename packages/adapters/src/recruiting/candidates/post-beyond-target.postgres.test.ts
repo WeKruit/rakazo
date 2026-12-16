@@ -358,13 +358,7 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
     expect(replay.requestAfterList).toMatchObject({ awaitingFirstTenReview: true, listRoomBeforeReview: 0 });
     // Stage 12-16 (gap board S20): the list of 2 that took the chat to 10 left no chat count in its
     // receipt, and the role told the recruiter "shown you 8" from its run-start read.
-    // Stage 5989036d: the role said "eight more are in Results" from its run-start read after its own
-    // list had shown five of them; the receipt states how many counted people the chat lacks.
-    expect(fresh.requestAfterList).toMatchObject({
-      shownInChat: 10,
-      countedUnconfirmed: expect.any(Number),
-      qualifyingNotShownInChat: expect.any(Number),
-    });
+    expect(fresh.requestAfterList).toMatchObject({ shownInChat: 10, countedUnconfirmed: expect.any(Number) });
   }, 30_000);
   it("starts the search when a bookkeeping step it carries is refused, and says what was not saved", async () => {
     // Stage 12-16 (S22): "Start the search" on a new role sent roundAccepted with the first search;

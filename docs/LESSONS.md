@@ -724,4 +724,6 @@ that repeats into the existing line instead of adding another.
 
 - 2026-12-16: the Google Calendar emulator broke real booking twice (12-15 a `primary` flag Google never sends; 12-16 `items` Google omits when empty), the mail, people-search and contact-lookup tools replaced the provider's own answer with "did not return a successful result", and a failed side save (the calibration round) stopped the recruiter's search. Each was fixed one spot at a time. Rule (standard 11): prove an integration against the real provider on stage, give the agent the provider's actual answer, and refuse only on hard facts.
 
+- 2026-12-16: a change to bootstrap and onboarding inputs went to the release thread with only its own tests run; 3 bootstrap backfill tests and 1 Onboarding test failed on the merged stage tree. Rule: before handing off, run the existing tests of every file you changed (`vitest run <changed file>.test.*`), not only the new ones.
+
 - 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.

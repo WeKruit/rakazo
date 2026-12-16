@@ -22,7 +22,6 @@ import { archivedRecruitingRoles, openRecruitingRoles } from "../recruiting/role
 import {
   confirmRoleOpeningDelivery,
   copyRecruiterMessageToRole,
-  holdClientStandingRequirement,
   openRoleGroup,
 } from "../recruiting/roles/role-start.js";
 import { nativePeerEnvelope } from "./claude-peer-inbox.js";
@@ -601,15 +600,6 @@ export async function openClaudePeer(scope: PeerScope) {
       if (!opened.group.thread || !opened.roleId)
         throw new Error("The role conversation could not be opened.");
       const targetId = opened.group.thread.id;
-      // Before the request reaches the role, so its first read already holds the must-have.
-      if (opened.client)
-        await holdClientStandingRequirement(
-          prisma,
-          { ...actor, email: "", isDeploymentOwner: false },
-          { threadId: targetId, roleId: opened.roleId, client: opened.client },
-        ).catch((error: unknown) =>
-          getLogger().warn("recruiting.role.standing_requirement_skipped", { roleId: opened.roleId, error: String(error) }),
-        );
       await copyRecruiterMessageToRole(
         {
           prisma,
