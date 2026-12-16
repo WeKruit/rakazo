@@ -41,6 +41,7 @@ import {
   modelPreflightTestingLabel,
 } from "../components/ModelConnectionPreflightNotice";
 import { useCopyText } from "../lib/copy-text";
+import { localTimezone } from "../lib/local-timezone";
 import type { ModelCatalogEntry } from "../lib/model-auth";
 import { thinkingLevelLabel } from "../lib/model-catalog";
 import type { ModelPreflightFailure } from "../lib/model-connection-preflight";
@@ -478,7 +479,7 @@ export function OnboardingPage() {
     createStartedRef.current = true;
     setError(null);
     try {
-      const workspace = await rpc.onboarding.ensureRecruiting({});
+      const workspace = await rpc.onboarding.ensureRecruiting({ timeZone: localTimezone() });
       if (!mountedRef.current) return;
       for (const serverId of integrationServers) {
         if (!mountedRef.current) return;
