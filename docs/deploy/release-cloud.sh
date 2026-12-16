@@ -454,6 +454,21 @@ elif [ -n "${RELEASE_CASES:-}" ] && [ -f "$DIR/infra/acceptance/regression.mjs" 
 else
   log "contacts check skipped (set RELEASE_CASES and the test account to run it)"
 fi
+# Standard 11: the page reader (pasted links, careers pages) is proven against the real pages
+# only when this release changes reading code (user card 12-16: paid integration checks run only
+# when their code changes). One link journey opens a role, so it pays for one first-ten search.
+PAGE_PATHS='^packages/adapters/src/web/'
+if [ "${RELEASE_ROLLBACK:-}" != 1 ] && [ "$TARGET" = test ] && [ "$LIVE" != unknown ] \
+  && git -C "$REPO" diff --name-only "$LIVE" "$SHA" -- . 2>/dev/null | grep -v '\.test\.' | grep -qE "$PAGE_PATHS" \
+  && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
+  RAKAZO_URL="$URL" RAKAZO_ORIGIN="$ORIGIN" \
+    node "$DIR/infra/acceptance/simulated-customer.mjs" --journeys read-input-ashby-embed --paid \
+      --samples 1 --out "$WORK/page-reader-$SHORT" > "$WORK/page-reader-$SHORT.log" 2>&1 \
+    && log "page reader ok" \
+    || log "WARN page reader journey did not pass (log: $WORK/page-reader-$SHORT.log)"
+else
+  log "page reader check skipped: no reading-code change in this release"
+fi
 # Account-level pages must read actual product and CRM records after deployment.
 if [ "$GLOBAL_CHECK" = 1 ]; then
   RAKAZO_URL="$URL" RAKAZO_ORIGIN="$ORIGIN" \
