@@ -117,6 +117,13 @@ suite("bounded lists with 1000 synthetic rows (local PostgreSQL)", () => {
     expect(new Set(result.map((bot) => bot.id)).size).toBe(1000);
     expect(sizes).toEqual([200, 200, 200, 200, 200, 0]);
   });
+  it("files two chats under one client whatever the letter case", async () => {
+    const repos = createRepos(prisma);
+    const first = await repos.createBotSection(actor, { botId: `${suffix}-0`, name: "Creatify" });
+    const second = await repos.createBotSection(actor, { botId: `${suffix}-1`, name: "creatify" });
+    expect(second).toMatchObject({ id: first.id, name: "Creatify" });
+    expect(await prisma.botSection.count({ where: { spaceId: actor.spaceId } })).toBe(1);
+  });
   it("measures candidate membership lookup without materializing the 1000-row role", async () => {
     const where = { roleId, role: { spaceId: actor.spaceId, userId: actor.userId } };
     const observed = Array.from({ length: 20 }, (_, index) => `linkedin:/in/synthetic-${index}`);
