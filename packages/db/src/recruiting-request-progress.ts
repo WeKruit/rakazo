@@ -582,6 +582,7 @@ export async function roleRequestFacts(
       role.hasRound = row.hasRound;
       role.sampleShown = row.sampleShown;
       role.awaitingCalibration = row.awaitingCalibration && !row.calibrated;
+      if (role.awaitingCalibration) role.progress.awaitingFirstTenReview = true;
       role.replacementCalibration = row.replacementCalibration && !row.calibrated;
       role.needsNewCalibrationSample = row.hasRound && !row.calibrated && !role.awaitingCalibration;
       role.calibrated = row.calibrated;
