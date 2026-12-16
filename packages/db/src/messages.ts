@@ -421,3 +421,19 @@ export async function assertRunIsCancelled(
     throw new RunHistoryWriteError();
   }
 }
+
+/** Whether a message's text blocks contain these exact words of the recruiter. */
+export function quotesText(blocks: Prisma.JsonValue, quote: string) {
+  return (
+    Array.isArray(blocks) &&
+    blocks.some(
+      (b) =>
+        b &&
+        typeof b === "object" &&
+        "kind" in b &&
+        b.kind === "text" &&
+        typeof b.text === "string" &&
+        b.text.includes(quote),
+    )
+  );
+}

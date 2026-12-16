@@ -26,7 +26,7 @@ export async function openRequestAtStop(
     // Saved verified people not yet shown also leave the request open: only the role posts them
     // before the target is met.
     const open = await prisma.$transaction((tx) =>
-      openRequestFacts(tx, { ...scope, roleId }, undefined, false, Number.NEGATIVE_INFINITY),
+      openRequestFacts(tx, { ...scope, roleId }, undefined, false, Number.NEGATIVE_INFINITY, true),
     );
     return open?.text ?? null;
   } catch (error) {
