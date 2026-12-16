@@ -144,9 +144,47 @@ for (const width of [1440, 390]) {
       },
     );
     await expect(page.getByText("Send this email from your Gmail")).toBeVisible();
-    await expect(page.locator("blockquote").filter({ hasText: "LLM tokens" })).toBeVisible();
-    await expect(page.getByText("Not sent yet", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("email-preview").getByText(/LLM tokens/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Confirm and send", exact: true })).toBeVisible();
     await captureScreenshot(page, info, `send-card-${width}`);
+  });
+
+  test(`a test email card previews each email under one envelope at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const test = { to: ["recruiter@example.test"], from: "outreach@example.test" };
+    await roleChatWithCard(page, "Here is the test of the role's emails.", {
+      kind: "ask",
+      text: "Send this test email?",
+      status: "pending",
+      approvalEffectId: "card-test-email",
+      reviewedEmails: [
+        {
+          ...test,
+          step: 1,
+          subject: "[Test] Growth Marketing Lead",
+          body: "Hi Maya,\n\nI'm recruiting a Growth Marketing Lead. Would you be open to a quick chat?\n\nBest,\nNoah",
+        },
+        {
+          ...test,
+          step: 2,
+          subject: "[Test] Re: Growth Marketing Lead",
+          body: "Following up on my note. Is this something you'd like to explore?\n\nBest,\nNoah",
+        },
+      ],
+      detail: "To: recruiter@example.test\nFrom: outreach@example.test",
+      actions: [
+        { id: "allow", label: "Confirm and send" },
+        { id: "deny", label: "Cancel" },
+      ],
+    });
+    const preview = page.getByTestId("email-preview");
+    await expect(preview.getByText("outreach@example.test")).toHaveCount(1);
+    await expect(preview.getByText(/Would you be open to a quick chat/)).toBeVisible();
+    await preview.getByRole("button", { name: /Follow-up 1/ }).click();
+    await expect(preview.getByText(/like to explore\?\s*Best/)).toBeVisible();
+    await expect(page.getByText("View details")).toHaveCount(0);
+    await captureScreenshot(page, info, `test-email-card-${width}`);
   });
 }
