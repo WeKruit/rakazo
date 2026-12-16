@@ -136,6 +136,7 @@ import { getLogger } from "@rakazo/logging";
 import { accountPlan, requirePlanRoom } from "./account-plans.js";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
+import { starredCandidateClause } from "./recruiting-candidate-focus.js";
 import { appendEventInTransaction } from "./events.js";
 import { createGroupInTransaction } from "./groups.js";
 import type { SourceMessage } from "./messages.js";
@@ -6828,6 +6829,7 @@ export async function listRecruitingCandidates(
         query: input.query ?? "",
         shortlisted: input.shortlisted ?? null,
         ...(input.shortlistedSince ? { shortlistedSince: input.shortlistedSince } : {}),
+        ...(input.starred ? { starred: input.starred } : {}),
         sourceEffectId: input.sourceEffectId ?? null,
         ...(search ? { search: search.id } : {}),
       });
@@ -6860,6 +6862,7 @@ export async function listRecruitingCandidates(
         clauses.push(
           Prisma.sql`b."shortlistedAt"::timestamptz >= ${new Date(input.shortlistedSince)}`,
         );
+      if (input.starred) clauses.push(starredCandidateClause(actor, role.id, input.starred));
       if (explicitSource) clauses.push(Prisma.sql`b."sourcePageId" IS NOT NULL`);
       if (search) clauses.push(roleSearchClause(search));
       if (input.rankingGroup) {

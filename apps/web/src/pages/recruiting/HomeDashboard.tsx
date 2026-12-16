@@ -3,7 +3,6 @@ import type { Group, RecruitingOverviewRole } from "@rakazo/contracts";
 import { RecruitingOverviewRoleSchema } from "@rakazo/contracts";
 import { mergeOverviewRole } from "@rakazo/core";
 import {
-  Badge,
   Button,
   Card,
   CardContent,
@@ -12,7 +11,7 @@ import {
   NativeSelect,
   Skeleton,
 } from "@rakazo/ui-web";
-import { Check, ChevronRight, PanelLeftOpen } from "lucide-react";
+import { ChevronRight, PanelLeftOpen } from "lucide-react";
 import { useRef, useState } from "react";
 import { ListPager } from "../../components/ListPager";
 import { CountUp, STAGGER_MS } from "../../lib/motion";
@@ -25,7 +24,6 @@ import {
   bucketByWeek,
   dashboardStageView,
   firstName,
-  openTasks,
   outreachFunnel,
   recentRoles,
   weekStart,
@@ -35,6 +33,7 @@ import { KruitWorkMenu } from "./KruitWorkMenu";
 import { RecruitingAnalyticsPanel as RecruitingAnalytics } from "./RecruitingAnalyticsPanel";
 import { RetryNotice } from "./RetryNotice";
 import { SetupChecklist } from "./SetupChecklist";
+import { TodayList } from "./TodayList";
 import { useKeyedRead } from "./shared";
 
 /** Roles listed at once in a Home breakdown. */
@@ -493,138 +492,6 @@ function OutreachFunnel({
   );
 }
 
-/** The signed-in recruiter's open reminders, with Done. */
-function YourTasks({
-  scope,
-  refreshSignal,
-  roleGroups,
-  onOpenRole,
-  project,
-}: {
-  scope: string | undefined;
-  refreshSignal: number;
-  /** Role id → its conversation and name, for reminders tied to a role. */
-  roleGroups: ReadonlyMap<string, Group>;
-  onOpenRole: (
-    groupId: string,
-    view?: DashboardRoleView,
-    filter?: ShortlistWeekFilter,
-    eventId?: string,
-  ) => void;
-  project: string | null;
-}) {
-  const { t } = useLingui();
-  const [reload, setReload] = useState(0);
-  const [done, setDone] = useState<ReadonlySet<string>>(new Set());
-  const [saving, setSaving] = useState<string>();
-  const [saveFailed, setSaveFailed] = useState(false);
-  const read = useKeyedRead(
-    JSON.stringify([scope]),
-    () => rpc.recruiting.reminders.list({ status: "open" }),
-    {},
-    [refreshSignal, reload],
-  );
-  const tasks = openTasks(read.data?.items ?? [], new Date()).filter(
-    ({ reminder }) =>
-      !done.has(reminder.id) &&
-      (!project || Boolean(reminder.roleId && roleGroups.get(reminder.roleId)?.id === project)),
-  );
-  async function complete(id: string) {
-    setSaving(id);
-    setSaveFailed(false);
-    try {
-      await rpc.recruiting.reminders.update({ id, status: "done" });
-      setDone((current) => new Set(current).add(id));
-    } catch {
-      setSaveFailed(true);
-    } finally {
-      setSaving(undefined);
-    }
-  }
-  return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>
-          <h2>
-            <Trans>Your tasks</Trans>
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="px-2">
-        {read.failed ? (
-          <div className="px-2">
-            <RetryNotice onRetry={() => setReload((value) => value + 1)}>
-              <Trans>Could not load your tasks.</Trans>
-            </RetryNotice>
-          </div>
-        ) : read.loading ? (
-          <div role="status" aria-label={t`Loading…`} className="space-y-2 px-2">
-            {[0, 1].map((row) => (
-              <Skeleton key={row} className="h-9 w-full" />
-            ))}
-          </div>
-        ) : tasks.length ? (
-          <ul aria-label={t`Your tasks`}>
-            {tasks.map(({ reminder, overdue }) => {
-              const role = reminder.roleId ? roleGroups.get(reminder.roleId) : undefined;
-              const due = new Date(reminder.dueAt).toLocaleString(undefined, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              });
-              return (
-                <li key={reminder.id} className="flex items-center gap-2 px-2 py-1.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm" dir="auto">
-                      {reminder.title}
-                    </p>
-                    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                      {overdue ? (
-                        <Badge variant="destructive">
-                          <Trans>Overdue</Trans>
-                        </Badge>
-                      ) : null}
-                      <span>{due}</span>
-                      {role ? (
-                        <button
-                          type="button"
-                          className="truncate underline-offset-2 hover:underline"
-                          dir="auto"
-                          onClick={() => onOpenRole(role.id)}
-                        >
-                          {role.name}
-                        </button>
-                      ) : null}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={saving === reminder.id}
-                    aria-label={t`Mark ${reminder.title} done`}
-                    onClick={() => complete(reminder.id)}
-                  >
-                    <Check size={15} aria-hidden="true" />
-                    <Trans>Done</Trans>
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="px-2 text-sm text-muted-foreground">
-            <Trans>No open tasks.</Trans>
-          </p>
-        )}
-        {saveFailed ? (
-          <p role="alert" className="px-2 pt-2 text-xs text-destructive">
-            <Trans>Could not update this task. Try again.</Trans>
-          </p>
-        ) : null}
-      </CardContent>
-    </Card>
-  );
-}
-
 function OverviewSkeleton() {
   const { t } = useLingui();
   return (
@@ -639,59 +506,6 @@ function OverviewSkeleton() {
   );
 }
 
-/**
- * The roles waiting on the recruiter: a send to approve or a question to answer, from the same
- * pending-card fact the role list and the Kruit dock read (PM fieldbook 12-14: Home should show
- * what needs a decision). Each row opens the role, where the original card is answered.
- */
-function NeedsAttention({
-  groups,
-  onOpenRole,
-}: {
-  groups: readonly Group[];
-  onOpenRole: (groupId: string) => void;
-}) {
-  const { t } = useLingui();
-  const waiting = groups.filter((group) => group.attention ?? group.needsInput);
-  if (!waiting.length) return null;
-  return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>
-          <h2>
-            <Trans>Needs your attention</Trans>
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="px-2">
-        <ul aria-label={t`Needs your attention`}>
-          {waiting.map((group) => (
-            <li key={group.id}>
-              <Button
-                variant="ghost"
-                className="h-auto w-full justify-start gap-3 px-2 py-2 text-start font-normal"
-                onClick={() => onOpenRole(group.id)}
-              >
-                <span className="min-w-0 flex-1 truncate" dir="auto">
-                  {group.name}
-                </span>
-                <Badge variant="secondary" className="shrink-0 font-normal">
-                  {group.attention === "approval" ? (
-                    <Trans>Needs approval</Trans>
-                  ) : (
-                    <Trans>Needs your response</Trans>
-                  )}
-                </Badge>
-                <ChevronRight size={15} aria-hidden="true" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
 /** The recruiting Home: a greeting, shortlist and outreach numbers, and recent roles. */
 export function HomeDashboard({
   userName,
@@ -703,6 +517,7 @@ export function HomeDashboard({
   onOpenRole,
   onOpenWork,
   onOpenNavigation,
+  onNavigate,
   navigationCollapsed = false,
 }: {
   userName?: string | null;
@@ -720,6 +535,8 @@ export function HomeDashboard({
   ) => void;
   onOpenNavigation?: () => void;
   onOpenWork?: (view: "tasks" | "routines") => void;
+  /** Opens an in-app link: a card in its conversation or an email thread. */
+  onNavigate: (href: string) => void;
   navigationCollapsed?: boolean;
 }) {
   const { t } = useLingui();
@@ -810,8 +627,17 @@ export function HomeDashboard({
           </div>
         </div>
         <SetupChecklist />
-        <NeedsAttention groups={selectedGroups} onOpenRole={onOpenRole} />
-        <div className="grid items-start gap-6 md:grid-cols-2">
+        {loadingRoles ? null : (
+          <TodayList
+            key={readCacheScope}
+            scope={readCacheScope}
+            refreshSignal={refreshSignal}
+            roleGroups={roleGroups}
+            project={project}
+            onNavigate={onNavigate}
+          />
+        )}
+        <div className="grid items-start gap-6">
           <Card size="sm">
             <CardHeader>
               <CardTitle>
@@ -850,18 +676,6 @@ export function HomeDashboard({
               )}
             </CardContent>
           </Card>
-          {loadingRoles ? (
-            <OverviewSkeleton />
-          ) : (
-            <YourTasks
-              key={readCacheScope}
-              scope={readCacheScope}
-              refreshSignal={refreshSignal}
-              roleGroups={roleGroups}
-              onOpenRole={onOpenRole}
-              project={project}
-            />
-          )}
         </div>
         <Card>
           <CardHeader>

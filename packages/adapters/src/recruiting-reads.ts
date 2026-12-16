@@ -4509,6 +4509,37 @@ export const deleteRecruitingReminder = (
   input: { id: string },
 ) => authenticated(() => recruiting.deleteRecruitingReminder(prisma, actor, input.id));
 
+export const listRecruitingCandidateFocus = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.listRecruitingCandidateFocus>[2],
+) => authenticated(() => recruiting.listRecruitingCandidateFocus(prisma, actor, input));
+export const setRecruitingCandidateFocus = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.setRecruitingCandidateFocus>[2],
+) => authenticated(() => recruiting.setRecruitingCandidateFocus(prisma, actor, input));
+export const listRecruitingContactTouches = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.listRecruitingContactTouches>[2],
+) => authenticated(() => recruiting.listRecruitingContactTouches(prisma, actor, input));
+export const logRecruitingContactTouch = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.logRecruitingContactTouch>[2],
+) => authenticated(() => recruiting.logRecruitingContactTouch(prisma, actor, input));
+export const recruitingClientHandoff = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.recruitingClientHandoff>[2],
+) => authenticated(() => recruiting.recruitingClientHandoff(prisma, actor, input));
+export const recruitingContactSummary = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.recruitingContactSummary>[2],
+) => authenticated(() => recruiting.recruitingContactSummary(prisma, actor, input));
+
 export const listRecruitingCandidateNotes = (
   prisma: PrismaClient,
   actor: Actor,
