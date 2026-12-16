@@ -93,3 +93,11 @@ export function firstAccountClaimDecision(input: {
   if (input.ownerUserId === input.userId) return "renew";
   return "claim";
 }
+
+export const REVIEWER_DOMAIN = "wekruit.com";
+
+export function canReviewSignups(user?: { email: string; emailVerified: boolean } | null) {
+  if (!user?.emailVerified) return false;
+  const [local, domain, ...extra] = user.email.trim().toLowerCase().split("@");
+  return Boolean(local && !extra.length && domain === REVIEWER_DOMAIN);
+}

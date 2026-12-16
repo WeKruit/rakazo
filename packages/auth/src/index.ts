@@ -6,6 +6,7 @@ import {
   firstAccountClaimDecision,
   isMessagingEmail,
   parseAllowlist,
+  REVIEWER_DOMAIN,
   signupPolicyFromEnv,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -40,6 +41,7 @@ export { getOidcAccessToken, getOidcAccountStatus, oidcConfigFromEnv } from "./o
 export { createOwnerVouchedAccount, OwnerAccountError } from "./owner-account.js";
 
 export interface AuthEnv {
+  signupWaitlist?: boolean;
   passwordAuth?: boolean;
   oidc?: OidcConfig;
   /** Google sign-in for product accounts. Google proves the mailbox, so it doubles as signup. */
@@ -77,6 +79,25 @@ export async function resolveSignupPolicy(
     };
   }
   return signupPolicyFromEnv(env);
+}
+
+// Wildcards open ordinary signup, but cannot turn review off. Specific pre-invites
+// remain valid. Never change the deployment allowlist or grant a session here.
+async function admitted(
+  email: string,
+  policy: { allowlist: string[] },
+  prisma: PrismaClient,
+  env: AuthEnv,
+) {
+  if (!env.signupWaitlist) return emailAllowed(email, policy.allowlist);
+  const normalized = email.trim().toLowerCase();
+  const invited = [...policy.allowlist.filter((entry) => entry !== "*"), `@${REVIEWER_DOMAIN}`];
+  if (emailAllowed(normalized, invited)) return true;
+  const request = await prisma.signupRequest.findUnique({
+    where: { email: normalized },
+    select: { status: true },
+  });
+  return request?.status === "approved";
 }
 
 const signupGates = new Map<string, Array<() => Promise<void>>>();
@@ -342,7 +363,8 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           if (source.action === "create-user") {
             const policy = await resolveSignupPolicy(prisma, env);
             if (!policy.enabled) return { error: "REGISTRATION_CLOSED" };
-            if (!emailAllowed(email, policy.allowlist)) return { error: "EMAIL_NOT_ALLOWED" };
+            if (!(await admitted(email, policy, prisma, env)))
+              return { error: "EMAIL_NOT_ALLOWED" };
           }
           return;
         }
@@ -362,9 +384,15 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         if (source.action === "create-user") {
           const policy = await resolveSignupPolicy(prisma, env);
           if (!policy.enabled) return { error: "REGISTRATION_CLOSED" };
-          if (!env.oidc?.allowSignupBypass && !emailAllowed(email, policy.allowlist))
+          if (
+            (!env.oidc?.allowSignupBypass || env.signupWaitlist) &&
+            !(await admitted(email, policy, prisma, env))
+          )
             return { error: "EMAIL_NOT_ALLOWED" };
-          if (!env.oidc?.allowSignupBypass && policy.allowlist.length > 0 && !verified)
+          if (
+            (env.signupWaitlist || (!env.oidc?.allowSignupBypass && policy.allowlist.length > 0)) &&
+            !verified
+          )
             return { error: "EMAIL_VERIFICATION_REQUIRED" };
           return;
         }
@@ -477,10 +505,16 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
             throw new APIError("BAD_REQUEST", { message: "Registration is closed" });
           }
           const email = String(ctx.body?.email ?? "");
-          if (!emailAllowed(email, policy.allowlist)) {
+          if (!(await admitted(email, policy, prisma, env))) {
             throw new APIError("BAD_REQUEST", { message: "Email is not allowed to register" });
           }
-          if (policy.allowlist.length > 0 && !env.email) {
+          if (env.signupWaitlist) {
+            if (!env.email)
+              throw new APIError("BAD_REQUEST", {
+                message: "Registration requires email delivery",
+              });
+            requireEmailVerification = true;
+          } else if (policy.allowlist.length > 0 && !env.email) {
             const held = await holdFirstAccountGate(prisma);
             if (held.admission === "needs-delivery") {
               await held.release();
@@ -562,7 +596,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                   code: "EMAIL_VERIFICATION_REQUIRED",
                   message: "Email verification required",
                 });
-              if (env.email || !emailAllowed(user.email, policy.allowlist)) {
+              if (env.signupWaitlist || env.email || !emailAllowed(user.email, policy.allowlist)) {
                 throw new APIError("FORBIDDEN", { message: "Email verification required" });
               }
               // Mailbox ownership is not proved. The claim serializes the exemption
@@ -579,7 +613,9 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
             if (!membership) {
               if (
                 !policy.enabled ||
-                (!bypassAllowlist && !emailAllowed(user.email, policy.allowlist))
+                (env.signupWaitlist && !user.emailVerified) ||
+                ((!bypassAllowlist || env.signupWaitlist) &&
+                  !(await admitted(user.email, policy, prisma, env)))
               ) {
                 throw new APIError("FORBIDDEN", { message: "Registration is closed" });
               }

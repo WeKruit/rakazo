@@ -3085,3 +3085,20 @@ model RecruitingCalendarHold {
   @@index([roleId])
   @@map("recruiting_calendar_holds")
 }
+
+/// Deployment-level admission only. The approval never substitutes for mailbox proof.
+model SignupRequest {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  name            String
+  company         String
+  status          String    @default("pending")
+  createdAt       DateTime  @default(now())
+  reviewedAt      DateTime?
+  reviewerId      String?
+  noticeClaimedAt DateTime?
+  notifiedAt      DateTime?
+
+  @@index([status, createdAt, id])
+  @@map("signup_requests")
+}

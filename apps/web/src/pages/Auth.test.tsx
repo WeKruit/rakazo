@@ -9,6 +9,7 @@ import type { AuthCapabilities } from "../lib/auth-capabilities";
 import { fetchAuthCapabilities } from "../lib/auth-capabilities";
 import { selectedSpaceId, selectSpace } from "../lib/rpc";
 import { AuthPage } from "./Auth";
+import WaitlistReview from "./WaitlistReview";
 
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
@@ -298,4 +299,82 @@ it("names the address on the check-email page and resends the link", async () =>
     expect.objectContaining({ email: "new@example.test" }),
   );
   expect(host.textContent).toContain("Sent");
+});
+
+it("requests access without a password, keeps fields on failure and routes approved users to signup", async () => {
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({
+    ...capabilities,
+    passwordAuth: true,
+    signupWaitlist: true,
+  });
+  const post = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response("", { status: 429 }))
+    .mockResolvedValueOnce(new Response("", { status: 202 }));
+  await render("up");
+  expect(host.textContent).toContain("Join the waitlist");
+  expect(host.querySelector('input[type="password"]')).toBeNull();
+  const fields = { email: "qa@example.test", name: "Taylor", company: "Sample" };
+  await act(async () => {
+    for (const [key, value] of Object.entries(fields))
+      host.querySelector<HTMLInputElement>(`input[name="${key}"]`)!.value = value;
+    host.querySelector("form")!.requestSubmit();
+  });
+  expect(host.textContent).toContain("Too many requests");
+  await act(async () => host.querySelector("form")!.requestSubmit());
+  expect(JSON.parse(post.mock.calls.at(-1)![1]!.body as string)).toEqual(fields);
+  expect(host.textContent).toContain("Request received");
+  expect(authClient.signUp.email).not.toHaveBeenCalled();
+  await act(async () =>
+    host.querySelector<HTMLAnchorElement>('a[href="/sign-up?approved=1"]')!.click(),
+  );
+  expect(host.querySelector('input[type="password"]')).not.toBeNull();
+});
+
+it("requires a separate staff confirmation to approve and to notify", async () => {
+  const id = "e4aacc10-f873-4b17-9300-eaa4d579115d";
+  const item = {
+    id,
+    email: "qa@example.test",
+    name: "Taylor",
+    company: "Lab",
+    createdAt: new Date().toISOString(),
+    reviewedAt: null,
+    notifiedAt: null,
+  };
+  const queue = (items: unknown[]) => Response.json({ items, next: null, canNotify: true });
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(queue([item]))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockResolvedValueOnce(queue([]))
+    .mockResolvedValueOnce(queue([item]))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockResolvedValueOnce(queue([{ ...item, notifiedAt: new Date().toISOString() }]));
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <WaitlistReview />
+      </MemoryRouter>,
+    ),
+  );
+  const click = async (label: string) =>
+    act(async () => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === label,
+      );
+      expect(button, label).toBeTruthy();
+      button!.click();
+    });
+  expect(host.textContent).toContain(item.email);
+  await click("Approve");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await click("Confirm · Approve");
+  expect(JSON.parse(fetcher.mock.calls[1]![1]!.body as string)).toEqual({ id, action: "approved" });
+  await click("Approved");
+  await click("Send approval email");
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  await click("Confirm · Send approval email");
+  expect(JSON.parse(fetcher.mock.calls[4]![1]!.body as string)).toEqual({ id, action: "notify" });
+  expect(host.textContent).toContain("Approval email sent");
 });

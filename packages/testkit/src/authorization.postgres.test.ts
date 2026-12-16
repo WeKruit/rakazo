@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   ComposioEmulator,
+  EmailEmulator,
   ExpoPushProvider,
   LocalArtifactStore,
   loadPushToken,
@@ -2071,6 +2072,98 @@ describeWithDatabase("API authorization and resource isolation", () => {
       });
     }
   });
+  it("isolates signup review, serializes decisions and still requires mailbox proof", async () => {
+    const { createApp } = await import("../../../apps/api/src/app.ts");
+    const origin = "http://127.0.0.1:5173";
+    const staff = `qa-${stamp}@wekruit.com`;
+    const staff2 = `qb-${stamp}@wekruit.com`;
+    const outsider = `owner-${stamp}@example.test`;
+    const first = await signup(app, staff, "Test One");
+    const second = await signup(app, staff2, "Test Two");
+    const owner = await signup(app, outsider, "Test Owner");
+    const email = new EmailEmulator();
+    const gated = await createApp({
+      databaseUrl: process.env.DATABASE_URL!,
+      dataDir,
+      signupsEnabled: "true",
+      signupWaitlist: true,
+      email,
+      composio: new ComposioEmulator(),
+    });
+    try {
+      const call = (cookie = "", body?: object, path = "/waitlist", from = origin) =>
+        gated.app.request(`/api/auth${path}`, {
+          method: body ? "POST" : "GET",
+          headers: {
+            origin: from,
+            "content-type": "application/json",
+            ...(cookie ? { cookie } : {}),
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+      const applicant = { email: `apply-${stamp}@example.test`, name: "Test", company: "Lab" };
+      const credentials = { email: applicant.email, name: "Test", password: "test-only-password" };
+      expect((await call("", credentials, "/sign-up/email")).status).toBe(400);
+      expect((await call("", applicant, "/waitlist", "https://other.test")).status).toBe(403);
+      expect((await call("", { ...applicant, email: "oops" })).status).toBe(400);
+      for (const data of [
+        applicant,
+        { ...applicant, email: applicant.email.toUpperCase(), company: "Changed" },
+      ]) {
+        expect((await call("", data)).status).toBe(202);
+      }
+      for (const cookie of ["", owner, first]) expect((await call(cookie)).status).toBe(403);
+      await handles.prisma.user.updateMany({
+        where: { email: { in: [staff, staff2, outsider] } },
+        data: { emailVerified: true },
+      });
+      expect((await call(owner)).status).toBe(403);
+      const list = await call(first);
+      expect(list.status).toBe(200);
+      expect(list.headers.get("cache-control")).toContain("no-store");
+      const { items } = (await list.json()) as {
+        items: { id: string; email: string; company: string }[];
+      };
+      const matches = items.filter((i) => i.email === applicant.email);
+      expect(matches).toHaveLength(1);
+      expect(matches[0]?.company).toBe("Lab");
+      const decide = (cookie: string, action: string, id = matches[0]!.id) =>
+        call(cookie, { id, action }, "/waitlist/review");
+      expect((await decide(owner, "approved")).status).toBe(403);
+      expect((await decide(first, "notify")).status).toBe(409);
+      const results = await Promise.all([decide(first, "approved"), decide(second, "approved")]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect((await decide(first, "declined")).status).toBe(409);
+      expect((await call("", applicant)).status).toBe(202);
+      expect(email.sent).toHaveLength(0);
+      email.failNextSends();
+      expect((await decide(second, "notify")).status).toBe(502);
+      expect((await decide(first, "notify")).status).toBe(200);
+      expect((await decide(second, "notify")).status).toBe(409);
+      expect(email.sent).toMatchObject([
+        { to: applicant.email, text: expect.stringContaining("/sign-up?approved=1") },
+      ]);
+      const signupResponse = await call("", credentials, "/sign-up/email");
+      expect(signupResponse.status).toBe(200);
+      expect(await signupResponse.json()).toMatchObject({ token: null });
+      expect(email.sent.at(-1)?.subject).toContain("Verify");
+      const verification = new URL(email.sent.at(-1)!.text.split("\n\n")[1]!);
+      const proof = await gated.app.request(verification.pathname + verification.search, {
+        headers: { origin },
+      });
+      expect([200, 302]).toContain(proof.status);
+      expect((await call("", credentials, "/sign-in/email")).status).toBe(200);
+      const rejected = await handles.prisma.signupRequest.create({
+        data: { ...applicant, email: `decline-${applicant.email}` },
+      });
+      expect((await decide(second, "declined", rejected.id)).status).toBe(200);
+      expect(
+        (await call("", { ...credentials, email: rejected.email }, "/sign-up/email")).status,
+      ).toBe(400);
+    } finally {
+      await gated.stop();
+    }
+  }, 45000);
 });
 
 function botInput(name: string) {

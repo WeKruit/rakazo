@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allowlistedSignupAdmission,
+  canReviewSignups,
   emailAllowed,
   firstAccountClaimDecision,
   parseAllowlist,
@@ -11,6 +12,20 @@ import {
 } from "./signup-policy.js";
 
 describe("signup policy", () => {
+  it("grants review only to verified addresses at the exact staff domain", () => {
+    for (const email of ["a@wekruit.com", "B+ops@WeKruit.COM"]) {
+      expect(canReviewSignups({ email, emailVerified: true })).toBe(true);
+      expect(canReviewSignups({ email, emailVerified: false })).toBe(false);
+    }
+    for (const email of [
+      "a@sub.wekruit.com",
+      "a@wekruit.com.test",
+      "a@other.test@wekruit.com",
+      "@wekruit.com",
+      "a@notwekruit.com",
+    ])
+      expect(canReviewSignups({ email, emailVerified: true })).toBe(false);
+  });
   it("identifies pending signup consistently across clients without accepting malformed responses", () => {
     expect(signupRequiresEmailVerification({ token: null })).toBe(true);
     for (const response of [

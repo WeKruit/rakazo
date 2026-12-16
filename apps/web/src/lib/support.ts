@@ -1,24 +1,27 @@
 import { useEffect, useState } from "react";
-import { fetchAuthCapabilities } from "./auth-capabilities";
+import { type AuthCapabilities, fetchAuthCapabilities } from "./auth-capabilities";
 
-let known: string | null = null;
+let known: AuthCapabilities | null = null;
 
 /** The deployment's support address, or null when none is set. */
 export function useSupportEmail(): string | null {
-  const [email, setEmail] = useState(known);
+  return useDeploymentCapabilities()?.supportEmail ?? null;
+}
+export function useDeploymentCapabilities() {
+  const [settings, setSettings] = useState(known);
   useEffect(() => {
     let active = true;
     fetchAuthCapabilities()
       .then((capabilities) => {
-        known = capabilities.supportEmail ?? null;
-        if (active) setEmail(known);
+        known = capabilities;
+        if (active) setSettings(known);
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
   }, []);
-  return email;
+  return settings;
 }
 
 export function supportMailto(email: string, subject: string): string {
