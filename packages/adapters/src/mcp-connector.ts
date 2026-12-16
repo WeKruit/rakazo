@@ -693,6 +693,8 @@ const accountWideRead = (tool: ConnectorTool) =>
   (tool.readOnly ?? REMOTE_READ.test(tool.route?.toolName ?? ""));
 const OUTREACH_CORE = [
   "ensure_role_campaign",
+  "send_test_email",
+  "change_role_emails",
   "add_shortlist_leads",
   "activate_campaign",
   "get_campaign",

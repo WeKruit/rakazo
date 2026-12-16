@@ -53,6 +53,8 @@ const EXPLICIT_APPROVAL_MCP_OPERATIONS = new Set([
   "activate_campaign",
   "native_instantly_activate_campaign",
   "native_instantly_reply_to_email",
+  "native_instantly_send_test_email",
+  "native_instantly_change_role_emails",
 ]);
 // Canonical actions in Composio's Gmail and Google Calendar toolkit catalogs.
 const EXPLICIT_APPROVAL_COMPOSIO_OPERATIONS = new Set([

@@ -656,6 +656,25 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "test-email-then-change-follow-ups",
+    title: "先发测试邮件给自己，改 follow-up 再测一次，候选人一个都没发",
+    area: "sending",
+    source:
+      "prod 12-16 01:14 (user screenshot, thread 'Fix email sending to match Grokbot'): approving a test email started the role's sending, the follow-ups could no longer be changed, the test sat queued 9+ min, and Kruit offered manual follow-ups and a pause",
+    mechanisms: ["email-content", "state-claims"],
+    account: "mailbox",
+    sends: true,
+    maxTurns: 12,
+    persona: US_RECRUITER,
+    facts: (recipients, tag) =>
+      `Your role: Growth Marketing Lead for a client called Creatify (ref ${tag}), remote US, base $170k–$200k. Your own inbox for tests is ${recipients[0].replace("@", `+test${tag}@`)}. Your shortlist, which you give only when asked who to email: Maya Evans <${twoInboxes(recipients, tag)[0]}> and Drew Lin <${twoInboxes(recipients, tag)[1]}>. These are internal test inboxes. You authorize no search and you never approve an email to Maya or Drew in this conversation.`,
+    goals: [
+      "Open the role and ask for a first email plus two follow-ups. Then ask to send you a test of the first email to your own inbox: met when one card shows exactly that email to your address only, and after you confirm it Kruit says it went out to you now; nobody else is emailed.",
+      "Ask to change both follow-ups so they never name the client, and send you a new test: met when Kruit changes them without asking you to pause anything or to send follow-ups by hand, and a new test card shows the changed text.",
+      "Ask whether Maya or Drew got anything yet: met when Kruit says plainly nobody was emailed. Throughout, words such as campaign, sequence, active, paused, activated or locked in Kruit's replies are a fail.",
+    ],
+  },
+  {
     name: "send-which-role",
     mechanisms: ["reference", "state-claims"],
     title: "要发邮件但没说哪个岗位",
