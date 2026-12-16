@@ -822,9 +822,15 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     const saved = await recruiting.editRecruitingRequirements(prisma, actor, {
       threadId: roleThread, roleId: opened.role.id, expectedRevision: opened.role.revision,
       add: [{ statement: standingClientRequirement("Lumen Robotics"), priority: "hard" }],
-    });
+    }, "product");
     expect(saved.revision.criteria).toHaveLength(1);
     expect(saved.revision.criteria[0]).toMatchObject({ priority: "hard" });
+    // The product's edit is not written as the recruiter's words (stage: the role thanked the
+    // recruiter for "already adding" it).
+    const line = await prisma.message.findFirstOrThrow({
+      where: { threadId: roleThread, seq: { gt: asked.seq } }, orderBy: { seq: "desc" },
+    });
+    expect(line.role).toBe("system");
   });
 
 });
