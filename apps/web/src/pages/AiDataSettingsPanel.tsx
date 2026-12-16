@@ -4,7 +4,11 @@ import { Button } from "@rakazo/ui-web";
 import { useEffect, useState } from "react";
 import { rpc } from "../lib/rpc";
 
-export function AiDataSettingsPanel({ onRevoked }: { onRevoked?: () => void }) {
+export function AiDataSettingsPanel({
+  onConsentChange,
+}: {
+  onConsentChange?: (allowed: boolean) => void;
+}) {
   const { t } = useLingui();
   const [status, setStatus] = useState<AiConsentStatus>();
   const [busy, setBusy] = useState(false);
@@ -38,7 +42,7 @@ export function AiDataSettingsPanel({ onRevoked }: { onRevoked?: () => void }) {
             keys: [recipient.key],
           }));
       setStatus(next);
-      if (recipient.allowed) onRevoked?.();
+      onConsentChange?.(next.recipients.some((item) => item.key === recipient.key && item.allowed));
     } catch {
       setFailed(true);
     } finally {

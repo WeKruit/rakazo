@@ -70,7 +70,7 @@ export function SettingsOverlay({
   onUsageOpen,
   onSkillsChange,
   onSectionChange,
-  onDraftRevoked,
+  onDraftConsentChange,
   initialSection = "general",
   isDeploymentOwner = false,
   billingEnabled = false,
@@ -85,7 +85,7 @@ export function SettingsOverlay({
   onUsageOpen: () => void;
   onSkillsChange?: () => void;
   onSectionChange?: (section: SettingsSection) => void;
-  onDraftRevoked?: () => void;
+  onDraftConsentChange?: (allowed: boolean) => void;
   initialSection?: SettingsSection;
   isDeploymentOwner?: boolean;
   billingEnabled?: boolean;
@@ -291,7 +291,7 @@ export function SettingsOverlay({
                   staff={Boolean(usage?.canViewInternalCosts)}
                 />
               ) : null}
-              {section === "ai-data" ? <AiDataSettingsPanel onRevoked={onDraftRevoked} /> : null}
+              {section === "ai-data" ? <AiDataSettingsPanel onConsentChange={onDraftConsentChange} /> : null}
               {section === "memory" ? <SpaceMemorySection /> : null}
               {section === "skills" ? (
                 <AgentSkills personalOnly onSkillsChange={onSkillsChange} />
