@@ -212,12 +212,16 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
   const found = mails.map((m, i) => {
     const linked = exact[i]!;
     if (linked.size) return [...linked].flatMap((id) => roleById.get(id) ?? []);
-    const campaign = bindings.flatMap((b) =>
-      b.campaignId === m.campaignId && b.roleId ? roleById.get(b.roleId) ?? [] : []);
-    if (campaign.length && history.size <= 1 && campaign.every((r) => !history.size || history.has(r.id)))
-      return campaign;
-    // A known address establishes a correspondent. Its new subject may concern another open role.
-    return history.size || campaign.length ? roles : [];
+    if (m.campaignId) {
+      // Without a known original thread, a campaign still outranks address recency.
+      // A deleted or archived campaign owner must not fall through to a different role.
+      const campaign = bindings.filter((b) => b.campaignId === m.campaignId);
+      if (campaign.length)
+        return campaign.flatMap((b) => (b.roleId ? roleById.get(b.roleId) ?? [] : []));
+      // Legacy one-off campaigns have no binding. Require this account's send receipt.
+      if (!sharedCampaigns.includes(m.campaignId)) return [];
+    }
+    return history.size ? roles : [];
   });
   // Candidate mail goes only to a role's mail path, never to Kruit (user rule 2026-12-13 16:39).
   // When records tie the correspondent to several roles, the role that corresponded with them

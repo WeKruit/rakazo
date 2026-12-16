@@ -324,3 +324,50 @@ export async function approveInTwoTabs({ origin, cookie, groupId, pending, evide
     await browser.close();
   }
 }
+
+/** Use a new browser each time. The worker must persist the next card before a page opens. */
+export async function inspectInterviewTurn({ origin, cookie, groupId, report }, kind, card) {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    args: ["--disable-background-networking", "--disable-gpu", "--disable-dev-shm-usage"],
+  });
+  try {
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true, locale: "en-US", timezoneId: "America/Chicago",
+      viewport: { width: 1440, height: 900 }, serviceWorkers: "block",
+    });
+    await context.route("**/*", (route) => new URL(route.request().url()).origin === origin
+      ? route.continue() : route.abort("internetdisconnected").catch(() => {}));
+    await context.addCookies(cookie.split("; ").map((entry) => {
+      const at = entry.indexOf("=");
+      return { name: entry.slice(0, at), value: entry.slice(at + 1), url: origin };
+    }));
+    const page = await context.newPage();
+    const writes = [];
+    page.on("request", req => {
+      if (["/rpc/threads/send", "/rpc/threads/answer"].includes(new URL(req.url()).pathname))
+        writes.push(req.method());
+    });
+    await mkdir(report + ".screens", { recursive: true });
+    await page.goto(origin + "/app/g/" + groupId + "?view=conversation");
+    try {
+      if (!card) {
+        await expect(page.getByText("Please coordinate my 30-minute", { exact: false }).first()).toBeVisible({ timeout: 15000 });
+      } else if (card.mailReply) {
+        const reply = page.locator('[data-testid="mail-reply-card"][data-status="needs_approval"]').last();
+        await expect(reply.getByRole("textbox", { name: "Reply body", exact: true }))
+          .toHaveValue(card.mailReply.body, { timeout: 15000 });
+      } else {
+        const approve = card.actions.find(action => action.id === "allow");
+        await expect(page.getByRole("button", { name: approve.label, exact: true }).last())
+          .toBeEnabled({ timeout: 15000 });
+      }
+      assert.deepEqual(writes, []);
+    } finally {
+      await page.screenshot({ path: join(report + ".screens", kind + ".png") });
+    }
+  } finally {
+    await browser.close();
+  }
+}

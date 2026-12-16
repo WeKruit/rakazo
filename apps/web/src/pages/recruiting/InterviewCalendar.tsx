@@ -13,7 +13,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { InterviewAttendees } from "./InterviewAttendees";
 import { InterviewChange, interviewChangeable } from "./InterviewChange";
-import { useInterviewStatusLabel } from "./InterviewSchedule";
+import { JoinInterview, useInterviewStatusLabel } from "./InterviewSchedule";
 import type { CalendarTimeIssue, InterviewCalendarEvent } from "./interviewCalendarModel";
 import {
   calendarDay,
@@ -667,12 +667,13 @@ export function InterviewCalendar({
                 <InterviewChange key={selected.id} event={selected} onRequest={onRequest} />
               </div>
             ) : null}
+            <JoinInterview event={selected} now={currentTime.getTime()} />
             {selected.url && /^https?:\/\//i.test(selected.url) ? (
               <a
                 href={selected.url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-block underline"
+                className="block w-fit underline"
               >
                 <Trans>Open calendar event</Trans>
               </a>

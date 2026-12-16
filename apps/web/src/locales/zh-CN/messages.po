@@ -3232,6 +3232,10 @@ msgstr "招聘信息"
 msgid "Job Posting"
 msgstr "招聘信息"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Join meeting"
+msgstr "加入会议"
+
 #: src/pages/ActivityList.tsx
 msgid "just now"
 msgstr "刚刚"
@@ -7330,3 +7334,7 @@ msgstr "背景（文字描述）"
 #: src/pages/recruiting/RoleIdeals.tsx
 msgid "Kind of person or work"
 msgstr "什么样的人或做过什么"
+
+#: src/pages/recruiting/SchedulingPlan.tsx
+msgid "Generating meeting link"
+msgstr "正在生成会议链接"

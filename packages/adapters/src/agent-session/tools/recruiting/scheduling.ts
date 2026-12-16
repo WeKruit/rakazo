@@ -1,9 +1,12 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
-import { RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
-import { GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT, recruiterConnectBlock } from "@rakazo/core";
+import { mcpObject } from "@rakazo/core/node/approval-effect-key";
+import { googleEventMeetLink, RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
+import { abortableDelay, GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT, recruiterConnectBlock } from "@rakazo/core";
 import {
   bindRecruitingSchedulingOperation,
+  googleEventMatches,
+  googleMeetPending,
   IsolationError,
   listRecruitingSchedulingPlans,
   loadVerifiedRecruitingSchedulingPlan,
@@ -11,6 +14,7 @@ import {
   readRecruitingInterviewOutcomes,
 } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
+import { reviewInterviewCalendar } from "../../../send-cards.js";
 import { requestConnection } from "../../../request-connection.js";
 import { confirmCalendarOrganizer } from "../../../google-calendar-approval.js";
 import { gmailReplyCard } from "../../../gmail-reply-approval.js";
@@ -50,7 +54,11 @@ function unavailable(error: unknown, code: string): Error {
   return new Error(`${sanitizeConnectorError(error)} (${code}; nothing was sent)`);
 }
 
-export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): SendToolDefinition {
+export function schedulingTool(
+  deps: RecruitingToolDeps,
+  send?: ConnectorSend,
+  readEvent?: (route: ConnectorRoute, eventId: string, call: ToolCall) => Promise<ToolOutput>,
+): SendToolDefinition {
   const name = "recruiting_scheduling";
 
   const findCalendar = (turn: RecruitingTurn) =>
@@ -130,6 +138,14 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       },
       requested,
     );
+  };
+
+  const checkSlot = async (turn: RecruitingTurn, route: ConnectorRoute, args: Record<string, unknown>, candidate: string) => {
+    if (!deps.connector) throw new Error("Calendar availability could not be verified.");
+    await reviewInterviewCalendar({
+      connector: deps.connector, prisma: deps.prisma, context: turn.context,
+      roleId: turn.thread.activeRecruitingRoleId, route, args,
+    }, candidate);
   };
 
   const planOf = (turn: RecruitingTurn, planId: string, forConfirmation = false) =>
@@ -305,6 +321,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         assertSchedulingCall(plan, operation, route, providerArgs);
         if (operation === "book" && plan.interviewerIsOrganizer)
           await checkOrganizer(turn, route, plan.interviewer.email);
+        if (operation === "book") await checkSlot(turn, route, providerArgs, plan.candidate.email);
         // The invitation's text reaches every guest; the confirmation goes to the candidate alone.
         const refusal = operation === "book"
           ? await reviewRoleMaterialShare(deps, call, reviewedMaterialDrafts(null, [], providerArgs), "prepare")
@@ -408,6 +425,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       const turn = await loadTurn(deps, call);
       const effect = await storedEffect(deps, call, effectId);
       let operation: Operation;
+      let meet: Awaited<ReturnType<typeof planOf>> | undefined;
       let target: ReturnType<typeof boundTarget>;
       let schedulingCandidate: string | undefined;
       let heldFor: { roleId: string; email: string } | undefined;
@@ -426,13 +444,15 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         )
           throw new IsolationError();
         operation = evidence.operation;
-        if (operation === "confirm") schedulingCandidate = plan.candidate.email;
+        if (operation === "book" && plan.addGoogleMeetUrl) meet = plan;
+        schedulingCandidate = plan.candidate.email;
         if (operation === "book" && plan.candidate.email && turn.thread.activeRecruitingRoleId)
           heldFor = { roleId: turn.thread.activeRecruitingRoleId, email: plan.candidate.email };
         target = boundTarget(request, effect.kind);
         assertSchedulingCall(plan, operation, target.route, target.args);
         if (operation === "book" && plan.interviewerIsOrganizer)
           await checkOrganizer(turn, target.route, plan.interviewer.email);
+        if (operation === "book") await checkSlot(turn, target.route, target.args, plan.candidate.email);
         await bindRecruitingSchedulingOperation(deps.prisma, turn.actor, {
           threadId: turn.thread.id,
           planId: plan.id,
@@ -452,6 +472,32 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         effectId,
         operation === "confirm" ? { schedulingConfirmationEffectId: effectId } : {},
       );
+      // The approved send is final even if the read fails. Only a separate read on the same
+      // connection may supply the link, and the normal connector ledger keeps its evidence.
+      if (meet && outcome.status === "sent") {
+        const eventId = mcpObject(outcome.result)?.id;
+        let conferenceUrl: string | undefined;
+        if (readEvent && typeof eventId === "string" && eventId) {
+          const start = Date.parse(meet.calendar.start);
+          for (const wait of [0, 500, 1500]) {
+            if (wait) await abortableDelay(wait, call.signal);
+            if (call.signal.aborted || Date.now() >= start) break;
+            const read = await readEvent(target.route, eventId, {
+              ...call, invocationId: `${call.invocationId}:meet-readback:${wait}`,
+            }).catch(() => null);
+            const event = mcpObject(read);
+            if (call.signal.aborted || Date.now() >= start || event?.id !== eventId) break;
+            if (googleMeetPending(meet, event)) continue;
+            if (googleEventMatches(meet, event, { forConfirmation: true }))
+              conferenceUrl = googleEventMeetLink(event);
+            break;
+          }
+        }
+        outcome.result = {
+          eventId: typeof eventId === "string" ? eventId : null,
+          ...(conferenceUrl ? { conferenceUrl } : { meetingLinkPending: true, automaticRetry: false }),
+        };
+      }
       // A booked candidate's proposed-time holds end (calendar-holds.ts).
       if (operation === "book" && outcome.status === "sent" && heldFor && deps.connector) {
         const released = await releaseCalendarHolds(
