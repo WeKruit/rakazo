@@ -53,7 +53,16 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     roleRequestState(prisma, scope, roleId),
     prisma.recruitingRole.findFirst({ where: { id: roleId }, select: { revision: true } }),
   ]);
-  if (!state?.requestId || state.remaining !== 0 || !state.qualifyingNotShownInChat.length || !role) return;
+  // Same rule as the calibration_round gate: nothing more is listed while the first ten wait for
+  // review; the role's turn after the review posts them (it used to try, be refused and log).
+  if (
+    !state?.requestId ||
+    state.remaining !== 0 ||
+    state.awaitingFirstTenReview ||
+    !state.qualifyingNotShownInChat.length ||
+    !role
+  )
+    return;
   const input = {
     operation: "calibration_round" as const,
     expectedRoleRevision: role.revision,
