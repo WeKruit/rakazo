@@ -317,6 +317,17 @@ async function runClaudeQuery(
   let replyOutput: unknown;
   let askedThisTurn = false;
   const shownLive = new Set<string>();
+  // Live words wait for the next block of their model response: words that response ends with a
+  // StructuredOutput call are that reply's own text, and the reply posts its message instead
+  // (stage 12-17: a response wrote "StructuredOutput" as text before the call).
+  let heldLive: { runId: string; uuid: string; text: string; responseId: string } | undefined;
+  const showHeldLive = async () => {
+    const held = heldLive;
+    heldLive = undefined;
+    if (!held) return;
+    await projection.postText(held.runId, held.text, held.uuid);
+    shownLive.add(held.uuid);
+  };
   let choiceSentBack: number | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
@@ -1912,6 +1923,18 @@ async function runClaudeQuery(
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
+        if (heldLive) {
+          const sameResponse =
+            m.type === "assistant" && !m.parent_tool_use_id && m.message.id === heldLive.responseId;
+          if (
+            sameResponse &&
+            m.message.content.some((b) => b.type === "tool_use" && b.name === "StructuredOutput")
+          ) {
+            heldLive = undefined;
+            closingText = undefined;
+          } else if (!sameResponse || m.message.content.some((b) => b.type === "tool_use"))
+            await showHeldLive();
+        }
         // A compaction summarizes the role context away; the next turn adds it again.
         // and the SDK records the current instructions as the system prompt again.
         if (m.type === "system" && m.subtype === "compact_boundary") {
@@ -2031,13 +2054,14 @@ async function runClaudeQuery(
               if ([...submitted.values()].some((i) => i.payload.nativePeer))
                 withheld.push(lastAnswer);
               else if (!isExactNoResponse(text)) {
-                await projection.postText(run.id, text, m.uuid);
-                shownLive.add(m.uuid);
+                await showHeldLive();
+                heldLive = { runId: run.id, uuid: m.uuid, text, responseId: m.message.id };
               }
             }
           }
         }
         if (m.type !== "result") continue;
+        await showHeldLive();
         if (!run) continue;
         // With a structured reply the result's text is that object's JSON (structured-outputs: the
         // answer arrives as a StructuredOutput call). The agent's reply is the text it wrote after
