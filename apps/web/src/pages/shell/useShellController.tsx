@@ -259,6 +259,7 @@ export function useShellController(visit: string | null) {
   const terminalRunReceipts = useRef(new Set<string>());
   // A response authorized before revocation may still be on its way to the browser.
   const draftsRevoked = useRef(false);
+  const [draftsDisabled, setDraftsDisabled] = useState(false);
   function commitSnapshot(next: ThreadSnapshot | null) {
     if (next) {
       if (draftsRevoked.current) next = withoutDraftPrediction(next);
@@ -303,6 +304,7 @@ export function useShellController(visit: string | null) {
   }
   function onDraftConsentChange(allowed: boolean) {
     draftsRevoked.current = !allowed;
+    setDraftsDisabled(!allowed);
     threadPrefetch.current.clear();
     if (!allowed) updateSnapshot((entry) => entry && withoutDraftPrediction(entry));
   }
@@ -1456,6 +1458,7 @@ export function useShellController(visit: string | null) {
     setSettingsSection,
     selectSettingsTab,
     onDraftConsentChange,
+    draftsDisabled,
     messagingProviders,
     dismissedRunErrorIds,
     menuOpen,

@@ -506,6 +506,7 @@ export function ShellPage() {
       )}
       {stackedGroup ? (
         <StackedConversation
+          draftsDisabled={model.draftsDisabled}
           attachments={model}
           visit={visit}
           onRoleDelivered={openDeliveredRole}
@@ -669,6 +670,7 @@ export function ShellPage() {
         <>
           {kruitBesideRole ? (
             <StackedConversation
+              draftsDisabled={model.draftsDisabled}
               attachments={model}
               visit={stacked ? null : visit}
               onRoleDelivered={openDeliveredRole}
