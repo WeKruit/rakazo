@@ -815,3 +815,18 @@ it("prepares Kruit for a requested account audit without reading other roles in 
     await f.client.close();
   }
 });
+
+describe("listenClaudeTools", () => {
+  it("lets a tool call run past the CLI's default HTTP wait", async () => {
+    // Stage 12-17: a contact lookup still polling its provider was cut at 60 s ("The operation
+    // timed out.") and finished unseen 20 s later; the lookup itself waits up to 240 s.
+    const { createSdkMcpServer } = await import("@anthropic-ai/claude-agent-sdk");
+    const { listenClaudeTools } = await import("./claude-tool-server.js");
+    const endpoint = await listenClaudeTools(createSdkMcpServer({ name: "t" }));
+    try {
+      expect(endpoint.config.timeout).toBeGreaterThanOrEqual(5 * 60_000);
+    } finally {
+      await endpoint.close();
+    }
+  });
+});
