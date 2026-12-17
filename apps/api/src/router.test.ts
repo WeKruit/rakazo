@@ -18,7 +18,7 @@ import {
 } from "@rakazo/adapters";
 import * as nativeAuth from "@rakazo/auth";
 import type { Actor, Bot, ProductEvent } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { AI_DISCLOSURE_VERSION, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { openScreenCapability } from "@rakazo/core/node/screen-capability";
 import type { PrismaClient } from "@rakazo/db";
 import { recruitingPresetId } from "@rakazo/db";
@@ -196,6 +196,151 @@ describe("account preferences", () => {
       installLogger(previous);
     }
   });
+
+  for (const failed of [false, true]) {
+    it(`keeps a ${failed ? "failed" : "successful"} candidate read private on the wire and on replay`, async () => {
+      const { deps, actor, handler } = bootstrapDeps();
+      const stamp = new Date("2026-12-17T12:00:00Z");
+      const grant = { version: AI_DISCLOSURE_VERSION, grantedAt: new Date(0) };
+      const error = "SQLSTATE 57014: SELECT private_marker FROM private_records";
+      const call = { name: "recruiting_candidates", executionId: "call-1" };
+      const query = failed ? "这几个里你觉得我该先聊谁？" : "Who have we saved for this role?";
+      const step = {
+        label: "Recruiting candidates",
+        count: 1,
+        activity: "candidates",
+        detail: "private_marker",
+      };
+      const blocks = [{ kind: "steps", steps: [step] }];
+      const frames: ProductEvent[] = [];
+      function emit(type: ProductEvent["type"], payload: ProductEvent["payload"]) {
+        const seq = frames.length + 1;
+        frames.push({
+          id: `event-${seq}`,
+          threadId: "thread-1",
+          spaceId: actor.spaceId,
+          botId: "bot-1",
+          runId: "run-1",
+          createdAt: stamp.toISOString(),
+          seq,
+          type,
+          payload,
+        });
+      }
+      emit("thread.message.created", {
+        role: "user",
+        messageId: "input",
+        blocks: [{ kind: "text", text: query }],
+      });
+      const text = "Checking the shortlist.";
+      emit("thread.progress", { text, streaming: true, raw: "private_marker" });
+      emit("agent.tool.called", {
+        ...call,
+        category: "candidates",
+        argsSummary: "private_marker",
+        detail: "private_marker",
+      });
+      emit("agent.tool.completed", {
+        ...call,
+        durationMs: 25,
+        outcome: failed ? "error" : "succeeded",
+        ...(failed
+          ? { error }
+          : { result: { raw: "private_marker" }, lookup: { found: 2, raw: "private_marker" } }),
+      });
+      emit("effect.recorded", { tool: call.name, result: "private_marker" });
+      emit("thread.message.created", { role: "bot", messageId: "work", blocks });
+      if (!failed)
+        emit("thread.suggestion", {
+          text: "Who should I talk to first?",
+          messageId: "work",
+          raw: "private_marker",
+        });
+      if (failed) emit("run.failed", { error });
+      else emit("run.completed", { steps: [{ category: "candidates", count: 1 }] });
+      const before = structuredClone(frames);
+      const run = {
+        id: "run-1",
+        botId: "bot-1",
+        threadId: "thread-1",
+        trigger: "user",
+        status: failed ? "failed" : "completed",
+        modelProvider: null,
+        modelId: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+        completedAt: stamp,
+        startedAt: stamp,
+        error: failed ? error : null,
+      };
+      const stored = { id: "work", role: "bot", seq: 6, blocks, createdAt: stamp };
+      Object.assign(deps.prisma, {
+        aiDataConsent: { findUnique: async () => grant },
+        run: {
+          findUnique: async () => run,
+          findFirst: vi
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValue(failed ? run : null),
+          findMany: async () => [],
+        },
+        sessionInput: { findMany: async () => [] },
+        message: {
+          findMany: async (args: { where: { blocks?: unknown } }) =>
+            args.where.blocks
+              ? []
+              : [{ ...stored, botId: run.botId, runId: run.id, threadId: run.threadId }],
+        },
+      });
+      deps.events = {
+        async *follow(_: string, cursor: number) {
+          for (const frame of frames) if (frame.seq > cursor) yield frame;
+        },
+      } as RouterDeps["events"];
+      async function read(path: string, cursor?: number) {
+        const { response } = await handler.handle(
+          new Request(`http://127.0.0.1/rpc/threads/${path}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ json: { botId: "bot-1", cursor } }),
+          }),
+          { prefix: "/rpc", context: { actor: { ...actor, isDeploymentOwner: false } } },
+        );
+        const body = await response!.text();
+        expect(response!.status, body).toBe(200);
+        expect
+          .soft(body)
+          .not.toMatch(
+            /private_marker|private_records|SQLSTATE|argsSummary|recruiting_candidates|Recruiting candidates/,
+          );
+        return body;
+      }
+      for (const cursor of [-1, 1]) {
+        const stream = await read("subscribe", cursor);
+        const events = stream
+          .split("\n")
+          .filter((line) => line.startsWith("data: {"))
+          .map((line) => JSON.parse(line.slice(5)).json)
+          .filter(Boolean);
+        const payload = (type: string) => events.find((event) => event.type === type)?.payload;
+        if (cursor === -1) expect(stream).toContain(query);
+        expect(payload("thread.progress").text).toBe(text);
+        expect(payload("agent.tool.called")).toMatchObject({ category: "candidates" });
+        expect(payload("agent.tool.completed")).toMatchObject({
+          executionId: payload("agent.tool.called").executionId,
+          durationMs: 25,
+          outcome: failed ? "error" : "succeeded",
+          ...(failed ? {} : { lookup: { found: 2 } }),
+        });
+        if (failed) expect(payload("run.failed").error).toMatch(/try again/i);
+        else expect(payload("thread.suggestion").text).toBe("Who should I talk to first?");
+      }
+      const saved = JSON.parse(await read("get")).json;
+      expect(saved.messages[0].blocks[0].steps[0].activity).toBe("candidates");
+      if (failed) expect(saved.run.error).toMatch(/try again/i);
+      expect(frames).toEqual(before);
+    });
+  }
 
   it("returns bootstrap navigation without waiting for an unselected bot's reads", async () => {
     const f = bootstrapDeps();
@@ -821,7 +966,9 @@ describe("thread stream authorization", () => {
         queued.push(event);
       }
     };
+    const grant = vi.fn();
     const prisma = {
+      aiDataConsent: { findUnique: grant },
       bot: {
         findFirst: vi.fn().mockResolvedValue({
           id: "bot-1",
@@ -849,8 +996,26 @@ describe("thread stream authorization", () => {
     const client = createRouterClient(createRouter(deps), {
       context: { actor, stillAuthorized },
     });
-    return { client, emit, follow, stillAuthorized };
+    return { client, emit, follow, stillAuthorized, grant };
   }
+
+  it("rechecks Tab consent on replay without dropping cards or the next authorized hint", async () => {
+    const { client, emit, grant } = threadStream();
+    const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
+    grant
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("consent unavailable"))
+      .mockResolvedValueOnce({ version: AI_DISCLOSURE_VERSION, grantedAt: new Date(3000) })
+      .mockResolvedValueOnce({ version: AI_DISCLOSURE_VERSION, grantedAt: new Date(1000) });
+    const hint = { type: "thread.suggestion", createdAt: new Date(2000).toISOString() } as const;
+    for (const seq of [1, 2, 3]) emit(seq, "Old hint", hint);
+    emit(4, "", { type: "thread.suggestion", payload: { card: true, text: "Remote" } });
+    emit(5, "Current hint", hint);
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 4 } });
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 5 } });
+    expect(grant).toHaveBeenCalledTimes(4);
+    await stream.return?.();
+  });
 
   it("stops delivering a busy thread once the session is revoked", async () => {
     const { client, emit, follow, stillAuthorized } = threadStream();

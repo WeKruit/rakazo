@@ -105,14 +105,7 @@ export async function aiConsentStatus(
   ) {
     add(aiRecipient({ use: "model", provider: "anthropic", modelId: "claude-sonnet-5-5" }));
     const draft = recruitingDraftModel();
-    if (
-      draft &&
-      (draft.hosted ||
-        defaultCredential?.provider === draft.model.provider ||
-        preferences.some((row) => row.credential.provider === draft.model.provider))
-    ) {
-      add(draft.recipient);
-    }
+    if (draft) add(draft.recipient);
   }
   if (modelsEnabled) {
     const deployment = deps.env.deploymentModelConfigured
