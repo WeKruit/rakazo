@@ -44,7 +44,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
+import { releaseAccountCleanup, releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1545,17 +1545,16 @@ try {
     const password = `Sim-${crypto.randomUUID()}`;
     releaseModelAccount("begin", email);
     const account = await rpc("deployment/createAccount", { email, name: "Alex Morgan", password });
-    releaseModelAccount("enroll", email, account.userId);
     const user = client();
-    await user.auth(email, password);
+    const cleanup = releaseAccountCleanup(user, account, email, password);
     try {
+      releaseModelAccount("enroll", email, account.userId);
+      await user.auth(email, password);
       await restrictReleaseIntegrations(user.rpc, account, email);
       await asAccount.run(user.rpc, () => memoryCase(failures));
     } finally {
       // The account exists only for this check: deleted with everything it made.
-      await user
-        .deleteAccount(email, password)
-        .catch((error) => log(`memory: test account not deleted: ${error.message}`));
+      await cleanup().catch((error) => log(`memory: ${error.message}`));
     }
   });
 

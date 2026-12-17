@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { restrictReleaseIntegrations } from "./stage-model-enrollment.mjs";
+import { releaseAccountCleanup, restrictReleaseIntegrations } from "./stage-model-enrollment.mjs";
 
 test("official synthetic accounts disable and recheck each enabled integration through normal account settings", async () => {
   const key = "RAKAZO_STAGE_MODEL_ENROLL_COMMAND";
@@ -31,4 +31,35 @@ test("official synthetic accounts disable and recheck each enabled integration t
   } finally {
     if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
   }
+});
+
+test("a fresh account survives until cleanup and is removed only once after failed setup", async () => {
+  const rows = new Set(["created", "other"]);
+  let signedIn;
+  const user = {
+    auth: async () => { signedIn = "created"; },
+    cookie: () => signedIn,
+    rpc: async () => ({ userId: signedIn }),
+    deleteAccount: async () => { assert.ok(rows.delete(signedIn)); },
+  };
+  const remove = releaseAccountCleanup(user, { userId: "created" }, "fixture", "unused");
+  assert.equal(rows.size, 2);
+  await Promise.all([remove(), remove()]);
+  assert.deepEqual([...rows], ["other"]);
+});
+
+test("teardown refuses a mismatched session and reports incomplete cleanup without credentials", async () => {
+  const rows = new Set(["created", "other"]);
+  const user = {
+    cookie: () => "session",
+    rpc: async () => ({ userId: "other" }),
+    deleteAccount: async () => { rows.delete("other"); },
+  };
+  const account = { userId: "created" };
+  await assert.rejects(releaseAccountCleanup(user, account, "fixture", "unused")(), /identity/);
+  assert.equal(rows.size, 2);
+  user.rpc = async () => account;
+  user.deleteAccount = async () => { throw Error("sensitive details"); };
+  await assert.rejects(releaseAccountCleanup(user, account, "fixture", "unused")(),
+    (error) => /cleanup/i.test(error.message) && !error.message.includes("sensitive"));
 });
