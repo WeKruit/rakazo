@@ -154,6 +154,8 @@ function replyBlockText(block: MessageBlock): string {
       return block.result.criterion;
     case "card":
       return block.lines.map((line) => `${line.k}: ${line.v}`).join(" · ");
+    case "role_emails":
+      return block.emails[0]?.subject ?? "";
     case "steps":
       return block.steps.map((step) => step.label).join(" · ");
     case "voice_call":

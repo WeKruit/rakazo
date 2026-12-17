@@ -732,3 +732,5 @@ that repeats into the existing line instead of adding another.
 
 
 - 2026-12-17: "today at 8:35 PM Pacific" was booked on the next day, because the per-turn clock listed the week in UTC dates while the recruiter's evening was already tomorrow in UTC. A date the agent reads states it on the recruiter's own clock when their zone is known.
+
+- A new MessageBlock kind passed web+adapters tsc but broke core's exhaustive switch (message-quote); vitest doesn't type-check. Rule: after a contracts union change, run tsc for core, api, web, db, worker and adapters before handing a head to release.
