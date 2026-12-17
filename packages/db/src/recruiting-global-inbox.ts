@@ -400,6 +400,7 @@ async function savedPerson(
   existing: unknown,
   crmIdentity?: CrmIdentity,
   crmContacts?: SavedCrmContacts,
+  sourced?: SavedSourcedPeople,
 ): Promise<RecruitingRoleCandidate | null> {
   const supplied = existing ? RecruitingRoleCandidateSchema.parse(existing) : null;
   // Saved DTOs establish identity, never the current grade or role revision.
@@ -447,67 +448,99 @@ async function savedPerson(
   }
   const candidateKey = email.candidateKey ?? supplied?.sourced?.candidateKey;
   if (!candidateKey) return null;
-  const candidates = await tx.$queryRaw<
-    {
-      candidateKey: string;
-      name: string | null;
-      title: string | null;
-      location: string | null;
-      linkedinUrl: string | null;
-      shortlisted: boolean;
-      shortlistedAt: string | null;
-      reviewerRoleRevisionId: string | null;
-      reviewerPageId: string | null;
-      reviewerGrade: string | null;
-      reviewerScore: number | null;
-      gradeProviderEffectId: string | null;
-      gradeReason: string | null;
-      providerPageId: string | null;
-      providerScore: number | null;
-      providerRoleRevisionId: string | null;
-    }[]
-  >(
-    Prisma.sql`${candidateIndexQuery(roleId, "ranking")} SELECT * FROM base WHERE "candidateKey"=${candidateKey} LIMIT 1`,
-  );
-  const row = candidates[0];
-  if (!row) return null;
-  const role = await tx.recruitingRole.findUniqueOrThrow({
-    where: { id: roleId },
-    select: { currentRevisionId: true },
-  });
-  const profiles = await listRecruitingSavedProfiles(tx, actor, [row.candidateKey]);
-  return RecruitingRoleCandidateSchema.parse({
-    key: `sourced:${row.candidateKey}`,
-    name: row.name,
-    title: row.title,
-    location: row.location,
-    email: null,
-    linkedinUrl: row.linkedinUrl,
-    shortlisted: row.shortlisted,
-    shortlistedAt: row.shortlistedAt,
-    crm: null,
-    sourced: {
-      candidateKey: row.candidateKey,
-      savedProfile: profiles.get(row.candidateKey) ?? null,
-      ranking: recruitingCandidateRanking({
-        source: row.reviewerRoleRevisionId ? "exa" : "none",
-        roleRevisionId: row.reviewerRoleRevisionId,
-        sourceEffectId: row.reviewerPageId,
-        ...(row.gradeProviderEffectId
-          ? { providerEffectId: row.gradeProviderEffectId, reason: row.gradeReason }
-          : {}),
-        currentRoleRevisionId: role.currentRevisionId,
-        grade: row.reviewerGrade,
-        score: row.reviewerScore === null ? null : Number(row.reviewerScore),
-      }),
-      score: null,
-      rank: null,
-      tier: null,
-      matchSummary: null,
-      criteria: [],
-    },
-  });
+  const people = sourced ?? (await savedSourcedPeople(tx, actor, [{ roleId, candidateKey }]));
+  return people.get(sourcedPersonKey(roleId, candidateKey)) ?? null;
 }
+
+type SavedSourcedPeople = Map<string, RecruitingRoleCandidate>;
+const sourcedPersonKey = (roleId: string, candidateKey: string) => `${roleId}\u0000${candidateKey}`;
+
+/**
+ * One ranking read per role for every sourced person on a page. The role's candidate index is
+ * built whole before it is filtered, so one read per row repeated it for each person (stage
+ * 12-17: 14–18 reads of about 1 s each ran past the request's 15 s transaction).
+ */
+async function savedSourcedPeople(
+  tx: Tx,
+  actor: Actor,
+  wanted: { roleId: string; candidateKey: string }[],
+): Promise<SavedSourcedPeople> {
+  const keysByRole = new Map<string, Set<string>>();
+  for (const { roleId, candidateKey } of wanted)
+    keysByRole.set(roleId, (keysByRole.get(roleId) ?? new Set()).add(candidateKey));
+  if (!keysByRole.size) return new Map();
+  const rows: (SourcedRow & { roleId: string })[] = [];
+  for (const [roleId, keys] of keysByRole) {
+    const found = await tx.$queryRaw<SourcedRow[]>(
+      Prisma.sql`${candidateIndexQuery(roleId, "ranking")} SELECT DISTINCT ON ("candidateKey") * FROM base WHERE "candidateKey" IN (${Prisma.join([...keys])})`,
+    );
+    rows.push(...found.map((row) => ({ ...row, roleId })));
+  }
+  if (!rows.length) return new Map();
+  const roles = await tx.recruitingRole.findMany({
+    where: { id: { in: [...new Set(rows.map((row) => row.roleId))] } },
+    select: { id: true, currentRevisionId: true },
+  });
+  const revisions = new Map(roles.map((role) => [role.id, role.currentRevisionId]));
+  const profiles = await listRecruitingSavedProfiles(tx, actor, [
+    ...new Set(rows.map((row) => row.candidateKey)),
+  ]);
+  return new Map(
+    rows.filter((row) => revisions.has(row.roleId)).map((row) => [
+      sourcedPersonKey(row.roleId, row.candidateKey),
+      RecruitingRoleCandidateSchema.parse({
+        key: `sourced:${row.candidateKey}`,
+        name: row.name,
+        title: row.title,
+        location: row.location,
+        email: null,
+        linkedinUrl: row.linkedinUrl,
+        shortlisted: row.shortlisted,
+        shortlistedAt: row.shortlistedAt,
+        crm: null,
+        sourced: {
+          candidateKey: row.candidateKey,
+          savedProfile: profiles.get(row.candidateKey) ?? null,
+          ranking: recruitingCandidateRanking({
+            source: row.reviewerRoleRevisionId ? "exa" : "none",
+            roleRevisionId: row.reviewerRoleRevisionId,
+            sourceEffectId: row.reviewerPageId,
+            ...(row.gradeProviderEffectId
+              ? { providerEffectId: row.gradeProviderEffectId, reason: row.gradeReason }
+              : {}),
+            currentRoleRevisionId: revisions.get(row.roleId)!,
+            grade: row.reviewerGrade,
+            score: row.reviewerScore === null ? null : Number(row.reviewerScore),
+          }),
+          score: null,
+          rank: null,
+          tier: null,
+          matchSummary: null,
+          criteria: [],
+        },
+      }),
+    ]),
+  );
+}
+
+type SourcedRow = {
+  candidateKey: string;
+  name: string | null;
+  title: string | null;
+  location: string | null;
+  linkedinUrl: string | null;
+  shortlisted: boolean;
+  shortlistedAt: string | null;
+  reviewerRoleRevisionId: string | null;
+  reviewerPageId: string | null;
+  reviewerGrade: string | null;
+  reviewerScore: number | null;
+  gradeProviderEffectId: string | null;
+  gradeReason: string | null;
+  providerPageId: string | null;
+  providerScore: number | null;
+  providerRoleRevisionId: string | null;
+};
 
 /** Canonical corrections first; then the existing complete-body/live-source preference and aliases. */
 function corpus(actor: Actor, scope = Prisma.empty, roleThreadId?: string) {
@@ -784,17 +817,30 @@ export async function readGlobalRecruitingInbox(
           : [{ roleId: row.role_id, addresses: row.addresses ?? [] }],
       ),
     );
-    const people = await Promise.all(
-      page.map((row, index) => {
-        // A person is saved for a role; mail sent outside one names only its address.
-        if (row.conversation_id) return null;
-        const email = emails[index]!;
-        const candidateKey =
-          email.candidateKey ??
-          (row.addresses ?? []).map((address) => addressed.get(`${row.role_id}\u0000${address}`)).find(Boolean);
-        return savedPerson(tx, actor, row.role_id, candidateKey ? { ...email, candidateKey } : email, row.person, undefined, crmContacts);
+    // A person is saved for a role; mail sent outside one names only its address.
+    const named = page.map((row, index) => {
+      if (row.conversation_id) return null;
+      const email = emails[index]!;
+      const candidateKey =
+        email.candidateKey ??
+        (row.addresses ?? []).map((address) => addressed.get(`${row.role_id}\u0000${address}`)).find(Boolean);
+      return candidateKey ? { ...email, candidateKey } : email;
+    });
+    const sourced = await savedSourcedPeople(
+      tx,
+      actor,
+      page.flatMap((row, index) => {
+        const email = named[index];
+        if (!email || crmIdentityOf(email, row.person)) return [];
+        const candidateKey = email.candidateKey ?? (row.person ? RecruitingRoleCandidateSchema.safeParse(row.person).data?.sourced?.candidateKey : undefined);
+        return candidateKey ? [{ roleId: row.role_id, candidateKey }] : [];
       }),
     );
+    const people: (RecruitingRoleCandidate | null)[] = [];
+    for (const [index, row] of page.entries()) {
+      const email = named[index];
+      people.push(email ? await savedPerson(tx, actor, row.role_id, email, row.person, undefined, crmContacts, sourced) : null);
+    }
     await authorize?.();
     return {
       roles: roles.map((role) => ({
