@@ -31,3 +31,9 @@
 - [x] Exercise acknowledgement and full wording as separate visible messages through the original composer. Verify that a repeated final reply reuses the streamed identity. On PostgreSQL, read back both messages, replay the final reply and read again.
 - [x] Capture the actual document before and after a browser reload in the same simulated-customer journey, using Playwright's [page.reload](https://playwright.dev/docs/api/class-page#page-reload). Retain fresh-account evidence with `--keep-data` and skip global and per-play deletion. Include the ordinary roles question as a control.
 - [x] Document release requirements. Live execution remains with the existing release process. Keep the shared window exclusive, confirm the deployed revision before and after, and retain the release owner's previous healthy revision for rollback.
+
+## Isolated replay on a release build
+
+- [x] Reproduce the ordinary template play reaching the first account read without enrolling the fresh account or disabling connectors. Use a fake transport and operator only.
+- [x] Reuse the existing operator enrollment and integration restrictions in an explicit isolated Stage play outside the release canary. Refuse a missing route, non-test target, paid journey or reused account. Check the route before the first turn and preserve the global cleanup guard alongside the separate Stage login change.
+- [x] Run the enrollment tests, fresh-account transport controls, browser fixture and development checks. Keep the owner’s model cost and deployment checks separate.

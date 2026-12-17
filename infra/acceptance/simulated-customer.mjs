@@ -154,6 +154,12 @@ const option = (name, fallback) => {
   const index = args.indexOf(name);
   return index >= 0 && args[index + 1] !== undefined ? args[index + 1] : fallback;
 };
+const ISOLATED_STAGE = args.includes("--isolated-stage");
+if (ISOLATED_STAGE && (
+  !option("--journeys") || option("--journeys").includes(",") ||
+  ["--story", "--story-file", "--learned", "--learn", "--judge-saved", "--calibrate", "--sha"].some(flag => args.includes(flag))
+))
+  throw new Error("An isolated Stage replay requires a named, saved journey.");
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const { RAKAZO_EMAIL: OWNER_EMAIL, RAKAZO_PASSWORD: OWNER_PASSWORD } = process.env;
 const savedPlay = option("--judge-saved");
@@ -1105,9 +1111,10 @@ async function play(journey, label, owner, mailbox, out) {
   if (!journey.account) {
     const email = `kruit-sim-${journey.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
     const password = `Sim-${crypto.randomUUID()}`;
-    if (RELEASE_CANARY) releaseModelAccount("begin", email);
+    const enroll = RELEASE_CANARY || ISOLATED_STAGE;
+    if (enroll) releaseModelAccount("begin", email);
     const account = await owner.rpc("deployment/createAccount", { email, name: ACCOUNT_NAME, password });
-    if (RELEASE_CANARY) {
+    if (enroll) {
       releaseModelAccount("enroll", email, account.userId);
       if (process.env.RAKAZO_STAGE_MODEL_ENROLL_COMMAND) verifyModel = () => {
         try { releaseModelAccount("verify", email); }
@@ -1115,7 +1122,8 @@ async function play(journey, label, owner, mailbox, out) {
       };
     }
     await user.auth(email, password);
-    if (RELEASE_CANARY) await restrictReleaseIntegrations(user.rpc, account, email);
+    if (enroll) await restrictReleaseIntegrations(user.rpc, account, email);
+    if (ISOLATED_STAGE) verifyModel();
     credentials = [email, password];
   }
   const { rpc } = user;
@@ -2169,6 +2177,7 @@ async function forgetEarlierPlays(rpc, label) {
  * RAKAZO_KEEP_TEST_ACCOUNTS (comma-separated, e.g. accounts kept to trace a failure) stay.
  */
 async function removeIdleTestAccounts() {
+  if (KEEP_DATA) return;
   const keepPrefixes = [
     "kruit-sim-sender-",
     "kruit-sim-batch",
@@ -2368,13 +2377,6 @@ async function judge(journey, result, requests = []) {
   return verdict;
 }
 // --- Run, judge, report -------------------------------------------------------------------------
-const SHA =
-  option("--sha") ??
-  (await fetch(`${BASE}/ready`)
-    .then((response) => response.headers.get("x-rakazo-revision"))
-    .catch(() => null)) ??
-  "unknown";
-
 // The bar a recruiter would agree with: 8/10 or better, every goal met, and none of these.
 /** Kruit's reply times over a play: median and slowest first reply, slowest finish. */
 function latencyLine(turns) {
@@ -2763,8 +2765,21 @@ const plays = selected.flatMap((journey) =>
     sample: index + 1,
   })),
 );
+if (ISOLATED_STAGE) {
+  const { requireIsolatedStagePlay } = await import("./fixtures/stage-model-enrollment.mjs");
+  requireIsolatedStagePlay({ plays, ui: UI, keepData: KEEP_DATA, paid: PAID, gate: GATE });
+}
 if (RELEASE_CANARY && (plays.length !== 1 || !plays[0].journey.canary))
   throw new Error("--release-canary requires exactly one selected canary play");
+// Check the target before the first request. An isolated play records only a served revision.
+const SHA =
+  option("--sha") ??
+  (await fetch(`${BASE}/ready`, ISOLATED_STAGE ? { redirect: "error" } : undefined)
+    .then((response) => ISOLATED_STAGE && !response.ok ? null : response.headers.get("x-rakazo-revision"))
+    .catch(() => null)) ??
+  "unknown";
+if (ISOLATED_STAGE && !/^[a-f0-9]{40}$/.test(SHA))
+  throw new InfraError("The isolated Stage API did not return its full revision.");
 if (privateMailObservation && savedPlay) throw new Error("Mail observation requires a new play");
 if (savedPlay) {
   const file = path.resolve(savedPlay);
@@ -2805,7 +2820,7 @@ if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.ch
   throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
-if (!KEEP_DATA) await removeIdleTestAccounts();
+await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
 if (!MAILBOXES.length && !FRESH_SENDER) {

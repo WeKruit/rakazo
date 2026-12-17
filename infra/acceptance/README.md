@@ -93,7 +93,15 @@ Unless `--keep-data` is set, the simulated customer first removes example.com te
 Fixture accounts named in the run's environment stay; to keep others (an account kept to trace a
 failure), list their email prefixes in `RAKAZO_KEEP_TEST_ACCOUNTS`, comma-separated.
 For an isolated main-chat check use `--ui --journeys main-chat-post-interview-template --samples 1 --keep-data`.
-It uses a fresh account and retains it. Reused-account scenarios may still reset their own
+It uses a fresh account and retains it. For the release operator’s isolated Stage replay, add
+`--isolated-stage` to those options. Select one saved UI journey with a fresh account and no
+paid actions, mailbox or sends. Use the test target with the API and browser origin matching
+`RAKAZO_TEST_URL` and `RAKAZO_TEST_ORIGIN`. Both the existing stage enrollment operator
+(`RAKAZO_STAGE_MODEL_ENROLL_COMMAND`) and the simulator route (`RAKAZO_SIM_MODEL_COMMAND`)
+must be configured. Confirm spending authorization separately. The play verifies the operator
+route and disabled connectors before the first turn. It issues no release canary receipt.
+
+Reused-account scenarios may still reset their own
 conversation, memory, and pending actions during setup. Use a fresh-account journey when shared
 fixtures must stay untouched.
 
