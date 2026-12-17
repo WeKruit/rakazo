@@ -393,6 +393,8 @@ database("saved Interview reads (local PostgreSQL)", () => {
         interview("tomorrow", 22),
         interview("tomorrow-off", 21, { status: "cancelled" }),
         interview("tomorrow-nobody", 23, { candidateKey: undefined }),
+        // The plan a booking came from, before the read matches it to the calendar event.
+        interview("plan:tomorrow", 22.5),
         interview("next-week", 24 * 7),
         interview("soon", 1),
       ),

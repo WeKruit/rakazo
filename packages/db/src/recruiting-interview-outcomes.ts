@@ -164,6 +164,9 @@ export async function endedInterviewsWithoutOutcome(
           AND m."clientNonce" = 'interview-ended:' || e."roleId" || ':' || e."eventId"
       )
       AND e.event->>'kind' = 'event'
+      -- A calendar event, not the interview plan it was booked from (saved as "plan:<id>" until
+      -- the read matches the booking): one interview is asked about once.
+      AND e."eventId" NOT LIKE 'plan:%'
       AND (e.event->>'candidateKey' IS NOT NULL OR e.event->>'candidateEmail' IS NOT NULL)
       AND COALESCE(e.event->>'status', '') NOT IN ('cancelled', 'failed')
       AND e.event->>'end' IS NOT NULL
@@ -238,6 +241,8 @@ export async function interviewsStartingBetween(
     JOIN threads t ON t.id = r."threadId" AND t."spaceId" = e."spaceId"
       AND t."userId" = e."userId" AND t."activeRecruitingRoleId" = e."roleId"
     WHERE e.event->>'kind' = 'event'
+      -- Only the calendar event: its plan row ("plan:<id>") would notice the same interview twice.
+      AND e."eventId" NOT LIKE 'plan:%'
       AND (e.event->>'candidateKey' IS NOT NULL OR e.event->>'candidateEmail' IS NOT NULL)
       AND COALESCE(e.event->>'status', '') NOT IN ('cancelled', 'failed')
       AND e.event->>'start' IS NOT NULL
