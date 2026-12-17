@@ -2994,6 +2994,13 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             } else if (await isBackgroundRun(deps.prisma, event.runId, backgroundRunCache)) {
               if (!shouldForwardBackgroundThreadEvent(event)) continue;
             }
+            // Tool receipts and read artifacts belong to the audit, never the conversation.
+            if (
+              event.type === "effect.recorded" ||
+              event.type === "effect.reconciled" ||
+              event.type === "recruiting.read"
+            )
+              continue;
             yield await projectRecruitingApprovalEvent(
               deps.prisma,
               context.actor,

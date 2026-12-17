@@ -27,7 +27,6 @@ import {
   projectMessages,
   resolveGroupTargetBotIds,
   recruitingBotKey,
-  runFailureError,
   takesPersonMessages,
 } from "@rakazo/core";
 import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
@@ -60,6 +59,7 @@ import {
 import { resolveBusyBotName, toComputerStatus } from "./computer-status.js";
 import { withSerializableRetry } from "./serializable-retry.js";
 import { includeWaitingAskMessages, loadMessagePage } from "./thread-message-pages.js";
+import { threadFailure } from "./thread-presentation.js";
 import { loadBackgroundWorkTiming } from "./thread-work-timing.js";
 
 export {
@@ -727,11 +727,7 @@ function mapRun(run: {
     routineId: run.routineId ?? null,
     modelProvider: run.modelProvider,
     modelId: run.modelId,
-    // Same display clamp as live run.failed events so a huge stored error cannot bypass it.
-    error:
-      run.status === "failed"
-        ? runFailureError({ type: "run.failed", payload: { error: run.error } })
-        : run.error,
+    error: run.status === "failed" ? threadFailure(run.error) : null,
     startedAt: run.startedAt?.toISOString() ?? null,
     completedAt: run.completedAt?.toISOString() ?? null,
     createdAt: run.createdAt.toISOString(),
