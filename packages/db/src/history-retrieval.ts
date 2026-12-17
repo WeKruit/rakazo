@@ -9,6 +9,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
+import { isStageModelAccount } from "./stage-model-account.js";
 
 /** Only the executor supplies scope; tool arguments cannot widen it. */
 export interface HistoryScope {
@@ -30,9 +31,22 @@ const similarity = (vector: number[]) =>
   Prisma.sql`(SELECT sum(a * b) FROM unnest(e.embedding, ${vector}::float8[]) AS v(a, b))`;
 
 /** Embed the query, or null when there is no embedder or it fails: search must not fail on it. */
-async function queryVector(embed: HistoryQueryEmbedder | undefined, query: string) {
+async function queryVector(
+  prisma: PrismaClient,
+  userId: string,
+  embed: HistoryQueryEmbedder | undefined,
+  query: string,
+) {
   if (!embed) return null;
   try {
+    // A miss is the only history read that can spend outside the model lease.
+    if (process.env.MODAL_ENVIRONMENT === "test") {
+      const owner = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      });
+      if (!owner?.email || isStageModelAccount(owner.email)) return null;
+    }
     return await embed(query);
   } catch {
     return null;
@@ -409,7 +423,7 @@ async function searchMine(
   // paraphrase often shares a stray word with an unrelated message, which must not hide the one
   // that means the same (first page only; ranked results have no cursor).
   const fullMiss = !rows.length && !before;
-  const vector = fullMiss ? await queryVector(embed, query) : null;
+  const vector = fullMiss ? await queryVector(prisma, scope.userId, embed, query) : null;
   const meaningRows = vector
     ? await prisma.$queryRaw<Array<MineRow>>(Prisma.sql`
         SELECT * FROM (
@@ -598,7 +612,7 @@ async function searchConversation(
     ORDER BY m.seq DESC LIMIT ${limit + 1}
   `);
   // No message shares the words: rank this conversation by meaning instead (no cursor).
-  const meaning = !rows.length ? await queryVector(embed, query) : null;
+  const meaning = !rows.length ? await queryVector(prisma, scope.userId, embed, query) : null;
   if (meaning)
     rows.push(
       ...(await prisma.$queryRaw<HistoryRow[]>(Prisma.sql`
