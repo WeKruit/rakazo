@@ -253,8 +253,32 @@ test("one new private Tab fixture shares the active test lease and loses provide
       await assert.rejects(invoke("restrict", scoped), /Release integrations changed/);
       assert.deepEqual(await slots(), custom);
       await db.query("UPDATE mcp_servers SET endpoint=$1 WHERE id=$2", ["https://example.test/people-search", search]);
+      if (label === "memory") {
+        // OAuth is still uncommitted when restriction starts. Wait for the competing
+        // statement to block on this transaction before making the link visible.
+        const beforeOAuth = await slots();
+        await db.query("BEGIN");
+        await db.query(`INSERT INTO mcp_oauth_sessions
+          (id,"userId","spaceId","serverId",endpoint,"redirectUri","oauthCiphertext")
+          VALUES ($1,$1,$1,$2,'https://example.test','https://example.test/back','fixture')`,
+          [id, search]);
+        const restriction = invoke("restrict", scoped).then(() => null, error => error);
+        try {
+          const deadline = Date.now() + 4500;
+          while (!(await db.query(`SELECT 1 FROM pg_locks
+            WHERE NOT granted AND transactionid=pg_current_xact_id()::xid`)).rowCount) {
+            assert.ok(Date.now() < deadline, "Restriction must wait for the concurrent link");
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+        } finally {
+          await db.query("COMMIT");
+        }
+        assert.match(String(await restriction), /Release integrations changed/);
+        assert.deepEqual(await slots(), beforeOAuth);
+        await db.query("DELETE FROM mcp_oauth_sessions WHERE id=$1", [id]);
+      }
       await invoke("restrict", scoped);
-      await invoke("verify", scoped);
+      await Promise.all([invoke("verify", scoped), invoke("verify", scoped)]);
       const restricted = await slots();
       assert.equal(restricted.length, slugs.length);
       assert.ok(restricted.every(row => !row.enabled && row.endpoint === null && row.revision === 2));
