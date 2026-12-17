@@ -1145,7 +1145,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(displayed.latestSource?.report?.fields.length).toBeGreaterThan(0);
     const notify = vi.fn();
     const projection = projectRecruitingCandidateProfiles(
-      { prisma, events: { notify } },
+      { prisma, events: { notify, wakeSessions: vi.fn(async () => {}) } },
       { pageEffectId: saving.id },
       fetchPhoto,
     );
@@ -1277,13 +1277,15 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     });
     const revokedFetch = vi.fn();
     const revokedNotify = vi.fn();
+    const revokedWake = vi.fn(async () => {});
     await projectRecruitingCandidateProfiles(
-      { prisma, events: { notify: revokedNotify } },
+      { prisma, events: { notify: revokedNotify, wakeSessions: revokedWake } },
       { pageEffectId: saving.id },
       revokedFetch,
     );
     expect(revokedFetch).not.toHaveBeenCalled();
     expect(revokedNotify).not.toHaveBeenCalled();
+    expect(revokedWake).not.toHaveBeenCalled();
     expect(
       await prisma.recruitingSavedProfile.findUniqueOrThrow({ where: { id: full.id } }),
     ).toEqual(beforeRevocationRetry);
