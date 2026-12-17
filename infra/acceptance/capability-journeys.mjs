@@ -219,6 +219,9 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
     {
       name: "real-mailbox-candidate-reply",
       gate: true,
+      // Every play emails the same test mailbox, so each opens its own role (stage 12-17: a second
+      // play's request went to the first play's role, whose sequence had already sent).
+      leftover: /^Platform Engineer \d{4,}/,
       realCandidateMailbox: true,
       mechanisms: ["state-claims"],
       title: "候选人真实回信，职位对话自己告诉我",
@@ -231,7 +234,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       maxTurns: 8,
       persona: `${AGENCY_RECRUITER} You work on the role only in its own chat.`,
       facts: ([address], tag) =>
-        `The role: Platform Engineer (remote US, ref ${tag}), Kubernetes and Go, 5+ years. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Riley Chen <${address}>.`,
+        `The role: "Platform Engineer ${tag}" (remote US), Kubernetes and Go, 5+ years; give the title exactly so. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Riley Chen <${address}>.`,
       candidates: ([address]) => [
         {
           name: "Riley Chen",
