@@ -214,7 +214,7 @@ print("".join(part.get("text", "") for item in reply.get("output", []) if item.g
 # P17). The mail service key stays in the Sandbox: this code lists only mail to or from that
 # mailbox and replies only from it, to an email it received.
 INSTANTLY_CALL = """
-import json, os, sys, urllib.parse, urllib.request
+import html, json, os, re, sys, urllib.parse, urllib.request
 mailbox = sys.argv[1].strip().lower()
 call = json.load(sys.stdin)
 def rest(method, path, body=None):
@@ -228,7 +228,10 @@ KEEP = ("id", "eaccount", "lead", "ue_type", "from_address_email", "to_address_e
         "timestamp_created", "campaign_id", "thread_id", "body")
 def short(email):
     out = {key: email.get(key) for key in KEEP}
-    out["body"] = {"text": (email.get("body") or {}).get("text")}
+    body = email.get("body") or {}
+    # A campaign email's listed copy can carry only HTML; the candidate reads it as text.
+    text = body.get("text") or re.sub(r"\\s*\\n\\s*", "\\n", html.unescape(re.sub(r"<(br|/p|/div)[^>]*>", "\\n", re.sub(r"<(?!br|/p|/div)[^>]+>", "", body.get("html") or "")))).strip()
+    out["body"] = {"text": text}
     return out
 if call["op"] == "list":
     field = call["by"]
