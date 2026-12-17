@@ -1,6 +1,7 @@
 // Runs inside the shared test container. One loopback gateway and one fixed ceiling per wave.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -121,10 +122,48 @@ if (action === "start" || action === "start-tab") {
              AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o."userId"=$1 AND o."spaceId"<>s.id)
            FOR SHARE OF s,m`, [argument, spaceId]);
       assert.equal(membership.rowCount, 1, "Requires this new account’s own single private space");
-      if (action === "verify") {
-        const enabled = await client.query('SELECT 1 FROM mcp_servers WHERE "userId"=$1 AND "spaceId"=$2 AND enabled LIMIT 1 FOR SHARE',
-          [argument, spaceId]);
-        assert.equal(enabled.rowCount, 0, "Release integrations changed");
+      if (!tab && route.tabCap !== undefined) {
+        // Leased quick gates only. Profile readers select by endpoint even on a disabled
+        // slot. Restrict only untouched services signed by the recruiting bootstrap.
+        if (action === "restrict" && existsSync(spacePin)) throw new Error("EEXIST: space already pinned");
+        const scope = [argument, spaceId];
+        const changed = "Release integrations changed";
+        const preset = "recruiting-defaults-" +
+          createHash("sha256").update(JSON.stringify([spaceId, argument])).digest("hex");
+        const installed = await client.query(`SELECT config->'services' AS services FROM capability_installs
+          WHERE "userId"=$1 AND "spaceId"=$2 AND id=$3 AND kind='plugin' AND source='builtin:recruiting'
+            AND version='1' AND config->>'schemaVersion'='1' AND "secretId" IS NULL
+            AND NOT EXISTS (SELECT 1 FROM deployment_settings WHERE "ownerUserId"=$1) FOR SHARE`,
+          [...scope, preset]);
+        const services = installed.rows[0]?.services;
+        const required = ["people-search", "fullenrich", "instantly"];
+        assert.ok(required.every(slug => services?.[slug]?.id), changed);
+        const servers = await client.query(`SELECT id,slug,enabled,endpoint,revision,
+          ("secretId" IS NULL AND transport='streamable_http' AND command IS NULL AND args='[]'::jsonb
+           AND env='{}'::jsonb AND headers='{}'::jsonb
+           AND NOT EXISTS (SELECT 1 FROM mcp_oauth_sessions WHERE "serverId"=s.id)) AS plain
+          FROM mcp_servers s WHERE "userId"=$1 AND "spaceId"=$2 FOR UPDATE`, scope);
+        assert.equal(servers.rowCount, Object.keys(services).length, changed);
+        for (const row of servers.rows) {
+          assert.ok(row.plain && (required.includes(row.slug) || row.slug === "recruiting-crm")
+            && services[row.slug]?.id === row.id, changed);
+          if (action === "verify") {
+            assert.ok(!row.enabled && row.endpoint === null && row.revision === 2, changed);
+          } else {
+            // Match serviceSignature in packages/db/src/recruiting-bootstrap.ts.
+            const signature = createHash("sha256")
+              .update(JSON.stringify(["streamable_http", row.endpoint, null, [], {}, {}, null, true, 1]))
+              .digest("hex");
+            assert.ok(row.endpoint && row.enabled && row.revision === 1
+              && services[row.slug].signature === signature, changed);
+          }
+        }
+        if (action === "restrict") {
+          const result = await client.query(`UPDATE mcp_servers SET enabled=false, endpoint=NULL,
+            revision=revision+1, "updatedAt"=now() WHERE "userId"=$1 AND "spaceId"=$2
+            AND id=ANY($3::text[]) AND "secretId" IS NULL`, [...scope, servers.rows.map(row => row.id)]);
+          assert.equal(result.rowCount, servers.rowCount, changed);
+        }
       } else if (!tab) {
         await client.query('UPDATE mcp_servers SET enabled=false,revision=revision+1,"updatedAt"=now() WHERE "userId"=$1 AND "spaceId"=$2 AND enabled',
           [argument, spaceId]);

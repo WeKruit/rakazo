@@ -215,9 +215,53 @@ test("one new private Tab fixture shares the active test lease and loses provide
         VALUES ($1,$1,$1,$1,'owner',now()) ON CONFLICT ("spaceId","userId") DO NOTHING`,
         [id],
       );
-      await invoke("restrict", [...gate, id]);
       const scoped = [...gate, id];
+      const services = {};
+      const slots = async () => (await db.query(
+        'SELECT id,enabled,endpoint,"secretId",revision FROM mcp_servers WHERE "userId"=$1 ORDER BY id',
+        [id],
+      )).rows;
+      const slugs = ["people-search", "fullenrich", "instantly"];
+      if (label === "memory") slugs.push("recruiting-crm");
+      for (const slug of slugs) {
+        const endpoint = `https://example.test/${slug}`;
+        const signature = createHash("sha256")
+          .update(JSON.stringify(["streamable_http", endpoint, null, [], {}, {}, null, true, 1]))
+          .digest("hex");
+        services[slug] = { id: id + slug, signature };
+        await db.query(
+          `INSERT INTO mcp_servers(id,"spaceId","userId",slug,name,transport,endpoint,"updatedAt")
+           VALUES ($1,$2,$2,$3,$3,'streamable_http',$4,now())`,
+          [id + slug, id, slug, endpoint],
+        );
+      }
+      await db.query(
+        `INSERT INTO capability_installs(id,"spaceId","userId",kind,source,name,version,config)
+         VALUES ($3,$1,$1,'plugin','builtin:recruiting','Recruiting defaults','1',$2)`,
+        [id, { schemaVersion: 1, services }, "recruiting-defaults-" +
+          createHash("sha256").update(JSON.stringify([id, id])).digest("hex")],
+      );
+      await db.query(`INSERT INTO secrets(id,"userId","spaceId",kind,ciphertext)
+        VALUES ($1,$1,$1,'mcp','fixture')`, [id]);
+      const search = id + "people-search";
+      await db.query('UPDATE mcp_servers SET "secretId"=$1 WHERE id=$2', [id, search]);
+      const personal = await slots();
+      await assert.rejects(invoke("restrict", scoped), /Release integrations changed/);
+      assert.deepEqual(await slots(), personal);
+      await db.query(`UPDATE mcp_servers SET "secretId"=NULL,endpoint='https://custom.example.test' WHERE id=$1`, [search]);
+      const custom = await slots();
+      await assert.rejects(invoke("restrict", scoped), /Release integrations changed/);
+      assert.deepEqual(await slots(), custom);
+      await db.query("UPDATE mcp_servers SET endpoint=$1 WHERE id=$2", ["https://example.test/people-search", search]);
+      await invoke("restrict", scoped);
       await invoke("verify", scoped);
+      const restricted = await slots();
+      assert.equal(restricted.length, slugs.length);
+      assert.ok(restricted.every(row => !row.enabled && row.endpoint === null && row.revision === 2));
+      await db.query("UPDATE mcp_servers SET endpoint=$1 WHERE id=$2", ["https://example.test/people-search", search]);
+      await assert.rejects(invoke("verify", scoped), /Release integrations changed/);
+      assert.notDeepEqual(await slots(), restricted);
+      await db.query("UPDATE mcp_servers SET endpoint=NULL WHERE id=$1", [search]);
       await assert.rejects(invoke("verify", gate), /space binding/);
       await assert.rejects(invoke("verify", [...gate, owner]), /space/);
       const pinned = await readFile(spacePin(id));
