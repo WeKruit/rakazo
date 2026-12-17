@@ -10,7 +10,7 @@ function controlledActor(email: string) {
   const id = address.slice(0, -"@example.com".length);
   const prefix = "kruit-sim-tab-qa-";
   if (id.startsWith(prefix)) return /^\d{13}-[a-f0-9]{16}$/.test(id.slice(prefix.length));
-  return ["kruit-sim-memory-", "kruit-sim-template-then-send-"].some(
+  return ["kruit-sim-leased-memory-", "kruit-sim-leased-template-then-send-"].some(
     (gate) => id.startsWith(gate) && /^\d{13}-[a-z0-9]{1,4}$/.test(id.slice(gate.length)),
   );
 }

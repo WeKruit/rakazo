@@ -32,8 +32,8 @@ it("routes only the enrolled stage identity to loopback and fails closed on a co
 
 it.each([
   "tab-qa-1900000000000-aaaaaaaaaaaaaaaa",
-  "memory-1900000000000-m123",
-  "template-then-send-1900000000000-c123",
+  "leased-memory-1900000000000-m123",
+  "leased-template-then-send-1900000000000-c123",
 ])("refuses deployment fallback at launch and on reuse for %s", async (actor) => {
   const dir = await mkdtemp(join(tmpdir(), "actor-lease-"));
   const stage = { MODAL_ENVIRONMENT: "test", DATA_DIR: dir };
@@ -130,6 +130,8 @@ it.each([
     await expect(sessionOwner(db, "missing", stage)).rejects.toThrow(/account/);
     for (const email of [
       "normal@example.com",
+      "kruit-sim-memory-1900000000000-m123@example.com",
+      "kruit-sim-template-then-send-1900000000000-c123@example.com",
       account.email.replace("@example.com", "@example.org"),
       "kruit-sim-sender-1900000000000-abcd@example.com",
     ]) {
