@@ -456,21 +456,21 @@ else
 fi
 # Standard 11: an integration whose code this release changes is proven against the real provider
 # on stage (user card 12-16: paid integration checks run only when their code changes). Each line:
-# name, the code that reaches it, the journey that plays it. Their results are kept in one history
+# name; the code that reaches it (a regex, so fields are split on ';'); the journey that plays it. Their results are kept in one history
 # beside the releases: once a journey has passed in two of these runs it guards its code, and a
 # later failure stops the release (no test-passed receipt, so production refuses it). A journey
 # that has not passed twice yet, or a play the environment broke, is a warning (user 12-17: a
 # release must not bring back a failure we already fixed).
 ON_CHANGE="$WORK/on-change-journeys"
-while IFS='|' read -r NAME PATHS JOURNEY; do
+while IFS=';' read -r NAME PATHS JOURNEY; do
   if [ "${RELEASE_ROLLBACK:-}" != 1 ] && [ "$TARGET" = test ] && [ "$LIVE" != unknown ] \
     && git -C "$REPO" diff --name-only "$LIVE" "$SHA" -- . 2>/dev/null | grep -v '\.test\.' | grep -qE "$PATHS" \
     && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
     mkdir -p "$ON_CHANGE"
     code=0
     RAKAZO_URL="$URL" RAKAZO_ORIGIN="$ORIGIN" \
-      node "$DIR/infra/acceptance/simulated-customer.mjs" --journeys "$JOURNEY" --paid --gate \
-        --history "$ON_CHANGE" --samples 1 --out "$ON_CHANGE/$NAME-$SHORT" \
+      python3 "$DIR/infra/modal/branch_backend.py" --deployed --minutes 30 -- --journeys "$JOURNEY" \
+        --paid --gate --history "$ON_CHANGE" --samples 1 --out "$ON_CHANGE/$NAME-$SHORT" \
         < /dev/null > "$WORK/$NAME-$SHORT.log" 2>&1 || code=$?
     case $code in
       0) log "$NAME ok (or not yet guarding: see $ON_CHANGE/$NAME-$SHORT/summary.md)" ;;
@@ -481,9 +481,9 @@ while IFS='|' read -r NAME PATHS JOURNEY; do
     log "$NAME check skipped: no change to its code in this release"
   fi
 done <<'INTEGRATION_CHECKS'
-page-reader|^packages/adapters/src/web/|read-input-ashby-embed
-contact-lookup|^packages/adapters/src/recruiting/candidates/contact-lookup|find-email-lookup
-open-role|^packages/(adapters/src/(agent-session/(tools/recruiting/research|claude-peers)|recruiting/search/open-request-at-stop)|db/src/recruiting-request-progress|contracts/src/recruiting-request-progress)|open-role-save-requirements
+page-reader;^packages/adapters/src/web/;read-input-ashby-embed
+contact-lookup;^packages/adapters/src/recruiting/candidates/contact-lookup;find-email-lookup
+open-role;^packages/(adapters/src/(agent-session/(tools/recruiting/research|claude-peers)|recruiting/search/open-request-at-stop)|db/src/recruiting-request-progress|contracts/src/recruiting-request-progress);open-role-save-requirements
 INTEGRATION_CHECKS
 # Account-level pages must read actual product and CRM records after deployment.
 if [ "$GLOBAL_CHECK" = 1 ]; then
@@ -497,6 +497,26 @@ else
   log "WARN global recruiting check skipped: set RAKAZO_GLOBAL_FIXTURES and a sign-in"
 fi
 [ "$TARGET" = test ] && staging_journeys "$DIR" staging-quick
+# The free release-gate journeys (gate: true), on every test deploy: each is a failure a recruiter
+# met, saved with its source. Once a journey has passed in two of these runs, its failure stops
+# the release here (no test-passed receipt). Mail journeys need RAKAZO_SIM_RECIPIENTS and the stage
+# sender fixture (RAKAZO_MAILBOX_EMAIL/PASSWORD) in the environment; without them they print
+# "skipping" and do not guard. Model calls run in a Modal sandbox (branch_backend.py --deployed).
+if [ "$TARGET" = test ] && [ "${RELEASE_ROLLBACK:-}" != 1 ] && [ -n "${RAKAZO_EMAIL:-}" ] \
+  && [ -n "${RAKAZO_PASSWORD:-}" ]; then
+  GATE_HISTORY="$WORK/gate-journeys"; mkdir -p "$GATE_HISTORY"
+  code=0
+  RAKAZO_URL="$URL" RAKAZO_ORIGIN="$ORIGIN" \
+    python3 "$DIR/infra/modal/branch_backend.py" --deployed --minutes 90 -- --gate \
+      --history "$GATE_HISTORY" --samples 2 --out "$GATE_HISTORY/$SHORT" \
+      < /dev/null > "$WORK/gate-$SHORT.log" 2>&1 || code=$?
+  case $code in
+    0) log "gate journeys: $(head -1 "$GATE_HISTORY/$SHORT/summary.md" 2>/dev/null)" ;;
+    1) cat "$GATE_HISTORY/$SHORT/summary.md" 2>/dev/null | head -20
+       die "a gate journey that passed twice before failed on $SHORT (log: $WORK/gate-$SHORT.log); not marked as passed" ;;
+    *) log "WARN gate journeys did not run (environment; log: $WORK/gate-$SHORT.log)" ;;
+  esac
+fi
 for _ in $(seq 1 40); do [ "$(containers)" = 1 ] && break; sleep 3; done
 [ "$(containers)" = 1 ] || die "more than one container after deploy"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/health")" = 200 ] || die "/health not 200"
