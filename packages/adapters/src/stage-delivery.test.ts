@@ -28,6 +28,12 @@ it("checks the exact domain of every envelope recipient", () => {
   vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "false");
   expect(() => requireInternalRecipients(["a@example.com"])).not.toThrow();
 });
+it("also allows exactly the one named test mailbox that replies as a candidate", () => {
+  vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ALSO", "Candidate@Test-Mailbox.example");
+  expect(() => requireInternalRecipients(["candidate@test-mailbox.example", "qa@wekruit.com"])).not.toThrow();
+  for (const outside of ["other@test-mailbox.example", "candidate+x@test-mailbox.example", "a@example.com"])
+    expect(() => requireInternalRecipients([outside])).toThrow();
+});
 it("reads all campaign pages before activation and rejects a mixed batch before enrollment", async () => {
   const calls: string[] = [];
   const rest = instantlyRest(
