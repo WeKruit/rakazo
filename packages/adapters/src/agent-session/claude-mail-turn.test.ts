@@ -317,7 +317,7 @@ it("opens a new session in the recruiter's screen language before its first turn
     const id = await next();
     yield { ...success(id), result: "On it." };
   });
-  expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: "Simplified Chinese" });
+  expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
 });
 
 it("starts a new run for an input whose earlier run already ended", async () => {
@@ -714,7 +714,7 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
       const config = native.query.mock.calls.at(-1)![0].options;
       expect(config.systemPrompt).toContain("screen language (Chinese)");
       // Claude Code's own response-language setting carries the screen language too.
-      expect(config.settings).toEqual({ language: "Simplified Chinese" });
+      expect(config.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
       const toolName = "mcp__recruiting__mail__reply_to_email";
       // The SDK invokes all matching PreToolUse hooks together.
       const hooks = config.hooks.PreToolUse
