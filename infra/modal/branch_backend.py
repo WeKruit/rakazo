@@ -210,6 +210,72 @@ print("".join(part.get("text", "") for item in reply.get("output", []) if item.g
 """
 
 
+# The one test mailbox of our own that answers as a candidate on stage (user decision 2026-12-17,
+# P17). The mail service key stays in the Sandbox: this code lists only mail to or from that
+# mailbox and replies only from it, to an email it received.
+INSTANTLY_CALL = """
+import json, os, sys, urllib.parse, urllib.request
+mailbox = sys.argv[1].strip().lower()
+call = json.load(sys.stdin)
+def rest(method, path, body=None):
+    request = urllib.request.Request("https://api.instantly.ai/api/v2" + path, method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"authorization": "Bearer " + os.environ["INSTANTLY_API_KEY"], "content-type": "application/json"})
+    return json.load(urllib.request.urlopen(request, timeout=60))
+KEEP = ("id", "eaccount", "lead", "ue_type", "from_address_email", "to_address_email_list", "subject",
+        "timestamp_created", "campaign_id", "thread_id", "body")
+def short(email):
+    out = {key: email.get(key) for key in KEEP}
+    out["body"] = {"text": (email.get("body") or {}).get("text")}
+    return out
+if call["op"] == "list":
+    field = call["by"]
+    if field not in ("lead", "eaccount"):
+        sys.exit("list by lead or eaccount")
+    query = urllib.parse.urlencode({field: mailbox, "limit": 50})
+    items = rest("GET", "/emails?" + query).get("items", [])
+    print(json.dumps([short(email) for email in items if mailbox in (str(email.get("lead", "")).lower(), str(email.get("eaccount", "")).lower())]))
+elif call["op"] == "answer":
+    # The candidate answers the role's email it was sent: in its own copy's thread when the mail
+    # service lists that copy, else as a single send back to the role mailbox with "Re:" subject.
+    role_email = rest("GET", "/emails/" + urllib.parse.quote(call["role_email_id"]))
+    if str(role_email.get("lead", "")).lower() != mailbox or role_email.get("ue_type") not in (1, 3):
+        sys.exit("answer only an email the role sent to this mailbox")
+    role_mailbox = str(role_email["eaccount"]).lower()
+    subject = "Re: " + str(role_email.get("subject") or "").removeprefix("Re: ")
+    text = call["text"]
+    html = "<p>" + text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\\n", "<br />") + "</p>"
+    own = [email for email in rest("GET", "/emails?" + urllib.parse.urlencode({"eaccount": mailbox, "limit": 50})).get("items", [])
+           if email.get("ue_type") == 2 and str(email.get("eaccount", "")).lower() == mailbox
+           and str(email.get("from_address_email", "")).lower() == role_mailbox
+           and str(email.get("subject") or "").removeprefix("Re: ") == str(role_email.get("subject") or "").removeprefix("Re: ")]
+    if own:
+        rest("POST", "/emails/reply", {"reply_to_uuid": own[0]["id"], "eaccount": mailbox, "subject": subject,
+                                       "body": {"text": text, "html": html}})
+        print(json.dumps({"path": "reply"}))
+    else:
+        rest("POST", "/emails/test", {"eaccount": mailbox, "to_address_email_list": role_mailbox, "subject": subject,
+                                      "body": {"html": html}})
+        print(json.dumps({"path": "send"}))
+else:
+    sys.exit("unknown operation")
+"""
+
+
+def instantly_call(sandbox_id, mailbox):
+    """The candidate mailbox command: one JSON call on stdin, its JSON answer on stdout."""
+    import modal
+    process = modal.Sandbox.from_id(sandbox_id).exec("python3", "-c", INSTANTLY_CALL, mailbox)
+    process.stdin.write(sys.stdin.read().encode())
+    process.stdin.write_eof()
+    process.stdin.drain()
+    out = process.stdout.read()
+    if process.wait() != 0:
+        sys.exit(process.stderr.read()[-300:])
+    sys.stdout.write(out)
+    return 0
+
+
 def model_call(sandbox_id):
     """The simulated customer's model command: the prompt on stdin, the reply on stdout."""
     import modal
@@ -303,13 +369,19 @@ def main(argv):
         # that RAKAZO_URL/RAKAZO_EMAIL/RAKAZO_PASSWORD name (staging after a release).
         app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
         seconds = 360 if "--judge-saved" in own else minutes * 60
+        # A stage play whose candidate is the named test mailbox also reaches the mail service.
+        mailbox = os.environ.get("RAKAZO_SIM_CANDIDATE_MAILBOX", "").strip()
         sandbox = modal.Sandbox.create(
             "sleep", str(seconds), app=app, image=modal.Image.debian_slim(python_version="3.11"),
-            timeout=seconds + 60, outbound_domain_allowlist=MODEL_HOSTS,
+            timeout=seconds + 60,
+            outbound_domain_allowlist=MODEL_HOSTS + (["api.instantly.ai"] if mailbox and "--deployed" in own else []),
             secrets=[modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)])
         try:
             env = {**os.environ, "RAKAZO_SIM_MODEL_COMMAND":
                    f"python3 {Path(__file__).resolve()} --model-call {sandbox.object_id}"}
+            if mailbox and "--deployed" in own:
+                env["RAKAZO_SIM_CANDIDATE_MAIL_COMMAND"] = (
+                    f"python3 {Path(__file__).resolve()} --instantly-call {sandbox.object_id} {mailbox}")
             if "--judge-saved" in own:
                 source = Path(own[own.index("--judge-saved") + 1]).resolve(strict=True)
                 plays = ["--judge-saved", str(source), "--out", str(source.parent)]
@@ -469,6 +541,8 @@ if __name__ == "__main__":
         sys.exit(inside_restart_cards(float(sys.argv[2])))
     if sys.argv[1:] == ["--inside"]:
         inside()
+    if sys.argv[1:2] == ["--instantly-call"]:
+        sys.exit(instantly_call(sys.argv[2], sys.argv[3]))
     if sys.argv[1:2] == ["--model-call"]:
         sys.exit(model_call(sys.argv[2]))
     sys.exit(main(sys.argv[1:]))

@@ -38,6 +38,7 @@ import { observeReportingResults, recordSubsetCards, reportingObservationProblem
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
 import { filesPostedSince, remindersMadeSince } from "./fixtures/play-records.mjs";
 import { observeRecipientInboxes } from "./fixtures/candidate-google-mail.mjs";
+import { candidateTestMailbox } from "./fixtures/candidate-test-mailbox.mjs";
 import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
 import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
@@ -186,9 +187,16 @@ const SHARED = { batch: BATCH, onboarded: ONBOARDED, restored: RESTORED, realCal
 // emulated mailbox ("sender{n}@…"), so no play reads another's roles or sends.
 // A branch backend serves the emulated mail; without an address pattern given, its mailboxes are used.
 let FRESH_SENDER = process.env.RAKAZO_FRESH_SENDER;
+// The one test mailbox of ours that answers as a candidate on the shared stage (P17 names it). Its
+// mail service calls run in the play's Sandbox (branch_backend.py --deployed sets the command).
+const CANDIDATE_MAILBOX = (process.env.RAKAZO_SIM_CANDIDATE_MAILBOX ?? "").trim().toLowerCase();
+const CANDIDATE_MAIL_COMMAND = process.env.RAKAZO_SIM_CANDIDATE_MAIL_COMMAND;
+/** The inboxes a journey's facts and candidates may name. */
+const inboxesOf = (journey) => (journey.realCandidateMailbox ? [CANDIDATE_MAILBOX] : RECIPIENTS);
 /** An internal test inbox, or a plus-alias of one (admin1+p1a2b@… reaches admin1@…). */
 const allowedRecipient = (address) =>
-  RECIPIENTS.includes(address) || RECIPIENTS.includes(address.replace(/\+[^@]*@/, "@"));
+  RECIPIENTS.includes(address) || RECIPIENTS.includes(address.replace(/\+[^@]*@/, "@")) ||
+  Boolean(CANDIDATE_MAILBOX) && address.toLowerCase() === CANDIDATE_MAILBOX;
 /** What a journey needs that this run was not given. */
 const missing = (journey) => [
   ...(journey.reportingSearch && (process.env.RAKAZO_SIM_REPORTING_FIXTURE !== "1" ||
@@ -206,6 +214,8 @@ const missing = (journey) => [
     ? ["RAKAZO_REAL_CALENDAR_EMAIL", "RAKAZO_REAL_CALENDAR_PASSWORD"]
     : []),
   ...(journey.sends && !RECIPIENTS.length ? ["RAKAZO_SIM_RECIPIENTS"] : []),
+  ...(journey.realCandidateMailbox && !(CANDIDATE_MAILBOX && CANDIDATE_MAIL_COMMAND)
+    ? ["RAKAZO_SIM_CANDIDATE_MAILBOX (played through branch_backend.py --deployed)"] : []),
 ];
 // Journeys learned from earlier failures (--learn writes them; --learned <file> plays them too).
 const LEARNED = option("--learned");
@@ -859,7 +869,7 @@ async function simulate(journey, turns, view, cards, screen, tag, since) {
   // A modal without a composer needs an ordinary navigation move before another question.
   const independent = screen?.dialogOpen && !screen.chatComposerVisible ? null : independentQuestions(journey, turns);
   const startChat = journey.initialRole ? `Your starting conversation is the existing role "${journey.initialRole.title}".` : "";
-  const prompt = `Who you are:\n${journey.persona}${signedUp}\n${startChat}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(RECIPIENTS, tag)}\n\n` : ""}${
+  const prompt = `Who you are:\n${journey.persona}${signedUp}\n${startChat}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(inboxesOf(journey), tag)}\n\n` : ""}${
     journey.files
       ? `Files you have (attach one with "attach"):\n${Object.entries(journey.files)
           .map(([name, lines]) => `- ${name}: ${lines.join(" / ")}`)
@@ -1100,7 +1110,7 @@ async function play(journey, label, owner, mailbox, out) {
   if (restored) {
     journey = { ...journey, facts: () => `Your approved existing role is ${restored.name}. You are in this role's conversation now.` };
   }
-  const candidates = journey.candidates?.(RECIPIENTS, tag) ?? [];
+  const candidates = journey.candidates?.(inboxesOf(journey), tag) ?? [];
   const originals = candidates.flatMap(person => person.materialDocument ? [person.materialDocument] : []);
   const documentSource = new URL("/__e2e/candidate-documents", BASE);
   const readCandidateDocument = (url, reads = false) => {
@@ -1138,10 +1148,14 @@ async function play(journey, label, owner, mailbox, out) {
     await googleMailbox("", { addresses: [...new Set([...candidates.map(candidate => candidate.address), ...(journey.observeRecipientInboxes ?? [])])] });
   }
   if (journey.requireLoopbackMail) await googleMailbox("", { addresses: RECIPIENTS });
+  const testMailbox = journey.realCandidateMailbox
+    ? candidateTestMailbox({ command: CANDIDATE_MAIL_COMMAND, mailbox: CANDIDATE_MAILBOX, since: startedAt })
+    : undefined;
   const readCandidateMail = async (includeOtherSenders = false) => {
     const roles = (await activeGroupsOf(rpc)).filter(reviewRole);
     const roleCampaigns = await Promise.all(roles.map(role => campaignOf(rpc, role)));
-    const outbound = panelGmail ? [] : candidateMailForPlay(await outreachMail(), roleCampaigns, startedAt, includeOtherSenders);
+    const sent = testMailbox ? await testMailbox.read() : panelGmail ? [] : await outreachMail();
+    const outbound = panelGmail ? [] : candidateMailForPlay(sent, roleCampaigns, startedAt, includeOtherSenders);
     if (!googleCandidate) return outbound;
     const boxes = await Promise.all(candidates.map(({ address }) =>
       googleMailbox("?address=" + encodeURIComponent(address))));
@@ -1205,7 +1219,9 @@ async function play(journey, label, owner, mailbox, out) {
         person.candidateKey === `email:${address}` && person.decision === "hold");
     },
     askCandidate: (prompt, validate) => askJson(candidateRules[candidateMode], prompt, candidateModel, candidateCommand, validate),
+    providerCopy: Boolean(testMailbox),
     postReply: async input => {
+      if (testMailbox) return testMailbox.reply(input);
       const letter = googleLetters.get(input.replyTo);
       if (letter) {
         const servers = await rpc("mcp/servers/list", {});
@@ -1347,7 +1363,7 @@ async function play(journey, label, owner, mailbox, out) {
         last.screen = { ...screen, text: screen.text.slice(-2500) };
       const move = privateMailObservation
         ? await askJson(recruiterActionRules, JSON.stringify(recruiterObservation({
-            persona: journey.persona, goals: journey.goals, facts: journey.facts(RECIPIENTS,tag),
+            persona: journey.persona, goals: journey.goals, facts: journey.facts(inboxesOf(journey), tag),
             chats, cards, screen, moves: turns,
           })), SIMULATOR, undefined, move => dialogMoveProblem(screen, move))
         : await simulate(journey, turns, render(chats), cards, screen, tag, startedAt);
@@ -2222,7 +2238,7 @@ async function observedCalendar(journey, tag, startedAt) {
   const response = await fetch(`${BASE}/__e2e/calendar`);
   if (!response.ok) throw new InfraError("The isolated calendar did not return a provider record");
   const events = await response.json();
-  const candidates = new Set((journey.candidates?.(RECIPIENTS, tag) ?? []).map((c) => c.address));
+  const candidates = new Set((journey.candidates?.(inboxesOf(journey), tag) ?? []).map((c) => c.address));
   const matching = events.filter((event) => Date.parse(event.updated ?? event.created) >= startedAt &&
     (!candidates.size || event.attendees?.some((a) => candidates.has(a.email))));
   return Promise.all(matching.map(async event => {

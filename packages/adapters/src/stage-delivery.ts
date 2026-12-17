@@ -11,12 +11,15 @@ export function stageDeliveryRestricted(): boolean {
 
 export function requireInternalRecipients(addresses: unknown[]): void {
   if (!stageDeliveryRestricted()) return;
+  // The one test mailbox of our own that answers as a candidate in stage journeys (P17); exact match.
+  const also = process.env.RAKAZO_INTERNAL_DELIVERY_ALSO?.trim().toLowerCase();
   if (
     !addresses.every(
       (address) =>
         typeof address === "string" &&
         z.email().safeParse(address).success &&
-        address.toLowerCase().endsWith("@wekruit.com"),
+        (address.toLowerCase().endsWith("@wekruit.com") ||
+          (Boolean(also) && address.trim().toLowerCase() === also)),
     )
   ) {
     throw new Error(
