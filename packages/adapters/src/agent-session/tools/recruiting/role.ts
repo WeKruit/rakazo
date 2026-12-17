@@ -1,3 +1,4 @@
+import { agentRequestProgress } from "@rakazo/contracts";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { fillRecruitingRoleArgs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -68,7 +69,7 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       source,
       changed,
       ...(alreadyFound ? { alreadyFound } : {}),
-      ...(progress ? { progress } : {}),
+      ...(progress ? { progress: agentRequestProgress(progress) } : {}),
       ...(needingRecheck ? { needingRecheck } : {}),
       ...(countedLacking ? { countedLacking } : {}),
     } as ToolOutput;
