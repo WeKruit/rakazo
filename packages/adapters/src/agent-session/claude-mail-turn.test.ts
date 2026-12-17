@@ -308,6 +308,14 @@ it("shows nothing for the silent reply on a turn the recruiter typed in the role
   expect(native.post.mock.calls.map((call) => call[1])).not.toContain("NO_RESPONSE");
 });
 
+it("opens a new session in the recruiter's screen language before its first turn", async () => {
+  // Stage 12-17: a new main chat's first progress line came out in English on a Chinese screen;
+  // the language setting reached the session only from the first turn's own read.
+  await worker([human], async function* (_stop, next) {
+    const id = await next();
+    yield { ...success(id), result: "On it." };
+  });
+  expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
 it("posts the structured reply, not words its own response wrote before the call", async () => {
   // Stage 12-17: a response wrote "StructuredOutput" as text, then called StructuredOutput with
   // the answer; the recruiter saw only "StructuredOutput".
@@ -693,7 +701,7 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
       const config = native.query.mock.calls.at(-1)![0].options;
       expect(config.systemPrompt).toContain("screen language (Chinese)");
       // Claude Code's own response-language setting carries the screen language too.
-      expect(config.settings).toEqual({ language: "Simplified Chinese" });
+      expect(config.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
       const toolName = "mcp__recruiting__mail__reply_to_email";
       // The SDK invokes all matching PreToolUse hooks together.
       const hooks = config.hooks.PreToolUse
