@@ -542,6 +542,10 @@ export async function waitForRecruitingAgentRun(
     ? `The original estimate for your people search ${payload.agentRunId} expired at ${overdue.deadline}. At ${new Date(now).toISOString()} the provider still reported ${status}. No new ETA was supplied. This is a progress observation about your work; a later completion supersedes it.`
     : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
   let skipReason = "already woken";
+  // People found beyond the chat's room are posted before the role's notice is queued: a role
+  // already running takes the notice at once, and its facts then showed the chat without them
+  // (stage 12-17: "the first 5 are above" with 10 on screen).
+  if (observed) await postPeopleBeyondTarget({ prisma: deps.prisma, ...(deps.notify ? { notify: deps.notify } : {}) }, key);
   const sessionId = await deps.prisma.$transaction(async (tx) => {
     // Stop can commit while the provider's GET is in flight. The thread row lock serializes this
     // notice with it, and with the recruiter's own messages, so it is taken only for the short
@@ -723,8 +727,6 @@ export async function waitForRecruitingAgentRun(
   });
   if (!sessionId) return skipped(skipReason);
   getLogger().info("recruiting.agent_run_wait.woken", { ...payload, status, sessionId });
-  // People verified after the target is met are posted by the system before the role wakes.
-  await postPeopleBeyondTarget({ prisma: deps.prisma, ...(deps.notify ? { notify: deps.notify } : {}) }, key);
   // The session sweep drives a session whose input was not taken after a lost wake.
   await deps.events.wakeSessions([sessionId]);
 }
