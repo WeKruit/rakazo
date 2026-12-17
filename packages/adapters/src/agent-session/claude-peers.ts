@@ -136,7 +136,7 @@ export async function openClaudePeer(scope: PeerScope) {
     await writeFile(temp, settings, { mode: 0o600, flag: "wx" });
     await rename(temp, settingsFile);
   }
-  const [bot, thread, stageActor] = await Promise.all([
+  const [bot, thread] = await Promise.all([
     prisma.bot.findFirst({
       where: { id: botId, ...actor, archivedAt: null },
       select: { name: true, spawnKey: true },
@@ -145,9 +145,6 @@ export async function openClaudePeer(scope: PeerScope) {
       where: { id: threadId, ...actor },
       select: { groupId: true, activeRecruitingRoleId: true },
     }),
-    process.env.MODAL_ENVIRONMENT === "test"
-      ? prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } })
-      : undefined,
   ]);
   const lead = bot && recruitingBotKey(bot) === "main";
   const homeId = recruitingGlobalGroupId(actor);
@@ -265,10 +262,7 @@ export async function openClaudePeer(scope: PeerScope) {
 
   return {
     title,
-    // Establish the requirement from the authenticated account, independent of the route file.
-    stageGateway: await stageModelGateway(
-      userId, process.env, /^kruit-sim-tab-qa-\d{13}-[a-f0-9]{16}@example\.com$/i.test(stageActor?.email ?? ""),
-    ),
+    stageGateway: await stageModelGateway(userId),
     configDir,
     cwd,
     runtimeDir,

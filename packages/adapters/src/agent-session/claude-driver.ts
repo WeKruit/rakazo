@@ -106,6 +106,7 @@ import {
   RECRUITING_CLAUDE_MODEL,
   recruitingClaudeEffort,
 } from "./session-load.js";
+import { verifyStageLease } from "./stage-model-gateway.js";
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
@@ -680,6 +681,7 @@ async function runClaudeQuery(
       notify: (threadId, seq) => deps.projection.events.notify(threadId, seq),
     });
     const endpoint = peer;
+    verifyStageLease(config.requiresStageLease, endpoint.stageGateway);
     if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
     const savedCard = card as ClaudeCardCheckpoint | null;
     const deferred =

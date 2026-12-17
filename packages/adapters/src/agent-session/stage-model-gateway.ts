@@ -1,27 +1,51 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { PrismaClient } from "@rakazo/db";
+
+// Use the authenticated owner read that already supplies the signing name. No address
+// leaves this read, and a missing route must not erase the account's lease requirement.
+export async function sessionOwner(
+  db: Pick<PrismaClient, "user">,
+  userId: string,
+  env = process.env,
+) {
+  const stage = env.MODAL_ENVIRONMENT === "test";
+  const account = await db.user.findUnique({
+    where: { id: userId },
+    select: { name: true, ...(stage ? { email: true } : {}) },
+  });
+  if (stage && !account?.email) throw new Error("Unknown Stage account.");
+  return (
+    account && {
+      name: account.name,
+      requiresStageLease:
+        stage && /^kruit-sim-tab-qa-\d{13}-[a-f0-9]{16}@example\.com$/i.test(account.email ?? ""),
+    }
+  );
+}
+
+export function verifyStageLease(
+  required: boolean,
+  gateway: Awaited<ReturnType<typeof stageModelGateway>>,
+) {
+  if (required && !gateway?.reserveReplyCheck) throw new Error("Missing Stage model enrollment.");
+}
 
 /** A release operator enrolls fresh synthetic accounts before their first SDK session. */
 export async function stageModelGateway(
   userId: string,
   env = process.env,
-  required = false,
 ): Promise<
   { baseUrl: string; token: string; reserveReplyCheck?: () => Promise<void> } | undefined
 > {
-  if (env.MODAL_ENVIRONMENT !== "test") return;
-  const missing = () => {
-    if (required) throw new Error("Missing stage model enrollment.");
-    return undefined;
-  };
-  if (!env.DATA_DIR) return missing();
+  if (env.MODAL_ENVIRONMENT !== "test" || !env.DATA_DIR) return;
   const id = createHash("sha256").update(userId).digest("hex");
   let contents: string;
   try {
     contents = await readFile(join(env.DATA_DIR, "stage-model-acceptance", "actors", id), "utf8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return missing();
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
     throw err;
   }
   const route = JSON.parse(contents);
@@ -35,7 +59,7 @@ export async function stageModelGateway(
     throw new Error("Invalid stage model enrollment.");
   }
   const gateway = { baseUrl: `http://127.0.0.1:${route.port}`, token: route.token as string };
-  if (!required && route.tabCap === undefined) return gateway;
+  if (route.tabCap === undefined) return gateway;
   const age = Date.now() - route.started;
   if (
     !Number.isSafeInteger(route.started) ||

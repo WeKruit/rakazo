@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
-import { stageModelGateway } from "./stage-model-gateway.js";
+import { expect, it, vi } from "vitest";
+import { stageModelGateway, sessionOwner, verifyStageLease } from "./stage-model-gateway.js";
 
 it("routes only the enrolled stage identity to loopback and fails closed on a corrupt enrollment", async () => {
   const dir = await mkdtemp(join(tmpdir(), "actor-gateway-"));
@@ -13,10 +13,91 @@ it("routes only the enrolled stage identity to loopback and fails closed on a co
     await mkdir(root, { recursive: true });
     const marker = join(root, createHash("sha256").update("tester").digest("hex"));
     await writeFile(marker, JSON.stringify({ port: 13738, token: "a".repeat(64) }));
-    expect(await stageModelGateway("tester", stage)).toEqual({ baseUrl: "http://127.0.0.1:13738", token: "a".repeat(64) });
+    expect(await stageModelGateway("tester", stage)).toEqual({
+      baseUrl: "http://127.0.0.1:13738",
+      token: "a".repeat(64),
+    });
     expect(await stageModelGateway("other", stage)).toBeUndefined();
-    expect(await stageModelGateway("tester", { ...stage, MODAL_ENVIRONMENT: "main" })).toBeUndefined();
+    expect(
+      await stageModelGateway("tester", { ...stage, MODAL_ENVIRONMENT: "main" }),
+    ).toBeUndefined();
     await writeFile(marker, JSON.stringify({ port: "bad", token: "a".repeat(64) }));
-    await expect(stageModelGateway("tester", stage)).rejects.toThrow("Invalid stage model enrollment");
-  } finally { await rm(dir, { recursive: true, force: true }); }
+    await expect(stageModelGateway("tester", stage)).rejects.toThrow(
+      "Invalid stage model enrollment",
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("uses the existing owner read and refuses deployment fallback at SDK launch", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "actor-lease-"));
+  const stage = { MODAL_ENVIRONMENT: "test", DATA_DIR: dir };
+  const actors = join(dir, "stage-model-acceptance", "actors");
+  const marker = join(actors, createHash("sha256").update("tester").digest("hex"));
+  const local = vi.fn(
+    async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }),
+  );
+  const account = {
+    name: "Fixture",
+    email: "kruit-sim-tab-qa-1900000000000-aaaaaaaaaaaaaaaa@example.com",
+  };
+  const findUnique = vi.fn().mockResolvedValue(account);
+  const db = { user: { findUnique } } as never;
+  vi.stubGlobal("fetch", local);
+  try {
+    const owner = await sessionOwner(db, "tester", stage);
+    expect(findUnique).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "tester" },
+      select: { name: true, email: true },
+    });
+    expect(owner).toEqual({ name: "Fixture", requiresStageLease: true });
+    const launch = async () => {
+      const gateway = await stageModelGateway("tester", stage);
+      verifyStageLease(owner?.requiresStageLease === true, gateway);
+      return gateway;
+    };
+    await mkdir(actors, { recursive: true });
+    const route = { port: 13009, token: "b".repeat(64), tabCap: 8, started: Date.now() };
+    await writeFile(marker, JSON.stringify(route));
+    const gateway = await launch();
+    await gateway?.reserveReplyCheck?.();
+    expect(local).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:13009/lease-reply-check",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "x-api-key": route.token },
+        redirect: "error",
+      }),
+    );
+    local.mockResolvedValueOnce(new Response(null, { status: 402 }));
+    await expect(gateway?.reserveReplyCheck?.()).rejects.toThrow(/lease/);
+    await rm(marker);
+    await expect(launch()).rejects.toThrow(/enrollment/);
+    await writeFile(marker, JSON.stringify({ ...route, started: Date.now() - 46 * 60_000 }));
+    await expect(launch()).rejects.toThrow(/enrollment/);
+    await writeFile(marker, JSON.stringify({ ...route, tabCap: undefined }));
+    await expect(launch()).rejects.toThrow(/enrollment/);
+    await writeFile(marker, JSON.stringify(route));
+    local.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(launch()).rejects.toThrow(/lease/);
+    stage.DATA_DIR = "";
+    await expect(launch()).rejects.toThrow(/enrollment/);
+    findUnique.mockResolvedValueOnce(null);
+    await expect(sessionOwner(db, "missing", stage)).rejects.toThrow(/account/);
+    findUnique.mockResolvedValueOnce({ ...account, email: "normal@example.com" });
+    expect((await sessionOwner(db, "ordinary", stage))?.requiresStageLease).toBe(false);
+    expect(await sessionOwner(db, "normal", { MODAL_ENVIRONMENT: "main" })).toEqual({
+      name: "Fixture",
+      requiresStageLease: false,
+    });
+    expect(findUnique).toHaveBeenLastCalledWith({
+      where: { id: "normal" },
+      select: { name: true },
+    });
+    expect(() => verifyStageLease(false, undefined)).not.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

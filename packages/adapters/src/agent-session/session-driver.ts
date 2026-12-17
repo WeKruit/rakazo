@@ -42,6 +42,7 @@ import type {
 import { runSessionHost } from "./session-host.js";
 import type { SessionLoadDeps, SessionRunnerTools } from "./session-load.js";
 import { loadSessionConfig } from "./session-load.js";
+import { sessionOwner } from "./stage-model-gateway.js";
 import type { ToolScope, ToolServices } from "./tools/contract.js";
 import { dispatchApproved, heldByOwnerRule } from "./tools/factory.js";
 import { createSessionRunner } from "./tools/runner.js";
@@ -594,11 +595,7 @@ export function bindSessionRunner(deps: {
       isAccountOperator: (userId) =>
         seesOperatorSpend(deps.executor.sessionLoadDeps.prisma, userId),
       readAccountSpend,
-      readAccountName: (userId) =>
-        deps.executor.sessionLoadDeps.prisma.user.findUnique({
-          where: { id: userId },
-          select: { name: true },
-        }),
+      readSessionOwner: (userId) => sessionOwner(deps.executor.sessionLoadDeps.prisma, userId),
     },
     projection: deps.actor ? { ...deps.projection, events: deps.actor.events } : deps.projection,
     runner,
