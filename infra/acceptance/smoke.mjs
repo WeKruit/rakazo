@@ -10,6 +10,9 @@
 // same command gates a fresh revision while it comes up. Exit 0 = pass, 1 = fail, 2 = usage.
 // Read-only: no data is written, and secrets are never printed.
 
+import { browserLogin } from "./account-isolation-checks.mjs";
+
+const { email, password, matches } = browserLogin(process.env);
 const args = process.argv.slice(2);
 const waitIndex = args.indexOf("--wait");
 const waitSeconds = waitIndex >= 0 ? Number(args[waitIndex + 1]) : 0;
@@ -95,7 +98,7 @@ function checksFor(base) {
       },
     ],
   ];
-  if (process.env.RAKAZO_EMAIL && process.env.RAKAZO_PASSWORD)
+  if (email && password)
     list.push([
       `${host} signed-in rpc`,
       async () => {
@@ -103,16 +106,13 @@ function checksFor(base) {
           method: "POST",
           redirect: "manual",
           headers: { "content-type": "application/json", origin },
-          body: JSON.stringify({
-            email: process.env.RAKAZO_EMAIL,
-            password: process.env.RAKAZO_PASSWORD,
-          }),
+          body: JSON.stringify({ email, password }),
           signal: timeout(),
         });
         const cookie = (r.headers.getSetCookie?.() ?? [])
           .map((line) => line.split(";")[0])
           .join("; ");
-        if (r.status === 429) return "";
+        if (r.status === 429 && !matches) return "";
         if (r.status !== 200 || !cookie) return `sign-in status ${r.status}`;
         const me = await fetch(`${base}/rpc/me`, {
           method: "POST",
@@ -120,7 +120,9 @@ function checksFor(base) {
           body: "{}",
           signal: timeout(),
         });
-        return me.status === 200 ? "" : `rpc status ${me.status}`;
+        if (me.status !== 200) return `rpc status ${me.status}`;
+        if (matches && !matches((await me.json()).json)) return "unexpected isolated Stage account";
+        return "";
       },
     ]);
   return list;

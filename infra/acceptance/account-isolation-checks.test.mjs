@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  browserLogin,
   checkCopyMutations,
   checkSenderMailboxes,
   checkSharedMail,
@@ -186,4 +187,47 @@ test("offering another account's sending mailbox is a leak", async () => {
     );
     assert.equal(records[0].verdict, verdict);
   }
+});
+
+const releaseEnv = {
+  RAKAZO_EMAIL: "owner@example.test",
+  RAKAZO_PASSWORD: "owner-fixture",
+  RAKAZO_SESSION_FILE: "owner-session.json",
+};
+const isolated = {
+  ...releaseEnv,
+  RELEASE_TARGET: "test",
+  RAKAZO_ISOLATED_QA: "1",
+  RAKAZO_QA_EMAIL: "reader@example.test",
+  RAKAZO_QA_PASSWORD: "reader-fixture",
+  RAKAZO_QA_USER_ID: "reader",
+};
+
+test("the isolated browser ignores the owner session and verifies the signed-in reader", () => {
+  const login = browserLogin(isolated);
+  assert.equal(login.sessionFile, undefined);
+  assert.equal(login.email, isolated.RAKAZO_QA_EMAIL);
+  assert.equal(login.password, isolated.RAKAZO_QA_PASSWORD);
+  const reader = { userId: "reader", email: login.email, isDeploymentOwner: false };
+  assert.equal(login.matches(reader), true);
+  assert.equal(login.matches({ ...reader, userId: "different" }), false);
+  assert.equal(login.matches({ ...reader, isDeploymentOwner: true }), false);
+  assert.equal(login.matches(undefined), false);
+  assert.equal(isolated.RAKAZO_EMAIL, releaseEnv.RAKAZO_EMAIL);
+});
+
+test("invalid isolated settings fail before a shared login can be used", () => {
+  for (const field of ["RAKAZO_QA_EMAIL", "RAKAZO_QA_PASSWORD", "RAKAZO_QA_USER_ID"])
+    assert.throws(() => browserLogin({ ...isolated, [field]: "" }), /isolated/i);
+  assert.throws(() => browserLogin({ ...isolated, RAKAZO_QA_EMAIL: "OWNER@example.test" }), /isolated/i);
+  assert.throws(() => browserLogin({ ...isolated, RELEASE_TARGET: "prod" }), /isolated/i);
+  assert.throws(() => browserLogin({ ...releaseEnv, RELEASE_TARGET: "test", RAKAZO_ISOLATED_QA: "1" }), /isolated/i);
+});
+
+test("ordinary release checks keep their login and saved session", () => {
+  const login = browserLogin(releaseEnv);
+  assert.equal(login.sessionFile, releaseEnv.RAKAZO_SESSION_FILE);
+  assert.equal(login.email, releaseEnv.RAKAZO_EMAIL);
+  assert.equal(login.password, releaseEnv.RAKAZO_PASSWORD);
+  assert.equal(login.matches, undefined);
 });
