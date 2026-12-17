@@ -830,3 +830,34 @@ describe("listenClaudeTools", () => {
     }
   });
 });
+
+describe("listenClaudeTools reconnects", () => {
+  it("serves a client that connects again after an earlier one", async () => {
+    // Stage 12-17: a role's later CLI process connected to the same endpoint and was refused
+    // ("Server already initialized"), so every recruiting tool was gone for the rest of the run.
+    const { createSdkMcpServer } = await import("@anthropic-ai/claude-agent-sdk");
+    const { StreamableHTTPClientTransport } = await import(
+      "@modelcontextprotocol/sdk/client/streamableHttp.js"
+    );
+    const { listenClaudeTools } = await import("./claude-tool-server.js");
+    const endpoint = await listenClaudeTools(createSdkMcpServer({ name: "t" }));
+    const connect = async () => {
+      const client = new Client({ name: "cli", version: "1" });
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(endpoint.config.url), {
+          requestInit: { headers: endpoint.config.headers },
+        }),
+      );
+      return client;
+    };
+    try {
+      const first = await connect();
+      await first.ping();
+      const second = await connect();
+      await expect(second.ping()).resolves.toBeDefined();
+      await Promise.all([first.close(), second.close()]);
+    } finally {
+      await endpoint.close();
+    }
+  });
+});
