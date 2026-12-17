@@ -1,5 +1,5 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
-import type { Actor, MessageBlock } from "@rakazo/contracts";
+import { AI_DISCLOSURE_VERSION, type Actor, type MessageBlock } from "@rakazo/contracts";
 import { callClientNonce } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import type * as DbModule from "@rakazo/db";
@@ -2497,9 +2497,73 @@ describe("send path round trips", () => {
 
 describe("latestReplySuggestion", () => {
   function prismaWith(payload: unknown) {
-    const findFirst = vi.fn(async () => (payload === undefined ? null : { payload }));
-    return { prisma: { event: { findFirst } } as unknown as PrismaClient, findFirst };
+    const findFirst = vi.fn(async () =>
+      payload === undefined
+        ? null
+        : { payload, createdAt: new Date(2000), thread: { spaceId: "s", userId: "u" } },
+    );
+    const grant = vi
+      .fn()
+      .mockResolvedValue({ version: AI_DISCLOSURE_VERSION, grantedAt: new Date(1000) });
+    const prisma = {
+      event: { findFirst },
+      aiDataConsent: { findUnique: grant },
+    } as unknown as PrismaClient;
+    return { prisma, findFirst, grant };
   }
+
+  const reply = [{ id: "b1", role: "bot", runId: "run-2" }];
+
+  it("never restores a prediction after revocation, a new grant or a failed consent read", async () => {
+    const { prisma, grant } = prismaWith({ text: "Show the criteria", messageId: "b1" });
+    grant
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ version: AI_DISCLOSURE_VERSION, grantedAt: new Date(3000) })
+      .mockResolvedValueOnce({ version: "old", grantedAt: new Date(1000) })
+      .mockRejectedValueOnce(new Error("unavailable"));
+    for (let i = 0; i < 4; i++) expect(await latestReplySuggestion(prisma, reply)).toBeNull();
+    expect(grant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId_spaceId_recipientKey: {
+            userId: "u",
+            spaceId: "s",
+            recipientKey: expect.any(String),
+          },
+        },
+      }),
+    );
+  });
+
+  it("keeps the exact answer identity on hydration for later same-run updates", async () => {
+    const { prisma } = prismaWith({ text: "Compare?", messageId: "b1" });
+    expect(await latestReplySuggestion(prisma, reply)).toEqual({
+      runId: "run-2", messageId: "b1", text: "Compare?",
+    });
+  });
+
+  it("restores the exact prediction past its own trailing tool receipt", async () => {
+    const { prisma } = prismaWith({ text: "Compare?", messageId: "b1" });
+    const last = { ...reply[0]!, botId:"bot",blocks:[{kind:"text",text:"Three."}] };
+    const receipt = { ...last, id:"work", blocks:[{kind:"steps",steps:[]}] };
+    expect(await latestReplySuggestion(prisma, [last, receipt])).toMatchObject({messageId:"b1"});
+    expect(await latestReplySuggestion(prisma, [last, {...receipt, botId:"other"}])).toBeNull();
+  });
+
+  it("does not move a prediction to a later reply from the same run", async () => {
+    const { prisma } = prismaWith({ text: "Show the criteria", messageId: "earlier" });
+    expect(await latestReplySuggestion(prisma, reply)).toBeNull();
+  });
+
+  it("keeps legacy answers to question cards independent of predictive text", async () => {
+    const { prisma, grant } = prismaWith({ text: "Show the criteria", card: true });
+    expect(await latestReplySuggestion(prisma, reply)).toEqual({
+      runId: "run-2",
+      text: "Show the criteria",
+      card: true,
+    });
+    expect(grant).not.toHaveBeenCalled();
+  });
 
   it("returns the saved suggestion for the newest reply", async () => {
     const { prisma, findFirst } = prismaWith({ text: "下一步做什么？" });
