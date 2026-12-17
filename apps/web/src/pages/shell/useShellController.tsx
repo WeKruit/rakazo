@@ -99,6 +99,7 @@ import {
 } from "../../lib/right-panel-state";
 import { rpc } from "../../lib/rpc";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../lib/run-error-storage";
+import { withoutDraftPrediction } from "../../lib/saved-threads";
 import { sharedInflight } from "../../lib/shared-inflight";
 import {
   activeThreadRuns,
@@ -256,12 +257,16 @@ export function useShellController(visit: string | null) {
   // A very fast run can finish over SSE while its threads.send response is still
   // returning. Do not let that late receipt resurrect terminal work as queued.
   const terminalRunReceipts = useRef(new Set<string>());
+  // A response authorized before revocation may still be on its way to the browser.
+  const draftsRevoked = useRef(false);
+  const [draftsDisabled, setDraftsDisabled] = useState(false);
   function commitSnapshot(next: ThreadSnapshot | null) {
     if (next) {
+      if (draftsRevoked.current) next = withoutDraftPrediction(next);
       const key = next.groupId ? `group:${next.groupId}` : `bot:${next.botId}`;
       const cache = threadSnapshotCache.current;
       cache.delete(key);
-      cache.set(key, next);
+      cache.set(key, withoutDraftPrediction(next));
       if (cache.size > 20) cache.delete(cache.keys().next().value!);
     }
     snapshotRef.current = next;
@@ -297,14 +302,11 @@ export function useShellController(visit: string | null) {
       setSearchParams(params, { state: settingsLocation.state, replace: !!linkedSection });
     }
   }
-  function clearDraftPredictions() {
-    for (const [key, entry] of threadSnapshotCache.current) {
-      if (entry.suggestion && !entry.suggestion.card)
-        threadSnapshotCache.current.set(key, { ...entry, suggestion: undefined });
-    }
-    updateSnapshot((entry) =>
-      entry?.suggestion && !entry.suggestion.card ? { ...entry, suggestion: undefined } : entry,
-    );
+  function onDraftConsentChange(allowed: boolean) {
+    draftsRevoked.current = !allowed;
+    setDraftsDisabled(!allowed);
+    threadPrefetch.current.clear();
+    if (!allowed) updateSnapshot((entry) => entry && withoutDraftPrediction(entry));
   }
   const settingsOpen = Boolean(linkedSection) || localSettingsOpen;
   function setSettingsOpen(open: boolean) {
@@ -1455,7 +1457,8 @@ export function useShellController(visit: string | null) {
     settingsSection,
     setSettingsSection,
     selectSettingsTab,
-    clearDraftPredictions,
+    onDraftConsentChange,
+    draftsDisabled,
     messagingProviders,
     dismissedRunErrorIds,
     menuOpen,

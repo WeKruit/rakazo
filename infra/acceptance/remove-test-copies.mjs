@@ -13,6 +13,8 @@
 // Secret and connection cards are left alone. --stop stops a copy's working run instead of skipping
 // the copy; the harness passes it for the copies it made itself. --archived also deletes copies
 // that earlier sweeps only archived.
+import { browserLogin } from "./account-isolation-checks.mjs";
+
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
   const index = args.indexOf(name);
@@ -20,8 +22,9 @@ const option = (name, fallback) => {
 };
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
-const TOKEN = process.env.RAKAZO_TOKEN;
-const { RAKAZO_EMAIL: EMAIL, RAKAZO_PASSWORD: PASSWORD } = process.env;
+const { email: EMAIL, password: PASSWORD, matches } = browserLogin(process.env);
+// The parent may supply its provisioning token. Never accept it for the isolated account.
+const TOKEN = matches ? undefined : process.env.RAKAZO_TOKEN;
 if (!BASE || !(TOKEN || (EMAIL && PASSWORD))) {
   console.error("RAKAZO_URL and RAKAZO_TOKEN (or RAKAZO_EMAIL and RAKAZO_PASSWORD) are required");
   process.exit(2);
@@ -120,11 +123,14 @@ const idleCopies = (groups) =>
       !KEEP.has(group.id) &&
       Date.now() - Date.parse(group.updatedAt) >= IDLE_MS,
   );
+if (matches && (!cookie || !matches(await rpc("me", {}))))
+  throw new Error("Unexpected isolated Stage cleanup account");
 const groups = await copyGroups();
 
 let removed = 0;
 const skipped = [];
-for (const group of idleCopies(groups)) {
+// Retain the final idle-copy assertion. Only this run's explicit IDs may be deleted.
+for (const group of matches && !ONLY.size ? [] : idleCopies(groups)) {
   // An archived chat's thread is no longer readable, and nothing runs in it.
   const { activeRuns = [] } = group.archived
     ? {}

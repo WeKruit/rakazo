@@ -361,6 +361,16 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const current = new URL(page.url());
       if (current.pathname + current.search !== url) await open(url);
     },
+    /** Read both documents, including a draft that disappears on a real navigation. */
+    async readChatAcrossReload() {
+      const read = async (label) => {
+        const { url, text } = await this.view(20_000);
+        return { url, text, screenshot: await this.shot(label) };
+      };
+      const before = await read("main-before-reload");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      return { before, after: await read("main-after-reload") };
+    },
     /** Opens a page by name: home, an account page, or a page inside one role's chat. */
     async openPage(name, groupId) {
       if (name === "home") return open("/");

@@ -29,7 +29,11 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   document.body.replaceChildren();
 });
-async function mount(isDeploymentOwner: boolean, initialSection: SettingsSection = "general") {
+async function mount(
+  isDeploymentOwner: boolean,
+  initialSection: SettingsSection = "general",
+  onDraftConsentChange?: (allowed: boolean) => void,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -42,6 +46,7 @@ async function mount(isDeploymentOwner: boolean, initialSection: SettingsSection
         onClose={() => {}}
         isDeploymentOwner={isDeploymentOwner}
         initialSection={initialSection}
+        onDraftConsentChange={onDraftConsentChange}
       />,
     ),
   );
@@ -91,18 +96,19 @@ it.each([true, false])("lets a recruiter control only the disclosed Tab recipien
     version: "v1", scope: "space",
     recipients: [
       { key: "chat", use: "model", name: "OpenAI", detail: "Other model", allowed: false },
-      { key: "tab", use: "model", purpose: "draft", name: "OpenAI", detail: "gpt-6-luna · 12 messages", allowed },
+      { key: "tab", use: "model", purpose: "draft", name: "Anthropic", detail: "Claude · session context", allowed },
     ],
   });
   consent.status.mockResolvedValue(status(false));
   consent.allow.mockResolvedValue(status(true));
   consent.revoke.mockResolvedValue(status(false));
-  const view = await mount(owner);
+  const consentChanged = vi.fn();
+  const view = await mount(owner, "general", consentChanged);
   const nav = view.querySelector<HTMLButtonElement>('[data-testid="settings-nav-ai-data"]');
   expect(nav?.textContent).toBe("AI data");
   await act(async () => nav!.click());
   expect(view.textContent).toContain("Tab suggestions");
-  expect(view.textContent).toContain("gpt-6-luna · 12 messages");
+  expect(view.textContent).toContain("Claude · session context");
   expect(view.textContent).not.toContain("Other model");
   const press = async (label: string) => {
     const button = [...view.querySelectorAll("button")].find(item => item.textContent === label);
@@ -114,4 +120,6 @@ it.each([true, false])("lets a recruiter control only the disclosed Tab recipien
   await press("Revoke");
   expect(consent.revoke).toHaveBeenLastCalledWith({key:"tab"});
   expect(view.textContent).toContain("Allow");
+  await press("Allow");
+  expect(consentChanged.mock.calls).toEqual([[true], [false], [true]]);
 });

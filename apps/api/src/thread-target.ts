@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { recruitingDraftModel } from "@rakazo/adapters";
 import { authorizeResumeReview } from "@rakazo/adapters/recruiting-reads";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type {
@@ -15,6 +16,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
+  AI_DISCLOSURE_VERSION,
   EffortModeSchema,
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
@@ -24,10 +26,10 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isActive,
+  latestDraftExchange,
   projectMessages,
   resolveGroupTargetBotIds,
   recruitingBotKey,
-  runFailureError,
   takesPersonMessages,
 } from "@rakazo/core";
 import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
@@ -60,6 +62,7 @@ import {
 import { resolveBusyBotName, toComputerStatus } from "./computer-status.js";
 import { withSerializableRetry } from "./serializable-retry.js";
 import { includeWaitingAskMessages, loadMessagePage } from "./thread-message-pages.js";
+import { threadFailure } from "./thread-presentation.js";
 import { loadBackgroundWorkTiming } from "./thread-work-timing.js";
 
 export {
@@ -355,34 +358,63 @@ export async function threadHead(prisma: PrismaClient, target: ThreadTarget) {
   return { threadId: target.threadId, cursor: latest?.seq ?? -1 };
 }
 
+/** Both snapshot reads and stream replays can outlive the original Tab grant. */
+export async function canReadReplyPrediction(
+  prisma: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  createdAt: number,
+) {
+  try {
+    const draft = recruitingDraftModel();
+    if (!draft) return false;
+    const grant = await prisma.aiDataConsent.findUnique({
+      where: {
+        userId_spaceId_recipientKey: {
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          recipientKey: draft.recipient.key,
+        },
+      },
+      select: { version: true, grantedAt: true },
+    });
+    return grant?.version === AI_DISCLOSURE_VERSION && grant.grantedAt.getTime() <= createdAt;
+  } catch {
+    // A failed grant read skips this hint without interrupting the conversation.
+    return false;
+  }
+}
+
 /** The saved next-message suggestion for the newest reply, so it survives a reload. */
 export async function latestReplySuggestion(
   prisma: PrismaClient,
-  messages: ReadonlyArray<{ id: string; role: string; runId?: string | null; internal?: boolean }>,
-): Promise<{ runId: string; text: string; card?: true } | null> {
-  const last = messages.findLast(
-    (message) =>
-      !message.internal &&
-      (message.role === "user" || message.role === "bot") &&
-      !message.id.startsWith("progress:"),
-  );
+  messages: Parameters<typeof latestDraftExchange>[0],
+): Promise<{ runId: string; text: string; messageId?: string; card?: true } | null> {
+  const last = latestDraftExchange(messages);
   if (last?.role !== "bot" || !last.runId) return null;
   const runId = last.runId;
-  // Never fails the thread read: no suggestion is the fallback.
-  const event = await Promise.resolve()
-    .then(() =>
-      prisma.event.findFirst({
-        where: { runId, type: "thread.suggestion" },
-        orderBy: { seq: "desc" },
-        select: { payload: true },
-      }),
-    )
-    .catch(() => null);
-  const payload = event?.payload as { text?: unknown; card?: unknown } | undefined;
-  const text = payload?.text;
-  return typeof text === "string" && text
-    ? { runId, text, ...(payload?.card === true ? { card: true as const } : {}) }
-    : null;
+  try {
+    const event = await prisma.event.findFirst({
+      where: { runId, type: "thread.suggestion" },
+      orderBy: { seq: "desc" },
+      select: {
+        payload: true,
+        createdAt: true,
+        thread: { select: { userId: true, spaceId: true } },
+      },
+    });
+    if (!event) return null;
+    const payload = event.payload as { text?: unknown; card?: unknown; messageId?: unknown };
+    const text = payload?.text;
+    if (typeof text !== "string" || !text) return null;
+    if (payload.messageId !== undefined && payload.messageId !== last.id) return null;
+    if (payload.card === true) return { runId, text, card: true };
+
+    if (!(await canReadReplyPrediction(prisma, event.thread, event.createdAt.getTime()))) return null;
+    return { runId, text, ...(payload.messageId ? { messageId: last.id } : {}) };
+  } catch {
+    // A missing grant or an unavailable prediction store must never block the chat.
+    return null;
+  }
 }
 
 export async function threadSnapshot(
@@ -727,11 +759,7 @@ function mapRun(run: {
     routineId: run.routineId ?? null,
     modelProvider: run.modelProvider,
     modelId: run.modelId,
-    // Same display clamp as live run.failed events so a huge stored error cannot bypass it.
-    error:
-      run.status === "failed"
-        ? runFailureError({ type: "run.failed", payload: { error: run.error } })
-        : run.error,
+    error: run.status === "failed" ? threadFailure(run.error) : null,
     startedAt: run.startedAt?.toISOString() ?? null,
     completedAt: run.completedAt?.toISOString() ?? null,
     createdAt: run.createdAt.toISOString(),

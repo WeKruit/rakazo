@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
 import { createClaudeToolServer } from "./claude-tool-server.js";
@@ -21,6 +22,7 @@ const native = vi.hoisted(() => ({
   title: "role-one",
   applyFlagSettings: vi.fn(async () => {}),
   openRequest: vi.fn(async (): Promise<string | null> => null),
+  judgeYes: vi.fn(async (): Promise<number | undefined> => undefined),
 }));
 vi.mock("../recruiting/search/open-request-at-stop.js", () => ({ openRequestAtStop: native.openRequest }));
 vi.mock("../recruiting/candidates/post-beyond-target.js", () => ({ postPeopleBeyondTarget: vi.fn() }));
@@ -206,10 +208,10 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
   });
   return driveClaudeRecruitingSession(
     {
-      prisma: db,
+      prisma: { ...db, ...(state.get("draftDb") as object) },
       workerId: "worker",
-      projection: {},
-      load: {},
+      projection: state.get("projection") ?? {},
+      load: state.get("load") ?? { judge: { resolve: async () => ({ yes: native.judgeYes }) } },
       runner: {},
       realtime: { subscribe: async () => () => {} },
     } as unknown as Parameters<typeof driveClaudeRecruitingSession>[0],
@@ -217,6 +219,63 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     new AbortController().signal,
   );
 }
+it.each([true, false])("reopens the idle Claude query when Tab consent changes from %s", async (allowed) => {
+  const rows = [{ ...human, messageId: "typed" }];
+  const state = new Map<string, unknown>([
+    ["load", { replySuggestions: true, readAccountSpend: async () => null }],
+    ["draftDb", { aiDataConsent: { findUnique: async () => allowed
+      ? { version: AI_DISCLOSURE_VERSION, grantedAt: new Date(100) } : null } }],
+  ]);
+  const before = allowed;
+  let queries = 0;
+  await worker(rows, async function* (_stop, next, readInput) {
+    if (++queries === 1) {
+      const id = await next();
+      allowed = !before;
+      rows.push({ ...human, id: "second", messageId: "follow-up" });
+      yield { ...success(id), total_cost_usd: 0.01 };
+      expect((await readInput()).done).toBe(true);
+      return;
+    }
+    expect(await next()).toBe("second");
+    yield { ...success("second"), total_cost_usd: 0.01 };
+  }, state);
+  expect(native.query.mock.calls.map(([request]) => request.options.promptSuggestions))
+    .toEqual([before, !before]);
+  expect(native.capturedInput).toHaveBeenCalledTimes(2);
+});
+
+it("turns on native suggestions for a consenting recruiter and consumes one matching SDK event", async () => {
+  const append = vi.fn();
+  const state = new Map<string, unknown>([
+    ["load", { replySuggestions: true, readAccountSpend: async () => null }],
+    ["projection", { events: { append } }],
+    ["draftDb", {
+      aiDataConsent: { findUnique: async () => ({ version: AI_DISCLOSURE_VERSION, grantedAt: new Date(100) }) },
+      message: { findMany: async () => [
+        { id: "reply", botId: "bot", role: "bot", runId: "human", piEntryId: "public", blocks: [{ kind: "text", text: "Three" }] },
+        { id: "typed", role: "user", blocks: [{ kind: "text", text: "How many?" }] },
+      ] },
+    }],
+  ]);
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    const hint = { type: "prompt_suggestion", session_id: "native", suggestion: "Show the top three" };
+    yield hint;
+    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "Three" }] } };
+    yield { ...success(id), result: "Three", total_cost_usd: 0.01 };
+    yield { ...hint, session_id: "unrelated" };
+    yield hint;
+    yield hint;
+    await vi.waitFor(() => expect(append).toHaveBeenCalledOnce());
+  }, state);
+  expect(native.query.mock.lastCall![0].options.promptSuggestions).toBe(true);
+  expect(append).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    type: "thread.suggestion", runId: "human", payload: { messageId: "reply", text: "Show the top three" },
+  }));
+});
+
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
@@ -334,6 +393,64 @@ it("posts the structured reply, not words its own response wrote before the call
   const posted = native.post.mock.calls.map((call) => call[1]);
   expect(posted).toContain("Aurora");
   expect(posted).not.toContain("StructuredOutput");
+});
+
+it("preserves a delegated template in the final structured reply across separate responses", async () => {
+  native.title = "kruit";
+  const input = { ...human, messageId: "typed", payload: { text: "帮我写一封面试后跟进邮件的模板" } };
+  const template = "主题：面试后跟进\n\n您好，[候选人姓名]：\n\n感谢您参加[岗位名称]的面试。我们会在[日期]前告知后续安排。如有问题，欢迎回复。\n\n祝好，\n[招聘顾问姓名]";
+  const reply = { message: template, choices: [] };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "delegate", message: { id: "r0", content: [{ type: "tool_use", id: "agent", name: "Agent", input: { subagent_type: "outreach", prompt: input.payload.text } }] } };
+    yield { type: "assistant", parent_tool_use_id: "agent", uuid: "private", message: { id: "sub", content: [{ type: "text", text: template }] } };
+    yield { type: "assistant", uuid: "summary", message: { id: "r1", content: [{ type: "text", text: "模板已写好，尚未发送。" }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
+    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+    yield { type: "system", subtype: "session_state_changed", state: "idle" };
+  });
+  const posted = native.post.mock.calls.map((call) => call[1]);
+  expect(native.finish.mock.calls.map((call) => call[1])).toEqual([undefined]);
+  expect(native.post.mock.calls).toContainEqual([input.id, "模板已写好，尚未发送。", "summary"]);
+  expect(native.post.mock.calls).toContainEqual([input.id, template, "result"]);
+  expect(posted.filter((text) => text === template)).toHaveLength(1);
+  expect(posted.join("\n")).not.toContain("outreach");
+  expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("reuses the streamed template identity when the structured answer repeats it", async () => {
+  native.title = "kruit";
+  const input = { ...human, messageId: "typed" };
+  const reply = { message: "主题：面试后跟进\n\n您好，感谢参加面试。\n祝好", choices: [] };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "streamed", message: { id: "r1", content: [{ type: "text", text: reply.message }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
+    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+  });
+  // The projection upserts by entry ID, so a repeated publication keeps one message.
+  expect(native.post.mock.calls).toEqual([
+    [input.id, reply.message, "streamed"],
+    [input.id, reply.message, "streamed"],
+  ]);
+});
+
+it("checks the final structured question without claiming an earlier acknowledgement showed it", async () => {
+  native.title = "kruit";
+  native.judgeYes.mockResolvedValueOnce(0.9);
+  const input = { ...human, messageId: "typed" };
+  const reply = { message: "Which version should I keep?", choices: [] };
+  let blocked: Record<string, unknown> = {};
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "summary", message: { id: "r1", content: [{ type: "text", text: "I prepared two versions." }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
+    blocked = await stop();
+    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+  });
+  expect(native.judgeYes).toHaveBeenCalledWith(expect.any(String), { reply: reply.message });
+  expect(blocked).toMatchObject({ decision: "block" });
+  expect(blocked.reason).not.toContain("already shown");
 });
 
 it("starts a new run for an input whose earlier run already ended", async () => {

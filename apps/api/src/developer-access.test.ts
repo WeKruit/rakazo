@@ -34,6 +34,8 @@ function router() {
       screenProxySecret: "fake-test-secret",
       sandboxProvider: "fake",
     },
+    // Keep the real URL checks while making the offline authorization test independent of DNS.
+    remoteConnectors: { resolveHostname: async () => [{ address: "93.184.216.34", family: 4 }] },
     dataDir: "/tmp/rakazo-router-test",
   } as unknown as RouterDeps;
   const handler = new RPCHandler(createRouter(deps));

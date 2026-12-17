@@ -101,7 +101,7 @@ describe("consent grants", () => {
     expect(status.recipients[0]?.name).toBe("OpenAI");
     expect(deps.prisma.spaceVoicePreference.findMany).not.toHaveBeenCalled();
   });
-  it("offers Tab suggestions when the deployment holds a key for their vendor", async () => {
+  it("offers Tab suggestions with Claude and no OpenAI credentials", async () => {
     const { deps, actor } = setup();
     deps.env.agentRuntime = "pi";
     deps.env.recruitingModelConfigured = true;
@@ -111,9 +111,9 @@ describe("consent grants", () => {
           recipient.purpose === "draft" && recipient.detail?.includes("Tab suggestions"),
       );
     vi.stubEnv("OPENAI_API_KEY", "");
-    expect(await tab()).toBe(false);
-    vi.stubEnv("OPENAI_API_KEY", "deployment-fixture");
     expect(await tab()).toBe(true);
+    deps.env.recruitingModelConfigured = false;
+    expect(await tab()).toBe(false);
     vi.unstubAllEnvs();
   });
   it("returns an operator policy without requiring a hosted provider", async () => {

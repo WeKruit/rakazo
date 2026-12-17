@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./testing/journey-model": "./src/testing/journey-model.ts",
     "./recruiting-reads": "./src/recruiting-reads.ts",
     "./recruiting-campaign-details": "./src/recruiting-campaign-details.ts"
   },

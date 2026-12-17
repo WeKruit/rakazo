@@ -18,6 +18,7 @@
 
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { browserLogin } from "./account-isolation-checks.mjs";
 
 // The release machine provides Playwright globally (NODE_PATH), which only require() searches.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -43,7 +44,7 @@ const views =
 const VENDORS =
   /\b(?:exa|coresignal|fullenrich|contactout|leadmagic|instantly|composio|juicebox|serper)\b/i;
 const origin = (process.env.RAKAZO_ORIGIN ?? process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
-const { RAKAZO_EMAIL: email, RAKAZO_PASSWORD: password } = process.env;
+const { email, password, sessionFile, matches } = browserLogin(process.env);
 if (
   !origin ||
   !email ||
@@ -56,16 +57,15 @@ if (
 
 const browser = await chromium.launch();
 try {
-  const sessionFile = process.env.RAKAZO_SESSION_FILE;
   const viewport = { width: 1440, height: 900 };
-  const signedIn = async (context) =>
-    (
-      await context.request.post(`${origin}/rpc/me`, {
-        headers: { "content-type": "application/json", origin },
-        data: "{}",
-        failOnStatusCode: false,
-      })
-    ).status() === 200;
+  const signedIn = async (context) => {
+    const me = await context.request.post(`${origin}/rpc/me`, {
+      headers: { "content-type": "application/json", origin },
+      data: "{}",
+      failOnStatusCode: false,
+    });
+    return me.status() === 200 && (!matches || matches((await me.json()).json));
+  };
   let context =
     sessionFile && existsSync(sessionFile)
       ? await browser.newContext({ viewport, storageState: sessionFile })
@@ -86,11 +86,13 @@ try {
       if (status !== 429) break;
     }
     if (status !== 200) {
+      if (matches) throw new Error(`Isolated Stage sign-in failed (${status})`);
       console.log(`SKIP sign-in status ${status}`);
       process.exit(3);
     }
     if (sessionFile) await context.storageState({ path: sessionFile });
   }
+  if (matches && !(await signedIn(context))) throw new Error("Unexpected isolated Stage browser account");
   const page = await context.newPage();
   const errors = [];
   const pending = [];
