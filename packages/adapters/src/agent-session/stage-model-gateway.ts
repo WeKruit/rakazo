@@ -123,7 +123,7 @@ export async function stageModelGateway(
   };
   // An SDK process may serve several turns. Pin this actor and this generation even
   // if a replacement route points to another live proxy on the same container.
-  const revalidate = async (spaceId: string) => {
+  const verifyBinding = async (spaceId: string) => {
     const [current, pin, spacePin, generation] = await Promise.all([
       readFile(marker, "utf8"),
       readFile(join(marker + ".claim", "binding"), "utf8"),
@@ -135,13 +135,22 @@ export async function stageModelGateway(
       current !== contents ||
       pin !== digest ||
       !spaceId ||
-      spacePin !== createHash("sha256").update(JSON.stringify([digest, spaceId])).digest("hex") ||
+      spacePin !==
+        createHash("sha256")
+          .update(JSON.stringify([digest, spaceId]))
+          .digest("hex") ||
       generation !== JSON.stringify(shared) ||
       age < 0 ||
       age >= 45 * 60_000
     )
       throw new Error("Invalid stage model enrollment.");
+  };
+  const revalidate = async (spaceId: string) => {
+    await verifyBinding(spaceId);
     await check("/lease-health", "GET");
+    // The gateway only attests to its own capabilities. The actor may have
+    // expired or lost its assignment while that request was outstanding.
+    await verifyBinding(spaceId);
   };
   return {
     ...gateway,
@@ -149,6 +158,7 @@ export async function stageModelGateway(
     reserveReplyCheck: async (spaceId) => {
       await revalidate(spaceId);
       await check("/lease-reply-check", "POST");
+      await verifyBinding(spaceId);
     },
   };
 }
