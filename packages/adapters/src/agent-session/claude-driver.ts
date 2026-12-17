@@ -45,6 +45,7 @@ import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-con
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { isExactNoResponse } from "../silent-reply.js";
 import { ROUTINE_SILENT_REPLY } from "./system-prompt.js";
+import { compactForCurrentTools } from "./claude-tool-refresh.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -148,6 +149,8 @@ const ROLE_CONTEXT_VALUE = "roleContext";
  * "Update Claude's instructions mid-session").
  */
 const INSTRUCTIONS_VALUE = "instructions";
+/** Session value: digest of the tool definitions the native session recorded (claude-tool-refresh.ts). */
+const TOOLS_VALUE = "tools";
 
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
@@ -1539,7 +1542,7 @@ async function runClaudeQuery(
       await start({ id: interrupted.id, input: interrupted, source: await source(interrupted) });
       submitted.set(interrupted.id, interrupted);
     }
-    client = query({
+    const native = {
       prompt: inputs(),
       options: {
         cwd: peer.cwd,
@@ -1907,7 +1910,18 @@ async function runClaudeQuery(
           ],
         },
       },
-    });
+    } satisfies Parameters<typeof query>[0];
+    // A resumed session whose tools changed since it recorded them is compacted first, so its
+    // next request records the current tools (claude-tool-refresh.ts). Not while a turn waits.
+    const heldTools = hasTranscript ? await getValue(TOOLS_VALUE) : undefined;
+    if (!hasTranscript) await setValue(TOOLS_VALUE, tools.catalogDigest);
+    else if (heldTools !== tools.catalogDigest && !deferred && !interrupted && !resumeInput) {
+      const compacted = await compactForCurrentTools(native.options, { sessionId: key.sessionId });
+      if (compacted) await setValue(ROLE_CONTEXT_VALUE, null);
+      if (compacted && instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
+      await setValue(TOOLS_VALUE, tools.catalogDigest);
+    }
+    client = query(native);
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
@@ -1916,6 +1930,7 @@ async function runClaudeQuery(
         if (m.type === "system" && m.subtype === "compact_boundary") {
           await setValue(ROLE_CONTEXT_VALUE, null);
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
+          await setValue(TOOLS_VALUE, tools.catalogDigest);
         }
         if (m.type === "system" && m.subtype === "init") {
           turnStarted = true;
