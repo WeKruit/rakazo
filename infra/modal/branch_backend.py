@@ -220,7 +220,9 @@ call = json.load(sys.stdin)
 def rest(method, path, body=None):
     request = urllib.request.Request("https://api.instantly.ai/api/v2" + path, method=method,
         data=json.dumps(body).encode() if body is not None else None,
-        headers={"authorization": "Bearer " + os.environ["INSTANTLY_API_KEY"], "content-type": "application/json"})
+        headers={"authorization": "Bearer " + os.environ["INSTANTLY_API_KEY"], "content-type": "application/json",
+                 # The service's edge refuses Python's default client name (error 1010).
+                 "user-agent": "rakazo-acceptance/1.0"})
     return json.load(urllib.request.urlopen(request, timeout=60))
 KEEP = ("id", "eaccount", "lead", "ue_type", "from_address_email", "to_address_email_list", "subject",
         "timestamp_created", "campaign_id", "thread_id", "body")
