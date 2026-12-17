@@ -331,7 +331,7 @@ function formatEmailChange(display: InstantlyEmailChangeDisplay) {
   return display.emails
     .flatMap((email) => [
       `Email ${email.step}${email.daysAfter === null ? "" : ` (${email.daysAfter} day${email.daysAfter === 1 ? "" : "s"} after the email before)`}`,
-      `Subject: ${email.subject}`,
+      `Subject: ${email.subject || "(a reply in the first email's thread)"}`,
       email.body,
       "",
     ])

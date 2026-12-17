@@ -76,9 +76,11 @@ export const Email = z.email().max(254);
 export const Step = z.strictObject({
   subject: z
     .string()
-    .min(1)
     .max(500)
-    .refine((subject) => !unfilledPlaceholder(subject), PLACEHOLDER_NOTE),
+    .refine((subject) => !unfilledPlaceholder(subject), PLACEHOLDER_NOTE)
+    .describe(
+      "Empty for a follow-up: it goes as a reply in the first email's thread, under that email's subject. Any subject of its own, \"Re: …\" included, starts a new thread.",
+    ),
   body: z
     .string()
     .min(1)
@@ -93,6 +95,15 @@ export const Step = z.strictObject({
     .default(0)
     .describe("Days to wait before this step."),
 });
+/** The role's emails in order: the first needs its own subject, a follow-up may leave it empty. */
+export const Steps = z
+  .array(Step)
+  .min(1)
+  .max(10)
+  .refine((steps) => Boolean(steps[0]?.subject.trim()), {
+    message: "Email 1 needs a subject.",
+    path: [0, "subject"],
+  });
 const TimeOfDay = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const SendHoursPreset = z.enum(["weekdays_9_to_5", "any_time"]);
 const SendHours = z.union([
@@ -109,7 +120,7 @@ const SendHours = z.union([
 type SendHours = z.output<typeof SendHours>;
 const CampaignSetup = {
   eaccount: Email.describe("Your connected sending mailbox. Never a contact address."),
-  steps: z.array(Step).min(1).max(10).optional().describe("The role's emails; first item is email 1."),
+  steps: Steps.optional().describe("The role's emails; first item is email 1."),
   timezone: z
     .string()
     .max(64)
@@ -242,11 +253,7 @@ export const SendTestEmailInput = z.strictObject({
 });
 export const ChangeRoleEmailsInput = z.strictObject({
   role_id: RoleId,
-  steps: z
-    .array(Step)
-    .min(1)
-    .max(10)
-    .describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
+  steps: Steps.describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
 });
 const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
