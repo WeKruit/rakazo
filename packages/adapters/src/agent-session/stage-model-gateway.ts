@@ -1,19 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { PrismaClient } from "@rakazo/db";
-
-// Account identifiers come from the three release fixture generators.
-function controlledActor(email: string) {
-  const address = email.toLowerCase();
-  if (!address.endsWith("@example.com")) return false;
-  const id = address.slice(0, -"@example.com".length);
-  const prefix = "kruit-sim-tab-qa-";
-  if (id.startsWith(prefix)) return /^\d{13}-[a-f0-9]{16}$/.test(id.slice(prefix.length));
-  return ["kruit-sim-leased-memory-", "kruit-sim-leased-template-then-send-"].some(
-    (gate) => id.startsWith(gate) && /^\d{13}-[a-z0-9]{1,4}$/.test(id.slice(gate.length)),
-  );
-}
+import { isStageModelAccount, type PrismaClient } from "@rakazo/db";
 
 // Use the authenticated owner read that already supplies the signing name. No address
 // leaves this read, and a missing route must not erase the account's lease requirement.
@@ -31,7 +19,7 @@ export async function sessionOwner(
   return (
     account && {
       name: account.name,
-      requiresStageLease: stage && controlledActor(account.email ?? ""),
+      requiresStageLease: stage && isStageModelAccount(account.email ?? ""),
     }
   );
 }

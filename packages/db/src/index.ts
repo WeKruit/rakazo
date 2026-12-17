@@ -29,6 +29,7 @@ export * from "./history-retrieval.js";
 export * from "./mail-replies.js";
 export * from "./approval-rules.js";
 export * from "./message-embeddings.js";
+export { isStageModelAccount } from "./stage-model-account.js";
 export * from "./message-thinking.js";
 export * from "./message-feedback.js";
 export * from "./messages.js";
