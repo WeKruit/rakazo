@@ -94,6 +94,7 @@ describe("calendar evidence on the native MCP route", () => {
             status: "confirmed",
             start: event.start,
             end: event.end,
+            recruiterTime: expect.objectContaining({ start: expect.stringContaining("(America/Chicago)") }),
             organizer,
             reportedGuests: guests,
           },
@@ -176,6 +177,15 @@ describe("calendar evidence on the native MCP route", () => {
     expect(page.pathname).toBe("/app/g/role-group");
     expect(page.searchParams.get("view")).toBe("interview");
     expect(page.searchParams.get("event")).toBe("calendar-A:" + event.id);
+  });
+  it("gives the event's times in the recruiter's zone beside the calendar's own offset", () => {
+    const read = (zone?: string) =>
+      evidence(googleCalendarToolResult("get_event", { eventId: event.id }, raw, undefined, zone))
+        .event;
+    expect(read("America/Los_Angeles").recruiterTime.start).toBe(
+      "Thu, Dec 10, 2026, 1:30 PM PST (America/Los_Angeles)",
+    );
+    expect(read().recruiterTime.start).toBe("Thu, Dec 10, 2026, 3:30 PM CST (America/Chicago)");
   });
   it("does not infer an event, guest, or notification scope from unsupplied or conflicting provider data", () => {
     const args = { eventId: event.id, addedAttendees: [{ email: "unproven@example.test" }] };

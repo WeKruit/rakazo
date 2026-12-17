@@ -34,6 +34,30 @@ export async function wakeRoleOnPageEdit(
   edit: RolePageEdit,
 ): Promise<void> {
   if (edit.before === edit.after) return;
+  await wakeRoleLead(deps, actor, threadId, {
+    wakeKey: `role-page-edit:${edit.key}`,
+    text: [
+      `The recruiter changed this role's ${edit.subject} on the role page.`,
+      "Before:",
+      clip(edit.before) || "(empty)",
+      "After:",
+      clip(edit.after) || "(empty)",
+      ...(edit.facts ?? []),
+    ].join("\n\n"),
+  });
+}
+
+/**
+ * One fact for a role conversation's lead, through the same session input every other wake uses,
+ * at most once per wake key. The text states facts only; how the lead responds lives in its
+ * instructions.
+ */
+export async function wakeRoleLead(
+  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions"> },
+  actor: Pick<Actor, "spaceId" | "userId">,
+  threadId: string,
+  wake: { wakeKey: string; text: string },
+): Promise<boolean> {
   try {
     const sessionId = await deps.prisma.$transaction(async (tx) => {
       const thread = await tx.thread.findFirst({
@@ -57,27 +81,18 @@ export async function wakeRoleOnPageEdit(
         {
           kind: "followUp",
           trigger: "follow_up",
-          payload: {
-            internal: true,
-            wakeKey: `role-page-edit:${edit.key}`,
-            text: [
-              `The recruiter changed this role's ${edit.subject} on the role page.`,
-              "Before:",
-              clip(edit.before) || "(empty)",
-              "After:",
-              clip(edit.after) || "(empty)",
-              ...(edit.facts ?? []),
-            ].join("\n\n"),
-          },
+          payload: { internal: true, wakeKey: wake.wakeKey, text: wake.text },
         },
       );
       return submitted?.sessionId ?? null;
     });
     // The input is durable; a lost wake is repaired by the session sweep.
     if (sessionId) await deps.events.wakeSessions([sessionId]);
+    return Boolean(sessionId);
   } catch (error) {
-    // The recruiter's save already committed; the role reads the current role on its next turn.
-    getLogger().error("recruiting.role_page_edit.wake_failed", error);
+    // The change itself already committed; the role reads the current state on its next turn.
+    getLogger().error("recruiting.role_wake.failed", error);
+    return false;
   }
 }
 
