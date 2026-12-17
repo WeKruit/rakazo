@@ -130,6 +130,12 @@ test("one new private Tab fixture shares the active test lease and loses provide
   await assert.rejects(invoke("verify"));
   const actors = join(dir, "stage-model-acceptance", "actors");
   const marker = (id) => join(actors, createHash("sha256").update(id).digest("hex"));
+  const spacePin = (id) => join(marker(id) + ".claim", "space");
+  const originalPin = await readFile(spacePin(owner), "utf8");
+  await writeFile(spacePin(owner), "0".repeat(64));
+  await assert.rejects(invoke("verify-tab", args), /space binding/);
+  await writeFile(spacePin(owner), originalPin);
+  await invoke("verify-tab", args);
   for (const label of ["memory", "template-then-send"]) {
     const id = randomUUID();
     const gate = [id, "kruit-sim-leased-" + label + "-" + Date.now() + "-abcd@example.com"];
@@ -143,6 +149,18 @@ test("one new private Tab fixture shares the active test lease and loses provide
       await invoke("enroll", gate);
       await invoke("verify", gate);
       await assert.rejects(invoke("verify", [owner, gate[1]]));
+      await assert.rejects(invoke("verify", [...gate, id]));
+      await db.query(`INSERT INTO organization(id,name,slug,"createdAt") VALUES ($1,'QA',$1,now())`, [id]);
+      await db.query(`INSERT INTO spaces(id,name,"organizationId","createdByUserId","isDefault")
+        VALUES ($1,'QA',$1,$1,true)`, [id]);
+      await db.query(`INSERT INTO member(id,"organizationId","userId",role,"createdAt")
+        VALUES ($1,$1,$1,'owner',now())`, [id]);
+      await db.query(`INSERT INTO space_members(id,"spaceId","organizationId","userId",role,"createdAt")
+        VALUES ($1,$1,$1,$1,'owner',now()) ON CONFLICT ("spaceId","userId") DO NOTHING`, [id]);
+      await invoke("restrict", [...gate, id]);
+      await invoke("verify", [...gate, id]);
+      await assert.rejects(invoke("verify", [...gate, owner]), /space binding/);
+      await assert.rejects(invoke("restrict", [...gate, id]), /EEXIST/);
       const original = await readFile(marker(id));
       await writeFile(marker(id), await readFile(marker(owner)));
       await assert.rejects(invoke("verify", gate));
@@ -153,6 +171,7 @@ test("one new private Tab fixture shares the active test lease and loses provide
       await assert.rejects(invoke("verify", gate));
       await assert.rejects(invoke("enroll", gate));
     } finally {
+      await db.query("DELETE FROM organization WHERE id=$1", [id]);
       await db.query('DELETE FROM public."user" WHERE id=$1', [id]);
     }
   }

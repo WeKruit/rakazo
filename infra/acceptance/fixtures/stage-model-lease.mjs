@@ -84,6 +84,11 @@ if (action === "start" || action === "start-tab") {
   const binding = route.tabCap === undefined ? route : { ...route, actorHash: id };
   const pin = join(target + ".claim", "binding");
   const digest = createHash("sha256").update(JSON.stringify(binding)).digest("hex");
+  const spacePin = join(target + ".claim", "space");
+  const spaceDigest = () => {
+    assert.ok(typeof spaceId === "string" && spaceId.length > 0, "Missing space binding");
+    return createHash("sha256").update(JSON.stringify([digest, spaceId])).digest("hex");
+  };
   async function publish() {
     if (route.tabCap !== undefined) await writeFile(pin, digest, { mode: 0o600, flag: "wx" });
     await atomic(target, binding);
@@ -159,6 +164,14 @@ if (action === "start" || action === "start-tab") {
     await client.query("ROLLBACK");
     throw error;
   } finally { client.release(); await pool.end(); }
+  // A gate account can be enrolled before onboarding knows its space. Only a
+  // committed restriction can authorize SDK traffic in that specific space.
+  if (route.tabCap !== undefined) {
+    if (action === "restrict" || action === "enroll-tab")
+      await writeFile(spacePin, spaceDigest(), { mode: 0o600, flag: "wx" });
+    if (action === "verify-tab" || (action === "verify" && spaceId !== undefined))
+      assert.ok(await readFile(spacePin, "utf8") === spaceDigest(), "Invalid space binding");
+  }
   if (tab) {
     if (action === "enroll-tab") await publish();
     await verifyActor();

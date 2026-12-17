@@ -25,3 +25,9 @@
 Use `health <lease>` for startup liveness only. The existing operator maps each gate email to its enrolled user ID and calls `verify <lease> <userId> <email>` for that actor. A liveness check cannot acknowledge either gate. Use `verify-tab <lease> <userId> <email> <spaceId>` for the private recruiter. The account marker, write-once claim, generation and authenticated reply-check capability must agree. Never repair a broken binding by enrolling another account. Pair this tool with the reviewed Stage runtime before starting a real wave.
 
 Only for this quick wave set `RAKAZO_STAGE_MODEL_WAVE=tab` on the operator process with its existing enrollment command. No deployment setting is needed. The two disposable logins gain the `leased-` prefix. Require those tagged addresses at enrollment. The independent full gate keeps its original names and never calls the quick-wave enrollment hook. Neither the journey name nor any step, assertion, sample or success rule changes.
+
+## Private space binding
+
+- [x] Extend the existing database fixture to require the original space after enrollment. Replacing the actor file or space claim must invalidate verification.
+- [x] Record a write-once digest of the binding and verified space only after the restriction transaction commits. Before that point the worker must refuse to start. Preserve gateway health checks and the pre-restriction identity check.
+- [x] Verify the matching runtime rejects a different space on open and reuse. Retain the existing live membership and restriction checks.
