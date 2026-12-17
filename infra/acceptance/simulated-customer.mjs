@@ -781,8 +781,9 @@ Use "stop" only when a goal tells you to press Stop: name the role chat in "chat
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
 const UI_RULES = `${SIMULATOR_RULES}
 For a form, use "fields" as a JSON object containing the values you choose for its named fields. Use true/false for switches, numbers for numeric fields, and a list for multiple choices. If you only know part of the answer, say that part in chat.
-You are using the product in a browser and see the page described under "Your screen". Two more actions:
+You are using the product in a browser and see the page described under "Your screen". Three more actions:
 - {"action": "look", "page": "home" | "contacts" | "shortlist" | "inbox" (the Emails page: sent mail and replies) | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
+- {"action": "fill", "field": "<the exact label or placeholder of a text box on your screen>", "text": "<the value you choose>"} fills that box without submitting. For a dialog, fill each field then click its visible submit button. Use answer_card for approval/question forms, and say for chat messages.
 - {"action": "click", "text": "<the exact name of a button or link on your screen>"} presses it.
 Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Press an approval card's buttons (a send's included) only with approve_send / deny_send.`;
 
@@ -1606,6 +1607,13 @@ async function play(journey, label, owner, mailbox, out) {
         const before = turns.findLast((item) => item.screen && !item.invalid)?.screen;
         if (before && before.url === turn.screen?.url && before.text === turn.screen?.text)
           turn.invalid = "you were already on this page and nothing on it changed; use one of its controls or write to Kruit";
+      } else if (ui && move.action === "fill") {
+        waitForKruit = false;
+        if (!await ui.fill(move.field, move.text)) {
+          turn.invalid = "Could not fill that unique visible text field; use its exact label or placeholder. Card answers and chat messages use their own actions.";
+          problems.push(turn.invalid);
+        }
+        turn.screen = await view(2_500);
       } else if (ui && move.action === "click") {
         // A click names the control it presses; an empty name is the simulator's slip, not a
         // missing control (round BH step 8).

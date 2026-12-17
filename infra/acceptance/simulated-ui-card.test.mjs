@@ -252,3 +252,36 @@ test("pressing an email address leaves the isolated recruiter in the product", a
     assert.equal(ui.page.url(), "http://localhost/app/role");
   } finally { await ui.close(); }
 });
+
+
+test("the recruiter completes labeled candidate fields inside the active dialog without submitting", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  try {
+    await ui.page.setContent(`<main><h1>Platform engineering role contacts</h1><label>Name <input id="background" value="Existing recruiter"></label>
+      <button onclick="document.querySelector('dialog').showModal()">Add candidate</button></main>
+      <dialog><h2>Add candidate</h2><form onsubmit="event.preventDefault();document.body.dataset.added=document.querySelector('#candidate-name').value+' '+document.querySelector('#candidate-email').value;this.closest('dialog').close()">
+        <label for="candidate-link">LinkedIn URL</label><input id="candidate-link" type="url">
+        <label for="candidate-name">Name</label><input id="candidate-name">
+        <label for="candidate-email">Email</label><input id="candidate-email" type="email">
+        <label>Password <input type="password"></label>
+        <input aria-label="Hidden field" hidden>
+        <label>Duplicate <input></label><label>Duplicate <input></label>
+        <button type="submit">Add</button></form></dialog>`);
+    assert.equal(await ui.click("Add candidate"), true);
+    const screen = await ui.view();
+    assert.equal(screen.dialogOpen, true);
+    assert.ok(screen.fields.includes("Name"));
+    assert.ok(screen.fields.includes("Email"));
+    assert.ok(!screen.fields.includes("Password"));
+    assert.equal(await ui.fill("Name", "Dana Wu"), true);
+    assert.equal(await ui.fill("Email", "dana@example.test"), true);
+    assert.equal(await ui.page.locator("#background").inputValue(), "Existing recruiter");
+    assert.equal(await ui.page.locator("body").getAttribute("data-added"), null);
+    assert.equal(await ui.fill("Password", "not-a-secret"), false);
+    assert.equal(await ui.fill("Hidden field", "ignored"), false);
+    assert.equal(await ui.fill("Duplicate", "ignored"), false);
+    assert.equal(await ui.page.locator('input[type="password"]').inputValue(), "");
+    assert.equal(await ui.click("Add"), true);
+    assert.equal(await ui.page.locator("body").getAttribute("data-added"), "Dana Wu dana@example.test");
+  } finally { await ui.close(); }
+});
