@@ -2,6 +2,7 @@ import type { MessageBlock, ProductEvent } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, closeEndedAsks, isRunTerminalEvent } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
+import { threadWorkBlock } from "./thread-presentation.js";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 type Card = { id: string; runId?: string | null; blocks: MessageBlock[] };
@@ -67,7 +68,7 @@ export async function serveRunEndCards(
     const blocks = closeEndedAsks(parsed.data, false);
     return JSON.stringify(blocks) === JSON.stringify(parsed.data)
       ? []
-      : [{ messageId: row.id, blocks }];
+      : [{ messageId: row.id, blocks: blocks.map(threadWorkBlock) }];
   });
   return closedCards.length ? { ...event, payload: { ...event.payload, closedCards } } : event;
 }

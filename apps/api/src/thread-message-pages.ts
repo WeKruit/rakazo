@@ -24,11 +24,13 @@ import {
   isThreadSnapshotEvent,
   mergeMessagesById,
   recruiterConnectBlock,
+  replyMetadata,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { originalRecruiterMessageId, projectMailReplyCards } from "@rakazo/db";
 import { serveCardState, serveRunEndCards } from "./card-state.js";
+import { threadEvent, threadWorkBlock } from "./thread-presentation.js";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -56,12 +58,19 @@ export async function projectRecruitingApprovalFiles<
 >(prisma: MessageDb, actor: Actor, threadId: string, messages: readonly T[]): Promise<T[]> {
   // preview is output metadata, never authority supplied by an artifact, message, or event.
   let clean = messages.map((message) => {
-    if (!message.blocks.some((block) => block.kind === "file" && block.preview !== undefined))
+    if (
+      !message.blocks.some(
+        (block) =>
+          block.kind === "steps" ||
+          block.kind === "progress" ||
+          (block.kind === "file" && block.preview !== undefined),
+      )
+    )
       return message;
     return {
       ...message,
       blocks: message.blocks.map((block) => {
-        if (block.kind !== "file") return block;
+        if (block.kind !== "file") return threadWorkBlock(block);
         const { preview: _, ...file } = block;
         return file;
       }),
@@ -255,7 +264,7 @@ export async function projectRecruitingApprovalEvent(
     (event.type !== "thread.message.created" && event.type !== "thread.message.updated") ||
     !Array.isArray(event.payload.blocks)
   )
-    return serveRunEndCards(prisma, event);
+    return serveRunEndCards(prisma, threadEvent(event));
   const [message] = await projectRecruitingApprovalFiles(prisma, actor, threadId, [
     {
       id: typeof event.payload.messageId === "string" ? event.payload.messageId : "",
@@ -266,7 +275,21 @@ export async function projectRecruitingApprovalEvent(
       blocks: event.payload.blocks as MessageBlock[],
     },
   ]);
-  return { ...event, payload: { ...event.payload, blocks: message!.blocks } };
+  const { messageId, role, callId, clientNonce, queued, internal, forwardedFromKruit } = event.payload;
+  return {
+    ...event,
+    payload: {
+      messageId,
+      role,
+      callId,
+      clientNonce,
+      queued,
+      internal,
+      forwardedFromKruit,
+      ...replyMetadata(event.payload),
+      blocks: message!.blocks,
+    },
+  };
 }
 
 const replySelection = {
