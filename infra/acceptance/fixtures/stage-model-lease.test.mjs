@@ -165,6 +165,23 @@ test("one new private Tab fixture shares the active test lease and loses provide
   await assert.rejects(invoke("verify-tab", args), /space binding/);
   await writeFile(spacePin(owner), originalPin);
   await invoke("verify-tab", args);
+  // Revoke the enrollment as the final authenticated health response arrives.
+  const revoke = join(dir, "revoke.mjs");
+  await writeFile(revoke, `
+    import { rm } from "node:fs/promises";
+    const request = globalThis.fetch;
+    let replies = 0;
+    globalThis.fetch = async (...args) => {
+      const response = await request(...args);
+      if (++replies === 2) await rm(process.env.SPACE_PIN);
+      return response;
+    };
+  `);
+  await assert.rejects(invoke("verify-tab", args, {
+    ...env, NODE_OPTIONS: "--import=" + revoke, SPACE_PIN: spacePin(owner),
+  }), /ENOENT/);
+  await assert.rejects(readFile(spacePin(owner)), { code: "ENOENT" });
+  await writeFile(spacePin(owner), originalPin);
   for (const label of ["memory", "template-then-send"]) {
     const id = randomUUID();
     const gate = [id, "kruit-sim-leased-" + label + "-" + Date.now() + "-abcd@example.com"];

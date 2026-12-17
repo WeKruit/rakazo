@@ -21,10 +21,15 @@ async function atomic(file, value) {
   await rename(tmp, file);
 }
 
+function requireFresh(route) {
+  const age = Date.now() - route.started;
+  assert.ok(Number.isSafeInteger(route.started) && age >= 0 && age < 45 * 60_000);
+}
+
 async function healthy(route) {
   if (route.tabCap !== undefined || route.lease !== undefined) {
-    assert.ok(route.lease === lease && Number.isSafeInteger(route.started) &&
-      route.started <= Date.now() && Date.now() - route.started < 45 * 60_000);
+    assert.ok(route.lease === lease);
+    requireFresh(route);
     assert.ok(Number.isFinite(route.tabCap) && route.tabCap > 0 && route.tabCap <= 8);
   }
   assert.ok(Number.isInteger(route.port) && route.port >= 1024 && route.port <= 65535);
@@ -64,7 +69,7 @@ if (action === "start" || action === "start-tab") {
   const route = await read(routeFile);
   if (route.tabCap !== undefined && action === "verify") assert.ok(spaceId, "Missing space binding");
   if (route.tabCap !== undefined || action === "verify") await healthy(route);
-  assert.ok(Number.isSafeInteger(route.started) && route.started <= Date.now() && Date.now() - route.started < 45 * 60_000);
+  requireFresh(route);
   if (tab) {
     assert.ok(route.tabCap > 0 && route.tabCap <= 8 && route.started <= Date.now());
     assert.ok(/^kruit-sim-tab-qa-\d{13}-[a-f0-9]{16}@example\.com$/.test(email ?? ""));
@@ -168,21 +173,22 @@ if (action === "start" || action === "start-tab") {
   } finally { client.release(); await pool.end(); }
   // A gate account can be enrolled before onboarding knows its space. Only a
   // committed restriction can authorize SDK traffic in that specific space.
-  if (route.tabCap !== undefined) {
-    if (action === "restrict" || action === "enroll-tab")
-      await writeFile(spacePin, spaceDigest(), { mode: 0o600, flag: "wx" });
-    if (action === "verify-tab" || action === "verify") {
+  if (route.tabCap !== undefined && (action === "restrict" || action === "enroll-tab"))
+    await writeFile(spacePin, spaceDigest(), { mode: 0o600, flag: "wx" });
+  if (tab) {
+    if (action === "enroll-tab") await publish();
+    await healthy(route);
+  }
+  if (tab || action === "verify") {
+    // Check the actor after the last gateway response and database round trip.
+    await verifyActor();
+    if (route.tabCap !== undefined) {
       assert.ok(await readFile(spacePin, "utf8") === spaceDigest(), "Invalid space binding");
       assert.ok(await readFile(routeFile, "utf8") === JSON.stringify(route), "Lease generation changed");
     }
-  }
-  if (tab) {
-    if (action === "enroll-tab") await publish();
-    await verifyActor();
-    await healthy(route);
-    console.log("TAB_ACCOUNT_ISOLATED");
-  } else if (action === "verify") console.log("MODEL_ACCOUNT_VERIFIED");
-  else console.log(action === "enroll" ? "MODEL_ACCOUNT_ENROLLED" : "MODEL_ACCOUNT_RESTRICTED");
+    requireFresh(route);
+    console.log(tab ? "TAB_ACCOUNT_ISOLATED" : "MODEL_ACCOUNT_VERIFIED");
+  } else console.log(action === "enroll" ? "MODEL_ACCOUNT_ENROLLED" : "MODEL_ACCOUNT_RESTRICTED");
 } else if (action === "stop") {
   await writeFile(join(dir, "stop"), "", { mode: 0o600 });
   console.log("MODEL_GATEWAY_CLOSING");
