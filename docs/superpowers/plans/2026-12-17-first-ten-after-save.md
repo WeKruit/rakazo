@@ -10,7 +10,7 @@
 
 ## Constraints and review focus
 
-- Automatic dispatch is bound to the original opening source; a later clarification remains model-driven.
+- Automatic dispatch is bound to the original opening source and the newest recruiter message identity, including steering within the same SDK run; a later clarification remains model-driven.
 - A missing/stopped request, prior search, completed first ten or pending calibration never triggers a dispatch.
 - Only a successful requirements save can trigger; reads, title edits and failed saves do not.
 - Stable request-scoped connector invocation prevents repeated saves or concurrent callbacks from buying twice.

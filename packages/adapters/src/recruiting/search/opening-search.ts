@@ -56,6 +56,15 @@ export async function startOpeningSearchAfterSave(
   });
   if (!current || (originalRecruiterMessageId(current.clientNonce) ?? sourceMessageId) !== progress.requestId)
     return;
+  // Steering can arrive during the same SDK run, whose sourceMessageId still names the
+  // opening. Any newer recruiter message takes this automatic starter out of that turn; its
+  // model decides the new scope. Identity/order suffice here, without inspecting their words.
+  const latest = await prisma.message.findFirst({
+    where: { threadId: call.scope.threadId, role: "user", botId: null, externalTranscriptFor: null },
+    orderBy: { seq: "desc" },
+    select: { id: true },
+  });
+  if (latest?.id !== sourceMessageId) return;
   const shown = await prisma.recruitingCalibrationRound.findFirst({
     where: { roleId, role: { userId: scope.userId, spaceId: scope.spaceId } },
     select: { id: true },
