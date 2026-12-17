@@ -30,7 +30,7 @@ import {
   interviewGuestEmailDisplay,
   interviewGuestEmailRequest,
 } from "./instantly-guest-email.js";
-import { senderApprovalDisplay } from "./instantly-senders.js";
+import { defaultSendingMailbox, senderApprovalDisplay } from "./instantly-senders.js";
 import {
   composeTestEmails,
   roleEmailChangeDisplay,
@@ -272,9 +272,10 @@ async function guestEmailCard(
     input.route.resourceId,
     roleId,
   );
-  if (!binding?.eaccount)
-    throw new Error("This role has no sending mailbox yet. Nothing was sent.");
-  const request = await interviewGuestEmailRequest(input.prisma, input.context, input.args, binding.eaccount);
+  // The role's own sending mailbox, or the account's default one before the role has emailed anyone.
+  const from = binding?.eaccount ?? (await defaultSendingMailbox(input.prisma, input.context));
+  if (!from) throw new Error("This account has no sending mailbox yet. Nothing was sent.");
+  const request = await interviewGuestEmailRequest(input.prisma, input.context, input.args, from);
   return { request, display: { instantlyTest: interviewGuestEmailDisplay(request) } };
 }
 
