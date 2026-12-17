@@ -224,7 +224,7 @@ for (const width of [1440, 390]) {
     );
     const preview = page.getByTestId("email-preview");
     await expect(preview.getByText("outreach@example.test")).toHaveCount(1);
-    await expect(preview.getByText("First email")).toBeVisible();
+    await expect(preview.getByText("First email", { exact: true })).toBeVisible();
     await expect(preview.getByText(/Would you be open to a quick chat/)).toBeVisible();
     await preview.getByRole("button", { name: /Follow-up 1 · 3 days later/ }).click();
     await expect(preview.getByText("Reply in the first email's thread")).toBeVisible();
