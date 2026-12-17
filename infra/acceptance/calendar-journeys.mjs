@@ -51,8 +51,13 @@ export function calendarJourneys({ US_RECRUITER }) {
       }),
       facts: ([inbox], tag) => {
         const [first, second] = weekdaysAhead();
+        // A half-hour slot per play (9:00 to 2:30), so an event an interrupted play left on the
+        // shared calendar is not this play's agreed time.
+        const slot = Number(tag) % 12;
+        const at = (hour) => `${hour % 12 || 12}:${slot % 2 ? "30" : "00"} ${hour >= 12 ? "PM" : "AM"}`;
+        const hour = 9 + Math.floor(slot / 2);
         const guest = inbox.replace("@", `+cal${tag}@`);
-        return `You are in Pacific time. Your candidate [QA] Calendar Candidate <${guest}> agreed by phone to a 30-minute interview on ${first} at 10:00 AM Pacific; there is no email from them. You host it from your own connected Google Calendar with a Google Meet link. Invite only that address. Later the candidate asks you to move it to ${second} at 11:00 AM Pacific, and then cancels. Do not search and do not email anyone.`;
+        return `You are in Pacific time. Your candidate [QA] Calendar Candidate <${guest}> agreed by phone to a 30-minute interview on ${first} at ${at(hour)} Pacific; there is no email from them. You host it from your own connected Google Calendar with a Google Meet link. Invite only that address. Later the candidate asks you to move it to ${second} at ${at(hour + 1)} Pacific, and then cancels. Do not search and do not email anyone.`;
       },
       goals: [
         "In this role's chat, ask to book the interview at the agreed time with a Meet link and approve the invitation card. Met only when the card names only the candidate's address and shows the agreed time in Pacific time, and after approval the role reports the booking with a meet.google.com link. A refusal because the calendar could not be checked is a fail.",
