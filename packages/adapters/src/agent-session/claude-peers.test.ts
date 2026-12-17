@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
@@ -60,6 +61,7 @@ async function fixture() {
   };
   const earlierInput = vi.fn(async (): Promise<{ id: string; sessionId: string } | null> => null);
   const prisma = {
+    user: { findUniqueOrThrow: vi.fn(async () => ({ email: "ordinary@example.com" })) },
     $queryRaw: vi.fn<(sql: Prisma.Sql) => Promise<unknown[]>>().mockResolvedValue([]),
     bot: { findFirst: vi.fn(async () => ({ name: "Kruit", spawnKey: "recruiting:owner:main" })) },
     thread: {
@@ -330,4 +332,48 @@ it("hands a newly opened role the recruiter's original request at once (round G 
   expect(input).toMatchObject({ kind: "message", trigger: "user", messageId: "copied-words" });
   expect((input as { payload: { text: string } }).payload.text).toContain("原话");
   expect(f.wake).toHaveBeenCalledWith("role-session");
+});
+
+it("requires a live lease on every disposable actor open, even after a successful check", async () => {
+  const f = await fixture();
+  const dir = await mkdtemp(join(tmpdir(), "gateway-"));
+  const actors = join(dir, "stage-model-acceptance", "actors");
+  const marker = join(actors, createHash("sha256").update("recruiter").digest("hex"));
+  const local = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", local);
+  vi.stubEnv("MODAL_ENVIRONMENT", "test");
+  vi.stubEnv("DATA_DIR", dir);
+  try {
+    expect((await f.open("role-thread")).stageGateway).toBeUndefined();
+    f.prisma.user.findUniqueOrThrow.mockResolvedValue({
+      email: "kruit-sim-tab-qa-1900000000000-aaaaaaaaaaaaaaaa@example.com",
+    });
+    await mkdir(actors, { recursive: true });
+    const route = { port: 13009, token: "b".repeat(64), tabCap: 8, started: Date.now() };
+    await writeFile(marker, JSON.stringify(route));
+    const peer = await f.open("role-thread");
+    expect(peer.stageGateway?.baseUrl).toBe("http://127.0.0.1:13009");
+    await peer.stageGateway?.reserveReplyCheck?.();
+    expect(local).toHaveBeenLastCalledWith("http://127.0.0.1:13009/lease-reply-check",
+      expect.objectContaining({ method: "POST", headers: { "x-api-key": route.token }, redirect: "error" }));
+    local.mockResolvedValueOnce(new Response(null, { status: 402 }));
+    await expect(peer.stageGateway?.reserveReplyCheck?.()).rejects.toThrow(/lease/);
+    await rm(marker);
+    await expect(f.open("role-thread")).rejects.toThrow(/enrollment/);
+    await writeFile(marker, JSON.stringify({ ...route, started: Date.now() - 46 * 60_000 }));
+    await expect(f.open("role-thread")).rejects.toThrow(/enrollment/);
+    await writeFile(marker, JSON.stringify({ ...route, tabCap: undefined }));
+    await expect(f.open("role-thread")).rejects.toThrow(/enrollment/);
+    await writeFile(marker, JSON.stringify(route));
+    local.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(f.open("role-thread")).rejects.toThrow(/lease/);
+    vi.stubEnv("DATA_DIR", "");
+    await expect(f.open("role-thread")).rejects.toThrow(/enrollment/);
+    vi.stubEnv("MODAL_ENVIRONMENT", "main");
+    expect((await f.open("role-thread")).stageGateway).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -757,6 +757,7 @@ async function runClaudeQuery(
       const reply = closingText?.text ?? replyMessage(replyOutput);
       if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
       const judge = await deps.load.judge?.resolve().catch(() => undefined);
+      if (judge) await endpoint.stageGateway?.reserveReplyCheck?.();
       const p = await judge?.yes(CHOICE_IN_TEXT_QUESTION, { reply }).catch(() => undefined);
       getLogger().info("recruiting.reply_choice.checked", { runId: run?.id, p });
       if (p === undefined || p < CHOICE_IN_TEXT_THRESHOLD) return undefined;
