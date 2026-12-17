@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isStageModelAccount, type PrismaClient } from "@rakazo/db";
+import { isStageModelAccount } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
 
 // Use the authenticated owner read that already supplies the signing name. No address
 // leaves this read, and a missing route must not erase the account's lease requirement.
