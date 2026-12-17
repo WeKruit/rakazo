@@ -825,3 +825,54 @@ for (const width of [390, 1440]) {
     }
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`Kruit drawer fills a suggestion without sending at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const fixture = await mockRecruitingApp(page, { kruitHandoff: true });
+    const groupId = "recruiting-global-fixture";
+    const threadId = "fixture-kruit-thread";
+    const draft = "Which roles have interviews this week?";
+    const suggestion = { messageId: "overview", runId: "run", text: draft };
+    const answer = {
+      id: suggestion.messageId, threadId, seq: 1, role: "bot", botId: "fixture-bot",
+      runId: suggestion.runId, createdAt: checkedAt, blocks: [{ kind: "text", text: "Two roles are open." }],
+    };
+    const head = { threadId, cursor: 2 };
+    const snapshot = {
+      ...head, groupId, groupName: "Kruit", members: [], messages: [answer],
+      suggestion, olderCursor: null, run: null, activeRuns: [],
+    };
+    for (const [method, json] of Object.entries({ get: snapshot, head })) {
+      await page.route(`**/rpc/threads/${method}`, (route) =>
+        route.request().postDataJSON().json.groupId === groupId
+          ? route.fulfill({ json: { json } })
+          : route.fallback(),
+      );
+    }
+    const accepted: string[] = [];
+    await page.route("**/rpc/threads/reportDraftFeedback", (route) => {
+      const event = route.request().postDataJSON().json;
+      if (event.action === "accepted" && event.messageId === suggestion.messageId)
+        accepted.push(event.method);
+      return route.fulfill({ json: { json: { ok: true } } });
+    });
+    await page.goto("/app?view=inbox&role=all");
+    await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+    const pane = page.locator("[data-stacked-conversation-panel]");
+    const input = pane.getByRole("textbox", { name: "Message", exact: true });
+    await expect(pane.getByText("Two roles are open.", { exact: true })).toBeVisible();
+    await expect(input).toHaveAttribute("placeholder", draft);
+    await expect(input).toHaveValue("");
+    await capture(page, info, `kruit-drawer-suggestion-${width}`);
+    if (width === 390) await pane.getByRole("button", { name: "Fill draft" }).click();
+    else await input.press("Tab");
+    await expect(input).toHaveValue(draft);
+    await expect(input).toBeFocused();
+    await expect.poll(() => accepted).toEqual([width === 390 ? "button" : "tab"]);
+    await input.press("End");
+    await input.press("!");
+    await expect(input).toHaveValue(`${draft}!`);
+    expect(fixture.calls.filter((call) => call.method === "threads/send")).toEqual([]);
+  });
+}

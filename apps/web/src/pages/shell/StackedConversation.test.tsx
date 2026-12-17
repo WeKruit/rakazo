@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   head: vi.fn(),
   subscribe: vi.fn(),
   send: vi.fn(),
+  reportDraftFeedback: vi.fn(async (_event: unknown) => ({ ok: true })),
   answer: vi.fn(),
   messages: vi.fn(),
   prepare: vi.fn(async () => ({ ok: true })),
@@ -460,4 +461,94 @@ it("recovers the docked chat draft after remount and clears it after acceptance"
   });
   await remount();
   expect(host!.querySelector("textarea")!.value).toBe("");
+});
+
+const reply = {
+  ...snapshot,
+  run: null,
+  activeRuns: [],
+  messages: [{ id: "final", role: "bot", runId: "run", blocks: [{ kind: "text", text: "Done" }] }],
+};
+const prediction = { messageId: "final", runId: "run", text: "Compare the roles" };
+
+it("accepts a live reply with Tab in the drawer without submitting it", async () => {
+  api.get.mockResolvedValue(reply);
+  const panel = await mountFocused();
+  const input = panel.querySelector("textarea")!;
+  await typeDraft("");
+  live.push(event("thread.suggestion", prediction));
+  await flush();
+  expect(input.placeholder).toBe(prediction.text);
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  });
+  expect(input.value).toBe(prediction.text);
+  expect(api.reportDraftFeedback.mock.calls.map(([feedback]) => feedback)).toEqual([
+    { messageId: "final", source: "chat", field: "composer", action: "shown" },
+    { messageId: "final", source: "chat", field: "composer", action: "accepted", method: "tab" },
+  ]);
+  expect(api.send).not.toHaveBeenCalled();
+  await typeDraft("");
+});
+
+async function renderPane(draftsDisabled: boolean) {
+  await act(async () => {
+    root!.render(
+      <StackedConversation
+        docked
+        draftsDisabled={draftsDisabled}
+        attachments={files}
+        groupId="global"
+        title="Kruit"
+        bots={[]}
+        onBack={vi.fn()}
+        onOpenFull={vi.fn()}
+      />,
+    );
+  });
+}
+
+it("clears a docked prediction on revocation and ignores late events without losing edits", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.get.mockResolvedValue({ ...reply, suggestion: prediction });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await renderPane(false);
+  const input = host.querySelector("textarea")!;
+  expect(input.placeholder).toBe(prediction.text);
+  await typeDraft("My edits");
+  await renderPane(true);
+  expect(input.value).toBe("My edits");
+  await typeDraft("");
+  live.push(event("thread.suggestion", prediction));
+  await flush();
+  expect(input.placeholder).not.toBe(prediction.text);
+  expect(input.value).toBe("");
+  expect(api.send).not.toHaveBeenCalled();
+});
+
+it("ignores a snapshot from an earlier grant even after suggestions are re-enabled", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let resolveOld!: (result: object) => void;
+  api.get.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+  api.get.mockResolvedValue(reply);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await renderPane(false);
+  await renderPane(true);
+  await renderPane(false);
+  await act(async () => resolveOld({ ...reply, suggestion: prediction }));
+  const input = host.querySelector("textarea")!;
+  expect(input.placeholder).not.toBe(prediction.text);
+  live.push(event("thread.suggestion", { ...prediction, text: "New question" }));
+  await flush();
+  expect(input.placeholder).toBe("New question");
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  expect(input.placeholder).not.toBe("New question");
+  expect(input.value).toBe("");
+  expect(api.send).not.toHaveBeenCalled();
 });

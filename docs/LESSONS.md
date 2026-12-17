@@ -1,5 +1,7 @@
 # Lessons
 
+- Verify reply suggestions on the Inbox drawer and docked Kruit pane as well as the full chat. A passing composer test misses a separate textarea that receives the same thread events.
+
 - Exercise CSV import and direct registration in both orders. Verify that the role, account directory, email record and prior feedback agree on identity, while ambiguous shared addresses remain separate.
 
 - Wire first-party identity status through the authentication client and exercise the RPC with distinct authentication and actor clients. A single shared test client can conceal missing permissions on production auth tables.
