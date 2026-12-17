@@ -308,6 +308,16 @@ it("shows nothing for the silent reply on a turn the recruiter typed in the role
   expect(native.post.mock.calls.map((call) => call[1])).not.toContain("NO_RESPONSE");
 });
 
+it("opens a new session in the recruiter's screen language before its first turn", async () => {
+  // Stage 12-17: a new main chat's first progress line came out in English on a Chinese screen;
+  // the language setting reached the session only from the first turn's own read.
+  await worker([human], async function* (_stop, next) {
+    const id = await next();
+    yield { ...success(id), result: "On it." };
+  });
+  expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: "Simplified Chinese" });
+});
+
 it("starts a new run for an input whose earlier run already ended", async () => {
   // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
   // reopened the failed run under the input's id; every later write was refused.
