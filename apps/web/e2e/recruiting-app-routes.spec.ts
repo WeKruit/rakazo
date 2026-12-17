@@ -26,13 +26,14 @@ for (const width of [1440, 390]) {
     const submitted = new Promise<void>((resolve) => { release = resolve; });
     const messages = [
       { id: "template-request", threadId, seq: 1, role: "user", createdAt: checkedAt, blocks: [{ kind: "text", text: request }] },
-      { id: "template-answer", threadId, seq: 2, role: "bot", botId: "fixture-bot", runId: "template-run", createdAt: checkedAt, blocks: [{ kind: "text", text: template }] },
+      { id: "template-ack", threadId, seq: 2, role: "bot", botId: "fixture-bot", runId: "template-run", createdAt: checkedAt, blocks: [{ kind: "text", text: "模板已写好，尚未发送。" }] },
+      { id: "template-answer", threadId, seq: 3, role: "bot", botId: "fixture-bot", runId: "template-run", createdAt: checkedAt, blocks: [{ kind: "text", text: template }] },
     ];
     await page.route("**/rpc/threads/get", (route) => route.request().postDataJSON().json.groupId === groupId
-      ? route.fulfill({ json: { json: { threadId, groupId, groupName: "Kruit", members: [], messages: sent ? messages : [], cursor: sent ? 2 : 0, olderCursor: null, run: null, activeRuns: [] } } })
+      ? route.fulfill({ json: { json: { threadId, groupId, groupName: "Kruit", members: [], messages: sent ? messages : [], cursor: sent ? messages.length : 0, olderCursor: null, run: null, activeRuns: [] } } })
       : route.fallback());
     await page.route("**/rpc/threads/head", (route) => route.request().postDataJSON().json.groupId === groupId
-      ? route.fulfill({ json: { json: { threadId, cursor: sent ? 2 : 0 } } }) : route.fallback());
+      ? route.fulfill({ json: { json: { threadId, cursor: sent ? messages.length : 0 } } }) : route.fallback());
     await page.route("**/rpc/threads/send", async (route) => {
       expect(route.request().postDataJSON().json).toMatchObject({ groupId, text: request });
       sent = true;
@@ -41,9 +42,9 @@ for (const width of [1440, 390]) {
     });
     await page.route("**/rpc/threads/subscribe", async (route) => {
       const input = route.request().postDataJSON().json;
-      if (input.groupId !== groupId || input.cursor >= 2) return route.fallback();
+      if (input.groupId !== groupId || input.cursor >= messages.length) return route.fallback();
       await submitted;
-      const events = messages.map((message) => ({
+      const events = messages.filter((message) => message.seq > (input.cursor ?? 0)).map((message) => ({
         id: `template-event-${message.seq}`, spaceId: "fixture-space", threadId, seq: message.seq, createdAt: checkedAt,
         type: "thread.message.created", ...(message.runId ? { runId: message.runId } : {}),
         payload: { role: message.role, messageId: message.id, blocks: message.blocks },
@@ -58,13 +59,18 @@ for (const width of [1440, 390]) {
     let drawer = await openKruit();
     await drawer.getByRole("textbox", { name: "Message", exact: true }).fill(request);
     await drawer.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(drawer).toContainText("感谢您参加[岗位名称]的面试。");
-    await expect(drawer).toContainText("[招聘顾问姓名]");
+    const verifyDraft = async () => {
+      await expect(drawer).toContainText("模板已写好，尚未发送。");
+      const answer = drawer.locator('[data-message-id="template-answer"]');
+      await expect(answer).toHaveCount(1);
+      await expect(answer).toContainText(template);
+      await expect(drawer.getByText("感谢您参加[岗位名称]的面试。", { exact: false })).toHaveCount(1);
+      await expect(drawer).not.toContainText("Outreach");
+    };
+    await verifyDraft();
     await page.reload();
     if (!(await page.locator("[data-stacked-conversation-panel]").isVisible())) drawer = await openKruit();
-    await expect(drawer).toContainText("感谢您参加[岗位名称]的面试。");
-    await expect(drawer).toContainText("[招聘顾问姓名]");
-    await expect(drawer).not.toContainText("Outreach");
+    await verifyDraft();
     await capture(page, info, `kruit-template-reload-${width}`);
     expect(fixture.calls.filter((call) => /send|campaign|approval/i.test(call.method))).toEqual([]);
   });

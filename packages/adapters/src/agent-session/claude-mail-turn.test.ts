@@ -353,10 +353,28 @@ it("preserves a delegated template in the final structured reply across separate
   });
   const posted = native.post.mock.calls.map((call) => call[1]);
   expect(native.finish.mock.calls.map((call) => call[1])).toEqual([undefined]);
-  expect(posted).toContain(template);
+  expect(native.post.mock.calls).toContainEqual([input.id, "模板已写好，尚未发送。", "summary"]);
+  expect(native.post.mock.calls).toContainEqual([input.id, template, "result"]);
   expect(posted.filter((text) => text === template)).toHaveLength(1);
   expect(posted.join("\n")).not.toContain("outreach");
   expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("reuses the streamed template identity when the structured answer repeats it", async () => {
+  native.title = "kruit";
+  const input = { ...human, messageId: "typed" };
+  const reply = { message: "主题：面试后跟进\n\n您好，感谢参加面试。\n祝好", choices: [] };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "streamed", message: { id: "r1", content: [{ type: "text", text: reply.message }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
+    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+  });
+  // The projection upserts by entry ID, so a repeated publication keeps one message.
+  expect(native.post.mock.calls).toEqual([
+    [input.id, reply.message, "streamed"],
+    [input.id, reply.message, "streamed"],
+  ]);
 });
 
 it("checks the final structured question without claiming an earlier acknowledgement showed it", async () => {

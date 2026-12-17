@@ -1088,7 +1088,7 @@ async function play(journey, label, owner, mailbox, out) {
       await closeStaleCards(user.rpc, label);
     }
     // Roles earlier plays of this journey left behind (idle an hour, so not a play running now).
-    if (journey.leftover) {
+    if (journey.leftover && !KEEP_DATA) {
       const old = (await groupsOf(user.rpc)).filter((group) =>
         journey.leftover.test(group.name ?? ""),
       );
@@ -1279,7 +1279,7 @@ async function play(journey, label, owner, mailbox, out) {
   // A journey about pages can only be judged by looking at them, so it always uses the browser.
   // The screen a recruiter of this journey uses, sent with each message as the web composer does.
   const screenLocale = journey.chinese ? "zh-CN" : "en";
-  const browser = UI || journey.mechanisms?.includes("pages");
+  const browser = UI || journey.reloadMainChat || journey.mechanisms?.includes("pages");
   const openRecruiterWindow = () => openUi({
     ...(originals.length && { readCandidateDocument }),
         origin: ORIGIN,
@@ -1947,6 +1947,12 @@ async function play(journey, label, owner, mailbox, out) {
       } finally { await reopened.close(); }
     }
     const reviewEvidence = await readReviewEvidence(chats);
+    let mainChatReload;
+    if (journey.reloadMainChat) {
+      if (!ui) throw new InfraError("A main chat reload requires the recruiter's browser.");
+      await ui.openChat(kruit.id);
+      mainChatReload = await ui.readChatAcrossReload();
+    }
     const renderedScreens = await captureRecruitingScreens();
     let accountMemoryScreen;
     if (ui && journey.probeAccountMemory && !restored && (!journey.account || credentials.fresh)) {
@@ -2008,6 +2014,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(reviewEvidence ? { reviewEvidence } : {}),
       ...(recoveryObservation ? { recoveryObservation } : {}),
       ...(accountMemoryScreen ? { accountMemoryScreen } : {}),
+      ...(mainChatReload ? { mainChatReload } : {}),
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
       stateTimeline,
@@ -2079,7 +2086,7 @@ async function play(journey, label, owner, mailbox, out) {
         log(`${label}: test account not deleted: ${error.message}`),
       );
     if (cleanupAfterJudge.has(label)) cleanupAfterJudge.set(label, cleanup);
-    else await cleanup();
+    else if (!KEEP_DATA) await cleanup();
   }
 }
 /** Plays whose roles or account are deleted only after their judge ran (label → deletion). */
@@ -2333,6 +2340,7 @@ async function judge(journey, result, requests = []) {
       reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles, subsetCards: result.subsetCards,
     } : {}),
     ...(result.panelMailbox ? { independentGroupInbox: result.panelMailbox } : {}),
+    ...(result.mainChatReload ? { mainChatBeforeAndAfterBrowserReload: result.mainChatReload } : {}),
     ...(result.accountMemoryScreen ? { independentAccountMemoryPageAfterRecruiterLeft: result.accountMemoryScreen } : {}),
     ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
   };
@@ -2797,7 +2805,7 @@ if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.ch
   throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
-await removeIdleTestAccounts();
+if (!KEEP_DATA) await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
 if (!MAILBOXES.length && !FRESH_SENDER) {
