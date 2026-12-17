@@ -129,6 +129,11 @@ export function client() {
     }
     return body.json;
   };
+  /** The build identity from the same ready endpoint the journey records as its tested SHA. */
+  rpc.revision = async () => {
+    const response = await fetch(`${BASE}/ready`, { headers: { origin: ORIGIN }, redirect: "error" });
+    return response.ok ? response.headers.get("x-rakazo-revision") : null;
+  };
   /** The events of a live stream (the same server-sent events the web app reads). */
   rpc.stream = async function* (route, json, signal) {
     requests += 1;
@@ -198,6 +203,7 @@ function liveOf(rpc) {
       cache: new Map(),
       // Per run: when it started and when its first live progress line (a tool step) showed.
       runs: new Map(),
+      approvalEvents: new Map(),
       changed: 0,
       waiters: new Set(),
       abort: new AbortController(),
@@ -248,6 +254,14 @@ async function follow(rpc, state, groupId) {
         state.abort.signal,
       ))
         if (event?.type && event.type !== "heartbeat") {
+          if (event.type === "effect.approval.answered") {
+            const { effectId, messageId, answer, requestHash, approvalEvidenceHash, answeredByUserId } = event.payload ?? {};
+            state.approvalEvents.set(`${groupId}:${event.id}`, {
+              groupId, id: event.id, type: event.type, threadId: event.threadId, spaceId: event.spaceId,
+              runId: event.runId, createdAt: event.createdAt,
+              payload: { effectId, messageId, answer, requestHash, approvalEvidenceHash, answeredByUserId },
+            });
+          }
           noteRun(state, event);
           if (!((event.seq ?? Infinity) > cursor)) continue;
           seen = Math.max(seen, event.seq ?? seen);
@@ -304,6 +318,12 @@ export function changeOrTimeout(rpc, ms) {
     };
     state.waiters.add(wake);
   });
+}
+/** Current actor's already-authorized live approval records; no additional stream or read. */
+export function observedApprovalEvents(rpc, groupIds, since) {
+  const allowed = new Set(groupIds);
+  return [...(live.get(rpc)?.approvalEvents.values() ?? [])]
+    .filter(event => allowed.has(event.groupId) && Date.parse(event.createdAt) >= since);
 }
 /** When any watched chat last changed. */
 export const lastChange = (rpc) => liveOf(rpc).changed;
@@ -577,7 +597,7 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
       )
       .map((message) => ({
         id: message.id,
-        ...(includeReplySources ? { seq: message.seq } : {}),
+        ...(includeReplySources ? { seq: message.seq, runId: message.runId } : {}),
         ...(includeReplySources && message.role === "bot"
           ? { requestMessageIds: message.requestMessageIds ?? [] }
           : {}),
@@ -607,7 +627,7 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
         steps: (message.blocks ?? [])
           .filter((block) => block.kind === "steps")
           .flatMap((block) => block.steps ?? [])
-          .map((step) => ({ label: step.label, failed: step.status === "failed" })),
+          .map((step) => ({ label: step.label, ...(step.status === "failed" ? { failed: true } : {}) })),
         at: message.createdAt,
       }));
     chats.push({ group, messages });

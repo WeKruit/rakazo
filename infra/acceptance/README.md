@@ -205,3 +205,65 @@ NODE_ENV=test node --import tsx infra/acceptance/product-candidate-material-prof
 ```
 
 The ordinary recruiter registers two role rosters through the product's CSV tool. Three synthetic Gmail originals arrive, including letters from the same person about two roles. The fixture supplies the file-reading and archive tool arguments. Chromium reopens the full messages in Inbox, follows the role directories to each person, and compares the downloaded PDF bytes, portfolio, and preferred contact against the corresponding original before and after reload and navigation. The output directory contains `material-evidence.json` and screenshots. This run exercises local product persistence and retrieval with controlled tool choices. The recruiter also deletes a received file, reopens the profile, and verifies a subsequent read of the original email does not recreate it. Pass `--query-volume` after the output directory to compare real database round trips for 1, 5, 10 and 20 originals from the same role and mailbox.
+
+### Exact evidence for the real-mailbox release journey
+
+`real-mailbox-candidate-reply` requires `mailEvidence` from an independent record observer.
+Missing observations fail the strict bar even if a language-model reviewer gives a passing score.
+The runner now collects the available parts through its signed-in `me`, `threads/head`,
+`threads/messages` and already-followed `threads/subscribe` reads. It remains unverified while
+the contracts cannot supply the complete snapshot. Do not manufacture the snapshot
+from the assistant's claims or from the next mail arriving in the test inbox.
+
+The snapshot has `environment` (`stage` or `fixture`), the observed deployed `sha`, and three arrays:
+
+- `approvals`: the persisted approval event's `eventId`, `type`, `runId`, `cardMessageId`, `effectId`,
+  `groupId`, `answer`, `at`, exact addressed `from`, `to`, `cc`, `bcc`, `subject`, `body`, and
+  `draftRevision`. That revision is `reviewedMailRevision(card)`, a digest of the structured
+  `reviewedEmails` or `mailReply` on the reviewed card, including its effect identity.
+- `sends`: the same effect, group and revision; `status: sent`, `at`, exact addressed content and
+  `providerMessageId`/`providerThreadId`. The mailbox's original must independently match this
+  message and its actual `timestamp_email` must follow approval. An accepted request is insufficient.
+- `notifications`: the exact inbound `providerMessageId`, its outgoing `parentMessageId`, owning
+  `groupId`, stored `inboxId`, visible `messageId`, and delivered native `input`. The input includes
+  its `id`, owning `groupId`, `trigger`, `operationId`, `deliveredAt`, and original `payload` with
+  `wakeKey`/`checkinReplyIds`. Its run must own the visible bot message in the same role.
+
+The candidate actor's returned Message-ID and exact parent must match those mailbox originals.
+Existing provider reads, current card snapshots and source-aware transcript reads remain separate
+observations. Human review still checks that the notification correctly explains the candidate's
+reply; identity linkage alone cannot judge its meaning. History graduation requires two distinct
+passing runs with Stage proof on each recorded SHA. Fixture proof, mismatched versions and old
+score-only records never graduate. No existing history is rewritten or deleted.
+
+#### Collector field sources and remaining contract gaps
+
+`readMailEvidence` in `reviewer-recruiting-evidence.mjs` is called by the real runner after the
+play. It never invokes a provider or deployment-owner query. It collects only approvals already
+observed on the recruiter's own live stream and reopens that exact current card. Actor, Space,
+thread, run, effect, card, native request hash, addressed draft and timestamps must match. A direct
+reply can use the persisted `MailReply.status`, `sentEmailId` and `sentAt` to identify its provider
+original. The existing schema's sender field now retains the activation display's already-visible
+mailbox. No new card schema or permissions are introduced.
+
+| Required fact | Existing source | Remaining gap / smallest extension |
+|---|---|---|
+| Tested build | `/ready` response header `x-rakazo-revision`, read before and after | `health.version` is the package version, not a commit; a changed or missing header fails closed. |
+| Current human approval | `EffectApprovalAnsweredPayload` on `threads/subscribe`; current `AskBlock` | No new endpoint. Missing/revoked/current-card mismatch is unobserved. |
+| Direct reply's sent original | `MailReply.sentEmailId` and `sentAt` on the same approved card | No subject, recipient-only or next-message inference. |
+| Campaign first email's exact original | Existing actor-scoped `recruitingSendReceipts` returns effect/card and campaign delivery facts | It has no per-message provider ID bound to that effect. The smallest extension is a per-recipient original-ID receipt from the existing send-record owner, consumed by the current private observer; do not synthesize it from campaign/recipient/time. |
+| Native inbound consumption and visible notification | Source-aware messages expose `runId` and request-message ancestry | They do not expose the inbox wake's `checkinReplyIds`, `operationId` and `deliveredAt`. The smallest extension is a narrowly projected native-input/inbox linkage in the existing private role reviewer, under its unchanged synthetic-account/role/session checks. No public raw session-input payload is needed. |
+| Real test email received | Current `readTestDeliveries` uses `/__e2e/recipient-mail` | That endpoint is an emulator. It is always labelled `fixture`; an independently authorized real recipient-inbox readback contract is still absent. |
+
+The existing deployed role reviewer only reads a current, newly created synthetic account and
+role with live session proof; reused shared QA accounts remain excluded. This change does not
+widen those checks, run that reviewer on shared data, or construct new table joins. Missing facts
+are returned as explicit `missing` codes and cannot produce verified Stage history.
+
+Only the three P1 journeys (`test-email-then-change-follow-ups`, `real-mailbox-candidate-reply`,
+`find-email-lookup`) require at least 9/10 plus complete direct evidence and no veto. Other
+journeys retain their existing 8/10 threshold. Lookup proof binds saved contact results and
+actual per-person grading to the same role, requirement revision and source; a graded provider
+original must have the same stable LinkedIn identity. Saved judge-level findings can prove an
+existing grade without a new unrelated provider call. Fixture inbox/scoring observations are
+never `verified` Stage proof, even when their configured frontend origin names Stage.
