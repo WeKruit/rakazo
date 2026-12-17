@@ -201,8 +201,12 @@ export function visibleChats(chats) {
     .filter(({ messages }) => messages.some((message) => message.role === "user"));
 }
 
-/** Timings from the customer action, using timestamps of replies actually shown in the chat. */
-export function replyTimes(messages, since) {
+/**
+ * Timings from the customer action, using timestamps of replies actually shown in the chat. The
+ * first usable reply is also the first live progress line of a run started for the action
+ * (`progressAt`, maintainer 12-16); the first text stays the first written words.
+ */
+export function replyTimes(messages, since, progressAt = []) {
   let first = Infinity;
   let text = Infinity;
   let last = -Infinity;
@@ -217,8 +221,16 @@ export function replyTimes(messages, since) {
     if (words) text = Math.min(text, at);
     last = Math.max(last, at);
   }
+  let step = Infinity;
+  for (const at of progressAt) if (at >= since) step = Math.min(step, at);
+  first = Math.min(first, step);
   const seconds = (at) => (Number.isFinite(at) ? (at - since) / 1000 : null);
-  return { firstSeconds: seconds(first), firstTextSeconds: seconds(text), doneSeconds: seconds(last) };
+  return {
+    firstSeconds: seconds(first),
+    firstTextSeconds: seconds(text),
+    doneSeconds: seconds(last),
+    ...(Number.isFinite(step) ? { firstStepSeconds: seconds(step) } : {}),
+  };
 }
 
 // A recruiter asking for a recap or a one-line summary of what changed.

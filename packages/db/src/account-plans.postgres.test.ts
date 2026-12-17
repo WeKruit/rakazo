@@ -88,7 +88,8 @@ describePostgres("account plans (PostgreSQL)", () => {
     expect(await db.accountPlan(prisma, userId)).toEqual({
       planId: "free",
       planName: "Free trial",
-      limits: { mailboxes: 3, contactedPeople: 20, shortlist: 50 },
+      // No shortlist cap on the free plan (user decision 2026-12-16).
+      limits: { mailboxes: 3, contactedPeople: 20, shortlist: null },
       used: { mailboxes: 0, contactedPeople: 0, shortlist: 0 },
       purchasedMailboxes: 0,
     });

@@ -30,8 +30,6 @@ export class InstantlyEmulator {
   private readonly leads = new Map<string, Lead>();
   private readonly mailboxes = new Map<string, Row>();
   private readonly emails: Row[] = [];
-  /** Test sends (POST /emails/test), which the service keeps out of its email records. */
-  readonly testEmails: Row[] = [];
   /** What each synthetic recipient's own mail server accepted, kept apart from the sender's records. */
   private readonly recipients = new Map<string, Row[]>();
   /** Webhooks set up through the API; a candidate's reply is delivered to each, as the service does. */
@@ -368,7 +366,21 @@ export class InstantlyEmulator {
       const to = String(body.to_address_email_list ?? "").trim();
       if (!to || !body.subject || !(body.body as Row | undefined)?.html)
         throw new Refused(400, "to_address_email_list, subject and body.html are required");
-      this.testEmails.push({ eaccount, to, subject: body.subject, html: (body.body as Row).html });
+      // The preview reaches each addressed inbox like any mail; it has no thread or campaign.
+      const at = this.now().toISOString();
+      for (const address of to.split(",").map((entry) => entry.trim()).filter(Boolean)) {
+        const inbox = this.recipients.get(address.toLowerCase()) ?? [];
+        inbox.push({
+          message_id: `<${randomUUID()}@emulated.invalid>`,
+          from: eaccount,
+          to: address,
+          subject: body.subject,
+          body: (body.body as Row).html,
+          received_at: at,
+          test: true,
+        });
+        this.recipients.set(address.toLowerCase(), inbox);
+      }
       return { status: "success" };
     }
     const email = this.emails.find((row) => row.id === id);

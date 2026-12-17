@@ -33,6 +33,7 @@ import type { ClaudeRecruitingConfig } from "./session-load.js";
 import { CARD_TOOL_NAMES } from "./session-tools.js";
 import { cancelUnavailableApproval } from "./session-driver.js";
 import { toolResultError } from "./tool-result-error.js";
+import { toolCatalogDigest } from "./claude-tool-refresh.js";
 import { queuedApprovalEffectId } from "./tools/confirmation.js";
 import type { ToolDefinition, ToolScope } from "./tools/contract.js";
 
@@ -353,6 +354,8 @@ export function createClaudeToolServer(
     ],
   };
   ListToolsResultSchema.parse(catalog);
+  // A resumed session compares this with the tools it recorded (claude-tool-refresh.ts).
+  const catalogDigest = toolCatalogDigest(catalog.tools);
   server.instance.server.setRequestHandler(ListToolsRequestSchema, async () => catalog);
 
   const slowPhases = new Map<string, { started: number; guard: number }>();
@@ -840,6 +843,7 @@ export function createClaudeToolServer(
   });
   return {
     server,
+    catalogDigest,
     before,
     /** Runs one of the session's own tools for the system under the active turn (recheck-shown.ts). */
     async system(storedName: string, args: Record<string, unknown>) {
