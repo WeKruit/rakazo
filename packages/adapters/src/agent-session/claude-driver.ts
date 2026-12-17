@@ -2301,6 +2301,7 @@ async function runClaudeQuery(
           id,
           terminal: m.subtype === "success" ? m.terminal_reason : m.subtype,
           toolId: held?.id,
+          draftEligible: Boolean(prediction),
         });
         if (held) {
           const cards = await db.message.findMany({
@@ -2378,7 +2379,11 @@ async function runClaudeQuery(
           close();
           break;
         }
-        if (prediction && !closing && !submitted.size && !queue.length) {
+        if (prediction && (closing || submitted.size || queue.length)) {
+          getLogger().info("recruiting.draft.result", {
+            stage: "dispatch", outcome: closing ? "cancelled" : "superseded",
+          });
+        } else if (prediction) {
           predictionController = new AbortController();
           const deadline = AbortSignal.timeout(DRAFT_DEADLINE_MS);
           const signal = AbortSignal.any([allSignals, predictionController.signal, deadline]);
