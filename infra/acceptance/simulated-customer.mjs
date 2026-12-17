@@ -469,6 +469,8 @@ function campaignSetup(campaign) {
             delay: step?.delay ?? null,
             delayUnit: step?.delayUnit ?? null,
             subjects: (step?.variants ?? []).map((variant) => variant?.subject ?? null),
+            // The saved text too, so a reviewer can check a requested change was kept.
+            bodies: (step?.variants ?? []).map((variant) => variant?.body ?? null),
           })),
         }
       : {}),

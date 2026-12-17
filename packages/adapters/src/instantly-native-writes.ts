@@ -436,7 +436,7 @@ export const nativeInstantlyWrites = [
     "send_test_email",
     SendTestEmailInput,
     false,
-    "Sends the role's saved emails as a test (subject starts with [Test]) from the role's sending mailbox to the addresses given, at once, after its confirmation card. Nobody in the role is emailed, and the role's emails, people and sending do not change. Save the email first (ensure_role_campaign steps).",
+    "Sends the role's saved emails, or the drafts given, as a test (subject starts with [Test]) from the role's sending mailbox to the addresses given, at once, after its confirmation card. Nobody in the role is emailed, and the role's emails, people and sending do not change.",
   ),
   tool(
     "change_role_emails",
@@ -448,7 +448,7 @@ export const nativeInstantlyWrites = [
     "ensure_role_campaign",
     EnsureRoleCampaignInput,
     false,
-    "Returns the one email campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the role's emails on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
+    "Returns the role's emails at the mail service, setting them up (nothing sent, a person's emails stop when they reply, default mailbox) only if none exist. Idempotent; needs no arguments inside a role conversation. Pass steps to save the role's emails (with no sending mailbox yet, steps are still saved for the role, no connection needed): before anything is sent the new emails replace the old, once paused only the first; emails written outside this product are kept and come back as currentEmail. Saved emails are shown in the role's chat as saved (shownInChat). hasEmail says whether the role has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
   ),
   tool(
     "add_shortlist_leads",
@@ -2480,7 +2480,7 @@ async function saveRoleEmail(
     saved: true,
     role: role.title,
     hasEmail: true,
-    state: `Saved as the ${role.title} role's email, with no mailbox needed: it is the first email of the role's sequence for every candidate of this role.`,
+    state: `Saved as the ${role.title} role's email, with no mailbox needed: it is the role's first email for every candidate of this role.`,
   };
 }
 

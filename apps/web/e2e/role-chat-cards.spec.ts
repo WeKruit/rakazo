@@ -7,7 +7,11 @@ import { captureScreenshot } from "./helpers";
 type AskBlock = Extract<ThreadMessage["blocks"][number], { kind: "ask" }>;
 
 /** A role chat whose newest message is one waiting card, answered through the mocked API. */
-async function roleChatWithCard(page: Page, lead: string, card: AskBlock) {
+async function roleChatWithCard(
+  page: Page,
+  lead: string | ThreadMessage["blocks"],
+  card: AskBlock,
+) {
   await page.clock.setFixedTime(new Date(checkedAt));
   await mockRecruitingApp(page, { nativeScheduling: true });
   const boot = page.waitForResponse(
@@ -28,7 +32,7 @@ async function roleChatWithCard(page: Page, lead: string, card: AskBlock) {
     blocks,
   });
   const messages = [
-    message("card-lead", 1, [{ kind: "text", text: lead }]),
+    message("card-lead", 1, typeof lead === "string" ? [{ kind: "text", text: lead }] : lead),
     message("card-question", 2, [card]),
   ];
   const waiting = () => card.status !== "answered";
@@ -186,5 +190,45 @@ for (const width of [1440, 390]) {
     await expect(preview.getByText(/like to explore\?\s*Best/)).toBeVisible();
     await expect(page.getByText("View details")).toHaveCount(0);
     await captureScreenshot(page, info, `test-email-card-${width}`);
+  });
+
+  test(`a role's saved emails show in its chat as a mail preview at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await roleChatWithCard(
+      page,
+      [
+        {
+          kind: "role_emails",
+          from: "outreach@example.test",
+          emails: [
+            {
+              subject: "Growth Marketing Lead, remote US",
+              body: "Hi {{firstName}},\n\nI'm recruiting a Growth Marketing Lead. Would you be open to a quick chat?\n\nBest,\nNoah",
+            },
+            { subject: "", body: "Just following up on my note.\n\nBest,\nNoah", daysAfter: 3 },
+          ],
+        },
+        { kind: "text", text: "I saved the first email and a follow-up." },
+      ],
+      {
+        kind: "ask",
+        text: "Send yourself a test?",
+        status: "pending",
+        actions: [
+          { id: "yes", label: "Send me a test" },
+          { id: "no", label: "Not now" },
+        ],
+      },
+    );
+    const preview = page.getByTestId("email-preview");
+    await expect(preview.getByText("outreach@example.test")).toHaveCount(1);
+    await expect(preview.getByText("First email")).toBeVisible();
+    await expect(preview.getByText(/Would you be open to a quick chat/)).toBeVisible();
+    await preview.getByRole("button", { name: /Follow-up 1 · 3 days later/ }).click();
+    await expect(preview.getByText("Reply in the first email's thread")).toBeVisible();
+    await expect(preview.getByText(/Just following up on my note/)).toHaveCount(1);
+    await captureScreenshot(page, info, `role-saved-emails-${width}`);
   });
 }

@@ -22,6 +22,7 @@ import { createRunOperations } from "./operation.js";
 import { recruitingCatalog } from "./recruiting/catalog.js";
 import { peopleSearchReturned, searchRequestSteps } from "./recruiting/research.js";
 import { showGmailOriginal } from "./recruiting/show-original.js";
+import { showSavedRoleEmails } from "./recruiting/show-role-emails.js";
 import { boundToolResult } from "./results.js";
 
 // The runner's tools for one worker (plan step 5, workstream D): every family's catalog built
@@ -105,6 +106,13 @@ export function createSessionRunner(
           bookkeeping.delete(call.invocationId);
           const result = await afterConnectorRead(call, read);
           return (notSaved ? withNotSaved(result, notSaved) : result) as JsonValue;
+        },
+        async afterInternal(call, write) {
+          if (write.tool.route?.toolName !== "native_instantly_ensure_role_campaign") return write.result;
+          const shown = await showSavedRoleEmails(recruitingDeps, call, write.args, write.result);
+          return shown && write.result && typeof write.result === "object" && !Array.isArray(write.result)
+            ? ({ ...write.result, shownInChat: shown } as JsonValue)
+            : write.result;
         },
       }
     : undefined;
