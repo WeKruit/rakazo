@@ -1096,7 +1096,7 @@ async function play(journey, label, owner, mailbox, out) {
           credentials,
           old.map((group) => group.id),
           label,
-          { idleHours: 1 },
+          { idleHours: journey.leftoverIdleHours ?? 1 },
         );
     }
     if (journey.account === "mailbox") await forgetEarlierPlays(user.rpc, label);
