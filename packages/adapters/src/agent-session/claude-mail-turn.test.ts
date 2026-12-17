@@ -21,6 +21,7 @@ const native = vi.hoisted(() => ({
   title: "role-one",
   applyFlagSettings: vi.fn(async () => {}),
   openRequest: vi.fn(async (): Promise<string | null> => null),
+  judgeYes: vi.fn(async (): Promise<number | undefined> => undefined),
 }));
 vi.mock("../recruiting/search/open-request-at-stop.js", () => ({ openRequestAtStop: native.openRequest }));
 vi.mock("../recruiting/candidates/post-beyond-target.js", () => ({ postPeopleBeyondTarget: vi.fn() }));
@@ -209,7 +210,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
       prisma: db,
       workerId: "worker",
       projection: {},
-      load: {},
+      load: { judge: { resolve: async () => ({ yes: native.judgeYes }) } },
       runner: {},
       realtime: { subscribe: async () => () => {} },
     } as unknown as Parameters<typeof driveClaudeRecruitingSession>[0],
@@ -334,6 +335,46 @@ it("posts the structured reply, not words its own response wrote before the call
   const posted = native.post.mock.calls.map((call) => call[1]);
   expect(posted).toContain("Aurora");
   expect(posted).not.toContain("StructuredOutput");
+});
+
+it("preserves a delegated template in the final structured reply across separate responses", async () => {
+  native.title = "kruit";
+  const input = { ...human, messageId: "typed", payload: { text: "帮我写一封面试后跟进邮件的模板" } };
+  const template = "主题：面试后跟进\n\n您好，[候选人姓名]：\n\n感谢您参加[岗位名称]的面试。我们会在[日期]前告知后续安排。如有问题，欢迎回复。\n\n祝好，\n[招聘顾问姓名]";
+  const reply = { message: template, choices: [] };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "delegate", message: { id: "r0", content: [{ type: "tool_use", id: "agent", name: "Agent", input: { subagent_type: "outreach", prompt: input.payload.text } }] } };
+    yield { type: "assistant", parent_tool_use_id: "agent", uuid: "private", message: { id: "sub", content: [{ type: "text", text: template }] } };
+    yield { type: "assistant", uuid: "summary", message: { id: "r1", content: [{ type: "text", text: "模板已写好，尚未发送。" }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
+    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+    yield { type: "system", subtype: "session_state_changed", state: "idle" };
+  });
+  const posted = native.post.mock.calls.map((call) => call[1]);
+  expect(native.finish.mock.calls.map((call) => call[1])).toEqual([undefined]);
+  expect(posted).toContain(template);
+  expect(posted.filter((text) => text === template)).toHaveLength(1);
+  expect(posted.join("\n")).not.toContain("outreach");
+  expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("checks the final structured question without claiming an earlier acknowledgement showed it", async () => {
+  native.title = "kruit";
+  native.judgeYes.mockResolvedValueOnce(0.9);
+  const input = { ...human, messageId: "typed" };
+  const reply = { message: "Which version should I keep?", choices: [] };
+  let blocked: Record<string, unknown> = {};
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "summary", message: { id: "r1", content: [{ type: "text", text: "I prepared two versions." }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
+    blocked = await stop();
+    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+  });
+  expect(native.judgeYes).toHaveBeenCalledWith(expect.any(String), { reply: reply.message });
+  expect(blocked).toMatchObject({ decision: "block" });
+  expect(blocked.reason).not.toContain("already shown");
 });
 
 it("starts a new run for an input whose earlier run already ended", async () => {

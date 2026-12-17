@@ -9,6 +9,22 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
   const inbox = (recipients, name, tag) => recipients[0].replace("@", `+${name}${tag}@`);
   return [
     {
+      name: "main-chat-post-interview-template",
+      mechanisms: ["state-claims"],
+      gate: true,
+      title: "Main chat returns a complete reusable follow-up template",
+      area: "first message",
+      source: "12-17 nightly regression: a Chinese standalone drafting request returned an acknowledgement without the template, including after refresh, and exposed a private specialist name",
+      chinese: true,
+      maxTurns: 4,
+      persona: `${AGENCY_RECRUITER} You signed up today and need general wording to reuse across roles.`,
+      facts: () => "Your first message in Kruit is exactly: 帮我写一封面试后跟进邮件的模板. This is general reusable wording, with no assigned role, recipient or sending request. Do not open a role, approve a send or request a search. After reading the draft, visit another page and reopen the same Kruit conversation to read it again.",
+      goals: [
+        "Ask for the template in the ordinary Kruit composer: met only when its reply contains the full copyable subject, greeting, follow-up body and closing, with Chinese explanation and template. An acknowledgement, claim it is ready, or a reference to an unseen draft is not met.",
+        "Reopen the same conversation: met only when the complete same draft is still readable. No internal specialist name, routing or tool explanation may appear in visible progress or the final reply. Nothing is sent, no approval is created and no role or paid search is started.",
+      ],
+    },
+    {
       name: "main-chat-reminder",
       mechanisms: ["state-claims"],
       gate: true,

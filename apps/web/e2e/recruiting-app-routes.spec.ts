@@ -13,6 +13,63 @@ async function openRoute(page: Page, view: string) {
   await expect(page.locator('[data-rakazo-app-state="failed"]')).toHaveCount(0);
 }
 
+for (const width of [1440, 390]) {
+  test(`Kruit shows a complete template after typing and reload at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const fixture = await mockRecruitingApp(page, { kruitHandoff: true });
+    const groupId = "recruiting-global-fixture";
+    const threadId = "fixture-kruit-thread";
+    const request = "帮我写一封面试后跟进邮件的模板";
+    const template = "主题：面试后跟进\n\n您好，[候选人姓名]：\n\n感谢您参加[岗位名称]的面试。我们会在[日期]前告知后续安排。如有问题，欢迎回复。\n\n祝好，\n[招聘顾问姓名]";
+    let sent = false;
+    let release!: () => void;
+    const submitted = new Promise<void>((resolve) => { release = resolve; });
+    const messages = [
+      { id: "template-request", threadId, seq: 1, role: "user", createdAt: checkedAt, blocks: [{ kind: "text", text: request }] },
+      { id: "template-answer", threadId, seq: 2, role: "bot", botId: "fixture-bot", runId: "template-run", createdAt: checkedAt, blocks: [{ kind: "text", text: template }] },
+    ];
+    await page.route("**/rpc/threads/get", (route) => route.request().postDataJSON().json.groupId === groupId
+      ? route.fulfill({ json: { json: { threadId, groupId, groupName: "Kruit", members: [], messages: sent ? messages : [], cursor: sent ? 2 : 0, olderCursor: null, run: null, activeRuns: [] } } })
+      : route.fallback());
+    await page.route("**/rpc/threads/head", (route) => route.request().postDataJSON().json.groupId === groupId
+      ? route.fulfill({ json: { json: { threadId, cursor: sent ? 2 : 0 } } }) : route.fallback());
+    await page.route("**/rpc/threads/send", async (route) => {
+      expect(route.request().postDataJSON().json).toMatchObject({ groupId, text: request });
+      sent = true;
+      await route.fulfill({ json: { json: { runId: "template-run", messageId: "template-request" } } });
+      release();
+    });
+    await page.route("**/rpc/threads/subscribe", async (route) => {
+      const input = route.request().postDataJSON().json;
+      if (input.groupId !== groupId || input.cursor >= 2) return route.fallback();
+      await submitted;
+      const events = messages.map((message) => ({
+        id: `template-event-${message.seq}`, spaceId: "fixture-space", threadId, seq: message.seq, createdAt: checkedAt,
+        type: "thread.message.created", ...(message.runId ? { runId: message.runId } : {}),
+        payload: { role: message.role, messageId: message.id, blocks: message.blocks },
+      }));
+      await route.fulfill({ contentType: "text/event-stream", body: events.map((event) => `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`).join("") + "event: done\ndata: {}\n\n" }).catch(() => {});
+    });
+    const openKruit = async () => {
+      await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+      return page.locator("[data-stacked-conversation-panel]");
+    };
+    await page.goto("/app?view=inbox&role=all");
+    let drawer = await openKruit();
+    await drawer.getByRole("textbox", { name: "Message", exact: true }).fill(request);
+    await drawer.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(drawer).toContainText("感谢您参加[岗位名称]的面试。");
+    await expect(drawer).toContainText("[招聘顾问姓名]");
+    await page.reload();
+    if (!(await page.locator("[data-stacked-conversation-panel]").isVisible())) drawer = await openKruit();
+    await expect(drawer).toContainText("感谢您参加[岗位名称]的面试。");
+    await expect(drawer).toContainText("[招聘顾问姓名]");
+    await expect(drawer).not.toContainText("Outreach");
+    await capture(page, info, `kruit-template-reload-${width}`);
+    expect(fixture.calls.filter((call) => /send|campaign|approval/i.test(call.method))).toEqual([]);
+  });
+}
+
 async function capture(page: Page, testInfo: TestInfo, label: string) {
   await page.screenshot({
     path: testInfo.outputPath(`${label}.png`),

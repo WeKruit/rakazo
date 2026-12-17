@@ -1,0 +1,27 @@
+# Kruit template return implementation plan
+
+**Goal:** Preserve the complete recruiter-facing answer from a standalone writing delegation through structured output and conversation readback.
+
+**Architecture:** Keep the existing native Agent delegation, SDK structured output and persisted message projection. Treat the SDK's validated final output as the final answer rather than replacing it with earlier text. No text filters or canned drafts.
+
+**Tech stack:** TypeScript, Claude Agent SDK, Vitest, existing simulated customer and Playwright harnesses.
+
+**Spec:** A Chinese recruiter asks in Kruit for a post-interview follow-up template. They must receive copyable full wording, retain it after refresh, see no private specialist names and send nothing.
+
+## Constraints and review focus
+
+- No deployment, merge, live mail, paid search or shared-account changes.
+- Synthetic fixtures establish transport correctness, not autonomous model or real integration acceptance.
+- Preserve distinct responses, silent final replies, cards, native delegation and ordinary role queries.
+- Historical nightly artifacts are unavailable locally; do not claim their SDK payload or root cause is known.
+- Read SDK overview and structured-output documentation before changing runtime delivery: https://code.claude.com/docs/en/agent-sdk/structured-outputs.
+
+## Tasks
+
+- [x] Reproduce a final structured template lost behind earlier closing text in the existing driver test. Cover separate native response frames and a delegated result.
+- [x] Use validated final structured output without substituting prior prose. Run the existing driver and specialist suites, preserving deduplication. Include choice visibility feedback for a distinct earlier acknowledgement.
+- [x] Add the natural Chinese template case to the existing capability journey catalog.
+- [ ] Verify full draft, private names, refresh and zero sends in subsequent authorized model acceptance.
+- [x] Exercise Kruit's ordinary web entry and reload using isolated API fixtures; report separately from backend persistence and model behavior.
+- [x] Update the owning M1/M3 card and lesson and run standard checks.
+- [ ] Publish a small PR to main with exact evidence and remaining Stage requirements.

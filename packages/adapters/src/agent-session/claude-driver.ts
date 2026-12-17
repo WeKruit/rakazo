@@ -754,14 +754,14 @@ async function runClaudeQuery(
       // Every turn that ends with a reply is checked, an incoming email's turn too (stage 12-16:
       // a booking from a candidate's reply ended with "say if you want one" and no card).
       if (replyOutput === undefined || replyChoices(replyOutput).length || askedThisTurn) return undefined;
-      const reply = closingText?.text ?? replyMessage(replyOutput);
+      const reply = replyMessage(replyOutput);
       if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
       const judge = await deps.load.judge?.resolve().catch(() => undefined);
       const p = await judge?.yes(CHOICE_IN_TEXT_QUESTION, { reply }).catch(() => undefined);
       getLogger().info("recruiting.reply_choice.checked", { runId: run?.id, p });
       if (p === undefined || p < CHOICE_IN_TEXT_THRESHOLD) return undefined;
       choiceSentBack = p;
-      return choiceInTextFact(Boolean(closingText && shownLive.has(closingText.uuid)));
+      return choiceInTextFact(Boolean(closingText?.text === reply && shownLive.has(closingText.uuid)));
     };
     const beforeRoleStops = async (event: StopHookInput) => {
       await admittingPeer;
@@ -2092,13 +2092,13 @@ async function runClaudeQuery(
         if (m.type !== "result") continue;
         await showHeldLive();
         if (!run) continue;
-        // With a structured reply the result's text is that object's JSON (structured-outputs: the
-        // answer arrives as a StructuredOutput call). The agent's reply is the text it wrote after
-        // its last tool call, already shown on a recruiter's turn; without one, it is the message.
+        // The SDK's validated structured output carries the final answer. Earlier prose may be
+        // only an acknowledgement; substituting it drops deliverables returned in the message.
+        // Reuse the earlier message identity only when its text is the same final answer.
         const structured = m.subtype === "success" ? replyMessage(m.structured_output) : undefined;
         if (structured !== undefined && m.subtype === "success") {
-          if (closingText) lastAnswer = closingText;
-          m.result = closingText?.text ?? structured;
+          if (closingText?.text === structured) lastAnswer = closingText;
+          m.result = structured;
         }
         if (choiceSentBack !== undefined)
           getLogger().info("recruiting.reply_choice.sent_back", {
