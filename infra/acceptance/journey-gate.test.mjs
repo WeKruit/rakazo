@@ -714,30 +714,37 @@ test("a play whose page calls one server call more than the budget a minute fail
   assert.match(storm.checks.join(" "), /calibrationRound 205 times, 20.5 a minute/);
 });
 
+test("an unknown tool outcome cannot cancel an observed failure", () => {
+  assert.deepEqual([...brokenTools([{ messages: [{ steps: [
+    { label: "People search", failed: true }, { label: "People search" },
+  ] }] }])], ["People search"]);
+});
+
 test("integrationCoverage proves nothing on an emulated backend", () => {
   const rows = INTEGRATION_JOURNEYS.map((journey) => ({ scenario: journey.name, pass: true }));
   const coverage = integrationCoverage(INTEGRATION_JOURNEYS, rows, false);
   assert.ok(Object.values(coverage).every((state) => state === "not run"));
 });
 
-test("integrationCoverage names what a passing play reached, keeps a failure, and leaves the rest not run", () => {
-  const coverage = integrationCoverage(
-    INTEGRATION_JOURNEYS,
-    [
-      { scenario: "book", pass: true },
-      { scenario: "search", pass: true },
-      { scenario: "link", pass: false },
-      { scenario: "lookup", pass: true, infra: true },
-    ],
-    true,
-  );
+test("a journey verdict and absent tool status prove no provider, including the judge", () => {
+  const coverage = integrationCoverage(INTEGRATION_JOURNEYS, [
+    { scenario: "search", pass: true, brokenTools: [] },
+    { scenario: "book", pass: true },
+    { scenario: "link", pass: false, brokenTools: [] },
+    { scenario: "lookup", pass: true, infra: true },
+  ], true);
+  assert.ok(Object.values(coverage).every(state => state === "not run"));
+});
+
+test("observed failed tool steps identify only the provider they reached", () => {
+  const coverage = integrationCoverage(INTEGRATION_JOURNEYS, [
+    { scenario: "search", pass: false, brokenTools: ["People search  agent run"] },
+    { scenario: "book", pass: true, brokenTools: ["Mail  send email"] },
+    { scenario: "lookup", infra: true, brokenTools: ["Contacts  find emails"] },
+  ], true);
   assert.deepEqual(coverage, {
-    people_search: "failed",
-    judge: "failed",
-    contact_lookup: "not run",
-    email: "proven",
-    calendar: "proven",
-    page_reader: "failed",
+    people_search: "failed", judge: "not run", contact_lookup: "not run",
+    email: "failed", calendar: "not run", page_reader: "not run",
   });
 });
 

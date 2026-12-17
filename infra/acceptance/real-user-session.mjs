@@ -607,7 +607,7 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
         steps: (message.blocks ?? [])
           .filter((block) => block.kind === "steps")
           .flatMap((block) => block.steps ?? [])
-          .map((step) => ({ label: step.label, failed: step.status === "failed" })),
+          .map((step) => ({ label: step.label, ...(step.status === "failed" ? { failed: true } : {}) })),
         at: message.createdAt,
       }));
     chats.push({ group, messages });

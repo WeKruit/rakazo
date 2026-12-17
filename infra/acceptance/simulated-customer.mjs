@@ -1823,6 +1823,7 @@ async function play(journey, label, owner, mailbox, out) {
           candidates,
           recipients: card.recipients,
           approvedAt: turn.at,
+          role: { groupId: card.groupId, records: await records(rpc, startedAt, before) },
           approval: card.mailReply,
           editedBody: turn.editedReply ? turn.move.text.trim() : undefined,
           ...(verifyGmailCard && { matchesDelivery: async mail => {

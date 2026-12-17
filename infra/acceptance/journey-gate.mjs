@@ -102,7 +102,8 @@ export function brokenTools(chats) {
   const outcome = new Map();
   for (const step of chats.flatMap((chat) => chat.messages ?? []).flatMap((m) => m.steps ?? [])) {
     const seen = outcome.get(step.label) ?? { failed: 0, worked: 0 };
-    seen[step.failed ? "failed" : "worked"] += 1;
+    if (step.failed === true) seen.failed += 1;
+    else if (step.failed === false) seen.worked += 1;
     outcome.set(step.label, seen);
   }
   return new Set([...outcome].filter(([, seen]) => seen.failed && !seen.worked).map(([l]) => l));
@@ -793,18 +794,25 @@ export function journeyIntegrations(journey) {
 }
 
 /**
- * Per integration, whether a play reached the real provider and passed: "proven", "failed", or
- * "not run" when no play that ran reached it on a real deployment. `rows` are the run's plays
- * (scenario, pass, infra); `real` is false on a loopback backend, where every service is emulated.
+ * A journey verdict does not establish provider success or failure. The current transcript
+ * exposes failed/paused steps, not positive provider receipts. Keep unproved integrations as
+ * not run until their own observer supplies proof; in particular a search is not a judge result.
  */
-export function integrationCoverage(journeys, rows, real) {
+export function integrationCoverage(_journeys, rows, real) {
   const coverage = Object.fromEntries(INTEGRATIONS.map((name) => [name, "not run"]));
   if (!real) return coverage;
-  for (const row of rows.filter((item) => !item.infra)) {
-    const journey = journeys.find((item) => item.name === row.scenario);
-    for (const name of journey ? journeyIntegrations(journey) : [])
-      if (name in coverage && coverage[name] !== "failed")
-        coverage[name] = row.pass ? "proven" : "failed";
-  }
+  const providers = [
+    ["people_search", label => label.startsWith("people search ")],
+    ["contact_lookup", label => label.startsWith("contacts ")],
+    ["email", label => label.startsWith("mail ") || label.startsWith("instantly ")],
+    ["calendar", label => label.split(" ").some(word => word.endsWith("calendar"))],
+    ["page_reader", label => label === "web fetch"],
+  ];
+  for (const row of rows.filter(item => !item.infra))
+    for (const tool of row.brokenTools ?? []) {
+      const label = tool.toLowerCase().replace(/\s+/g, " ").trim();
+      for (const [name, reaches] of providers)
+        if (reaches(label)) coverage[name] = "failed";
+    }
   return coverage;
 }

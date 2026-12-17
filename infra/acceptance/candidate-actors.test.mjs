@@ -13,6 +13,7 @@ import {
   interestReplyProblems,
   observeCandidateDelivery,
 } from "./candidate-actors.mjs";
+import { candidateTestMailbox } from "./fixtures/candidate-test-mailbox.mjs";
 import { JOURNEYS } from "./simulated-journeys.mjs";
 
 const address = "one+run@candidate.example.test";
@@ -498,6 +499,58 @@ test("each initial approval requires fresh delivery to every addressed candidate
     false,
   );
   assert.equal(await observe([one, two], [address, other.address]), true);
+});
+
+test("delivery from another role cannot satisfy this role's approved send", () => {
+  const scope = { groupId: "role-A", records };
+  const options = { recipients: [address], approvedAt: new Date(since).toISOString(), role: scope };
+  const unrelated = email("unrelated", 1, { campaign_id: "campaign-B" });
+  assert.equal(candidateDeliveryArrived([unrelated], [candidate], options), false);
+  assert.equal(candidateDeliveryArrived([email("right-role", 1)], [candidate], options), true);
+  assert.equal(candidateDeliveryArrived([email("no-role-proof", 1)], [candidate], {
+    ...options, role: { groupId: "role-A", records: [] },
+  }), false);
+  assert.equal(candidateDeliveryArrived([email("missing-mailbox", 1)], [candidate], {
+    ...options, role: { groupId: "role-A", records: [{ groupId: "role-A", campaign: { id: "campaign-A" } }] },
+  }), false);
+  assert.equal(candidateDeliveryArrived([email("wrong-sender", 1, {
+    eaccount: "other@example.test", from_address_email: "other@example.test",
+  })], [candidate], options), false);
+});
+
+test("the real mailbox observer binds an inbound to its original role thread", async () => {
+  const original = email("outbound", 1, { message_id: "<outbound@example.test>" });
+  const right = email("right-inbound", 2, { message_id: "<inbound@example.test>", body: { text: "Interested" } });
+  let clock = since;
+  let listed = false;
+  const box = candidateTestMailbox({ mailbox: address, since,
+    now: () => clock, wait: async ms => { clock += ms; },
+    invoke: async input => {
+      if (input.op === "answer") return { path: "reply", parentMessageId: original.message_id, messageId: right.message_id };
+      if (!listed) { listed = true; return [original]; }
+      return [original, right, email("wrong-role", 2, {
+        campaign_id: "campaign-B", thread_id: "thread-B", body: { text: "Interested" },
+      })];
+    },
+  });
+  assert.equal((await box.reply({ replyTo: original.id, text: "Interested" })).id, right.id);
+});
+
+test("an accepted reply or a substitute send without its exact parent cannot establish delivery", async () => {
+  const original = email("outbound", 1, { message_id: "<outbound@example.test>" });
+  for (const receipt of [
+    { path: "send" },
+    { path: "reply", parentMessageId: original.message_id },
+    { path: "reply", parentMessageId: "<another@example.test>", messageId: "<reply@example.test>" },
+  ]) {
+    let writes = 0;
+    const box = candidateTestMailbox({ mailbox: address, since,
+      invoke: async input => input.op === "list" ? [original] : (writes++, receipt),
+      wait: async () => {},
+    });
+    await assert.rejects(box.reply({ replyTo: original.id, text: "Interested" }), /unconfirmed/);
+    assert.equal(writes, 1);
+  }
 });
 
 test("a reply receipt matches its approval time, original conversation and edited draft", async () => {

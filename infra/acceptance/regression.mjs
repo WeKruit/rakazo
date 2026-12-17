@@ -700,15 +700,8 @@ async function cleanUp() {
   }
 }
 
-// Standard 11: the outside services this gate proved against the real providers. The simulated
-// journeys record theirs; a passing paid search case proves the people search and its judge, and
-// the contacts case the contact lookup. Anything unproven is listed as not run, never as a pass.
-const CASE_INTEGRATIONS = {
-  progress: ["people_search", "judge"],
-  midwork: ["people_search", "judge"],
-  first10: ["people_search", "judge"],
-  contacts: ["people_search", "judge", "contact_lookup"],
-};
+// A suite verdict cannot establish any individual provider's outcome. Keep the simulated
+// observer's coverage intact; missing provider evidence remains not run.
 function integrationLines() {
   if (!SUITE.startsWith("staging")) return [];
   const file = path.join(OUT, "simulated", "integrations.json");
@@ -716,9 +709,6 @@ function integrationLines() {
   const coverage = Object.fromEntries(
     INTEGRATIONS.map((name) => [name, recorded?.realServices ? recorded.integrations[name] : "not run"]),
   );
-  for (const result of results)
-    for (const name of CASE_INTEGRATIONS[result.name] ?? [])
-      if (coverage[name] !== "failed") coverage[name] = result.pass ? "proven" : "failed";
   return ["", `Real integrations: ${INTEGRATIONS.map((name) => `${name} ${coverage[name]}`).join(" · ")}`];
 }
 const defined = new Map();

@@ -1,0 +1,23 @@
+# Gate evidence implementation plan
+
+**Goal:** Stop attributing provider success and candidate deliveries to evidence that does not prove them.
+
+**Architecture:** Keep the existing journey gate and mailbox observer. Preserve unknown tool outcomes, avoid deriving provider proof from a journey score, and scope delivered mail to the role whose card was approved. Offline fixtures prove branching only.
+
+**Sources:** Existing structured provider originals and approval cards in the candidate actor harness; https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents (evaluate outcomes and inspect traces).
+
+**Constraints:** No stage writes, sends, account cleanup, deployments or merges. No raw private handoff in the repository. Historical runs are not current evidence.
+
+## Tasks
+
+- [x] Add red tests for a successful journey with no provider outcome and a search with no independent judge proof.
+- [x] Replace journey-level provider inference with conservative observed tool failures; absent success evidence remains not run.
+- [x] Add red tests for another role delivering to the same candidate after this approval.
+- [x] Bind the existing mailbox observer to the approved role's campaign and sender from the shared records read.
+- [x] Run the focused Node suites and standard check; report live provider and reply notification acceptance as not run.
+
+## Review focus
+
+Missing/paused tool status; search without grades; accepted mail without receipt; other-role delivery to the same person; reply without the matching original.
+
+Implementation uses the existing provider originals and mailbox observer. Positive integration evidence and complete Stage acceptance remain unverified, not promoted from these fixture checks.

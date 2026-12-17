@@ -224,7 +224,7 @@ def rest(method, path, body=None):
                  # The service's edge refuses Python's default client name (error 1010).
                  "user-agent": "rakazo-acceptance/1.0"})
     return json.load(urllib.request.urlopen(request, timeout=60))
-KEEP = ("id", "eaccount", "lead", "ue_type", "from_address_email", "to_address_email_list", "subject",
+KEEP = ("id", "message_id", "eaccount", "lead", "ue_type", "from_address_email", "to_address_email_list", "subject",
         "timestamp_created", "campaign_id", "thread_id", "body")
 def short(email):
     out = {key: email.get(key) for key in KEEP}
@@ -241,8 +241,8 @@ if call["op"] == "list":
     items = rest("GET", "/emails?" + query).get("items", [])
     print(json.dumps([short(email) for email in items if mailbox in (str(email.get("lead", "")).lower(), str(email.get("eaccount", "")).lower())]))
 elif call["op"] == "answer":
-    # The candidate answers the role's email it was sent: in its own copy's thread when the mail
-    # service lists that copy, else as a single send back to the role mailbox with "Re:" subject.
+    # Identify the candidate's copy by the immutable server Message-ID, never its subject.
+    # https://developer.instantly.ai/api-reference/schemas/email
     role_email = rest("GET", "/emails/" + urllib.parse.quote(call["role_email_id"]))
     if str(role_email.get("lead", "")).lower() != mailbox or role_email.get("ue_type") not in (1, 3):
         sys.exit("answer only an email the role sent to this mailbox")
@@ -253,15 +253,12 @@ elif call["op"] == "answer":
     own = [email for email in rest("GET", "/emails?" + urllib.parse.urlencode({"eaccount": mailbox, "limit": 50})).get("items", [])
            if email.get("ue_type") == 2 and str(email.get("eaccount", "")).lower() == mailbox
            and str(email.get("from_address_email", "")).lower() == role_mailbox
-           and str(email.get("subject") or "").removeprefix("Re: ") == str(role_email.get("subject") or "").removeprefix("Re: ")]
-    if own:
-        rest("POST", "/emails/reply", {"reply_to_uuid": own[0]["id"], "eaccount": mailbox, "subject": subject,
-                                       "body": {"text": text, "html": html}})
-        print(json.dumps({"path": "reply"}))
-    else:
-        rest("POST", "/emails/test", {"eaccount": mailbox, "to_address_email_list": role_mailbox, "subject": subject,
-                                      "body": {"html": html}})
-        print(json.dumps({"path": "send"}))
+           and role_email.get("message_id") and email.get("message_id") == role_email["message_id"]]
+    if len(own) != 1:
+        sys.exit("the candidate's unique original copy is unobserved; no substitute email sent")
+    receipt = rest("POST", "/emails/reply", {"reply_to_uuid": own[0]["id"], "eaccount": mailbox, "subject": subject,
+                                           "body": {"text": text, "html": html}})
+    print(json.dumps({"path": "reply", "parentMessageId": role_email["message_id"], "messageId": receipt.get("message_id")}))
 else:
     sys.exit("unknown operation")
 """

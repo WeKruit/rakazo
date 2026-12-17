@@ -29,13 +29,13 @@ function call(command, input) {
 // waits out a 429 before trying again.
 const LIST_EVERY_MS = 20_000;
 
-export function candidateTestMailbox({ command, mailbox, since, wait = sleep, now = Date.now }) {
+export function candidateTestMailbox({ command, mailbox, since, wait = sleep, now = Date.now, invoke = input => call(command, input) }) {
   const address = mailbox.trim().toLowerCase();
   let last = { at: -Infinity, mail: [] };
   const list = async () => {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await call(command, { op: "list", by: "lead" });
+        return await invoke({ op: "list", by: "lead" });
       } catch (error) {
         if (attempt >= 3 || !/\b429\b/.test(error.message)) throw error;
         await wait(30_000);
@@ -51,22 +51,26 @@ export function candidateTestMailbox({ command, mailbox, since, wait = sleep, no
     last = { at: now(), mail };
     return mail;
   };
-  /**
-   * Answers the role's email `replyTo` (in the candidate's own copy's thread, or as a single send
-   * back with "Re:"), then waits up to three minutes, one list call every 15 s (the provider's list
-   * limit is shared), for the role mailbox's copy of the answer, which it returns.
-   */
+  /** Answer the exact original and verify its returned Message-ID in the role mailbox. */
   const reply = async ({ replyTo, text }) => {
-    const sentAt = Date.now() - 60_000;
-    const { path } = await call(command, { op: "answer", role_email_id: replyTo, text });
+    const originals = (await read()).filter(email => email.id === replyTo);
+    const original = originals.length === 1 ? originals[0] : undefined;
+    if (!original?.message_id || !original.thread_id || !original.eaccount)
+      throw Error("The candidate's original email identity is unobserved; no answer sent.");
+    const sentAt = now() - 60_000;
+    const receipt = await invoke({ op: "answer", role_email_id: replyTo, text });
+    if (receipt.path !== "reply" || receipt.parentMessageId !== original.message_id || !receipt.messageId)
+      throw Error("The candidate reply's exact parent or message identity is unconfirmed; it was not sent again.");
     for (let attempt = 0; attempt < 9; attempt += 1) {
       await wait(LIST_EVERY_MS);
-      const arrived = (await read()).filter(
-        (email) => email.ue_type === 2 && String(email.lead).toLowerCase() === address && Date.parse(email.timestamp_created) >= sentAt,
-      );
-      if (arrived.length) return { ...arrived.at(-1), answeredBy: path };
+      const arrived = (await read()).filter(email =>
+        email.ue_type === 2 && String(email.lead).toLowerCase() === address &&
+        Date.parse(email.timestamp_created) >= sentAt && email.message_id === receipt.messageId &&
+        email.thread_id === original.thread_id && email.eaccount === original.eaccount &&
+        email.campaign_id === original.campaign_id);
+      if (arrived.length === 1) return { ...arrived[0], answeredBy: receipt.path, replyParentMessageId: receipt.parentMessageId };
     }
-    throw Error(`The role mailbox did not show the candidate's answer (${path}) within three minutes.`);
+    throw Error("The role mailbox did not show the exact candidate answer within three minutes; it was not sent again.");
   };
   return { address, read, reply };
 }

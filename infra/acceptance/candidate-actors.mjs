@@ -201,12 +201,19 @@ function sameAddresses(actual, expected) {
 export function candidateDeliveryArrived(
   mail,
   candidates,
-  { approval, recipients, approvedAt, editedBody },
+  { approval, recipients, approvedAt, editedBody, role },
 ) {
   const start = Date.parse(approvedAt);
   const expected = addresses(recipients).filter(Boolean);
   if (!Number.isFinite(start) || !expected.length) return false;
-  const current = mail.filter((m) => Date.parse(m.timestamp_created) >= start);
+  // The same candidate can receive a fresh email for another role. Its delivery is not this
+  // card's evidence. Missing role/campaign observations stay unverified.
+  const campaigns = role?.records.filter(r => r.groupId === role.groupId)
+    .flatMap(r => [r, ...(r.otherCampaigns ?? [])])
+    .filter(r => r.campaign?.id && addressOf(r.campaign.mailbox))
+    .map(r => ({ campaign: r.campaign }));
+  const scoped = role ? candidateMailForPlay(mail, campaigns, start) : mail;
+  const current = scoped.filter((m) => Date.parse(m.timestamp_created) >= start);
   const people = new Set(candidates.map((c) => addressOf(c.address)));
   if (!approval) {
     // A list card sends first emails (1) or messages in each person's earlier thread (3).
@@ -267,6 +274,7 @@ export async function observeCandidateDelivery({
   approvedAt,
   editedBody,
   matchesDelivery,
+  role,
   answer,
   limitMs,
 }) {
@@ -274,7 +282,7 @@ export async function observeCandidateDelivery({
   do {
     const mail = await readMail();
     if (matchesDelivery ? await matchesDelivery(mail) :
-        candidateDeliveryArrived(mail, candidates, { approval, recipients, approvedAt, editedBody }))
+        candidateDeliveryArrived(mail, candidates, { approval, recipients, approvedAt, editedBody, role }))
       return { delivered: true, answers: await answer(mail) };
     const remaining = until - Date.now();
     if (remaining <= 0) break;
