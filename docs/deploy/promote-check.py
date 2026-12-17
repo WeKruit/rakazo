@@ -15,7 +15,13 @@ import modal
 
 # Keys that only the test environment has (its own DB secret, release markers).
 # Google sign-in stays test-only until the production redirect URIs are registered.
-TEST_ONLY = {"RAKAZO_TEST_ENVIRONMENT", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"}
+# RAKAZO_INTERNAL_DELIVERY_ALSO is the one stage test mailbox allowed besides wekruit.com (P17).
+TEST_ONLY = {
+    "RAKAZO_TEST_ENVIRONMENT",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "RAKAZO_INTERNAL_DELIVERY_ALSO",
+}
 # Substrings that must never appear in a production value.
 TEST_MARKERS = ("headhunter-stage.", "wekruit-recruiting-test", "-test--")
 # Runtime keys every Modal container has; they are not configuration.

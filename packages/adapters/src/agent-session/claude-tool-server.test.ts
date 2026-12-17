@@ -815,3 +815,49 @@ it("prepares Kruit for a requested account audit without reading other roles in 
     await f.client.close();
   }
 });
+
+describe("listenClaudeTools", () => {
+  it("lets a tool call run past the CLI's default HTTP wait", async () => {
+    // Stage 12-17: a contact lookup still polling its provider was cut at 60 s ("The operation
+    // timed out.") and finished unseen 20 s later; the lookup itself waits up to 240 s.
+    const { createSdkMcpServer } = await import("@anthropic-ai/claude-agent-sdk");
+    const { listenClaudeTools } = await import("./claude-tool-server.js");
+    const endpoint = await listenClaudeTools(createSdkMcpServer({ name: "t" }));
+    try {
+      expect(endpoint.config.timeout).toBeGreaterThanOrEqual(5 * 60_000);
+    } finally {
+      await endpoint.close();
+    }
+  });
+});
+
+describe("listenClaudeTools reconnects", () => {
+  it("serves a client that connects again after an earlier one", async () => {
+    // Stage 12-17: a role's later CLI process connected to the same endpoint and was refused
+    // ("Server already initialized"), so every recruiting tool was gone for the rest of the run.
+    const { createSdkMcpServer } = await import("@anthropic-ai/claude-agent-sdk");
+    const { StreamableHTTPClientTransport } = await import(
+      "@modelcontextprotocol/sdk/client/streamableHttp.js"
+    );
+    const { listenClaudeTools } = await import("./claude-tool-server.js");
+    const endpoint = await listenClaudeTools(createSdkMcpServer({ name: "t" }));
+    const connect = async () => {
+      const client = new Client({ name: "cli", version: "1" });
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(endpoint.config.url), {
+          requestInit: { headers: endpoint.config.headers },
+        }),
+      );
+      return client;
+    };
+    try {
+      const first = await connect();
+      await first.ping();
+      const second = await connect();
+      await expect(second.ping()).resolves.toBeDefined();
+      await Promise.all([first.close(), second.close()]);
+    } finally {
+      await endpoint.close();
+    }
+  });
+});

@@ -23,6 +23,7 @@ import {
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
   redactSecrets,
+  type ReplyLanguage,
 } from "@rakazo/core";
 import {
   acquireSessionLease,
@@ -45,6 +46,7 @@ import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-con
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { isExactNoResponse } from "../silent-reply.js";
 import { ROUTINE_SILENT_REPLY } from "./system-prompt.js";
+import { compactForCurrentTools } from "./claude-tool-refresh.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -148,6 +150,8 @@ const ROLE_CONTEXT_VALUE = "roleContext";
  * "Update Claude's instructions mid-session").
  */
 const INSTRUCTIONS_VALUE = "instructions";
+/** Session value: digest of the tool definitions the native session recorded (claude-tool-refresh.ts). */
+const TOOLS_VALUE = "tools";
 
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
@@ -227,6 +231,16 @@ function nativeMessageReceipt(result: unknown): string | undefined {
 }
 
 type Peer = Awaited<ReturnType<typeof openClaudePeer>>;
+
+/**
+ * Claude Code's `language` setting, which Claude Code passes to the model verbatim: the
+ * recruiter's screen language, and a language they explicitly ask for wins (user decision
+ * 2026-12-17).
+ */
+function responseLanguage(screen: ReplyLanguage | undefined): string | undefined {
+  const named = screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+  return named && `${named}, unless the recruiter explicitly asks you to answer in another language`;
+}
 
 function modelEnvironment(peer: Peer) {
   const env: Record<string, string | undefined> = {
@@ -317,6 +331,17 @@ async function runClaudeQuery(
   let replyOutput: unknown;
   let askedThisTurn = false;
   const shownLive = new Set<string>();
+  // Live words wait for the next block of their model response: words that response ends with a
+  // StructuredOutput call are that reply's own text, and the reply posts its message instead
+  // (stage 12-17: a response wrote "StructuredOutput" as text before the call).
+  let heldLive: { runId: string; uuid: string; text: string; responseId: string } | undefined;
+  const showHeldLive = async () => {
+    const held = heldLive;
+    heldLive = undefined;
+    if (!held) return;
+    await projection.postText(held.runId, held.text, held.uuid);
+    shownLive.add(held.uuid);
+  };
   let choiceSentBack: number | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
@@ -415,7 +440,7 @@ async function runClaudeQuery(
       }
     } else await openingRun;
     const screen = await screenRead;
-    const nextLanguage = screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+    const nextLanguage = responseLanguage(screen);
     if (nextLanguage !== language) {
       if (client) await client.applyFlagSettings({ language: nextLanguage ?? null });
       language = nextLanguage;
@@ -1486,6 +1511,9 @@ async function runClaudeQuery(
     const screen = endpoint.recruiting
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
+    // The session starts in the recruiter's language: a turn's own read (start) only updates it,
+    // and the first turn of a new session would otherwise run without it.
+    language ??= responseLanguage(screen);
     const instructionText = [
       config.systemPrompt,
       ...(endpoint.recruiting
@@ -1493,7 +1521,7 @@ async function runClaudeQuery(
         : []),
       ...(screen
         ? [
-            `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}), including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
+            `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}) unless they explicitly ask for another, including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
           ]
         : []),
       ...(endpoint.recruiting
@@ -1540,7 +1568,7 @@ async function runClaudeQuery(
       await start({ id: interrupted.id, input: interrupted, source: await source(interrupted) });
       submitted.set(interrupted.id, interrupted);
     }
-    client = query({
+    const native = {
       prompt: inputs(),
       options: {
         cwd: peer.cwd,
@@ -1908,15 +1936,39 @@ async function runClaudeQuery(
           ],
         },
       },
-    });
+    } satisfies Parameters<typeof query>[0];
+    // A resumed session whose tools changed since it recorded them is compacted first, so its
+    // next request records the current tools (claude-tool-refresh.ts). Not while a turn waits.
+    const heldTools = hasTranscript ? await getValue(TOOLS_VALUE) : undefined;
+    if (!hasTranscript) await setValue(TOOLS_VALUE, tools.catalogDigest);
+    else if (heldTools !== tools.catalogDigest && !deferred && !interrupted && !resumeInput) {
+      const compacted = await compactForCurrentTools(native.options, { sessionId: key.sessionId });
+      if (compacted) await setValue(ROLE_CONTEXT_VALUE, null);
+      if (compacted && instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
+      await setValue(TOOLS_VALUE, tools.catalogDigest);
+    }
+    client = query(native);
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
+        if (heldLive) {
+          const sameResponse =
+            m.type === "assistant" && !m.parent_tool_use_id && m.message.id === heldLive.responseId;
+          if (
+            sameResponse &&
+            m.message.content.some((b) => b.type === "tool_use" && b.name === "StructuredOutput")
+          ) {
+            heldLive = undefined;
+            closingText = undefined;
+          } else if (!sameResponse || m.message.content.some((b) => b.type === "tool_use"))
+            await showHeldLive();
+        }
         // A compaction summarizes the role context away; the next turn adds it again.
         // and the SDK records the current instructions as the system prompt again.
         if (m.type === "system" && m.subtype === "compact_boundary") {
           await setValue(ROLE_CONTEXT_VALUE, null);
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
+          await setValue(TOOLS_VALUE, tools.catalogDigest);
         }
         if (m.type === "system" && m.subtype === "init") {
           turnStarted = true;
@@ -2031,13 +2083,14 @@ async function runClaudeQuery(
               if ([...submitted.values()].some((i) => i.payload.nativePeer))
                 withheld.push(lastAnswer);
               else if (!isExactNoResponse(text)) {
-                await projection.postText(run.id, text, m.uuid);
-                shownLive.add(m.uuid);
+                await showHeldLive();
+                heldLive = { runId: run.id, uuid: m.uuid, text, responseId: m.message.id };
               }
             }
           }
         }
         if (m.type !== "result") continue;
+        await showHeldLive();
         if (!run) continue;
         // With a structured reply the result's text is that object's JSON (structured-outputs: the
         // answer arrives as a StructuredOutput call). The agent's reply is the text it wrote after

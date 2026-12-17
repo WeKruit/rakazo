@@ -33,6 +33,7 @@ import type { ClaudeRecruitingConfig } from "./session-load.js";
 import { CARD_TOOL_NAMES } from "./session-tools.js";
 import { cancelUnavailableApproval } from "./session-driver.js";
 import { toolResultError } from "./tool-result-error.js";
+import { toolCatalogDigest } from "./claude-tool-refresh.js";
 import { queuedApprovalEffectId } from "./tools/confirmation.js";
 import type { ToolDefinition, ToolScope } from "./tools/contract.js";
 
@@ -353,6 +354,8 @@ export function createClaudeToolServer(
     ],
   };
   ListToolsResultSchema.parse(catalog);
+  // A resumed session compares this with the tools it recorded (claude-tool-refresh.ts).
+  const catalogDigest = toolCatalogDigest(catalog.tools);
   server.instance.server.setRequestHandler(ListToolsRequestSchema, async () => catalog);
 
   const slowPhases = new Map<string, { started: number; guard: number }>();
@@ -840,6 +843,7 @@ export function createClaudeToolServer(
   });
   return {
     server,
+    catalogDigest,
     before,
     /** Runs one of the session's own tools for the system under the active turn (recheck-shown.ts). */
     async system(storedName: string, args: Record<string, unknown>) {
@@ -889,20 +893,41 @@ export function createClaudeToolServer(
   };
 }
 
+/**
+ * Longest wall-clock wait for one tool call over this HTTP server. The CLI's default for an HTTP
+ * MCP server is about a minute, shorter than our own tools' waits (a contact lookup polls its
+ * provider for up to 240 s, then tries the next sources); each tool bounds its own wait, so this
+ * only keeps the transport from cutting a call first. Per-server `timeout` of the SDK's MCP config.
+ */
+const TOOL_CALL_MS = 10 * 60_000;
+
 // The CLI waits for an always-loaded HTTP server before replaying a tool left on a human approval.
 export async function listenClaudeTools(server: ReturnType<typeof createSdkMcpServer>) {
   const bearer = "Bearer " + randomUUID();
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: randomUUID,
-    enableJsonResponse: true,
-  });
-  await server.instance.connect(transport);
+  // One CLI process at a time talks to this endpoint, but the endpoint outlives it: a CLI that
+  // starts again for the same session sends a new initialize without a session ID, which the
+  // session-bound transport refuses for good ("Server already initialized"; stage 12-17, every
+  // tool gone mid-run). A client without a session ID gets a fresh transport, as the MCP SDK's
+  // session-managed server example does per initialize.
+  const connect = async () => {
+    const next = new StreamableHTTPServerTransport({
+      sessionIdGenerator: randomUUID,
+      enableJsonResponse: true,
+    });
+    await server.instance.connect(next);
+    return next;
+  };
+  let transport = await connect();
   const http = createServer(async (req, res) => {
     if (req.url !== "/mcp" || req.headers.authorization !== bearer) {
       res.writeHead(403).end();
       return;
     }
     try {
+      if (req.method === "POST" && !req.headers["mcp-session-id"] && transport.sessionId) {
+        await server.instance.close();
+        transport = await connect();
+      }
       await transport.handleRequest(req, res);
     } catch {
       if (!res.headersSent) res.writeHead(500);
@@ -917,6 +942,7 @@ export async function listenClaudeTools(server: ReturnType<typeof createSdkMcpSe
       url: "http://127.0.0.1:" + (http.address() as AddressInfo).port + "/mcp",
       headers: { Authorization: bearer },
       alwaysLoad: true,
+      timeout: TOOL_CALL_MS,
     },
     async close() {
       await server.instance.close();
