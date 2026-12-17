@@ -249,7 +249,7 @@ export const SendTestEmailInput = z.strictObject({
     .optional()
     .describe("Emails not saved on the role yet, tested as written; first item is email 1. Omit to test the role's saved emails. Testing them saves nothing."),
   as_person: Email.optional().describe(
-    "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omit to send the fields as written.",
+    "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omitted, the fields are filled in for the first person in the list with a first name, else for the recruiter.",
   ),
 });
 export const ChangeRoleEmailsInput = z.strictObject({
