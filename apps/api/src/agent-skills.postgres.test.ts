@@ -97,6 +97,11 @@ suite("personal skill publication in the recruiter's role conversations", () => 
       other = await role(colleague);
     const global = await conversation(owner, `recruiting-global-${randomUUID()}`);
     const ordinary = await conversation(owner);
+    const globalSkills = () => listAgentSkillRecords(prisma, { ...owner, threadId: global.id });
+    const builtins = await globalSkills();
+    expect(builtins.length).toBeGreaterThan(0);
+    for (const record of builtins)
+      expect(record).toMatchObject({ source: "builtin", readOnly: true });
     const create = { name, description: "Review the intake", body: "First publication" };
     const selected = { kind: "selected" as const, roleIds: [a.id] };
     await expect(
@@ -111,7 +116,7 @@ suite("personal skill publication in the recruiter's role conversations", () => 
     expect(await menu(b.threadId)).toBe(false);
     expect((await get(a.threadId))?.content).toContain(create.body);
     for (const id of [b.threadId, global.id, ordinary.id]) expect(await get(id)).toBeUndefined();
-    expect(await listAgentSkillRecords(prisma, { ...owner, threadId: global.id })).toEqual([]);
+    expect(await globalSkills()).toEqual(builtins);
     expect(await get(other.threadId, colleague)).toBeUndefined();
     await expect(service.list(owner, 0, other.threadId)).rejects.toThrow();
     await expect(service.get(colleague, { skillId: skill.id })).rejects.toThrow();
@@ -132,6 +137,7 @@ suite("personal skill publication in the recruiter's role conversations", () => 
       expect(await menu(threadId)).toBe(true);
     }
     expect(await menu(global.id)).toBe(false);
+    expect(await globalSkills()).toEqual(builtins);
     await expect(
       service.update(owner, { skillId: skill.id, expectedRevision: 1, enabled: false }),
     ).rejects.toThrow();
