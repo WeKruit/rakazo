@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { agentRequestProgress } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import { roleRequestProgress } from "@rakazo/db";
 import { waitForBackgroundWork } from "../../../background-wait.js";
@@ -238,10 +239,12 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
         const requestProgress = async () =>
           role?.activeRecruitingRoleId
             ? {
-                progress: await roleRequestProgress(services.deps.prisma, {
-                  ...run,
-                  roleId: role.activeRecruitingRoleId,
-                }),
+                progress: agentRequestProgress(
+                  await roleRequestProgress(services.deps.prisma, {
+                    ...run,
+                    roleId: role.activeRecruitingRoleId,
+                  }),
+                ),
               }
             : {};
         if (args.operation === "list")
