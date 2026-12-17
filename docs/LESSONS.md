@@ -733,3 +733,4 @@ that repeats into the existing line instead of adding another.
 - 2026-12-17: a new MessageBlock kind passed web+adapters tsc but broke core's exhaustive switch (message-quote); vitest doesn't type-check. Rule: after a contracts union change, run tsc for core, api, web, db, worker and adapters before handing a head to release.
 
 - 2026-12-17: the integration line treated a journey pass as proof of every provider and the candidate-mail observer accepted a recent inbound from another role. Require each provider's own outcome and bind mail evidence to the current role, approval, original Message-ID and returned reply identity; missing status or an accepted request is not delivery.
+- 2026-12-17: A mailbox evidence import pulled adapter dependencies into the plain Node customer runner. Test the documented entry point without an inherited TypeScript loader and import the shared converter from its defining module.

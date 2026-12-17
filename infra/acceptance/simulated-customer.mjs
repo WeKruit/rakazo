@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { htmlToPlainText } from "../../packages/adapters/src/web/keyless-http-web.ts";
+import { htmlToPlainText } from "../../packages/core/src/node/html-text.ts";
 import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // A simulated customer: a language model plays a recruiter from a persona and talks to Kruit on
 // the test environment through a whole journey, choosing each next message from what Kruit

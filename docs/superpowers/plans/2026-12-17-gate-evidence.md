@@ -10,6 +10,7 @@
 
 ## Tasks
 
+- [x] Exercise the documented plain Node entry point without an inherited loader or credentials. Import the existing HTML converter directly from core so Node does not load the adapter dependency graph. See [Node's TypeScript module resolution rules](https://nodejs.org/api/typescript.html#importing-typescript-files).
 - [x] Add red tests for a successful journey with no provider outcome and a search with no independent judge proof.
 - [x] Replace journey-level provider inference with conservative observed tool failures; absent success evidence remains not run.
 - [x] Add red tests for another role delivering to the same candidate after this approval.

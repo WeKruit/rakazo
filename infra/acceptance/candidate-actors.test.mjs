@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import {
   candidateActivity,
@@ -17,6 +18,17 @@ import {
 } from "./candidate-actors.mjs";
 import { candidateTestMailbox } from "./fixtures/candidate-test-mailbox.mjs";
 import { JOURNEYS } from "./simulated-journeys.mjs";
+
+test("the documented plain Node customer runner loads mailbox evidence before checking its configuration", () => {
+  const run = spawnSync(process.execPath, ["simulated-customer.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {},
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  assert.equal(run.status, 1, run.error?.message);
+  assert.match(run.stderr, /Set RAKAZO_URL/);
+});
 
 const address = "one+run@candidate.example.test";
 const sender = "sender@branch-mail.example.test";
