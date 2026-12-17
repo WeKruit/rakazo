@@ -17,3 +17,25 @@ export async function restrictReleaseIntegrations(rpc, account, email, operator 
   if ((await rpc("mcp/servers/list", {})).some((server) => server.enabled))
     throw Error("A release account still has an external integration enabled");
 }
+
+/** Arm teardown before enrollment. A failed sign-in can leave the client without a session. */
+export function releaseAccountCleanup(user, account, email, password) {
+  let pending;
+  async function remove() {
+    let me;
+    try {
+      if (!user.cookie()) await user.auth(email, password);
+      me = await user.rpc("me", {});
+    } catch {
+      throw Error("Release account cleanup could not verify the session");
+    }
+    if (!account?.userId || me?.userId !== account.userId)
+      throw Error("Release account cleanup refused an unexpected identity");
+    try {
+      await user.deleteAccount(email, password);
+    } catch {
+      throw Error("Release account cleanup was not confirmed");
+    }
+  }
+  return () => pending ??= remove();
+}
