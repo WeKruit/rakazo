@@ -1,7 +1,8 @@
 import type { Actor } from "@rakazo/contracts";
-import { openRequestFacts } from "@rakazo/db";
+import { openRequestFacts, originalRecruiterMessageId } from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { isLatestRecruiterMessage } from "./opening-search.js";
 
 /**
  * As the role's turn ends, the facts of an authorized find-N request that is short, not stopped,
@@ -15,6 +16,7 @@ import { getLogger } from "@rakazo/logging";
 export async function openRequestAtStop(
   prisma: PrismaClient,
   scope: Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string },
+  sourceMessageId?: string,
 ) {
   try {
     const thread = await prisma.thread.findFirst({
@@ -28,6 +30,15 @@ export async function openRequestAtStop(
     const open = await prisma.$transaction((tx) =>
       openRequestFacts(tx, { ...scope, roleId }, undefined, false, Number.NEGATIVE_INFINITY, true),
     );
+    // The original handoff cannot tell the model to resume a superseded opening. Leave the
+    // request intact for the new input to clarify, stop or resume in its own right.
+    if (open && sourceMessageId && !(await isLatestRecruiterMessage(prisma, scope.threadId, sourceMessageId))) {
+      const source = await prisma.message.findFirst({
+        where: { id: sourceMessageId, threadId: scope.threadId, role: "user", botId: null, externalTranscriptFor: null },
+        select: { clientNonce: true },
+      });
+      if (source && originalRecruiterMessageId(source.clientNonce) === open.requestId) return null;
+    }
     return open?.text ?? null;
   } catch (error) {
     getLogger().warn("recruiting.request.open_at_stop_skipped", { threadId: scope.threadId, error: String(error) });

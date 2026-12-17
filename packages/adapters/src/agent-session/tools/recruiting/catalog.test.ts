@@ -10,6 +10,9 @@ import {
   prepareRecruitingSchedulingPlan,
   recordRecruitingInterviewOutcome,
   resolveRecruitingCrmImport,
+  recordOpeningRequest,
+  roleRequestProgress,
+  roleSearchRequirementsSnapshot,
 } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
@@ -24,6 +27,11 @@ import type {
 import { effectKey } from "../effects.js";
 import { recruitingCatalog } from "./catalog.js";
 import { schedulingTool } from "./scheduling.js";
+import { roleTool } from "./role.js";
+import { readDefinition } from "../connector/catalog.js";
+import type { ConnectorCatalogDeps } from "../connector/catalog.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
+import { startOpeningSearchAfterSave } from "../../../recruiting/search/opening-search.js";
 import { gmailReplyHeaders } from "../../../gmail-message.js";
 import { withEffect } from "./effects.js";
 import { BOUND_REQUEST_MARKER } from "./sends.js";
@@ -39,6 +47,8 @@ vi.mock("../../../recruiting-scheduling.js", async (importOriginal) => ({
 }));
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/db")>()),
+  roleRequestProgress: vi.fn(),
+  roleSearchRequirementsSnapshot: vi.fn(),
   fillRecruitingRoleArgs: vi.fn(async (_prisma, _actor, _thread, args) => args),
   loadVerifiedRecruitingSchedulingPlan: vi.fn(),
   prepareRecruitingSchedulingPlan: vi.fn(),
@@ -818,5 +828,322 @@ describe("recruiting_crm_import", () => {
       effectKind: "crm__crm_import_candidate",
       effectRequest: ["stored"],
     });
+  });
+});
+
+describe("first search after saving requirements", () => {
+  const progress = {
+    requestId: "original-request",
+    target: 10,
+    remaining: 10,
+    counted: 0,
+    stopped: false,
+  };
+  const source = {
+    id: "original-request",
+    clientNonce: null,
+    blocks: [
+      {
+        kind: "text",
+        text: "Open a backend role and save these requirements: Go, payments.",
+      },
+    ],
+  };
+  const findMessage = vi.fn();
+  const prisma = {
+    message: { findFirst: findMessage },
+    recruitingCalibrationRound: { findFirst: vi.fn(async () => null) },
+  } as unknown as PrismaClient;
+  beforeEach(() => {
+    vi.mocked(roleRequestProgress).mockResolvedValue(progress);
+    findMessage.mockResolvedValue(source);
+    vi.mocked(prisma.recruitingCalibrationRound.findFirst).mockResolvedValue(
+      null,
+    );
+  });
+
+  it("passes the saved request's original words to the existing search with one request-scoped invocation", async () => {
+    const dispatch = vi.fn(async () => ({ id: "search-receipt" }));
+    await startOpeningSearchAfterSave(
+      prisma,
+      callWith(ledger()),
+      "role",
+      "original-request",
+      async () => ({ run: dispatch }),
+    );
+    await startOpeningSearchAfterSave(
+      prisma,
+      { ...callWith(ledger()), invocationId: "save-again" },
+      "role",
+      "original-request",
+      async () => ({ run: dispatch }),
+    );
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    const [args, first] = dispatch.mock.calls[0] as unknown as [
+      object,
+      ToolCall,
+    ];
+    const [, repeated] = dispatch.mock.calls[1] as unknown as [
+      object,
+      ToolCall,
+    ];
+    expect(args).toEqual({
+      query: source.blocks[0]!.text,
+      requestedPeople: 10,
+    });
+    expect(first.invocationId).toBe(repeated.invocationId);
+    expect(first.operationId).toBe("run-1");
+    expect(first.scope).toEqual(scope);
+    expect(prisma.message.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "original-request",
+          role: "user",
+          botId: null,
+          thread: { userId: "user", spaceId: "space" },
+        }),
+      }),
+    );
+  });
+
+  it("dispatches only from the successful requirements save entry point", async () => {
+    const db = turnPrisma();
+    vi.mocked(db.run.findFirst).mockResolvedValue({ id: "run-1", spaceId: "space", userId: "user", threadId: "thread", botId: "bot", trigger: "user", sourceMessageId: "original-request" } as never);
+    vi.mocked(db.thread.findFirst).mockResolvedValue({
+      id: "thread",
+      groupId: null,
+      activeRecruitingRoleId: "role",
+    } as never);
+    Object.assign(db, {
+      recruitingCalibrationRound: prisma.recruitingCalibrationRound,
+    });
+    vi.mocked(db.message.findFirst).mockResolvedValue(source as never);
+    vi.mocked(executeRecruitingRoleTool).mockResolvedValue({
+      status: "saved",
+      workspace: null,
+      source: null,
+      changed: true,
+    } as never);
+    const dispatch = vi.fn(async () => ({ id: "provider-run" }));
+    const tool = roleTool(
+      { prisma: db, artifacts: {} as never, events: {} as never },
+      async () => ({ run: dispatch }),
+    );
+    const saved = await tool.run(
+      { operation: "update", criteria: { upsert: [] } },
+      callWith(ledger()),
+    );
+    expect(saved).toMatchObject({
+      changed: true,
+      firstSearch: { id: "provider-run" },
+    });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    await tool.run(
+      { operation: "update", title: "Renamed" },
+      callWith(ledger()),
+    );
+    await tool.run({ operation: "read" }, callWith(ledger()));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not dispatch from the original run after a newer recruiter message has arrived", async () => {
+    const db = turnPrisma();
+    vi.mocked(db.run.findFirst).mockResolvedValue({ id: "run-1", spaceId: "space", userId: "user", threadId: "thread", botId: "bot", trigger: "user", sourceMessageId: "original-request" } as never);
+    vi.mocked(db.thread.findFirst).mockResolvedValue({ id: "thread", groupId: null, activeRecruitingRoleId: "role" } as never);
+    Object.assign(db, { recruitingCalibrationRound: prisma.recruitingCalibrationRound });
+    vi.mocked(db.message.findFirst).mockImplementation((args) => Promise.resolve(args?.orderBy
+      ? { id: "later-message", clientNonce: null, blocks: [{ kind: "text", text: "Save the requirements but do not search yet." }] }
+      : source) as never);
+    vi.mocked(executeRecruitingRoleTool).mockResolvedValue({ status: "saved", workspace: null, source: null, changed: true } as never);
+    const dispatch = vi.fn(async () => ({ id: "unexpected-search" }));
+    const tool = roleTool({ prisma: db, artifacts: {} as never, events: {} as never }, async () => ({ run: dispatch }));
+    await tool.run({ operation: "update", criteria: { upsert: [] } }, callWith(ledger()));
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps an explicit Chinese no-search opening unstarted through repeated saves and later clarification", async () => {
+    const opening = { id: "copied-no-search", clientNonce: "start-role:sdk-source:original-request", seq: 1,
+      role: "user", botId: null, createdAt: new Date("2026-12-17T00:00:00Z"),
+      blocks: [{ kind: "text", text: "开一个后端岗位，保存 Go 和支付经验要求，先别搜索。" }] };
+    const db = turnPrisma();
+    const tx = { $queryRaw: vi.fn(async () => [{ id: "role", found: false }]),
+      recruitingSearchRequest: { findFirst: vi.fn(async () => null), create: vi.fn() },
+      message: { findUnique: vi.fn(async () => opening) } };
+    Object.assign(db, { $transaction: async (work: (tx: unknown) => unknown) => work(tx) });
+    // Exercise the real opening-request guard using the structured quote passed by Kruit.
+    await expect(recordOpeningRequest(db, { userId: "user", spaceId: "space", roleId: "role", threadId: "thread" },
+      opening.clientNonce, 10, "先别搜索")).resolves.toBeNull();
+    expect(tx.recruitingSearchRequest.create).not.toHaveBeenCalled();
+    vi.mocked(roleRequestProgress).mockResolvedValue({ ...progress, requestId: null, target: null, remaining: null });
+    vi.mocked(db.run.findFirst).mockResolvedValue({ id: "run-1", spaceId: "space", userId: "user", threadId: "thread", botId: "bot", trigger: "user", sourceMessageId: opening.id } as never);
+    vi.mocked(db.thread.findFirst).mockResolvedValue({ id: "thread", groupId: null, activeRecruitingRoleId: "role" } as never);
+    vi.mocked(executeRecruitingRoleTool).mockResolvedValue({ status: "saved", workspace: null, source: null, changed: true } as never);
+    const dispatch = vi.fn();
+    const tool = roleTool({ prisma: db, artifacts: {} as never, events: {} as never }, async () => ({ run: dispatch }));
+    await tool.run({ operation: "update", criteria: { upsert: [] } }, callWith(ledger()));
+    await tool.run({ operation: "update", criteria: { upsert: [] } }, { ...callWith(ledger()), invocationId: "save-twice" });
+    vi.mocked(db.run.findFirst).mockResolvedValue({ id: "run-2", spaceId: "space", userId: "user", threadId: "thread", botId: "bot", trigger: "user", sourceMessageId: "clarification-only" } as never);
+    await tool.run({ operation: "update", criteria: { upsert: [] } }, { ...callWith(ledger()), operationId: "run-2", invocationId: "save-clarification" });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("does not reuse the opening grant on a later message that narrows the work", async () => {
+    findMessage.mockResolvedValue({ clientNonce: null, blocks: [{ kind: "text", text: "Save the requirements but do not search yet." }] });
+    const dispatch = vi.fn();
+    await startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "later-message", async () => ({ run: dispatch }));
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("recognizes the role copy of the original Kruit opening source", async () => {
+    findMessage.mockImplementation(async (args) =>
+      args.where.id === source.id ? source : {
+        id: "copied-source", clientNonce: "start-role:sdk-source:original-request",
+      },
+    );
+    const dispatch = vi.fn(async () => ({}));
+    await startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "copied-source", async () => ({ run: dispatch }));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the saved requirements for an attachment-only original", async () => {
+    findMessage.mockResolvedValue({
+      id: "original-request",
+      blocks: [{ kind: "file", artifactId: "jd", name: "Role.pdf" }],
+    });
+    vi.mocked(roleSearchRequirementsSnapshot).mockResolvedValue({
+      revision: 2,
+      hardCriteria: [],
+      searchBrief: "## Requirements\n- Go and payments",
+    });
+    const dispatch = vi.fn(async () => ({}));
+    await startOpeningSearchAfterSave(
+      prisma,
+      callWith(ledger()),
+      "role",
+      "original-request",
+      async () => ({ run: dispatch }),
+    );
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "## Requirements\n- Go and payments" }),
+      expect.any(Object),
+    );
+  });
+
+  it.each(["sequential", "concurrent"])("two %s requirement saves dispatch the provider only once through the shared ledger", async (mode) => {
+    let receipt: JsonValue | undefined;
+    let begun = false;
+    const effects = {
+      claim: vi.fn(async () => ({
+        effectId: "opening-effect",
+        ...(receipt
+          ? { duplicate: { status: "completed", result: receipt } }
+          : {}),
+      })),
+      begin: vi.fn(async () => { if (begun) return false; begun = true; return true; }),
+      complete: vi.fn(async (_id, _status, result) => {
+        receipt = result;
+      }),
+      outcome: vi.fn(),
+    } as ConnectorCatalogDeps["effects"];
+    const execute = vi.fn(async function* () {
+      yield { type: "result", data: { id: "provider-run" } };
+    });
+    const definition = readDefinition(
+      {
+        prisma: { ...prisma, externalEffect: { findUnique: async () => receipt ? { status: "completed", result: receipt } : { status: "executing", result: null } } } as unknown as PrismaClient,
+        effects,
+        connector: { execute } as never,
+        context: async () => ({
+          operationId: "run-1",
+          traceId: "run-1",
+          spaceId: "space",
+          userId: "user",
+          botId: "bot",
+          signal: new AbortController().signal,
+        }),
+      },
+      {
+        name: "people_search__agent_run",
+        description: "Search",
+        parameters: {},
+        route: {
+          connectorId: "mcp",
+          resourceId: "assigned-search",
+          toolName: "agent_run",
+        },
+      } as never,
+      "people_search__agent_run",
+      PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+    );
+    const call = callWith(effects);
+    const save = (invocationId: string) => startOpeningSearchAfterSave(
+      prisma, { ...call, invocationId }, "role", "original-request",
+      async () => definition,
+    );
+    if (mode === "sequential") {
+      await save("save-one");
+      await save("save-two");
+    } else {
+      const results = await Promise.allSettled([save("save-one"), save("save-two")]);
+      expect(results.some((result) => result.status === "fulfilled")).toBe(true);
+    }
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(effects.claim).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(effects.claim).mock.calls[0]![0].idempotencyKey).toEqual(
+      vi.mocked(effects.claim).mock.calls[1]![0].idempotencyKey,
+    );
+  });
+
+  it.each([
+    { requestId: null },
+    { stopped: true },
+    { activeSearchRunId: "running" },
+    { unconfirmedSearch: true },
+    { searchDelivery: "pending" },
+    { awaitingFirstTenReview: true },
+    { remaining: 0 },
+    { limit: "account" },
+    { searchBudget: { firstStartedAt: "2026-12-17T00:00:00Z" } },
+  ])(
+    "does not dispatch when saved facts block a first search: %j",
+    async (change) => {
+      vi.mocked(roleRequestProgress).mockResolvedValue({
+        ...progress,
+        ...change,
+      } as never);
+      const dispatch = vi.fn();
+      await startOpeningSearchAfterSave(
+        prisma,
+        callWith(ledger()),
+        "role",
+        "original-request",
+        async () => ({ run: dispatch }),
+      );
+      expect(dispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not dispatch a new first search after a round was shown", async () => {
+    vi.mocked(prisma.recruitingCalibrationRound.findFirst).mockResolvedValue({
+      id: "round",
+    } as never);
+    const dispatch = vi.fn();
+    await startOpeningSearchAfterSave(
+      prisma,
+      callWith(ledger()),
+      "role",
+      "original-request",
+      async () => ({ run: dispatch }),
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("does not invent a query when the authorized source is missing", async () => {
+    findMessage.mockImplementation(async (args) => args.select.blocks ? null : source);
+    const dispatch = vi.fn();
+    await expect(
+      startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "original-request", async () => ({ run: dispatch })),
+    ).rejects.toThrow("source");
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });

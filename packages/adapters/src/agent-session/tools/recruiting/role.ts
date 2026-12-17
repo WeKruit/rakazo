@@ -2,6 +2,7 @@ import { agentRequestProgress } from "@rakazo/contracts";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { fillRecruitingRoleArgs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { type ResolveOpeningSearch, startOpeningSearchAfterSave } from "../../../recruiting/search/opening-search.js";
 import {
   executeRecruitingRoleTool,
   normalizeRecruitingRoleArgs,
@@ -32,7 +33,10 @@ export async function filledRoleArgs(
 }
 
 /** recruiting_role: the executor's case (applyToolNow and `executeRole`), moved. */
-export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
+export function roleTool(
+  deps: RecruitingToolDeps,
+  resolveSearch?: ResolveOpeningSearch,
+): ActionToolDefinition {
   const name = "recruiting_role";
   const execute = async (
     call: ToolCall,
@@ -123,6 +127,39 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
           saved = await save(repeat, `${call.invocationId}:repaired`);
         } catch {
           throw recruitingToolError(name, call, args.operation, error);
+        }
+      }
+      // Only the saved requirements fulfill an opening request. Reads and unrelated edits do
+      // not dispatch; missing authorization and prior searches are checked from current records.
+      if (
+        resolveSearch &&
+        saved &&
+        typeof saved === "object" &&
+        !Array.isArray(saved) &&
+        "changed" in saved &&
+        saved.changed === true &&
+        (args.operation === "update" || args.operation === "revise") &&
+        (args.criteria !== undefined || args.brief !== undefined) &&
+        turn.thread.activeRecruitingRoleId
+      ) {
+        try {
+          const firstSearch = await startOpeningSearchAfterSave(
+            deps.prisma,
+            call,
+            turn.thread.activeRecruitingRoleId,
+            turn.run.sourceMessageId,
+            resolveSearch,
+          );
+          if (firstSearch !== undefined) return { ...saved, firstSearch };
+        } catch (error) {
+          // The requirements are already committed. Preserve them and expose the dispatch
+          // outcome as a separate fact; never claim that a refused or uncertain search ran.
+          return {
+            ...saved,
+            firstSearch: {
+              error: error instanceof Error ? error.message : String(error),
+            },
+          };
         }
       }
       return saved;

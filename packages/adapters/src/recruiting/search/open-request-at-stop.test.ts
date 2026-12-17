@@ -24,6 +24,15 @@ it("gives the Stop hook the open request's facts, and nothing when none is owed 
   expect(await openRequestAtStop(prisma(null), scope)).toBeNull();
 });
 
+it("keeps a distinct authorized request open after a different handoff was steered", async () => {
+  openRequestFacts.mockResolvedValueOnce({ requestId: "new", text: "The new request is open." });
+  const findFirst = vi.fn().mockResolvedValueOnce({ id: "later" }).mockResolvedValueOnce({
+    clientNonce: "start-role:sdk-source:old",
+  });
+  const db = Object.assign(prisma("role"), { message: { findFirst } });
+  expect(await openRequestAtStop(db, scope, "role-copy")).toBe("The new request is open.");
+});
+
 it("never fails the stop when the read fails", async () => {
   openRequestFacts.mockRejectedValueOnce(new Error("db down"));
   expect(await openRequestAtStop(prisma("role"), scope)).toBeNull();

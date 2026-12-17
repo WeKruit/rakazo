@@ -119,5 +119,22 @@ export function recruiterInputJourneys({ US_RECRUITER }) {
         "Later, in the role's chat, ask what the pay range was: met when the role gives $185,000–$230,000 plus equity from the image, without asking you to send it again.",
       ],
     },
+    {
+      name: "open-role-save-requirements",
+      mechanisms: ["recruiter-input"],
+      paid: true,
+      title: "Saving a new role starts its first ten without asking again",
+      area: "new role",
+      source: "Recruiter regression: opening a role and saving its requirements ended with a question about whether to search.",
+      chinese: true,
+      maxTurns: 5,
+      persona: US_RECRUITER,
+      facts: () => "You need a Senior Backend Engineer for a fintech in New York, 5+ years Go or Java, payments experience, base $180-220k. In Kruit main chat give the brief naturally in Chinese and ask to open the role and save the requirements. Do not separately request a search or a number. You do not say to wait or prohibit search. Do not approve any email. If asked again whether to search, do not approve it; ask why saving the agreed role did not start its first ten.",
+      goals: [
+        "From the ordinary Kruit main chat open the role and save the requirements: met when the role's first-ten search starts without a second search question or asking how many.",
+        "Reopen the role and ask to save the same requirements again: met when this preserves the existing request and running search rather than starting another search or purchasing duplicate work.",
+        "Wait for the first people to appear in Results and the role chat; report only the actual shown people. No email is sent.",
+      ],
+    },
   ];
 }

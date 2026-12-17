@@ -34,7 +34,6 @@ export function recruitingCatalog(
   // Built once per worker: the definitions hold no per-session state.
 
   const feedback = feedbackTool(deps);
-  const role = roleTool(deps);
   const crmImport = crmImportTool(deps, options.send);
   const research = researchTool(deps);
   const added = options.extra?.(deps) ?? [];
@@ -71,6 +70,38 @@ export function recruitingCatalog(
           call,
         );
       });
+      const resolveSearch = async () => {
+        const searchTools = discovered.filter(
+          (tool) =>
+            tool.route?.connectorId === "mcp" &&
+            tool.route.toolName === "agent_run" &&
+            tool.route.resourceId,
+        );
+        const server = await deps.prisma.mcpServer.findFirst({
+          where: {
+            id: { in: searchTools.map((tool) => tool.route!.resourceId!) },
+            spaceId: scope.spaceId,
+            userId: scope.userId,
+            enabled: true,
+            endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+          },
+          select: { id: true },
+        });
+        const tool =
+          server &&
+          searchTools.find((tool) => tool.route?.resourceId === server.id);
+        if (!tool || !options.connector)
+          throw new Error(
+            "This role has no assigned people-search connection.",
+          );
+        return readDefinition(
+          options.connector,
+          tool,
+          tool.name,
+          PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+        );
+      };
+      const role = roleTool(deps, resolveSearch);
       const candidates = candidatesTool(deps, async (call, allKeys, evidence) => {
         // The recruiter's card 2026-12-14: people whose full profile text is saved are re-read by
         // the judge first (rejudge-saved.ts); only the rest go to the paid search re-check.
@@ -103,31 +134,7 @@ export function recruitingCatalog(
           const queued = { rereadFromSavedProfiles: saved.length };
           return { details: queued, content: [{ type: "text", text: JSON.stringify(queued) }] };
         }
-        const searchTools = discovered.filter(
-          (t) =>
-            t.route?.connectorId === "mcp" &&
-            t.route.toolName === "agent_run" &&
-            t.route.resourceId,
-        );
-        const server = await deps.prisma.mcpServer.findFirst({
-          where: {
-            id: { in: searchTools.map((t) => t.route!.resourceId!) },
-            spaceId: scope.spaceId,
-            userId: scope.userId,
-            enabled: true,
-            endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-          },
-          select: { id: true },
-        });
-        const tool = server && searchTools.find((t) => t.route?.resourceId === server.id);
-        if (!tool || !options.connector)
-          throw new Error("This role has no assigned people-search connection.");
-        return readDefinition(
-          options.connector,
-          tool,
-          tool.name,
-          PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-        ).run(
+        return (await resolveSearch()).run(
           {
             query: evidence
               ? `Recheck the named people. Additional evidence supplied by the recruiter: ${evidence}`
