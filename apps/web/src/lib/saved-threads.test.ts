@@ -69,6 +69,23 @@ describe("saved threads", () => {
     expect(await saved.read(savedThreadKey("user-a", "space-b", { botId: "bot-a" }))).toBeNull();
   });
 
+  it("never paints predicted replies from disk, including rows saved before a revocation", async () => {
+    const store = memoryStore();
+    const saved = createSavedThreads(store);
+    const snapshot = thread("bot-a");
+    const suggestion = { runId: "run", messageId: "m-1", text: "Compare their evidence" };
+    await saved.write("new", { ...snapshot, suggestion });
+    expect((await store.get("new"))?.snapshot.suggestion).toBeUndefined();
+    expect((await saved.read("new"))?.needsDraftRefresh).toBe(true);
+    await store.put({ key: "old", savedAt: Date.now(), snapshot: { ...snapshot, suggestion } });
+    expect((await saved.read("old"))?.suggestion).toBeUndefined();
+    expect(await saved.read("old")).toMatchObject({ cursor: 12, needsDraftRefresh: true });
+    const card = { ...suggestion, card: true as const };
+    await saved.write("card", { ...snapshot, suggestion: card });
+    expect((await saved.read("card"))?.suggestion).toEqual(card);
+    expect((await saved.read("card"))?.needsDraftRefresh).toBeUndefined();
+  });
+
   it("forgets conversations nobody opened for 30 days and keeps only the newest", async () => {
     let now = 1_000;
     const store = memoryStore();
