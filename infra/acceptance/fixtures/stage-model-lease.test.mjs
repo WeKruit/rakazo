@@ -132,13 +132,14 @@ test("one new private Tab fixture shares the active test lease and loses provide
   const marker = (id) => join(actors, createHash("sha256").update(id).digest("hex"));
   for (const label of ["memory", "template-then-send"]) {
     const id = randomUUID();
-    const gate = [id, "kruit-sim-" + label + "-" + Date.now() + "-abcd@example.com"];
+    const gate = [id, "kruit-sim-leased-" + label + "-" + Date.now() + "-abcd@example.com"];
     await db.query(
       `INSERT INTO public."user"(id,name,email,"updatedAt") VALUES ($1,'Gate',$2,now())`,
       gate,
     );
     try {
       await assert.rejects(invoke("verify", gate));
+      await assert.rejects(invoke("enroll", [id, gate[1].replace("leased-", "")]), /Wrong account/);
       await invoke("enroll", gate);
       await invoke("verify", gate);
       await assert.rejects(invoke("verify", [owner, gate[1]]));

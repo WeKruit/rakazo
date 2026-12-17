@@ -71,7 +71,12 @@ if (action === "start" || action === "start-tab") {
   if (tab) {
     assert.ok(route.tabCap > 0 && route.tabCap <= 8 && route.started <= Date.now());
     assert.ok(/^kruit-sim-tab-qa-\d{13}-[a-f0-9]{16}@example\.com$/.test(email ?? ""));
-  } else assert.ok(/^kruit-sim-(?:memory|template-then-send)-\d{13}-[a-z0-9]{1,4}@example\.com$/.test(email ?? ""));
+  } else {
+    const gate = route.tabCap === undefined
+      ? /^kruit-sim-(?:memory|template-then-send)-\d+-[a-z0-9]+@example\.com$/
+      : /^kruit-sim-leased-(?:memory|template-then-send)-\d{13}-[a-z0-9]{1,4}@example\.com$/;
+    assert.ok(gate.test(email ?? ""), "Wrong account for this lease type");
+  }
   const { Pool } = createRequire(new URL("../../../packages/db/package.json", import.meta.url))("pg");
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
   const id = createHash("sha256").update(argument).digest("hex");

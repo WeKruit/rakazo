@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { restrictReleaseIntegrations } from "./stage-model-enrollment.mjs";
+import { releaseFixtureLabel, restrictReleaseIntegrations } from "./stage-model-enrollment.mjs";
 
 test("official synthetic accounts disable and recheck each enabled integration through normal account settings", async () => {
   const key = "RAKAZO_STAGE_MODEL_ENROLL_COMMAND";
@@ -31,4 +31,16 @@ test("official synthetic accounts disable and recheck each enabled integration t
   } finally {
     if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
   }
+});
+
+test("only the opted-in release fixtures use metered addresses", () => {
+  const operator = { RAKAZO_STAGE_MODEL_ENROLL_COMMAND: "private-test-enroller" };
+  const wave = { RAKAZO_STAGE_MODEL_WAVE: "tab" };
+  for (const name of ["memory", "template-then-send"]) {
+    assert.equal(releaseFixtureLabel(name, {}), name);
+    assert.equal(releaseFixtureLabel(name, operator), name);
+    assert.throws(() => releaseFixtureLabel(name, wave), /enrollment/);
+    assert.equal(releaseFixtureLabel(name, { ...wave, ...operator }), "leased-" + name);
+  }
+  assert.throws(() => releaseFixtureLabel("other", { ...wave, ...operator }), /fixture/);
 });

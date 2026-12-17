@@ -44,7 +44,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
+import { releaseFixtureLabel, releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1541,7 +1541,7 @@ try {
     // A lasting preference told to Kruit is saved to memory and recalled in a new conversation.
     // It runs on a new account each time: the shared account's Kruit chat held every earlier
     // run's test name, and the model then asked which one to keep (staging 11-29 and 11-30).
-    const email = `kruit-sim-memory-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+    const email = `kruit-sim-${releaseFixtureLabel("memory")}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
     const password = `Sim-${crypto.randomUUID()}`;
     releaseModelAccount("begin", email);
     const account = await rpc("deployment/createAccount", { email, name: "Alex Morgan", password });

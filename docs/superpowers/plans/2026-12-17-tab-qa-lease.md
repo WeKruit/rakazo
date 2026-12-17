@@ -23,3 +23,5 @@
 ## Operator contract for a shared Tab wave
 
 Use `health <lease>` for startup liveness only. The existing operator maps each gate email to its enrolled user ID and calls `verify <lease> <userId> <email>` for that actor. A liveness check cannot acknowledge either gate. Use `verify-tab <lease> <userId> <email> <spaceId>` for the private recruiter. The account marker, write-once claim, generation and authenticated reply-check capability must agree. Never repair a broken binding by enrolling another account. Pair this tool with the reviewed Stage runtime before starting a real wave.
+
+Only for this quick wave set `RAKAZO_STAGE_MODEL_WAVE=tab` on the operator process with its existing enrollment command. No deployment setting is needed. The two disposable logins gain the `leased-` prefix. Require those tagged addresses at enrollment. The independent full gate keeps its original names and never calls the quick-wave enrollment hook. Neither the journey name nor any step, assertion, sample or success rule changes.
