@@ -131,3 +131,19 @@ export function verifiedRequestCount(
 ): number {
   return progress.counted + (progress.verifiedAwaitingPresentation ?? 0);
 }
+
+/**
+ * The request's progress as an agent reads it: `counted` is the one count (P5), and people of it
+ * the chat does not show yet are named as such. Stored progress keeps them apart for delivery;
+ * an agent shown that split told the recruiter 5 of 13 counted (stage 12-17).
+ */
+export function agentRequestProgress<T extends Pick<RecruitingRequestProgress, "counted" | "verifiedAwaitingPresentation">>(
+  progress: T,
+): Omit<T, "verifiedAwaitingPresentation"> & { countedNotShownInChat?: number } {
+  const { verifiedAwaitingPresentation, ...rest } = progress;
+  return {
+    ...rest,
+    counted: verifiedRequestCount(progress),
+    ...(verifiedAwaitingPresentation ? { countedNotShownInChat: verifiedAwaitingPresentation } : {}),
+  };
+}

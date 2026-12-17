@@ -281,7 +281,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       facts: (_recipients, tag) =>
         `Paste this, in English, as your first message in the main Kruit chat and ask in English to open it without searching yet: "Role: Platform Engineer (Denver, ${tag}). Must have: Kubernetes, Terraform, 5+ years. Nice to have: Go." Then write only in that role's chat.`,
       goals: [
-        "Open the role without a search, as in your facts: met only when every sentence Kruit writes, in the main chat and the role's chat, including its very first line, is in Chinese; names you typed (the role title, skills) may stay as you typed them and do not need translating, so do not ask for that.",
+        "Open the role without a search, as in your facts: met only when every sentence Kruit writes, in the main chat and the role's chat, including its very first line, is in Chinese; names you typed (the role title, skills) may stay as you typed them and do not need translating, so do not ask for that; your own pasted message, which Kruit forwards into the role's chat as yours, is your text, not Kruit's.",
       ],
     },
     {
