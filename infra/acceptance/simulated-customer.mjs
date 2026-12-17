@@ -118,6 +118,7 @@ import {
   candidateActivity,
   candidateSummaryLines,
   driveCandidateReplies,
+  candidateReceived,
   candidateCalendarRules,
   candidateCalendarProblems,
   candidateDocumentReadbacks,
@@ -1178,13 +1179,15 @@ async function play(journey, label, owner, mailbox, out) {
   }
   if (journey.requireLoopbackMail) await googleMailbox("", { addresses: RECIPIENTS });
   const testMailbox = journey.realCandidateMailbox
-    ? candidateTestMailbox({ command: CANDIDATE_MAIL_COMMAND, mailbox: CANDIDATE_MAILBOX, since: startedAt })
+    // Earlier plays' mail with the same mailbox stays in this account, and a role may answer in
+    // that thread (stage 12-17), so the play reads the day's mail with it, not only its own.
+    ? candidateTestMailbox({ command: CANDIDATE_MAIL_COMMAND, mailbox: CANDIDATE_MAILBOX, since: startedAt - 86_400_000 })
     : undefined;
   const readCandidateMail = async (includeOtherSenders = false) => {
     const roles = (await activeGroupsOf(rpc)).filter(reviewRole);
     const roleCampaigns = await Promise.all(roles.map(role => campaignOf(rpc, role)));
     const sent = testMailbox ? await testMailbox.read() : panelGmail ? [] : await outreachMail();
-    const outbound = panelGmail ? [] : candidateMailForPlay(sent, roleCampaigns, startedAt, includeOtherSenders);
+    const outbound = testMailbox ? sent : panelGmail ? [] : candidateMailForPlay(sent, roleCampaigns, startedAt, includeOtherSenders);
     if (!googleCandidate) return outbound;
     const boxes = await Promise.all(candidates.map(({ address }) =>
       googleMailbox("?address=" + encodeURIComponent(address))));
@@ -1249,6 +1252,8 @@ async function play(journey, label, owner, mailbox, out) {
     },
     askCandidate: (prompt, validate) => askJson(candidateRules[candidateMode], prompt, candidateModel, candidateCommand, validate),
     providerCopy: Boolean(testMailbox),
+    // The candidate answers only mail this play's role sent.
+    ...(testMailbox && { receivedSince: startedAt }),
     postReply: async input => {
       if (testMailbox) return testMailbox.reply(input);
       const letter = googleLetters.get(input.replyTo);
@@ -1823,6 +1828,9 @@ async function play(journey, label, owner, mailbox, out) {
           approvedAt: turn.at,
           approval: card.mailReply,
           editedBody: turn.editedReply ? turn.move.text.trim() : undefined,
+          // The real mail service: the approved email is the test mailbox's next received copy.
+          ...(testMailbox && { matchesDelivery: async mail => mail.some(m =>
+            candidateReceived(m, CANDIDATE_MAILBOX) && Date.parse(m.timestamp_created) >= Date.parse(turn.at) - 1000) }),
           ...(verifyGmailCard && { matchesDelivery: async mail => {
             const [provider, drafts] = await Promise.all([panelProvider(), readPanelDrafts([turn])]);
             return panelCardDelivered(turn, card.recipients, mail, provider, drafts);
