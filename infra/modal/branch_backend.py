@@ -225,7 +225,7 @@ def rest(method, path, body=None):
                  "user-agent": "rakazo-acceptance/1.0"})
     return json.load(urllib.request.urlopen(request, timeout=60))
 KEEP = ("id", "message_id", "eaccount", "lead", "ue_type", "from_address_email", "to_address_email_list", "subject",
-        "timestamp_created", "campaign_id", "thread_id", "body")
+        "timestamp_created", "timestamp_email", "campaign_id", "thread_id", "body")
 def short(email):
     out = {key: email.get(key) for key in KEEP}
     body = email.get("body") or {}

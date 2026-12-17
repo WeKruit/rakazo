@@ -754,3 +754,25 @@ const INTEGRATION_JOURNEYS = [
   { name: "lookup", paid: true, foundEmail: true },
   { name: "link", paid: true, integrations: ["page_reader"] },
 ];
+
+test("historical mailbox scores cannot graduate without current exact-chain evidence", () => {
+  const name = "real-mailbox-candidate-reply";
+  const old = [[play(name, true, { score: 0.8 })], [play(name, true, { score: 0.9 })]];
+  assert.deepEqual([...graduated(old)], []);
+  const observed = () => [play(name, true, { sha: "fixed-stage-sha",
+    mailReplyProof: { verified: true, environment: "stage", sha: "fixed-stage-sha" } })];
+  const fixture = () => [play(name, true, { sha: "fixed-stage-sha",
+    mailReplyProof: { verified: true, environment: "fixture", sha: "fixed-stage-sha" } })];
+  const wrongVersion = () => [play(name, true, { sha: "fixed-stage-sha",
+    mailReplyProof: { verified: true, environment: "stage", sha: "another-sha" } })];
+  assert.deepEqual([...graduated([fixture(), fixture(), wrongVersion(), wrongVersion()])], []);
+  assert.deepEqual([...graduated([...old, observed()])], []);
+  assert.deepEqual([...graduated([...old, observed(), observed()])], [name]);
+});
+
+test("a green real-mailbox review fails closed without its independent exact-chain records", () => {
+  const { verdict } = acceptedReadings(journey, evidence, [good]);
+  const result = strictJourneyBar({ ...journey, realCandidateMailbox: true }, verdict, evidence);
+  assert.equal(result.pass, false);
+  assert.match(result.checks.join(" "), /not independently observed/);
+});

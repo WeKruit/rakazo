@@ -11,6 +11,8 @@ import {
   driveCandidateCalendar,
   candidateCalendarProblems,
   interestReplyProblems,
+  mailReplyChainProblems,
+  reviewedMailRevision,
   observeCandidateDelivery,
 } from "./candidate-actors.mjs";
 import { candidateTestMailbox } from "./fixtures/candidate-test-mailbox.mjs";
@@ -924,4 +926,73 @@ test("a finalist's registered résumé requires a browser read of those exact by
     assert.equal(candidateDocumentReadbacks([person], [turn({ ...openedLink, ...override })])[0].openedAtTurn, null);
   assert.equal(candidateDocumentReadbacks([person], [turn(openedLink)])[0].openedAtTurn, 3);
   assert.deepEqual(candidateDocumentReadbacks([candidate], []), []);
+});
+
+function mailboxChain() {
+  const turnAt = "2026-01-01T00:01:00Z", approvedAt = "2026-01-01T00:01:01Z";
+  const sentAt = "2026-01-01T00:01:02Z", repliedAt = "2026-01-01T00:01:03Z";
+  const draft = { from: sender, to: [address], subject: "This opening", body: "Approved copy" };
+  const card = { groupId: "role-A", messageId: "card-current", toolCallId: "review-current",
+    approvalEffectId: "effect-current", reviewedEmails: [draft], recipients: [address], runId: "send-run" };
+  return {
+    turns: [{ turn: 1, at: turnAt, approvedSend: true, cardMessageId: card.messageId,
+      cardToolCallId: card.toolCallId, visibleCards: [card], candidateMail: [{
+        id: "incoming", replyTo: "outbound", parentMessageId: "<outbound@example.test>", messageId: "<incoming@example.test>",
+      }] }],
+    mail: [email("outbound", 1, { ...draft, body: { text: draft.body }, message_id: "<outbound@example.test>", timestamp_created: sentAt, timestamp_email: sentAt }),
+      email("incoming", 2, { message_id: "<incoming@example.test>", timestamp_created: repliedAt })],
+    chats: [{ group: { id: "role-A" }, messages: [{ id: "visible-notice", role: "bot", text: "Riley replied.",
+      at: "2026-01-01T00:01:04Z", runId: "notification-run" }] }],
+    mailEvidence: {
+      approvals: [{ ...draft, eventId: "approval-event-current", type: "effect.approval.answered", runId: "send-run", cardMessageId: card.messageId,
+        effectId: card.approvalEffectId, groupId: card.groupId, draftRevision: reviewedMailRevision(card), answer: "allow", at: approvedAt }],
+      sends: [{ ...draft, effectId: card.approvalEffectId, groupId: card.groupId, draftRevision: reviewedMailRevision(card),
+        status: "sent", providerMessageId: "outbound", providerThreadId: "thread-A", at: sentAt }],
+      notifications: [{ groupId: card.groupId, providerMessageId: "incoming", parentMessageId: "outbound",
+        inboxId: "stored-inbound", messageId: "visible-notice", input: {
+          id: "native-inbound-input", groupId: card.groupId, trigger: "recruiting_checkin", operationId: "notification-run",
+          deliveredAt: "2026-01-01T00:01:05Z", payload: { wakeKey: "inbound-mail:stored-inbound", checkinReplyIds: ["stored-inbound"] },
+        } }],
+    },
+  };
+}
+
+test("real mailbox acceptance binds current approval, exact send, reply parent and visible role notification", () => {
+  assert.deepEqual(mailReplyChainProblems(mailboxChain()), []);
+  const changes = {
+    "missing observations": result => { delete result.mailEvidence; },
+    "unapproved wording in both receipts": result => {
+      result.mailEvidence.approvals[0].body = "Not reviewed"; result.mailEvidence.sends[0].body = "Not reviewed";
+    },
+    "missing addressed draft": result => { delete result.turns[0].visibleCards[0].reviewedEmails; },
+    "old approval": result => { result.mailEvidence.approvals[0].cardMessageId = "old-card"; },
+    "wrong approval run": result => { result.mailEvidence.approvals[0].runId = "other-run"; },
+    "unconsumed inbound": result => { result.mailEvidence.notifications[0].input.deliveredAt = null; },
+    "wrong notification run": result => { result.mailEvidence.notifications[0].input.operationId = "other-run"; },
+    "wrong inbox wake": result => { result.mailEvidence.notifications[0].input.payload.wakeKey = "inbound-mail:other-inbox"; },
+    "wrong effect": result => { result.mailEvidence.sends[0].effectId = "other-effect"; },
+    "old revision": result => { result.mailEvidence.sends[0].draftRevision = "old-revision"; },
+    "changed approved body": result => { result.mailEvidence.sends[0].body = "Unapproved edit"; },
+    "another recipient": result => { result.mailEvidence.sends[0].to = ["other@example.test"]; },
+    "another role's send": result => { result.mailEvidence.sends[0].groupId = "role-B"; },
+    "accepted without actual send": result => { result.mailEvidence.sends[0].status = "accepted"; },
+    "malformed observer row": result => { result.mailEvidence.approvals = [null]; },
+    "malformed conversation": result => { result.chats[0].messages = {}; },
+    "original sent before approval but indexed later": result => { result.mail[0].timestamp_email = "2026-01-01T00:00:59Z"; },
+    "original send timestamp missing": result => { delete result.mail[0].timestamp_email; },
+    "missing provider original": result => { result.mail.shift(); },
+    "other fresh delivery": result => { result.mail[0].id = "another-outbound"; },
+    "wrong reply parent": result => { result.turns[0].candidateMail[0].parentMessageId = "<other@example.test>"; },
+    "another inbound": result => { result.mail[1].message_id = "<another@example.test>"; },
+    "another thread": result => { result.mail[1].thread_id = "thread-B"; },
+    "wrong role notification": result => { result.chats[0].group.id = "role-B"; },
+    "missing notification source": result => { result.mailEvidence.notifications[0].input.payload.checkinReplyIds = []; },
+    "asked reply instead of proactive": result => { result.mailEvidence.notifications[0].input.trigger = "user"; },
+    "another inbound notification": result => { result.mailEvidence.notifications[0].providerMessageId = "other-inbound"; },
+    "duplicate approval evidence": result => { result.mailEvidence.approvals.push(result.mailEvidence.approvals[0]); },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const result = mailboxChain(); change(result);
+    assert.ok(mailReplyChainProblems(result).length, name);
+  }
 });

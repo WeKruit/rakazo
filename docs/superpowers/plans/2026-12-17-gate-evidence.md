@@ -21,3 +21,12 @@
 Missing/paused tool status; search without grades; accepted mail without receipt; other-role delivery to the same person; reply without the matching original.
 
 Implementation uses the existing provider originals and mailbox observer. Positive integration evidence and complete Stage acceptance remain unverified, not promoted from these fixture checks.
+
+## Exact reply-chain follow-through
+
+- [x] Reuse the existing structured reviewed email fields for the approval fingerprint.
+- [x] Match the independent current approval, sent receipt, provider original and immutable reply parent.
+- [x] Require the delivered native input and same-run visible message in the owning role.
+- [x] Reject old approvals, another role's mail, unconsumed inputs and absent snapshots with offline fixtures.
+- [x] Exclude fixture, wrong-version and score-only mailbox runs from history graduation.
+- [ ] Connect an independently scoped Stage record reader and obtain authorized Stage evidence.

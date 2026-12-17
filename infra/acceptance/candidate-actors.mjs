@@ -445,6 +445,7 @@ export async function driveCandidateReplies(args) {
       id: delivered.id,
       text: move.body,
       replyTo: original.id,
+      ...(providerCopy ? { parentMessageId: delivered.replyParentMessageId, messageId: delivered.message_id } : {}),
       subject: delivered.subject,
       threadId: delivered.thread_id,
       action: move.action,
@@ -692,4 +693,96 @@ export function interestReplyProblems(result) {
       "The candidate’s profile did not return a preferred contact channel with its original supporting passage.",
     );
   return problems;
+}
+
+/** Fingerprint only the structured draft the recruiter actually reviewed. */
+export function reviewedMailRevision(card) {
+  const drafts = card.mailReply ? [card.mailReply] : card.reviewedEmails;
+  if (!card.approvalEffectId || !Array.isArray(drafts) || !drafts.length ||
+    drafts.some(draft => !draft || typeof draft.body !== "string" || typeof draft.subject !== "string" || !Array.isArray(draft.to)))
+    return undefined;
+  return createHash("sha256").update(JSON.stringify({ effectId: card.approvalEffectId,
+    drafts: drafts.map(({ from, to, cc, bcc, subject, body }) => ({ from, to, cc: cc ?? [], bcc: bcc ?? [], subject, body })),
+  })).digest("hex");
+}
+
+/**
+ * Independent readback for the real-mailbox regression. `mailEvidence` carries the current
+ * persisted approval event, its exact draft revision and send receipt, and the native input
+ * that produced the visible role notification. It is observation data, never an agent claim.
+ * A Stage observer that cannot supply these records cannot prove the journey.
+ */
+export function mailReplyChainProblems(result) {
+  const proof = result?.mailEvidence;
+  if (!proof || !Array.isArray(proof.approvals) || !Array.isArray(proof.sends) || !Array.isArray(proof.notifications))
+    return ["The current approval, exact send revision and native reply notification were not independently observed."];
+  const turns = result.turns ?? [];
+  if (![turns, result.mail, result.chats].every(Array.isArray) ||
+    [...proof.approvals, ...proof.sends, ...proof.notifications, ...turns, ...result.mail, ...result.chats]
+      .some(row => !row || typeof row !== "object") ||
+    turns.some(turn => !Array.isArray(turn.visibleCards ?? []) || !Array.isArray(turn.candidateMail ?? [])) ||
+    result.chats.some(chat => !chat.group || !Array.isArray(chat.messages)))
+    return ["The exact mail-chain observation is malformed or incomplete."];
+  const approvals = turns.filter(turn => turn.approvedSend === true && !turn.invalid);
+  if (approvals.length !== 1) return ["The real-mailbox exchange requires one current, separately approved send."];
+  const [turn] = approvals;
+  const cards = (turn.visibleCards ?? []).filter(card => card && card.messageId === turn.cardMessageId &&
+    card.toolCallId === turn.cardToolCallId);
+  if (cards.length !== 1 || !reviewedMailRevision(cards[0]))
+    return ["The acted-on card has no exact approval effect and draft revision."];
+  const [card] = cards;
+  const revision = reviewedMailRevision(card);
+  const drafts = card.mailReply ? [card.mailReply] : card.reviewedEmails;
+  if (drafts.length !== 1 || card.recipients?.length !== 1 || !sameAddresses(drafts[0].to, card.recipients))
+    return ["The current approval does not expose one exact addressed draft."];
+  if (typeof drafts[0].from !== "string" || !drafts[0].from.trim())
+    return ["The reviewed draft has no observed sending mailbox."];
+  const expected = { ...drafts[0], ...(turn.editedReply ? { body: turn.move?.text?.trim() } : {}) };
+  const decisions = proof.approvals.filter(a => a.cardMessageId === card.messageId && a.effectId === card.approvalEffectId &&
+    a.groupId === card.groupId && a.runId === card.runId && typeof a.runId === "string" &&
+    a.type === "effect.approval.answered" && a.draftRevision === revision && a.answer === "allow" && typeof a.eventId === "string" && a.eventId &&
+    a.from === expected.from && sameAddresses(a.to, expected.to) && sameAddresses(a.cc, expected.cc) &&
+    sameAddresses(a.bcc, expected.bcc) && a.subject === expected.subject && a.body === expected.body &&
+    Number.isFinite(Date.parse(a.at)) && Date.parse(a.at) >= Date.parse(turn.at));
+  if (decisions.length !== 1) return ["No unique persisted approval matches this play's card, role and draft revision."];
+  const [decision] = decisions;
+  const sends = proof.sends.filter(send => send.effectId === decision.effectId && send.groupId === card.groupId &&
+    send.draftRevision === decision.draftRevision && send.status === "sent" && send.providerMessageId &&
+    send.providerThreadId && sameAddresses(send.to, card.recipients) && sameAddresses(send.to, decision.to) &&
+    sameAddresses(send.cc, decision.cc) && sameAddresses(send.bcc, decision.bcc) &&
+    send.from === decision.from && send.subject === decision.subject && send.body === decision.body &&
+    Date.parse(send.at) >= Date.parse(decision.at));
+  if (sends.length !== 1) return ["No unique actual send matches the current approved recipients, wording and revision."];
+  const [send] = sends;
+  const outbound = (result.mail ?? []).filter(mail => mail.id === send.providerMessageId &&
+    mail.thread_id === send.providerThreadId && candidateReceived(mail, addressOf(send.to?.[0])) &&
+    mail.eaccount === send.from && sameAddresses(mail.to_address_email_list, send.to) &&
+    sameAddresses(mail.cc_address_email_list, send.cc) && sameAddresses(mail.bcc_address_email_list, send.bcc) &&
+    mail.subject === send.subject && mail.body?.text === send.body &&
+    Date.parse(mail.timestamp_email) >= Date.parse(decision.at));
+  if (outbound.length !== 1 || !outbound[0].message_id)
+    return ["The approved send has no matching provider original with an immutable Message-ID."];
+  const replies = turns.flatMap(t => t.candidateMail ?? []).filter(reply => reply && reply.replyTo === send.providerMessageId &&
+    reply.parentMessageId === outbound[0].message_id && reply.messageId && reply.id);
+  if (replies.length !== 1) return ["The candidate response has no unique exact parent in the approved exchange."];
+  const [reply] = replies;
+  const inbound = (result.mail ?? []).filter(mail => mail.id === reply.id && mail.message_id === reply.messageId &&
+    candidateWrote(mail, addressOf(send.to[0])) && mail.eaccount === send.from &&
+    mail.thread_id === send.providerThreadId && mail.campaign_id === outbound[0].campaign_id &&
+    Date.parse(mail.timestamp_created) >= Date.parse(outbound[0].timestamp_created));
+  if (inbound.length !== 1) return ["The exact candidate response was not read back from the approved role's mailbox."];
+  const notifications = proof.notifications.filter(notice => {
+    const input = notice.input;
+    return notice.groupId === card.groupId && notice.providerMessageId === reply.id &&
+      notice.parentMessageId === send.providerMessageId && typeof notice.inboxId === "string" && notice.inboxId &&
+      input?.groupId === card.groupId && typeof input.id === "string" && input.id && input.operationId &&
+      input.trigger === "recruiting_checkin" && Number.isFinite(Date.parse(input.deliveredAt)) &&
+      input.payload?.wakeKey === `inbound-mail:${notice.inboxId}` &&
+      Array.isArray(input.payload.checkinReplyIds) && input.payload.checkinReplyIds.includes(notice.inboxId) &&
+      (result.chats ?? []).some(chat => chat.group.id === notice.groupId &&
+        chat.messages.some(message => message && message.id === notice.messageId && message.runId === input.operationId &&
+          message.role === "bot" && typeof message.text === "string" && message.text.trim() &&
+          Date.parse(message.at) >= Date.parse(inbound[0].timestamp_created)));
+  });
+  return notifications.length === 1 ? [] : ["No uniquely linked proactive notification is visible in the correct role chat."];
 }

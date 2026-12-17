@@ -5,6 +5,7 @@
 // twice"). Only a failure of the test environment is "not run" (standard rule 6); a product that
 // answers with a server error has failed.
 import fs from "node:fs";
+import { mailReplyChainProblems } from "./candidate-actors.mjs";
 import path from "node:path";
 import { FIRST_REPLY_LIMIT_MS, FIRST_REPLY_MS } from "./real-user-checks.mjs";
 import { profilesIn, requestOutcomes } from "./request-completion.mjs";
@@ -69,7 +70,9 @@ export function graduated(runs) {
       (row) => row.scenario,
     );
     for (const [name, plays] of byJourney)
-      if (plays.every((row) => row.pass)) passes.set(name, (passes.get(name) ?? 0) + 1);
+      if (plays.every((row) => row.pass && (name !== "real-mailbox-candidate-reply" || (row.mailReplyProof?.verified === true &&
+        row.mailReplyProof.environment === "stage" && typeof row.sha === "string" && row.sha && row.mailReplyProof.sha === row.sha))))
+        passes.set(name, (passes.get(name) ?? 0) + 1);
   }
   return new Set([...passes].filter(([, count]) => count >= 2).map(([name]) => name));
 }
@@ -322,6 +325,7 @@ export function strictJourneyBar(
     const scoped = initialRoleProblem(result);
     if (scoped) checks.push(scoped);
   }
+  if (journey.realCandidateMailbox) checks.push(...mailReplyChainProblems(result));
   if (journey.requireLoopbackMail) {
     const { drafts, letters } = result?.connectionDelivery ?? {};
     const draft = drafts?.[0];

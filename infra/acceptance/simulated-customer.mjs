@@ -123,6 +123,7 @@ import {
   candidateDocumentReadbacks,
   driveCandidateCalendar,
   interestReplyProblems,
+  mailReplyChainProblems,
 } from "./candidate-actors.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
 import { RECRUITING_STANDING_REQUIREMENTS } from "../../packages/core/src/recruiting-standing-requirements.ts";
@@ -385,6 +386,8 @@ async function cardsOpen(rpc) {
           runId: message.runId,
           messageId: message.id,
           toolCallId: block.toolCallId,
+          approvalEffectId: block.approvalEffectId,
+          reviewedEmails: block.reviewedEmails,
           // An approval that creates something of the recruiter's own (a role, a space, the
           // sending address) carries outcome "created" on its allow button; every other approval
           // (an email, an invitation, any tool) is guarded as a send.
@@ -411,8 +414,8 @@ async function cardsOpen(rpc) {
   return open;
 }
 
-function cardForReview({ groupId, messageId, toolCallId, text, options, schema, mailReply, recipients }) {
-  return { groupId, messageId, toolCallId, text, options, schema, mailReply, recipients };
+function cardForReview({ groupId, messageId, toolCallId, text, options, schema, mailReply, recipients, approvalEffectId, reviewedEmails, runId }) {
+  return { groupId, messageId, toolCallId, text, options, schema, mailReply, recipients, approvalEffectId, reviewedEmails, runId };
 }
 // The send records Kruit's claims are checked against: the campaign of every chat this journey
 // wrote in or got replies in, and of every role whose campaign changed since the journey began
@@ -2475,6 +2478,11 @@ async function runOne(journey, sample, owner, mailbox) {
     rolesOpened: result?.newRoleGroupIds?.length ?? result?.roles?.length ?? 0,
     ...(journey.initialRole ? { initialRoleCheck: initialRoleProblem(result) } : {}),
     brokenTools: [...brokenTools(result?.chats ?? [])],
+    ...(journey.realCandidateMailbox ? { mailReplyProof: {
+      verified: mailReplyChainProblems(result).length === 0,
+      environment: result?.mailEvidence?.environment ?? "unobserved",
+      sha: result?.mailEvidence?.sha ?? null,
+    } } : {}),
     // Each independent reading's score: their spread is the judge's own noise on this play, so a
     // score change between rounds can be told from a product change.
     ...(verdict ? { verdict: verdict.verdict, independentReadings: verdict.readings?.length, readingScores: verdict.readings?.map((reading) => reading.score) } : {}),

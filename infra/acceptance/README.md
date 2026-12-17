@@ -205,3 +205,32 @@ NODE_ENV=test node --import tsx infra/acceptance/product-candidate-material-prof
 ```
 
 The ordinary recruiter registers two role rosters through the product's CSV tool. Three synthetic Gmail originals arrive, including letters from the same person about two roles. The fixture supplies the file-reading and archive tool arguments. Chromium reopens the full messages in Inbox, follows the role directories to each person, and compares the downloaded PDF bytes, portfolio, and preferred contact against the corresponding original before and after reload and navigation. The output directory contains `material-evidence.json` and screenshots. This run exercises local product persistence and retrieval with controlled tool choices. The recruiter also deletes a received file, reopens the profile, and verifies a subsequent read of the original email does not recreate it. Pass `--query-volume` after the output directory to compare real database round trips for 1, 5, 10 and 20 originals from the same role and mailbox.
+
+### Exact evidence for the real-mailbox release journey
+
+`real-mailbox-candidate-reply` requires `mailEvidence` from an independent record observer.
+Missing observations fail the strict bar even if a language-model reviewer gives a passing score.
+The existing Stage runner does not yet provide this complete snapshot; it must stay unverified
+until that reader is connected and run with current authorization. Do not manufacture the snapshot
+from the assistant's claims or from the next mail arriving in the test inbox.
+
+The snapshot has `environment` (`stage` or `fixture`), the observed deployed `sha`, and three arrays:
+
+- `approvals`: the persisted approval event's `eventId`, `type`, `runId`, `cardMessageId`, `effectId`,
+  `groupId`, `answer`, `at`, exact addressed `from`, `to`, `cc`, `bcc`, `subject`, `body`, and
+  `draftRevision`. That revision is `reviewedMailRevision(card)`, a digest of the structured
+  `reviewedEmails` or `mailReply` on the reviewed card, including its effect identity.
+- `sends`: the same effect, group and revision; `status: sent`, `at`, exact addressed content and
+  `providerMessageId`/`providerThreadId`. The mailbox's original must independently match this
+  message and its actual `timestamp_email` must follow approval. An accepted request is insufficient.
+- `notifications`: the exact inbound `providerMessageId`, its outgoing `parentMessageId`, owning
+  `groupId`, stored `inboxId`, visible `messageId`, and delivered native `input`. The input includes
+  its `id`, owning `groupId`, `trigger`, `operationId`, `deliveredAt`, and original `payload` with
+  `wakeKey`/`checkinReplyIds`. Its run must own the visible bot message in the same role.
+
+The candidate actor's returned Message-ID and exact parent must match those mailbox originals.
+Existing provider reads, current card snapshots and source-aware transcript reads remain separate
+observations. Human review still checks that the notification correctly explains the candidate's
+reply; identity linkage alone cannot judge its meaning. History graduation requires two distinct
+passing runs with Stage proof on each recorded SHA. Fixture proof, mismatched versions and old
+score-only records never graduate. No existing history is rewritten or deleted.

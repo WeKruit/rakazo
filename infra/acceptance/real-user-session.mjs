@@ -577,7 +577,7 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
       )
       .map((message) => ({
         id: message.id,
-        ...(includeReplySources ? { seq: message.seq } : {}),
+        ...(includeReplySources ? { seq: message.seq, runId: message.runId } : {}),
         ...(includeReplySources && message.role === "bot"
           ? { requestMessageIds: message.requestMessageIds ?? [] }
           : {}),
