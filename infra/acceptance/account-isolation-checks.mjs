@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
 
 function success(result, route) {
   assert.equal(
@@ -262,34 +263,44 @@ export async function checkSenderMailboxes(viewer, copy, foreign, record) {
   });
 }
 
-/** Only smoke and page checks use this login. Provisioning keeps the deployment owner. */
+/** The release owner provisions test accounts. Shared maintenance is outside an isolated run. */
+export function isolatedStage(env) {
+  const { RAKAZO_ISOLATED_QA: mode, RAKAZO_QA_CREDENTIALS_FILE: file, RAKAZO_QA_USER_ID: id } = env;
+  if (mode === undefined && file === undefined && id === undefined) return false;
+  if (env.RELEASE_TARGET !== "test" || mode !== "1" || !file || !id?.trim())
+    throw new Error("Invalid isolated Stage settings");
+  return true;
+}
+
+/** Never read or write a cached session in an isolated check. */
 export function browserLogin(env) {
-  const { RAKAZO_QA_EMAIL, RAKAZO_QA_PASSWORD: password, RAKAZO_QA_USER_ID: userId } = env;
-  if ([env.RAKAZO_ISOLATED_QA, RAKAZO_QA_EMAIL, password, userId].every((v) => v === undefined))
+  if (!isolatedStage(env))
     return {
       email: env.RAKAZO_EMAIL,
       password: env.RAKAZO_PASSWORD,
       sessionFile: env.RAKAZO_SESSION_FILE,
     };
 
-  const email = RAKAZO_QA_EMAIL?.trim().toLowerCase();
-  if (
-    env.RELEASE_TARGET !== "test" ||
-    env.RAKAZO_ISOLATED_QA !== "1" ||
-    !email ||
-    !password ||
-    !userId?.trim() ||
-    email === env.RAKAZO_EMAIL?.trim().toLowerCase()
-  )
+  const file = env.RAKAZO_QA_CREDENTIALS_FILE;
+  let credentials;
+  try {
+    const info = statSync(file);
+    if (!info.isFile() || (info.mode & 0o077)) throw new Error();
+    credentials = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Error("Invalid isolated Stage credentials file");
+  }
+  const email = credentials?.email?.trim().toLowerCase();
+  const password = credentials?.password;
+  if (!email || typeof password !== "string" || !password || email === env.RAKAZO_EMAIL?.trim().toLowerCase())
     throw new Error("Invalid isolated Stage browser login");
 
-  // No session file. Each browser starts empty and stays in memory.
   return {
     email,
     password,
     matches: (me) =>
       me?.isDeploymentOwner === false &&
-      me.userId === userId &&
+      me.userId === env.RAKAZO_QA_USER_ID &&
       me.email?.toLowerCase() === email,
   };
 }
