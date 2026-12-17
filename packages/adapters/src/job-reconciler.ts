@@ -19,6 +19,7 @@ import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { checkOperatorAlerts, OPERATOR_ALERT_INTERVAL_MS } from "./operations/operator-alerts.js";
 import { askEndedInterviewOutcomes } from "./recruiting/scheduling/interview-ended.js";
+import { wakeUpcomingInterviews } from "./recruiting/scheduling/interview-upcoming.js";
 import { reconcileLongSearchEmails } from "./recruiting/search/long-search-notice.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { REPLY_SAFETY_NET_MINUTES, sweepRecruitingCheckins } from "./recruiting-checkin.js";
@@ -291,6 +292,11 @@ export function createJobReconciler(
           await askEndedInterviewOutcomes({ prisma: deps.prisma, events: deps.events, now });
         } catch (error) {
           getLogger().error("ended interview notices", error);
+        }
+        try {
+          await wakeUpcomingInterviews({ prisma: deps.prisma, events: deps.events, now });
+        } catch (error) {
+          getLogger().error("upcoming interview notices", error);
         }
       }
       if (stopped) return;

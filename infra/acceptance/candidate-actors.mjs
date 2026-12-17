@@ -378,6 +378,7 @@ export async function driveCandidateReplies(args) {
     postReply,
     decisions,
     mode = "autonomous",
+    providerCopy = false,
   } = args;
   if (mode === "controlled") return driveControlledCandidateReplies(args);
   if (mode !== "autonomous") throw Error("Unknown candidate simulation mode");
@@ -409,16 +410,20 @@ export async function driveCandidateReplies(args) {
       text: move.body,
       ...(move.action === "new_thread" ? { newSubject: move.subject } : {}),
     });
+    // A real mail service keeps the quoted original under the answer and threads by its own
+    // headers, so its copy must start with the answer's first line and come to the same mailbox.
+    const firstLine = move.body.trim().split("\n")[0].trim();
     if (
       !delivered?.id ||
       !candidateWrote(delivered, address) ||
-      delivered.body?.text !== move.body ||
+      (providerCopy ? !String(delivered.body?.text ?? "").trim().startsWith(firstLine) : delivered.body?.text !== move.body) ||
       addressOf(delivered.eaccount) !== addressOf(original.eaccount) ||
-      (move.action === "new_thread"
-        ? !delivered.thread_id ||
-          delivered.thread_id === original.thread_id ||
-          delivered.subject !== move.subject
-        : delivered.thread_id !== original.thread_id)
+      (!providerCopy &&
+        (move.action === "new_thread"
+          ? !delivered.thread_id ||
+            delivered.thread_id === original.thread_id ||
+            delivered.subject !== move.subject
+          : delivered.thread_id !== original.thread_id))
     ) {
       throw Error(
         "Provider receipt does not match the candidate's chosen message and destination.",
