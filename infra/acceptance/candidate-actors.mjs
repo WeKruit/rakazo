@@ -390,7 +390,10 @@ export async function driveCandidateReplies(args) {
       (m) => candidateReceived(m, address) && Date.parse(m.timestamp_created) >= receivedSince,
     );
     if (!received.length) continue;
-    const history = candidateHistory(mail, address);
+    const history = candidateHistory(
+      mail.filter((m) => Date.parse(m.timestamp_created) >= receivedSince),
+      address,
+    );
     const messageIds = history.map((m) => m.id);
     const key = JSON.stringify([address, messageIds]);
     if (attempted.has(key)) continue;
