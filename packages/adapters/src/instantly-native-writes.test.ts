@@ -14,6 +14,7 @@ import {
   ownedInstantlyRest,
   requireReplySendingMailboxReady,
   runInstantlyWrite,
+  Steps,
 } from "./instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmailPage } from "./instantly-reply.js";
 import { composeTestEmails, testEmailRequest, testPerson } from "./instantly-test-email.js";
@@ -1339,6 +1340,14 @@ describe("emulated outreach mail service", () => {
       body: { text: request.body_text },
     });
     expect(classifyInstantlyReplyReceipt(request, reply, answered).status).toBe("sent_recorded");
+  });
+});
+
+describe("the role's emails", () => {
+  it("lets a follow-up leave its subject empty to reply in the first email's thread", () => {
+    const followUp = { subject: "", body: "Following up", delay_days: 3 };
+    expect(Steps.parse([{ subject: "A role", body: "Hi" }, followUp])[1]?.subject).toBe("");
+    expect(Steps.safeParse([{ subject: " ", body: "Hi" }, followUp]).success).toBe(false);
   });
 });
 
