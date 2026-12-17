@@ -1,6 +1,7 @@
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { searchableText } from "./history-retrieval.js";
+import { stageModelAccountPattern } from "./stage-model-account.js";
 import { recordUsage } from "./usage.js";
 
 /** Turns text into meaning vectors. Implemented by an adapter over the deployment model connection. */
@@ -63,6 +64,13 @@ export async function embedRecentMessages(
   const total = { embedded: 0, tokens: 0, failed: 0, swept: false };
   const recent = new Date(now.getTime() - RECENT_DAYS * 86_400_000);
   const from = options.since && options.since > recent ? options.since : recent;
+  // Exclude before LIMIT. A full batch of leased messages must not hide older
+  // ordinary messages or cause the next pass to keep reading the same batch.
+  const owner =
+    process.env.MODAL_ENVIRONMENT === "test"
+      ? Prisma.sql`AND EXISTS (SELECT 1 FROM "user" u WHERE u.id = t."userId"
+        AND lower(u.email COLLATE "C") !~ ${stageModelAccountPattern})`
+      : Prisma.empty;
   let spent = await tokensToday(prisma, embedder.model, now);
   while (spent < options.maxTokensPerDay && !options.signal?.aborted) {
     const rows = await prisma.$queryRaw<
@@ -77,6 +85,7 @@ export async function embedRecentMessages(
       SELECT m.id, m."threadId", ${plainText} AS text, t."spaceId", t."userId"
       FROM messages m JOIN threads t ON t.id = m."threadId"
       WHERE m."createdAt" >= ${from}
+        ${owner}
         AND m.role IN ('user', 'bot')
         AND ${searchableText} <> '[][][]'
         AND NOT EXISTS (SELECT 1 FROM message_embeddings e WHERE e."messageId" = m.id)
