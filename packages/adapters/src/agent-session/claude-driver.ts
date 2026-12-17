@@ -23,6 +23,7 @@ import {
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
   redactSecrets,
+  type ReplyLanguage,
 } from "@rakazo/core";
 import {
   acquireSessionLease,
@@ -45,6 +46,7 @@ import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-con
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { isExactNoResponse } from "../silent-reply.js";
 import { ROUTINE_SILENT_REPLY } from "./system-prompt.js";
+import { compactForCurrentTools } from "./claude-tool-refresh.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -148,6 +150,8 @@ const ROLE_CONTEXT_VALUE = "roleContext";
  * "Update Claude's instructions mid-session").
  */
 const INSTRUCTIONS_VALUE = "instructions";
+/** Session value: digest of the tool definitions the native session recorded (claude-tool-refresh.ts). */
+const TOOLS_VALUE = "tools";
 
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
@@ -227,6 +231,11 @@ function nativeMessageReceipt(result: unknown): string | undefined {
 }
 
 type Peer = Awaited<ReturnType<typeof openClaudePeer>>;
+
+/** Claude Code's `language` setting for the recruiter's screen language. */
+function responseLanguage(screen: ReplyLanguage | undefined): string | undefined {
+  return screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+}
 
 function modelEnvironment(peer: Peer) {
   const env: Record<string, string | undefined> = {
@@ -415,7 +424,7 @@ async function runClaudeQuery(
       }
     } else await openingRun;
     const screen = await screenRead;
-    const nextLanguage = screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+    const nextLanguage = responseLanguage(screen);
     if (nextLanguage !== language) {
       if (client) await client.applyFlagSettings({ language: nextLanguage ?? null });
       language = nextLanguage;
@@ -1486,6 +1495,9 @@ async function runClaudeQuery(
     const screen = endpoint.recruiting
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
+    // The session starts in the recruiter's language: a turn's own read (start) only updates it,
+    // and the first turn of a new session would otherwise run without it.
+    language ??= responseLanguage(screen);
     const instructionText = [
       config.systemPrompt,
       ...(endpoint.recruiting
@@ -1540,7 +1552,7 @@ async function runClaudeQuery(
       await start({ id: interrupted.id, input: interrupted, source: await source(interrupted) });
       submitted.set(interrupted.id, interrupted);
     }
-    client = query({
+    const native = {
       prompt: inputs(),
       options: {
         cwd: peer.cwd,
@@ -1908,7 +1920,18 @@ async function runClaudeQuery(
           ],
         },
       },
-    });
+    } satisfies Parameters<typeof query>[0];
+    // A resumed session whose tools changed since it recorded them is compacted first, so its
+    // next request records the current tools (claude-tool-refresh.ts). Not while a turn waits.
+    const heldTools = hasTranscript ? await getValue(TOOLS_VALUE) : undefined;
+    if (!hasTranscript) await setValue(TOOLS_VALUE, tools.catalogDigest);
+    else if (heldTools !== tools.catalogDigest && !deferred && !interrupted && !resumeInput) {
+      const compacted = await compactForCurrentTools(native.options, { sessionId: key.sessionId });
+      if (compacted) await setValue(ROLE_CONTEXT_VALUE, null);
+      if (compacted && instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
+      await setValue(TOOLS_VALUE, tools.catalogDigest);
+    }
+    client = query(native);
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
@@ -1917,6 +1940,7 @@ async function runClaudeQuery(
         if (m.type === "system" && m.subtype === "compact_boundary") {
           await setValue(ROLE_CONTEXT_VALUE, null);
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
+          await setValue(TOOLS_VALUE, tools.catalogDigest);
         }
         if (m.type === "system" && m.subtype === "init") {
           turnStarted = true;

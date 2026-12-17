@@ -206,7 +206,7 @@ export function buildApprovalAskBlock(
             ? "Use this sending address?"
             : options?.instantlyActivation
               ? "Confirm sending the first email"
-              : test
+              : test && !outbound
                 ? "Send this test email?"
                 : options?.instantlyEmailChange
                   ? "Change the role's emails?"

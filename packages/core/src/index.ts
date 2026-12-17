@@ -68,6 +68,7 @@ export {
 } from "./recruiting-overview.js";
 export * from "./recruiting-playbook.js";
 export * from "./recruiting-reply-sorting.js";
+export { standingClientRequirement } from "./recruiting-standing-requirements.js";
 export * from "./remote-images.js";
 export * from "./response-bytes.js";
 export * from "./routine-condition.js";

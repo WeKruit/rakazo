@@ -74,7 +74,7 @@ export async function interviewGuestEmailRequest(
 export const interviewGuestEmailDisplay = (request: GuestRequest): InstantlyTestDisplay => ({
   from: request.from,
   to: request.to,
-  emails: [{ step: 1, subject: request.subject, body: request.body }],
+  emails: [{ subject: request.subject, body: request.body }],
 });
 
 /** Sends the confirmed email, checked again, one provider send to all its recipients. */

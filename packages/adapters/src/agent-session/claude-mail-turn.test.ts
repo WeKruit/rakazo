@@ -5,6 +5,7 @@ import { createClaudeToolServer } from "./claude-tool-server.js";
 
 const native = vi.hoisted(() => ({
   query: vi.fn(),
+  compact: vi.fn(async function* (_options: unknown): AsyncGenerator<unknown> {}),
   prepareTool: vi.fn(async () => ({})),
   pending: vi.fn(),
   delivered: vi.fn(),
@@ -76,7 +77,7 @@ vi.mock("./claude-peers.js", async (load) => ({
   }),
 }));
 vi.mock("./claude-tool-server.js", () => ({
-  createClaudeToolServer: vi.fn(() => ({ before: native.prepareTool })),
+  createClaudeToolServer: vi.fn(() => ({ before: native.prepareTool, catalogDigest: "a".repeat(64) })),
   listenClaudeTools: async () => ({ close: vi.fn() }),
   claudeRecruitingSpecialists: vi.fn(),
   claudeStandaloneOutreach: vi.fn(),
@@ -177,6 +178,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
     await settle(db);
   });
   native.query.mockImplementation(({ prompt, options }) => {
+    if (prompt === "/compact") return native.compact(options);
     options.spawnClaudeCodeProcess({
       command: process.execPath,
       args: ["-e", ""],
@@ -306,6 +308,16 @@ it("shows nothing for the silent reply on a turn the recruiter typed in the role
   });
   expect(native.post.mock.calls.map((call) => call[1])).toContain(draft);
   expect(native.post.mock.calls.map((call) => call[1])).not.toContain("NO_RESPONSE");
+});
+
+it("opens a new session in the recruiter's screen language before its first turn", async () => {
+  // Stage 12-17: a new main chat's first progress line came out in English on a Chinese screen;
+  // the language setting reached the session only from the first turn's own read.
+  await worker([human], async function* (_stop, next) {
+    const id = await next();
+    yield { ...success(id), result: "On it." };
+  });
+  expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: "Simplified Chinese" });
 });
 
 it("starts a new run for an input whose earlier run already ended", async () => {
@@ -655,6 +667,31 @@ it("gives a resumed session changed instructions once, in its next message", asy
   await turn(fresh, "third");
   expect(changed(native.capturedInput.mock.calls.at(-1))).toBe(false);
   expect(fresh.get("instructions")).toBe(held);
+});
+
+// Stage 12-16: Kruit's watch had the skill that names recruiting_candidates "today", but its
+// resumed session still listed the tool as recorded before the release, without that operation.
+it("compacts a resumed session whose tools changed, once, before its next turn", async () => {
+  const turn = (state: Map<string, unknown>, id: string) =>
+    worker([{ ...human, id }], async function* (_stop, next) {
+      yield success(await next());
+    }, state);
+  native.compact.mockImplementationOnce(async function* () {
+    yield { type: "system", subtype: "compact_boundary" };
+  });
+  const resumed = new Map<string, unknown>([["transcript", true], ["roleContext", "role@1"]]);
+  await turn(resumed, "first");
+  expect(native.compact).toHaveBeenCalledTimes(1);
+  expect(native.compact.mock.calls[0]?.[0]).toMatchObject({ resume: expect.any(String), maxTurns: 1 });
+  expect(resumed.get("tools")).toMatch(/^[0-9a-f]{64}$/);
+  expect(resumed.get("roleContext")).toBeUndefined();
+  await turn(resumed, "second");
+  expect(native.compact).toHaveBeenCalledTimes(1);
+  // A new session records its tools on its first request.
+  const fresh = new Map<string, unknown>();
+  await turn(fresh, "third");
+  expect(native.compact).toHaveBeenCalledTimes(1);
+  expect(fresh.get("tools")).toBe(resumed.get("tools"));
 });
 
 it("keeps the next recruiter message ahead of new tools from an automatic SDK resume", async () => {
