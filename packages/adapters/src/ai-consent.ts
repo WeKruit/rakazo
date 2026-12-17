@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
-import { DRAFT_WINDOW, suggestionModel } from "./agent-session/claude-prompt-suggestion.js";
-import { deploymentProviderKey } from "./deployment-model.js";
+import { RECRUITING_CLAUDE_MODEL } from "./agent-session/claude-prompt-suggestion.js";
 import { localBaseUrl } from "./pi-local-provider.js";
 import { listPiCatalog } from "./pi-models.js";
 import { voiceCatalogEntry } from "./voice-factory.js";
@@ -56,8 +55,8 @@ function recipientName(provider: string, use: AiDataUse) {
 
 /** API disclosure and worker checks bind the same provider and model, with no fallback. */
 export function recruitingDraftModel() {
-  const model = suggestionModel(process.env.RAKAZO_REPLY_SUGGESTIONS ?? "openai");
-  if (!model) return null;
+  if ((process.env.RAKAZO_REPLY_SUGGESTIONS ?? "anthropic") !== "anthropic") return null;
+  const model = { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL };
   const recipient = aiRecipient({
     provider: model.provider,
     modelId: model.id,
@@ -65,11 +64,9 @@ export function recruitingDraftModel() {
   });
   if (!recipient) return null;
   // Chat consent alone must never opt someone into sharing history for predictions.
-  const detail = `${model.id} · Tab suggestions share up to ${DRAFT_WINDOW} recent text messages in this chat with OpenAI. These can include candidate details.`;
+  const detail = `${model.id} · Tab suggestions use this chat’s session context with Anthropic, which can include candidate details. Accepting a suggestion fills an editable draft. Nothing is sent automatically.`;
   const key = createHash("sha256")
     .update(JSON.stringify([recipient.key, detail]))
     .digest("hex");
-  // The deployment's own key for this vendor serves accounts without their own connection.
-  const hosted = Boolean(deploymentProviderKey(model.provider));
-  return { model, hosted, recipient: { ...recipient, purpose: "draft" as const, detail, key } };
+  return { model, recipient: { ...recipient, purpose: "draft" as const, detail, key } };
 }
