@@ -261,3 +261,35 @@ export async function checkSenderMailboxes(viewer, copy, foreign, record) {
       : `status ${read.status}, ${mailboxes.length} own mailboxes offered`,
   });
 }
+
+/** Only smoke and page checks use this login. Provisioning keeps the deployment owner. */
+export function browserLogin(env) {
+  const { RAKAZO_QA_EMAIL, RAKAZO_QA_PASSWORD: password, RAKAZO_QA_USER_ID: userId } = env;
+  if ([env.RAKAZO_ISOLATED_QA, RAKAZO_QA_EMAIL, password, userId].every((v) => v === undefined))
+    return {
+      email: env.RAKAZO_EMAIL,
+      password: env.RAKAZO_PASSWORD,
+      sessionFile: env.RAKAZO_SESSION_FILE,
+    };
+
+  const email = RAKAZO_QA_EMAIL?.trim().toLowerCase();
+  if (
+    env.RELEASE_TARGET !== "test" ||
+    env.RAKAZO_ISOLATED_QA !== "1" ||
+    !email ||
+    !password ||
+    !userId?.trim() ||
+    email === env.RAKAZO_EMAIL?.trim().toLowerCase()
+  )
+    throw new Error("Invalid isolated Stage browser login");
+
+  // No session file. Each browser starts empty and stays in memory.
+  return {
+    email,
+    password,
+    matches: (me) =>
+      me?.isDeploymentOwner === false &&
+      me.userId === userId &&
+      me.email?.toLowerCase() === email,
+  };
+}
