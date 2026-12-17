@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { Actor, MessageBlock } from "@rakazo/contracts";
+import { standingClientRequirement } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createBotSectionInTransaction,
   createGroupInTransaction,
   createThreadMessageInTransaction,
+  editRecruitingRequirements,
   lockSpaceForContentCreation,
   nativeRecruiterDeliveryKey,
   openRecruitingRoleInTransaction,
@@ -395,4 +397,29 @@ export async function confirmRoleOpeningDelivery(
     payload: { messageId: link.id, role: "bot", blocks },
   });
   return { threadId: sourceThreadId, seq: event.seq };
+}
+
+/**
+ * A role opened for a named client starts with the recruiters' standing must-have (#2346), saved
+ * through the same requirement edit the role page uses, so it shows and is lifted like any other
+ * (gap board S21: when the role saved it itself, it was missed 1 time in 3). Only a role still
+ * at its opening version gets it: a replay or a role the recruiter already shaped is left as is.
+ */
+export async function holdClientStandingRequirement(
+  prisma: PrismaClient,
+  actor: Actor,
+  role: { threadId: string; roleId: string; client: string },
+) {
+  const current = await prisma.recruitingRole.findFirst({
+    where: { id: role.roleId, spaceId: actor.spaceId, userId: actor.userId },
+    select: { revision: true, currentRevision: { select: { criteria: true } } },
+  });
+  if (!current || current.revision !== 1) return null;
+  if (Array.isArray(current.currentRevision.criteria) && current.currentRevision.criteria.length) return null;
+  return editRecruitingRequirements(prisma, actor, {
+    threadId: role.threadId,
+    roleId: role.roleId,
+    expectedRevision: current.revision,
+    add: [{ statement: standingClientRequirement(role.client), priority: "hard" }],
+  }, "product");
 }

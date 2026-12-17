@@ -117,7 +117,9 @@ export async function listAgentSkillRecords(
   const conversation = owner.threadId
     ? await readSkillConversation(prisma, owner, owner.threadId)
     : undefined;
-  if (conversation?.accountWide) return [];
+  // Kruit's account-wide conversation has no role to publish the recruiter's skills to; it keeps
+  // the maintained ones, and its scope (recruitingAgentScope) picks its own from them.
+  if (conversation?.accountWide) return builtinRecords();
   const [rows, taught] = await Promise.all([
     prisma.agentSkill.findMany({
       where: {

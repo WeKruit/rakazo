@@ -45,6 +45,7 @@ import { openRequestAtStop } from "../recruiting/search/open-request-at-stop.js"
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { isExactNoResponse } from "../silent-reply.js";
+import { ROUTINE_SILENT_REPLY } from "./system-prompt.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -79,7 +80,7 @@ import {
   CHOICE_IN_TEXT_THRESHOLD,
   REPLY_CHOICE_SCHEMA,
   choiceInTextFact,
-  replyChoice,
+  replyChoices,
   replyMessage,
 } from "./claude-reply-choice.js";
 import { claudeTranscript } from "./claude-transcript.js";
@@ -731,8 +732,9 @@ async function runClaudeQuery(
     let awaitingBackground = false;
     let turnEndFollowups: Promise<void> = Promise.resolve();
     const choiceLeftInText = async (): Promise<string | undefined> => {
-      if (replyOutput === undefined || replyChoice(replyOutput) || askedThisTurn) return undefined;
-      if (activeMailInput()) return undefined;
+      // Every turn that ends with a reply is checked, an incoming email's turn too (stage 12-16:
+      // a booking from a candidate's reply ended with "say if you want one" and no card).
+      if (replyOutput === undefined || replyChoices(replyOutput).length || askedThisTurn) return undefined;
       const reply = closingText?.text ?? replyMessage(replyOutput);
       if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
       const judge = await deps.load.judge?.resolve().catch(() => undefined);
@@ -808,7 +810,7 @@ async function runClaudeQuery(
           }
         }
       }
-      // A reply whose words leave the recruiter a choice while its choice is null goes back to the
+      // A reply whose words leave the recruiter a choice while its choices are empty goes back to the
       // agent once, as the Stop hook's fact (agent-sdk/hooks); the judge reads the words (P9).
       if (endpoint.recruiting && !event.stop_hook_active && run) {
         const fact = await choiceLeftInText();
@@ -1505,7 +1507,7 @@ async function runClaudeQuery(
         : []),
       ...(endpoint.recruiting
         ? [
-            `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does; a final answer that is exactly NO_RESPONSE posts nothing. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
+            `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
           ]
         : []),
       ...(endpoint.recruiting ? [
@@ -2058,7 +2060,7 @@ async function runClaudeQuery(
           getLogger().info("recruiting.reply_choice.sent_back", {
             runId: run.id,
             p: choiceSentBack,
-            choiceAdded: Boolean(m.subtype === "success" && replyChoice(m.structured_output)),
+            choiceAdded: m.subtype === "success" && replyChoices(m.structured_output).length > 0,
           });
         closingText = undefined;
         replyOutput = undefined;
@@ -2208,11 +2210,13 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
-        // The choice the reply states goes under it as a held-open question card (ask_user
-        // keepWorking), the same card and answer path as a question the agent asks mid-turn.
-        const choice =
-          !held && !error && m.subtype === "success" ? replyChoice(m.structured_output) : undefined;
-        if (choice) await tools.system("ask_user", { ...choice, keepWorking: true });
+        // Each choice the reply states goes under it as a held-open question card (ask_user
+        // keepWorking), the same card and answer path as a question the agent asks mid-turn;
+        // several page as one stack (core stackQuestions).
+        const choices =
+          !held && !error && m.subtype === "success" ? replyChoices(m.structured_output) : [];
+        for (const choice of choices)
+          await tools.system("ask_user", { ...choice, keepWorking: true });
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           deps.load.replySuggestions &&
