@@ -50,6 +50,7 @@ import {
 } from "./routine-precondition.js";
 import { syncOutreachPeople } from "./outreach-people-sync.js";
 import { waitForSendingMailbox } from "./sending-mailbox-wait.js";
+import { refreshRoleInterviews } from "./recruiting/scheduling/interview-refresh.js";
 import { stageDeliveryRestricted } from "./stage-delivery.js";
 import { expireTaughtSkillTeaching } from "./teaching-session.js";
 
@@ -185,6 +186,12 @@ export function createBackgroundJobHandlers(deps: {
           connector: deps.connector,
           artifacts: deps.artifacts,
         },
+        payload,
+      );
+    },
+    "recruiting_interviews.refresh": async (payload) => {
+      await refreshRoleInterviews(
+        { prisma: deps.prisma, jobs: deps.jobs, connector: deps.connector },
         payload,
       );
     },
