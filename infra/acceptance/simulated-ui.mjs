@@ -24,7 +24,7 @@ function renderedControlNames(nodes) {
 // A modal owns the interaction until the recruiter chooses one of its controls.
 export function dialogMoveProblem(screen, move) {
   if (screen?.dialogOpen && !screen.chatComposerVisible && move.action === "say")
-    return "This dialog has no chat composer. Choose your next action from the visible controls, or end the session.";
+    return "This dialog has no chat composer. Fill a visible text field, choose a visible control, or end the session.";
   return null;
 }
 let browser;
@@ -329,10 +329,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   const fields = async (panel) =>
     (
       await (panel ?? page)
-        .locator(panel ? "input:visible:not([type=checkbox]):not([type=radio]), textarea:visible" : "main input:visible:not([type=checkbox]):not([type=radio]), main textarea:visible")
+        .locator(panel ? "input:visible:not([type=checkbox]):not([type=radio]):not([type=password]), textarea:visible" : "main input:visible:not([type=checkbox]):not([type=radio]):not([type=password]), main textarea:visible")
         .evaluateAll((nodes) =>
           nodes.flatMap((node) => {
-            const label = (node.getAttribute("aria-label") || node.getAttribute("placeholder") || "").trim();
+            if (node.closest('[data-testid="secret-ask-card"]')) return [];
+            const labelledBy = (node.getAttribute("aria-labelledby") || "").split(" ")
+              .map(id => document.getElementById(id)?.textContent ?? "").join(" ").trim();
+            const label = (labelledBy || node.getAttribute("aria-label") ||
+              Array.from(node.labels ?? [], label => label.innerText).join(" ") ||
+              node.getAttribute("placeholder") || "").trim();
             if (!label || label.length > 80) return [];
             // innerText omits the live value a person sees in an editable message form.
             const visibleDraft = node.matches("textarea") && node.closest("[data-message-id] form, [data-testid=mail-reply-card], [data-testid=space-memory-documents]") &&
@@ -397,6 +402,20 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       // The composer empties once the page has taken the message (it may wait in a queue while
       // Kruit is still working, so the chat itself can show it later).
       return (await composer.inputValue().catch(() => text)).trim() === "";
+    },
+    /** Fill a visible labeled text field; submitting and answering approvals stay separate. */
+    async fill(field, text) {
+      if (typeof field !== "string" || !field.trim() || typeof text !== "string") return false;
+      const scope = await activePanel() ?? page;
+      const editable = scope.locator('textarea:visible, input:visible:is(:not([type]), [type=text], [type=email], [type=url], [type=tel], [type=search])');
+      const target = scope.getByLabel(field, { exact: true })
+        .or(scope.getByPlaceholder(field, { exact: true })).and(editable);
+      if (await target.count() !== 1 || !await target.isEditable()) return false;
+      if (await target.evaluate(node => Boolean(node.closest(
+        '[data-message-id], [data-testid="mail-reply-card"], [data-testid="secret-ask-card"], [data-testid="composer-bar"]',
+      )))) return false;
+      await target.fill(text);
+      return true;
     },
     /** Opens a visible link or disclosure, or presses a button with this exact name. */
     get clickProblem() { return clickProblem; },
