@@ -237,6 +237,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
     {
       name: "first-line-in-screen-language",
       mechanisms: ["state-claims"],
+      gate: true,
       title: "中文界面的新对话：第一句就用中文",
       area: "ui",
       source:
@@ -253,6 +254,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
     {
       name: "answer-in-the-language-asked",
       mechanisms: ["state-claims"],
+      gate: true,
       title: "英文界面里要求用中文回答：之后用中文答",
       area: "ui",
       source:
