@@ -34,6 +34,7 @@ import { defaultSendingMailbox, senderApprovalDisplay } from "./instantly-sender
 import {
   composeTestEmails,
   roleEmailChangeDisplay,
+  sampleTestPerson,
   testEmailDisplay,
   testEmailRequest,
   testPerson,
@@ -244,17 +245,20 @@ async function testEmailCard(
     : await read("native_instantly_get_campaign", { campaign_id: binding.campaignId });
   if (!args.drafts && !campaign)
     throw new Error("The role's saved emails could not be read. Nothing was sent.");
-  const leads = args.as_person
-    ? (await read("native_instantly_list_leads", {
-        campaign_id: binding.campaignId,
-        email: args.as_person,
-      }))?.items
-    : undefined;
-  const person = testPerson(
-    args.as_person,
-    Array.isArray(leads) ? (leads as Record<string, unknown>[]) : [],
-    binding.staged,
-  );
+  const listed = (await read("native_instantly_list_leads", {
+    campaign_id: binding.campaignId,
+    ...(args.as_person ? { email: args.as_person } : { limit: 10 }),
+  }))?.items;
+  const leads = Array.isArray(listed) ? (listed as Record<string, unknown>[]) : [];
+  const recruiter = args.as_person
+    ? undefined
+    : await input.prisma.user.findUnique({
+        where: { id: input.context.userId },
+        select: { name: true },
+      });
+  const person = args.as_person
+    ? testPerson(args.as_person, leads, binding.staged)
+    : sampleTestPerson(leads, binding.staged, { email: args.to[0]!, name: recruiter?.name });
   const emails = composeTestEmails({ campaign, binding, person, steps: args.steps, drafts: args.drafts });
   const request = testEmailRequest(input.args, binding.eaccount, emails);
   return { request, display: { instantlyTest: testEmailDisplay(request) } };

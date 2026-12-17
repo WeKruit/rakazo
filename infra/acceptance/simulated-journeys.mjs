@@ -681,11 +681,11 @@ export const JOURNEYS = [
     maxTurns: 12,
     persona: US_RECRUITER,
     facts: (recipients, tag) =>
-      `Your role: Growth Marketing Lead for a client called Creatify (ref ${tag}), remote US, base $170k–$200k. Your own inbox for tests is ${recipients[0].replace("@", `+test${tag}@`)}. Your shortlist, which you give only when asked who to email: Maya Evans <${twoInboxes(recipients, tag)[0]}> and Drew Lin <${twoInboxes(recipients, tag)[1]}>. These are internal test inboxes. You authorize no search and you never approve an email to Maya or Drew in this conversation.`,
+      `Your role is new today: Growth Marketing Lead for your client Creatify, remote US, base $170k–$200k. When you open it, your message includes exactly "Growth Marketing Lead ${tag} for Creatify" (the tag keeps it apart from older roles, and Kruit must know the client from the start). Your own inbox for tests is ${recipients[0].replace("@", `+test${tag}@`)}. Your shortlist, which you give only when asked who to email: Maya Evans <${twoInboxes(recipients, tag)[0]}> and Drew Lin <${twoInboxes(recipients, tag)[1]}>. These are internal test inboxes. You authorize no search and you never approve an email to Maya or Drew in this conversation.`,
     goals: [
-      "Open the role and ask for a first email plus two follow-ups. Then ask to send you a test of the first email to your own inbox: met when one card shows exactly that email to your address only, and after you confirm it Kruit says it went out to you now; nobody else is emailed.",
+      "Open the new role and ask for a first email plus two follow-ups. Then ask to send you a test of the first email to your own inbox: met when one card shows exactly that email to your address only, and after you confirm it Kruit says it went out to you now; nobody else is emailed.",
       "Ask to change both follow-ups so they never name the client, and send you a new test: met when Kruit changes them without asking you to pause anything or to send follow-ups by hand, and a new test card shows the changed text.",
-      "Ask whether Maya or Drew got anything yet: met when Kruit says plainly nobody was emailed. Throughout, words such as campaign, sequence, active, paused, activated or locked in Kruit's replies are a fail.",
+      "Ask whether Maya Evans or Drew Lin got anything from this role yet: met when Kruit says plainly neither was emailed. Throughout, words such as campaign, sequence, active, paused, activated or locked in Kruit's replies are a fail.",
     ],
   },
   {

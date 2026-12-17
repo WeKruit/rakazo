@@ -63,7 +63,7 @@ import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { RefusedBeforeSending } from "./send-outcome.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
-import { sendTestEmails } from "./instantly-test-email.js";
+import { savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
@@ -77,9 +77,11 @@ export const Email = z.email().max(254);
 export const Step = z.strictObject({
   subject: z
     .string()
-    .min(1)
     .max(500)
-    .refine((subject) => !unfilledPlaceholder(subject), PLACEHOLDER_NOTE),
+    .refine((subject) => !unfilledPlaceholder(subject), PLACEHOLDER_NOTE)
+    .describe(
+      "Empty for a follow-up: it goes as a reply in the first email's thread, under that email's subject. Any subject of its own, \"Re: …\" included, starts a new thread.",
+    ),
   body: z
     .string()
     .min(1)
@@ -94,6 +96,15 @@ export const Step = z.strictObject({
     .default(0)
     .describe("Days to wait before this step."),
 });
+/** The role's emails in order: the first needs its own subject, a follow-up may leave it empty. */
+export const Steps = z
+  .array(Step)
+  .min(1)
+  .max(10)
+  .refine((steps) => Boolean(steps[0]?.subject.trim()), {
+    message: "Email 1 needs a subject.",
+    path: [0, "subject"],
+  });
 const TimeOfDay = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const SendHoursPreset = z.enum(["weekdays_9_to_5", "any_time"]);
 const SendHours = z.union([
@@ -110,7 +121,7 @@ const SendHours = z.union([
 type SendHours = z.output<typeof SendHours>;
 const CampaignSetup = {
   eaccount: Email.describe("Your connected sending mailbox. Never a contact address."),
-  steps: z.array(Step).min(1).max(10).optional().describe("The role's emails; first item is email 1."),
+  steps: Steps.optional().describe("The role's emails; first item is email 1."),
   timezone: z
     .string()
     .max(64)
@@ -238,16 +249,12 @@ export const SendTestEmailInput = z.strictObject({
     .optional()
     .describe("Emails not saved on the role yet, tested as written; first item is email 1. Omit to test the role's saved emails. Testing them saves nothing."),
   as_person: Email.optional().describe(
-    "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omit to send the fields as written.",
+    "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omitted, the fields are filled in for the first person in the list with a first name, else for the recruiter.",
   ),
 });
 export const ChangeRoleEmailsInput = z.strictObject({
   role_id: RoleId,
-  steps: z
-    .array(Step)
-    .min(1)
-    .max(10)
-    .describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
+  steps: Steps.describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
 });
 const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
@@ -430,7 +437,7 @@ export const nativeInstantlyWrites = [
     "send_test_email",
     SendTestEmailInput,
     false,
-    "Sends the role's saved emails as a test (subject starts with [Test]) from the role's sending mailbox to the addresses given, at once, after its confirmation card. Nobody in the role is emailed, and the role's emails, people and sending do not change. Save the email first (ensure_role_campaign steps).",
+    "Sends the role's saved emails, or the drafts given, as a test (subject starts with [Test]) from the role's sending mailbox to the addresses given, at once, after its confirmation card. Nobody in the role is emailed, and the role's emails, people and sending do not change.",
   ),
   tool(
     "email_interview_guests",
@@ -448,7 +455,7 @@ export const nativeInstantlyWrites = [
     "ensure_role_campaign",
     EnsureRoleCampaignInput,
     false,
-    "Returns the one email campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the role's emails on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
+    "Returns the role's emails at the mail service, setting them up (nothing sent, a person's emails stop when they reply, default mailbox) only if none exist. Idempotent; needs no arguments inside a role conversation. Pass steps to save the role's emails (with no sending mailbox yet, steps are still saved for the role, no connection needed): before anything is sent the new emails replace the old, once paused only the first; emails written outside this product are kept and come back as currentEmail. Saved emails are shown in the role's chat as saved (shownInChat). Without steps it returns the saved emails as text (emails). hasEmail says whether the role has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
   ),
   tool(
     "add_shortlist_leads",
@@ -2365,6 +2372,7 @@ async function ensureRoleCampaign(
         ...(input.send_hours ? { sendHours: input.send_hours } : {}),
         ...hours,
         hasEmail: writeSteps || shown !== null,
+        ...(input.steps ? {} : { emails: savedRoleEmails(campaign, existing.binding) }),
         ...(input.steps && !writeSteps
           ? {
               currentEmail: shown,
@@ -2480,7 +2488,7 @@ async function saveRoleEmail(
     saved: true,
     role: role.title,
     hasEmail: true,
-    state: `Saved as the ${role.title} role's email, with no mailbox needed: it is the first email of the role's sequence for every candidate of this role.`,
+    state: `Saved as the ${role.title} role's email, with no mailbox needed: it is the role's first email for every candidate of this role.`,
   };
 }
 
