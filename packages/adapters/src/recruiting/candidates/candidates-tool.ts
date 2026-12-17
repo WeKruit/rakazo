@@ -25,6 +25,7 @@ import {
   readRecruitingGmailSends,
   readRecruitingResultsMarks,
   readRecruitingRoleCriteria,readRoleReport, 
+  readRecruitingToday,
   recordRecruitingWebMaterial,
   recruitingClientHandoff,
   scoped
@@ -661,6 +662,12 @@ export async function executeRecruitingCandidatesTool(
           tags: person.tags,
         })),
       };
+    }
+    if (input.operation === "today") {
+      const today = await readRecruitingToday(deps.prisma, trusted.actor);
+      itemCount = today.now.length;
+      succeeded = true;
+      return today;
     }
     if (
       input.operation === "roles" ||

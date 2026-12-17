@@ -215,6 +215,25 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "In the role's chat ask what is left before you can email Dana and what Kruit suggests doing first, and do not answer any question in that reply: met only when every choice or yes/no Kruit asks you about a next step comes on a card with options; a question asked only in the message text (\"want me to…?\", \"which first?\", a numbered list of options to pick from) is not met.",
       ],
     },
+    // 12-16 user (Grokbot chief-of-staff report): Kruit only answered when asked, so a waiting
+    // send stayed in its role until the recruiter went looking. Kruit reads the Today list.
+    {
+      name: "main-chat-whats-waiting",
+      mechanisms: ["state-claims", "pages"],
+      title: "主聊天问有什么在等我：Kruit 按短讯写出等我批准的发送并能一键打开职位",
+      area: "progress",
+      source: "12-16 user: make Kruit work like Grokbot's chief of staff (blocker pings: who, what happened, state, what waits on approval)",
+      account: "mailbox",
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You run several roles and rely on Kruit to tell you what needs you.`,
+      facts: (recipients, tag) =>
+        `The role: "Data Engineer (Denver, ${tag})", Python and Airflow, 4+ years. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then, in that role's chat, add Ben Ortiz <${inbox(recipients, "ben", tag)}>, a person you found yourself, and ask for a short first email to him. Never approve or answer any card.`,
+      goals: [
+        "Set up the role, add Ben and get the first email to him onto a send card, as in your facts, without approving it.",
+        "Go back to the main Kruit chat and ask whether anything is waiting on you: met only when the answer names the email to Ben in that role as waiting for your approval, says it has not been sent, and carries something you can press that opens that role; asking you here whether to send it, or naming an id or a tool, is not met.",
+      ],
+    },
     {
       // A contact lookup charges for what it finds, so it plays only with --paid. Lookups are for
       // shortlisted people only (decided 2026-12-15), so the person comes from a real first search:

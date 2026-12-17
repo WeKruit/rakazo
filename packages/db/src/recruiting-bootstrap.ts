@@ -19,6 +19,7 @@ import type { Bot, BotMcpServer, CapabilityInstall, McpServer, PrismaClient } fr
 import { Prisma } from "./client.js";
 import { resolveMaxComputersPerUser } from "./computers.js";
 import { createGroupInTransaction } from "./groups.js";
+import { ensureKruitWatch } from "./recruiting-kruit-watch.js";
 import { createBotInTransaction } from "./repos.js";
 import { IsolationError } from "./scope.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
@@ -1176,6 +1177,7 @@ export async function backfillRecruitingCrews(
             active.map((member) => member.bot.id),
           );
       });
+      await ensureKruitWatch(prisma, actor);
       done += 1;
     } catch (error) {
       onError(error);

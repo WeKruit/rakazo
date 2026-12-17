@@ -1,5 +1,5 @@
-import { isVendorService } from "./vendor-names.js";
 import { RECRUITING_STANDING_REQUIREMENTS } from "./recruiting-standing-requirements.js";
+import { isVendorService } from "./vendor-names.js";
 
 /** Maintained product defaults, derived from Recruiting Playbook v1.0; never customer history. */
 /** The recruiter's own agent above every role; each role is a project run by its own team. */
@@ -200,6 +200,14 @@ export const GOOGLE_CALENDAR_SCHEDULING_TOOLS = [
 
 export const CANDIDATE_REPLY_SKILL_NAME = "Answer candidate replies";
 export const PRODUCT_MAP_SKILL_NAME = "Find your way in the product";
+/** Kruit's watch across roles: what waits on the recruiter, raised once, quiet otherwise. */
+export const KRUIT_WATCH_SKILL_NAME = "Watch across roles";
+/** The weekday watch every account gets in Kruit's conversation (user decision 12-16). */
+export const KRUIT_WATCH_ROUTINE = {
+  name: "Daily watch",
+  cron: "0 9 * * 1-5",
+  prompt: `Use the ${KRUIT_WATCH_SKILL_NAME} skill: tell me what newly needs me across my roles. Stay silent when there is nothing to report.`,
+} as const;
 export const OTHER_MAIL_SKILL_NAME = "Automatic replies, bounces and referrals";
 
 export const RECRUITING_DEFAULT_BOTS = [
@@ -359,7 +367,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "message_user",
     "attach_file",
   ],
-  skills: [PRODUCT_MAP_SKILL_NAME],
+  skills: [PRODUCT_MAP_SKILL_NAME, KRUIT_WATCH_SKILL_NAME],
   userSkills: false,
   connectorTools: "correspondence",
 };
@@ -371,8 +379,8 @@ export function roleLeadManagesSkills(
 ): boolean {
   return Boolean(
     thread.activeRecruitingRoleId &&
-    !thread.groupId?.startsWith("recruiting-global-") &&
-    recruitingBotKey(bot) === "main",
+      !thread.groupId?.startsWith("recruiting-global-") &&
+      recruitingBotKey(bot) === "main",
   );
 }
 
@@ -411,7 +419,8 @@ Carry that guidance, the current requirements, priorities and exclusions into So
   },
   {
     name: "Start a role and show the first ten",
-    description: "Use when a role is opened, or sourcing begins for a role that has no calibration round.",
+    description:
+      "Use when a role is opened, or sourcing begins for a role that has no calibration round.",
     body: `Open the originals the recruiter asks you to use. When saving the role definition, cite each file you used by its exact artifact version and the passage that supports the relevant fact or criterion. Preserve the recruiter’s own instructions alongside those sources. Record the strength of each criterion and any material unknowns. Keep terms the employer offers, such as base pay or work arrangements, in the role facts. Keep the role's own prescreen questions with those facts: only the ones the recruiter or the JD asks of interested candidates, in their words; when neither gives any, the role has none until the recruiter adds them. Record a requirement about the person only when the recruiter makes it one. Preserve what they require exactly. One requirement the recruiters have made for every client role: ${RECRUITING_STANDING_REQUIREMENTS[0]}. People found who work there stay saved for other roles and are listed last, marked. Residence, prior experience and willingness to accept an arrangement are distinct facts. Link the correct client's approved facts, disclosure policy and candidate-facing documents. Ask the recruiter to decide unresolved assumptions or public disclosures when the decision becomes necessary.
 
 When a role is opened from a JD, job link, file or brief, or the recruiter requests sourcing, and the role title or brief gives a direction, start the first ten in that turn without asking whether to search, unless the recruiter said not to search yet. Start from the information already supplied, including when a supplied source could not be read. Use Exa's graded people search and exclude people previously seen in this role by normalized LinkedIn URL. The first ten distinct people shown are the calibration sample. Show people as soon as a search returns them by posting them with calibration_round, which lists their role, profile link, résumé availability, search grade, concrete reason, evidence and material unknowns; a person named only in your reply text is not recorded as shown and is listed again later. When a search returns fewer than ten, show those now and keep searching for the rest of the ten. A quick search runs beside each search you start and its notice usually arrives first: those people are already in Results, graded by the judge's level and the profile passage it chose for each requirement; show them the same way while the started search keeps running. The completed search makes its valid results available in Results. Show each person once. The chat already shows the roster, evidence, progress and CSV. Keep any follow-up to a decision or question still open and retain the other people for reuse.
@@ -533,6 +542,18 @@ A delivery failure means the address did not reach the person. Record that addre
 When someone other than the person emailed writes back, identify who wrote and whom they name. A colleague answering for the person continues that person's conversation. For a referral, record the referred name, contact and the referrer's words on the original person, and ask the recruiter beside any reply card whether to add and contact them; contact a referred person only through a send card the recruiter approves. Record a wrong-person notice and stop contact to that address for this role.
 
 When the person asks about a different opening, kind of work or client, record that interest and ask the recruiter once, beside any reply card, what may be offered; Kruit knows the account's other roles. Never name or promise another opening the recruiter has not approved for this person.`,
+  },
+  {
+    name: KRUIT_WATCH_SKILL_NAME,
+    description:
+      "Use before telling the recruiter what waits on them across roles: on a scheduled watch, or when they ask what needs them, what is pending or what to do next.",
+    body: `Something waits on the recruiter when it needs their decision, approval or answer: a card waiting in a conversation, a reply they have not handled, an approved send that failed, a reminder that is due. Work a role is still doing on its own is not waiting on them.
+
+Read the open list with recruiting_candidates operation "today". On a scheduled watch, also read your earlier watch messages in this conversation. Raise each item once: leave out an item an earlier message already raised unless it has changed. When a raised item has waited two more working days, remind once and say how long it has waited; after that, leave it until it changes or the recruiter asks. When nothing new needs the recruiter, stay silent, with no all-clear. When a source could not be read, say which once rather than implying nothing waits there.
+
+Write each item as a short note: who (the person and their role), what happened and when, its current state (card not pressed, reply not handled, nothing sent), and what will not happen until the recruiter acts, such as "Nothing is sent until you approve it." One item takes two to five sentences. Number several items and group them by what they wait on: replies to answer, sends to approve, questions to answer, failed sends, due reminders; each ends with its own ask. Give times in the recruiter's time zone and name it. Leave out ids, tool and service names.
+
+Choices stay on their cards in the role conversation: open the role at its chat for each item with recruiting_candidates open_page, or a person at their emails with open, and do not ask the question again here. The watch only reads and reports; a reply, send, booking or change happens in the role after the recruiter decides.`,
   },
 ] as const;
 
