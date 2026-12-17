@@ -32,6 +32,7 @@ import {
 } from "../../adapters/src/recruiting/search/people-search-runs.js";
 import { prepareAgentRun, recordAgentRunCost } from "../../adapters/src/recruiting/search/research.js";
 import {
+  recruiterRequestText,
   rearmRecruitingAgentRunWaits,
   reconcileRecruitingSearchDispatches,
   waitForRecruitingAgentRun,
@@ -770,6 +771,33 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           },
           orderBy: { seq: "asc" },
         });
+      const nextRound = async () =>
+        (await wakes()).filter(
+          (w) =>
+            (w.payload as { wakeKey?: string }).wakeKey ===
+            "recruiting-request:" + scope.roleId + ":" + f.message.id + ":round:2",
+        );
+      const expectCompletedDelivery = async () => {
+        expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+          requestId: f.message.id,
+          verifiedAwaitingPresentation: 0,
+          counted: 1,
+          remaining: 0,
+        });
+        await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow(
+          "Request complete",
+        );
+        expect(await nextRound()).toHaveLength(0);
+        const posted = await prisma.message.findMany({
+          where: { threadId: f.thread.id, clientNonce: { startsWith: "recruiting-round-list:" } },
+        });
+        expect(posted).toHaveLength(1);
+        const blocks = JSON.stringify(posted[0]!.blocks);
+        expect(blocks).toContain("recruitingRoundList");
+        expect(blocks).toContain("Protocol Person");
+        expect(blocks).not.toContain("Unchecked Protocol Person");
+        expect(blocks).not.toContain(providerId);
+      };
       const start = Date.now();
       try {
         if (failure === "fulfilled in Results") {
@@ -1137,30 +1165,19 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           return;
         }
         await check(start);
-        expect(await wakes()).toHaveLength(1);
-        const notice = (await wakes())[0]!.payload as { text: string };
-        expect(notice.text).toContain("At least seven years");
-        expect(notice.text).not.toContain(providerId);
-        const id = await acceptWake(f, f.run.id);
-        expect((await wakes())[0]!.payload).toMatchObject({
-          recruitingSearchCompletion: {
-            added: 2, alreadySaved: 0, roleShortlisted: 0,
-          },
-        });
-        if (failure === "fulfilled in Results") {
-          await prisma.run.update({
-            where: { id },
-            data: { status: "completed", completedAt: new Date(start) },
-          });
+        if (failure === "fulfilled in Results" || failure === "credit ownership") {
+          // A full list is posted directly. Repeated delivery checks must not wake the agent.
+          await check(start + 1000);
           await Promise.all([check(start + 180_000), check(start + 180_000)]);
-          expect(await wakes()).toHaveLength(1);
+          expect(await wakes()).toHaveLength(0);
+          await expectCompletedDelivery();
+        }
+        if (failure === "fulfilled in Results") {
           const progress = await roleRequestProgress(prisma, scope);
-          expect(progress.remaining).toBe(0);
           expect(progress.searchDelivery).toBeUndefined();
-          const terminal = (await wakes())[0]!.payload as { text: string };
-          // The count is read live through request_state, not carried in the notice (12-09).
-          expect(terminal.text).toContain("request_state");
-          expect(terminal.text).toContain("No more spending today.");
+          const asked = await recruiterRequestText(prisma, f.thread.id, f.message.id);
+          expect(asked).toContain("At least seven years");
+          expect(asked).toContain("No more spending today.");
           const sourceRead = await recruiting.listRecruitingCandidateSources(prisma, actor, {
             roleId: scope.roleId,
             candidateKey,
@@ -1186,7 +1203,6 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             listed.items.find((item) => item.candidateKey === candidateKey)?.latestSource?.report
               ?.fields,
           ).toContainEqual(field);
-          expect(terminal.text).not.toContain(providerId);
           // The earlier round, plus the system's post of the people found once the target was met.
           expect(
             await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } }),
@@ -1194,26 +1210,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
-        await prisma.run.update({
-          where: { id },
-          data: {
-            status: "failed",
-            completedAt: new Date(start),
-            stopKind: failure === "blocked" ? "model_blocked" : null,
-            modelProvider: "anthropic",
-            modelId: "local-protocol",
-          },
-        });
-        await check(start + 1000);
-        expect(await wakes()).toHaveLength(1);
-        await Promise.all([check(start + 180_000), check(start + 180_000)]);
         if (failure === "credit ownership") {
-          // The target was met, so the system already posted the person (user decision 12-10 17:09).
-          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
-            requestId: f.message.id,
-            verifiedAwaitingPresentation: 0,
-            counted: 1,
-            remaining: 0,
+          await prisma.run.update({
+            where: { id: f.run.id },
+            data: { status: "completed", completedAt: new Date(start) },
           });
           const next = await recruiting.createThreadMessage(prisma, {
             role: "user",
@@ -1309,36 +1309,32 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
-        // Once the target is met the system posts the verified people the chat has not shown
-        // (user decision 12-10 17:09), so no wake asks the role to post them.
-        const nextRound = async () =>
-          (await wakes()).filter(
-            (w) =>
-              (w.payload as { wakeKey?: string }).wakeKey ===
-              "recruiting-request:" + scope.roleId + ":" + f.message.id + ":round:2",
-          );
-        const systemPosts = target === 1;
-        const expected = failure === "blocked" || systemPosts ? 1 : 2;
+        expect(await wakes()).toHaveLength(1);
+        const notice = (await wakes())[0]!.payload as { text: string };
+        expect(notice.text).toContain("At least seven years");
+        expect(notice.text).not.toContain(providerId);
+        const id = await acceptWake(f, f.run.id);
+        expect((await wakes())[0]!.payload).toMatchObject({
+          recruitingSearchCompletion: {
+            added: 2, alreadySaved: 0, roleShortlisted: 0,
+          },
+        });
+        await prisma.run.update({
+          where: { id },
+          data: {
+            status: "failed",
+            completedAt: new Date(start),
+            stopKind: failure === "blocked" ? "model_blocked" : null,
+            modelProvider: "anthropic",
+            modelId: "local-protocol",
+          },
+        });
+        await check(start + 1000);
+        expect(await wakes()).toHaveLength(1);
+        await Promise.all([check(start + 180_000), check(start + 180_000)]);
+        const expected = failure === "blocked" ? 1 : 2;
         expect(await wakes()).toHaveLength(expected);
-        if (systemPosts && failure !== "blocked") {
-          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
-            counted: 1,
-            remaining: 0,
-            verifiedAwaitingPresentation: 0,
-          });
-          await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow(
-            "Request complete",
-          );
-          expect(await nextRound()).toHaveLength(0);
-          const posted = await prisma.message.findFirstOrThrow({
-            where: { threadId: f.thread.id, clientNonce: { startsWith: "recruiting-round-list:" } },
-          });
-          expect(JSON.stringify(posted.blocks)).toContain("recruitingRoundList");
-          expect(methods.filter((m) => m === "POST")).toHaveLength(1);
-          return;
-        }
         if (
-          !systemPosts &&
           [
             "recovered",
             "after collection",
@@ -1350,7 +1346,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             counted: 0,
             remaining: target - 1,
             verifiedAwaitingPresentation: 1,
-            ...(target > 1 ? { searchDelivery: "pending" } : {}),
+            searchDelivery: "pending",
           });
           expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
             remaining: target - 1,

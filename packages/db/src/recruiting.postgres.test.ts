@@ -2198,6 +2198,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       recruiting.findClosedAskAnswer(prisma, { ...press, answer: "hold" }),
     ).resolves.toEqual({
       botId,
+      question: "What should change?",
       text: "Leave on hold",
       recorded: "hold",
     });

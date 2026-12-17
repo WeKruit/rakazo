@@ -468,6 +468,8 @@ describePostgres("run projection (PostgreSQL)", () => {
       description: "Ask",
       parameters: { type: "object", properties: {} } as never,
       execute: async () => {
+        // The harness emits run_start asynchronously. Wait for its row before pausing it.
+        await t.settle();
         await prisma.run.update({ where: { id: "op-card-1" }, data: { status: "waiting_input" } });
         return { content: [{ type: "text", text: "asked" }], details: {}, terminate: true };
       },
@@ -562,6 +564,8 @@ describePostgres("run projection (PostgreSQL)", () => {
       description: "Ask",
       parameters: { type: "object", properties: {} } as never,
       execute: async () => {
+        // The harness emits run_start asynchronously. Wait for its row before pausing it.
+        await t.settle();
         const card = await prisma.run.update({
           where: { id: "op-src-1" },
           data: { status: "waiting_input" },
@@ -591,6 +595,10 @@ describePostgres("run projection (PostgreSQL)", () => {
     const first = await t.run("op-src-1", "send the first email");
     await first.driven;
     await t.settle();
+    expect(await prisma.run.findUniqueOrThrow({ where: { id: "op-src-1" } })).toMatchObject({
+      status: "waiting_input",
+      sourceMessageId: first.input.id,
+    });
     // An approval answered on the card, also written as the recruiter's message: the run still
     // acts for the card's request (branch play 11-28, email-states-the-role).
     const answer = await t.userMessage("allow");
