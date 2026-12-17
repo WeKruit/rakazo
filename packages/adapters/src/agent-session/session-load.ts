@@ -51,6 +51,7 @@ import { buildSessionConfig } from "./session-config.js";
 import type { ModelDeps } from "./session-models.js";
 import { resolveBotModel, resolveConnectedModelFor } from "./session-models.js";
 import { assembleRunTools, CARD_TOOL_NAMES, loadRunConnections } from "./session-tools.js";
+import { sessionOwner } from "./stage-model-gateway.js";
 import {
   agentSkillsLineFor,
   botInstructionsFor,
@@ -92,8 +93,8 @@ export type SessionLoadDeps = ModelDeps &
     /** Only the account's cap and measured spend leave the worker's billing service. */
     readAccountSpend?: (userId: string, now?: Date) => ReturnType<typeof accountSpend>;
     isAccountOperator?: (userId: string) => Promise<boolean>;
-    /** The session owner's public signing name from the authenticated account store. */
-    readAccountName?: (userId: string) => Promise<{ name: string } | null>;
+    /** Public signing name and the disposable account’s model restriction. */
+    readSessionOwner?: (userId: string) => ReturnType<typeof sessionOwner>;
     /** The runner's tools (plan step 5): each family's catalog, run by its own definition. */
     runner: SessionRunnerTools;
     /** Receives secret values that must never reach a projected row. */
@@ -211,6 +212,7 @@ export async function recruitingClaudeEffort(
 }
 
 export interface ClaudeRecruitingConfig {
+  requiresStageLease: boolean;
   systemPrompt: string;
   toolSet: NonNullable<SessionConfig["toolSet"]>;
   toolContext(): Promise<ToolScope>;
@@ -267,9 +269,7 @@ export async function loadSessionConfig(
       select: { name: true, secret: { select: { id: true, ciphertext: true } } },
     }),
     loadBotCommandEnvironment(deps.prisma, deps.secretStore, botScope),
-    deps.readAccountName
-      ? deps.readAccountName(key.userId)
-      : deps.prisma.user.findUnique({ where: { id: key.userId }, select: { name: true } }),
+    deps.readSessionOwner ? deps.readSessionOwner(key.userId) : sessionOwner(deps.prisma, key.userId),
   ]);
   if (!bot.computer) throw new Error("Bot has no computer");
   const agentEnvironment = await decryptAgentEnvironment(agentSecretRows, deps.secretStore);
@@ -534,6 +534,7 @@ export async function loadSessionConfig(
         contextWindow: model.model.contextWindow,
       });
     return {
+      requiresStageLease: owner?.requiresStageLease === true,
       systemPrompt,
       toolContext,
       toolSet: runnerTools.set,

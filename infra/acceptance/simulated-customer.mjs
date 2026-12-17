@@ -34,7 +34,7 @@ import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 
 import { spawn } from "node:child_process";
 import { isolatedStage } from "./account-isolation-checks.mjs";
-import { releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
+import { releaseAccountCleanup, releaseFixtureLabel, releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
 import { filesPostedSince, remindersMadeSince } from "./fixtures/play-records.mjs";
@@ -1105,11 +1105,13 @@ async function play(journey, label, owner, mailbox, out) {
     if (journey.account === "mailbox") await forgetEarlierPlays(user.rpc, label);
   }
   if (!journey.account) {
-    const email = `kruit-sim-${journey.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+    const email = `kruit-sim-${RELEASE_CANARY ? releaseFixtureLabel(journey.name) : journey.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
     const password = `Sim-${crypto.randomUUID()}`;
     if (RELEASE_CANARY) releaseModelAccount("begin", email);
     const account = await owner.rpc("deployment/createAccount", { email, name: ACCOUNT_NAME, password });
     if (RELEASE_CANARY) {
+      const remove = releaseAccountCleanup(user, account, email, password);
+      cleanupAfterJudge.set(label, () => remove().catch((error) => log(`${label}: ${error.message}`)));
       releaseModelAccount("enroll", email, account.userId);
       if (process.env.RAKAZO_STAGE_MODEL_ENROLL_COMMAND) verifyModel = () => {
         try { releaseModelAccount("verify", email); }
@@ -2080,8 +2082,8 @@ async function play(journey, label, owner, mailbox, out) {
       cleanup = () => user.deleteAccount(...credentials).catch((error) =>
         log(`${label}: test account not deleted: ${error.message}`),
       );
-    if (cleanupAfterJudge.has(label)) cleanupAfterJudge.set(label, cleanup);
-    else await cleanup();
+    if (!cleanupAfterJudge.has(label)) await cleanup();
+    else if (!cleanupAfterJudge.get(label)) cleanupAfterJudge.set(label, cleanup);
   }
 }
 /** Plays whose roles or account are deleted only after their judge ran (label → deletion). */
@@ -2422,6 +2424,18 @@ function strictBar(journey, verdict, result, error) {
 
 async function runOne(journey, sample, owner, mailbox) {
   const label = `${journey.name}#${sample}`;
+  cleanupAfterJudge.set(label, null);
+  try {
+    return await runAndReport(journey, sample, owner, mailbox, label);
+  } finally {
+    const cleanup = cleanupAfterJudge.get(label);
+    cleanupAfterJudge.delete(label);
+    if (KEEP_DATA) log(`${label}: --keep-data, its roles and account stay on the deployment`);
+    else await cleanup?.();
+  }
+}
+
+async function runAndReport(journey, sample, owner, mailbox, label) {
   const out = path.join(OUT, label);
   fs.mkdirSync(out, { recursive: true });
   const at = Date.now();
@@ -2429,7 +2443,6 @@ async function runOne(journey, sample, owner, mailbox) {
   let verdict;
   let error;
   let requests = [];
-  cleanupAfterJudge.set(label, null);
   try {
     result = await play(journey, label, owner, mailbox, out);
     requests = requestCompletion(result.turns, result.chats);
@@ -2496,9 +2509,6 @@ async function runOne(journey, sample, owner, mailbox) {
     path.join(out, "journey.json"),
     JSON.stringify({ journey: journey.name, ...savedStory(journey), sha: SHA, result, verdict, checks }, null, 1),
   );
-  if (KEEP_DATA) log(`${label}: --keep-data, its roles and account stay on the deployment`);
-  else await cleanupAfterJudge.get(label)?.();
-  cleanupAfterJudge.delete(label);
   const report = [
     `# ${journey.title} — ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN (environment)" : "FAIL (product error)"}`,
     "",
