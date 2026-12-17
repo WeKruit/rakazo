@@ -59,7 +59,7 @@ it.each([
     expect(owner).toEqual({ name: "Fixture", requiresStageLease: true });
     const launch = async () => {
       const gateway = await stageModelGateway("tester", stage);
-      await verifyStageLease(owner?.requiresStageLease === true, gateway);
+      await verifyStageLease(owner?.requiresStageLease === true, gateway, "home");
       return gateway;
     };
     await mkdir(actors, { recursive: true });
@@ -74,8 +74,18 @@ it.each([
     await writeFile(join(dirLease, "route.json"), JSON.stringify(route));
     await writeFile(claim, createHash("sha256").update(binding).digest("hex"));
     await writeFile(marker, binding);
+    const spacePin = join(marker + ".claim", "space");
+    const digest = createHash("sha256").update(binding).digest("hex");
+    const pinned = createHash("sha256").update(JSON.stringify([digest, "home"])).digest("hex");
+    await expect(launch()).rejects.toThrow();
+    await writeFile(spacePin, pinned);
     const gateway = await launch();
-    await gateway?.reserveReplyCheck?.();
+    await expect(verifyStageLease(true, gateway, "other")).rejects.toThrow(/enrollment/);
+    await expect(gateway?.reserveReplyCheck?.("other")).rejects.toThrow(/enrollment/);
+    await writeFile(spacePin, "0".repeat(64));
+    await expect(verifyStageLease(true, gateway, "home")).rejects.toThrow(/enrollment/);
+    await writeFile(spacePin, pinned);
+    await gateway?.reserveReplyCheck?.("home");
     expect(local).toHaveBeenLastCalledWith(
       "http://127.0.0.1:13009/lease-reply-check",
       expect.objectContaining({
@@ -89,17 +99,17 @@ it.each([
         new Response(null, { status: 204, headers: { "x-lease-reply-check": "1" } }),
       )
       .mockResolvedValueOnce(new Response(null, { status: 402 }));
-    await expect(gateway?.reserveReplyCheck?.()).rejects.toThrow(/lease/);
+    await expect(gateway?.reserveReplyCheck?.("home")).rejects.toThrow(/lease/);
     const calls = local.mock.calls.length;
     await rm(marker);
-    await expect(verifyStageLease(true, gateway)).rejects.toThrow();
-    await expect(gateway?.reserveReplyCheck?.()).rejects.toThrow();
+    await expect(verifyStageLease(true, gateway, "home")).rejects.toThrow();
+    await expect(gateway?.reserveReplyCheck?.("home")).rejects.toThrow();
     expect(local.mock.calls.length).toBe(calls);
     await expect(launch()).rejects.toThrow(/enrollment/);
     await writeFile(marker, binding);
     const clock = vi.spyOn(Date, "now").mockReturnValue(route.started + 45 * 60_000);
     try {
-      await expect(verifyStageLease(true, gateway)).rejects.toThrow(/enrollment/);
+      await expect(verifyStageLease(true, gateway, "home")).rejects.toThrow(/enrollment/);
       await expect(launch()).rejects.toThrow(/enrollment/);
     } finally {
       clock.mockRestore();
@@ -121,7 +131,7 @@ it.each([
     local.mockResolvedValueOnce(new Response(null, { status: 204 }));
     await expect(launch()).rejects.toThrow(/lease/);
     local.mockRejectedValueOnce(new Error("server unavailable"));
-    await expect(verifyStageLease(true, gateway)).rejects.toThrow(/unavailable/);
+    await expect(verifyStageLease(true, gateway, "home")).rejects.toThrow(/unavailable/);
     local.mockResolvedValueOnce(new Response(null, { status: 401 }));
     await expect(launch()).rejects.toThrow(/lease/);
     stage.DATA_DIR = "";
@@ -146,7 +156,7 @@ it.each([
       where: { id: "normal" },
       select: { name: true },
     });
-    await expect(verifyStageLease(false, undefined)).resolves.toBeUndefined();
+    await expect(verifyStageLease(false, undefined, "home")).resolves.toBeUndefined();
   } finally {
     vi.unstubAllGlobals();
     await rm(dir, { recursive: true, force: true });

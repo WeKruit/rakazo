@@ -604,7 +604,7 @@ async function runClaudeQuery(
         });
       while (queue.length) {
         const next = queue.shift()!;
-        if (requireLease) await verifyStageLease(true, endpoint.stageGateway);
+        if (requireLease) await verifyStageLease(true, endpoint.stageGateway, key.spaceId);
         yield next;
         if (next.uuid) {
           inputWritten.get(next.uuid)?.();
@@ -682,7 +682,7 @@ async function runClaudeQuery(
       notify: (threadId, seq) => deps.projection.events.notify(threadId, seq),
     });
     const endpoint = peer;
-    await verifyStageLease(config.requiresStageLease, endpoint.stageGateway);
+    await verifyStageLease(config.requiresStageLease, endpoint.stageGateway, key.spaceId);
     if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
     const savedCard = card as ClaudeCardCheckpoint | null;
     const deferred =
@@ -760,7 +760,7 @@ async function runClaudeQuery(
       const reply = closingText?.text ?? replyMessage(replyOutput);
       if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
       const judge = await deps.load.judge?.resolve().catch(() => undefined);
-      if (judge) await endpoint.stageGateway?.reserveReplyCheck?.();
+      if (judge) await endpoint.stageGateway?.reserveReplyCheck?.(key.spaceId);
       const p = await judge?.yes(CHOICE_IN_TEXT_QUESTION, { reply }).catch(() => undefined);
       getLogger().info("recruiting.reply_choice.checked", { runId: run?.id, p });
       if (p === undefined || p < CHOICE_IN_TEXT_THRESHOLD) return undefined;

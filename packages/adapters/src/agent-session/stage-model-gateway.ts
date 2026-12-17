@@ -39,11 +39,12 @@ export async function sessionOwner(
 export async function verifyStageLease(
   required: boolean,
   gateway: Awaited<ReturnType<typeof stageModelGateway>>,
+  spaceId: string,
 ) {
   if (!required) return;
   if (!gateway?.reserveReplyCheck || !gateway.revalidate)
     throw new Error("Missing Stage model enrollment.");
-  await gateway.revalidate();
+  await gateway.revalidate(spaceId);
 }
 
 /** A release operator enrolls fresh synthetic accounts before their first SDK session. */
@@ -54,8 +55,8 @@ export async function stageModelGateway(
   | {
       baseUrl: string;
       token: string;
-      revalidate?: () => Promise<void>;
-      reserveReplyCheck?: () => Promise<void>;
+      revalidate?: (spaceId: string) => Promise<void>;
+      reserveReplyCheck?: (spaceId: string) => Promise<void>;
     }
   | undefined
 > {
@@ -122,16 +123,19 @@ export async function stageModelGateway(
   };
   // An SDK process may serve several turns. Pin this actor and this generation even
   // if a replacement route points to another live proxy on the same container.
-  const revalidate = async () => {
-    const [current, pin, generation] = await Promise.all([
+  const revalidate = async (spaceId: string) => {
+    const [current, pin, spacePin, generation] = await Promise.all([
       readFile(marker, "utf8"),
       readFile(join(marker + ".claim", "binding"), "utf8"),
+      readFile(join(marker + ".claim", "space"), "utf8"),
       readFile(join(root, shared.lease, "route.json"), "utf8"),
     ]);
     const age = Date.now() - shared.started;
     if (
       current !== contents ||
       pin !== digest ||
+      !spaceId ||
+      spacePin !== createHash("sha256").update(JSON.stringify([digest, spaceId])).digest("hex") ||
       generation !== JSON.stringify(shared) ||
       age < 0 ||
       age >= 45 * 60_000
@@ -142,8 +146,8 @@ export async function stageModelGateway(
   return {
     ...gateway,
     revalidate,
-    reserveReplyCheck: async () => {
-      await revalidate();
+    reserveReplyCheck: async (spaceId) => {
+      await revalidate(spaceId);
       await check("/lease-reply-check", "POST");
     },
   };
