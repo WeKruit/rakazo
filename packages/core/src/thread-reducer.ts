@@ -170,7 +170,7 @@ export function currentReplyDraft(
     )
   )
     return null;
-  const last = latestExchange(thread.messages);
+  const last = latestDraftExchange(thread.messages);
   if (last?.role !== "bot" || !last.runId) return null;
   const asks = last.blocks.filter((block) => block.kind === "ask");
   const ask = asks[0];
@@ -226,13 +226,34 @@ export function currentReplyDraft(
   return { messageId: last.id, text: suggestion.text };
 }
 
-function latestExchange(messages: LiveThread["messages"]) {
-  return messages.findLast(
-    (message) =>
-      !message.internal &&
-      (message.role === "user" || message.role === "bot") &&
-      !message.id.startsWith("progress:"),
-  );
+type DraftMessage = {
+  id: string;
+  role: string;
+  botId?: string | null;
+  runId?: string | null;
+  internal?: boolean;
+  blocks?: unknown;
+  piEntryId?: string | null;
+};
+
+/** finishRun may append a work summary without an SDK answer after the actual reply. */
+export function isDraftWorkSummary(message: DraftMessage) {
+  return message.role === "bot" && !!message.runId && !!message.botId && !message.piEntryId &&
+    Array.isArray(message.blocks) && message.blocks.length > 0 &&
+    message.blocks.every((block) => block?.kind === "steps" && Array.isArray(block.steps));
+}
+
+/** Only pass a trailing tool summary belonging to this exact bot and run. */
+export function latestDraftExchange<T extends DraftMessage>(messages: readonly T[]): T | undefined {
+  let summary: T | undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.internal || message.id.startsWith("progress:") ||
+      (message.role !== "user" && message.role !== "bot")) continue;
+    if (summary && (message.runId !== summary.runId || message.botId !== summary.botId)) return;
+    if (!isDraftWorkSummary(message)) return message;
+    summary = message;
+  }
 }
 
 /** Run ends and input pauses: the points where clients used to re-read the whole thread. */
@@ -427,7 +448,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     if (event.threadId !== prev.threadId || !event.runId || !text) return prev;
     const messageId = typeof payload.messageId === "string" ? payload.messageId : undefined;
     if (messageId) {
-      const latest = latestExchange(prev.messages);
+      const latest = latestDraftExchange(prev.messages);
       if (latest?.id !== messageId || latest.runId !== event.runId || latest.role !== "bot")
         return { ...prev, cursor };
     }
