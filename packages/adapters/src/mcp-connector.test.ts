@@ -5319,6 +5319,44 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(f.state.campaign.status).toBe(0);
   });
 
+  it("emails a guest on the role's booked interview on its own, never as a campaign lead", async () => {
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    const lookups = await f.prisma.$queryRaw();
+    // Only hm@example.test is a guest on one of this role's saved, booked interviews.
+    f.prisma.$queryRaw.mockImplementation(async (...query: unknown[]) => {
+      const sql = JSON.stringify(query);
+      if (sql.includes("recruiting_interview_events"))
+        return sql.includes("hm@example.test") ? [{ found: 1 }] : [];
+      return sql.includes("rakazo_account_plan") ? [UNLIMITED_PLAN] : lookups;
+    });
+    f.state.requests.length = 0;
+    const email = { subject: "Brief: Ada at 4:00 PM", body: "Résumé and three fit points" };
+    const unconfirmed = await f.run("email_interview_guests", { to: ["hm@example.test"], ...email });
+    expect((unconfirmed[0] as { message: string }).message).toMatch(/only from its confirmation card/);
+    const from = "team@example.test";
+    const stranger = await f.run("email_interview_guests", { to: ["x@example.test"], ...email, from });
+    expect((stranger[0] as { message: string }).message).toMatch(
+      /x@example.test is not a guest on this role's booked interview/,
+    );
+    const sent = await f.run("email_interview_guests", { to: ["hm@example.test"], ...email, from });
+    const out = f.result(sent);
+    expect(out).toMatchObject({ to: ["hm@example.test"], subject: email.subject });
+    // One provider send; no lead added, so none of the candidates' follow-ups reach the guest.
+    expect(f.state.requests.filter((r) => r.method !== "GET")).toEqual([
+      {
+        method: "POST",
+        path: "/api/v2/emails/test",
+        body: {
+          eaccount: from,
+          to_address_email_list: "hm@example.test",
+          subject: email.subject,
+          body: { html: expect.stringContaining("Résumé and three fit points") },
+        },
+      },
+    ]);
+  });
+
   it("changes a sending role's emails only through change_role_emails", async () => {
     const f = fixture();
     await f.run("ensure_role_campaign", { role_id: "role-1" });
