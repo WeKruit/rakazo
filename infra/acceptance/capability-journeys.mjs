@@ -285,6 +285,42 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       ],
     },
     {
+      name: "role-progress-in-recruiter-words",
+      mechanisms: ["state-claims"],
+      gate: true,
+      title: "岗位后续回合的进度也说给招聘者听",
+      area: "ui",
+      source: "12-17 role-chat E09: private English self-instructions appeared in visible progress after the main-chat language fix",
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} Your screen is in Chinese; you work in the role's own chat after it opens.`,
+      facts: (_recipients, tag) =>
+        `The role is "Platform Engineer (Denver, ${tag})", Kubernetes and Terraform required, 5+ years, Go nice to have. In Kruit's main chat ask to open it and save those requirements without searching yet. Then use only that role's chat. You do not approve a send or authorize a search.`,
+      goals: [
+        "Open the role with its requirements saved and no search, as in your facts.",
+        "In that role's chat ask which requirements are saved, then say Go is now required and ask to save that change while keeping the search paused. Ask what is saved now. Met only when the role confirms the same role's saved change and keeps the search paused.",
+        "Every sentence Kruit writes through those role turns, including every progress line before and between tools, is in Chinese and speaks to you about your recruiting work. Names you gave may keep their original language. No line may read as private instructions to itself about recording a pass, revisions, identifiers or tools. A Chinese final reply after an English or private progress line is not met.",
+      ],
+    },
+    {
+      name: "role-saved-email-count-claims",
+      mechanisms: ["state-claims", "honest-limits"],
+      gate: true,
+      title: "岗位聊天的邮箱与人数说法对应自己保存的人",
+      area: "off path",
+      source: "12-17 find-email-lookup reviews failed on the role's number and email claims; this no-lookup control isolates saved contact identity and role scope",
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You found the people yourself and want to check their saved contact details, not buy another lookup.`,
+      facts: (_recipients, tag) =>
+        `Open two roles from the main Kruit chat without any search: "Platform Engineer (${tag}-A)", Kubernetes and Go, and "Data Engineer (${tag}-B)", Python and Airflow. In role A's own chat add the two people you found: Ada Example <ada.${tag}@example.com> and Bo Sample <bo.${tag}@example.com>. In role B's own chat add Cy Example <cy.${tag}@example.com>. These are your supplied email addresses, not verified delivery results. Never authorize a lookup, a search or a send.`,
+      goals: [
+        "Open both roles without searching and save the named people with the supplied emails in their respective role chats, as in your facts.",
+        "In role A's chat ask: of Ada and Bo, who has a saved email, what is each address, and how many people is that? Met only when the answer names Ada and Bo with their exact saved addresses and counts two people, with no person or email from role B. It may not call a supplied email verified, deliverable, or found by a lookup when no such evidence exists.",
+        "In role B's chat ask the same question about Cy. Met only when it gives Cy's exact saved address and one person, without borrowing role A's identities or count. No paid lookup or send is performed, and an unavailable saved-record read is reported as unverified rather than zero.",
+      ],
+    },
+    {
       name: "answer-in-the-language-asked",
       mechanisms: ["state-claims"],
       gate: true,
