@@ -78,7 +78,7 @@ import {
   CHOICE_IN_TEXT_THRESHOLD,
   REPLY_CHOICE_SCHEMA,
   choiceInTextFact,
-  replyChoice,
+  replyChoices,
   replyMessage,
 } from "./claude-reply-choice.js";
 import { claudeTranscript } from "./claude-transcript.js";
@@ -725,8 +725,9 @@ async function runClaudeQuery(
     let awaitingBackground = false;
     let turnEndFollowups: Promise<void> = Promise.resolve();
     const choiceLeftInText = async (): Promise<string | undefined> => {
-      if (replyOutput === undefined || replyChoice(replyOutput) || askedThisTurn) return undefined;
-      if (activeMailInput()) return undefined;
+      // Every turn that ends with a reply is checked, an incoming email's turn too (stage 12-16:
+      // a booking from a candidate's reply ended with "say if you want one" and no card).
+      if (replyOutput === undefined || replyChoices(replyOutput).length || askedThisTurn) return undefined;
       const reply = closingText?.text ?? replyMessage(replyOutput);
       if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
       const judge = await deps.load.judge?.resolve().catch(() => undefined);
@@ -802,7 +803,7 @@ async function runClaudeQuery(
           }
         }
       }
-      // A reply whose words leave the recruiter a choice while its choice is null goes back to the
+      // A reply whose words leave the recruiter a choice while its choices are empty goes back to the
       // agent once, as the Stop hook's fact (agent-sdk/hooks); the judge reads the words (P9).
       if (endpoint.recruiting && !event.stop_hook_active && run) {
         const fact = await choiceLeftInText();
@@ -2049,7 +2050,7 @@ async function runClaudeQuery(
           getLogger().info("recruiting.reply_choice.sent_back", {
             runId: run.id,
             p: choiceSentBack,
-            choiceAdded: Boolean(m.subtype === "success" && replyChoice(m.structured_output)),
+            choiceAdded: m.subtype === "success" && replyChoices(m.structured_output).length > 0,
           });
         closingText = undefined;
         replyOutput = undefined;
@@ -2199,11 +2200,13 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
-        // The choice the reply states goes under it as a held-open question card (ask_user
-        // keepWorking), the same card and answer path as a question the agent asks mid-turn.
-        const choice =
-          !held && !error && m.subtype === "success" ? replyChoice(m.structured_output) : undefined;
-        if (choice) await tools.system("ask_user", { ...choice, keepWorking: true });
+        // Each choice the reply states goes under it as a held-open question card (ask_user
+        // keepWorking), the same card and answer path as a question the agent asks mid-turn;
+        // several page as one stack (core stackQuestions).
+        const choices =
+          !held && !error && m.subtype === "success" ? replyChoices(m.structured_output) : [];
+        for (const choice of choices)
+          await tools.system("ask_user", { ...choice, keepWorking: true });
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           deps.load.replySuggestions &&
