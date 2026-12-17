@@ -728,3 +728,5 @@ that repeats into the existing line instead of adding another.
 - 2026-12-16: Kruit's new watch skill never reached Kruit (its conversation listed no skills at all since 12-14), and branch plays where Kruit "didn't load the skill" were read as a model choice. Rule: when an agent does not use a skill, first check the session's prompt snapshot lists it, then judge the behaviour.
 
 - 2026-12-16: a question stack sent each pick as its own answer, so three picks became three agent turns and three forwards from the main chat (stage 473d5bd3). Answers the recruiter gives together reach the agent as one message, as AskUserQuestion returns several answers at once.
+
+- 2026-12-17: "today at 8:35 PM Pacific" was booked on the next day, because the per-turn clock listed the week in UTC dates while the recruiter's evening was already tomorrow in UTC. A date the agent reads states it on the recruiter's own clock when their zone is known.
