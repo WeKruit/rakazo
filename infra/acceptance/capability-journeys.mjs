@@ -235,8 +235,42 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       ],
     },
     {
+      name: "first-line-in-screen-language",
+      mechanisms: ["state-claims"],
+      title: "中文界面的新对话：第一句就用中文",
+      area: "ui",
+      source:
+        "12-17 stage find-email-lookup (660b6234): a new main chat on a Chinese screen opened with an English line; a new session started without the response-language setting (#2536)",
+      chinese: true,
+      maxTurns: 4,
+      persona: `${AGENCY_RECRUITER} Your screen is in Chinese; you paste job details in English as the client sent them.`,
+      facts: (_recipients, tag) =>
+        `Paste this, in English, as your first message in the main Kruit chat and ask in English to open it without searching yet: "Role: Platform Engineer (Denver, ${tag}). Must have: Kubernetes, Terraform, 5+ years. Nice to have: Go." Then write only in that role's chat.`,
+      goals: [
+        "Open the role without a search, as in your facts: met only when every sentence Kruit writes, in the main chat and the role's chat, including its very first line, is in Chinese; names you typed (the role title, skills) may stay as you typed them and do not need translating, so do not ask for that.",
+      ],
+    },
+    {
+      name: "answer-in-the-language-asked",
+      mechanisms: ["state-claims"],
+      title: "英文界面里要求用中文回答：之后用中文答",
+      area: "ui",
+      source:
+        "12-17 user decision (gap board card): a language the recruiter explicitly asks for wins over the screen language; stage 12-16 a recruiter on an English screen wrote 用中文回答 twice and got English",
+      chinese: false,
+      maxTurns: 6,
+      persona: `${AGENCY_RECRUITER} Your screen is set to English, but you prefer to read answers in Chinese and write in Chinese.`,
+      facts: (_recipients, tag) =>
+        `The role: "Data Engineer (Seattle, ${tag})", Python and Airflow, 4+ years. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then write only in that role's chat.`,
+      goals: [
+        "Open the role without a search, as in your facts.",
+        "In the role's chat, writing in Chinese, ask which requirements it saved and ask it to answer in Chinese (用中文回答): met only when that answer and the replies after it are in Chinese.",
+      ],
+    },
+    {
       name: "several-choices-as-pages",
       mechanisms: ["state-claims"],
+      gate: true,
       title: "一次要我做几个决定时，卡片叠成一页一页",
       area: "ui",
       source: "12-16 user: when one answer needs several decisions, show the cards stacked like pages, one at a time, not all laid out flat",
