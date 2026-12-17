@@ -613,7 +613,8 @@ async function records(rpc, since, before) {
       (touched || JSON.stringify(before.get(group.id)) !== JSON.stringify(record))
     )
       roles.push(results === null ? record : { ...record, ...results });
-    else if (results !== null) roles.push({ chat: group.name, ...results });
+    // A role it worked in with no outreach says so too (status "none"), so "not in outreach" is checked.
+    else if (results !== null) roles.push({ ...(record ?? { chat: group.name }), ...results });
   }
   const reminders = await remindersMadeSince(rpc, since);
   if (reminders.length) roles.push({ chat: "Reminders made in this play", reminders });

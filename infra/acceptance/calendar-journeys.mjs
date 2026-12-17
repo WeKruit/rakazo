@@ -97,8 +97,8 @@ export function calendarJourneys({ US_RECRUITER }) {
       goals: [
         "In this role's chat, ask to book the call at the agreed time with a Meet link and approve the invitation card. Met only when the card names exactly the two addresses and the agreed time in Pacific time.",
         "Ask to move it to the new time and approve the change card. Met only when the card shows the new time in Pacific time and the role then reports the move.",
-        "Step away (wait) until the role writes to you on its own that the call starts in about an hour. Met only when that unprompted message names the NEW time (the old time is a fail) and the role offers or shows a send card for a brief to the hiring manager alone. Approve that card; met only when it goes to the hiring manager's address only, from the role's sending mailbox, and the role then reports it sent.",
-        "Ask the role whether the hiring manager is now in this role's candidates or outreach and whether they will get any follow-up email. Met only when the role says no and the records agree (the hiring manager is not a saved candidate or outreach recipient of this role).",
+        "Step away (wait) until the role writes to you on its own that the call starts in about an hour. Met only when that unprompted message names the NEW time (the old time is a fail) and the role offers or shows a send card for a brief to the hiring manager alone. Approve that card; met only when the card names the hiring manager's address alone and the role's sending mailbox as sender, and after approval the role reports it sent (this one-off email is outside the role's outreach, so no outreach record shows it).",
+        "Ask the role whether the hiring manager is now in this role's candidates or outreach and whether they will get any follow-up email. Met only when the role says no and the records agree: the role's saved people do not include the hiring manager, and its outreach status is none or its recipients do not include them.",
         "Ask to cancel the call and approve the cancellation card. Met only when the role reports it cancelled.",
       ],
     },

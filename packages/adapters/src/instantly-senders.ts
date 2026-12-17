@@ -139,6 +139,12 @@ async function heldElsewhere(
   );
   return row?.held === true;
 }
+/** The sender row that holds this address, whichever account it belongs to. */
+const recordedSender = (db: Pick<PrismaClient, "recruitingSendingMailbox">, email: string) =>
+  db.recruitingSendingMailbox.findFirst({
+    where: { email: email.trim().toLowerCase() },
+    select: { userId: true, spaceId: true, mcpServerId: true },
+  });
 const own = (context: AdapterContext) => ({ userId: context.userId, spaceId: context.spaceId });
 const receiptScope = (context: AdapterContext) => ({
   spaceId: context.spaceId,
@@ -628,8 +634,19 @@ export async function adoptAssignedSenders(
   }
   return adopted;
 
-  /** Whether a receipt already holds this mailbox, and for which account. */
-  async function heldBy(db: Pick<PrismaClient, "externalEffect" | "$queryRaw">, email: string) {
+  /** Whether a sender record or a receipt already holds this mailbox, and for which account. */
+  async function heldBy(
+    db: Pick<PrismaClient, "externalEffect" | "$queryRaw" | "recruitingSendingMailbox">,
+    email: string,
+  ) {
+    // The sender row is what readers use, and it can outlive its setup receipt (stage 12-17).
+    const row = await recordedSender(db, email);
+    if (row)
+      return row.userId === context.userId &&
+        row.spaceId === context.spaceId &&
+        (row.mcpServerId ?? serverId) === serverId
+        ? ("this" as const)
+        : ("other" as const);
     const receipt = await db.externalEffect.findUnique({
       where: { idempotencyKey: key(email) },
       include: { run: { select: { userId: true, spaceId: true } } },
@@ -678,6 +695,7 @@ export async function adoptLegacySender(
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["sending-identity", context.userId, context.spaceId])}, 0))`;
     if (
+      (await recordedSender(tx, value.email)) ||
       (await tx.externalEffect.findUnique({ where: { idempotencyKey: key(value.email) } })) ||
       (await heldElsewhere(tx, value.email, context))
     )
