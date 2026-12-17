@@ -351,7 +351,15 @@ export async function actionReplyTimes(rpc, since, action) {
     const messages = await during(groupId);
     replies.push(...messages);
     for (const ref of action.filter((item) => item.groupId === groupId)) {
-      if (ref.cardId) sources.add(ref.cardId);
+      if (ref.cardId) {
+        sources.add(ref.cardId);
+        // A card whose paused call had ended takes the answer as the recruiter's message replying
+        // to the card (threads/answer, closed ask), and the reply then names that message (t16
+        // open-role-save-requirements #1, 12-16: the count card's answer was never linked).
+        for (const m of messages)
+          if (m.role === "user" && m.replyToMessageId === ref.cardId && Date.parse(m.createdAt) >= since)
+            sources.add(m.id);
+      }
       if (Number.isInteger(ref.seq)) {
         const userMessage = messages.find((m) => m.seq === ref.seq && m.role === "user" && !handoff(m) && !m.internal);
         if (userMessage) ref.messageId = userMessage.id;
@@ -669,8 +677,8 @@ export function recruiterFile(name, lines) {
     : { name, mimeType: "application/pdf", buffer: pdf(lines) };
 }
 
-/** `uiLocale` is the language the recruiter's screen shows, which the web composer sends with each message. */
-export async function send(rpc, groupId, text, file, uiLocale) {
+/** `uiLocale` is the language the recruiter's screen shows and `timeZone` the device's zone; the web composer sends both with each message. */
+export async function send(rpc, groupId, text, file, uiLocale, timeZone) {
   const busy = await working(rpc, groupId);
   // Same calls the web composer makes for an attachment: upload it, then send it with the text.
   const upload = file && recruiterFile(file.name, file.lines);
@@ -691,6 +699,7 @@ export async function send(rpc, groupId, text, file, uiLocale) {
     addressing: "coordinator",
     text,
     ...(uiLocale ? { uiLocale } : {}),
+    ...(timeZone ? { timeZone } : {}),
     ...(artifactIds ? { artifactIds } : {}),
     ...(busy ? { interrupt: true } : {}),
   });

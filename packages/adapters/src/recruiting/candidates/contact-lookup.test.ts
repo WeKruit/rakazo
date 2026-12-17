@@ -76,7 +76,7 @@ describe("findEmails", () => {
     expect(result.people[2]!.lookups).toEqual([
       { source: 1, outcome: "not_found" },
       { source: 2, outcome: "not_found" },
-      { source: 3, outcome: "failed", detail: "no credits left" },
+      { source: 3, outcome: "failed", detail: "no credits left; its answer: {}" },
     ]);
     // Ada was found first, so only Bo and Cy reach the next source; only Cy reaches the last.
     expect(calls.filter((call) => call.includes("contactout"))).toHaveLength(2);
@@ -364,7 +364,7 @@ describe("findEmails", () => {
     );
     expect(result.people[0]!.lookups).toEqual([{ source: "saved", outcome: "found" }]);
     expect(result.people[1]!.lookups).toEqual([
-      { source: 1, outcome: "failed", detail: "request failed" },
+      { source: 1, outcome: "failed", detail: "request failed: network down" },
       { source: 2, outcome: "skipped", detail: "not configured" },
       { source: 3, outcome: "skipped", detail: "not configured" },
     ]);

@@ -748,6 +748,12 @@ describe("buildApprovalAskBlock", () => {
       { oneTimeOnly: true },
     );
     expect(block.text).toBe("Confirm interview cancellation → Ethan Park");
+    // "Cancel" on a cancellation card read as the cancellation itself (stage play, 12-16).
+    const sent = buildApprovalAskBlock("event-cancel", "mcp__google-calendar__delete_event", { eventId: "event-1" }, [], {
+      oneTimeOnly: true,
+      emailSend: true,
+    });
+    expect(sent.actions?.map((action) => action.label)).toEqual(["Cancel interview", "Keep interview"]);
     expect(block.detail).toBe(
       [
         "Cancel: Interview, Tue, Dec 1, 2026, 2:00 PM CST (America/Chicago)",
@@ -755,6 +761,26 @@ describe("buildApprovalAskBlock", () => {
         "",
         "Ask the calendar to notify external guests only.",
       ].join("\n"),
+    );
+    const inRecruiterZone = buildApprovalAskBlock(
+      "event-cancel",
+      "mcp__google-calendar__delete_event",
+      {
+        eventId: "event-1",
+        recruiterTimeZone: "America/Los_Angeles",
+        originalEvent: {
+          summary: "Interview",
+          start: "2026-12-01T20:00:00.000Z",
+          end: "2026-12-01T20:30:00.000Z",
+          timeZone: "America/Chicago",
+          attendees: [{ email: "ethan@candidate.example.test" }],
+        },
+      },
+      [],
+      { oneTimeOnly: true },
+    );
+    expect(inRecruiterZone.detail).toContain(
+      "Cancel: Interview, Tue, Dec 1, 2026, 12:00 PM PST (America/Los_Angeles)",
     );
   });
 

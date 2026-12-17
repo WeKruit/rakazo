@@ -15,6 +15,13 @@ type Row = Record<string, unknown>;
 const record = (value: unknown): Row | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Row) : undefined;
 
+const GUEST_EMAIL: Record<string, string> = {
+  ALL: "Google Calendar emails this to every guest; it returns no delivery record.",
+  EXTERNAL_ONLY:
+    "Google Calendar emails this to guests outside the organizer's domain only; it returns no delivery record.",
+  NONE: "No guest email was requested.",
+};
+
 /** Keep the source event intact for booking verification. The SDK receives the provider's
  * attendee roles and RSVPs alongside the notification scope of this particular call.
  * Calendar returns an Event resource, which has no per-recipient dispatch or delivery records.
@@ -68,8 +75,16 @@ export function googleCalendarToolResult(
         ) ?? null,
       ...(event.attendeesOmitted === true ? { attendeesOmitted: true } : {}),
     },
-    ...(read ? {} : { requestedNotificationLevel: args.notificationLevel ?? "provider_default" }),
-    notificationOutcome: "The calendar reports neither sending nor delivery of any guest notification.",
+    ...(read
+      ? {}
+      : {
+          requestedNotificationLevel: args.notificationLevel ?? "provider_default",
+          // What Google Calendar does for this setting (Events sendUpdates); it returns no
+          // per-guest delivery record.
+          guestEmail:
+            GUEST_EMAIL[String(args.notificationLevel)] ??
+            "The calendar's default guest-email setting applied; it returns no delivery record.",
+        }),
   };
   return {
     ...result,

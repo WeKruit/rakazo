@@ -489,7 +489,11 @@ export function compactRoleState(chat, progress, people) {
               .map((key) => [key, people[key]]),
           ),
           shownInChat: people.shownInChat,
-          verifiedNotShownInChat: people.qualifyingNotShownInChat,
+          // During the first-ten review hold the counted people not in chat are held in Results by
+          // design, so they are named as held, not as unposted (s21 screenshot #1 12-16).
+          ...(progress?.awaitingFirstTenReview
+            ? { heldInResultsUntilReview: people.qualifyingNotShownInChat }
+            : { verifiedNotShownInChat: people.qualifyingNotShownInChat }),
         }
       : {}),
   };
@@ -752,4 +756,55 @@ export function unfinishedFindGoal(journey, outcome) {
   // Not settled at the cap: still searching, or still changing between runs.
   const timedOut = outcome.requestSettle?.settled === false;
   return timedOut && !(outcome.verifiedNotShownInChat > 0) ? [journey.finishGoal] : [];
+}
+
+/**
+ * The outside services the product calls. Development standard 11: each is proven only by a play
+ * that reached the real provider on the shared stage; an emulator, fixture or loopback service is
+ * never that proof (user 12-16: the calendar emulator passed while real Google booking failed).
+ */
+export const INTEGRATIONS = Object.freeze([
+  "people_search",
+  "judge",
+  "contact_lookup",
+  "email",
+  "calendar",
+  "page_reader",
+]);
+
+/**
+ * The integrations a journey reaches, from what it already declares: a paid search or required
+ * search evidence reaches the people search and its judge, a found email the contact lookup, sends
+ * the email service, a booking the calendar; `integrations` names any other (the page reader).
+ */
+export function journeyIntegrations(journey) {
+  return [
+    ...new Set([
+      // A paid journey searches, except one whose only paid step is the contact lookup.
+      ...((journey.paid && !journey.foundEmail) || journey.requiresSearchEvidence
+        ? ["people_search", "judge"]
+        : []),
+      ...(journey.foundEmail ? ["contact_lookup"] : []),
+      ...(journey.sends ? ["email"] : []),
+      ...(journey.calendar ? ["calendar"] : []),
+      ...(journey.integrations ?? []),
+    ]),
+  ];
+}
+
+/**
+ * Per integration, whether a play reached the real provider and passed: "proven", "failed", or
+ * "not run" when no play that ran reached it on a real deployment. `rows` are the run's plays
+ * (scenario, pass, infra); `real` is false on a loopback backend, where every service is emulated.
+ */
+export function integrationCoverage(journeys, rows, real) {
+  const coverage = Object.fromEntries(INTEGRATIONS.map((name) => [name, "not run"]));
+  if (!real) return coverage;
+  for (const row of rows.filter((item) => !item.infra)) {
+    const journey = journeys.find((item) => item.name === row.scenario);
+    for (const name of journey ? journeyIntegrations(journey) : [])
+      if (name in coverage && coverage[name] !== "failed")
+        coverage[name] = row.pass ? "proven" : "failed";
+  }
+  return coverage;
 }

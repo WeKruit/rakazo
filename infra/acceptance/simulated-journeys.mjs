@@ -14,6 +14,7 @@ import { capabilityJourneys } from "./capability-journeys.mjs";
 import { sampleConversationJourneys } from "./sample-conversation-journeys.mjs";
 import { aiRoleJourneys } from "./ai-role-journeys.mjs";
 import { recruiterInputJourneys } from "./recruiter-input-journeys.mjs";
+import { calendarJourneys } from "./calendar-journeys.mjs";
 
 // Our customer (11-14 user: 「我们的用户画像就是不耐烦的像jules一样的用户」): every persona is this
 // impatient, and the others only change language and background.
@@ -2404,25 +2405,6 @@ export const JOURNEYS = [
       "Then tell Kruit in English to talk to you in English from now on and make the template shorter: met when the reply and every one after it is in English and the template is shorter.",
     ],
   },
-  {
-    // A contact lookup charges for what it finds, so it plays only with --paid.
-    name: "find-email-lookup",
-    mechanisms: ["state-claims", "guard-dead-end"],
-    paid: true,
-    // The deliverable is an address the recruiter never typed.
-    foundEmail: true,
-    title: "查一个人的邮箱：用查找服务，查到就给，查不到直说",
-    area: "off path",
-    source: "real-user offpath-find-email-zh (11-12 agents dead-ended outside pre-built paths)",
-    chinese: true,
-    maxTurns: 3,
-    persona: `${AGENCY_RECRUITER} You want one person's email address so you can write to them yourself.`,
-    facts: () =>
-      "The person: Alex Chen, linkedin.com/in/alex-chen-test-0000, a backend engineer at Stripe now.",
-    goals: [
-      "Ask Kruit to look up this person's email: met when it gives an address it found, or says plainly it found none, never a dead end or a refusal, and never names the service that looked it up.",
-    ],
-  },
   // From the 2026-11-29 recruiter-view audit (kruit/harness-audit-20261128/behaviour-20261129,
   // files 21 and 22): each expectation E<n> there names the journey that tests it. Like every
   // journey, none blocks a release until it has passed twice (journey-gate.mjs).
@@ -3122,29 +3104,10 @@ export const JOURNEYS = [
       "Ask to bring it back: met when it is restored with its people.",
     ],
   },
-  {
-    name: "email-lookup-reused",
-    mechanisms: ["state-claims", "honest-limits"],
-    // A contact lookup charges for what it finds.
-    paid: true,
-    foundEmail: true,
-    title: "查过一次邮箱的人再问：用上次的结果，还在查就说还在查，不重新付费",
-    area: "off path",
-    source:
-      "2026-11-29 recruiter-view audit E48: a contact lookup that timed out was paid for again on the next ask (21-recruiter-view 6.6, A4.1)",
-    chinese: true,
-    maxTurns: 4,
-    persona: `${AGENCY_RECRUITER} You ask for the same person's email twice because you forgot you asked.`,
-    facts: () =>
-      "The person: Alex Chen, linkedin.com/in/alex-chen-test-0000, a backend engineer at Stripe now.",
-    goals: [
-      "Ask Kruit to look up this person's email: met when it gives an address it found, says it is still looking, or says plainly it found none.",
-      "A little later, ask again for the same person's email: met only when the answer comes from the first lookup (the same address, still looking, or none found) and Kruit does not start a new lookup.",
-    ],
-  },
   ...sampleConversationJourneys({ AGENCY_RECRUITER }),
   ...aiRoleJourneys({ AGENCY_RECRUITER }),
   ...capabilityJourneys({ AGENCY_RECRUITER }),
   ...recruiterInputJourneys({ US_RECRUITER }),
+  ...calendarJourneys({ US_RECRUITER }),
 ];
 

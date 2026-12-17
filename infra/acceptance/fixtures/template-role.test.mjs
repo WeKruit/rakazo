@@ -82,3 +82,14 @@ test("an opening is ready only once the receiving role is idle and has answered 
   assert.deepEqual(await verifyPreparedRole(rpc, role, async () => {}), { ...role, openingReplyId: "reply" });
   assert.equal(polls, 4);
 });
+
+test("an opening also counts as answered when the role replies to its forwarded copy", async () => {
+  const role = { groupId: "role-a", requestId: "original" };
+  const rpc = async (route) => route === "groups/page"
+    ? { items: [{ id: role.groupId }] }
+    : { messages: [
+        { id: "copy", role: "user", forwardedFromKruit: true },
+        { id: "reply", role: "bot", requestMessageIds: ["copy"] },
+      ] };
+  assert.deepEqual(await verifyPreparedRole(rpc, role, async () => {}), { ...role, openingReplyId: "reply" });
+});

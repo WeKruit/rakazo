@@ -110,6 +110,8 @@ function approvalActionLabel(
   if (id === "allow" && fallback === "Open role")
     return t({ message: "Open role", context: "opens a new role" });
   if (id === "deny" && fallback === "Not now") return t`Not now`;
+  if (id === "allow" && fallback === "Cancel interview") return t`Cancel interview`;
+  if (id === "deny" && fallback === "Keep interview") return t`Keep interview`;
   if (outcome === "created") return t`Create space`;
   if (outcome === "cancelled") return t`Cancel`;
   if (id === "allow" && fallback === "Allow once") return t`Allow once`;

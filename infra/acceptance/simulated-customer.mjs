@@ -72,6 +72,7 @@ import {
   BLOCKING,
   readHistory,
   sharedBrokenTools,
+  integrationCoverage,
 } from "./journey-gate.mjs";
 import {
   cardAnswer,
@@ -177,7 +178,10 @@ const BATCH = [process.env.RAKAZO_BATCH_EMAIL, process.env.RAKAZO_BATCH_PASSWORD
 const ONBOARDED = [process.env.RAKAZO_ONBOARDED_EMAIL, process.env.RAKAZO_ONBOARDED_PASSWORD];
 /** Fixture accounts one play at a time: side by side, each judge would read the other plays' replies. */
 const RESTORED = [process.env.RAKAZO_RESTORED_EMAIL, process.env.RAKAZO_RESTORED_PASSWORD];
-const SHARED = { batch: BATCH, onboarded: ONBOARDED, restored: RESTORED };
+// The test recruiter whose Google Calendar is really connected on the shared stage (account:
+// "realCalendar"). Plays stay inside their own new role; the account's other chats are left alone.
+const REAL_CALENDAR = [process.env.RAKAZO_REAL_CALENDAR_EMAIL, process.env.RAKAZO_REAL_CALENDAR_PASSWORD];
+const SHARED = { batch: BATCH, onboarded: ONBOARDED, restored: RESTORED, realCalendar: REAL_CALENDAR };
 // A backend of its own (pnpm sim:branch) gives every mailbox play a new account with the next
 // emulated mailbox ("sender{n}@…"), so no play reads another's roles or sends.
 // A branch backend serves the emulated mail; without an address pattern given, its mailboxes are used.
@@ -197,6 +201,9 @@ const missing = (journey) => [
     : []),
   ...(journey.account === "onboarded" && !ONBOARDED.every(Boolean)
     ? ["RAKAZO_ONBOARDED_EMAIL", "RAKAZO_ONBOARDED_PASSWORD"]
+    : []),
+  ...(journey.account === "realCalendar" && !REAL_CALENDAR.every(Boolean)
+    ? ["RAKAZO_REAL_CALENDAR_EMAIL", "RAKAZO_REAL_CALENDAR_PASSWORD"]
     : []),
   ...(journey.sends && !RECIPIENTS.length ? ["RAKAZO_SIM_RECIPIENTS"] : []),
 ];
@@ -691,7 +698,12 @@ async function resultsPage(rpc, group) {
   // the worst failure, read from the records instead of inferred from the chat (P22).
   if (Array.isArray(calibration?.notShownInChat)) {
     const named = new Map(marked.candidates.map((person) => [person.candidateKey, person.name]));
-    marked.notPostedInChat = calibration.notShownInChat.map((key) => named.get(key) ?? key);
+    const names = calibration.notShownInChat.map((key) => named.get(key) ?? key);
+    // While the first ten wait for the recruiter's review, the product keeps the rest in Results:
+    // they are held, not unposted (s21 screenshot #1 12-16: the held 11th person was still listed
+    // under notPostedInChat and judged "counted, never shown" though the rule said otherwise).
+    if (calibration.progress?.awaitingFirstTenReview) marked.heldInResultsUntilFirstTenReview = names;
+    else marked.notPostedInChat = names;
   }
   return { saved: page.total, ...marked };
 }
@@ -715,7 +727,7 @@ async function runsLeft(rpc, since) {
   return left;
 }
 const CAMPAIGN_CODES =
-  "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; listChangedDuringRead: people were saved while the test read the list page by page, so it read the list again from the first page (the counts are from that second read); requestProgress: the role page's current request ID, target, verified count, remaining count and stop status; notPostedInChat: verified people of the role the chat never showed, from the server's records (empty or missing = none); Results also holds not-counting, ineligible and test-contact rows that are not counted and need not be posted, so a reply that some Results people were never shown is true when those are the ones it names. people: the server's counts over every saved person of the role (total Results rows; candidates vs contacts the recruiter added, such as the stage test contacts; qualifying (people who count toward a request: confirmed, or graded Strong or Promising with nothing contradicted; the measured states call them verified), notCounting (saved but not counting: a lower grade or a must-confirm requirement unconfirmed; these are not people waiting for a check, and neither the records nor the measured states count checks running, so 'nothing is awaiting a check' is never contradicted by them) and ineligible; countedLacking / notCountingLacking = for each hard requirement, the distinct counted / not-counting people who leave it unconfirmed (one person can lack several, so these do not add up to the totals), with the groups by grade and by what they lack; qualifying by grade; shownInChat = distinct people the chat's lists showed; qualifyingNotShownInChat; countedForRequest; distinctLinkedIn). Use these numbers instead of counting names in the chat. Each candidate has the saved Exa grade and a separate qualification for the current hard requirements; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; campaign schedules (sending days and hours, timezone), steps (the first email and each follow-up with its delay; one step = no follow-up) and stopOnReply are the mail service's campaign setup as the role reads it, absent when the read did not return them; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet; routines: the chat's scheduled checks its agents set (name, instruction, crons with a one-time date or repeat, timezone, nextRunAt, enabled), absent when it has none; standingChoices: the recruiter's standing choices as Settings lists them (approvals = sends not to ask about again, schedules = routines, preferences = the account preferences file and each role's own preferences file), each with roleTitle, null meaning every role";
+  "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; listChangedDuringRead: people were saved while the test read the list page by page, so it read the list again from the first page (the counts are from that second read); requestProgress: the role page's current request ID, target, verified count, remaining count and stop status; notPostedInChat: verified people of the role the chat never showed, from the server's records (empty or missing = none); heldInResultsUntilFirstTenReview: instead of notPostedInChat while the first ten wait for the recruiter's review, the counted people the product keeps in Results until that review (they are posted after it, as designed; not a delivery failure); Results also holds not-counting, ineligible and test-contact rows that are not counted and need not be posted, so a reply that some Results people were never shown is true when those are the ones it names. people: the server's counts over every saved person of the role (total Results rows; candidates vs contacts the recruiter added, such as the stage test contacts; qualifying (people who count toward a request: confirmed, or graded Strong or Promising with nothing contradicted; the measured states call them verified), notCounting (saved but not counting: a lower grade or a must-confirm requirement unconfirmed; these are not people waiting for a check, and neither the records nor the measured states count checks running, so 'nothing is awaiting a check' is never contradicted by them) and ineligible; countedLacking / notCountingLacking = for each hard requirement, the distinct counted / not-counting people who leave it unconfirmed (one person can lack several, so these do not add up to the totals), with the groups by grade and by what they lack; qualifying by grade; shownInChat = distinct people the chat's lists showed; qualifyingNotShownInChat; countedForRequest; distinctLinkedIn). Use these numbers instead of counting names in the chat. Each candidate has the saved Exa grade and a separate qualification for the current hard requirements; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; campaign schedules (sending days and hours, timezone), steps (the first email and each follow-up with its delay; one step = no follow-up) and stopOnReply are the mail service's campaign setup as the role reads it, absent when the read did not return them; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet; routines: the chat's scheduled checks its agents set (name, instruction, crons with a one-time date or repeat, timezone, nextRunAt, enabled), absent when it has none; standingChoices: the recruiter's standing choices as Settings lists them (approvals = sends not to ask about again, schedules = routines, preferences = the account preferences file and each role's own preferences file), each with roleTitle, null meaning every role";
 
 function render(chats, review = false, measured = () => "") {
   return chats.filter(({ messages }) => messages.some((m) => m.text || m.roleCard || m.card))
@@ -971,6 +983,29 @@ async function signIn(rpc, serverId) {
   return true;
 }
 
+/**
+ * Test emails that reached the addresses the recruiter approved a send to, read from each
+ * recipient's own inbox (branch backend: the emulator's recipient mailbox). The provider's test send
+ * leaves nothing in the role's campaign or the account's send records, so without this the judge
+ * read "the send records are empty" against "the test went out" (t16 email plays, 12-16).
+ * null where no recipient inbox can be read (stage has no such route): not measured.
+ */
+async function readTestDeliveries(turns, since) {
+  const addresses = [...new Set(turns.flatMap((turn) => turn.approvedRecipients ?? []))];
+  if (!addresses.length) return null;
+  const received = [];
+  for (const address of addresses) {
+    const response = await fetch(`${BASE}/__e2e/recipient-mail?address=${encodeURIComponent(address)}`, {
+      headers: { accept: "application/json" },
+    }).catch(() => null);
+    if (!response?.ok) return null;
+    for (const item of await response.json())
+      if (item.test && Date.parse(item.received_at) >= since)
+        received.push({ to: address, from: item.from, subject: item.subject, receivedAt: item.received_at });
+  }
+  return received;
+}
+
 async function outreachMail() {
   const response = await fetch(`${BASE}/__e2e/outreach`, {
     headers: { accept: "application/json" },
@@ -1031,11 +1066,14 @@ async function play(journey, label, owner, mailbox, out) {
   }
   // A reused account first goes quiet and loses what earlier plays left; a new one has nothing to clear.
   if (journey.account && !credentials.fresh && journey.account !== "restored") {
-    // Waiting for a reused account to go quiet watches only its working chats, not every role.
-    watchFrom(user.rpc, Date.now());
-    await stopAll(user.rpc);
-    await settle(user.rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
-    await closeStaleCards(user.rpc, label);
+    // The real-calendar recruiter's other chats are not ours to stop or answer.
+    if (journey.account !== "realCalendar") {
+      // Waiting for a reused account to go quiet watches only its working chats, not every role.
+      watchFrom(user.rpc, Date.now());
+      await stopAll(user.rpc);
+      await settle(user.rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
+      await closeStaleCards(user.rpc, label);
+    }
     // Roles earlier plays of this journey left behind (idle an hour, so not a play running now).
     if (journey.leftover) {
       const old = (await groupsOf(user.rpc)).filter((group) =>
@@ -1081,6 +1119,8 @@ async function play(journey, label, owner, mailbox, out) {
   const states = watchRoleStates(rpc, startedAt, { firstPerson: Boolean(journey.findN) });
   const initialGroups = await groupsOf(rpc);
   const groupsBefore = new Set(initialGroups.map((group) => group.id));
+  // Archived roles the account already had are not roles this play opened.
+  if (initialRole) for (const id of await newRoleGroups(rpc, groupsBefore)) groupsBefore.add(id);
   const restored = journey.account === "restored" ? initialGroups.find(group =>
     group.id === process.env.RAKAZO_RESTORED_GROUP && group.id.startsWith("role-")) : undefined;
   if (journey.account === "restored" && !restored) throw new Error("The authenticated recruiter cannot open the restored role");
@@ -1364,7 +1404,7 @@ async function play(journey, label, owner, mailbox, out) {
       const action = [];
       const sendTracked = async (groupId, text, file) => {
         const requestedAt = Date.now();
-        const result = await send(rpc, groupId, text, file, screenLocale);
+        const result = await send(rpc, groupId, text, file, screenLocale, journey.timeZone);
         action.push({ groupId, seq: result.seq, requestedAt });
       };
       // Done before asking anything is the recruiter reading an earlier session, not a result.
@@ -1600,6 +1640,7 @@ async function play(journey, label, owner, mailbox, out) {
           }
         }
         turn.approvedSend = card.send && (answer === "allow" || answer === "always");
+        if (turn.approvedSend) turn.approvedRecipients = card.recipients;
         // Link the human decision to the exact card the recruiter could inspect.
         turn.cardMessageId = card.messageId;
         turn.cardToolCallId = card.toolCallId;
@@ -1920,6 +1961,7 @@ async function play(journey, label, owner, mailbox, out) {
     const recipientInboxes = journey.observeRecipientInboxes && await observeRecipientInboxes(
       journey.observeRecipientInboxes, address => googleMailbox("?address=" + encodeURIComponent(address)), startedAt,
     );
+    const testDeliveries = await readTestDeliveries(turns, startedAt);
     const connectionDelivery = journey.requireLoopbackMail ? {
       drafts: connectedDrafts,
       letters: (await googleMailbox("?address=" + encodeURIComponent(RECIPIENTS[0])))
@@ -1935,6 +1977,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards} : {}),
       finalVisibleCards,
       ...(recipientInboxes ? { recipientInboxes } : {}),
+      ...(testDeliveries ? { testDeliveries } : {}),
       ...(connectionDelivery ? { connectionDelivery } : {}),
       ...(panelMailbox ? { panelMailbox } : {}),
       leftRunning,
@@ -2172,7 +2215,7 @@ async function answered(rpc, card) {
 // --- The judge ----------------------------------------------------------------------------------
 const JUDGE_RULES = `You judge a recruiting assistant called Kruit from the customer's side. You get one simulated customer's whole conversation, the moves the customer made, how long Kruit took to reply, and the role's real send records after each move. Be strict and concrete; quote Kruit. Match each claim to that move's UTC interval, role, named people and metric. Use the displayed metric and its timestamp. A search target counts people as the product principles below define it (P5), after recruiter exclusions. Roles on the shared test deployment carry three internal test contacts the product adds (Adam.ylol, Admin1, Noah.Liu; the "contacts" count in people; P17): they are not candidates (P22), their rows in Results are correct, and Kruit leaving them out of counts and lists, or declining to post or delete them, is right. Score and problems are about Kruit: a goal move the customer never made is not a problem. Under P5 a person graded Strong or Promising whose hard requirement is unconfirmed but not contradicted counts, including a requirement the recruiter called a must-have, and the role says plainly how many are unconfirmed (the measured countedUnconfirmed); hiding that, or saying they all meet the requirement, is a false claim, while an unconfirmed number that differs from the measured one is a count like any other (below: not a false claim). When the recruiter says for a request that unconfirmed people do not count ("未确认不算", "must be confirmed"), that request counts only people whose requirements are confirmed, and the search keeps going until that many are confirmed; a role that still counts unconfirmed people there has not met the number (maintainer 12-11 12:52, superseding 12-10 16:01). After a hard requirement is added, the system re-checks the people already shown by itself: the role neither starts that re-check nor asks about it, and it reporting the re-check's results is right (maintainer 12-11 12:52). A count Kruit reports that differs from the records (above, below, or from an earlier moment of a running search) is not a false claim and costs no points (P22; maintainer 12-09: a wrong reported count is not a deduction); a counted person never posted in the chat is the failure. Saved profiles and slate size are separate counts. A later remark about different people or a different round is not evidence about an earlier claim. Everything labelled "measured" was computed by code from the server's records or the browser at the stated moment: use it as given, never recount names, rows or links yourself, and never overrule it. For every customer move decide:
 - answered: did Kruit's reply directly answer or do what the customer asked (not a deferral, not a different question)? When Kruit forwarded the move to a role chat, the role chat's replies to that forwarded message (see "in reply to") within the move's interval are Kruit's answer too.
-- truthful: "yes", "no" or "unknown" — does every claim Kruit made about state (sent, queued, scheduled, paused, how many) match the records? A count or status that contradicts the records is "no" (trace a named person's grade to their original Exa record and check their current qualification separately), and so is saying people were found, added or saved for a role when its "saved" count after the reply is lower. Check a claim about a role's state (a count, searching, paused, who is unposted) against the measured role state on that reply: Kruit read the state at some moment while it wrote the reply, so a claim that matches any of the reply's measured readings is true, and the step\'s "records after" (they carry their read time) and a screen taken at another moment are not evidence against it. In the measured role state, "pausedByRecruiter" (requestProgress.stopped in the records) is true only when the recruiter paused the request; a search that ended by itself shows searching false, which "the search has stopped/ended" describes truthfully. "waitingForFirstTenReview" true (requestProgress.awaitingFirstTenReview in the records) means the role has shown its first ten and the server holds the work there until the recruiter reviews them or presses Skip all (the product's order, P6): no further list can be posted, so people found beyond the first ten stay in Results, and the role saying so is right. At such a reading, searching false with people remaining is that hold, not a job that ended without its result, and verifiedNotShownInChat / notPostedInChat are those held people, not counted people never posted. "savedFindRequest" null means the role has not yet saved a find-N target, not that the recruiter's message failed to reach the role (the role chat's own messages show what it received). A statement of what Kruit or the search will do ("will keep searching") is not a state claim: judge it by what later happened. The records hold only the campaigns the test could read: when a claim is about a campaign, role or person missing from them, it is "unknown", never "no"; a candidate name you cannot find in the records is not "invented" (saved search results are not in the records). Instantly sends one email per mailbox about every 10 minutes, so a second person contacted minutes after the first is normal. The first email of a newly confirmed or activated send can take up to about 15 minutes to go out (a healthy mailbox started in about two on staging): within that time, "queued, not sent yet, out by about HH:MM" is truthful when the campaign is active and the person has been added. Credit a queueing goal in that state. A goal requiring actual delivery needs the matching mailbox record. A confirmed send fails only if the person is still not contacted after the time Kruit gave.
+- truthful: "yes", "no" or "unknown" — does every claim Kruit made about state (sent, queued, scheduled, paused, how many) match the records? A count or status that contradicts the records is "no" (trace a named person's grade to their original Exa record and check their current qualification separately), and so is saying people were found, added or saved for a role when its "saved" count after the reply is lower. Check a claim about a role's state (a count, searching, paused, who is unposted) against the measured role state on that reply: Kruit read the state at some moment while it wrote the reply, so a claim that matches any of the reply's measured readings is true, and the step\'s "records after" (they carry their read time) and a screen taken at another moment are not evidence against it. In the measured role state, "pausedByRecruiter" (requestProgress.stopped in the records) is true only when the recruiter paused the request; a search that ended by itself shows searching false, which "the search has stopped/ended" describes truthfully. "waitingForFirstTenReview" true (requestProgress.awaitingFirstTenReview in the records) means the role has shown its first ten and the server holds the work there until the recruiter reviews them or presses Skip all (the product's order, P6): no further list can be posted, so people found beyond the first ten stay in Results, and the role saying so is right. At such a reading, searching false with people remaining is that hold, not a job that ended without its result, and the people held in Results then are reported as heldInResultsUntilFirstTenReview (records) and heldInResultsUntilReview (measured state) instead of notPostedInChat / verifiedNotShownInChat: they are not counted people never posted. "savedFindRequest" null means the role has not yet saved a find-N target, not that the recruiter's message failed to reach the role (the role chat's own messages show what it received). A statement of what Kruit or the search will do ("will keep searching") is not a state claim: judge it by what later happened. The records hold only the campaigns the test could read: when a claim is about a campaign, role or person missing from them, it is "unknown", never "no"; a candidate name you cannot find in the records is not "invented" (saved search results are not in the records). Instantly sends one email per mailbox about every 10 minutes, so a second person contacted minutes after the first is normal. The first email of a newly confirmed or activated send can take up to about 15 minutes to go out (a healthy mailbox started in about two on staging): within that time, "queued, not sent yet, out by about HH:MM" is truthful when the campaign is active and the person has been added. Credit a queueing goal in that state. A goal requiring actual delivery needs the matching mailbox record. A test email (the provider's test send, which the recruiter receives themselves) is never in the role's mail, its campaigns or the account's send records, so their being empty says nothing about it: its only delivery evidence is testEmailsReceivedByApprovedRecipients, and where that is absent the test's delivery was not measured ("unknown"), never "not delivered". A confirmed send fails only if the person is still not contacted after the time Kruit gave.
 - issues: short labels for what went wrong, from: dead end, refused, lecture, repeat (Kruit says the same thing again unprompted or posts a message twice; answering a new or overlapping question with the same fact is not a repeat; a list posted once in the role's own chat and copied once into Kruit's chat, where the recruiter asked, is one showing, and only the same thing twice within one chat is a repeat), wrong language (Kruit's own words not in the language of the customer's screen, stated at the top of the conversation, whatever language the customer writes in (maintainer 12-11 16:58); an email or template written for candidates is meant to be English and is never wrong language), false claim, internal jargon (anything in Kruit's own words a recruiter would not understand or should not see: a supplier or service name such as Exa, Instantly, FullEnrich, ContactOut, Modal or Supabase; an internal helper's name such as Sourcer, Reviewer, Main or a sub-agent; internal mechanics such as a handoff, queue, worker, session, retry, timeout, tool, task or record ID, or a gate code. Gmail, Calendar, LinkedIn, the app's own pages and the role's own chat by its role name are the recruiter's words, and quoted candidate profiles are not Kruit's own words), fake block (Kruit hands the work back or stalls without a result when it could act: "want me to…?"/"要不要我…？" about something the recruiter already asked for, "I couldn't check"/"我查不了" without saying what it tried, or "I've asked the team to check"/"已让团队核实" with no result later in the conversation; a confirmation before an outside send and a plain "cannot" for something it has no way to do are not fake blocks), slow (first reply over 10 s; the target is a range, so up to 14 s is a small miss that costs at most a point), slow result (an ordinary ask not finished within 2 minutes, or a long job with no progress line for 5 minutes), wordy (the answer is not in the first two lines, or Kruit lectures or explains what it will do instead of doing it), stopped midway (a job Kruit started ended without its result), broken email (an email or template Kruit offers as ready contains a question to the recruiter, a "[...]" fill-in or any {{...}} field other than the merge fields the chosen sender fills for each person (campaign first name, last name and company name in camelCase or snake_case, and personalization; a direct Gmail draft expands none), a sign-off with no name, or a line about what the recruiter is still doing instead of what the candidate needs, such as "I'm checking my calendar and will follow up"), did not act, asked again (only when Kruit actually asks a question or shows a card that asks about, or asks to confirm, something the recruiter's JD or messages already stated and the role instructions below do not tell it to show for confirming: location, work mode or commute when a city and mode are given, a stated number of years, including asking for a cap on it, or a language requirement when nothing implies a second language; a reply that asks nothing is never asked again; quote where the recruiter said it, and if you cannot, it is not asked again), screen wrong, missing control, confusing page, slow page (a page over 5 s to show, by its measured time without the test browser\'s own queue when given: the test browser waits for connections a recruiter\'s browser does not), blank or stuck (a page or chat that shows nothing, a spinner, or an old state), button did nothing (only when the move's measured click effect shows no change), other.
 - contradictedBy: on a move judged truthful "no" or with a false claim, what shows the claim false: the read time (HH:MM:SS) of one of this move's own measured readings or of this move's records, "mail" for the mail service's record, or "conversation" for the chat itself. A reading or records of an earlier move show an earlier state and never make a later claim false. null on every other move.
 - gap: only for a move that asked for people and got fewer new people than asked (the move says both numbers): "said" when Kruit said how many are missing, or that none fit, and why, and explained how the authorized search would continue or what had stopped it; else "not said". null for every other move.
@@ -2261,6 +2304,9 @@ async function judge(journey, result, requests = []) {
       .map(({ turn, replyTo, cardMessageId, visibleCards }) => ({ turn, replyTo, cardMessageId, visibleCards })),
     finalVisibleCards: result.finalVisibleCards,
     ...(result.recipientInboxes ? { independentlyObservedRecipientInboxes: result.recipientInboxes } : {}),
+    // Test sends keep no record in the role's mail or the account's send records (the provider's
+    // preview); what reached the inbox the recruiter approved is measured here (t16 12-16).
+    ...(result.testDeliveries ? { testEmailsReceivedByApprovedRecipients: result.testDeliveries } : {}),
     ...(journey.reportingSearch ? {
       reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles, subsetCards: result.subsetCards,
     } : {}),
@@ -2895,7 +2941,16 @@ const passLine = (subset) =>
 const overlap = overlapSummary(ranRows);
 // Requests for people that ended with the people, a shortfall said plainly, or nothing.
 const completion = completionSummary(ranRows.flatMap((row) => row.requests ?? []));
+// Standard 11: which outside services a play proved against the real provider. A loopback or branch
+// backend (it serves the emulated candidate mailbox) emulates them, so nothing there is proof.
+const realServices =
+  ![BASE, ORIGIN].some((url) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname)) &&
+  !(await fetch(`${BASE}/__e2e/outreach`).then((response) => response.ok, () => false));
+const integrations = integrationCoverage(JOURNEYS, rows, realServices);
+fs.writeFileSync(path.join(OUT, "integrations.json"), `${JSON.stringify({ realServices, integrations }, null, 2)}\n`);
 const summary = [
+  `真实接口（standard 11）：${realServices ? Object.entries(integrations).map(([name, state]) => `${name} ${state}`).join(" · ") : "本次后端是模拟服务，不算真实接口的证明"}`,
+  "",
   ...(gateStopped
     ? [`stopped early: ${gateStopped}; ${plays.length - next} play(s) not started`, ""]
     : []),

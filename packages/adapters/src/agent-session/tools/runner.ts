@@ -85,7 +85,9 @@ export function createSessionRunner(
   };
   const readDone = connectorReadDone(steps);
   const searchSaved = peopleSearchReturned(recruitingDeps);
-  const searchRequest = searchRequestSteps(recruitingDeps);
+  // What a dispatch's bookkeeping could not save, by call; the dispatch's result carries it.
+  const bookkeeping = new Map<string, string[]>();
+  const searchRequest = searchRequestSteps(recruitingDeps, bookkeeping);
   const connector: ConnectorCatalogDeps | undefined = deps.connector
     ? {
         ...connectorDeps(deps.connector),
@@ -99,36 +101,28 @@ export function createSessionRunner(
         beforeRead: async (call, tool, args) =>
           connectorReadArgs(steps)(call, tool, await searchRequest(call, tool, args)),
         async afterRead(call, read) {
-          const saved = await searchSaved(
-            call,
-            read.tool,
-            read.endpoint,
-            read.effectId,
-            read.result,
-          );
-          const done = await readDone(
-            call,
-            read.tool,
-            read.effectId,
-            read.result,
-            saved ?? read.result,
-          );
-          if (read.showMessageId) {
-            const shown = await showGmailOriginal(
-              recruitingDeps,
-              call,
-              read.showMessageId,
-              read.result,
-            );
-            if (shown) return { original: done as JsonValue, shownToRecruiter: shown };
-          }
-          // A lookup's countdown, else the note its start gave (the executor's order).
-          return (
-            read.note && done === (saved ?? read.result) ? withWorkNote(done, read.note) : done
-          ) as JsonValue;
+          const notSaved = bookkeeping.get(call.invocationId);
+          bookkeeping.delete(call.invocationId);
+          const result = await afterConnectorRead(call, read);
+          return (notSaved ? withNotSaved(result, notSaved) : result) as JsonValue;
         },
       }
     : undefined;
+  async function afterConnectorRead(
+    call: ToolCall,
+    read: Parameters<NonNullable<ConnectorCatalogDeps["afterRead"]>>[1],
+  ) {
+    const saved = await searchSaved(call, read.tool, read.endpoint, read.effectId, read.result);
+    const done = await readDone(call, read.tool, read.effectId, read.result, saved ?? read.result);
+    if (read.showMessageId) {
+      const shown = await showGmailOriginal(recruitingDeps, call, read.showMessageId, read.result);
+      if (shown) return { original: done as JsonValue, shownToRecruiter: shown };
+    }
+    // A lookup's countdown, else the note its start gave (the executor's order).
+    return (
+      read.note && done === (saved ?? read.result) ? withWorkNote(done, read.note) : done
+    ) as JsonValue;
+  }
   return {
     catalogs: [
       ...builtinCatalogs(builtin, async () => builtinNames),
@@ -184,4 +178,11 @@ export function createSessionRunner(
       );
     },
   };
+}
+
+/** A result with the bookkeeping its call could not save, stated beside what the call returned. */
+function withNotSaved(result: unknown, notSaved: string[]): unknown {
+  return result !== null && typeof result === "object" && !Array.isArray(result)
+    ? { ...(result as Record<string, unknown>), notSaved }
+    : { result, notSaved };
 }
