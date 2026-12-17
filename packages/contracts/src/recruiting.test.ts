@@ -1309,3 +1309,17 @@ describe("stored quality-check grade pages", () => {
     expect(contracts.RecruitingResearchToolInputSchema.safeParse(request).success).toBe(false);
   });
 });
+
+describe("request progress for the agent", () => {
+  it("states the one count, with how many of it the chat does not show yet", () => {
+    // Stage 12-17: a role-save receipt carried counted 5 beside 8 counted people held for the
+    // first-ten review; the role told the recruiter 5 were confirmed and it would search for more.
+    const progress = { requestId: "r", target: 10, counted: 5, remaining: 0, stopped: false, verifiedAwaitingPresentation: 8 };
+    expect(contracts.agentRequestProgress(progress)).toEqual({
+      requestId: "r", target: 10, counted: 13, remaining: 0, stopped: false, countedNotShownInChat: 8,
+    });
+    expect(contracts.agentRequestProgress({ ...progress, verifiedAwaitingPresentation: undefined })).toEqual({
+      requestId: "r", target: 10, counted: 5, remaining: 0, stopped: false,
+    });
+  });
+});
