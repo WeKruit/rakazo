@@ -320,6 +320,22 @@ it("opens a new session in the recruiter's screen language before its first turn
   expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
 });
 
+it("posts the structured reply, not words its own response wrote before the call", async () => {
+  // Stage 12-17: a response wrote "StructuredOutput" as text, then called StructuredOutput with
+  // the answer; the recruiter saw only "StructuredOutput".
+  const input = { ...human, messageId: "typed", payload: { text: "What do you call my team?" } };
+  const reply = { message: "Aurora", choices: [] };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "note", message: { id: "r1", content: [{ type: "text", text: "StructuredOutput" }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r1", content: [{ type: "tool_use", id: "t1", name: "StructuredOutput", input: reply }] } };
+    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+  });
+  const posted = native.post.mock.calls.map((call) => call[1]);
+  expect(posted).toContain("Aurora");
+  expect(posted).not.toContain("StructuredOutput");
+});
+
 it("starts a new run for an input whose earlier run already ended", async () => {
   // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
   // reopened the failed run under the input's id; every later write was refused.
