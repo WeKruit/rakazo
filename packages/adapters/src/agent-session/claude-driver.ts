@@ -44,6 +44,7 @@ import { openRequestAtStop } from "../recruiting/search/open-request-at-stop.js"
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { isExactNoResponse } from "../silent-reply.js";
+import { ROUTINE_SILENT_REPLY } from "./system-prompt.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -1497,7 +1498,7 @@ async function runClaudeQuery(
         : []),
       ...(endpoint.recruiting
         ? [
-            `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does; a final answer that is exactly NO_RESPONSE posts nothing. Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
+            `When a message the recruiter typed in a role's conversation starts the turn, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
           ]
         : []),
       ...(endpoint.recruiting ? [
