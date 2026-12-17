@@ -23,6 +23,7 @@ import {
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
   redactSecrets,
+  type ReplyLanguage,
 } from "@rakazo/core";
 import {
   acquireSessionLease,
@@ -228,6 +229,11 @@ function nativeMessageReceipt(result: unknown): string | undefined {
 
 type Peer = Awaited<ReturnType<typeof openClaudePeer>>;
 
+/** Claude Code's `language` setting for the recruiter's screen language. */
+function responseLanguage(screen: ReplyLanguage | undefined): string | undefined {
+  return screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+}
+
 function modelEnvironment(peer: Peer) {
   const env: Record<string, string | undefined> = {
     PATH: process.env.PATH,
@@ -415,7 +421,7 @@ async function runClaudeQuery(
       }
     } else await openingRun;
     const screen = await screenRead;
-    const nextLanguage = screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+    const nextLanguage = responseLanguage(screen);
     if (nextLanguage !== language) {
       if (client) await client.applyFlagSettings({ language: nextLanguage ?? null });
       language = nextLanguage;
@@ -1486,6 +1492,9 @@ async function runClaudeQuery(
     const screen = endpoint.recruiting
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
+    // The session starts in the recruiter's language: a turn's own read (start) only updates it,
+    // and the first turn of a new session would otherwise run without it.
+    language ??= responseLanguage(screen);
     const instructionText = [
       config.systemPrompt,
       ...(endpoint.recruiting
