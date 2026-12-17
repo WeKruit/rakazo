@@ -62,6 +62,7 @@ import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/re
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { RefusedBeforeSending } from "./send-outcome.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
+import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
 import { sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
@@ -430,6 +431,12 @@ export const nativeInstantlyWrites = [
     SendTestEmailInput,
     false,
     "Sends the role's saved emails as a test (subject starts with [Test]) from the role's sending mailbox to the addresses given, at once, after its confirmation card. Nobody in the role is emailed, and the role's emails, people and sending do not change. Save the email first (ensure_role_campaign steps).",
+  ),
+  tool(
+    "email_interview_guests",
+    InterviewGuestEmailInput,
+    false,
+    "Sends one email from the role's sending mailbox to guests already on this role's booked interview (interviewers, not the candidate), on its own: they are not added to the role's emails or sequence. Shows its confirmation card first.",
   ),
   tool(
     "change_role_emails",
@@ -4336,6 +4343,11 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_send_test_email":
       return sendTestEmails(rest, args);
+    case "native_instantly_email_interview_guests":
+      return sendInterviewGuestEmail(prisma, rest, context, args, {
+        ready: (from) => requireOwnMailbox(rest, from),
+        html: bodyHtml,
+      });
     case "native_instantly_change_role_emails": {
       const input = ChangeRoleEmailsInput.parse(args);
       const lock = roleLock(
