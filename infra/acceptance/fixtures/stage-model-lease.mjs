@@ -101,6 +101,8 @@ if (action === "start" || action === "start-tab") {
         if (action === "enroll-tab") {
           const prior = await client.query('SELECT 1 FROM runs WHERE "userId"=$1 LIMIT 1', [argument]);
           assert.equal(prior.rowCount, 0, "Enroll before the first run");
+          const consent = await client.query('SELECT 1 FROM ai_data_consents WHERE "userId"=$1 LIMIT 1', [argument]);
+          assert.equal(consent.rowCount, 0, "Enroll before the first consent");
           // Keep disabled slots so bootstrap cannot reinstall them. The profile readers
           // also select by endpoint without checking enabled. Never touch a linked secret.
           await client.query(`UPDATE mcp_servers SET enabled=false, endpoint=NULL,

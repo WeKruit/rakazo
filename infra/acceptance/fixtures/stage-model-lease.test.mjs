@@ -98,6 +98,11 @@ test("one new private Tab fixture shares the active test lease and loses provide
     VALUES ($1,$1,$1,$1,$1,'completed','user',now())`);
   await assert.rejects(invoke("enroll-tab", args), /before the first run/);
   await sql("DELETE FROM runs WHERE id=$1");
+  await sql(`INSERT INTO ai_data_consents("userId","spaceId","recipientKey",version)
+    VALUES ($1,$1,'pre-existing','1')`);
+  await assert.rejects(invoke("enroll-tab", args), /before the first consent/);
+  assert.equal((await sql('SELECT id FROM mcp_servers WHERE "userId"=$1 AND enabled')).rowCount, 3);
+  await sql('DELETE FROM ai_data_consents WHERE "userId"=$1');
   await invoke("enroll-tab", args);
   await invoke("verify-tab", args);
   assert.equal(
