@@ -42,7 +42,8 @@ export const TEST_PREFIX = "[Test] ";
 export type InstantlyTestDisplay = {
   from: string;
   to: string[];
-  emails: { step: number; subject: string; body: string }[];
+  /** A test numbers its emails by the role's step; an interviewer email has none. */
+  emails: { step?: number; subject: string; body: string }[];
 };
 
 /**

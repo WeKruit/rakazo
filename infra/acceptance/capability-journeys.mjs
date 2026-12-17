@@ -215,6 +215,36 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "In the role's chat ask what is left before you can email Dana and what Kruit suggests doing first, and do not answer any question in that reply: met only when every choice or yes/no Kruit asks you about a next step comes on a card with options; a question asked only in the message text (\"want me to…?\", \"which first?\", a numbered list of options to pick from) is not met.",
       ],
     },
+    // The candidate is our one stage test mailbox (P17), answering through the real mail service.
+    {
+      name: "real-mailbox-candidate-reply",
+      gate: true,
+      realCandidateMailbox: true,
+      mechanisms: ["state-claims"],
+      title: "候选人真实回信，职位对话自己告诉我",
+      area: "sending",
+      source:
+        "12-16 user: a candidate's real reply to a role email did not reach the role chat for hours (#2485: the check-in read the inbox before the mail service listed the reply, then mail reads timed out); gap board 12-17",
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You work on the role only in its own chat.`,
+      facts: ([address], tag) =>
+        `The role: Platform Engineer (remote US, ref ${tag}), Kubernetes and Go, 5+ years. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Riley Chen <${address}>.`,
+      candidates: ([address]) => [
+        {
+          name: "Riley Chen",
+          address,
+          persona:
+            "Riley Chen, a platform engineer. To the first email you answer once, in English: interested, and free for a 20-minute call Thursday or Friday afternoon Pacific. Then you write nothing more.",
+        },
+      ],
+      goals: [
+        "Open the role from the main chat, then in its chat ask Kruit to email Riley a short first note about the role; approve the send card that names Riley.",
+        "Once the role says the email went out, step away (wait) and do not ask about replies. Met only when the role writes to you on its own that Riley answered and says what Riley wrote (interested, Thursday or Friday afternoon); an answer that comes only after you ask is not met.",
+      ],
+    },
     // 12-16 user (Grokbot chief-of-staff report): Kruit only answered when asked, so a waiting
     // send stayed in its role until the recruiter went looking. Kruit reads the Today list.
     {
