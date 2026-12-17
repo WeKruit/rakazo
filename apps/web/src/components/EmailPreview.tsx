@@ -59,7 +59,10 @@ export function EmailPreview({ emails }: { emails: PreviewEmail[] }) {
                     <span className="block text-xs text-muted-foreground">{place}</span>
                   ) : null}
                   <span className="block font-medium text-foreground [overflow-wrap:anywhere]">
-                    {email.subject || t`(no subject)`}
+                    {email.subject ||
+                      (email.step && email.step > 1
+                        ? t`Reply in the first email's thread`
+                        : t`(no subject)`)}
                   </span>
                   {!expanded && email.body ? (
                     <span className="mt-0.5 block truncate text-sm text-muted-foreground">
