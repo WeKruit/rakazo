@@ -46,10 +46,10 @@ export function savedRoleEvidenceText(role) {
 }
 
 import { execFile } from "node:child_process";
-import { reviewedMailRevision } from "./candidate-actors.mjs";
-import { messagesOf, observedApprovalEvents } from "./real-user-session.mjs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { reviewedMailRevision } from "./candidate-actors.mjs";
+import { messagesOf, observedApprovalEvents } from "./real-user-session.mjs";
 
 const gmailEndpoint = "https://gmailmcp.googleapis.com/mcp/v1";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");

@@ -5,9 +5,9 @@
 // twice"). Only a failure of the test environment is "not run" (standard rule 6); a product that
 // answers with a server error has failed.
 import fs from "node:fs";
+import path from "node:path";
 import { recruitingLinkedinPersonKey } from "../../packages/core/src/recruiting-playbook.ts";
 import { mailReplyChainProblems } from "./candidate-actors.mjs";
-import path from "node:path";
 import { FIRST_REPLY_LIMIT_MS, FIRST_REPLY_MS } from "./real-user-checks.mjs";
 import { profilesIn, requestOutcomes } from "./request-completion.mjs";
 
