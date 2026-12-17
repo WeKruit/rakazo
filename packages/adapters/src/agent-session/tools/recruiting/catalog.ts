@@ -5,7 +5,7 @@ import { isDeploymentOwnerUser, roleSearchRequirementsSnapshot } from "@rakazo/d
 import { savedProfileTexts } from "../../../recruiting/candidates/rejudge-saved.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
 import { type ConnectorCatalogDeps, readDefinition } from "../connector/catalog.js";
-import type { ActionToolDefinition, ToolCatalog, ToolDefinition, ToolScope, ToolCall } from "../contract.js";
+import type { ActionToolDefinition, ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { candidatesTool } from "./candidates.js";
 import { crmImportTool } from "./crm-import.js";
 import { recruitingToolText } from "./definition.js";
@@ -70,10 +70,7 @@ export function recruitingCatalog(
           call,
         );
       });
-      const dispatchSearch = async (
-        args: Record<string, unknown>,
-        call: ToolCall,
-      ) => {
+      const resolveSearch = async () => {
         const searchTools = discovered.filter(
           (tool) =>
             tool.route?.connectorId === "mcp" &&
@@ -102,9 +99,9 @@ export function recruitingCatalog(
           tool,
           tool.name,
           PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-        ).run(args, call);
+        );
       };
-      const role = roleTool(deps, dispatchSearch);
+      const role = roleTool(deps, resolveSearch);
       const candidates = candidatesTool(deps, async (call, allKeys, evidence) => {
         // The recruiter's card 2026-12-14: people whose full profile text is saved are re-read by
         // the judge first (rejudge-saved.ts); only the rest go to the paid search re-check.
@@ -137,7 +134,7 @@ export function recruitingCatalog(
           const queued = { rereadFromSavedProfiles: saved.length };
           return { details: queued, content: [{ type: "text", text: JSON.stringify(queued) }] };
         }
-        return dispatchSearch(
+        return (await resolveSearch()).run(
           {
             query: evidence
               ? `Recheck the named people. Additional evidence supplied by the recruiter: ${evidence}`

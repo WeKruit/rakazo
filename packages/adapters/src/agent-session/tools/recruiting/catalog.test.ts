@@ -849,13 +849,14 @@ describe("first search after saving requirements", () => {
       },
     ],
   };
+  const findMessage = vi.fn();
   const prisma = {
-    message: { findFirst: vi.fn(async () => source) },
+    message: { findFirst: findMessage },
     recruitingCalibrationRound: { findFirst: vi.fn(async () => null) },
   } as unknown as PrismaClient;
   beforeEach(() => {
     vi.mocked(roleRequestProgress).mockResolvedValue(progress);
-    vi.mocked(prisma.message.findFirst).mockResolvedValue(source as never);
+    findMessage.mockResolvedValue(source);
     vi.mocked(prisma.recruitingCalibrationRound.findFirst).mockResolvedValue(
       null,
     );
@@ -868,14 +869,14 @@ describe("first search after saving requirements", () => {
       callWith(ledger()),
       "role",
       "original-request",
-      dispatch,
+      async () => ({ run: dispatch }),
     );
     await startOpeningSearchAfterSave(
       prisma,
       { ...callWith(ledger()), invocationId: "save-again" },
       "role",
       "original-request",
-      dispatch,
+      async () => ({ run: dispatch }),
     );
     expect(dispatch).toHaveBeenCalledTimes(2);
     const [args, first] = dispatch.mock.calls[0] as unknown as [
@@ -926,7 +927,7 @@ describe("first search after saving requirements", () => {
     const dispatch = vi.fn(async () => ({ id: "provider-run" }));
     const tool = roleTool(
       { prisma: db, artifacts: {} as never, events: {} as never },
-      dispatch,
+      async () => ({ run: dispatch }),
     );
     const saved = await tool.run(
       { operation: "update", criteria: { upsert: [] } },
@@ -955,7 +956,7 @@ describe("first search after saving requirements", () => {
       : source) as never);
     vi.mocked(executeRecruitingRoleTool).mockResolvedValue({ status: "saved", workspace: null, source: null, changed: true } as never);
     const dispatch = vi.fn(async () => ({ id: "unexpected-search" }));
-    const tool = roleTool({ prisma: db, artifacts: {} as never, events: {} as never }, dispatch);
+    const tool = roleTool({ prisma: db, artifacts: {} as never, events: {} as never }, async () => ({ run: dispatch }));
     await tool.run({ operation: "update", criteria: { upsert: [] } }, callWith(ledger()));
     expect(dispatch).not.toHaveBeenCalled();
   });
@@ -978,7 +979,7 @@ describe("first search after saving requirements", () => {
     vi.mocked(db.thread.findFirst).mockResolvedValue({ id: "thread", groupId: null, activeRecruitingRoleId: "role" } as never);
     vi.mocked(executeRecruitingRoleTool).mockResolvedValue({ status: "saved", workspace: null, source: null, changed: true } as never);
     const dispatch = vi.fn();
-    const tool = roleTool({ prisma: db, artifacts: {} as never, events: {} as never }, dispatch);
+    const tool = roleTool({ prisma: db, artifacts: {} as never, events: {} as never }, async () => ({ run: dispatch }));
     await tool.run({ operation: "update", criteria: { upsert: [] } }, callWith(ledger()));
     await tool.run({ operation: "update", criteria: { upsert: [] } }, { ...callWith(ledger()), invocationId: "save-twice" });
     vi.mocked(db.run.findFirst).mockResolvedValue({ id: "run-2", spaceId: "space", userId: "user", threadId: "thread", botId: "bot", trigger: "user", sourceMessageId: "clarification-only" } as never);
@@ -987,24 +988,28 @@ describe("first search after saving requirements", () => {
   });
 
   it("does not reuse the opening grant on a later message that narrows the work", async () => {
-    vi.mocked(prisma.message.findFirst).mockResolvedValue({ clientNonce: null, blocks: [{ kind: "text", text: "Save the requirements but do not search yet." }] } as never);
+    findMessage.mockResolvedValue({ clientNonce: null, blocks: [{ kind: "text", text: "Save the requirements but do not search yet." }] });
     const dispatch = vi.fn();
-    await startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "later-message", dispatch);
+    await startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "later-message", async () => ({ run: dispatch }));
     expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("recognizes the role copy of the original Kruit opening source", async () => {
-    vi.mocked(prisma.message.findFirst).mockResolvedValueOnce({ clientNonce: "start-role:sdk-source:original-request" } as never).mockResolvedValueOnce({ id: "copied-source" } as never).mockResolvedValueOnce(source as never);
+    findMessage.mockImplementation(async (args) =>
+      args.where.id === source.id ? source : {
+        id: "copied-source", clientNonce: "start-role:sdk-source:original-request",
+      },
+    );
     const dispatch = vi.fn(async () => ({}));
-    await startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "copied-source", dispatch);
+    await startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "copied-source", async () => ({ run: dispatch }));
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it("uses the saved requirements for an attachment-only original", async () => {
-    vi.mocked(prisma.message.findFirst).mockResolvedValue({
+    findMessage.mockResolvedValue({
       id: "original-request",
       blocks: [{ kind: "file", artifactId: "jd", name: "Role.pdf" }],
-    } as never);
+    });
     vi.mocked(roleSearchRequirementsSnapshot).mockResolvedValue({
       revision: 2,
       hardCriteria: [],
@@ -1016,7 +1021,7 @@ describe("first search after saving requirements", () => {
       callWith(ledger()),
       "role",
       "original-request",
-      dispatch,
+      async () => ({ run: dispatch }),
     );
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ query: "## Requirements\n- Go and payments" }),
@@ -1073,7 +1078,7 @@ describe("first search after saving requirements", () => {
     const call = callWith(effects);
     const save = (invocationId: string) => startOpeningSearchAfterSave(
       prisma, { ...call, invocationId }, "role", "original-request",
-      (args, context) => definition.run(args, context),
+      async () => definition,
     );
     if (mode === "sequential") {
       await save("save-one");
@@ -1112,7 +1117,7 @@ describe("first search after saving requirements", () => {
         callWith(ledger()),
         "role",
         "original-request",
-        dispatch,
+        async () => ({ run: dispatch }),
       );
       expect(dispatch).not.toHaveBeenCalled();
     },
@@ -1128,16 +1133,16 @@ describe("first search after saving requirements", () => {
       callWith(ledger()),
       "role",
       "original-request",
-      dispatch,
+      async () => ({ run: dispatch }),
     );
     expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("does not invent a query when the authorized source is missing", async () => {
-    vi.mocked(prisma.message.findFirst).mockResolvedValueOnce({ clientNonce: null } as never).mockResolvedValueOnce({ id: "original-request" } as never).mockResolvedValueOnce(null);
+    findMessage.mockImplementation(async (args) => args.select.blocks ? null : source);
     const dispatch = vi.fn();
     await expect(
-      startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "original-request", dispatch),
+      startOpeningSearchAfterSave(prisma, callWith(ledger()), "role", "original-request", async () => ({ run: dispatch })),
     ).rejects.toThrow("source");
     expect(dispatch).not.toHaveBeenCalled();
   });

@@ -816,7 +816,7 @@ async function runClaudeQuery(
       // An open find-N request with nothing running keeps this turn going: its facts are the Stop
       // hook's block reason (agent-sdk/hooks), not a separate wake after the turn (P6).
       if (roleAgent && !event.stop_hook_active) {
-        const open = await openRequestAtStop(db, key);
+        const open = await openRequestAtStop(db, key, run?.source?.messageId);
         if (open) {
           reasons.push(open);
           // The text the role stopped with is its answer to this turn; the continuation follows it

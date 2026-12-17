@@ -289,6 +289,7 @@ it("posts the answer a role wrote before its Stop hook continued the turn", asyn
     yield { ...success(id), result: "NO_RESPONSE" };
   });
   expect(blocked).toMatchObject({ decision: "block" });
+  expect(native.openRequest).toHaveBeenCalledWith(expect.anything(), expect.anything(), input.messageId);
   expect(native.post.mock.calls).toEqual([[input.id, draft, "draft"]]);
 });
 

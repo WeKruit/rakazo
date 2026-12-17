@@ -23,6 +23,13 @@
 - [x] Add a focused first-search helper and invoke it after the role save through the existing assigned connector definition.
 - [x] Add a natural opening/save journey and retain an explicit no-search mail-drafting control; no paid run in this task.
 - [x] Run affected unit suites and development-standard check; independently review the diff.
-- [ ] Publish a small PR against main; Stage acceptance remains separate.
+- [x] Publish a small PR against main; Stage acceptance remains separate.
 
 **References:** Existing connector ledger and assigned tool catalog; https://docs.stripe.com/api/idempotent_requests; https://code.claude.com/docs/en/agent-sdk/custom-tools.
+
+## Follow-up: verify a hold without a paid search
+
+- [x] Keep one `open-role-save-requirements` registration. The earlier #2519 proposal uses that same ID. Use the existing PostgreSQL opening suite for the paired offline controls.
+- [x] Copy a Chinese main-chat opening into its role, record the structured intent, execute the role tool and read the saved criterion from PostgreSQL. Reject any search attempt for an opening hold or a newer same-run hold before dispatch. Inspect search effects, reservations and usage separately.
+- [x] If a hold can arrive while the search query is being prepared, reproduce it first and recheck the latest input at dispatch. Verify that the superseded opening also stops suggesting a continuation at turn end. Use only an in-memory fake provider for the positive control.
+- [x] Repeat focused tests, compare type diagnostics with the base and leave real model evaluation open.

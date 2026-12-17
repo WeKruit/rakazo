@@ -2,7 +2,7 @@ import { agentRequestProgress } from "@rakazo/contracts";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { fillRecruitingRoleArgs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { startOpeningSearchAfterSave } from "../../../recruiting/search/opening-search.js";
+import { type ResolveOpeningSearch, startOpeningSearchAfterSave } from "../../../recruiting/search/opening-search.js";
 import {
   executeRecruitingRoleTool,
   normalizeRecruitingRoleArgs,
@@ -35,7 +35,7 @@ export async function filledRoleArgs(
 /** recruiting_role: the executor's case (applyToolNow and `executeRole`), moved. */
 export function roleTool(
   deps: RecruitingToolDeps,
-  dispatchSearch?: (args: Record<string, unknown>, call: ToolCall) => Promise<ToolOutput>,
+  resolveSearch?: ResolveOpeningSearch,
 ): ActionToolDefinition {
   const name = "recruiting_role";
   const execute = async (
@@ -132,7 +132,7 @@ export function roleTool(
       // Only the saved requirements fulfill an opening request. Reads and unrelated edits do
       // not dispatch; missing authorization and prior searches are checked from current records.
       if (
-        dispatchSearch &&
+        resolveSearch &&
         saved &&
         typeof saved === "object" &&
         !Array.isArray(saved) &&
@@ -148,7 +148,7 @@ export function roleTool(
             call,
             turn.thread.activeRecruitingRoleId,
             turn.run.sourceMessageId,
-            dispatchSearch,
+            resolveSearch,
           );
           if (firstSearch !== undefined) return { ...saved, firstSearch };
         } catch (error) {

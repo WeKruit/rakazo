@@ -7,9 +7,21 @@ import {
   roleSearchRequirementsSnapshot,
 } from "@rakazo/db";
 import type {
+  ActionToolDefinition,
   ToolCall,
   ToolOutput,
 } from "../../agent-session/tools/contract.js";
+
+export type ResolveOpeningSearch = () => Promise<Pick<ActionToolDefinition, "run">>;
+
+export async function isLatestRecruiterMessage(prisma: PrismaClient, threadId: string, messageId: string) {
+  const latest = await prisma.message.findFirst({
+    where: { threadId, role: "user", botId: null, externalTranscriptFor: null },
+    orderBy: { seq: "desc" },
+    select: { id: true },
+  });
+  return latest?.id === messageId;
+}
 
 /**
  * A requirements save fulfills the already-recorded opening request through the role's assigned
@@ -23,10 +35,7 @@ export async function startOpeningSearchAfterSave(
   call: ToolCall,
   roleId: string,
   sourceMessageId: string | null,
-  dispatch: (
-    args: Record<string, unknown>,
-    call: ToolCall,
-  ) => Promise<ToolOutput>,
+  resolveSearch: ResolveOpeningSearch,
 ): Promise<ToolOutput | undefined> {
   if (!sourceMessageId) return;
   const scope = {
@@ -56,15 +65,6 @@ export async function startOpeningSearchAfterSave(
   });
   if (!current || (originalRecruiterMessageId(current.clientNonce) ?? sourceMessageId) !== progress.requestId)
     return;
-  // Steering can arrive during the same SDK run, whose sourceMessageId still names the
-  // opening. Any newer recruiter message takes this automatic starter out of that turn; its
-  // model decides the new scope. Identity/order suffice here, without inspecting their words.
-  const latest = await prisma.message.findFirst({
-    where: { threadId: call.scope.threadId, role: "user", botId: null, externalTranscriptFor: null },
-    orderBy: { seq: "desc" },
-    select: { id: true },
-  });
-  if (latest?.id !== sourceMessageId) return;
   const shown = await prisma.recruitingCalibrationRound.findFirst({
     where: { roleId, role: { userId: scope.userId, spaceId: scope.spaceId } },
     select: { id: true },
@@ -97,7 +97,11 @@ export async function startOpeningSearchAfterSave(
     throw new Error(
       "The opening search's original recruiter source is unavailable.",
     );
-  return dispatch(
+  const search = await resolveSearch();
+  // Read this last, after fetching the brief and assigned connection. Steering during either
+  // read can supersede the opening without changing this SDK run's sourceMessageId.
+  if (!(await isLatestRecruiterMessage(prisma, call.scope.threadId, sourceMessageId))) return;
+  return search.run(
     {
       query,
       requestedPeople: Math.min(
