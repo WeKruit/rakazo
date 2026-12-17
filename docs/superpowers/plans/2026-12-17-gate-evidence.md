@@ -29,4 +29,6 @@ Implementation uses the existing provider originals and mailbox observer. Positi
 - [x] Require the delivered native input and same-run visible message in the owning role.
 - [x] Reject old approvals, another role's mail, unconsumed inputs and absent snapshots with offline fixtures.
 - [x] Exclude fixture, wrong-version and score-only mailbox runs from history graduation.
-- [ ] Connect an independently scoped Stage record reader and obtain authorized Stage evidence.
+- [x] Connect the existing actor-scoped RPC and live-stream collector and test it with synthetic records.
+- [x] Apply a 9/10 minimum only to the three P1 journeys and exclude incomplete/fixture history.
+- [ ] Obtain the missing campaign message receipt, native input linkage and real test-recipient readback through their existing owners, then obtain authorized Stage evidence.

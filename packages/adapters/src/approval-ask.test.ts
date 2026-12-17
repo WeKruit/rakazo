@@ -381,6 +381,9 @@ describe("buildApprovalAskBlock", () => {
         },
       },
     );
+    expect(block.reviewedEmails?.map((email) => email.from)).toEqual([
+      "team@example.test", "team@example.test",
+    ]);
     expect(block.text).toBe("Confirm sending the first email");
     expect(block.detail).toBe(
       [

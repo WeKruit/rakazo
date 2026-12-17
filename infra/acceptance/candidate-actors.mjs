@@ -716,6 +716,8 @@ export function mailReplyChainProblems(result) {
   const proof = result?.mailEvidence;
   if (!proof || !Array.isArray(proof.approvals) || !Array.isArray(proof.sends) || !Array.isArray(proof.notifications))
     return ["The current approval, exact send revision and native reply notification were not independently observed."];
+  if (Array.isArray(proof.missing) && proof.missing.length)
+    return ["Independent mail evidence is incomplete: " + proof.missing.join(", ")];
   const turns = result.turns ?? [];
   if (![turns, result.mail, result.chats].every(Array.isArray) ||
     [...proof.approvals, ...proof.sends, ...proof.notifications, ...turns, ...result.mail, ...result.chats]

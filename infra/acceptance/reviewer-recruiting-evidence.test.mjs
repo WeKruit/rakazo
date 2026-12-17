@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { follows, observedApprovalEvents, unfollowAll } from "./real-user-session.mjs";
+import { mailReplyChainProblems } from "./candidate-actors.mjs";
 import {
   savedCandidateEvidence,
+  readMailEvidence,
   observedGmail,
   reviewedRole,
   reviewerEvidence,
@@ -218,4 +221,99 @@ test("a person's saved contact email reaches the reviewer's evidence", () => {
   assert.equal(stored.emailSource, "contact_lookup");
   assert.equal(savedCandidateEvidence({ candidateKey: "person-d", contactLookup: "none_found" }).contactLookup, "none_found");
   assert.equal("email" in savedCandidateEvidence({ candidateKey: "person-e" }), false);
+});
+
+async function mailboxReaderFixture({ campaign = false, changeEvent = () => {}, revision = "fixture-sha" } = {}) {
+  const draft = { from: "sender@example.test", to: ["candidate@example.test"], cc: [], bcc: [], subject: "Role opening", body: "Approved copy" };
+  const hash = "a".repeat(64), groupId = "role-reader";
+  const shown = { groupId, messageId: "current-card", toolCallId: "current-tool", runId: "current-run",
+    approvalEffectId: "current-effect", approvalEvidenceHash: hash, recipients: draft.to,
+    reviewedEmails: [draft], ...(!campaign ? { mailReply: { ...draft, status: "needs_approval", sentAt: null } } : {}) };
+  const event = { id: "actual-event", type: "effect.approval.answered", threadId: "thread-reader", spaceId: "space-reader",
+    runId: shown.runId, seq: 1, createdAt: "2026-01-01T00:01:01Z", payload: {
+      effectId: shown.approvalEffectId, messageId: shown.messageId, answer: "allow", requestHash: hash,
+      answeredByUserId: "user-reader", extraPrivateValue: "must-not-leak",
+    } };
+  changeEvent(event);
+  const calls = [];
+  const rpc = async (name, input) => {
+    calls.push({ name, input });
+    if (name === "me") return { userId: "user-reader", spaceId: "space-reader", extraPrivateValue: "must-not-leak" };
+    assert.equal(input.groupId, groupId);
+    if (name === "threads/head") return { threadId: "thread-reader", cursor: 0 };
+    assert.equal(name, "threads/messages");
+    return { messages: [{ id: shown.messageId, runId: shown.runId, blocks: [{ kind: "ask", toolCallId: shown.toolCallId,
+      approvalEffectId: shown.approvalEffectId, approvalEvidenceHash: hash, status: "answered", answer: "allow",
+      reviewedEmails: [draft], ...(!campaign ? { mailReply: { ...draft, status: "sent", sentEmailId: "exact-sent", sentAt: "2026-01-01T00:01:02Z" } } : {}),
+    }] }] };
+  };
+  rpc.revision = async () => { calls.push({ name: "ready-revision" }); return revision; };
+  let opened;
+  const ready = new Promise(resolve => { opened = resolve; });
+  rpc.stream = async function* (name, input, signal) {
+    assert.equal(name, "threads/subscribe"); assert.equal(input.groupId, groupId);
+    yield event;
+    opened();
+    await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+  };
+  follows(rpc, [{ id: groupId }]);
+  await ready;
+  const input = { rpc, startedAt: Date.parse("2026-01-01T00:00:00Z"), origin: "http://127.0.0.1:3000", sha: "fixture-sha",
+    turns: [{ approvedSend: true, at: "2026-01-01T00:01:00Z", cardMessageId: shown.messageId, cardToolCallId: shown.toolCallId, visibleCards: [shown] }],
+    mail: [{ id: "exact-sent", thread_id: "provider-thread" }, { id: "unrelated-fresh-send", thread_id: "other-thread" }],
+  };
+  return { input, calls, close: () => unfollowAll(rpc) };
+}
+
+test("the real runner reader consumes owned RPC approval records and exact stored sentEmailId without new permissions", async () => {
+  const fixture = await mailboxReaderFixture();
+  try {
+    const result = await readMailEvidence(fixture.input);
+    assert.equal(result.environment, "fixture"); assert.equal(result.sha, "fixture-sha");
+    assert.equal(result.approvals.length, 1); assert.equal(result.approvals[0].eventId, "actual-event");
+    assert.equal(result.approvals[0].effectId, "current-effect");
+    assert.equal(result.sends.length, 1); assert.equal(result.sends[0].providerMessageId, "exact-sent");
+    assert.deepEqual(result.missing, ["native_inbound_input_receipt"]);
+    assert.deepEqual(result.notifications, []);
+    assert.equal(JSON.stringify(result).includes("must-not-leak"), false);
+    assert.deepEqual(new Set(fixture.calls.map(call => call.name)), new Set(["threads/head", "threads/messages", "me", "ready-revision"]));
+    assert.equal(observedApprovalEvents(fixture.input.rpc, ["other-role"], 0).length, 0);
+    assert.ok(mailReplyChainProblems({ mailEvidence: result }).length);
+  } finally { fixture.close(); }
+});
+
+test("campaign approval cannot borrow an unrelated fresh provider message, and unknown versions remain unobserved", async () => {
+  for (const options of [{ campaign: true }, { revision: "other-sha" }]) {
+    const fixture = await mailboxReaderFixture(options);
+    try {
+      const result = await readMailEvidence(fixture.input);
+      assert.equal(result.sends.length, 0);
+      if (options.campaign) {
+        assert.equal(result.approvals.length, 1);
+        assert.ok(result.missing.includes("exact_effect_to_provider_message_receipt"));
+      } else {
+        assert.equal(result.environment, "unobserved");
+        assert.equal(result.approvals.length, 0);
+      }
+    } finally { fixture.close(); }
+  }
+});
+
+test("the RPC reader rejects wrong actor, effect, card, run, thread, request hash and old approvals", async () => {
+  for (const changeEvent of [
+    event => { event.payload.answeredByUserId = "other-user"; },
+    event => { event.payload.effectId = "other-effect"; },
+    event => { event.payload.messageId = "old-card"; },
+    event => { event.runId = "other-run"; },
+    event => { event.threadId = "other-thread"; },
+    event => { event.payload.requestHash = "b".repeat(64); },
+    event => { event.createdAt = "2026-01-01T00:00:59Z"; },
+  ]) {
+    const fixture = await mailboxReaderFixture({ changeEvent });
+    try {
+      const result = await readMailEvidence(fixture.input);
+      assert.equal(result.approvals.length, 0); assert.equal(result.sends.length, 0);
+      assert.deepEqual(result.missing, ["persisted_current_card_approval"]);
+    } finally { fixture.close(); }
+  }
 });

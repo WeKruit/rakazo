@@ -5,6 +5,7 @@
 // twice"). Only a failure of the test environment is "not run" (standard rule 6); a product that
 // answers with a server error has failed.
 import fs from "node:fs";
+import { recruitingLinkedinPersonKey } from "../../packages/core/src/recruiting-playbook.ts";
 import { mailReplyChainProblems } from "./candidate-actors.mjs";
 import path from "node:path";
 import { FIRST_REPLY_LIMIT_MS, FIRST_REPLY_MS } from "./real-user-checks.mjs";
@@ -42,6 +43,81 @@ export function readHistory(dir) {
   );
 }
 
+export const P1_JOURNEYS = new Set(["test-email-then-change-follow-ups", "real-mailbox-candidate-reply", "find-email-lookup"]);
+const P1_PASS_SCORE = 9;
+
+/** Only current direct records support the stricter P1 acceptance bar. */
+export function p1EvidenceProblems(journey, result) {
+  if (journey.realCandidateMailbox || journey.name === "real-mailbox-candidate-reply")
+    return mailReplyChainProblems(result);
+  if (journey.name === "test-email-then-change-follow-ups") {
+    if (!result?.testDeliveryEnvironment || result.testDeliveryEnvironment !== result.evidenceContext?.environment)
+      return ["Test-email receipt provenance is missing or does not match the observed environment; emulator mail is not Stage delivery."];
+    const turns = (result?.turns ?? []).filter(turn => turn.approvedSend === true && !turn.invalid);
+    if (turns.length < 2 || !Array.isArray(result?.testDeliveries))
+      return ["Both approved test-email versions require actual recipient-inbox originals."];
+    if (typeof result.evidenceContext?.actorId !== "string" || !result.evidenceContext.actorId)
+      return ["The test-email approver's authenticated identity is unobserved."];
+    const used = new Set(), cards = new Set(), effects = new Set();
+    for (const [index, turn] of turns.entries()) {
+      const reviewed = (turn.visibleCards ?? []).filter(card => card.messageId === turn.cardMessageId && card.toolCallId === turn.cardToolCallId);
+      const card = reviewed.length === 1 ? reviewed[0] : undefined;
+      if (![card?.groupId, card?.runId, card?.messageId, card?.toolCallId, card?.approvalEffectId, card?.approvalEvidenceHash].every(value => typeof value === "string" && value) || cards.has(card.messageId) || effects.has(card.approvalEffectId) || !card.reviewedEmails?.length)
+        return ["Each test send needs its own exact reviewed card and approval revision."];
+      cards.add(card.messageId); effects.add(card.approvalEffectId);
+      const events = (result.approvalEvents ?? []).filter(event => typeof event.id === "string" && event.id && event.type === "effect.approval.answered" && event.groupId === card.groupId && event.runId === card.runId &&
+        event.payload?.effectId === card.approvalEffectId && event.payload.messageId === card.messageId && event.payload.answer === "allow" &&
+        event.payload.requestHash === card.approvalEvidenceHash && event.payload.answeredByUserId === result.evidenceContext?.actorId &&
+        Date.parse(event.createdAt) >= Date.parse(turn.at));
+      if (events.length !== 1) return ["A test email has no matching persisted current approval."];
+      for (const draft of card.reviewedEmails) {
+        if (!draft.from || !Array.isArray(draft.to) || !draft.to.length || typeof draft.body !== "string" || typeof draft.subject !== "string")
+          return ["A test email's exact addressed content was not observed."];
+        for (const to of draft.to) {
+          const received = result.testDeliveries.filter(letter => letter.messageId && !used.has(letter.messageId) &&
+            letter.to === to && letter.from === draft.from && letter.subject === draft.subject && letter.body === draft.body &&
+            Date.parse(letter.receivedAt) >= Date.parse(events[0].createdAt) &&
+            (!turns[index + 1] || Date.parse(letter.receivedAt) < Date.parse(turns[index + 1].at)));
+          if (received.length !== 1) return ["A test email was not uniquely received after its own approval; acceptance is not delivery."];
+          used.add(received[0].messageId);
+        }
+      }
+    }
+  }
+  if (journey.name === "find-email-lookup") {
+    if (!result?.reviewEvidence?.environment || result.reviewEvidence.environment !== result.evidenceContext?.environment)
+      return ["The scoring observation's provenance is missing or belongs to a different environment."];
+    const roles = result?.reviewEvidence?.roles ?? (result?.reviewEvidence?.role ? [result.reviewEvidence.role] : []);
+    const proved = roles.some(role => typeof role.groupId === "string" && role.groupId && (result.records ?? []).some(record => record.groupId === role.groupId &&
+      (record.candidates ?? []).some(person => {
+        const contact = person.contactLookup;
+        const looked = contact === "none_found" || (contact && typeof contact === "object" && contact.address);
+        if (typeof person.candidateKey !== "string" || !person.candidateKey || !looked || !person.exa?.sourceEffectId || !person.exa.grade || person.exa.state !== "current") return false;
+        return (role.search?.assessments ?? []).some(assessment => assessment.candidateKey === person.candidateKey &&
+          assessment.requirementsRevision === role.search.role?.revision &&
+          assessment.exaEvidence?.sourceEffectId === person.exa.sourceEffectId && assessment.exaEvidence.hardCriteria?.length &&
+          assessment.exaEvidence.hardCriteria.every(finding => typeof finding.status === "string" && typeof finding.evidence === "string") &&
+          (assessment.exaEvidence.hardCriteria.every(finding => ["strong", "partial", "silent", "opposite"].includes(finding.judgeLevel)) ||
+            (role.search.receipts ?? []).some(receipt => receipt.id === person.exa.sourceEffectId && receipt.status === "completed" &&
+              receipt.providerStatus === "completed" && receipt.output?.structured?.people?.some(original =>
+                typeof original.linkedin_url === "string" && recruitingLinkedinPersonKey(original.linkedin_url) === person.candidateKey &&
+                original.match_tier === person.exa.grade && Number.isFinite(original.match_score)))));
+      })));
+    if (!proved) return ["The lookup lacks its role-local stored result and source-linked actual per-person scoring evidence."];
+  }
+  return [];
+}
+
+/** Fixture passes verify our branching, never real-provider proof or history graduation. */
+export function p1HistoryProof(journey, result) {
+  const environment = journey.name === "test-email-then-change-follow-ups" ? result?.testDeliveryEnvironment
+    : journey.name === "find-email-lookup" ? result?.reviewEvidence?.environment : result?.mailEvidence?.environment;
+  const sha = result?.evidenceContext?.sha ?? null;
+  return { environment: environment ?? "unobserved", sha,
+    verified: environment === "stage" && result?.evidenceContext?.environment === "stage" &&
+      !!sha && sha === result.testedSha && p1EvidenceProblems(journey, result).length === 0 };
+}
+
 /**
  * Journeys that passed in at least two runs. A journey passed a run when at least one of its plays
  * ran there and every play that ran passed.
@@ -70,8 +146,9 @@ export function graduated(runs) {
       (row) => row.scenario,
     );
     for (const [name, plays] of byJourney)
-      if (plays.every((row) => row.pass && (name !== "real-mailbox-candidate-reply" || (row.mailReplyProof?.verified === true &&
-        row.mailReplyProof.environment === "stage" && typeof row.sha === "string" && row.sha && row.mailReplyProof.sha === row.sha))))
+      if (plays.every((row) => row.pass && (!P1_JOURNEYS.has(name) || (row.score >= P1_PASS_SCORE / 10 &&
+        row.p1Proof?.verified === true && row.p1Proof.environment === "stage" &&
+        typeof row.sha === "string" && row.sha && row.p1Proof.sha === row.sha))))
         passes.set(name, (passes.get(name) ?? 0) + 1);
   }
   return new Set([...passes].filter(([, count]) => count >= 2).map(([name]) => name));
@@ -325,7 +402,12 @@ export function strictJourneyBar(
     const scoped = initialRoleProblem(result);
     if (scoped) checks.push(scoped);
   }
-  if (journey.realCandidateMailbox) checks.push(...mailReplyChainProblems(result));
+  if (P1_JOURNEYS.has(journey.name) && (!["stage", "fixture"].includes(result?.evidenceContext?.environment) ||
+    !result?.testedSha || result.evidenceContext?.sha !== result.testedSha))
+    checks.push("This P1 journey lacks an observed environment and matching served revision.");
+  if (P1_JOURNEYS.has(journey.name) && verdict?.score < P1_PASS_SCORE)
+    checks.push("This P1 journey requires at least 9/10 plus all direct evidence and no veto.");
+  checks.push(...p1EvidenceProblems(journey, result));
   if (journey.requireLoopbackMail) {
     const { drafts, letters } = result?.connectionDelivery ?? {};
     const draft = drafts?.[0];

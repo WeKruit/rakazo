@@ -147,6 +147,7 @@ export function buildApprovalAskBlock(
     ? activation.recipients.map((person) => {
         const email = person.firstEmail ?? activation.firstEmail;
         return {
+          ...(activation.mailbox ? { from: activation.mailbox } : {}),
           to: [person.email],
           subject: email?.subject,
           body: email?.body ? htmlToPlainText(email.body) : undefined,

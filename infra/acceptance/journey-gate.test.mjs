@@ -7,6 +7,9 @@ import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-sessi
 import {
   acceptedReadings,
   integrationCoverage,
+  P1_JOURNEYS,
+  p1EvidenceProblems,
+  p1HistoryProof,
   brokenTools,
   clickEffect,
   findNOutcome,
@@ -759,12 +762,12 @@ test("historical mailbox scores cannot graduate without current exact-chain evid
   const name = "real-mailbox-candidate-reply";
   const old = [[play(name, true, { score: 0.8 })], [play(name, true, { score: 0.9 })]];
   assert.deepEqual([...graduated(old)], []);
-  const observed = () => [play(name, true, { sha: "fixed-stage-sha",
-    mailReplyProof: { verified: true, environment: "stage", sha: "fixed-stage-sha" } })];
-  const fixture = () => [play(name, true, { sha: "fixed-stage-sha",
-    mailReplyProof: { verified: true, environment: "fixture", sha: "fixed-stage-sha" } })];
-  const wrongVersion = () => [play(name, true, { sha: "fixed-stage-sha",
-    mailReplyProof: { verified: true, environment: "stage", sha: "another-sha" } })];
+  const observed = () => [play(name, true, { score: 0.9, sha: "fixed-stage-sha",
+    p1Proof: { verified: true, environment: "stage", sha: "fixed-stage-sha" } })];
+  const fixture = () => [play(name, true, { score: 0.9, sha: "fixed-stage-sha",
+    p1Proof: { verified: true, environment: "fixture", sha: "fixed-stage-sha" } })];
+  const wrongVersion = () => [play(name, true, { score: 0.9, sha: "fixed-stage-sha",
+    p1Proof: { verified: true, environment: "stage", sha: "another-sha" } })];
   assert.deepEqual([...graduated([fixture(), fixture(), wrongVersion(), wrongVersion()])], []);
   assert.deepEqual([...graduated([...old, observed()])], []);
   assert.deepEqual([...graduated([...old, observed(), observed()])], [name]);
@@ -775,4 +778,119 @@ test("a green real-mailbox review fails closed without its independent exact-cha
   const result = strictJourneyBar({ ...journey, realCandidateMailbox: true }, verdict, evidence);
   assert.equal(result.pass, false);
   assert.match(result.checks.join(" "), /not independently observed/);
+});
+
+function lookupEvidence() {
+  return { ...structuredClone(evidence), testedSha: "fixture-sha", evidenceContext: { environment: "fixture", sha: "fixture-sha" }, records: [{ groupId: "role-lookup", candidates: [{ candidateKey: "person",
+    contactLookup: { address: "found@example.test", origin: "profile" },
+    exa: { sourceEffectId: "source-effect", grade: "Strong", state: "current" },
+  }] }], reviewEvidence: { environment: "fixture", role: { groupId: "role-lookup", search: { role: { revision: 1 },
+    assessments: [{ candidateKey: "person", requirementsRevision: 1, exaEvidence: { sourceEffectId: "source-effect",
+      hardCriteria: [{ status: "confirmed", evidence: "Source passage", judgeLevel: "strong" }] } }], receipts: [],
+  } } } };
+}
+
+test("P1 lookup needs actual saved scoring and contact evidence; 9/10 can pass, 8/10 cannot", () => {
+  const lookup = { ...journey, name: "find-email-lookup" };
+  const direct = lookupEvidence();
+  const verdict = score => acceptedReadings(lookup, direct, [{ ...good, score }]).verdict;
+  assert.deepEqual(p1EvidenceProblems(lookup, direct), []);
+  assert.equal(strictJourneyBar(lookup, verdict(9), direct).pass, true);
+  assert.equal(strictJourneyBar(lookup, verdict(8), direct).pass, false);
+  for (const change of [
+    result => { delete result.records[0].candidates[0].contactLookup; },
+    result => { result.reviewEvidence.role.search.assessments[0].exaEvidence.hardCriteria = []; },
+    result => { delete result.reviewEvidence.role.search.assessments[0].exaEvidence.hardCriteria[0].judgeLevel; },
+    result => { result.reviewEvidence.role.search.assessments[0].requirementsRevision = 0; },
+    result => { result.reviewEvidence.role.search.assessments[0].exaEvidence.sourceEffectId = "other-source"; },
+    result => { result.reviewEvidence.role.groupId = "other-role"; },
+    result => { result.evidenceContext.environment = "stage"; },
+    result => { delete result.reviewEvidence.environment; },
+  ]) {
+    const result = lookupEvidence(); change(result);
+    assert.ok(p1EvidenceProblems(lookup, result).length);
+  }
+});
+
+test("only the three P1 journeys reject 8/10 and exclude unproven history without raising the global bar", () => {
+  for (const name of P1_JOURNEYS) {
+    for (const extra of [
+      { score: 0.8, p1Proof: { verified: true, environment: "stage", sha: "fixed" } },
+      { score: 0.9 },
+      { score: 0.9, p1Proof: { verified: true, environment: "fixture", sha: "fixed" } },
+    ]) {
+      assert.deepEqual([...graduated([[play(name, true, { sha: "fixed", ...extra })], [play(name, true, { sha: "fixed", ...extra })]])], []);
+    }
+    const accepted = () => [play(name, true, { score: 0.9, sha: "fixed", p1Proof: { verified: true, environment: "stage", sha: "fixed" } })];
+    assert.deepEqual([...graduated([accepted(), accepted()])], [name]);
+  }
+  const verdict = acceptedReadings(journey, evidence, [good]).verdict;
+  assert.equal(strictJourneyBar(journey, verdict, evidence).pass, true);
+});
+
+function testEmailEvidence() {
+  const hash = "a".repeat(64);
+  const turns = [1, 2].map(turn => {
+    const card = { messageId: `card-${turn}`, toolCallId: `tool-${turn}`, runId: `run-${turn}`, groupId: "role-test",
+      approvalEffectId: `effect-${turn}`, approvalEvidenceHash: hash,
+      reviewedEmails: [{ from: "sender@example.test", to: ["self@example.test"], subject: `[Test] Version ${turn}`, body: `Body ${turn}` }] };
+    return { turn, at: `2026-01-01T00:0${turn}:00Z`, approvedSend: true, cardMessageId: card.messageId,
+      cardToolCallId: card.toolCallId, visibleCards: [card] };
+  });
+  return { ...structuredClone(evidence), turns, testDeliveryEnvironment: "fixture", testedSha: "fixture-sha", evidenceContext: { actorId: "actor", environment: "fixture", sha: "fixture-sha" },
+    approvalEvents: turns.map(turn => ({ id: `event-${turn.turn}`, type: "effect.approval.answered", groupId: "role-test", runId: `run-${turn.turn}`, createdAt: `2026-01-01T00:0${turn.turn}:01Z`,
+      payload: { effectId: `effect-${turn.turn}`, messageId: `card-${turn.turn}`, answer: "allow", requestHash: hash, answeredByUserId: "actor" } })),
+    testDeliveries: turns.map(turn => ({ messageId: `received-${turn.turn}`, to: "self@example.test", from: "sender@example.test",
+      subject: `[Test] Version ${turn.turn}`, body: `Body ${turn.turn}`, receivedAt: `2026-01-01T00:0${turn.turn}:02Z` })),
+  };
+}
+
+test("test email acceptance requires two separate approvals and real matching inbox originals", () => {
+  const journey = { name: "test-email-then-change-follow-ups" };
+  assert.deepEqual(p1EvidenceProblems(journey, testEmailEvidence()), []);
+  for (const change of [
+    result => { delete result.evidenceContext.actorId; delete result.approvalEvents[0].payload.answeredByUserId; },
+    result => { result.turns[1].visibleCards[0].approvalEffectId = result.turns[0].visibleCards[0].approvalEffectId;
+      result.approvalEvents[1].payload.effectId = result.approvalEvents[0].payload.effectId; },
+    result => { delete result.testDeliveryEnvironment; },
+    result => { result.evidenceContext.environment = "stage"; },
+    result => { result.testDeliveries = null; },
+    result => { result.testDeliveries = [{ status: "accepted" }]; },
+    result => { delete result.testDeliveries[0].messageId; },
+    result => { result.testDeliveries[1].messageId = result.testDeliveries[0].messageId; },
+    result => { result.testDeliveries[1].to = "candidate@example.test"; },
+    result => { result.testDeliveries[1].body = "Unapproved"; },
+    result => { result.approvalEvents[1].payload.effectId = "other-effect"; },
+    result => { result.testDeliveries[0].receivedAt = "2026-01-01T00:00:59Z"; },
+  ]) {
+    const result = testEmailEvidence(); change(result);
+    assert.ok(p1EvidenceProblems(journey, result).length);
+  }
+});
+
+test("a grade for another person in the same provider search cannot prove this lookup", () => {
+  const journey = { name: "find-email-lookup" };
+  const result = lookupEvidence();
+  result.records[0].candidates[0].candidateKey = "linkedin:/in/lookup-person";
+  const assessment = result.reviewEvidence.role.search.assessments[0];
+  assessment.candidateKey = "linkedin:/in/lookup-person";
+  delete assessment.exaEvidence.hardCriteria[0].judgeLevel;
+  result.reviewEvidence.role.search.receipts = [{ id: "source-effect", status: "completed", providerStatus: "completed",
+    output: { structured: { people: [{ linkedin_url: "https://www.linkedin.com/in/someone-else", match_tier: "Strong", match_score: 99 }] } } }];
+  assert.ok(p1EvidenceProblems(journey, result).length);
+  result.reviewEvidence.role.search.receipts[0].output.structured.people[0].linkedin_url = "https://www.linkedin.com/in/lookup-person";
+  assert.deepEqual(p1EvidenceProblems(journey, result), []);
+  delete result.reviewEvidence.role.search.receipts[0].output.structured.people[0].linkedin_url;
+  assert.ok(p1EvidenceProblems(journey, result).length);
+});
+
+test("emulated inbox and scoring observations never become verified Stage history", () => {
+  for (const [name, result] of [["test-email-then-change-follow-ups", testEmailEvidence()], ["find-email-lookup", lookupEvidence()]]) {
+    assert.equal(p1HistoryProof({ name }, result).environment, "fixture");
+    assert.equal(p1HistoryProof({ name }, result).verified, false);
+    result.evidenceContext.environment = "stage";
+    assert.equal(p1HistoryProof({ name }, result).verified, false);
+    assert.deepEqual([...graduated([[play(name, true, { score: 0.9, sha: result.testedSha, p1Proof: p1HistoryProof({ name }, result) })],
+      [play(name, true, { score: 0.9, sha: result.testedSha, p1Proof: p1HistoryProof({ name }, result) })]])], []);
+  }
 });

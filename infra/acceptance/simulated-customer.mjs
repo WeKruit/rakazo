@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { htmlToPlainText } from "../../packages/adapters/src/web/keyless-http-web.ts";
 import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // A simulated customer: a language model plays a recruiter from a persona and talks to Kruit on
 // the test environment through a whole journey, choosing each next message from what Kruit
@@ -41,7 +42,7 @@ import { observeRecipientInboxes } from "./fixtures/candidate-google-mail.mjs";
 import { candidateTestMailbox } from "./fixtures/candidate-test-mailbox.mjs";
 import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
-import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
+import { reviewerContext, reviewerEvidence, readMailEvidence, readEvidenceContext, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { peopleQuality } from "./people-quality.mjs";
 import { createHash, randomInt } from "node:crypto";
 import fs from "node:fs";
@@ -74,6 +75,8 @@ import {
   readHistory,
   sharedBrokenTools,
   integrationCoverage,
+  P1_JOURNEYS,
+  p1HistoryProof,
 } from "./journey-gate.mjs";
 import {
   cardAnswer,
@@ -84,6 +87,7 @@ import {
   activeGroupsOf,
   changeOrTimeout,
   followAccount,
+  observedApprovalEvents,
   client,
   groupsOf,
   InfraError,
@@ -123,7 +127,6 @@ import {
   candidateDocumentReadbacks,
   driveCandidateCalendar,
   interestReplyProblems,
-  mailReplyChainProblems,
 } from "./candidate-actors.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
 import { RECRUITING_STANDING_REQUIREMENTS } from "../../packages/core/src/recruiting-standing-requirements.ts";
@@ -387,6 +390,7 @@ async function cardsOpen(rpc) {
           messageId: message.id,
           toolCallId: block.toolCallId,
           approvalEffectId: block.approvalEffectId,
+          approvalEvidenceHash: block.approvalEvidenceHash,
           reviewedEmails: block.reviewedEmails,
           // An approval that creates something of the recruiter's own (a role, a space, the
           // sending address) carries outcome "created" on its allow button; every other approval
@@ -414,8 +418,8 @@ async function cardsOpen(rpc) {
   return open;
 }
 
-function cardForReview({ groupId, messageId, toolCallId, text, options, schema, mailReply, recipients, approvalEffectId, reviewedEmails, runId }) {
-  return { groupId, messageId, toolCallId, text, options, schema, mailReply, recipients, approvalEffectId, reviewedEmails, runId };
+function cardForReview({ groupId, messageId, toolCallId, text, options, schema, mailReply, recipients, approvalEffectId, approvalEvidenceHash, reviewedEmails, runId }) {
+  return { groupId, messageId, toolCallId, text, options, schema, mailReply, recipients, approvalEffectId, approvalEvidenceHash, reviewedEmails, runId };
 }
 // The send records Kruit's claims are checked against: the campaign of every chat this journey
 // wrote in or got replies in, and of every role whose campaign changed since the journey began
@@ -1017,7 +1021,7 @@ async function readTestDeliveries(turns, since) {
     if (!response?.ok) return null;
     for (const item of await response.json())
       if (item.test && Date.parse(item.received_at) >= since)
-        received.push({ to: address, from: item.from, subject: item.subject, receivedAt: item.received_at });
+        received.push({ messageId: item.message_id, to: address, from: item.from, subject: item.subject, body: typeof item.body === "string" ? htmlToPlainText(item.body) : undefined, receivedAt: item.received_at });
   }
   return received;
 }
@@ -1318,8 +1322,8 @@ async function play(journey, label, owner, mailbox, out) {
   if (ui) await ui.openChat(initialRole?.groupId ?? restored?.id ?? kruit.id);
   const turns = [];
   const readReviewEvidence = (chats) => reviewerEvidence({
-    enabled: !restored && (RELEASE_CANARY || journey.requiresSearchEvidence || process.env.RAKAZO_SIM_REVIEW_STAGE === "1"),
-    searchEvidence: journey.requiresSearchEvidence, reportingSearch: journey.reportingSearch,
+    enabled: !restored && (RELEASE_CANARY || journey.requiresSearchEvidence || journey.name === "find-email-lookup" || process.env.RAKAZO_SIM_REVIEW_STAGE === "1"),
+    searchEvidence: journey.requiresSearchEvidence || journey.name === "find-email-lookup", reportingSearch: journey.reportingSearch,
     rpc, chats, turns, previousGroupIds: groupsBefore, initialRole, email: credentials[0],
     cookie: user.cookie(), fresh: !journey.account || credentials.fresh, startedAt,
   });
@@ -1984,6 +1988,12 @@ async function play(journey, label, owner, mailbox, out) {
     }
     // For the reviewer include all mail in this play's roles, including any wrong recipient.
     const mail = candidates.length ? await readCandidateMail(true) : undefined;
+    const evidenceContext = P1_JOURNEYS.has(journey.name)
+      ? await readEvidenceContext(rpc, ORIGIN, SHA).catch(() => ({ environment: "unobserved", sha: null, actorId: null })) : undefined;
+    const approvalEvents = P1_JOURNEYS.has(journey.name)
+      ? observedApprovalEvents(rpc, chats.map(chat => chat.group.id), startedAt) : undefined;
+    const mailEvidence = journey.realCandidateMailbox
+      ? await readMailEvidence({ rpc, turns, mail, startedAt, origin: ORIGIN, sha: SHA }) : undefined;
     const recipientInboxes = journey.observeRecipientInboxes && await observeRecipientInboxes(
       journey.observeRecipientInboxes, address => googleMailbox("?address=" + encodeURIComponent(address)), startedAt,
     );
@@ -2000,10 +2010,12 @@ async function play(journey, label, owner, mailbox, out) {
       : undefined;
     return {
       turns,
+      ...(mailEvidence ? { mailEvidence } : {}),
+      ...(evidenceContext ? { evidenceContext, approvalEvents, testedSha: SHA } : {}),
       ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards} : {}),
       finalVisibleCards,
       ...(recipientInboxes ? { recipientInboxes } : {}),
-      ...(testDeliveries ? { testDeliveries } : {}),
+      ...(testDeliveries ? { testDeliveries, testDeliveryEnvironment: "fixture" } : {}),
       ...(connectionDelivery ? { connectionDelivery } : {}),
       ...(panelMailbox ? { panelMailbox } : {}),
       leftRunning,
@@ -2478,11 +2490,7 @@ async function runOne(journey, sample, owner, mailbox) {
     rolesOpened: result?.newRoleGroupIds?.length ?? result?.roles?.length ?? 0,
     ...(journey.initialRole ? { initialRoleCheck: initialRoleProblem(result) } : {}),
     brokenTools: [...brokenTools(result?.chats ?? [])],
-    ...(journey.realCandidateMailbox ? { mailReplyProof: {
-      verified: mailReplyChainProblems(result).length === 0,
-      environment: result?.mailEvidence?.environment ?? "unobserved",
-      sha: result?.mailEvidence?.sha ?? null,
-    } } : {}),
+    ...(P1_JOURNEYS.has(journey.name) ? { p1Proof: p1HistoryProof(journey, result) } : {}),
     // Each independent reading's score: their spread is the judge's own noise on this play, so a
     // score change between rounds can be told from a product change.
     ...(verdict ? { verdict: verdict.verdict, independentReadings: verdict.readings?.length, readingScores: verdict.readings?.map((reading) => reading.score) } : {}),
