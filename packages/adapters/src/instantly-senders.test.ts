@@ -906,6 +906,17 @@ it("still hands back an assigned mailbox a parallel call of this account just re
   expect(await adoptAssignedSenders(f.prisma, f.rest, context, "source")).toEqual([email]);
   expect(f.rows.filter((row) => row.kind === "instantly_sender_account")).toHaveLength(1);
 });
+it("keeps an assigned mailbox this account already records as its sender when its setup receipt is gone", async () => {
+  // Stage 12-17: the sender row outlived its receipt, so every mail call tried to record the
+  // mailbox again and failed on the address's unique key; the role could not send at all.
+  const f = fixture(2, false);
+  const email = "kept@product.test";
+  f.accounts.set(email, { email, first_name: "Noah", status: 1, setup_pending: false });
+  f.assignments.push({ email, userId: "owner", displayName: "", createdAt: new Date() });
+  f.senders.seed({ email, attached: true, displayName: "Noah" });
+  expect(await adoptAssignedSenders(f.prisma, f.rest, context, "source")).toEqual([email]);
+  expect(f.rows.filter((row) => row.kind === "instantly_sender_account")).toHaveLength(0);
+});
 it("never adopts an assigned mailbox another account already holds", async () => {
   const f = fixture(2, false);
   const email = "held@product.test";

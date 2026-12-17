@@ -67,6 +67,9 @@ export function fakeSendingMailboxes() {
       }) => {
         const existing = rows.find((row) => row.id === where.id);
         if (existing) return existing;
+        // The address is unique, as in the schema.
+        if (rows.some((row) => row.email === create.email))
+          throw new Error("Unique constraint failed on the constraint: `recruiting_sending_mailboxes_email_key`");
         const row = { defaultAt: null, ...create, updatedAt: new Date() } as Row;
         rows.push(row);
         return row;
