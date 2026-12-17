@@ -691,12 +691,16 @@ describePostgres("run projection (PostgreSQL)", () => {
     });
     const deps = { prisma, events: createThreadEvents(prisma) };
     const post = (entryId: string, text: string) =>
-      publishProjectedReply(deps, { ...run, botId }, [{ kind: "text", text }], { sessionId, entryId });
-    const read = () => prisma.message.findMany({
-      where: { threadId, runId: run.id },
-      orderBy: { seq: "asc" },
-      select: { id: true, piEntryId: true, blocks: true },
-    });
+      publishProjectedReply(deps, { ...run, botId }, [{ kind: "text", text }], {
+        sessionId,
+        entryId,
+      });
+    const read = () =>
+      prisma.message.findMany({
+        where: { threadId, runId: run.id },
+        orderBy: { seq: "asc" },
+        select: { id: true, piEntryId: true, blocks: true },
+      });
     const acknowledgement = "模板已写好，尚未发送。";
     const draft = "主题：面试后跟进\n\n您好，感谢您参加面试。我们会尽快告知后续安排。\n祝好";
     expect(await post("ack", acknowledgement)).toBe(true);
