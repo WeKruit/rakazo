@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const script = fileURLToPath(new URL("./stage-model-lease.mjs", import.meta.url));
+const url = process.env.DATABASE_URL;
+test("one new private Tab fixture shares the active test lease and loses provider access", {
+  skip:
+    process.env.VERIFY_DATABASE !== "1" ||
+    !url ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname),
+}, async (t) => {
+  const { Client } = createRequire(new URL("../../../packages/db/package.json", import.meta.url))(
+    "pg",
+  );
+  const db = new Client({ connectionString: url });
+  await db.connect();
+  const dir = await mkdtemp(join(tmpdir(), "tab-lease-"));
+  const lease = randomBytes(16).toString("hex");
+  const env = {
+    ...process.env,
+    MODAL_ENVIRONMENT: "test",
+    DATA_DIR: dir,
+    ANTHROPIC_API_KEY: "local-fixture",
+  };
+  const invoke = (action, args = [], options = env) =>
+    promisify(execFile)(process.execPath, [script, action, lease, ...args], {
+      env: options,
+      timeout: 5000,
+    });
+  const owner = randomUUID(),
+    other = randomUUID();
+  const email =
+    "kruit-sim-tab-qa-" + Date.now() + "-" + randomBytes(8).toString("hex") + "@example.com";
+  const args = [owner, email, owner];
+  await assert.rejects(invoke("start-tab", ["8.01"]), /AssertionError/);
+  const gateway = execFile(process.execPath, [script, "start-tab", lease, "8"], { env });
+  t.after(async () => {
+    gateway.kill();
+    try {
+      await db.query("DELETE FROM organization WHERE id=$1", [owner]);
+      await db.query('DELETE FROM public."user" WHERE id=ANY($1)', [[owner, other]]);
+    } finally {
+      await db.end();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  for (let i = 0; ; i++) {
+    try {
+      await invoke("verify");
+      break;
+    } catch (error) {
+      if (i === 12) throw error;
+    }
+  }
+  const sql = (q) => db.query(q, [owner]);
+  await db.query(
+    `INSERT INTO public."user"(id,name,email,"updatedAt") VALUES
+    ($1,'QA',$2,now()),($3,'Other',$4,now())`,
+    [owner, email, other, other + "@example.com"],
+  );
+  await sql(`INSERT INTO organization(id,name,slug,"createdAt") VALUES ($1,'QA',$1,now())`);
+  await sql(
+    `INSERT INTO spaces(id,name,"organizationId","createdByUserId","isDefault") VALUES ($1,'QA',$1,$1,true)`,
+  );
+  for (const id of [owner, other]) {
+    await db.query(
+      `INSERT INTO member(id,"organizationId","userId",role,"createdAt") VALUES ($1,$2,$1,'owner',now())`,
+      [id, owner],
+    );
+    await db.query(
+      `INSERT INTO space_members(id,"spaceId","organizationId","userId",role,"createdAt")
+      VALUES ($1,$2,$2,$1,'owner',now()) ON CONFLICT ("spaceId","userId") DO NOTHING`,
+      [id, owner],
+    );
+  }
+  await sql(`INSERT INTO bots(id,"spaceId","userId",name,color,"updatedAt","disabledBuiltinTools")
+    VALUES ($1,$1,$1,'QA','blue',now(),ARRAY['computer_act'])`);
+  await sql(`INSERT INTO mcp_servers(id,"spaceId","userId",slug,name,transport,endpoint,"updatedAt")
+    SELECT $1||slug,$1,$1,slug,slug,'streamable_http','https://example.com',now()
+    FROM unnest(ARRAY['people-search','fullenrich','instantly']) AS slug`);
+  await assert.rejects(invoke("enroll", args));
+  await assert.rejects(invoke("enroll-tab", args, { ...env, MODAL_ENVIRONMENT: "main" }));
+  await assert.rejects(invoke("enroll-tab", [owner, other + "@example.com", owner]));
+  await assert.rejects(invoke("enroll-tab", args));
+  await db.query(`DELETE FROM space_members WHERE "userId"=$1`, [other]);
+  await assert.rejects(invoke("enroll-tab", [owner, email, other]));
+  assert.equal((await sql('SELECT id FROM mcp_servers WHERE "userId"=$1 AND enabled')).rowCount, 3);
+  await sql(`INSERT INTO threads(id,"spaceId","userId","botId") VALUES ($1,$1,$1,$1)`);
+  await sql(`INSERT INTO runs(id,"spaceId","threadId","userId","botId",status,trigger,"updatedAt")
+    VALUES ($1,$1,$1,$1,$1,'completed','user',now())`);
+  await assert.rejects(invoke("enroll-tab", args), /before the first run/);
+  await sql("DELETE FROM runs WHERE id=$1");
+  await invoke("enroll-tab", args);
+  await invoke("verify-tab", args);
+  assert.equal(
+    (
+      await sql(
+        'SELECT id FROM mcp_servers WHERE "userId"=$1 AND (enabled OR endpoint IS NOT NULL)',
+      )
+    ).rowCount,
+    0,
+  );
+  const disabled = (await sql('SELECT "disabledBuiltinTools" AS tools FROM bots WHERE id=$1'))
+    .rows[0].tools;
+  for (const name of ["computer_act", "web_search", "recruiting_research", "recruiting_scheduling"])
+    assert.ok(disabled.includes(name));
+  assert.ok(!disabled.includes("recruiting_candidates"));
+  await assert.rejects(invoke("enroll-tab", args));
+  await sql('UPDATE mcp_servers SET enabled=true WHERE "userId"=$1');
+  await assert.rejects(invoke("verify-tab", args));
+  await sql('UPDATE mcp_servers SET enabled=false WHERE "userId"=$1');
+  await sql(`UPDATE bots SET "disabledBuiltinTools"='{}' WHERE id=$1`);
+  await assert.rejects(invoke("verify-tab", args));
+  await db.query('UPDATE bots SET "disabledBuiltinTools"=$2 WHERE id=$1', [owner, disabled]);
+  await invoke("verify-tab", args);
+  await invoke("stop");
+  await new Promise((resolve) =>
+    gateway.exitCode === null ? gateway.once("exit", resolve) : resolve(),
+  );
+  await assert.rejects(invoke("verify-tab", args));
+  const receipt = JSON.parse((await invoke("status")).stdout);
+  assert.equal(receipt.final, true);
+  assert.equal(receipt.cap, 8);
+  assert.equal(receipt.requested, 0);
+  assert.equal(receipt.estimatedUsd, 0);
+});

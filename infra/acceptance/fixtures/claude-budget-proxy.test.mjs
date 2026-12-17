@@ -298,3 +298,23 @@ test("a paid test holds up to 25 requested people by default", async () => {
     await rm(dir, { recursive: true });
   }
 });
+
+test("a Tab lease reserves a full context and rejects provider services before forwarding", async t => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    calls++;
+    return url.endsWith("/count_tokens") ? Response.json({ input_tokens: 1 }) : measured();
+  });
+  const key = "loopback-fixture";
+  const gateway = await startTestModelBudget("unused", 4, false, undefined, key, { tab: true });
+  t.after(() => gateway.close());
+  const post = extra => localFetch(gateway.endpoint + "/v1/messages", {
+    method: "POST", headers: { "x-api-key": key }, body: JSON.stringify({ ...body, ...extra }),
+  });
+  for (const extra of [{tools:[{type:"web_search_20250305"}]}, {mcp_servers:[{}]}, {service_tier:"priority"}])
+    assert.equal((await post(extra)).status, 400);
+  assert.equal(calls, 0);
+  assert.equal((await post({})).status, 402);
+  assert.equal(gateway.ledger.requested, 0);
+  assert.equal(gateway.ledger.denied, 1);
+});
