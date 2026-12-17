@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { stageModelGateway, sessionOwner, verifyStageLease } from "./stage-model-gateway.js";
+import { sessionOwner, stageModelGateway, verifyStageLease } from "./stage-model-gateway.js";
 
 it("routes only the enrolled stage identity to loopback and fails closed on a corrupt enrollment", async () => {
   const dir = await mkdtemp(join(tmpdir(), "actor-gateway-"));
@@ -30,17 +30,22 @@ it("routes only the enrolled stage identity to loopback and fails closed on a co
   }
 });
 
-it("uses the existing owner read and refuses deployment fallback at SDK launch", async () => {
+it.each([
+  "tab-qa-1900000000000-aaaaaaaaaaaaaaaa",
+  "memory-1900000000000-m123",
+  "template-then-send-1900000000000-c123",
+])("refuses deployment fallback at launch and on reuse for %s", async (actor) => {
   const dir = await mkdtemp(join(tmpdir(), "actor-lease-"));
   const stage = { MODAL_ENVIRONMENT: "test", DATA_DIR: dir };
   const actors = join(dir, "stage-model-acceptance", "actors");
   const marker = join(actors, createHash("sha256").update("tester").digest("hex"));
   const local = vi.fn(
-    async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }),
+    async (_url: string, _init: RequestInit) =>
+      new Response(null, { status: 204, headers: { "x-lease-reply-check": "1" } }),
   );
   const account = {
     name: "Fixture",
-    email: "kruit-sim-tab-qa-1900000000000-aaaaaaaaaaaaaaaa@example.com",
+    email: "kruit-sim-" + actor + "@example.com",
   };
   const findUnique = vi.fn().mockResolvedValue(account);
   const db = { user: { findUnique } } as never;
@@ -54,12 +59,21 @@ it("uses the existing owner read and refuses deployment fallback at SDK launch",
     expect(owner).toEqual({ name: "Fixture", requiresStageLease: true });
     const launch = async () => {
       const gateway = await stageModelGateway("tester", stage);
-      verifyStageLease(owner?.requiresStageLease === true, gateway);
+      await verifyStageLease(owner?.requiresStageLease === true, gateway);
       return gateway;
     };
     await mkdir(actors, { recursive: true });
-    const route = { port: 13009, token: "b".repeat(64), tabCap: 8, started: Date.now() };
-    await writeFile(marker, JSON.stringify(route));
+    const lease = "d".repeat(32);
+    const actorHash = createHash("sha256").update("tester").digest("hex");
+    const dirLease = join(dir, "stage-model-acceptance", lease);
+    const claim = join(marker + ".claim", "binding");
+    const route = { port: 13009, token: "b".repeat(64), tabCap: 8, started: Date.now(), lease };
+    const binding = JSON.stringify({ ...route, actorHash });
+    await mkdir(dirLease);
+    await mkdir(marker + ".claim");
+    await writeFile(join(dirLease, "route.json"), JSON.stringify(route));
+    await writeFile(claim, createHash("sha256").update(binding).digest("hex"));
+    await writeFile(marker, binding);
     const gateway = await launch();
     await gateway?.reserveReplyCheck?.();
     expect(local).toHaveBeenLastCalledWith(
@@ -70,23 +84,58 @@ it("uses the existing owner read and refuses deployment fallback at SDK launch",
         redirect: "error",
       }),
     );
-    local.mockResolvedValueOnce(new Response(null, { status: 402 }));
+    local
+      .mockResolvedValueOnce(
+        new Response(null, { status: 204, headers: { "x-lease-reply-check": "1" } }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 402 }));
     await expect(gateway?.reserveReplyCheck?.()).rejects.toThrow(/lease/);
+    const calls = local.mock.calls.length;
     await rm(marker);
+    await expect(verifyStageLease(true, gateway)).rejects.toThrow();
+    await expect(gateway?.reserveReplyCheck?.()).rejects.toThrow();
+    expect(local.mock.calls.length).toBe(calls);
     await expect(launch()).rejects.toThrow(/enrollment/);
-    await writeFile(marker, JSON.stringify({ ...route, started: Date.now() - 46 * 60_000 }));
-    await expect(launch()).rejects.toThrow(/enrollment/);
+    await writeFile(marker, binding);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(route.started + 45 * 60_000);
+    try {
+      await expect(verifyStageLease(true, gateway)).rejects.toThrow(/enrollment/);
+      await expect(launch()).rejects.toThrow(/enrollment/);
+    } finally {
+      clock.mockRestore();
+    }
     await writeFile(marker, JSON.stringify({ ...route, tabCap: undefined }));
     await expect(launch()).rejects.toThrow(/enrollment/);
-    await writeFile(marker, JSON.stringify(route));
+    await writeFile(marker, JSON.stringify({ ...route, actorHash: "f".repeat(64) }));
+    await expect(launch()).rejects.toThrow();
+    await writeFile(marker, binding);
+    await writeFile(
+      join(dirLease, "route.json"),
+      JSON.stringify({ ...route, lease: "e".repeat(32) }),
+    );
+    await expect(launch()).rejects.toThrow();
+    await writeFile(join(dirLease, "route.json"), JSON.stringify(route));
+    await writeFile(claim, "0".repeat(64));
+    await expect(launch()).rejects.toThrow();
+    await writeFile(claim, createHash("sha256").update(binding).digest("hex"));
+    local.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(launch()).rejects.toThrow(/lease/);
+    local.mockRejectedValueOnce(new Error("server unavailable"));
+    await expect(verifyStageLease(true, gateway)).rejects.toThrow(/unavailable/);
     local.mockResolvedValueOnce(new Response(null, { status: 401 }));
     await expect(launch()).rejects.toThrow(/lease/);
     stage.DATA_DIR = "";
     await expect(launch()).rejects.toThrow(/enrollment/);
     findUnique.mockResolvedValueOnce(null);
     await expect(sessionOwner(db, "missing", stage)).rejects.toThrow(/account/);
-    findUnique.mockResolvedValueOnce({ ...account, email: "normal@example.com" });
-    expect((await sessionOwner(db, "ordinary", stage))?.requiresStageLease).toBe(false);
+    for (const email of [
+      "normal@example.com",
+      account.email.replace("@example.com", "@example.org"),
+      "kruit-sim-sender-1900000000000-abcd@example.com",
+    ]) {
+      findUnique.mockResolvedValueOnce({ ...account, email });
+      expect((await sessionOwner(db, "ordinary", stage))?.requiresStageLease).toBe(false);
+    }
     expect(await sessionOwner(db, "normal", { MODAL_ENVIRONMENT: "main" })).toEqual({
       name: "Fixture",
       requiresStageLease: false,
@@ -95,7 +144,7 @@ it("uses the existing owner read and refuses deployment fallback at SDK launch",
       where: { id: "normal" },
       select: { name: true },
     });
-    expect(() => verifyStageLease(false, undefined)).not.toThrow();
+    await expect(verifyStageLease(false, undefined)).resolves.toBeUndefined();
   } finally {
     vi.unstubAllGlobals();
     await rm(dir, { recursive: true, force: true });

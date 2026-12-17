@@ -3,6 +3,18 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PrismaClient } from "@rakazo/db";
 
+// Account identifiers come from the three release fixture generators.
+function controlledActor(email: string) {
+  const address = email.toLowerCase();
+  if (!address.endsWith("@example.com")) return false;
+  const id = address.slice(0, -"@example.com".length);
+  const prefix = "kruit-sim-tab-qa-";
+  if (id.startsWith(prefix)) return /^\d{13}-[a-f0-9]{16}$/.test(id.slice(prefix.length));
+  return ["kruit-sim-memory-", "kruit-sim-template-then-send-"].some(
+    (gate) => id.startsWith(gate) && /^\d{13}-[a-z0-9]{1,4}$/.test(id.slice(gate.length)),
+  );
+}
+
 // Use the authenticated owner read that already supplies the signing name. No address
 // leaves this read, and a missing route must not erase the account's lease requirement.
 export async function sessionOwner(
@@ -19,17 +31,19 @@ export async function sessionOwner(
   return (
     account && {
       name: account.name,
-      requiresStageLease:
-        stage && /^kruit-sim-tab-qa-\d{13}-[a-f0-9]{16}@example\.com$/i.test(account.email ?? ""),
+      requiresStageLease: stage && controlledActor(account.email ?? ""),
     }
   );
 }
 
-export function verifyStageLease(
+export async function verifyStageLease(
   required: boolean,
   gateway: Awaited<ReturnType<typeof stageModelGateway>>,
 ) {
-  if (required && !gateway?.reserveReplyCheck) throw new Error("Missing Stage model enrollment.");
+  if (!required) return;
+  if (!gateway?.reserveReplyCheck || !gateway.revalidate)
+    throw new Error("Missing Stage model enrollment.");
+  await gateway.revalidate();
 }
 
 /** A release operator enrolls fresh synthetic accounts before their first SDK session. */
@@ -37,20 +51,40 @@ export async function stageModelGateway(
   userId: string,
   env = process.env,
 ): Promise<
-  { baseUrl: string; token: string; reserveReplyCheck?: () => Promise<void> } | undefined
+  | {
+      baseUrl: string;
+      token: string;
+      revalidate?: () => Promise<void>;
+      reserveReplyCheck?: () => Promise<void>;
+    }
+  | undefined
 > {
   if (env.MODAL_ENVIRONMENT !== "test" || !env.DATA_DIR) return;
   const id = createHash("sha256").update(userId).digest("hex");
+  const root = join(env.DATA_DIR, "stage-model-acceptance");
+  const marker = join(root, "actors", id);
   let contents: string;
   try {
-    contents = await readFile(join(env.DATA_DIR, "stage-model-acceptance", "actors", id), "utf8");
+    contents = await readFile(marker, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
     throw err;
   }
-  const route = JSON.parse(contents);
+  let route: {
+    port: number;
+    token: string;
+    lease: string;
+    actorHash: string;
+    started: number;
+    tabCap?: number;
+  };
+  try {
+    route = JSON.parse(contents);
+  } catch {
+    throw new Error("Invalid stage model enrollment.");
+  }
   if (
-    !Number.isInteger(route.port) ||
+    !Number.isInteger(route?.port) ||
     route.port < 1024 ||
     route.port > 65535 ||
     typeof route.token !== "string" ||
@@ -58,13 +92,15 @@ export async function stageModelGateway(
   ) {
     throw new Error("Invalid stage model enrollment.");
   }
-  const gateway = { baseUrl: `http://127.0.0.1:${route.port}`, token: route.token as string };
+  const gateway = { baseUrl: `http://127.0.0.1:${route.port}`, token: route.token };
   if (route.tabCap === undefined) return gateway;
-  const age = Date.now() - route.started;
+  const { actorHash, ...shared } = route;
+  const digest = createHash("sha256").update(contents).digest("hex");
   if (
     !Number.isSafeInteger(route.started) ||
-    age < 0 ||
-    age >= 45 * 60_000 ||
+    actorHash !== id ||
+    typeof route.lease !== "string" ||
+    !/^[a-f0-9]{32}$/.test(route.lease) ||
     !Number.isFinite(route.tabCap) ||
     route.tabCap <= 0 ||
     route.tabCap > 8
@@ -78,8 +114,37 @@ export async function stageModelGateway(
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
-    if (response.status !== 204) throw new Error("Stage model lease unavailable.");
+    if (
+      response.status !== 204 ||
+      (method === "GET" && response.headers.get("x-lease-reply-check") !== "1")
+    )
+      throw new Error("Stage model lease unavailable.");
   };
-  await check("/lease-health", "GET");
-  return { ...gateway, reserveReplyCheck: () => check("/lease-reply-check", "POST") };
+  // An SDK process may serve several turns. Pin this actor and this generation even
+  // if a replacement route points to another live proxy on the same container.
+  const revalidate = async () => {
+    const [current, pin, generation] = await Promise.all([
+      readFile(marker, "utf8"),
+      readFile(join(marker + ".claim", "binding"), "utf8"),
+      readFile(join(root, shared.lease, "route.json"), "utf8"),
+    ]);
+    const age = Date.now() - shared.started;
+    if (
+      current !== contents ||
+      pin !== digest ||
+      generation !== JSON.stringify(shared) ||
+      age < 0 ||
+      age >= 45 * 60_000
+    )
+      throw new Error("Invalid stage model enrollment.");
+    await check("/lease-health", "GET");
+  };
+  return {
+    ...gateway,
+    revalidate,
+    reserveReplyCheck: async () => {
+      await revalidate();
+      await check("/lease-reply-check", "POST");
+    },
+  };
 }
