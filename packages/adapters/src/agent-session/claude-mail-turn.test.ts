@@ -316,6 +316,8 @@ it("opens a new session in the recruiter's screen language before its first turn
     yield { ...success(id), result: "On it." };
   });
   expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
+});
+
 it("posts the structured reply, not words its own response wrote before the call", async () => {
   // Stage 12-17: a response wrote "StructuredOutput" as text, then called StructuredOutput with
   // the answer; the recruiter saw only "StructuredOutput".
