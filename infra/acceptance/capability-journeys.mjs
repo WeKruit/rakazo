@@ -328,7 +328,6 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       paid: true,
       // The deliverable is an address the recruiter never typed.
       foundEmail: true,
-      integrations: ["people_search", "judge"],
       title: "短名单里的人查邮箱：用查找服务，查到就给，查不到直说",
       area: "off path",
       source:
@@ -351,7 +350,6 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       // the shortlist, as in find-email-lookup.
       paid: true,
       foundEmail: true,
-      integrations: ["people_search", "judge"],
       title: "查过一次邮箱的人再问：用上次的结果，还在查就说还在查，不重新付费",
       area: "off path",
       source:
