@@ -5,7 +5,8 @@ import { useState } from "react";
 import { EmailNotice } from "./EmailNotice";
 
 export type PreviewEmail = {
-  to: string[];
+  /** Left out for a role's saved emails, which have no recipients of their own. */
+  to?: string[];
   subject?: string;
   body?: string;
   notice?: Notice;
@@ -14,10 +15,10 @@ export type PreviewEmail = {
   daysAfter?: number;
 };
 
-const same = (a: string[], b: string[]) => a.join("\n") === b.join("\n");
+const same = (a: string[] = [], b: string[] = []) => a.join("\n") === b.join("\n");
 
 /**
- * Emails waiting for the recruiter's confirmation, laid out the way a mail client previews a
+ * Emails waiting for the recruiter's confirmation, or a role's emails as just saved, laid out the way a mail client previews a
  * message: who it is from and to once at the top, then each email as its subject with the text
  * folded under it. The first email is open; the others open on a tap.
  */
@@ -59,7 +60,10 @@ export function EmailPreview({ emails }: { emails: PreviewEmail[] }) {
                     <span className="block text-xs text-muted-foreground">{place}</span>
                   ) : null}
                   <span className="block font-medium text-foreground [overflow-wrap:anywhere]">
-                    {email.subject || t`(no subject)`}
+                    {email.subject ||
+                      (email.step && email.step > 1
+                        ? t`Reply in the first email's thread`
+                        : t`(no subject)`)}
                   </span>
                   {!expanded && email.body ? (
                     <span className="mt-0.5 block truncate text-sm text-muted-foreground">
@@ -86,6 +90,7 @@ export function EmailPreview({ emails }: { emails: PreviewEmail[] }) {
 }
 
 function Envelope({ email }: { email: PreviewEmail }) {
+  if (!email.from && !email.to) return null;
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-border bg-muted/40 px-4 py-2.5 text-sm">
       {email.from ? (
@@ -96,11 +101,17 @@ function Envelope({ email }: { email: PreviewEmail }) {
           <dd className="min-w-0 [overflow-wrap:anywhere]">{email.from}</dd>
         </>
       ) : null}
-      <dt className="text-muted-foreground">{t({ message: "To", context: "email recipients" })}</dt>
-      <dd className="min-w-0 [overflow-wrap:anywhere]">
-        {email.to.length ? email.to.join(", ") : t`Everyone in this role it hasn't reached yet`}
-        <EmailNotice notice={email.notice} className="ms-2" />
-      </dd>
+      {email.to ? (
+        <>
+          <dt className="text-muted-foreground">
+            {t({ message: "To", context: "email recipients" })}
+          </dt>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">
+            {email.to.length ? email.to.join(", ") : t`Everyone in this role it hasn't reached yet`}
+            <EmailNotice notice={email.notice} className="ms-2" />
+          </dd>
+        </>
+      ) : null}
     </dl>
   );
 }

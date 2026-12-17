@@ -14,9 +14,16 @@ import {
   ownedInstantlyRest,
   requireReplySendingMailboxReady,
   runInstantlyWrite,
+  Steps,
 } from "./instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmailPage } from "./instantly-reply.js";
-import { composeTestEmails, testEmailRequest, testPerson } from "./instantly-test-email.js";
+import {
+  composeTestEmails,
+  sampleTestPerson,
+  savedRoleEmails,
+  testEmailRequest,
+  testPerson,
+} from "./instantly-test-email.js";
 import { mailReplyFromAnchor } from "./mail-reply.js";
 
 const ORIGINAL = {
@@ -1342,6 +1349,14 @@ describe("emulated outreach mail service", () => {
   });
 });
 
+describe("the role's emails", () => {
+  it("lets a follow-up leave its subject empty to reply in the first email's thread", () => {
+    const followUp = { subject: "", body: "Following up", delay_days: 3 };
+    expect(Steps.parse([{ subject: "A role", body: "Hi" }, followUp])[1]?.subject).toBe("");
+    expect(Steps.safeParse([{ subject: " ", body: "Hi" }, followUp]).success).toBe(false);
+  });
+});
+
 describe("test emails from the role's saved emails", () => {
   const campaign = {
     sequences: [
@@ -1367,6 +1382,29 @@ describe("test emails from the role's saved emails", () => {
       "there is no email 3",
     );
     expect(() => testPerson("zoe@x.test", [], undefined)).toThrow("not in this role's sending list");
+  });
+
+  it("fills a test sent as nobody in particular for the first named person, else the recruiter", () => {
+    const recruiter = { email: "me+test@x.test", name: "Noah Reed Liu" };
+    const leads = [{ email: "nameless@x.test" }, { email: "maya@x.test", first_name: "Maya" }];
+    expect(sampleTestPerson(leads, undefined, recruiter)).toMatchObject({ first_name: "Maya" });
+    const staged = { "drew@x.test": { email: "drew@x.test", first_name: "Drew" } };
+    expect(sampleTestPerson([], staged, recruiter)).toMatchObject({ first_name: "Drew" });
+    const own = sampleTestPerson([], undefined, recruiter);
+    expect(own).toEqual({ email: "me+test@x.test", first_name: "Noah", last_name: "Reed Liu" });
+    expect(composeTestEmails({ campaign, binding: null, person: own, steps: [1] })[0]?.html).toBe(
+      "<p>Hi Noah, a role</p>",
+    );
+    expect(sampleTestPerson([], undefined, { email: "me@x.test", name: null })).toEqual({
+      email: "me@x.test",
+    });
+  });
+
+  it("reads the saved emails back as text, in order, with each follow-up's wait", () => {
+    expect(savedRoleEmails(campaign, null)).toEqual([
+      { subject: "Hi {{firstName}}", body: "Hi {{firstName}}, a role" },
+      { subject: "", body: "Following up, {{firstName}}", daysAfter: 3 },
+    ]);
   });
 
   it("tests emails not saved on the role as written, all of them by default", () => {
