@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   browserLogin,
@@ -6,6 +9,7 @@ import {
   checkSenderMailboxes,
   checkSharedMail,
   findOwnedCampaign,
+  isolatedStage,
   withIsolationTestCopies,
 } from "./account-isolation-checks.mjs";
 
@@ -194,21 +198,28 @@ const releaseEnv = {
   RAKAZO_PASSWORD: "owner-fixture",
   RAKAZO_SESSION_FILE: "owner-session.json",
 };
-const isolated = {
-  ...releaseEnv,
-  RELEASE_TARGET: "test",
-  RAKAZO_ISOLATED_QA: "1",
-  RAKAZO_QA_EMAIL: "reader@example.test",
-  RAKAZO_QA_PASSWORD: "reader-fixture",
-  RAKAZO_QA_USER_ID: "reader",
-};
+const reader = { userId: "reader", email: "reader@example.test", isDeploymentOwner: false };
+function isolatedEnv(t) {
+  const directory = mkdtempSync(join(tmpdir(), "stage-reader-"));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const file = join(directory, "login.json");
+  writeFileSync(file, JSON.stringify({ email: reader.email, password: "reader-fixture" }), { mode: 0o600 });
+  return {
+    ...releaseEnv,
+    RELEASE_TARGET: "test",
+    RAKAZO_ISOLATED_QA: "1",
+    RAKAZO_QA_USER_ID: reader.userId,
+    RAKAZO_QA_CREDENTIALS_FILE: file,
+  };
+}
 
-test("the isolated browser ignores the owner session and verifies the signed-in reader", () => {
+test("the isolated browser ignores the owner session and verifies the signed-in reader", (t) => {
+  const isolated = isolatedEnv(t);
+  assert.equal(isolatedStage(isolated), true);
   const login = browserLogin(isolated);
   assert.equal(login.sessionFile, undefined);
-  assert.equal(login.email, isolated.RAKAZO_QA_EMAIL);
-  assert.equal(login.password, isolated.RAKAZO_QA_PASSWORD);
-  const reader = { userId: "reader", email: login.email, isDeploymentOwner: false };
+  assert.equal(login.email, reader.email);
+  assert.equal(login.password, "reader-fixture");
   assert.equal(login.matches(reader), true);
   assert.equal(login.matches({ ...reader, userId: "different" }), false);
   assert.equal(login.matches({ ...reader, isDeploymentOwner: true }), false);
@@ -216,15 +227,22 @@ test("the isolated browser ignores the owner session and verifies the signed-in 
   assert.equal(isolated.RAKAZO_EMAIL, releaseEnv.RAKAZO_EMAIL);
 });
 
-test("invalid isolated settings fail before a shared login can be used", () => {
-  for (const field of ["RAKAZO_QA_EMAIL", "RAKAZO_QA_PASSWORD", "RAKAZO_QA_USER_ID"])
+test("invalid isolated settings fail before a shared login can be used", (t) => {
+  const isolated = isolatedEnv(t);
+  for (const field of ["RELEASE_TARGET", "RAKAZO_ISOLATED_QA", "RAKAZO_QA_CREDENTIALS_FILE", "RAKAZO_QA_USER_ID"])
     assert.throws(() => browserLogin({ ...isolated, [field]: "" }), /isolated/i);
-  assert.throws(() => browserLogin({ ...isolated, RAKAZO_QA_EMAIL: "OWNER@example.test" }), /isolated/i);
-  assert.throws(() => browserLogin({ ...isolated, RELEASE_TARGET: "prod" }), /isolated/i);
-  assert.throws(() => browserLogin({ ...releaseEnv, RELEASE_TARGET: "test", RAKAZO_ISOLATED_QA: "1" }), /isolated/i);
+  assert.throws(() => browserLogin({ ...isolated, RAKAZO_EMAIL: "READER@example.test" }), /isolated/i);
+  assert.throws(() => isolatedStage({ ...isolated, RELEASE_TARGET: "prod" }), /isolated/i);
+  const file = isolated.RAKAZO_QA_CREDENTIALS_FILE;
+  chmodSync(file, 0o644);
+  assert.throws(() => browserLogin(isolated), /isolated/i);
+  chmodSync(file, 0o600);
+  writeFileSync(file, JSON.stringify({ email: reader.email }));
+  assert.throws(() => browserLogin(isolated), /isolated/i);
 });
 
 test("ordinary release checks keep their login and saved session", () => {
+  assert.equal(isolatedStage(releaseEnv), false);
   const login = browserLogin(releaseEnv);
   assert.equal(login.sessionFile, releaseEnv.RAKAZO_SESSION_FILE);
   assert.equal(login.email, releaseEnv.RAKAZO_EMAIL);

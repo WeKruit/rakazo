@@ -33,6 +33,7 @@ import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // its strict review on this run, including when no graduation history was supplied.
 
 import { spawn } from "node:child_process";
+import { isolatedStage } from "./account-isolation-checks.mjs";
 import { releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
@@ -2797,7 +2798,8 @@ if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.ch
   throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
-await removeIdleTestAccounts();
+// Keep the current play’s normal teardown. Never reap other teams’ accounts in isolated QA.
+if (!isolatedStage(process.env)) await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
 if (!MAILBOXES.length && !FRESH_SENDER) {

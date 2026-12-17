@@ -13,9 +13,12 @@ opening the application. Never use the saved owner session in this mode.
    their existing provisioning login. Exercise the scripts against local fixtures.
 3. Obtain release tooling review before running a Stage deployment.
 
-For an isolated test run export `RELEASE_TARGET=test`, `RAKAZO_ISOLATED_QA=1`,
-`RAKAZO_QA_EMAIL`, `RAKAZO_QA_PASSWORD` and `RAKAZO_QA_USER_ID` in the release
-process only. Source them from the temporary account created by the release
-owner. Keep the existing owner credentials for provisioning. Check that the
-account contains only synthetic fixtures before running the checks. Incomplete
-settings, a mismatched identity or an owner session fail the check.
+For this opt-in run set `RELEASE_TARGET=test`, `RAKAZO_ISOLATED_QA=1`,
+`RAKAZO_QA_CREDENTIALS_FILE` and `RAKAZO_QA_USER_ID` on the release process only.
+Use a private mode 0600 JSON file outside the checkout with the temporary
+account's email and password fields. Keep the owner login for provisioning.
+Verify all four settings and the ordinary account identity before deployment.
+The browser and copy check use the isolated login. They never reuse the
+provisioning session. The final idle-copy check still fails on leftover copies.
+Only explicitly created copies and the current play's own accounts may be
+deleted. Shared account housekeeping remains outside this run.
