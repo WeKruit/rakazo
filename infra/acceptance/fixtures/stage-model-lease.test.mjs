@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,34 @@ import { promisify } from "node:util";
 
 const script = fileURLToPath(new URL("./stage-model-lease.mjs", import.meta.url));
 const url = process.env.DATABASE_URL;
+test("a healthy legacy gateway cannot verify an absent actor", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "legacy-health-"));
+  const lease = randomBytes(16).toString("hex");
+  const root = join(dir, "stage-model-acceptance", lease);
+  const server = createServer((_request, reply) => reply.writeHead(204).end());
+  t.after(async () => {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await mkdir(root, { recursive: true });
+  await writeFile(
+    join(root, "route.json"),
+    JSON.stringify({
+      port: server.address().port,
+      token: randomBytes(32).toString("hex"),
+      started: Date.now(),
+    }),
+  );
+  const invoke = (action) =>
+    promisify(execFile)(process.execPath, [script, action, lease], {
+      env: { MODAL_ENVIRONMENT: "test", DATA_DIR: dir },
+      timeout: 5000,
+    });
+  await invoke("health");
+  await assert.rejects(invoke("verify"), /identity/);
+});
+
 test("one new private Tab fixture shares the active test lease and loses provider access", {
   skip:
     process.env.VERIFY_DATABASE !== "1" ||
@@ -147,28 +176,57 @@ test("one new private Tab fixture shares the active test lease and loses provide
       await assert.rejects(invoke("verify", gate));
       await assert.rejects(invoke("enroll", [id, gate[1].replace("leased-", "")]), /Wrong account/);
       await invoke("enroll", gate);
-      await invoke("verify", gate);
+      await assert.rejects(invoke("verify", gate), /space binding/);
       await assert.rejects(invoke("verify", [owner, gate[1]]));
       await assert.rejects(invoke("verify", [...gate, id]));
-      await db.query(`INSERT INTO organization(id,name,slug,"createdAt") VALUES ($1,'QA',$1,now())`, [id]);
-      await db.query(`INSERT INTO spaces(id,name,"organizationId","createdByUserId","isDefault")
-        VALUES ($1,'QA',$1,$1,true)`, [id]);
-      await db.query(`INSERT INTO member(id,"organizationId","userId",role,"createdAt")
-        VALUES ($1,$1,$1,'owner',now())`, [id]);
-      await db.query(`INSERT INTO space_members(id,"spaceId","organizationId","userId",role,"createdAt")
-        VALUES ($1,$1,$1,$1,'owner',now()) ON CONFLICT ("spaceId","userId") DO NOTHING`, [id]);
+      await db.query(
+        `INSERT INTO organization(id,name,slug,"createdAt") VALUES ($1,'QA',$1,now())`,
+        [id],
+      );
+      await db.query(
+        `INSERT INTO spaces(id,name,"organizationId","createdByUserId","isDefault")
+        VALUES ($1,'QA',$1,$1,true)`,
+        [id],
+      );
+      await db.query(
+        `INSERT INTO member(id,"organizationId","userId",role,"createdAt")
+        VALUES ($1,$1,$1,'owner',now())`,
+        [id],
+      );
+      await db.query(
+        `INSERT INTO space_members(id,"spaceId","organizationId","userId",role,"createdAt")
+        VALUES ($1,$1,$1,$1,'owner',now()) ON CONFLICT ("spaceId","userId") DO NOTHING`,
+        [id],
+      );
       await invoke("restrict", [...gate, id]);
-      await invoke("verify", [...gate, id]);
-      await assert.rejects(invoke("verify", [...gate, owner]), /space binding/);
+      const scoped = [...gate, id];
+      await invoke("verify", scoped);
+      await assert.rejects(invoke("verify", gate), /space binding/);
+      await assert.rejects(invoke("verify", [...gate, owner]), /space/);
+      const pinned = await readFile(spacePin(id));
+      await writeFile(spacePin(id), "0".repeat(64));
+      await assert.rejects(invoke("verify", scoped), /space binding/);
+      await writeFile(spacePin(id), pinned);
+      await invoke("verify", scoped);
+      await db.query(
+        `INSERT INTO mcp_servers(id,"spaceId","userId",slug,name,transport,enabled,"updatedAt")
+        VALUES ($1,$1,$1,'changed','changed','streamable_http',true,now())`,
+        [id],
+      );
+      await assert.rejects(invoke("verify", scoped), /integrations changed/);
+      await assert.rejects(invoke("verify", scoped), /integrations changed/); // Verification must not repair drift.
+      await db.query("DELETE FROM mcp_servers WHERE id=$1", [id]);
       await assert.rejects(invoke("restrict", [...gate, id]), /EEXIST/);
       const original = await readFile(marker(id));
+      await writeFile(marker(id), JSON.stringify(JSON.parse(original), null, 2));
+      await assert.rejects(invoke("verify", scoped));
       await writeFile(marker(id), await readFile(marker(owner)));
-      await assert.rejects(invoke("verify", gate));
+      await assert.rejects(invoke("verify", scoped));
       await writeFile(marker(id), original);
       await rm(join(marker(id) + ".claim", "binding"));
-      await assert.rejects(invoke("verify", gate));
+      await assert.rejects(invoke("verify", scoped));
       await rm(marker(id));
-      await assert.rejects(invoke("verify", gate));
+      await assert.rejects(invoke("verify", scoped));
       await assert.rejects(invoke("enroll", gate));
     } finally {
       await db.query("DELETE FROM organization WHERE id=$1", [id]);

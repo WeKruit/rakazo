@@ -76,7 +76,9 @@ it.each([
     await writeFile(marker, binding);
     const spacePin = join(marker + ".claim", "space");
     const digest = createHash("sha256").update(binding).digest("hex");
-    const pinned = createHash("sha256").update(JSON.stringify([digest, "home"])).digest("hex");
+    const pinned = createHash("sha256")
+      .update(JSON.stringify([digest, "home"]))
+      .digest("hex");
     await expect(launch()).rejects.toThrow();
     await writeFile(spacePin, pinned);
     const gateway = await launch();
@@ -100,6 +102,27 @@ it.each([
       )
       .mockResolvedValueOnce(new Response(null, { status: 402 }));
     await expect(gateway?.reserveReplyCheck?.("home")).rejects.toThrow(/lease/);
+    // A successful network response cannot revive an enrollment lost while waiting for it.
+    local.mockImplementationOnce(async () => {
+      await rm(marker);
+      return new Response(null, { status: 204, headers: { "x-lease-reply-check": "1" } });
+    });
+    await expect(verifyStageLease(true, gateway, "home")).rejects.toThrow();
+    await writeFile(marker, binding);
+    const delayed = vi.spyOn(Date, "now").mockReturnValue(route.started + 45 * 60_000 - 1);
+    try {
+      local
+        .mockResolvedValueOnce(
+          new Response(null, { status: 204, headers: { "x-lease-reply-check": "1" } }),
+        )
+        .mockImplementationOnce(async () => {
+          delayed.mockReturnValue(route.started + 45 * 60_000);
+          return new Response(null, { status: 204 });
+        });
+      await expect(gateway?.reserveReplyCheck?.("home")).rejects.toThrow(/enrollment/);
+    } finally {
+      delayed.mockRestore();
+    }
     const calls = local.mock.calls.length;
     await rm(marker);
     await expect(verifyStageLease(true, gateway, "home")).rejects.toThrow();

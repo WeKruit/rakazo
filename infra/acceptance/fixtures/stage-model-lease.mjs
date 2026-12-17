@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 import { startTestModelBudget } from "./claude-budget-proxy.mjs";
@@ -61,13 +60,11 @@ if (action === "start" || action === "start-tab") {
   gateway.close();
   await atomic(join(dir, "final.json"), { ...gateway.ledger, cap, closedAt: Date.now() });
 } else if (action === "enroll" || action === "restrict" || action === "verify" || tab) {
+  assert.ok(argument && email, "Missing account identity");
   const route = await read(routeFile);
+  if (route.tabCap !== undefined && action === "verify") assert.ok(spaceId, "Missing space binding");
   if (route.tabCap !== undefined || action === "verify") await healthy(route);
-  if (action === "verify" && route.tabCap === undefined && !argument) {
-    console.log("MODEL_GATEWAY_HEALTHY");
-    process.exit(0);
-  }
-  assert.ok(Date.now() - route.started < 45 * 60_000);
+  assert.ok(Number.isSafeInteger(route.started) && route.started <= Date.now() && Date.now() - route.started < 45 * 60_000);
   if (tab) {
     assert.ok(route.tabCap > 0 && route.tabCap <= 8 && route.started <= Date.now());
     assert.ok(/^kruit-sim-tab-qa-\d{13}-[a-f0-9]{16}@example\.com$/.test(email ?? ""));
@@ -94,7 +91,8 @@ if (action === "start" || action === "start-tab") {
     await atomic(target, binding);
   }
   async function verifyActor() {
-    assert.ok(isDeepStrictEqual(await read(target), binding), "Account is outside this lease");
+    // Compare the same bytes that the worker pins, without printing the credential.
+    assert.ok(await readFile(target, "utf8") === JSON.stringify(binding), "Account is outside this lease");
     if (route.tabCap !== undefined) assert.ok(await readFile(pin, "utf8") === digest, "Account binding changed");
   }
   const client = await pool.connect();
@@ -106,7 +104,7 @@ if (action === "start" || action === "start-tab") {
     if (action === "enroll") {
       await mkdir(target + ".claim", { mode: 0o700 });
       await publish();
-    } else if (action === "verify") {
+    } else if (action === "verify" && route.tabCap === undefined) {
       await verifyActor();
     } else {
       if (action !== "enroll-tab")
@@ -118,7 +116,11 @@ if (action === "start" || action === "start-tab") {
              AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o."userId"=$1 AND o."spaceId"<>s.id)
            FOR SHARE OF s,m`, [argument, spaceId]);
       assert.equal(membership.rowCount, 1, "Requires this new account’s own single private space");
-      if (!tab) {
+      if (action === "verify") {
+        const enabled = await client.query('SELECT 1 FROM mcp_servers WHERE "userId"=$1 AND "spaceId"=$2 AND enabled LIMIT 1 FOR SHARE',
+          [argument, spaceId]);
+        assert.equal(enabled.rowCount, 0, "Release integrations changed");
+      } else if (!tab) {
         await client.query('UPDATE mcp_servers SET enabled=false,revision=revision+1,"updatedAt"=now() WHERE "userId"=$1 AND "spaceId"=$2 AND enabled',
           [argument, spaceId]);
       } else {
@@ -169,8 +171,10 @@ if (action === "start" || action === "start-tab") {
   if (route.tabCap !== undefined) {
     if (action === "restrict" || action === "enroll-tab")
       await writeFile(spacePin, spaceDigest(), { mode: 0o600, flag: "wx" });
-    if (action === "verify-tab" || (action === "verify" && spaceId !== undefined))
+    if (action === "verify-tab" || action === "verify") {
       assert.ok(await readFile(spacePin, "utf8") === spaceDigest(), "Invalid space binding");
+      assert.ok(await readFile(routeFile, "utf8") === JSON.stringify(route), "Lease generation changed");
+    }
   }
   if (tab) {
     if (action === "enroll-tab") await publish();
