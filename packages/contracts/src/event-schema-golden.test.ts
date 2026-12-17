@@ -103,6 +103,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   45: "eac0eb2e8592c30023ce1d3c2bb222e87ce4e34d75aae303cc54ea5630047025",
   // 46: optional from, step and daysAfter on an ask block's reviewed emails (the mail preview).
   46: "858ae7cb16493084bfa3aa9f7135f60f3043a4bc8ec7e6a2f4c6f155e844e213",
+  // 47: role_emails block, a role's emails shown in its chat as they were just saved.
+  47: "09f468a7ec3ca0363582593301ba2374c51e9198fffabafd888edc59889b439c",
 };
 
 const OLD_ROWS: unknown[] = [

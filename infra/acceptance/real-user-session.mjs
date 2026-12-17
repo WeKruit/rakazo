@@ -505,10 +505,24 @@ export function recruiterCardDetail(block) {
   ].filter(Boolean).join("\n");
 }
 
+// A role's emails as just saved, as the chat's mail preview shows them.
+const roleEmailsDetail = (block) =>
+  block.kind === "role_emails"
+    ? [
+        block.from && `From: ${block.from}`,
+        ...block.emails.map((email, index) =>
+          [
+            index ? `Follow-up ${index}${email.daysAfter !== undefined ? ` · ${email.daysAfter} days later` : ""}` : "First email",
+            `Subject: ${email.subject || "(reply in the first email's thread)"}`,
+            email.body,
+          ].join("\n"),
+        ),
+      ].filter(Boolean).join("\n\n")
+    : "";
 const cardDetails = (message) =>
   (message.blocks ?? [])
     .filter((block) => block.mailReply || !block.status || block.status === "pending" || block.status === "answered")
-    .map(recruiterCardDetail)
+    .map((block) => roleEmailsDetail(block) || recruiterCardDetail(block))
     .filter(Boolean);
 // What a card offers on the page, so a reader of the text transcript knows which buttons exist.
 // The newest connect card per service keeps Connect until a sign-in finishes, as the app shows it.

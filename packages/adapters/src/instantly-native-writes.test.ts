@@ -14,9 +14,10 @@ import {
   ownedInstantlyRest,
   requireReplySendingMailboxReady,
   runInstantlyWrite,
+  Steps,
 } from "./instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmailPage } from "./instantly-reply.js";
-import { composeTestEmails, testEmailRequest, testPerson } from "./instantly-test-email.js";
+import { composeTestEmails, savedRoleEmails, testEmailRequest, testPerson } from "./instantly-test-email.js";
 import { mailReplyFromAnchor } from "./mail-reply.js";
 
 const ORIGINAL = {
@@ -1342,6 +1343,14 @@ describe("emulated outreach mail service", () => {
   });
 });
 
+describe("the role's emails", () => {
+  it("lets a follow-up leave its subject empty to reply in the first email's thread", () => {
+    const followUp = { subject: "", body: "Following up", delay_days: 3 };
+    expect(Steps.parse([{ subject: "A role", body: "Hi" }, followUp])[1]?.subject).toBe("");
+    expect(Steps.safeParse([{ subject: " ", body: "Hi" }, followUp]).success).toBe(false);
+  });
+});
+
 describe("test emails from the role's saved emails", () => {
   const campaign = {
     sequences: [
@@ -1367,6 +1376,13 @@ describe("test emails from the role's saved emails", () => {
       "there is no email 3",
     );
     expect(() => testPerson("zoe@x.test", [], undefined)).toThrow("not in this role's sending list");
+  });
+
+  it("reads the saved emails back as text, in order, with each follow-up's wait", () => {
+    expect(savedRoleEmails(campaign, null)).toEqual([
+      { subject: "Hi {{firstName}}", body: "Hi {{firstName}}, a role" },
+      { subject: "", body: "Following up, {{firstName}}", daysAfter: 3 },
+    ]);
   });
 
   it("tests emails not saved on the role as written, all of them by default", () => {
