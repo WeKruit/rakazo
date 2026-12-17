@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
 
+// Only the operator's opt-in quick wave uses reserved synthetic addresses. The
+// full gate also runs template-then-send and has no quick-wave enrollment hook.
+export function releaseFixtureLabel(name, env = process.env) {
+  if (env.RAKAZO_STAGE_MODEL_WAVE !== "tab") return name;
+  if (!env.RAKAZO_STAGE_MODEL_ENROLL_COMMAND || !["memory", "template-then-send"].includes(name))
+    throw new Error("Missing enrollment command or unexpected metered fixture");
+  return "leased-" + name;
+}
+
 /** The operator's command acknowledges the durable route before this new account can send a turn. */
 export function releaseModelAccount(action, email, userId, spaceId) {
   const command = process.env.RAKAZO_STAGE_MODEL_ENROLL_COMMAND;
