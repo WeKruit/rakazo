@@ -147,6 +147,30 @@ export function testPerson(
   return person;
 }
 
+/**
+ * Whose details fill a test sent without as_person, the way a real send fills each person's: the
+ * first person in the role's sending list with a first name, else the recruiter the test goes to
+ * (user 12-17: a test still read "Hi {{firstName}}"). A field nobody has is left blank, as a real
+ * send leaves it.
+ */
+export function sampleTestPerson(
+  leads: Record<string, unknown>[],
+  staged: Record<string, Person> | undefined,
+  recruiter: { email: string; name?: string | null },
+): Person {
+  const named = (person: Person | undefined) => Boolean(person?.first_name?.trim());
+  const lead = leads.flatMap((entry) => asPerson(entry)).find(named);
+  if (lead) return lead;
+  const waiting = Object.values(staged ?? {}).find(named);
+  if (waiting) return waiting;
+  const [first, ...rest] = (recruiter.name ?? "").trim().split(/\s+/).filter(Boolean);
+  return {
+    email: recruiter.email,
+    ...(first ? { first_name: first } : {}),
+    ...(rest.length ? { last_name: rest.join(" ") } : {}),
+  };
+}
+
 export const testEmailDisplay = (request: TestRequest): InstantlyTestDisplay => ({
   from: request.test.from,
   to: request.to,
