@@ -472,6 +472,7 @@ while IFS='|' read -r NAME PATHS JOURNEY; do
 done <<'INTEGRATION_CHECKS'
 page-reader|^packages/adapters/src/web/|read-input-ashby-embed
 contact-lookup|^packages/adapters/src/recruiting/candidates/contact-lookup|find-email-lookup
+open-role|^packages/(adapters/src/(agent-session/(tools/recruiting/research|claude-peers)|recruiting/search/open-request-at-stop)|db/src/recruiting-request-progress|contracts/src/recruiting-request-progress)|open-role-save-requirements
 INTEGRATION_CHECKS
 # Account-level pages must read actual product and CRM records after deployment.
 if [ "$GLOBAL_CHECK" = 1 ]; then
