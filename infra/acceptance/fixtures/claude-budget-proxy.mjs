@@ -219,6 +219,7 @@ export async function startTestModelBudget(
       }
       const path = new URL(req.url, "http://localhost").pathname;
       if (clientToken && req.method === "GET" && path === "/lease-health") {
+        if (tab) res.setHeader("x-lease-reply-check", "1");
         res.writeHead(204).end();
         return;
       }

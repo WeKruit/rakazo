@@ -23,11 +23,17 @@ async function atomic(file, value) {
 }
 
 async function healthy(route) {
+  if (route.tabCap !== undefined || route.lease !== undefined) {
+    assert.ok(route.lease === lease && Number.isSafeInteger(route.started) &&
+      route.started <= Date.now() && Date.now() - route.started < 45 * 60_000);
+    assert.ok(Number.isFinite(route.tabCap) && route.tabCap > 0 && route.tabCap <= 8);
+  }
   assert.ok(Number.isInteger(route.port) && route.port >= 1024 && route.port <= 65535);
   const response = await fetch(`http://127.0.0.1:${route.port}/lease-health`, {
     headers: { "x-api-key": route.token }, redirect: "error", signal: AbortSignal.timeout(5000),
   });
   assert.equal(response.status, 204, "The enrolled model gateway is unavailable");
+  if (route.tabCap !== undefined) assert.ok(response.headers.get("x-lease-reply-check") === "1");
 }
 
 const tab = action === "start-tab" || action === "enroll-tab" || action === "verify-tab";
@@ -38,7 +44,7 @@ if (action === "start" || action === "start-tab") {
   await mkdir(dir, { mode: 0o700 }); // An already-started lease cannot receive a second budget.
   const token = randomBytes(32).toString("hex");
   const gateway = await startTestModelBudget(process.env.ANTHROPIC_API_KEY, cap, false, undefined, token, { tab });
-  const route = { port: Number(new URL(gateway.endpoint).port), token, started: Date.now(), ...(tab ? { tabCap: cap } : {}) };
+  const route = { port: Number(new URL(gateway.endpoint).port), token, started: Date.now(), ...(tab ? { tabCap: cap, lease } : {}) };
   await atomic(routeFile, route);
   let closing = false;
   process.on("SIGTERM", () => { closing = true; });
@@ -54,18 +60,33 @@ if (action === "start" || action === "start-tab") {
   // Stop admission first. A pending request retains its full reservation in the final receipt.
   gateway.close();
   await atomic(join(dir, "final.json"), { ...gateway.ledger, cap, closedAt: Date.now() });
-} else if (action === "enroll" || action === "restrict" || tab) {
+} else if (action === "enroll" || action === "restrict" || action === "verify" || tab) {
   const route = await read(routeFile);
+  if (route.tabCap !== undefined || action === "verify") await healthy(route);
+  if (action === "verify" && route.tabCap === undefined && !argument) {
+    console.log("MODEL_GATEWAY_HEALTHY");
+    process.exit(0);
+  }
   assert.ok(Date.now() - route.started < 45 * 60_000);
   if (tab) {
     assert.ok(route.tabCap > 0 && route.tabCap <= 8 && route.started <= Date.now());
     assert.ok(/^kruit-sim-tab-qa-\d{13}-[a-f0-9]{16}@example\.com$/.test(email ?? ""));
-    await healthy(route);
-  } else assert.match(email ?? "", /^kruit-sim-(?:memory|template-then-send)-\d+-[a-z0-9]+@example\.com$/);
+  } else assert.ok(/^kruit-sim-(?:memory|template-then-send)-\d{13}-[a-z0-9]{1,4}@example\.com$/.test(email ?? ""));
   const { Pool } = createRequire(new URL("../../../packages/db/package.json", import.meta.url))("pg");
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
   const id = createHash("sha256").update(argument).digest("hex");
   const target = join(actors, id);
+  const binding = route.tabCap === undefined ? route : { ...route, actorHash: id };
+  const pin = join(target + ".claim", "binding");
+  const digest = createHash("sha256").update(JSON.stringify(binding)).digest("hex");
+  async function publish() {
+    if (route.tabCap !== undefined) await writeFile(pin, digest, { mode: 0o600, flag: "wx" });
+    await atomic(target, binding);
+  }
+  async function verifyActor() {
+    assert.ok(isDeepStrictEqual(await read(target), binding), "Account is outside this lease");
+    if (route.tabCap !== undefined) assert.ok(await readFile(pin, "utf8") === digest, "Account binding changed");
+  }
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -74,10 +95,12 @@ if (action === "start" || action === "start-tab") {
     assert.equal(user.rowCount, 1, "Only a newly created account in this release can be enrolled");
     if (action === "enroll") {
       await mkdir(target + ".claim", { mode: 0o700 });
-      await atomic(target, route);
+      await publish();
+    } else if (action === "verify") {
+      await verifyActor();
     } else {
       if (action !== "enroll-tab")
-        assert.ok(isDeepStrictEqual(await read(target), route), "Account is outside this lease");
+        await verifyActor();
       const membership = await client.query(
         `SELECT s.id FROM spaces s JOIN space_members m ON m."spaceId"=s.id AND m."userId"=$1
            WHERE s.id=$2 AND s."createdByUserId"=$1 AND s."isDefault" AND s."deletingAt" IS NULL
@@ -132,15 +155,16 @@ if (action === "start" || action === "start-tab") {
     throw error;
   } finally { client.release(); await pool.end(); }
   if (tab) {
-    if (action === "enroll-tab") await atomic(target, route);
-    assert.ok(isDeepStrictEqual(await read(target), route), "Invalid Tab route");
+    if (action === "enroll-tab") await publish();
+    await verifyActor();
     await healthy(route);
     console.log("TAB_ACCOUNT_ISOLATED");
-  } else console.log(action === "enroll" ? "MODEL_ACCOUNT_ENROLLED" : "MODEL_ACCOUNT_RESTRICTED");
+  } else if (action === "verify") console.log("MODEL_ACCOUNT_VERIFIED");
+  else console.log(action === "enroll" ? "MODEL_ACCOUNT_ENROLLED" : "MODEL_ACCOUNT_RESTRICTED");
 } else if (action === "stop") {
   await writeFile(join(dir, "stop"), "", { mode: 0o600 });
   console.log("MODEL_GATEWAY_CLOSING");
-} else if (action === "verify") {
+} else if (action === "health") {
   const route = await read(routeFile);
   await healthy(route);
   console.log("MODEL_GATEWAY_HEALTHY");

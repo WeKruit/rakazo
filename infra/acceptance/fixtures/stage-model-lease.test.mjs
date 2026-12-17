@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,7 +54,7 @@ test("one new private Tab fixture shares the active test lease and loses provide
   });
   for (let i = 0; ; i++) {
     try {
-      await invoke("verify");
+      await invoke("health");
       break;
     } catch (error) {
       if (i === 12) throw error;
@@ -126,6 +126,35 @@ test("one new private Tab fixture shares the active test lease and loses provide
   await assert.rejects(invoke("verify-tab", args));
   await db.query('UPDATE bots SET "disabledBuiltinTools"=$2 WHERE id=$1', [owner, disabled]);
   await invoke("verify-tab", args);
+  // Gateway liveness alone is not an enrollment receipt for a gate account.
+  await assert.rejects(invoke("verify"));
+  const actors = join(dir, "stage-model-acceptance", "actors");
+  const marker = (id) => join(actors, createHash("sha256").update(id).digest("hex"));
+  for (const label of ["memory", "template-then-send"]) {
+    const id = randomUUID();
+    const gate = [id, "kruit-sim-" + label + "-" + Date.now() + "-abcd@example.com"];
+    await db.query(
+      `INSERT INTO public."user"(id,name,email,"updatedAt") VALUES ($1,'Gate',$2,now())`,
+      gate,
+    );
+    try {
+      await assert.rejects(invoke("verify", gate));
+      await invoke("enroll", gate);
+      await invoke("verify", gate);
+      await assert.rejects(invoke("verify", [owner, gate[1]]));
+      const original = await readFile(marker(id));
+      await writeFile(marker(id), await readFile(marker(owner)));
+      await assert.rejects(invoke("verify", gate));
+      await writeFile(marker(id), original);
+      await rm(join(marker(id) + ".claim", "binding"));
+      await assert.rejects(invoke("verify", gate));
+      await rm(marker(id));
+      await assert.rejects(invoke("verify", gate));
+      await assert.rejects(invoke("enroll", gate));
+    } finally {
+      await db.query('DELETE FROM public."user" WHERE id=$1', [id]);
+    }
+  }
   await invoke("stop");
   await new Promise((resolve) =>
     gateway.exitCode === null ? gateway.once("exit", resolve) : resolve(),

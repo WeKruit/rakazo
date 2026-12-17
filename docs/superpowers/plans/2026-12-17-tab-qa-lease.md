@@ -19,3 +19,7 @@
 
 - [x] Exercise the operator command against a migrated local database with synthetic fixtures. Reject a non-test environment, wrong user, shared space, prior activity, incompatible account, repeated enrollment, stale gateway and configuration drift.
 - [x] Confirm the gate identities keep the existing admission rules. Verify no second lease, no new provider call and no changes to the application or the release gate definitions.
+
+## Operator contract for a shared Tab wave
+
+Use `health <lease>` for startup liveness only. The existing operator maps each gate email to its enrolled user ID and calls `verify <lease> <userId> <email>` for that actor. A liveness check cannot acknowledge either gate. Use `verify-tab <lease> <userId> <email> <spaceId>` for the private recruiter. The account marker, write-once claim, generation and authenticated reply-check capability must agree. Never repair a broken binding by enrolling another account. Pair this tool with the reviewed Stage runtime before starting a real wave.
