@@ -49,7 +49,15 @@ for (const width of [1440, 390]) {
         type: "thread.message.created", ...(message.runId ? { runId: message.runId } : {}),
         payload: { role: message.role, messageId: message.id, blocks: message.blocks },
       }));
-      await route.fulfill({ contentType: "text/event-stream", body: events.map((event) => `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`).join("") + "event: done\ndata: {}\n\n" }).catch(() => {});
+      const stream = events
+        .map((event) => `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`)
+        .join("");
+      await route
+        .fulfill({
+          contentType: "text/event-stream",
+          body: `${stream}event: done\ndata: {}\n\n`,
+        })
+        .catch(() => {});
     });
     const openKruit = async () => {
       await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
