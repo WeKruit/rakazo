@@ -23,6 +23,15 @@ describe("formatCurrentTimeInstruction", () => {
     expect(formatCurrentTimeInstruction(now, "Not/AZone")).not.toContain("device time zone");
   });
 
+  it("dates today and the coming week on the recruiter's clock when it is another day in UTC", () => {
+    // Stage 12-17 01:32 UTC: "today at 8:35 PM Pacific" was booked on Thursday 17, the UTC date.
+    const line = formatCurrentTimeInstruction(new Date("2026-12-17T01:32:00Z"), "America/Los_Angeles");
+    expect(line).toContain("Today on the recruiter's clock is Wednesday 2026-12-16.");
+    expect(line).toContain("The next seven days on the recruiter's clock: Thursday 2026-12-17, Friday 2026-12-18,");
+    expect(line).toContain("Wednesday 2026-12-23.");
+    expect(line).not.toContain("The next seven days: Friday 2026-12-18");
+  });
+
   it("defaults to the real clock", () => {
     const before = Date.now();
     const line = formatCurrentTimeInstruction();
