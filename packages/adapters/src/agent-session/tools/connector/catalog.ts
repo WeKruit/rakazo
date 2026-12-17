@@ -55,6 +55,7 @@ import type {
   ToolCatalog,
   ToolDefinition,
   ToolEffect,
+  ToolOutput,
   ToolScope,
 } from "../contract.js";
 import type { Ledger } from "../effects.js";
@@ -111,6 +112,11 @@ export interface ConnectorCatalogDeps {
       /** What `beforeRead` noted (a lookup's countdown). */
       note?: string;
     },
+  ): Promise<JsonValue>;
+  /** What an internal write returned, after it is stored: domain steps may show it to the recruiter. */
+  afterInternal?(
+    call: ToolCall,
+    write: { tool: ConnectorTool; args: Record<string, unknown>; result: JsonValue },
   ): Promise<JsonValue>;
 }
 
@@ -365,11 +371,15 @@ async function runInternal(
     idempotencyKey: key,
     request: storedRequest(tool, args),
   });
+  const after = async (result: ToolOutput): Promise<ToolOutput> =>
+    deps.afterInternal
+      ? deps.afterInternal(call, { tool, args, result: result as JsonValue })
+      : result;
   if (claimed.duplicate) {
     const stored = storedOutcome(claimed.duplicate, tool.name);
-    if ("result" in stored) return stored.result;
+    if ("result" in stored) return after(stored.result);
   }
-  return (await dispatchOnce(deps, tool, args, call, claimed.effectId, key, "intended")).result;
+  return after((await dispatchOnce(deps, tool, args, call, claimed.effectId, key, "intended")).result);
 }
 
 function sendDefinition(

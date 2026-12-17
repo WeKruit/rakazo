@@ -51,6 +51,32 @@ export type InstantlyTestDisplay = {
  * role's campaign as the provider or get_campaign returns it; a first step that reads each
  * person's own email takes the text from the role's saved record.
  */
+/**
+ * The role's saved emails as text, in order, as a read of the role returns them: the agent reads
+ * back what is saved before it changes or tests it (gate 12-17: "I couldn't read the saved wording
+ * back", and a requested change was tested on the old text).
+ */
+export function savedRoleEmails(
+  campaign: Record<string, unknown>,
+  binding: Copy,
+): { subject: string; body: string; daysAfter?: number }[] {
+  return liveSteps(campaign).flatMap((step, index) => {
+    if (index === 0 && isTemplated(campaign))
+      return binding?.roleEmail ? [{ subject: binding.roleEmail.subject, body: binding.roleEmail.body }] : [];
+    const variants = (step.variants ?? []) as { subject?: unknown; body?: unknown; v_disabled?: boolean }[];
+    const found = variants.find((entry) => !entry.v_disabled) ?? variants[0];
+    const body = typeof found?.body === "string" ? htmlToPlainText(found.body).trim() : "";
+    if (!body) return [];
+    return [
+      {
+        subject: typeof found?.subject === "string" ? found.subject : "",
+        body,
+        ...(index ? { daysAfter: step.delay } : {}),
+      },
+    ];
+  });
+}
+
 export function composeTestEmails(input: {
   campaign: Record<string, unknown> | undefined;
   binding: Copy;
@@ -119,6 +145,30 @@ export function testPerson(
       `${email} is not in this role's sending list, so the test cannot read as theirs. Nothing was sent.`,
     );
   return person;
+}
+
+/**
+ * Whose details fill a test sent without as_person, the way a real send fills each person's: the
+ * first person in the role's sending list with a first name, else the recruiter the test goes to
+ * (user 12-17: a test still read "Hi {{firstName}}"). A field nobody has is left blank, as a real
+ * send leaves it.
+ */
+export function sampleTestPerson(
+  leads: Record<string, unknown>[],
+  staged: Record<string, Person> | undefined,
+  recruiter: { email: string; name?: string | null },
+): Person {
+  const named = (person: Person | undefined) => Boolean(person?.first_name?.trim());
+  const lead = leads.flatMap((entry) => asPerson(entry)).find(named);
+  if (lead) return lead;
+  const waiting = Object.values(staged ?? {}).find(named);
+  if (waiting) return waiting;
+  const [first, ...rest] = (recruiter.name ?? "").trim().split(/\s+/).filter(Boolean);
+  return {
+    email: recruiter.email,
+    ...(first ? { first_name: first } : {}),
+    ...(rest.length ? { last_name: rest.join(" ") } : {}),
+  };
 }
 
 export const testEmailDisplay = (request: TestRequest): InstantlyTestDisplay => ({
