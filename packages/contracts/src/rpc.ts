@@ -902,6 +902,11 @@ export const appContract = {
           clientNonce: z.string().min(1).max(200).optional(),
           /** Only for a login card; `answer` carries its password. */
           username: z.string().min(1).max(512).optional(),
+          /** A question stack's earlier picks, sent with this one as one message. */
+          together: z
+            .array(z.object({ runId: Id, messageId: Id, answer: AskAnswerSchema }))
+            .max(3)
+            .optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
