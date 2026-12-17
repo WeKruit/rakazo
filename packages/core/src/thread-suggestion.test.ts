@@ -32,6 +32,34 @@ describe("thread suggestion", () => {
     expect(currentSuggestion(answered)).toBeNull();
   });
 
+  it("keeps a live draft tied to the answer despite a trailing work summary", () => {
+    const answer = { ...thread.messages[1]!, botId: "bot" };
+    const receipt = {
+      ...answer,
+      id: "work",
+      blocks: [{ kind: "steps" as const, steps: [{ label: "Read matches", count: 1 }] }],
+    };
+    const predicted = reduceThreadEvent(
+      { ...thread, messages: [answer, receipt] },
+      {
+        type: "thread.suggestion",
+        threadId: "t1",
+        runId: "r1",
+        seq: 4,
+        payload: { messageId: answer.id, text: "Compare evidence?" },
+      },
+    );
+    expect(currentReplyDraft(predicted, [])).toEqual({
+      messageId: answer.id,
+      text: "Compare evidence?",
+    });
+    for (const change of [{ botId: "other" }, { runId: "other" }, { blocks: answer.blocks }]) {
+      expect(
+        currentReplyDraft({ ...predicted, messages: [answer, { ...receipt, ...change }] }, []),
+      ).toBeNull();
+    }
+  });
+
   it("ignores a suggestion for another thread or an older run", () => {
     const other = reduceThreadEvent(thread, {
       type: "thread.suggestion",
