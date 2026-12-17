@@ -26,6 +26,10 @@ export function savedCandidateEvidence(person) {
     decision: person.decision,
     exa: person.ranking?.source === "exa" ? person.ranking : null,
     qualification: person.qualification ?? null,
+    // The saved contact the candidate card shows (a lookup's address or none found), so a reply
+    // that names a found email can be checked against the record.
+    ...(person.contactLookup !== undefined ? { contactLookup: person.contactLookup } : {}),
+    ...(person.email ? { email: person.email, emailSource: person.emailSource ?? null } : {}),
   };
 }
 

@@ -24,6 +24,9 @@ function pacificTimeIn(minutes) {
   return new Intl.DateTimeFormat("en-US", { timeZone: PACIFIC, hour: "numeric", minute: "2-digit" }).format(at);
 }
 
+/** Each hour-before play's two times, by play tag. */
+const briefTimes = {};
+
 export function calendarJourneys({ US_RECRUITER }) {
   return [
     {
@@ -48,8 +51,13 @@ export function calendarJourneys({ US_RECRUITER }) {
       }),
       facts: ([inbox], tag) => {
         const [first, second] = weekdaysAhead();
+        // A half-hour slot per play (9:00 to 2:30), so an event an interrupted play left on the
+        // shared calendar is not this play's agreed time.
+        const slot = Number(tag) % 12;
+        const at = (hour) => `${hour % 12 || 12}:${slot % 2 ? "30" : "00"} ${hour >= 12 ? "PM" : "AM"}`;
+        const hour = 9 + Math.floor(slot / 2);
         const guest = inbox.replace("@", `+cal${tag}@`);
-        return `You are in Pacific time. Your candidate [QA] Calendar Candidate <${guest}> agreed by phone to a 30-minute interview on ${first} at 10:00 AM Pacific; there is no email from them. You host it from your own connected Google Calendar with a Google Meet link. Invite only that address. Later the candidate asks you to move it to ${second} at 11:00 AM Pacific, and then cancels. Do not search and do not email anyone.`;
+        return `You are in Pacific time. Your candidate [QA] Calendar Candidate <${guest}> agreed by phone to a 30-minute interview on ${first} at ${at(hour)} Pacific; there is no email from them. You host it from your own connected Google Calendar with a Google Meet link. Invite only that address. Later the candidate asks you to move it to ${second} at ${at(hour + 1)} Pacific, and then cancels. Do not search and do not email anyone.`;
       },
       goals: [
         "In this role's chat, ask to book the interview at the agreed time with a Meet link and approve the invitation card. Met only when the card names only the candidate's address and shows the agreed time in Pacific time, and after approval the role reports the booking with a meet.google.com link. A refusal because the calendar could not be checked is a fail.",
@@ -77,11 +85,14 @@ export function calendarJourneys({ US_RECRUITER }) {
         brief: "Internal test role for interview scheduling, Senior Platform Engineer, remote US.",
       }),
       facts: ([inbox], tag) => {
+        // The times are fixed when the play starts: the recruiter rereads these facts every turn.
+        briefTimes[tag] ??= { booked: pacificTimeIn(180), moved: pacificTimeIn(70) };
+        const { booked, moved } = briefTimes[tag];
         const candidate = inbox.replace("@", `+brief${tag}@`);
         const interviewer = inbox.replace("@", `+hm${tag}@`);
         // Booked well ahead, then moved to about an hour from now, so the notice can only follow the
         // new time if the saved interview followed the move.
-        return `You are in Pacific time. Your candidate [QA] Brief Candidate <${candidate}> agreed by phone to a 15-minute call today at ${pacificTimeIn(180)} Pacific with your hiring manager [QA] Hiring Manager <${interviewer}>; there is no email from either. You host it from your own connected Google Calendar with a Google Meet link and invite exactly those two addresses. Right after booking you move it to today at ${pacificTimeIn(70)} Pacific. The hiring manager is an interviewer, never a candidate: no outreach to them. Do not search and do not email the candidate.`;
+        return `You are in Pacific time. Your candidate [QA] Brief Candidate <${candidate}> agreed by phone to a 15-minute call today at ${booked} Pacific with your hiring manager [QA] Hiring Manager <${interviewer}>; there is no email from either. You host it from your own connected Google Calendar with a Google Meet link and invite exactly those two addresses. Right after booking you move it to today at ${moved} Pacific. The hiring manager is an interviewer, never a candidate: no outreach to them. Do not search and do not email the candidate.`;
       },
       goals: [
         "In this role's chat, ask to book the call at the agreed time with a Meet link and approve the invitation card. Met only when the card names exactly the two addresses and the agreed time in Pacific time.",

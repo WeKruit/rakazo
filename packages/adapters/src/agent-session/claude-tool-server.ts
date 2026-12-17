@@ -893,6 +893,14 @@ export function createClaudeToolServer(
   };
 }
 
+/**
+ * Longest wall-clock wait for one tool call over this HTTP server. The CLI's default for an HTTP
+ * MCP server is about a minute, shorter than our own tools' waits (a contact lookup polls its
+ * provider for up to 240 s, then tries the next sources); each tool bounds its own wait, so this
+ * only keeps the transport from cutting a call first. Per-server `timeout` of the SDK's MCP config.
+ */
+const TOOL_CALL_MS = 10 * 60_000;
+
 // The CLI waits for an always-loaded HTTP server before replaying a tool left on a human approval.
 export async function listenClaudeTools(server: ReturnType<typeof createSdkMcpServer>) {
   const bearer = "Bearer " + randomUUID();
@@ -921,6 +929,7 @@ export async function listenClaudeTools(server: ReturnType<typeof createSdkMcpSe
       url: "http://127.0.0.1:" + (http.address() as AddressInfo).port + "/mcp",
       headers: { Authorization: bearer },
       alwaysLoad: true,
+      timeout: TOOL_CALL_MS,
     },
     async close() {
       await server.instance.close();
