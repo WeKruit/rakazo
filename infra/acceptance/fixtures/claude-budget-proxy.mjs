@@ -171,6 +171,7 @@ export async function startTestModelBudget(
     held = 0;
   const waiting = new Set();
   const ledger = {
+    ...(tab ? { replyChecks: 0 } : {}),
     requested: 0,
     denied: 0,
     responseModels: {},
@@ -218,6 +219,20 @@ export async function startTestModelBudget(
       }
       const path = new URL(req.url, "http://localhost").pathname;
       if (clientToken && req.method === "GET" && path === "/lease-health") {
+        res.writeHead(204).end();
+        return;
+      }
+      if (tab && clientToken && req.method === "POST" && path === "/lease-reply-check") {
+        // https://docs.typesafe.ai/models — one Jev text check, < 263k input tokens
+        // even with long context. At $0.042/M, retain $0.012 including on lost replies.
+        const amount = 120_000;
+        if (signal.aborted || settled + held + amount > limit) {
+          ledger.denied++;
+          res.writeHead(402).end();
+          return;
+        }
+        settled += amount;
+        ledger.replyChecks++;
         res.writeHead(204).end();
         return;
       }
