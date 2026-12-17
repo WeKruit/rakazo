@@ -229,9 +229,14 @@ function nativeMessageReceipt(result: unknown): string | undefined {
 
 type Peer = Awaited<ReturnType<typeof openClaudePeer>>;
 
-/** Claude Code's `language` setting for the recruiter's screen language. */
+/**
+ * Claude Code's `language` setting, which Claude Code passes to the model verbatim: the
+ * recruiter's screen language, and a language they explicitly ask for wins (user decision
+ * 2026-12-17).
+ */
 function responseLanguage(screen: ReplyLanguage | undefined): string | undefined {
-  return screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+  const named = screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
+  return named && `${named}, unless the recruiter explicitly asks you to answer in another language`;
 }
 
 function modelEnvironment(peer: Peer) {
@@ -1502,7 +1507,7 @@ async function runClaudeQuery(
         : []),
       ...(screen
         ? [
-            `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}), including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
+            `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}) unless they explicitly ask for another, including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
           ]
         : []),
       ...(endpoint.recruiting
