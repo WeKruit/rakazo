@@ -25,10 +25,16 @@ import {
   googleCalendarApprovalFacts,
 } from "./google-calendar-approval.js";
 import { readRoleCampaignBinding, SendTestEmailInput } from "./instantly-native-writes.js";
-import { senderApprovalDisplay } from "./instantly-senders.js";
+import {
+  InterviewGuestEmailInput,
+  interviewGuestEmailDisplay,
+  interviewGuestEmailRequest,
+} from "./instantly-guest-email.js";
+import { defaultSendingMailbox, senderApprovalDisplay } from "./instantly-senders.js";
 import {
   composeTestEmails,
   roleEmailChangeDisplay,
+  sampleTestPerson,
   testEmailDisplay,
   testEmailRequest,
   testPerson,
@@ -47,6 +53,7 @@ import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 const ACTIVATE = "native_instantly_activate_campaign";
 const SENDER = "native_instantly_ensure_sender";
 const TEST_EMAIL = "native_instantly_send_test_email";
+const GUEST_EMAIL = "native_instantly_email_interview_guests";
 const CHANGE_EMAILS = "native_instantly_change_role_emails";
 
 export interface SendCardInput {
@@ -183,6 +190,8 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
     return activationCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === TEST_EMAIL && route.resourceId)
     return testEmailCard({ ...input, route: { ...route, resourceId: route.resourceId } });
+  if (route.toolName === GUEST_EMAIL && route.resourceId)
+    return guestEmailCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === CHANGE_EMAILS && route.resourceId)
     return changeEmailsCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === SENDER) {
@@ -236,20 +245,42 @@ async function testEmailCard(
     : await read("native_instantly_get_campaign", { campaign_id: binding.campaignId });
   if (!args.drafts && !campaign)
     throw new Error("The role's saved emails could not be read. Nothing was sent.");
-  const leads = args.as_person
-    ? (await read("native_instantly_list_leads", {
-        campaign_id: binding.campaignId,
-        email: args.as_person,
-      }))?.items
-    : undefined;
-  const person = testPerson(
-    args.as_person,
-    Array.isArray(leads) ? (leads as Record<string, unknown>[]) : [],
-    binding.staged,
-  );
+  const listed = (await read("native_instantly_list_leads", {
+    campaign_id: binding.campaignId,
+    ...(args.as_person ? { email: args.as_person } : { limit: 10 }),
+  }))?.items;
+  const leads = Array.isArray(listed) ? (listed as Record<string, unknown>[]) : [];
+  const recruiter = args.as_person
+    ? undefined
+    : await input.prisma.user.findUnique({
+        where: { id: input.context.userId },
+        select: { name: true },
+      });
+  const person = args.as_person
+    ? testPerson(args.as_person, leads, binding.staged)
+    : sampleTestPerson(leads, binding.staged, { email: args.to[0]!, name: recruiter?.name });
   const emails = composeTestEmails({ campaign, binding, person, steps: args.steps, drafts: args.drafts });
   const request = testEmailRequest(input.args, binding.eaccount, emails);
   return { request, display: { instantlyTest: testEmailDisplay(request) } };
+}
+
+/** An interviewer email card: the exact email, its guests and the role's sending mailbox. */
+async function guestEmailCard(
+  input: SendCardInput & { route: ConnectorRoute & { resourceId: string } },
+): Promise<PreparedSendCard> {
+  const roleId = InterviewGuestEmailInput.parse(input.args).role_id ?? input.roleId;
+  if (!roleId) throw new Error("An interviewer email is sent from a role's conversation. Nothing was sent.");
+  const binding = await readRoleCampaignBinding(
+    input.prisma,
+    input.context.spaceId,
+    input.route.resourceId,
+    roleId,
+  );
+  // The role's own sending mailbox, or the account's default one before the role has emailed anyone.
+  const from = binding?.eaccount ?? (await defaultSendingMailbox(input.prisma, input.context));
+  if (!from) throw new Error("This account has no sending mailbox yet. Nothing was sent.");
+  const request = await interviewGuestEmailRequest(input.prisma, input.context, input.args, from);
+  return { request, display: { instantlyTest: interviewGuestEmailDisplay(request) } };
 }
 
 /**

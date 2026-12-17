@@ -902,6 +902,11 @@ export const appContract = {
           clientNonce: z.string().min(1).max(200).optional(),
           /** Only for a login card; `answer` carries its password. */
           username: z.string().min(1).max(512).optional(),
+          /** A question stack's earlier picks, sent with this one as one message. */
+          together: z
+            .array(z.object({ runId: Id, messageId: Id, answer: AskAnswerSchema }))
+            .max(3)
+            .optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -1494,7 +1499,10 @@ export const appContract = {
     },
   },
   onboarding: {
-    ensureRecruiting: oc.input(z.object({})).output(z.object({ botId: Id, groupId: Id })),
+    ensureRecruiting: oc
+      /** The device's time zone, for Kruit's weekday watch. */
+      .input(z.object({ timeZone: z.string().max(100).optional() }))
+      .output(z.object({ botId: Id, groupId: Id })),
     /**
      * First-run setup facts. Gives an account on a plan its first sending address from the
      * product's pool if it has none yet (idempotent), then reports the address it sends from.

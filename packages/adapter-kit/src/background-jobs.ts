@@ -29,6 +29,7 @@ const payloadSchemas = {
     campaignId: z.string().min(1),
     emailId: z.string().min(1),
   }),
+  "recruiting_interviews.refresh": z.strictObject({ threadId: z.string().min(1) }),
   "recruiting_contacts.build": z.strictObject({
     userId: z.string().min(1),
     spaceId: z.string().min(1),
@@ -150,6 +151,21 @@ export function recruitingSentEmailJob(
     payload,
     replaceKey: `recruiting_inbox.sent:${payload.threadId}:${payload.emailId}`,
     keepExisting: true,
+  };
+}
+
+/**
+ * Save a role's Interview read again shortly after a calendar write from its conversation, so the
+ * saved interviews (the reminder and ended-interview sweeps read them) follow a booking, move or
+ * cancellation without waiting for a page load. The wait lets the write's receipt complete; a
+ * later write replaces a waiting refresh.
+ */
+export function recruitingInterviewsRefreshJob(threadId: string): BackgroundJob {
+  return {
+    name: "recruiting_interviews.refresh",
+    payload: { threadId },
+    availableAt: new Date(Date.now() + 15_000),
+    replaceKey: `recruiting_interviews.refresh:${threadId}`,
   };
 }
 

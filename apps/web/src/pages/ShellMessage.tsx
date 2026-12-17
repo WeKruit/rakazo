@@ -31,6 +31,9 @@ const PublishedRound = lazyPanel(() =>
 const AskCard = lazyPanel(() =>
   withFeatureMessages(() => import("../components/AskCard")).then((m) => m.AskCard),
 );
+const EmailPreview = lazyPanel(() =>
+  withFeatureMessages(() => import("../components/EmailPreview")).then((m) => m.EmailPreview),
+);
 
 import { CandidateSubsetReport } from "./recruiting/CandidateSubsetReport";
 import { InterviewOutcomeCard } from "./recruiting/InterviewOutcome";
@@ -748,7 +751,7 @@ export const MessageView = memo(function MessageView({
           );
         }
         if (block.kind === "text" && block.recruitingRoundList?.roundId && message.role === "bot" && "groupId" in artifactTarget && sendRoleFeedback)
-          return <PublishedRound key={i} conversation={artifactTarget} roundId={block.recruitingRoundList.roundId} onSend={sendRoleFeedback.send} refreshSignal={block.recruitingRoundList.roundId === sendRoleFeedback.latestRoundId ? sendRoleFeedback.refreshSignal : 0} roleCalibrated={sendRoleFeedback.roleCalibrated} original={<ChatMarkdown>{block.text}</ChatMarkdown>} />;
+          return <PublishedRound key={i} conversation={artifactTarget} roundId={block.recruitingRoundList.roundId} onSend={sendRoleFeedback.send} refreshSignal={block.recruitingRoundList.roundId === sendRoleFeedback.latestRoundId ? sendRoleFeedback.refreshSignal : 0} roleCalibrated={sendRoleFeedback.roleCalibrated} readCache={sendRoleFeedback.readCache} readCacheScope={sendRoleFeedback.readCacheScope} original={<ChatMarkdown>{block.text}</ChatMarkdown>} />;
         if (block.kind === "text") {
           return (
             <div
@@ -796,6 +799,23 @@ export const MessageView = memo(function MessageView({
                 )[0]
               }
             />
+          );
+        // A role's emails as just saved: the same mail preview the send card shows.
+        if (block.kind === "role_emails" && message.role === "bot")
+          return (
+            <div key={i} className="flex justify-start">
+              <div className="w-full max-w-2xl">
+                <EmailPreview
+                  emails={block.emails.map((email, index) => ({
+                    subject: email.subject,
+                    body: email.body,
+                    step: index + 1,
+                    ...(email.daysAfter !== undefined ? { daysAfter: email.daysAfter } : {}),
+                    ...(block.from ? { from: block.from } : {}),
+                  }))}
+                />
+              </div>
+            </div>
           );
         if (block.kind === "card") {
           return (

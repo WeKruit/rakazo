@@ -679,6 +679,24 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     lines: z.array(z.object({ k: z.string(), v: z.string() })),
   }),
   z.strictObject({
+    /** A role's emails as they were just saved: the first email and its follow-ups, in order. */
+    kind: z.literal("role_emails"),
+    /** The mailbox they go out from, where the save named one. */
+    from: z.string().optional(),
+    emails: z
+      .array(
+        z.strictObject({
+          /** Empty for a follow-up that replies in the first email's thread. */
+          subject: z.string(),
+          body: z.string(),
+          /** For a follow-up: days after the email before it. */
+          daysAfter: z.number().min(0).optional(),
+        }),
+      )
+      .min(1)
+      .max(10),
+  }),
+  z.strictObject({
     kind: z.literal("candidate_subset"),
     result: RecruitingCandidateSubsetResultSchema,
     groupId: Id.optional(),
@@ -1086,7 +1104,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 46;
+export const EVENT_FORMAT_VERSION = 47;
 
 export const ProductEventSchema = z
   .object({

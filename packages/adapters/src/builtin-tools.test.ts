@@ -120,7 +120,9 @@ describe("recruiting tool budget", () => {
       // reads the Today list, the same write and read as the Emails page and Home (PM review 12-15).
       // +330 (12-16): ask_user suggestedReply predicts the recruiter's likely answer so a single
       // choice card fills with Tab, Space or a tap (#2466, user's stage request 12-16).
-      expect(chars).toBeLessThanOrEqual(101_450);
+      // +100 (12-16): recruiting_candidates today gives Kruit the Today list read back (#2471 took
+      // it with the reminder writes) for its weekday watch (user card 12-16: watch on by default).
+      expect(chars).toBeLessThanOrEqual(101_550);
     },
   );
 });

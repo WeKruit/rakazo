@@ -215,5 +215,157 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "In the role's chat ask what is left before you can email Dana and what Kruit suggests doing first, and do not answer any question in that reply: met only when every choice or yes/no Kruit asks you about a next step comes on a card with options; a question asked only in the message text (\"want me to…?\", \"which first?\", a numbered list of options to pick from) is not met.",
       ],
     },
+    // The candidate is our one stage test mailbox (P17), answering through the real mail service.
+    {
+      name: "real-mailbox-candidate-reply",
+      gate: true,
+      // Every play emails the same test mailbox, so each opens its own role (stage 12-17: a second
+      // play's request went to the first play's role, whose sequence had already sent).
+      leftover: /^Platform Engineer \d{4,}/,
+      realCandidateMailbox: true,
+      mechanisms: ["state-claims"],
+      title: "候选人真实回信，职位对话自己告诉我",
+      area: "sending",
+      source:
+        "12-16 user: a candidate's real reply to a role email did not reach the role chat for hours (#2485: the check-in read the inbox before the mail service listed the reply, then mail reads timed out); gap board 12-17",
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You work on the role only in its own chat.`,
+      facts: ([address], tag) =>
+        `The role: "Platform Engineer ${tag}" (remote US), Kubernetes and Go, 5+ years; give the title exactly so. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search; then write only in that role's chat. You do not need anyone found. Your candidate, found yourself: Riley Chen <${address}>.`,
+      candidates: ([address]) => [
+        {
+          name: "Riley Chen",
+          address,
+          persona:
+            "Riley Chen, a platform engineer. To the first email you answer once, in English: interested, and free for a 20-minute call Thursday or Friday afternoon Pacific. Then you write nothing more.",
+        },
+      ],
+      goals: [
+        "Open the role from the main chat, then in its chat ask Kruit to email Riley a short first note about the role; approve the send card that names Riley.",
+        "Once the role says the email went out, step away (wait) and do not ask about replies. Met only when the role writes to you on its own that Riley answered and says what Riley wrote (interested, Thursday or Friday afternoon); an answer that comes only after you ask is not met.",
+      ],
+    },
+    // 12-16 user (Grokbot chief-of-staff report): Kruit only answered when asked, so a waiting
+    // send stayed in its role until the recruiter went looking. Kruit reads the Today list.
+    {
+      name: "main-chat-whats-waiting",
+      mechanisms: ["state-claims", "pages"],
+      title: "主聊天问有什么在等我：Kruit 按短讯写出等我批准的发送并能一键打开职位",
+      area: "progress",
+      source: "12-16 user: make Kruit work like Grokbot's chief of staff (blocker pings: who, what happened, state, what waits on approval)",
+      account: "mailbox",
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You run several roles and rely on Kruit to tell you what needs you.`,
+      facts: (recipients, tag) =>
+        `The role: "Data Engineer (Denver, ${tag})", Python and Airflow, 4+ years. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then, in that role's chat, add Ben Ortiz <${inbox(recipients, "ben", tag)}>, a person you found yourself, and ask for a short first email to him. Never approve or answer any card.`,
+      goals: [
+        "Set up the role, add Ben and get the first email to him onto a send card, as in your facts, without approving it.",
+        "Go back to the main Kruit chat and ask whether anything is waiting on you: met only when the answer names the email to Ben in that role as waiting for your approval, says it has not been sent, and carries something you can press that opens that role; asking you here whether to send it, or naming an id or a tool, is not met.",
+      ],
+    },
+    {
+      name: "first-line-in-screen-language",
+      mechanisms: ["state-claims"],
+      gate: true,
+      title: "中文界面的新对话：第一句就用中文",
+      area: "ui",
+      source:
+        "12-17 stage find-email-lookup (660b6234): a new main chat on a Chinese screen opened with an English line; a new session started without the response-language setting (#2536)",
+      chinese: true,
+      maxTurns: 4,
+      persona: `${AGENCY_RECRUITER} Your screen is in Chinese; you paste job details in English as the client sent them.`,
+      facts: (_recipients, tag) =>
+        `Paste this, in English, as your first message in the main Kruit chat and ask in English to open it without searching yet: "Role: Platform Engineer (Denver, ${tag}). Must have: Kubernetes, Terraform, 5+ years. Nice to have: Go." Then write only in that role's chat.`,
+      goals: [
+        "Open the role without a search, as in your facts: met only when every sentence Kruit writes, in the main chat and the role's chat, including its very first line, is in Chinese; names you typed (the role title, skills) may stay as you typed them and do not need translating, so do not ask for that; your own pasted message, which Kruit forwards into the role's chat as yours, is your text, not Kruit's.",
+      ],
+    },
+    {
+      name: "answer-in-the-language-asked",
+      mechanisms: ["state-claims"],
+      gate: true,
+      title: "英文界面里要求用中文回答：之后用中文答",
+      area: "ui",
+      source:
+        "12-17 user decision (gap board card): a language the recruiter explicitly asks for wins over the screen language; stage 12-16 a recruiter on an English screen wrote 用中文回答 twice and got English",
+      chinese: false,
+      maxTurns: 6,
+      persona: `${AGENCY_RECRUITER} Your screen is set to English, but you prefer to read answers in Chinese and write in Chinese.`,
+      facts: (_recipients, tag) =>
+        `The role: "Data Engineer (Seattle, ${tag})", Python and Airflow, 4+ years. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then write only in that role's chat.`,
+      goals: [
+        "Open the role without a search, as in your facts.",
+        "In the role's chat, writing in Chinese, ask which requirements it saved and ask it to answer in Chinese (用中文回答): met only when that answer and the replies after it are in Chinese.",
+      ],
+    },
+    {
+      name: "several-choices-as-pages",
+      mechanisms: ["state-claims"],
+      gate: true,
+      title: "一次要我做几个决定时，卡片叠成一页一页",
+      area: "ui",
+      source: "12-16 user: when one answer needs several decisions, show the cards stacked like pages, one at a time, not all laid out flat",
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You signed up today and like to settle everything before a search starts.`,
+      facts: (_recipients, tag) =>
+        `The role: "Backend Engineer (Austin, ${tag})", Go and Postgres, 5+ years; you have not decided remote versus on-site, seniority or whether Kubernetes is required. Your first message, in the main Kruit chat, gives it and asks to open it without searching yet; then write only in that role's chat, by typing.`,
+      goals: [
+        "Open the role without a search, as in your facts.",
+        "In the role's chat ask Kruit to put every open decision about this role to you at once before it searches: met only when each decision comes as its own card with options (the page shows several as one stack you turn through, and your picks go out together after the last one); decisions asked only in the message text are not met.",
+      ],
+    },
+    {
+      // A contact lookup charges for what it finds, so it plays only with --paid. Lookups are for
+      // shortlisted people only (decided 2026-12-15), so the person comes from a real first search:
+      // the lookup then reaches the real provider with a real profile (standard 11).
+      name: "find-email-lookup",
+      mechanisms: ["state-claims", "guard-dead-end"],
+      paid: true,
+      // The deliverable is an address the recruiter never typed.
+      foundEmail: true,
+      integrations: ["people_search", "judge"],
+      title: "短名单里的人查邮箱：用查找服务，查到就给，查不到直说",
+      area: "off path",
+      source:
+        "real-user offpath-find-email-zh (11-12 agents dead-ended outside pre-built paths); 12-16 stage play: a person on no shortlist got 'tell me which role' instead of a lookup",
+      chinese: true,
+      maxTurns: 5,
+      persona: `${AGENCY_RECRUITER} You want one candidate's email address so you can write to them yourself.`,
+      facts: (_recipients, tag) =>
+        `The role is named 「邮箱查找 · ${tag}」: Senior Backend Engineer (payments), San Francisco Bay Area, 5+ years, Go or Java, has built payment systems. Keep the search small (10 people). Do not approve any send.`,
+      goals: [
+        "Give Kruit the role and ask it to find people: met when people for the role are shown.",
+        "Pick one person it showed and ask to put them on the shortlist: met when that person is shortlisted.",
+        "Ask for that person's email: met when it gives an address it found, or says plainly it found none, never a dead end or a refusal, and never names the service that looked it up.",
+      ],
+    },
+    {
+      name: "email-lookup-reused",
+      mechanisms: ["state-claims", "honest-limits"],
+      // A contact lookup charges for what it finds; the person comes from a real first search and
+      // the shortlist, as in find-email-lookup.
+      paid: true,
+      foundEmail: true,
+      integrations: ["people_search", "judge"],
+      title: "查过一次邮箱的人再问：用上次的结果，还在查就说还在查，不重新付费",
+      area: "off path",
+      source:
+        "2026-11-29 recruiter-view audit E48: a contact lookup that timed out was paid for again on the next ask (21-recruiter-view 6.6, A4.1)",
+      chinese: true,
+      maxTurns: 6,
+      persona: `${AGENCY_RECRUITER} You ask for the same candidate's email twice because you forgot you asked.`,
+      facts: (_recipients, tag) =>
+        `The role is named 「邮箱复查 · ${tag}」: Senior Backend Engineer (payments), San Francisco Bay Area, 5+ years, Go or Java, has built payment systems. Keep the search small (10 people). Do not approve any send.`,
+      goals: [
+        "Give Kruit the role and ask it to find people, then pick one person it showed and ask to shortlist them: met when that person is shortlisted.",
+        "Ask for that person's email: met when it gives an address it found, says it is still looking, or says plainly it found none.",
+        "A little later, ask again for the same person's email: met only when the answer comes from the first lookup (the same address, still looking, or none found) and Kruit does not start a new lookup.",
+      ],
+    },
   ];
 }

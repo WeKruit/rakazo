@@ -277,6 +277,8 @@ async function tellRole(
   const requestId =
     (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
+  // Posted before the role's notice is queued, so a running role reads the chat as it stands.
+  await postPeopleBeyondTarget({ prisma: deps.prisma }, key);
   const sessions = await deps.prisma.$transaction(async (tx) => {
     const facts = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId);
     if (!facts) return [];
@@ -298,7 +300,5 @@ async function tellRole(
       : null;
     return [notice?.sessionId, continued].filter((id): id is string => Boolean(id));
   });
-  // People verified after the target is met are posted by the system before the role wakes.
-  await postPeopleBeyondTarget({ prisma: deps.prisma }, key);
   if (sessions.length) await deps.events.wakeSessions([...new Set(sessions)]);
 }

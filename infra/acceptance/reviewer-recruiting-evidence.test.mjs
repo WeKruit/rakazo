@@ -204,3 +204,18 @@ test("a search review reads the product ranking and qualification with their ori
   assert.equal(savedCandidateEvidence({ ...person, ranking: { ...ranking, source: "reviewer" } }).exa, null);
   assert.equal(savedCandidateEvidence({ candidateKey: "person-b" }).qualification, null);
 });
+
+test("a person's saved contact email reaches the reviewer's evidence", () => {
+  const found = { address: "a@example.com", type: "work", status: "RISKY", notice: "risky" };
+  const stored = savedCandidateEvidence({
+    candidateKey: "person-c",
+    email: "a@example.com",
+    emailSource: "contact_lookup",
+    contactLookup: found,
+  });
+  assert.deepEqual(stored.contactLookup, found);
+  assert.equal(stored.email, "a@example.com");
+  assert.equal(stored.emailSource, "contact_lookup");
+  assert.equal(savedCandidateEvidence({ candidateKey: "person-d", contactLookup: "none_found" }).contactLookup, "none_found");
+  assert.equal("email" in savedCandidateEvidence({ candidateKey: "person-e" }), false);
+});

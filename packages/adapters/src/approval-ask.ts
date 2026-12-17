@@ -206,7 +206,7 @@ export function buildApprovalAskBlock(
             ? "Use this sending address?"
             : options?.instantlyActivation
               ? "Confirm sending the first email"
-              : test
+              : test && !outbound
                 ? "Send this test email?"
                 : options?.instantlyEmailChange
                   ? "Change the role's emails?"
@@ -289,6 +289,7 @@ export function buildApprovalAskBlock(
 // provider or tool name.
 const OUTBOUND_TITLES: Record<string, string> = {
   activate_campaign: "Confirm sending the first email",
+  email_interview_guests: "Confirm sending email",
   reply_to_email: "Confirm reply",
   gmail_reply_to_thread: "Confirm reply",
   gmail_send_email: "Confirm sending email",
@@ -331,7 +332,7 @@ function formatEmailChange(display: InstantlyEmailChangeDisplay) {
   return display.emails
     .flatMap((email) => [
       `Email ${email.step}${email.daysAfter === null ? "" : ` (${email.daysAfter} day${email.daysAfter === 1 ? "" : "s"} after the email before)`}`,
-      `Subject: ${email.subject}`,
+      `Subject: ${email.subject || "(a reply in the first email's thread)"}`,
       email.body,
       "",
     ])
@@ -532,7 +533,7 @@ function bookingAttendee(
   return guests.find((guest) => guest.name) ?? guests[0];
 }
 
-function bookingTime(value: string, zone: string) {
+export function bookingTime(value: string, zone: string) {
   const time = new Date(value);
   if (Number.isNaN(time.getTime())) return value;
   try {
@@ -558,7 +559,7 @@ function calendarEvent(toolName: string) {
   );
 }
 
-function eventTime(
+export function eventTime(
   value: unknown,
   fallbackZone?: string,
 ): { at: string; zone?: string } | undefined {

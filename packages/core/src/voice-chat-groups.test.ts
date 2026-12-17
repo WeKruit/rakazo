@@ -1,5 +1,6 @@
 import type { ThreadMessage } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { stackQuestions } from "./question-stacks.js";
 import {
   groupVoiceChats,
   latestSpokenCallReply,
@@ -185,5 +186,37 @@ describe("voiceChatDuration", () => {
     expect(group?.kind === "voiceChat" && voiceChatDuration(group)).toBe(
       Math.round((Date.parse(end.createdAt) - Date.parse(start.createdAt)) / 1000),
     );
+  });
+});
+
+describe("stackQuestions", () => {
+  const question = (runId: string, status: "pending" | "answered" = "pending") =>
+    message({
+      role: "bot",
+      runId,
+      blocks: [{ kind: "ask", text: "Which first?", status, heldOpen: true, actions: [] }],
+    });
+
+  it("stacks one run's open questions and keeps other messages in place", () => {
+    const reply = message({ role: "bot", runId: "run-1" });
+    const first = question("run-1");
+    const second = question("run-1", "answered");
+    const items = stackQuestions(groupVoiceChats([reply, first, second, question("run-2")]));
+
+    expect(items.map((item) => item.kind)).toEqual(["message", "questionStack", "message"]);
+    expect(items[1]).toMatchObject({ key: `questions:${first.id}`, messages: [first, second] });
+  });
+
+  it("leaves a single question and a fully answered pair as cards", () => {
+    const items = stackQuestions(
+      groupVoiceChats([
+        question("run-1"),
+        message({ role: "user" }),
+        question("run-2", "answered"),
+        question("run-2", "answered"),
+      ]),
+    );
+
+    expect(items.map((item) => item.kind)).toEqual(["message", "message", "message", "message"]);
   });
 });

@@ -1157,6 +1157,39 @@ suite("stored global Inbox projection", () => {
     expect(JSON.stringify(page)).not.toContain("PRIVATE FOREIGN PROFILE");
     expect((await read({ query }, actors[1]!)).items).toEqual([]);
   });
+  it("names every sourced person on a page from one ranking read per role", async () => {
+    const first = await savedInboxProfile("batch-one");
+    const second = await savedInboxProfile("batch-two");
+    // Count the role's candidate-index reads inside the request's own transaction.
+    let indexReads = 0;
+    const counted = new Proxy(prisma, {
+      get(target, property, receiver) {
+        if (property !== "$transaction") return Reflect.get(target, property, receiver);
+        return (run: (tx: unknown) => unknown, options?: unknown) =>
+          target.$transaction(
+            (tx) =>
+              run(
+                new Proxy(tx, {
+                  get(inner, name, innerReceiver) {
+                    const value = Reflect.get(inner, name, innerReceiver);
+                    if (name !== "$queryRaw") return value;
+                    return (query: { sql?: string }, ...rest: unknown[]) => {
+                      if (query.sql?.includes('FROM base WHERE "candidateKey"')) indexReads++;
+                      return (value as (...args: unknown[]) => unknown).call(inner, query, ...rest);
+                    };
+                  },
+                }),
+              ) as never,
+            options as never,
+          );
+      },
+    });
+    const page = await readGlobalRecruitingInbox(counted, actor, { limit: 50, query: "Subject exact-profile-batch" });
+    expect(page.items.map((row) => row.person?.sourced?.candidateKey).sort()).toEqual(
+      [first.candidateKey, second.candidateKey].sort(),
+    );
+    expect(indexReads).toBe(1);
+  });
   it("keeps a person's first grade after the role's requirements change", async () => {
     const { query, savedId, nativeId, saveDiscovery } = await savedInboxProfile("revision");
     await saveDiscovery();

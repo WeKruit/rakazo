@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionReplyTimes, activeGroupsOf, unfollowAll, watchFrom } from "./real-user-session.mjs";
+import { actionReplyTimes, activeGroupsOf, follows, unfollowAll, watchFrom } from "./real-user-session.mjs";
 
 test("87d11c30 main-to-role times exclude unrelated outputs, including a late output from an old run in the same role", async () => {
   const at = (clock) => "2026-11-30T" + clock + "Z";
@@ -136,4 +136,75 @@ test("the recruiter's next decision includes a newly opened role even while the 
   } finally {
     unfollowAll(rpc);
   }
+});
+
+test("S4 12-16: the live progress line of a run started for the action is the first usable reply; a run already working is not", async () => {
+  const at = (s) => new Date(Date.parse("2026-12-16T21:00:00Z") + s * 1000).toISOString();
+  const since = Date.parse(at(0));
+  const role = "role-email-lookup";
+  const ask = { role: "user", seq: 40, id: "ask", blocks: [{ kind: "text", text: "find their emails" }] };
+  const reply = (s, runId) => ({
+    role: "bot",
+    createdAt: at(s),
+    requestMessageIds: ["ask"],
+    blocks: [{ kind: "text", text: "Found 3 of 5 emails." }],
+    runId,
+  });
+  const event = (seq, type, runId, createdAt, payload = {}) => ({ seq, type, runId, createdAt, payload });
+  let messages = [ask, reply(91, "lookup")];
+  // Replayed history (seq ≤ head) and a live event after the stream opens.
+  const events = [
+    event(38, "run.started", "earlier", at(-60)),
+    event(39, "agent.tool.called", "earlier", at(-59), { startedAt: at(-59) }),
+    event(41, "run.started", "lookup", at(0.4)),
+    event(42, "agent.tool.called", "lookup", at(1.1), { name: "find_emails", startedAt: at(1.0) }),
+  ];
+  const rpc = async (route, input) => {
+    if (route === "threads/head") return { cursor: 42 };
+    assert.equal(route, "threads/messages");
+    return { messages, olderCursor: null };
+  };
+  rpc.stream = async function* (route, input, signal) {
+    assert.equal(route, "threads/subscribe");
+    assert(input.cursor < 38, "a chat opened late replays its recent events");
+    yield* events;
+    yield event(43, "agent.tool.called", "earlier", at(2), { startedAt: at(2) });
+    await new Promise((resolve) => signal.addEventListener("abort", resolve));
+  };
+  try {
+    follows(rpc, [{ id: role }]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(await actionReplyTimes(rpc, since, [{ groupId: role, seq: 40 }]), {
+      firstSeconds: 1,
+      firstTextSeconds: 91,
+      doneSeconds: 91,
+      firstStepSeconds: 1,
+    });
+    // A steer into a run that was already working: its later steps show earlier work.
+    messages = [ask, reply(15, "earlier")];
+    assert.deepEqual(await actionReplyTimes(rpc, since, [{ groupId: role, seq: 40 }]), {
+      firstSeconds: 15,
+      firstTextSeconds: 15,
+      doneSeconds: 15,
+    });
+  } finally {
+    unfollowAll(rpc);
+  }
+});
+
+test("a card answered after its paused call ended is linked through the recruiter's answer message (t16 12-16)", async () => {
+  const at = (clock) => "2026-12-16T" + clock + "Z";
+  const role = "role-sample";
+  const messages = [
+    { role: "bot", id: "card", createdAt: at("21:53:30.000"), blocks: [{ kind: "ask", status: "answered" }] },
+    { role: "user", id: "answer", replyToMessageId: "card", createdAt: at("21:53:50.490"), blocks: [{ kind: "text", text: "Keep counting them" }] },
+    { role: "bot", id: "list", createdAt: at("21:53:51.399"), requestMessageIds: [], blocks: [{ kind: "text", text: "1 person this round" }] },
+    { role: "bot", id: "reply", createdAt: at("21:53:58.771"), requestMessageIds: ["answer"], blocks: [{ kind: "text", text: "Understood" }] },
+  ];
+  const rpc = async (route) => {
+    assert.equal(route, "threads/messages");
+    return { messages, olderCursor: null };
+  };
+  const times = await actionReplyTimes(rpc, Date.parse(at("21:53:49.829")), [{ groupId: role, cardId: "card" }]);
+  assert.equal(times.firstSeconds, 8.942);
 });

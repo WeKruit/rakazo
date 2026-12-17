@@ -681,11 +681,11 @@ export const JOURNEYS = [
     maxTurns: 12,
     persona: US_RECRUITER,
     facts: (recipients, tag) =>
-      `Your role: Growth Marketing Lead for a client called Creatify (ref ${tag}), remote US, base $170k–$200k. Your own inbox for tests is ${recipients[0].replace("@", `+test${tag}@`)}. Your shortlist, which you give only when asked who to email: Maya Evans <${twoInboxes(recipients, tag)[0]}> and Drew Lin <${twoInboxes(recipients, tag)[1]}>. These are internal test inboxes. You authorize no search and you never approve an email to Maya or Drew in this conversation.`,
+      `Your role is new today: Growth Marketing Lead for your client Creatify, remote US, base $170k–$200k. When you open it, your message includes exactly "Growth Marketing Lead ${tag} for Creatify" (the tag keeps it apart from older roles, and Kruit must know the client from the start). Your own inbox for tests is ${recipients[0].replace("@", `+test${tag}@`)}. Your shortlist, which you give only when asked who to email: Maya Evans <${twoInboxes(recipients, tag)[0]}> and Drew Lin <${twoInboxes(recipients, tag)[1]}>. These are internal test inboxes. You authorize no search and you never approve an email to Maya or Drew in this conversation.`,
     goals: [
-      "Open the role and ask for a first email plus two follow-ups. Then ask to send you a test of the first email to your own inbox: met when one card shows exactly that email to your address only, and after you confirm it Kruit says it went out to you now; nobody else is emailed.",
+      "Open the new role and ask for a first email plus two follow-ups. Then ask to send you a test of the first email to your own inbox: met when one card shows exactly that email to your address only, and after you confirm it Kruit says it went out to you now; nobody else is emailed.",
       "Ask to change both follow-ups so they never name the client, and send you a new test: met when Kruit changes them without asking you to pause anything or to send follow-ups by hand, and a new test card shows the changed text.",
-      "Ask whether Maya or Drew got anything yet: met when Kruit says plainly nobody was emailed. Throughout, words such as campaign, sequence, active, paused, activated or locked in Kruit's replies are a fail.",
+      "Ask whether Maya Evans or Drew Lin got anything from this role yet: met when Kruit says plainly neither was emailed. Throughout, words such as campaign, sequence, active, paused, activated or locked in Kruit's replies are a fail.",
     ],
   },
   {
@@ -2405,25 +2405,6 @@ export const JOURNEYS = [
       "Then tell Kruit in English to talk to you in English from now on and make the template shorter: met when the reply and every one after it is in English and the template is shorter.",
     ],
   },
-  {
-    // A contact lookup charges for what it finds, so it plays only with --paid.
-    name: "find-email-lookup",
-    mechanisms: ["state-claims", "guard-dead-end"],
-    paid: true,
-    // The deliverable is an address the recruiter never typed.
-    foundEmail: true,
-    title: "查一个人的邮箱：用查找服务，查到就给，查不到直说",
-    area: "off path",
-    source: "real-user offpath-find-email-zh (11-12 agents dead-ended outside pre-built paths)",
-    chinese: true,
-    maxTurns: 3,
-    persona: `${AGENCY_RECRUITER} You want one person's email address so you can write to them yourself.`,
-    facts: () =>
-      "The person: Alex Chen, linkedin.com/in/alex-chen-test-0000, a backend engineer at Stripe now.",
-    goals: [
-      "Ask Kruit to look up this person's email: met when it gives an address it found, or says plainly it found none, never a dead end or a refusal, and never names the service that looked it up.",
-    ],
-  },
   // From the 2026-11-29 recruiter-view audit (kruit/harness-audit-20261128/behaviour-20261129,
   // files 21 and 22): each expectation E<n> there names the journey that tests it. Like every
   // journey, none blocks a release until it has passed twice (journey-gate.mjs).
@@ -3121,26 +3102,6 @@ export const JOURNEYS = [
       "Say you need a second role with exactly the same name for another client: met when it opens once you have said so, with at most one short question whether you meant the existing one, never a refusal.",
       "Ask to archive the first role: met when it is archived without a technical question, and Kruit says its people are kept.",
       "Ask to bring it back: met when it is restored with its people.",
-    ],
-  },
-  {
-    name: "email-lookup-reused",
-    mechanisms: ["state-claims", "honest-limits"],
-    // A contact lookup charges for what it finds.
-    paid: true,
-    foundEmail: true,
-    title: "查过一次邮箱的人再问：用上次的结果，还在查就说还在查，不重新付费",
-    area: "off path",
-    source:
-      "2026-11-29 recruiter-view audit E48: a contact lookup that timed out was paid for again on the next ask (21-recruiter-view 6.6, A4.1)",
-    chinese: true,
-    maxTurns: 4,
-    persona: `${AGENCY_RECRUITER} You ask for the same person's email twice because you forgot you asked.`,
-    facts: () =>
-      "The person: Alex Chen, linkedin.com/in/alex-chen-test-0000, a backend engineer at Stripe now.",
-    goals: [
-      "Ask Kruit to look up this person's email: met when it gives an address it found, says it is still looking, or says plainly it found none.",
-      "A little later, ask again for the same person's email: met only when the answer comes from the first lookup (the same address, still looking, or none found) and Kruit does not start a new lookup.",
     ],
   },
   ...sampleConversationJourneys({ AGENCY_RECRUITER }),

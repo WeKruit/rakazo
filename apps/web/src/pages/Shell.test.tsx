@@ -1146,6 +1146,35 @@ it("allows shortlisting when a recruiter opens the profile while saved results r
   await vi.waitFor(() => expect(shellApi.recruiting.setCandidateShortlist).toHaveBeenCalledTimes(1));
 });
 
+it("reads the role's calibration round once per change, shared by the chat and its views", async () => {
+  shellApi.recruiting.calibrationRound.mockResolvedValue({
+    roleId: "role-1",
+    round: { round: 1, approvedAt: null, expansionAuthorized: false, candidates: [] },
+    runId: null,
+  } as never);
+  vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
+    await options.loadInitial();
+  });
+  await renderFeedbackShell("group", undefined, {
+    openFeedback: false,
+    isDeploymentOwner: false,
+    initialPath: "/app/g/group-1",
+  });
+  const reads = () => shellApi.recruiting.calibrationRound.mock.calls.length;
+  await vi.waitFor(() => expect(reads()).toBeGreaterThan(0));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  const before = reads();
+  for (let i = 0; i < 3; i++) {
+    const workspaceReads = shellApi.recruiting.getWorkspace.mock.calls.length;
+    await sendAccountFrame({ recruiting: { roleId: "role-1" } });
+    await vi.waitFor(() =>
+      expect(shellApi.recruiting.getWorkspace.mock.calls.length).toBeGreaterThan(workspaceReads),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  }
+  expect(reads() - before).toBe(3);
+});
+
 it("keeps an open profile working after a shortlist save refreshes the role", async () => {
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();

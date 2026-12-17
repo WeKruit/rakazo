@@ -395,6 +395,13 @@ async function main() {
         if (new URL(request.url).pathname === "/__e2e/emails") {
           return Response.json(email.sent, { headers: { "cache-control": "no-store" } });
         }
+        // What one synthetic recipient's own inbox received from the mail service, test previews
+        // included (test: true); GET ?address=<email>.
+        if (serveMode && request.method === "GET" && new URL(request.url).pathname === "/__e2e/recipient-mail")
+          return Response.json(
+            thirdParties.instantly.recipientMailbox(new URL(request.url).searchParams.get("address") ?? ""),
+            { headers: { "cache-control": "no-store" } },
+          );
         // A served backend's outreach mail: the simulated candidates read what reached them and
         // answer it (POST {replyTo, text}), as a person replying in their own mail client.
         if (serveMode && new URL(request.url).pathname === "/__e2e/outreach") {
