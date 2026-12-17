@@ -14,7 +14,11 @@ import type {
 
 export type ResolveOpeningSearch = () => Promise<Pick<ActionToolDefinition, "run">>;
 
-export async function isLatestRecruiterMessage(prisma: PrismaClient, threadId: string, messageId: string) {
+export async function isLatestRecruiterMessage(
+  prisma: PrismaClient,
+  threadId: string,
+  messageId: string,
+) {
   const latest = await prisma.message.findFirst({
     where: { threadId, role: "user", botId: null, externalTranscriptFor: null },
     orderBy: { seq: "desc" },
@@ -59,11 +63,19 @@ export async function startOpeningSearchAfterSave(
   // Automatic dispatch belongs only to the original opening turn. A later message can narrow
   // that request before the model records its pause; the old grant must not start work first.
   const current = await prisma.message.findFirst({
-    where: { id: sourceMessageId, threadId: call.scope.threadId, role: "user", botId: null,
-      externalTranscriptFor: null },
+    where: {
+      id: sourceMessageId,
+      threadId: call.scope.threadId,
+      role: "user",
+      botId: null,
+      externalTranscriptFor: null,
+    },
     select: { clientNonce: true },
   });
-  if (!current || (originalRecruiterMessageId(current.clientNonce) ?? sourceMessageId) !== progress.requestId)
+  if (
+    !current ||
+    (originalRecruiterMessageId(current.clientNonce) ?? sourceMessageId) !== progress.requestId
+  )
     return;
   const shown = await prisma.recruitingCalibrationRound.findFirst({
     where: { roleId, role: { userId: scope.userId, spaceId: scope.spaceId } },
@@ -82,21 +94,13 @@ export async function startOpeningSearchAfterSave(
     },
     select: { blocks: true },
   });
-  if (!source)
-    throw new Error(
-      "The opening search's original recruiter source is unavailable.",
-    );
-  let query = (
-    Array.isArray(source.blocks) ? (source.blocks as MessageBlock[]) : []
-  )
+  if (!source) throw new Error("The opening search's original recruiter source is unavailable.");
+  let query = (Array.isArray(source.blocks) ? (source.blocks as MessageBlock[]) : [])
     .flatMap((block) => (block.kind === "text" ? [block.text] : []))
     .join("\n");
+  if (!query.trim()) query = (await roleSearchRequirementsSnapshot(prisma, scope)).searchBrief;
   if (!query.trim())
-    query = (await roleSearchRequirementsSnapshot(prisma, scope)).searchBrief;
-  if (!query.trim())
-    throw new Error(
-      "The opening search's original recruiter source is unavailable.",
-    );
+    throw new Error("The opening search's original recruiter source is unavailable.");
   const search = await resolveSearch();
   // Read this last, after fetching the brief and assigned connection. Steering during either
   // read can supersede the opening without changing this SDK run's sourceMessageId.
@@ -104,10 +108,7 @@ export async function startOpeningSearchAfterSave(
   return search.run(
     {
       query,
-      requestedPeople: Math.min(
-        RECRUITING_CALIBRATION_ROUND_SIZE,
-        progress.remaining,
-      ),
+      requestedPeople: Math.min(RECRUITING_CALIBRATION_ROUND_SIZE, progress.remaining),
     },
     {
       ...call,
