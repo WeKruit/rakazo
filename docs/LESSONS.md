@@ -732,3 +732,5 @@ that repeats into the existing line instead of adding another.
 - 2026-12-17: "today at 8:35 PM Pacific" was booked on the next day, because the per-turn clock listed the week in UTC dates while the recruiter's evening was already tomorrow in UTC. A date the agent reads states it on the recruiter's own clock when their zone is known.
 
 - 2026-12-17: a contact lookup that waits up to 240 s for its provider was cut at 60 s by the agent CLI's default HTTP tool-call wait, and the judges could not see the found email because the reviewer evidence dropped it. When tools move onto an MCP transport, set its documented per-server `timeout` above the longest tool wait, and give reviewers every saved field a reply can claim.
+
+- 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
