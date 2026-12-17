@@ -160,6 +160,11 @@ export function blocksToAgentHistoryText(blocks: MessageBlock[]): string {
       if (block.kind === "chart") return `[chart: ${block.name}]`;
       if (block.kind === "candidate_subset") return JSON.stringify(block.result);
       if (block.kind === "role_link") return copiedCard ? "" : `[opened role: ${block.title}]`;
+      // The role's emails shown as saved: a later turn knows what the recruiter saw.
+      if (block.kind === "role_emails")
+        return `[the role's emails as saved${block.from ? `, from ${block.from}` : ""}]\n${block.emails
+          .map((email, index) => `Email ${index + 1}${email.daysAfter !== undefined ? ` (${email.daysAfter} days later)` : ""}\nSubject: ${email.subject}\n${email.body}`)
+          .join("\n\n")}`;
       if (block.kind === "interview_outcome")
         return `[outcome form for the interview "${block.title}", ${block.start} to ${block.end}, round ${block.round} (event id: ${block.eventId})]`;
       // The id lets another assistant vote; the count tells a later turn how it went.

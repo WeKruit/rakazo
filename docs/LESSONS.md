@@ -733,4 +733,6 @@ that repeats into the existing line instead of adding another.
 
 - 2026-12-17: "today at 8:35 PM Pacific" was booked on the next day, because the per-turn clock listed the week in UTC dates while the recruiter's evening was already tomorrow in UTC. A date the agent reads states it on the recruiter's own clock when their zone is known.
 
+- A new MessageBlock kind passed web+adapters tsc but broke core's exhaustive switch (message-quote); vitest doesn't type-check. Rule: after a contracts union change, run tsc for core, api, web, db, worker and adapters before handing a head to release.
+
 - 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
