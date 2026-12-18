@@ -22,6 +22,8 @@ vi.mock("@rakazo/db", async (original) => ({
 const origin = "https://rakazo.example.test";
 let auth: Auth;
 let cookies: string;
+let waiting = false;
+let approved = false;
 let policy: { signupsEnabled: boolean; signupAllowlist: string };
 let claims: Record<string, unknown>;
 const ensureUserSpace = vi.fn(async () => undefined);
@@ -109,7 +111,12 @@ describe("Google sign-in", () => {
         throw new Error(`unexpected fetch ${url}`);
       }),
     );
+    waiting = approved = false;
     const prisma: Record<string, unknown> = {
+      signupRequest: {
+        findUnique: async ({ where }: { where: { email: string } }) =>
+          where.email === "new@gmail.test" && approved ? { status: "approved" } : null,
+      },
       deploymentSettings: {
         findUnique: vi.fn(async () => ({ ...policy, signupPolicyInitialized: true })),
       },
@@ -119,6 +126,9 @@ describe("Google sign-in", () => {
       secret: "offline-test-secret-with-at-least-32-characters",
       baseURL: origin,
       webOrigin: origin,
+      get signupWaitlist() {
+        return waiting;
+      },
       signupsEnabled: "true",
       signupAllowlist: undefined,
       google: { clientId: "google-client", clientSecret: "google-secret" },
@@ -144,6 +154,17 @@ describe("Google sign-in", () => {
     const response = await signInWithGoogle();
     expect(response.headers.get("location")).toContain("error=");
     expect(state.db.user).toHaveLength(0);
+  });
+
+  it("requires review on open-domain Google creation and first provisioning", async () => {
+    waiting = true;
+    policy = { signupsEnabled: true, signupAllowlist: "*" };
+    expect((await signInWithGoogle()).headers.get("location")).toContain("EMAIL_NOT_ALLOWED");
+    expect(state.db.user).toHaveLength(0);
+    cookies = "";
+    approved = true;
+    expect((await signInWithGoogle()).headers.get("location")).toBe(`${origin}/onboarding`);
+    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
   });
 
   it("follows the signup policy", async () => {

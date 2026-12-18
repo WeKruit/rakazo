@@ -9,13 +9,13 @@ import {
 } from "@rakazo/adapters";
 import type { FirstPartySessionConfig, OidcConfig } from "@rakazo/auth";
 import { firstPartySessionConfigFromEnv, oidcConfigFromEnv } from "@rakazo/auth";
-import { pooledActorUrl } from "@rakazo/db";
 import {
   resolveAuthSecret,
   resolveEncryptionKey,
   resolveScreenProxySecret,
   resolveSupervisorToken,
 } from "@rakazo/core";
+import { pooledActorUrl } from "@rakazo/db";
 
 export { resolveCloudAgentProvider, resolveSandboxProvider } from "@rakazo/adapters";
 
@@ -37,6 +37,7 @@ export interface AppEnv {
   apiUrl: string;
   apiHost: string;
   signupsEnabled: string | undefined;
+  signupWaitlist?: boolean;
   signupAllowlist: string | undefined;
   encryptionKey: string;
   dataDir: string;
@@ -170,6 +171,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     apiUrl: source.API_URL ?? "http://127.0.0.1:3100",
     apiHost: source.API_HOST ?? "127.0.0.1",
     signupsEnabled: source.SIGNUPS_ENABLED,
+    signupWaitlist: source.SIGNUP_WAITLIST === "true",
     signupAllowlist: source.SIGNUP_ALLOWLIST,
     encryptionKey: resolveEncryptionKey(source),
     dataDir: source.DATA_DIR ?? "./data",

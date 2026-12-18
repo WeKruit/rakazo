@@ -13,6 +13,7 @@ import {
   RECRUITING_DISABLED_BUILTIN_TOOLS,
   RECRUITING_GLOBAL_AGENT_NAME,
   RECRUITING_RETIRED_SKILL_NAMES,
+  REVIEWER_DOMAIN,
   recruitingBotKey,
 } from "@rakazo/core";
 import type { Bot, BotMcpServer, CapabilityInstall, McpServer, PrismaClient } from "./client.js";
@@ -69,7 +70,7 @@ const RECRUITING_SERVICES: RecruitingService[] = [
 ];
 
 /** The operator's staff domain: verified mailboxes here see dollar spend for every account. */
-export const RECRUITING_OPERATOR_EMAIL_DOMAIN = "wekruit.com";
+export const RECRUITING_OPERATOR_EMAIL_DOMAIN = REVIEWER_DOMAIN;
 
 const CRM_READ_TOOLS = [
   "whoami",

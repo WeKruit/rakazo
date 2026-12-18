@@ -41,6 +41,7 @@ const PasswordResetPage = lazy(() =>
   loadAuth().then((module) => ({ default: module.PasswordResetPage })),
 );
 
+const WaitlistReview = lazy(() => import("./pages/WaitlistReview"));
 const LegalPage = lazy(() =>
   import("./pages/Legal").then((module) => ({ default: module.LegalPage })),
 );
@@ -238,6 +239,10 @@ function SessionApp() {
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/app" element={<ShellPage />} />
             <Route path="/app/g/:groupId" element={<ShellPage />} />
+            <Route
+              path="/app/waitlist"
+              element={user ? <WaitlistReview /> : <Navigate to="/sign-in" replace />}
+            />
             {/* The admin view is a page of the app (staff only); old links still open it. */}
             <Route path="/app/admin" element={<Navigate to="/app?view=admin" replace />} />
             <Route path="/app/artifacts" element={<ArtifactsPage />} />

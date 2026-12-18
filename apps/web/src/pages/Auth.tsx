@@ -217,8 +217,15 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     }
   }
 
+  const reviewSignup = mode === "up" && reset?.signupWaitlist && !sent;
+  if (reviewSignup && searchParams.get("approved") !== "1") return <WaitlistApplication />;
   return (
     <AuthFrame onSubmit={submit} title={title}>
+      {reviewSignup ? (
+        <Link className="mb-5 text-sm font-medium underline" to="/sign-up">
+          <Trans>Need access? Join the waitlist</Trans>
+        </Link>
+      ) : null}
       {sent ? (
         <div className="w-full space-y-4 text-center">
           {verifying && verifyEmail ? (
@@ -434,6 +441,123 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   );
 }
 
+function WaitlistApplication() {
+  const { t } = useLingui();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [params, setParams] = useSearchParams();
+  const received = params.get("request") === "received";
+  async function apply(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || received) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/auth/waitlist", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: form.get("name"),
+          company: form.get("company"),
+          email: form.get("email"),
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.status === 202) {
+        setParams({ request: "received" }, { replace: true });
+      } else if (response.status === 400) {
+        setError(t`Check your name, company and email address.`);
+      } else if (response.status === 403) {
+        setError(t`Applications are closed right now.`);
+      } else if (response.status === 429) {
+        setError(t`Too many requests. Try again in a minute.`);
+      } else throw new Error();
+    } catch {
+      setError(t`We couldn’t submit your request. Please try again.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <AuthFrame
+      title={received ? <Trans>Request received</Trans> : <Trans>Join the waitlist</Trans>}
+      onSubmit={apply}
+    >
+      {received ? (
+        <p role="status" className="text-center text-muted-foreground">
+          <Trans>
+            We’ll review your request. Once approved, use the same email address to create your
+            account.
+          </Trans>
+        </p>
+      ) : (
+        <div className="w-full space-y-4">
+          <div>
+            <Label htmlFor="request-name">
+              <Trans>Full name</Trans>
+            </Label>
+            <Input
+              id="request-name"
+              name="name"
+              required
+              autoComplete="name"
+              maxLength={80}
+              className={fieldClass}
+            />
+          </div>
+          <div>
+            <Label htmlFor="request-company">
+              <Trans>Company or agency</Trans>
+            </Label>
+            <Input
+              id="request-company"
+              name="company"
+              required
+              autoComplete="organization"
+              maxLength={120}
+              className={fieldClass}
+            />
+          </div>
+          <div>
+            <Label htmlFor="request-email">
+              <Trans>Work email</Trans>
+            </Label>
+            <Input
+              id="request-email"
+              name="email"
+              type="email"
+              required
+              autoComplete="email"
+              maxLength={254}
+              className={fieldClass}
+            />
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" disabled={busy} className={submitClass}>
+            {busy ? <Trans>Submitting…</Trans> : <Trans>Request access</Trans>}
+          </Button>
+          <p className="text-center text-sm text-muted-foreground">
+            <Trans>WeKruit staff review these details to manage access.</Trans>
+          </p>
+        </div>
+      )}
+      <div className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-3 text-sm font-medium">
+        <Link to="/sign-up?approved=1">
+          <Trans>Already approved? Create account</Trans>
+        </Link>
+        <Link to="/sign-in">
+          <Trans>Sign in</Trans>
+        </Link>
+      </div>
+    </AuthFrame>
+  );
+}
+
 export function PasswordResetPage() {
   const { t } = useLingui();
   const [params] = useSearchParams();
@@ -442,7 +566,9 @@ export function PasswordResetPage() {
   const [pending, setPending] = useState(false);
   const [complete, setComplete] = useState(false);
   const [error, setError] = useState<string | null>(
-    params.get("error") || !params.get("token") ? t`This reset link was already used or has expired.` : null,
+    params.get("error") || !params.get("token")
+      ? t`This reset link was already used or has expired.`
+      : null,
   );
 
   async function submit(event: React.FormEvent) {
@@ -531,7 +657,7 @@ export function AuthFrame({
   children,
 }: {
   title: React.ReactNode;
-  onSubmit: (event: React.FormEvent) => void;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   children: React.ReactNode;
 }) {
   return (
@@ -539,7 +665,7 @@ export function AuthFrame({
       data-product-view="recruiting"
       className="flex min-h-full items-center justify-center bg-background px-6 py-16 text-foreground"
     >
-      <form onSubmit={onSubmit} className="flex w-[460px] flex-col items-center">
+      <form onSubmit={onSubmit} className="flex w-full max-w-[460px] flex-col items-center">
         <img src="/wekruit-logo.png" alt="WeKruit" className="h-[74px] w-[74px] object-contain" />
         <h1 aria-live="polite" className="mb-9 mt-7 text-4xl font-medium tracking-tight">
           {title}

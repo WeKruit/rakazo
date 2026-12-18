@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { canReviewSignups } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import {
   FolderOpen,
@@ -17,14 +18,14 @@ import { PaneResizeHandle } from "../../components/PaneResizeHandle";
 import { authClient } from "../../lib/auth";
 import { clearStoredDrafts } from "../../lib/composer-draft";
 import { desktopBridge } from "../../lib/desktop";
-import { isRoleConversation } from "../../lib/role-conversation";
 import { withFeatureMessages } from "../../lib/i18n";
 import { forgetSavedRecruitingReads } from "../../lib/recruiting-read-cache";
 import { canBrowseAdminPool } from "../../lib/recruiting-read-view";
+import { isRoleConversation } from "../../lib/role-conversation";
 import { clearSpaceSelection, rpc } from "../../lib/rpc";
 import { savedShell } from "../../lib/saved-shell";
 import { savedThreads } from "../../lib/saved-threads";
-import { supportMailto, useSupportEmail } from "../../lib/support";
+import { supportMailto, useDeploymentCapabilities } from "../../lib/support";
 import { useKeyedRead } from "../recruiting/shared";
 
 import type { RecruitingWorkspaceView } from "../shell/RecruitingNavigation";
@@ -37,7 +38,9 @@ const DeveloperSidebar = lazyPanel(() =>
 );
 export function ShellSidebar({ model }: { model: ReturnType<typeof useShellController> }) {
   const { t } = useLingui();
-  const supportEmail = useSupportEmail();
+  const capabilities = useDeploymentCapabilities();
+  const supportEmail = capabilities?.supportEmail;
+  const session = authClient.useSession();
   const {
     groupId,
     botSections,
@@ -89,9 +92,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
   } = model;
   const inboxScope = JSON.stringify([model.userId, bootstrapMe?.spaceId]);
   const inboxSummary = useKeyedRead(
-    !showToolActivity && model.userId && bootstrapMe?.spaceId
-      ? inboxScope
-      : null,
+    !showToolActivity && model.userId && bootstrapMe?.spaceId ? inboxScope : null,
     (signal) => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }, { signal }),
     { cache: recruitingReadCache.current, key: `global-inbox:${inboxScope}` },
     model.inboxRecruitingRefresh,
@@ -101,7 +102,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     selectedRoleId && selectedRoleId !== "all" && bootstrapMe?.spaceId
       ? JSON.stringify([model.userId, bootstrapMe.spaceId, "nav-role", selectedRoleId])
       : null,
-    (signal) => rpc.recruiting.accountView({ view: "roles", roleId: selectedRoleId!, limit: 1 }, { signal }),
+    (signal) =>
+      rpc.recruiting.accountView({ view: "roles", roleId: selectedRoleId!, limit: 1 }, { signal }),
   );
   const selectedRole = roleScope.data?.roles.find((role) => role.id === selectedRoleId);
   const global = groups.find((group) => group.id.startsWith("recruiting-global-"));
@@ -229,7 +231,9 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
                   : { status: "loading" }
             }
             kruitDisabled={!global}
-            kruitCurrent={!!global && groupId === global.id && recruitingWorkspaceView === "conversation"}
+            kruitCurrent={
+              !!global && groupId === global.id && recruitingWorkspaceView === "conversation"
+            }
             onAllRoles={() => {
               setPanel(null);
               setMobileSidebarOpen(false);
@@ -355,6 +359,22 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
           <Gauge className="text-muted-foreground" strokeWidth={1.75} />
           <Trans>Usage</Trans>
         </Button>
+        {capabilities?.signupWaitlist &&
+        session.data?.user.id === model.userId &&
+        canReviewSignups(session.data?.user) ? (
+          <Button
+            variant="ghost"
+            className="w-full justify-start font-normal"
+            onClick={() => {
+              setMenuOpen(false);
+              setMobileSidebarOpen(false);
+              navigate("/app/waitlist");
+            }}
+          >
+            <ShieldCheck className="text-muted-foreground" strokeWidth={1.75} />
+            <Trans>Review waitlist</Trans>
+          </Button>
+        ) : null}
         {canBrowseAdminPool(model.userId, bootstrapMe, model.rosterFromSaved) ? (
           <Button
             variant="ghost"

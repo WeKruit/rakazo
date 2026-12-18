@@ -12,6 +12,7 @@ export const authCapabilitiesSchema = z.object({
   passwordAuth: z.boolean(),
   // Older servers omit this field; clients treat omission as unavailable.
   google: z.boolean().optional(),
+  signupWaitlist: z.boolean().optional(),
   passwordReset: z.boolean(),
   resetUrl: z.string().url().nullable(),
   billing: z.boolean().optional(),
@@ -46,3 +47,34 @@ export const legacyAccountSecurity: AccountSecurity = {
   emailDeletion: false,
   sso: null,
 };
+
+export const signupApplication = z
+  .object({
+    email: z.string().trim().max(254).email().toLowerCase(),
+    name: z.string().trim().min(1).max(80),
+    company: z.string().trim().min(1).max(120),
+  })
+  .strict();
+export const signupQueueFilter = z.object({
+  status: z.enum(["pending", "approved", "declined"]).default("pending"),
+  cursor: z.string().uuid().optional(),
+});
+export const signupDecision = z
+  .object({
+    id: z.string().uuid(),
+    action: z.enum(["approved", "declined", "notify"]),
+  })
+  .strict();
+export const signupQueue = z.object({
+  items: z.array(
+    signupApplication.extend({
+      id: z.string().uuid(),
+      createdAt: z.string(),
+      reviewedAt: z.string().nullable(),
+      notifiedAt: z.string().nullable(),
+    }),
+  ),
+  next: z.string().nullable(),
+  canNotify: z.boolean(),
+});
+export type SignupQueue = z.infer<typeof signupQueue>;

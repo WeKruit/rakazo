@@ -80,6 +80,7 @@ import {
   createFirstPartyAccessToken,
   isBlockedAuthPath,
   loopbackTwinOrigins,
+  resolveSignupPolicy,
   withoutBrowserToken,
 } from "@rakazo/auth";
 import type { Actor, AuthCapabilities } from "@rakazo/contracts";
@@ -127,27 +128,28 @@ import { requestLogging } from "@rakazo/logging/hono";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { createPoolQuery } from "./admin-pool-query.js";
 import { createBillingService } from "./billing.js";
-import { readRules } from "./read-budgets.js";
 import { mountBillingRoutes } from "./billing-webhook.js";
-import { createMailboxBillingService } from "./mailbox-billing.js";
 import type { AppEnv } from "./env.js";
 import { loadEnv } from "./env.js";
+import { mountFileLinks } from "./file-links.js";
 import { healthRoutes } from "./health.js";
 import { mountLocalSettings } from "./local-settings.js";
 import { mountMailPush } from "./mail-push-webhook.js";
+import { createMailboxBillingService } from "./mailbox-billing.js";
 import {
   createMessagingInboundHandler,
   teamChatSenderCanWakeMessageRoutines,
   wakeMessageRoutines,
 } from "./messaging-inbound.js";
 import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
-import { createPoolQuery } from "./admin-pool-query.js";
+import { readRules } from "./read-budgets.js";
 import { startRecruitingCrmAutoSync } from "./recruiting-crm-autosync.js";
 import { mountApiRequestBodyLimits } from "./request-body-limit.js";
 import { createOwnProfile, createProductIdentityStatus, createRouter } from "./router.js";
-import { mountFileLinks } from "./file-links.js";
 import { mountScreenTarget } from "./screen-proxy.js";
+import { mountSignupWaitlist } from "./signup-waitlist.js";
 import { isDeferredReservationLost, TeamChatBridge } from "./team-chat-bridge.js";
 import {
   PendingTeamChatInbound,
@@ -485,6 +487,7 @@ export async function createApp(
     pushSessionExpiresAt(prisma, sessionId),
   );
   const auth = createAuth(prisma, {
+    signupWaitlist: env.signupWaitlist,
     passwordAuth: env.passwordAuth,
     oidc: env.oidc,
     google: env.google,
@@ -829,6 +832,7 @@ export async function createApp(
         : null,
       passwordAuth: env.passwordAuth !== false,
       google: Boolean(env.google),
+      ...(env.signupWaitlist ? { signupWaitlist: true } : {}),
       passwordReset: env.passwordAuth !== false && Boolean(email),
       resetUrl:
         env.passwordAuth !== false && email ? new URL("/reset-password", env.webOrigin).href : null,
@@ -846,6 +850,15 @@ export async function createApp(
     );
   }
   mountApiRequestBodyLimits(app);
+  if (env.signupWaitlist)
+    mountSignupWaitlist(app, {
+      prisma,
+      email,
+      webOrigin: env.webOrigin,
+      open: async () => (await resolveSignupPolicy(prisma, env)).enabled,
+      session: async (request) =>
+        (await auth.api.getSession({ headers: sessionHeaders(request) }))?.user.id,
+    });
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountFileLinks(app, prisma, artifacts, fileLinkKey(env.encryptionKey));
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
