@@ -71,11 +71,10 @@ export const AGENT_PARITY: Record<string, AgentParity> = {
   "recruiting.interviewOutcomes.list": "read",
   "recruiting.interviewOutcomes.record": { tool: "recruiting_feedback", operation: "record" },
   "recruiting.today.read": "read",
-  "recruiting.today.markHandled": {
-    gap: "Today's Mark handled (markRecruitingThreadHandled) has no agent tool",
-  },
+  "recruiting.today.markHandled": { tool: "recruiting_reminders", operation: "mark_handled" },
   "recruiting.today.clearFailedSend": {
-    gap: "Today's dismiss of a failed send (clearRecruitingFailedSend) has no agent tool",
+    tool: "recruiting_reminders",
+    operation: "clear_failed_send",
   },
   "recruiting.reminders.list": "read",
   "recruiting.reminders.create": { tool: "recruiting_reminders", operation: "create" },
