@@ -201,6 +201,8 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       }
       if (roleId) draft.inReplyTo.roleId = roleId;
       if (open.length) draft.openQuestions = open;
+      // Each complete reply is shown to pick from; the card starts on the body the agent sent.
+      if (taken.options) draft.replyOptions = taken.options;
       // The card names the times it will hold only when a calendar can hold them.
       if (
         proposed.times.length &&

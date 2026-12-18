@@ -31,6 +31,7 @@ export const ZH_MESSAGES: Record<string, string> = {
   Bcc: "密送",
   Subject: "主题",
   "Add Cc recipients": "添加抄送收件人",
+  "Choose a reply": "选择回复",
   "Reply message": "回复内容",
   "Sent at {time}": "发送于 {time}",
   "This reply could not be sent.": "此回复未能发送。",

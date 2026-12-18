@@ -501,7 +501,10 @@ export function recruiterCardDetail(block) {
     `Subject: ${reply.subject}`,
     ...(reply.status === "needs_approval" && reply.canAnswer !== false && block.status !== "expired"
       ? (reply.openQuestions ?? []).map((question) => `Candidate question: ${question}`) : []),
-    reply.body,
+    // With several ways of answering, the card shows each complete reply under its label to pick from.
+    ...(reply.replyOptions?.length && reply.status === "needs_approval"
+      ? reply.replyOptions.map((option, index) => `Reply option ${index + 1}, "${option.label}":\n${option.body}`)
+      : [reply.body]),
   ].filter(Boolean).join("\n");
 }
 
