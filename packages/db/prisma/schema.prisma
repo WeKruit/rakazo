@@ -886,6 +886,7 @@ model Message {
   /// Rating and reasons this reaction message carries, when it is a 👍 or 👎.
   feedback         MessageFeedback?  @relation("FeedbackReaction")
   ratedBy          MessageFeedback[] @relation("FeedbackTarget")
+  flag             MessageFlag?
   createdAt        DateTime  @default(now())
   /// Bumped on every change, so a resident history copy can tell which rows to re-read.
   updatedAt        DateTime  @default(now()) @updatedAt
@@ -936,6 +937,24 @@ model MessageFeedback {
   @@index([createdAt, id])
   @@index([messageId])
   @@map("message_feedback")
+}
+
+/// The judge's reading of a person's own message: frustrated, complaining, or both. One row per
+/// flagged message; the team is emailed once per row and operators list them with feedback.
+model MessageFlag {
+  id         String    @id @default(cuid())
+  messageId  String    @unique
+  message    Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  threadId   String
+  spaceId    String
+  userId     String
+  /// frustrated | complaint
+  kinds      String[]
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([createdAt, id])
+  @@map("message_flags")
 }
 
 /// Meaning vector of a message's searchable text, for history search when no words match.
