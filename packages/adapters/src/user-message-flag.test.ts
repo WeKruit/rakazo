@@ -1,4 +1,3 @@
-import { Prisma } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
 import { flagUserMessage } from "./user-message-flag.js";
 
@@ -8,6 +7,17 @@ function fixture(
   author = { email: "recruiter@agency.test", emailVerified: true },
 ) {
   const flagged = new Set<string>();
+  const row = {
+    id: "f1",
+    kind: "user_message",
+    labels: [],
+    status: "open",
+    text: "",
+    roleId: null,
+    answer: null,
+    answeredAt: null,
+    createdAt: new Date(),
+  };
   const send = vi.fn(async () => undefined);
   const prisma = {
     message: {
@@ -21,15 +31,13 @@ function fixture(
       })),
       findFirst: vi.fn(async () => ({ blocks: [{ kind: "text", text: "Here are ten people." }] })),
     },
-    messageFlag: {
-      create: vi.fn(async ({ data }: { data: { messageId: string } }) => {
-        if (flagged.has(data.messageId))
-          throw new Prisma.PrismaClientKnownRequestError("duplicate", {
-            code: "P2002",
-            clientVersion: "test",
-          });
-        flagged.add(data.messageId);
-        return { id: "f1" };
+    adminFlag: {
+      findUnique: vi.fn(async ({ where }: { where: { dedupeKey: string } }) =>
+        flagged.has(where.dedupeKey) ? row : null,
+      ),
+      create: vi.fn(async ({ data }: { data: { dedupeKey: string } }) => {
+        flagged.add(data.dedupeKey);
+        return row;
       }),
       update: vi.fn(async () => ({})),
     },
@@ -79,7 +87,7 @@ it("flags a frustrated complaint once and emails every team account", async () =
 it("keeps no flag below the judge's threshold, and none when the judge did not answer", async () => {
   const calm = fixture({ frustrated: 0.2, complaint: 0.1 });
   expect(await flagUserMessage(calm.deps, "m2")).toEqual({ flags: [], notified: [] });
-  expect(calm.prisma.messageFlag.create).not.toHaveBeenCalled();
+  expect(calm.prisma.adminFlag.create).not.toHaveBeenCalled();
   const silent = fixture(undefined);
   expect(await flagUserMessage(silent.deps, "m2")).toBeUndefined();
   expect(silent.send).not.toHaveBeenCalled();

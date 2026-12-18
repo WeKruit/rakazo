@@ -15,11 +15,15 @@ used for language and email-owner readings.
 2. The job asks the judge two yes/no questions in one request (`yesAll`): frustrated, complaint,
    with the message and the reply before it. A probability of 0.7 or more is a flag. No judge or
    no answer is logged as not checked.
-3. A flag is one `message_flags` row per message (unique), so a retried job never mails twice.
-4. Every verified account at the operator domain gets one email with the account, conversation,
-   the message and the reply before it. On the shared stage only a team account's flag is mailed,
-   so simulated customers (example.com) never mail the team; every recipient still passes the
-   stage delivery check.
+3. A flag goes through the one shared operation for telling the team, `raiseAdminFlag`
+   (`packages/adapters/src/admin-flags.ts`), with kind `user_message` and labels frustrated /
+   complaint. It keeps one `admin_flags` row per `dedupeKey`, so a retried job never mails twice,
+   and returns the row's id and status. Other kinds (e.g. `missing_company_info`, from the
+   outreach thread) use the same operation; `answerAdminFlag` closes a flag with an admin's answer
+   and `readAdminFlags` reads a Space's flags by role, kind or status (`packages/db/src/admin-flags.ts`).
+4. Every verified account at the operator domain gets one email per new flag. On the shared stage
+   only a team account's flag is mailed, so simulated customers (example.com) never mail the team;
+   every recipient still passes the stage delivery check.
 5. Operators see flags in Settings → Feedback, in the same newest-first list as 👍/👎, with a
    "Flagged messages" count.
 

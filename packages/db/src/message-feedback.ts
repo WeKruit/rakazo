@@ -115,7 +115,8 @@ export async function summarizeMessageFeedback(
   const [totals] = await prisma.$queryRaw<{ up: number; down: number; flagged: number }[]>`
     SELECT COUNT(*) FILTER (WHERE "rating" = 'up')::int AS "up",
       COUNT(*) FILTER (WHERE "rating" = 'down')::int AS "down",
-      (SELECT COUNT(*)::int FROM "message_flags" WHERE "createdAt" >= ${since}) AS "flagged"
+      (SELECT COUNT(*)::int FROM "admin_flags"
+        WHERE "kind" = 'user_message' AND "createdAt" >= ${since}) AS "flagged"
     FROM "message_feedback" WHERE "createdAt" >= ${since}`;
   const reasonRows = await prisma.$queryRaw<{ reason: string; count: number }[]>`
     SELECT r AS "reason", COUNT(*)::int AS "count"
@@ -144,9 +145,9 @@ export async function summarizeMessageFeedback(
         f."userId", f."threadId", f."messageId"
       FROM "message_feedback" f
       UNION ALL
-      SELECT x."id", x."createdAt", 'flag', ARRAY[]::text[], x."kinds", NULL,
+      SELECT x."id", x."createdAt", 'flag', ARRAY[]::text[], x."labels", NULL,
         x."userId", x."threadId", x."messageId"
-      FROM "message_flags" x
+      FROM "admin_flags" x WHERE x."kind" = 'user_message' AND x."messageId" IS NOT NULL
     ) e
     JOIN "messages" m ON m."id" = e."messageId"
     LEFT JOIN "user" u ON u."id" = e."userId"
@@ -185,39 +186,4 @@ export async function summarizeMessageFeedback(
       ? { nextPageToken: writePageToken({ createdAt: last.createdAt.toISOString(), id: last.id }) }
       : {}),
   };
-}
-
-/**
- * Keep the judge's flag on a person's message. Null when the message was already flagged, so a
- * retried job never emails the team twice.
- */
-export async function recordMessageFlag(
-  prisma: Pick<PrismaClient, "messageFlag">,
-  input: {
-    messageId: string;
-    threadId: string;
-    spaceId: string;
-    userId: string;
-    kinds: MessageFlagKind[];
-  },
-): Promise<{ id: string } | null> {
-  try {
-    return await prisma.messageFlag.create({ data: input, select: { id: true } });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
-      return null;
-    throw error;
-  }
-}
-
-/** Every verified account at the operators' own email domain, e.g. the whole team. */
-export async function operatorEmails(
-  prisma: Pick<PrismaClient, "$queryRaw">,
-  domain: string,
-): Promise<string[]> {
-  const rows = await prisma.$queryRaw<{ email: string }[]>`
-    SELECT DISTINCT lower(btrim(email)) AS "email" FROM "user"
-    WHERE "emailVerified" IS TRUE AND right(lower(btrim(email)), ${domain.length + 1}) = ${`@${domain}`}
-    ORDER BY 1`;
-  return rows.map((row) => row.email);
 }

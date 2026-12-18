@@ -35,6 +35,7 @@ import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-ow
 import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
 import { instantlyThreadCorrespondent, receivedInstantlyAnchor } from "./instantly-reply.js";
+import { spreadOverAccountSenders } from "./instantly-sender-rotation.js";
 import type { SendingToday } from "./instantly-senders.js";
 import {
   adoptAssignedSenders,
@@ -3254,6 +3255,12 @@ async function sendCampaign(
     const display = activationDisplay(campaign, leads, null, null, undefined, true);
     if (queuedEmailPreview(campaignId, display).revision !== context.sendNowRevision)
       throw new Error("The queued emails changed. Review them again before sending.");
+  }
+  if (confirmedSenderRequired) {
+    // Approval covers people, emails and timing; which of the account's addresses carry them is ours.
+    const spread = await spreadOverAccountSenders(prisma, rest, context, campaign);
+    if (spread !== campaign)
+      campaign = { ...spread, sendingToday: await sendingToday(rest, spread.email_list) };
   }
   const plan = planSend(
     campaign,

@@ -1,10 +1,9 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import type { MessageFlagKind } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { operatorEmails, RECRUITING_OPERATOR_EMAIL_DOMAIN, recordMessageFlag } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { raiseAdminFlag } from "./admin-flags.js";
 import type { TextJudge } from "./recruiting/judge/judge.js";
-import { requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 
 /** The judge's two readings of a person's own message; the words are only the judge's to read. */
 const QUESTIONS: Record<MessageFlagKind, string> = {
@@ -28,13 +27,12 @@ function text(blocks: unknown): string {
 
 /**
  * Asks the judge whether a person's own message is frustrated or a complaint. A flagged message is
- * kept for the operators' Feedback list and emailed once to every verified account at the team's
- * domain. On the shared stage only a flag on a team account is emailed, so simulated customers
- * never mail the team. A message the judge could not answer is logged as not checked.
+ * raised to the team (kind user_message), listed in the operators' Feedback view. A message the
+ * judge could not answer is logged as not checked.
  */
 export async function flagUserMessage(
   deps: {
-    prisma: Pick<PrismaClient, "message" | "messageFlag" | "user" | "$queryRaw">;
+    prisma: Pick<PrismaClient, "message" | "adminFlag" | "user" | "$queryRaw">;
     judge?: { resolve(): Promise<Pick<TextJudge, "yesAll"> | undefined> };
     email?: TransactionalEmailProvider;
   },
@@ -87,48 +85,19 @@ export async function flagUserMessage(
     (kind) => (answers.get(kind) ?? 0) >= FLAG_AT,
   );
   if (!flags.length) return { flags, notified: [] };
-  const flag = await recordMessageFlag(deps.prisma, {
-    messageId,
-    threadId: message.threadId,
-    spaceId: message.thread.spaceId,
-    userId: message.thread.userId,
-    kinds: flags,
-  });
-  if (!flag || !deps.email) return { flags, notified: [] };
-
-  const author = await deps.prisma.user.findUnique({
-    where: { id: message.thread.userId },
-    select: { email: true, emailVerified: true },
-  });
-  const team = await operatorEmails(deps.prisma, RECRUITING_OPERATOR_EMAIL_DOMAIN);
-  const authorEmail = author?.email.trim().toLowerCase() ?? "";
-  if (stageDeliveryRestricted() && !(author?.emailVerified && team.includes(authorEmail)))
-    return { flags, notified: [] };
   const conversation = message.thread.bot?.name ?? message.thread.group?.name ?? "a conversation";
   const reading = flags.map((kind) => (kind === "frustrated" ? "frustrated" : "complaining"));
-  const notified: string[] = [];
-  for (const to of team) {
-    try {
-      requireInternalRecipients([to]);
-      await deps.email.send({
-        to,
-        subject: `Flagged: ${author?.email ?? "an account"} seems ${reading.join(" and ")}`,
-        text: [
-          `${author?.email ?? "An account"} wrote in ${conversation}:`,
-          written,
-          ...(reply ? ["The reply before it:", reply] : []),
-          "All flags: Settings → Feedback.",
-        ].join("\n\n"),
-      });
-      notified.push(to);
-    } catch (error) {
-      getLogger().error("user_message.flag.email_failed", error, { messageId });
-    }
-  }
-  if (notified.length)
-    await deps.prisma.messageFlag.update({
-      where: { id: flag.id },
-      data: { notifiedAt: new Date() },
-    });
-  return { flags, notified };
+  const raised = await raiseAdminFlag(deps, {
+    kind: "user_message",
+    labels: flags,
+    dedupeKey: `user_message:${messageId}`,
+    spaceId: message.thread.spaceId,
+    userId: message.thread.userId,
+    threadId: message.threadId,
+    messageId,
+    text: written,
+    subject: `Flagged in ${conversation}: the user seems ${reading.join(" and ")}`,
+    context: reply ? ["The reply before it:", reply] : [],
+  });
+  return { flags, notified: raised.notified };
 }
