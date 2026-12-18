@@ -2,7 +2,8 @@ import { z } from "zod";
 import { RecruitingBriefDraftSchema, RecruitingCampaignDetailsSchema } from "./recruiting.js";
 
 export const RecruitingSequenceStepSchema = z.strictObject({
-  subject: z.string().min(1).max(500),
+  /** Same rule as the agent's emails: a blank follow-up subject replies in the first email's thread. */
+  subject: z.string().max(500),
   body: z.string().min(1).max(20_000),
   delay_days: z.number().int().min(0).max(366),
 });
