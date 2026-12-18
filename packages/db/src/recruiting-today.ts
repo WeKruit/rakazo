@@ -21,8 +21,13 @@ const firstLine = (text: unknown) =>
         .slice(0, 200) ?? null)
     : null;
 
-/** Cards still waiting for the recruiter: the pending-card fact the role list reads, one per card. */
+/**
+ * Cards still waiting for the recruiter, one per card: a card whose turn waits on it, and a
+ * question the agent left open while it kept working, which stays open after its turn ends
+ * (closed-asks.ts) until the recruiter answers it.
+ */
 async function waitingCards(prisma: PrismaClient, actor: Actor): Promise<Card[]> {
+  const active = [...ACTIVE_RUN_STATUSES];
   const rows = await prisma.$queryRaw<
     {
       id: string;
@@ -31,19 +36,36 @@ async function waitingCards(prisma: PrismaClient, actor: Actor): Promise<Card[]>
       role_id: string | null;
       at: Date;
       blocks: unknown;
+      turn_waits: boolean;
     }[]
   >(Prisma.sql`
-    SELECT m.id, g.id AS group_id, g.name, t."activeRecruitingRoleId" AS role_id, m."createdAt" AS at, m.blocks
-    FROM messages m JOIN runs run ON run.id=m."runId" AND run."threadId"=m."threadId"
-    JOIN threads t ON t.id=m."threadId" JOIN chat_groups g ON g.id=t."groupId"
-    WHERE t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} AND g."archivedAt" IS NULL
-      AND m.role='bot' AND run.status::text = ANY(${[...ACTIVE_RUN_STATUSES]}::text[])
-      AND m.blocks @> '[{"kind":"ask","status":"pending"}]'::jsonb
-    ORDER BY m."createdAt", m.id LIMIT 100`);
+    SELECT * FROM (
+      SELECT m.id, g.id AS group_id, g.name, t."activeRecruitingRoleId" AS role_id, m."createdAt" AS at,
+        m.blocks, true AS turn_waits
+      FROM messages m JOIN runs run ON run.id=m."runId" AND run."threadId"=m."threadId"
+      JOIN threads t ON t.id=m."threadId" JOIN chat_groups g ON g.id=t."groupId"
+      WHERE t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} AND g."archivedAt" IS NULL
+        AND m.role='bot' AND run.status::text = ANY(${active}::text[])
+        AND m.blocks @> '[{"kind":"ask","status":"pending"}]'::jsonb
+      UNION ALL
+      SELECT m.id, g.id, g.name, t."activeRecruitingRoleId", m."createdAt", m.blocks, false
+      FROM messages m JOIN threads t ON t.id=m."threadId" JOIN chat_groups g ON g.id=t."groupId"
+      WHERE t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} AND g."archivedAt" IS NULL
+        AND m.role='bot' AND m.blocks @> '[{"kind":"ask","heldOpen":true,"status":"pending"}]'::jsonb
+        AND NOT EXISTS (
+          SELECT 1 FROM runs run WHERE run.id=m."runId" AND run."threadId"=m."threadId"
+            AND run.status::text = ANY(${active}::text[]))
+    ) cards
+    ORDER BY at, id LIMIT 100`);
   return rows.flatMap((row) => {
-    const card = pendingInputAttention(row.blocks);
-    if (!card || !Array.isArray(row.blocks)) return [];
-    const ask = row.blocks.find(
+    if (!Array.isArray(row.blocks)) return [];
+    // After its turn ends only a held-open question is still open on the card.
+    const blocks = row.turn_waits
+      ? row.blocks
+      : row.blocks.filter((block) => block?.kind !== "ask" || block.heldOpen === true);
+    const card = pendingInputAttention(blocks);
+    if (!card) return [];
+    const ask = blocks.find(
       (block) =>
         block?.kind === "ask" &&
         block.status === "pending" &&

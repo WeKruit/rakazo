@@ -96,6 +96,16 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     { cache: recruitingReadCache.current, key: `global-inbox:${inboxScope}` },
     model.inboxRecruitingRefresh,
   );
+  // The same Today read (and cache key) as Home and the To-do page, so every count agrees.
+  const todoScope = JSON.stringify([model.userId, bootstrapMe?.spaceId]);
+  const todo = useKeyedRead(
+    !showToolActivity && model.userId && bootstrapMe?.spaceId
+      ? JSON.stringify(["today", todoScope])
+      : null,
+    () => rpc.recruiting.today.read(),
+    {},
+    [model.recruitingRefresh, model.groups.map((group) => group.attention ?? "").join()],
+  );
   const selectedRoleId = model.searchParams.get("role");
   const roleScope = useKeyedRead(
     selectedRoleId && selectedRoleId !== "all" && bootstrapMe?.spaceId
@@ -106,7 +116,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
   const selectedRole = roleScope.data?.roles.find((role) => role.id === selectedRoleId);
   const global = groups.find((group) => group.id.startsWith("recruiting-global-"));
   // Home, All roles, Tasks and Routines are account pages: the last role stays in the URL but is not open.
-  const accountPage = ["home", "roles", "company", "tasks", "routines"].includes(recruitingWorkspaceView);
+  const accountPage = ["home", "todo", "roles", "company", "tasks", "routines"].includes(recruitingWorkspaceView);
   const roleGroup = accountPage
     ? undefined
     : selectedRoleId
@@ -247,6 +257,17 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
                       partial:
                         !inboxSummary.data.coverage.providerComplete ||
                         inboxSummary.data.unread.unknownThreads > 0,
+                    }
+                  : { status: "loading" }
+            }
+            todo={
+              todo.failed
+                ? { status: "failed" }
+                : todo.data
+                  ? {
+                      status: "ready",
+                      count: todo.data.now.length,
+                      partial: todo.data.unavailable.length > 0,
                     }
                   : { status: "loading" }
             }
