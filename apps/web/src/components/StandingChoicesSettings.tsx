@@ -57,10 +57,7 @@ export function StandingChoicesSettings() {
     ? [
         ...choices.approvals.map((row) => ({
           item: { id: row.id },
-          text:
-            row.kind === "reply"
-              ? t`Send replies without asking`
-              : t`Send first emails without asking`,
+          text: t`Send first emails without asking`,
           scope: scope(row.roleTitle),
         })),
         ...choices.schedules.map((row) => ({

@@ -1,6 +1,7 @@
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { PreferenceFileEditor, usePreferenceFiles } from "../../components/StandingChoicesSettings";
 import { withFeatureMessages } from "../../lib/i18n";
+import { RoleFacts } from "./RoleFacts";
 import { RoleIdeals } from "./RoleIdeals";
 import { RoleRequirements } from "./RoleRequirements";
 
@@ -17,11 +18,6 @@ import type { useRecruitingWorkspace } from "./useRecruitingWorkspace";
 const FeedbackHistory = lazyPanel(() =>
   withFeatureMessages(() => import("./CandidateFeedback")).then((m) => m.FeedbackHistory),
 );
-
-/** A brief field key written as a label (「工作年限」, "Years of experience"), not an id or a question. */
-function isBriefLabel(key: string) {
-  return key.length <= 24 && !/[_?？:：]/.test(key);
-}
 
 function BriefSection({
   title,
@@ -87,7 +83,6 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
   } = model;
   const preferenceFiles = usePreferenceFiles();
   if (!summary) return null;
-  const facts = brief?.fields.filter((field) => field.value !== null) ?? [];
   const preferences = workspace?.revision.preferences ?? [];
   const saved = () => setRefresh((value) => value + 1);
   const roleFile = preferenceFiles.files?.find(
@@ -181,40 +176,19 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
               onSaved={saved}
             />
           </BriefSection>
-          {facts.length ? (
-            <BriefSection title={<Trans>Role details</Trans>}>
-              <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[minmax(8rem,auto)_1fr]">
-                {facts.map((field) => (
-                  <div key={field.key} className="contents">
-                    <dt className="text-muted-foreground">
-                      {Object.hasOwn(briefFieldLabels, field.key)
-                        ? briefFieldLabels[field.key]
-                        : isBriefLabel(field.key)
-                          ? field.key
-                          : null}
-                    </dt>
-                    <dd className="min-w-0 whitespace-pre-wrap break-words">
-                      {field.value}
-                      {field.state === "conflict" ? (
-                        <Badge variant="outline" className="ms-2">
-                          <Trans>Conflicting information</Trans>
-                        </Badge>
-                      ) : field.state !== "known" ? (
-                        <Badge variant="outline" className="ms-2">
-                          <Trans>Unknown</Trans>
-                        </Badge>
-                      ) : null}
-                      {field.origin === "inferred" ? (
-                        <Badge variant="outline" className="ms-2">
-                          <Trans>Assumption</Trans>
-                        </Badge>
-                      ) : null}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </BriefSection>
-          ) : null}
+          <BriefSection
+            title={<Trans>Role details</Trans>}
+            hint={<Trans>Facts about the job; a must-have goes under Must-haves.</Trans>}
+          >
+            <RoleFacts
+              threadId={threadId}
+              roleId={workspace.role.id}
+              revision={workspace.revision.revision}
+              fields={brief?.fields ?? []}
+              labels={briefFieldLabels}
+              onSaved={saved}
+            />
+          </BriefSection>
           {brief?.searchFilters.length ? (
             <BriefSection title={<Trans>Where to search</Trans>}>
               <ul className="space-y-1.5">

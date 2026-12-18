@@ -112,6 +112,10 @@ import {
 } from "./events.js";
 import { Id, IsoDate } from "./ids.js";
 import {
+  EditRecruitingClientCompanyInput,
+  RecruitingClientCompanySchema,
+} from "./recruiting-client-company.js";
+import {
   IntegrationProviderConfigSchema,
   IntegrationSetupStateSchema,
   SaveJudgeInputSchema,
@@ -130,6 +134,7 @@ import {
   DeleteRecruitingReminderInput,
   EditRecruitingCriteriaInput,
   EditRecruitingRequirementsInput,
+  EditRecruitingRoleFactsInput,
   EditRecruitingRoleIdealsInput,
   ListCandidateMaterialsInput,
   ListCandidateMaterialsOutput,
@@ -161,6 +166,7 @@ import {
   RecruitingCrmSyncInputFields,
   RecruitingCrmSyncOutputSchema,
   RecruitingId,
+  RecruitingSavedProfileSchema,
   RecruitingOverviewEventSchema,
   RecruitingProfileActivityInput,
   RecruitingProfileActivityOutput,
@@ -1219,6 +1225,26 @@ export const appContract = {
     },
     editCriteria: oc.input(EditRecruitingCriteriaInput).output(recruitingWorkspace),
     editIdeals: oc.input(EditRecruitingRoleIdealsInput).output(recruitingWorkspace),
+    editRoleFacts: oc.input(EditRecruitingRoleFactsInput).output(recruitingWorkspace),
+    /** The role's ideal people, each with the profile saved for them (null until saved). */
+    idealProfiles: oc.input(z.strictObject({ threadId: RecruitingId })).output(
+      z.strictObject({
+        people: z.array(
+          z.strictObject({
+            linkedinUrl: z.string(),
+            name: z.string().nullable(),
+            reasons: z.array(z.string()),
+            profile: RecruitingSavedProfileSchema.nullable(),
+          }),
+        ),
+      }),
+    ),
+    clientCompany: oc
+      .input(z.strictObject({ sectionId: Id }))
+      .output(RecruitingClientCompanySchema),
+    editClientCompany: oc
+      .input(EditRecruitingClientCompanyInput)
+      .output(RecruitingClientCompanySchema),
     editRequirements: oc.input(EditRecruitingRequirementsInput).output(recruitingWorkspace),
     restorePreviousCriteria: oc
       .input(RestorePreviousRecruitingCriteriaInput)

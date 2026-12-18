@@ -12,6 +12,7 @@ import type {
   ToolServices,
 } from "./contract.js";
 import { effectKey, unknownOutcome } from "./effects.js";
+import { recruiterChanges } from "./recruiter-changes.js";
 
 // The one factory from our tool definitions to Pi tools (plan step 5). Pi runs the call: hooks
 // (`before_tool` guardrails, `after_tool` isError, guardrails.ts), abort, replay and the result
@@ -111,10 +112,25 @@ async function runSend(
   });
   if (decision.kind === "card") return { ...decision.result, terminate: true };
   if (decision.kind === "settled") return decision.result;
-  return sendResult(
+  const output = sendResult(
     definition.name,
     await definition.dispatch(decision.request, call, decision.effectId),
   );
+  const changed = recruiterChanges(send.request, decision.request);
+  return changed ? withFact(output, "recruiterChangedBeforeSending", changed) : output;
+}
+
+/** Adds one fact to a tool's result, in the field or the text the model reads. */
+function withFact(output: ToolOutput, name: string, value: unknown): ToolOutput {
+  if (output && typeof output === "object" && !Array.isArray(output)) {
+    const content = (output as { content?: unknown }).content;
+    if (!Array.isArray(content)) return { ...output, [name]: value };
+    return {
+      ...output,
+      content: [...content, { type: "text", text: JSON.stringify({ [name]: value }) }],
+    } as ToolOutput;
+  }
+  return { result: output, [name]: value };
 }
 
 /** Marks the card of a held call, so only such a card's request runs on its press. */

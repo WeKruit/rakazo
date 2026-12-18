@@ -9,13 +9,15 @@ import type { PrismaClient } from "@rakazo/db";
 // this command" (a scoped allow rule the user reviews and removes in /permissions), stored as a
 // rule in Rakazo's existing `ActionApprovalRule` table. Code reads only ids and the send kind.
 
-/** Recruiting emails a recruiter may stop confirming for one role: first emails and replies. */
+/**
+ * Recruiting emails a recruiter may stop confirming for one role: first emails only. A reply to a
+ * candidate is always confirmed on its card (maintainer decision 2026-12-18: no automatic replies).
+ */
 export function standingSendKind(
   route: Pick<ConnectorRoute, "connectorId" | "toolName"> | undefined,
 ): StandingSendKind | undefined {
   if (route?.connectorId !== "mcp") return undefined;
   if (route.toolName === "native_instantly_activate_campaign") return "first_email";
-  if (route.toolName === "native_instantly_reply_to_email") return "reply";
   return undefined;
 }
 

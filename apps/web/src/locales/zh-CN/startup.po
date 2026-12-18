@@ -6538,6 +6538,14 @@ msgid "Change emails"
 msgstr "修改邮件"
 
 #: src/pages/shell/RecruitingNavigation.tsx
+msgid "Company context"
+msgstr "公司背景"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "No company"
+msgstr "未归属公司"
+
+#: src/pages/shell/RecruitingNavigation.tsx
 msgid "Email drafts"
 msgstr "邮件草稿"
 

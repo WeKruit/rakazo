@@ -6347,6 +6347,7 @@ it("opens the account Emails from the top link and the role's Emails at the role
       "/app/g/group-1?view=inbox",
       "/app/g/group-1?view=drafts",
       "/app/g/group-1?view=interview",
+      "/app/g/group-1?view=results&brief=1",
     ]);
   });
 });

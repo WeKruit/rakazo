@@ -3,7 +3,10 @@ import type { BotSection, Group, RecruitingCrmDataOutput } from "@rakazo/contrac
 import { RECRUITING_GLOBAL_AGENT_NAME } from "@rakazo/core";
 import { Button, cn, Input, Skeleton } from "@rakazo/ui-web";
 import {
+  Building2,
   CalendarDays,
+  ChevronRight,
+  FileText,
   Mail,
   MessageSquare,
   PenLine,
@@ -23,6 +26,7 @@ import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
 import type { ContextMenuPosition } from "../BotContextMenu";
 import type { CrmBrowseSelection } from "../RecruitingPanel";
+import { CompanyLogo } from "../recruiting/CompanyLogo";
 import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { useKeyedRead } from "../recruiting/shared";
 import { ARCHIVED_GROUPS_PER_PAGE } from "./useShellRoster";
@@ -30,6 +34,7 @@ import { ARCHIVED_GROUPS_PER_PAGE } from "./useShellRoster";
 export type RecruitingWorkspaceView =
   | "home"
   | "roles"
+  | "company"
   | "conversation"
   | "results"
   | "brief"
@@ -114,6 +119,12 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   onSearch,
   compact = false,
   clients = [],
+  companyId,
+  companyHref,
+  onOpenCompany,
+  roleBriefHref,
+  roleBriefOpen = false,
+  onOpenRoleBrief,
 }: {
   /** The role list has not arrived yet. */
   loading?: boolean;
@@ -133,8 +144,16 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   onViewAllRoles?: () => void;
   onSearch?: () => void;
   compact?: boolean;
-  /** Sections a recruiter named as clients; each role shows its own. */
+  /** Sections a recruiter named as clients: the companies roles are grouped under. */
   clients?: readonly BotSection[];
+  /** The company whose context page is open. */
+  companyId?: string;
+  companyHref?: (id: string) => string;
+  onOpenCompany?: (id: string) => void;
+  /** The open role's job brief (its role context: requirements, details, ideal people). */
+  roleBriefHref?: string;
+  roleBriefOpen?: boolean;
+  onOpenRoleBrief?: (href: string) => void;
   /** Hover or focus on a role: start reading its conversation before the click. */
   onPrefetchRole?: (id: string) => void;
   crmContext?: {
@@ -173,6 +192,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   const { t, i18n } = useLingui();
   const [crmRetry, setCrmRetry] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** Companies the recruiter opened or closed; others follow the open role and the search. */
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   type CrmRole = Extract<RecruitingCrmDataOutput, { operation: "roles" }>["items"][number] & {
     selection: CrmBrowseSelection;
     organizationName: string;
@@ -313,8 +334,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
         Number(creating(b)) - Number(creating(a)) ||
         Number(waitsOnUser(b)) - Number(waitsOnUser(a)) ||
         Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
-    )
-    .slice(0, query.trim() ? undefined : 5);
+    );
   const unlinkedCrmRoles = (currentCrm?.roles ?? []).filter(
     (role) =>
       !groups.some(
@@ -329,7 +349,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   );
   const shownCrmRoles = unlinkedCrmRoles.slice(
     0,
-    query.trim() ? undefined : Math.max(0, 5 - visibleGroups.length),
+    query.trim() ? undefined : Math.max(0, 5 - Math.min(5, visibleGroups.length)),
   );
   const titleCounts = new Map<string, number>();
   for (const group of groups) {
@@ -357,7 +377,253 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     (target === "inbox" && ["sequence", "analytics"].includes(current));
   // Scope selectors expand a destination. Only its most specific link is the current page.
   const hasDestination = destinations.some(({ view: target }) => matches(target, view));
-  const rolePage = !kruitCurrent && view !== "home" && view !== "roles";
+  const rolePage = !kruitCurrent && view !== "home" && view !== "roles" && view !== "company";
+  // One role's row, with its own pages under it while it is open.
+  const roleRow = (group: Group) => (
+            <Fragment key={group.id}>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  className="hire-role-button h-auto min-h-9 min-w-0 flex-1 justify-start gap-3 rounded-lg px-2.5 py-1.5 text-start text-sm font-normal disabled:opacity-100"
+                  aria-expanded={group.id === groupId}
+                  aria-current={rolePage && group.id === groupId && !hasDestination ? "page" : undefined}
+                  aria-busy={creating(group) || undefined}
+                  disabled={creating(group)}
+                  onMouseEnter={() => onPrefetchRole?.(group.id)}
+                  onFocus={() => onPrefetchRole?.(group.id)}
+                  onClick={() => {
+                    const role = routableCrmRoles.find(
+                      (role) =>
+                        group.crmRoleReference?.sourceId === role.selection.serverId &&
+                        group.crmRoleReference.organizationId === role.selection.organizationId &&
+                        group.crmRoleReference.crmRoleId === role.crmRoleId,
+                    );
+                    if (role) onOpenCrmRole?.(role.selection, group.id);
+                    else onOpenRole(group.id);
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    onRoleMenu(group.id, event.currentTarget, {
+                      x: event.clientX,
+                      y: event.clientY,
+                    });
+                  }}
+                >
+                  {creating(group) || waitsOnUser(group) ? (
+                    <span
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full bg-warning",
+                        creating(group) && "animate-pulse",
+                      )}
+                      title={
+                        creating(group)
+                          ? t`Creating role…`
+                          : group.attention === "approval"
+                            ? t`Needs confirmation`
+                            : t`Needs input`
+                      }
+                    >
+                      <span className="sr-only">
+                        {creating(group)
+                          ? t`Creating role…`
+                          : group.attention === "approval"
+                            ? t`Needs confirmation`
+                            : t`Needs input`}
+                      </span>
+                    </span>
+                  ) : groupIsWorking(group) ? (
+                    <span
+                      data-testid="role-working"
+                      className="size-1.5 shrink-0 animate-pulse rounded-full bg-muted-foreground"
+                      title={t`Working…`}
+                    >
+                      <span className="sr-only">{t`Working…`}</span>
+                    </span>
+                  ) : null}
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 overflow-hidden",
+                      (waitsOnUser(group) || group.unread) && "font-semibold",
+                    )}
+                    dir="auto"
+                    title={[group.name, clientOf(group)].filter(Boolean).join(" · ")}
+                  >
+                    <span className="hire-role-name block">{group.name}</span>
+                    {activityOf(group)}
+                    {(titleCounts.get(group.name.trim().toLocaleLowerCase()) ?? 0) > 1 ? (
+                      <time
+                        dateTime={group.createdAt}
+                        className="ms-1 text-xs font-normal text-muted-foreground"
+                      >
+                        {new Date(group.createdAt).toLocaleString(i18n.locale, {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}
+                      </time>
+                    ) : null}
+                  </span>
+                  {waitsOnUser(group) ? null : group.unread ? (
+                    <span
+                      className="size-1.5 shrink-0 rounded-full bg-link"
+                      role="img"
+                      aria-label={t`Unread`}
+                    />
+                  ) : null}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={creating(group)}
+                  aria-label={t`Actions for ${group.name}`}
+                  onClick={(event) => {
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    onRoleMenu(group.id, event.currentTarget, { x: bounds.left, y: bounds.bottom });
+                  }}
+                >
+                  <MoreHorizontal size={15} aria-hidden="true" />
+                </Button>
+              </div>
+              {group.id === groupId ? (
+                // The open role's own pages, nested under it (Linear's team pages; NN/g local navigation).
+                <ul aria-label={group.name} className="hire-role-pages">
+                  {rolePages.map(({ view: target, label, Icon }) => {
+                    const roleTarget = target === "contacts" ? "results" : target;
+                    return (
+                      <li key={target}>
+                        <a
+                          href={(roleViewHref ?? viewHref)(roleTarget)}
+                          aria-current={rolePage && matches(target, view) ? "page" : undefined}
+                          className="hire-role-page"
+                          onClick={(event) => {
+                            if (
+                              event.button !== 0 ||
+                              event.metaKey ||
+                              event.ctrlKey ||
+                              event.shiftKey ||
+                              event.altKey
+                            )
+                              return;
+                            event.preventDefault();
+                            (onRoleView ?? onView)(roleTarget);
+                          }}
+                        >
+                          <Icon size={15} aria-hidden="true" />
+                          {label}
+                        </a>
+                      </li>
+                    );
+                  })}
+                  {roleBriefHref ? (
+                    <li>
+                      <a
+                        href={roleBriefHref}
+                        aria-current={roleBriefOpen ? "page" : undefined}
+                        className="hire-role-page"
+                        onClick={(event) => {
+                          if (
+                            event.button !== 0 ||
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey
+                          )
+                            return;
+                          event.preventDefault();
+                          onOpenRoleBrief?.(roleBriefHref);
+                        }}
+                      >
+                        <FileText size={15} aria-hidden="true" />
+                        <Trans>Job brief</Trans>
+                      </a>
+                    </li>
+                  ) : null}
+                </ul>
+              ) : null}
+            </Fragment>
+  );
+  // Roles grouped under their company (the client they are filed under), in the order of each
+  // company's first role; roles without one come last. Linear teams / Slack sections pattern.
+  const known = new Set(clients.map((client) => client.id));
+  const companies = [
+    ...clients.flatMap((client) => {
+      const roles = visibleGroups.filter((group) => group.sectionId === client.id);
+      return roles.length ? [{ id: client.id as string | null, name: client.name, roles }] : [];
+    }),
+    {
+      id: null,
+      name: t`No company`,
+      roles: visibleGroups.filter((group) => !group.sectionId || !known.has(group.sectionId)),
+    },
+  ]
+    .filter((company) => company.roles.length)
+    .sort(
+      (a, b) =>
+        Number(a.id === null) - Number(b.id === null) ||
+        visibleGroups.indexOf(a.roles[0]!) - visibleGroups.indexOf(b.roles[0]!),
+    );
+  const companyOpen = (company: (typeof companies)[number]) =>
+    expanded[company.id ?? ""] ??
+    (Boolean(query.trim()) ||
+      (company.id !== null && company.id === companyId) ||
+      company.roles.some((group) => group.id === groupId));
+  const companyList =
+    companies.length === 1 && companies[0]!.id === null
+      ? companies[0]!.roles.map(roleRow)
+      : companies.map((company) => {
+          const open = companyOpen(company);
+          return (
+            <div key={company.id ?? "none"} className="hire-company">
+              <Button
+                variant="ghost"
+                className="hire-company-button h-auto min-h-8 w-full justify-start gap-2 rounded-lg px-2.5 py-1 text-start text-sm font-medium"
+                aria-expanded={open}
+                onClick={() =>
+                  setExpanded((state) => ({ ...state, [company.id ?? ""]: !open }))
+                }
+              >
+                <ChevronRight
+                  size={14}
+                  aria-hidden
+                  className={cn("shrink-0 transition-transform", open && "rotate-90")}
+                />
+                {company.id ? <CompanyLogo name={company.name} small /> : null}
+                <span className="min-w-0 flex-1 truncate" dir="auto">
+                  {company.name}
+                </span>
+                <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                  {company.roles.length}
+                </span>
+              </Button>
+              {open ? (
+                <div className="hire-company-roles ms-3 space-y-1 border-s border-sidebar-border ps-1">
+                  {company.id && companyHref ? (
+                    <a
+                      href={companyHref(company.id)}
+                      aria-current={view === "company" && companyId === company.id ? "page" : undefined}
+                      className="hire-role-page"
+                      onClick={(event) => {
+                        if (
+                          event.button !== 0 ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey
+                        )
+                          return;
+                        event.preventDefault();
+                        onOpenCompany?.(company.id!);
+                      }}
+                    >
+                      <Building2 size={15} aria-hidden="true" />
+                      <Trans>Company context</Trans>
+                    </a>
+                  ) : null}
+                  {company.roles.map(roleRow)}
+                </div>
+              ) : null}
+            </div>
+          );
+        });
   return (
     <div
       className="hire-navigation flex min-h-0 flex-1 flex-col"
@@ -583,149 +849,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
             <Users size={15} aria-hidden="true" />
             <Trans>Across all roles</Trans>
           </Button>
-          {visibleGroups.map((group) => (
-            <Fragment key={group.id}>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  className="hire-role-button h-auto min-h-9 min-w-0 flex-1 justify-start gap-3 rounded-lg px-2.5 py-1.5 text-start text-sm font-normal disabled:opacity-100"
-                  aria-expanded={group.id === groupId}
-                  aria-current={rolePage && group.id === groupId && !hasDestination ? "page" : undefined}
-                  aria-busy={creating(group) || undefined}
-                  disabled={creating(group)}
-                  onMouseEnter={() => onPrefetchRole?.(group.id)}
-                  onFocus={() => onPrefetchRole?.(group.id)}
-                  onClick={() => {
-                    const role = routableCrmRoles.find(
-                      (role) =>
-                        group.crmRoleReference?.sourceId === role.selection.serverId &&
-                        group.crmRoleReference.organizationId === role.selection.organizationId &&
-                        group.crmRoleReference.crmRoleId === role.crmRoleId,
-                    );
-                    if (role) onOpenCrmRole?.(role.selection, group.id);
-                    else onOpenRole(group.id);
-                  }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    onRoleMenu(group.id, event.currentTarget, {
-                      x: event.clientX,
-                      y: event.clientY,
-                    });
-                  }}
-                >
-                  {creating(group) || waitsOnUser(group) ? (
-                    <span
-                      className={cn(
-                        "size-1.5 shrink-0 rounded-full bg-warning",
-                        creating(group) && "animate-pulse",
-                      )}
-                      title={
-                        creating(group)
-                          ? t`Creating role…`
-                          : group.attention === "approval"
-                            ? t`Needs confirmation`
-                            : t`Needs input`
-                      }
-                    >
-                      <span className="sr-only">
-                        {creating(group)
-                          ? t`Creating role…`
-                          : group.attention === "approval"
-                            ? t`Needs confirmation`
-                            : t`Needs input`}
-                      </span>
-                    </span>
-                  ) : groupIsWorking(group) ? (
-                    <span
-                      data-testid="role-working"
-                      className="size-1.5 shrink-0 animate-pulse rounded-full bg-muted-foreground"
-                      title={t`Working…`}
-                    >
-                      <span className="sr-only">{t`Working…`}</span>
-                    </span>
-                  ) : null}
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1 overflow-hidden",
-                      (waitsOnUser(group) || group.unread) && "font-semibold",
-                    )}
-                    dir="auto"
-                    title={[group.name, clientOf(group)].filter(Boolean).join(" · ")}
-                  >
-                    <span className="hire-role-name block">{group.name}</span>
-                    {clientOf(group) ? (
-                      <span className="hire-role-client block truncate text-xs font-normal text-muted-foreground">
-                        {clientOf(group)}
-                      </span>
-                    ) : null}
-                    {activityOf(group)}
-                    {(titleCounts.get(group.name.trim().toLocaleLowerCase()) ?? 0) > 1 ? (
-                      <time
-                        dateTime={group.createdAt}
-                        className="ms-1 text-xs font-normal text-muted-foreground"
-                      >
-                        {new Date(group.createdAt).toLocaleString(i18n.locale, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
-                      </time>
-                    ) : null}
-                  </span>
-                  {waitsOnUser(group) ? null : group.unread ? (
-                    <span
-                      className="size-1.5 shrink-0 rounded-full bg-link"
-                      role="img"
-                      aria-label={t`Unread`}
-                    />
-                  ) : null}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={creating(group)}
-                  aria-label={t`Actions for ${group.name}`}
-                  onClick={(event) => {
-                    const bounds = event.currentTarget.getBoundingClientRect();
-                    onRoleMenu(group.id, event.currentTarget, { x: bounds.left, y: bounds.bottom });
-                  }}
-                >
-                  <MoreHorizontal size={15} aria-hidden="true" />
-                </Button>
-              </div>
-              {group.id === groupId ? (
-                // The open role's own pages, nested under it (Linear's team pages; NN/g local navigation).
-                <ul aria-label={group.name} className="hire-role-pages">
-                  {rolePages.map(({ view: target, label, Icon }) => {
-                    const roleTarget = target === "contacts" ? "results" : target;
-                    return (
-                      <li key={target}>
-                        <a
-                          href={(roleViewHref ?? viewHref)(roleTarget)}
-                          aria-current={rolePage && matches(target, view) ? "page" : undefined}
-                          className="hire-role-page"
-                          onClick={(event) => {
-                            if (
-                              event.button !== 0 ||
-                              event.metaKey ||
-                              event.ctrlKey ||
-                              event.shiftKey ||
-                              event.altKey
-                            )
-                              return;
-                            event.preventDefault();
-                            (onRoleView ?? onView)(roleTarget);
-                          }}
-                        >
-                          <Icon size={15} aria-hidden="true" />
-                          {label}
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-            </Fragment>
-          ))}
+          {companyList}
           {shownCrmRoles.map((role) => (
             <div key={JSON.stringify(role.selection)} className="flex items-center gap-1">
               <Button

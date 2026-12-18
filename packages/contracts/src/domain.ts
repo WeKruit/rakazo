@@ -860,7 +860,7 @@ export const StandingChoicesSchema = z.object({
     z.object({
       id: Id,
       roleTitle: z.string().nullable(),
-      kind: z.enum(["first_email", "reply"]),
+      kind: z.enum(["first_email"]),
       createdAt: z.string(),
     }),
   ),
