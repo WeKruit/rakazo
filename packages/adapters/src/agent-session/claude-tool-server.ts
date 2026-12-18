@@ -20,7 +20,7 @@ import {
   ListToolsRequestSchema,
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { EMAIL_VARIABLES, unfilledPlaceholder, RECRUITING_DEFAULT_BOTS, RECRUITING_DEFAULT_SKILLS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
+import { RECRUITING_DEFAULT_BOTS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import { RECRUITING_SEARCH_TARGET_MAX } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { readSentPeople, recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
@@ -55,28 +55,10 @@ export function specialistReadAccess(
   return definition.effect === "read" || definition.readOperations || false;
 }
 
-/** Reports a sender capability to the SDK. The writing agent owns any revision. */
-export function reviewStandaloneDraftFields(copy: string) {
-  const field = unfilledPlaceholder(copy);
-  if (!field) return {};
-  return {
-    decision: "block" as const,
-    reason: `The sender cannot expand ${field}. Its recipient fields are ${EMAIL_VARIABLES.join(", ")}. Role facts and recruiting decisions come from the brief.`,
-  };
-}
-
-/** A standalone draft requires no job workspace, recipient lookup or sending capability. */
-export function claudeStandaloneOutreach(): Record<string, AgentDefinition> {
-  const writing = RECRUITING_DEFAULT_SKILLS.find((skill) => skill.name === "Write an email or template")!;
-  return {
-    outreach: {
-      description: writing.description,
-      prompt: [RECRUITING_SHARED_INSTRUCTIONS, writing.body].join("\n\n"),
-      model: "inherit",
-      tools: [],
-    },
-  };
-}
+/** Every specialist is private to the agent that runs it: the recruiter talks to one assistant
+ * (stage 12-18: a live line read "请 Outreach 起草"). The SDK shows this description in the
+ * Agent tool's list, where the agent learns the name. */
+const PRIVATE_SPECIALIST = "Private helper: the recruiter sees one assistant and never this helper or its name.";
 
 /** The SDK preloads AgentDefinition.skills bodies. Specialists instead discover the
  * assigned catalog and read the selected SKILL.md with the existing product read_file. */
@@ -90,7 +72,7 @@ export function claudeRecruitingSpecialists(
       return [
         bot.key,
         {
-          description: bot.description,
+          description: `${bot.description} ${PRIVATE_SPECIALIST}`,
           prompt: [
             RECRUITING_SHARED_INSTRUCTIONS,
             bot.instructions,

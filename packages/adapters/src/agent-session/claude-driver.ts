@@ -71,8 +71,6 @@ import {
   type ClaudeCardAnswer,
   type ClaudeToolRun,
   claudeRecruitingSpecialists,
-  claudeStandaloneOutreach,
-  reviewStandaloneDraftFields,
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
@@ -1231,11 +1229,7 @@ async function runClaudeQuery(
     // the SDK's initialize message: a session resumed on a deferred tool call starts that turn
     // before initialize-borne agents and in-process MCP servers are registered (stage 12-16:
     // after a send card was approved the role lost both and converted a time by hand).
-    const specialists = roleAgent
-      ? claudeRecruitingSpecialists(config)
-      : endpoint.recruiting
-        ? claudeStandaloneOutreach()
-        : undefined;
+    const specialists = roleAgent ? claudeRecruitingSpecialists(config) : undefined;
     const agentsFile = specialists && join(skillsDir, "agents.json");
     if (agentsFile) await writeFile(agentsFile, JSON.stringify(specialists), { mode: 0o600 });
     if (endpoint.recruiting) clockEndpoint = await listenClaudeTools(recruitingClockServer());
@@ -1694,16 +1688,6 @@ async function runClaudeQuery(
           return child;
         },
         hooks: {
-          ...(endpoint.recruiting && !roleAgent ? {
-            SubagentStop: [{
-              matcher: "outreach",
-              hooks: [async (event) =>
-                event.hook_event_name === "SubagentStop" && event.agent_type === "outreach" &&
-                !event.stop_hook_active && event.last_assistant_message
-                  ? reviewStandaloneDraftFields(event.last_assistant_message)
-                  : {}],
-            }],
-          } : {}),
           Stop: [
             {
               hooks: [async (e) => (e.hook_event_name === "Stop" ? beforeRoleStops(e) : {})],
