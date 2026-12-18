@@ -311,6 +311,17 @@ export const MailReplySchema = z.strictObject({
     .array(z.strictObject({ start: IsoDate, lengthInMinutes: z.number().int().min(5).max(480) }))
     .max(6)
     .optional(),
+  /**
+   * Other ways to answer, each a complete reply under a short label, when the reply turns on a
+   * decision only the recruiter makes; one of them matches `body`, which the card starts on.
+   */
+  replyOptions: z
+    .array(
+      z.strictObject({ label: z.string().min(1).max(80), body: z.string().min(1).max(20_000) }),
+    )
+    .min(2)
+    .max(4)
+    .optional(),
 });
 export type MailReply = z.infer<typeof MailReplySchema>;
 export const AskAnswerSchema = z.union([
@@ -1104,7 +1115,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 47;
+export const EVENT_FORMAT_VERSION = 48;
 
 export const ProductEventSchema = z
   .object({

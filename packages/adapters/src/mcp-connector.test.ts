@@ -5419,6 +5419,17 @@ describe("local native Instantly campaign and lead tools", () => {
       leads: { email: string }[];
     };
     expect(added.leads.map((lead) => lead.email)).toEqual(["b@x.test"]);
+    // The recruiter asked to email them for this role too: they are added like anyone else.
+    f.state.requests.length = 0;
+    const again = f.result(
+      await f.run("add_shortlist_leads", {
+        role_id: "role-1",
+        candidates: [{ candidate_key: "a", email: "A@x.test" }],
+        also_contacted_by_other_roles: ["a"],
+      }),
+    );
+    expect(again).toMatchObject({ added: ["a"] });
+    expect(again).not.toHaveProperty("alreadyInOtherCampaign");
   });
 
   it("add_shortlist_leads adds the role's people without a shortlist, dedups and records lead ids", async () => {

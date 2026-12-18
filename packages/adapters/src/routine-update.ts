@@ -1,6 +1,6 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { Actor, UpdateRoutineInput } from "@rakazo/contracts";
+import type { Actor, CreateRoutineInput, UpdateRoutineInput } from "@rakazo/contracts";
 import {
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
@@ -10,9 +10,14 @@ import {
   routineIntervalError,
 } from "@rakazo/core";
 import type { PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
+import { IsolationError, lockOwnedGroup } from "@rakazo/db";
+import type { z } from "zod";
+import { submitRoutineInput } from "./agent-session/routine-input.js";
 
-// The routine editor's update (`routines.update`): every routine setting, checked against the
-// routine's current row and written only if that row is unchanged.
+// Routine writes. The routine editor (`routines.*`) and the agent's schedule tools
+// (schedule-tools.ts) both create, update, remove and run routines now through these, so a reminder set in
+// chat and one set on the page pass the same checks and write the same row and job.
+// Update checks every setting against the routine's current row and writes only if it is unchanged.
 
 export interface RoutineDeps {
   prisma: PrismaClient;
@@ -22,11 +27,164 @@ export interface RoutineDeps {
 
 export class RoutineUpdateError extends Error {
   constructor(
-    readonly code: "BAD_REQUEST" | "NOT_FOUND" | "CONFLICT",
+    readonly code: "BAD_REQUEST" | "NOT_FOUND" | "CONFLICT" | "SERVICE_UNAVAILABLE",
     options?: { message: string },
   ) {
     super(options?.message);
   }
+}
+
+type ModelCheck = (model: {
+  modelProvider: string | null;
+  modelId: string | null;
+  thinkingLevel: string | null;
+}) => Promise<void>;
+
+/**
+ * Create a routine for one of the actor's bots, optionally in one of its conversations. A one-shot
+ * (`@once`) that starts active needs `runAt`, a future time; recurring crons get their next date.
+ */
+export async function createRoutine(
+  deps: RoutineDeps,
+  actor: Actor,
+  input: z.output<typeof CreateRoutineInput> & { runAt?: Date },
+  options: { assertModel?: ModelCheck } = {},
+): Promise<Routine> {
+  if (hasMixedOneShotSchedule(input.crons))
+    throw new RoutineUpdateError("BAD_REQUEST", {
+      message: "A one-time schedule can't be combined with other schedules.",
+    });
+  const oneShot = isOneShotRoutineCrons(input.crons);
+  if (input.runAt !== undefined && !oneShot)
+    throw new RoutineUpdateError("BAD_REQUEST", {
+      message: "A run time is only for one-shots that have not run yet.",
+    });
+  if (oneShot && input.active) {
+    if (!input.runAt)
+      throw new RoutineUpdateError("BAD_REQUEST", { message: "Add a run time for this one-shot." });
+    if (!Number.isFinite(input.runAt.getTime()) || input.runAt.getTime() <= Date.now())
+      throw new RoutineUpdateError("BAD_REQUEST", { message: "Run time must be in the future." });
+  }
+  const intervalError = routineIntervalError(input.crons, input.timezone);
+  if (intervalError) throw new RoutineUpdateError("BAD_REQUEST", { message: intervalError });
+  const bot = await deps.prisma.bot.findFirst({
+    where: { id: input.botId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+    include: { thread: true },
+  });
+  if (!bot) throw new RoutineUpdateError("NOT_FOUND");
+  if (input.threadId) {
+    // The bot's own chat, or a live conversation the bot is a member of.
+    const target = await deps.prisma.thread.findFirst({
+      where: {
+        id: input.threadId,
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        OR: [
+          { botId: bot.id },
+          {
+            group: {
+              userId: actor.userId,
+              archivedAt: null,
+              members: { some: { botId: bot.id } },
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!target) throw new RoutineUpdateError("NOT_FOUND");
+  }
+  if (input.modelProvider && input.modelId) {
+    if (!options.assertModel)
+      throw new RoutineUpdateError("BAD_REQUEST", {
+        message: "Model edits require model validation.",
+      });
+    await options.assertModel({
+      modelProvider: input.modelProvider,
+      modelId: input.modelId,
+      thinkingLevel: input.thinkingLevel,
+    });
+  }
+  const optionError = routineOptionError(input);
+  if (optionError) throw new RoutineUpdateError("BAD_REQUEST", { message: optionError });
+  // Validate every recurring cron even when inactive; webhook-only has no next date.
+  let nextRunAt: Date | null =
+    input.active && input.recordTrigger
+      ? nextRoutineWakeAt({ ...input, recordTrigger: input.recordTrigger }, new Date())
+      : null;
+  if (oneShot) nextRunAt = input.active ? (input.runAt ?? null) : null;
+  else if (input.crons.length > 0) {
+    const computed = nextRoutineDate(input.crons, input.timezone);
+    nextRunAt = input.active ? computed : null;
+  }
+  const row = await deps.prisma.routine.create({
+    data: {
+      spaceId: actor.spaceId,
+      botId: bot.id,
+      userId: actor.userId,
+      threadId: input.threadId ?? null,
+      name: input.name,
+      prompt: input.prompt,
+      crons: input.crons,
+      timezone: input.timezone,
+      notify: input.notify,
+      active: input.active,
+      webhookEnabled: input.webhookEnabled,
+      githubEnabled: input.githubEnabled,
+      messageProvider: input.messageProvider,
+      modelProvider: input.modelProvider,
+      modelId: input.modelId,
+      thinkingLevel: input.thinkingLevel,
+      sessionMode: input.sessionMode,
+      condition: input.condition || null,
+      probeCommand: input.probeCommand || null,
+      recordTrigger: input.recordTrigger ?? null,
+      shared: input.shared ?? false,
+      nextRunAt,
+    },
+  });
+  if (input.active && nextRunAt) {
+    try {
+      await deps.jobs.enqueue(routineWakeupJob(row.id, nextRunAt));
+    } catch {
+      // Never leave an active row without its job; if even that fails, the error propagates.
+      await deps.prisma.routine.delete({ where: { id: row.id } }).catch(() =>
+        deps.prisma.routine.update({
+          where: { id: row.id },
+          data: { active: false, nextRunAt: null },
+        }),
+      );
+      throw new RoutineUpdateError("SERVICE_UNAVAILABLE", {
+        message: "Could not schedule the reminder. Try again.",
+      });
+    }
+  }
+  const signalThreadId = row.threadId ?? bot.thread?.id;
+  if (signalThreadId) {
+    try {
+      await deps.events.append({
+        spaceId: actor.spaceId,
+        threadId: signalThreadId,
+        botId: bot.id,
+        type: "routine.created",
+        payload: { name: row.name },
+      });
+    } catch {
+      // The routine is live even if the thread signal fails.
+    }
+  }
+  return row;
+}
+
+/** Remove one of the actor's routines and its queued wake. */
+export async function removeRoutine(deps: RoutineDeps, actor: Actor, routineId: string) {
+  const existing = await deps.prisma.routine.findFirst({
+    where: { id: routineId, spaceId: actor.spaceId, userId: actor.userId },
+  });
+  if (!existing) throw new RoutineUpdateError("NOT_FOUND");
+  await deps.prisma.routine.delete({ where: { id: existing.id } });
+  await deps.jobs.cancel(routineJobKey(existing.id));
+  return existing;
 }
 
 async function readScopedRoutine(client: PrismaClient, actor: Actor, routineId: string) {
@@ -345,4 +503,72 @@ export function nextRoutineDate(crons: string[], timezone: string): Date {
   if (!next)
     throw new RoutineUpdateError("BAD_REQUEST", { message: "Enter a valid cron expression." });
   return next;
+}
+
+/**
+ * Run one of the actor's routines once, now: its prompt goes into its agent's session in its
+ * conversation, the same input a scheduled wake submits. A repeated `clientNonce` submits nothing.
+ */
+export async function runRoutineNow(
+  deps: RoutineDeps,
+  actor: Actor,
+  input: { routineId: string; clientNonce?: string | undefined },
+): Promise<void> {
+  const routine = await deps.prisma.routine.findFirst({
+    where: { id: input.routineId, spaceId: actor.spaceId, userId: actor.userId },
+  });
+  if (!routine) throw new IsolationError();
+  const bot = await deps.prisma.bot.findFirst({
+    where: { id: routine.botId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+    include: { thread: true },
+  });
+  if (!bot?.thread) throw new IsolationError();
+  const targetThread = routine.threadId
+    ? await deps.prisma.thread.findFirst({
+        where: {
+          id: routine.threadId,
+          spaceId: actor.spaceId,
+          OR: [
+            { botId: bot.id },
+            { group: { archivedAt: null, members: { some: { botId: bot.id } } } },
+          ],
+        },
+        select: { id: true, groupId: true },
+      })
+    : bot.thread;
+  if (!targetThread) throw new RoutineUpdateError("NOT_FOUND");
+  const threadId = targetThread.id;
+  const submitted = await deps.prisma.$transaction(async (tx) => {
+    if (targetThread.groupId) {
+      await lockOwnedGroup(tx, actor, targetThread.groupId);
+      const group = await tx.chatGroup.findFirst({
+        where: {
+          id: targetThread.groupId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          archivedAt: null,
+          thread: { id: threadId },
+          members: { some: { botId: bot.id, bot: { archivedAt: null } } },
+        },
+        select: { id: true },
+      });
+      if (!group) throw new IsolationError();
+    }
+    const model = await tx.routine.findUnique({
+      where: { id: routine.id },
+      select: { modelProvider: true, modelId: true, thinkingLevel: true },
+    });
+    if (!model) throw new IsolationError();
+    return submitRoutineInput(tx, {
+      routineId: routine.id,
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      threadId,
+      botId: bot.id,
+      prompt: routine.prompt,
+      model,
+      ...(input.clientNonce ? { wakeKey: `routine-test:${input.clientNonce}` } : {}),
+    });
+  });
+  if (submitted) await deps.events.wakeSessions([submitted.sessionId]);
 }

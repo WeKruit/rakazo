@@ -302,3 +302,28 @@ it("keeps typing when the browser refuses to store the draft", async () => {
     clearStoredDrafts();
   }
 });
+it("shows every reply option in full and sends the one picked, as edited", async () => {
+  const options = [
+    { label: "Keep the client unnamed", body: "Original draft." },
+    { label: "Name the client", body: "The client is Example Co.\n\nBest,\nNoah" },
+  ];
+  const view = await mount({ ...reply, replyOptions: options });
+  try {
+    const radios = view.container.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    expect([...radios].map((radio) => radio.checked)).toEqual([true, false]);
+    expect(view.container.querySelector("textarea")?.value).toBe("Original draft.");
+    expect(view.container.textContent).toContain("The client is Example Co.");
+    await act(async () => radios[1]!.click());
+    expect(view.container.querySelector("textarea")?.value).toBe(options[1]!.body);
+    expect(view.container.querySelectorAll("textarea")).toHaveLength(1);
+    await type(view.container.querySelector("textarea")!, "The client is Example Co. Talk soon.");
+    await act(async () => view.button("Send").click());
+    expect(view.onAnswer).toHaveBeenCalledExactlyOnceWith({
+      action: "send",
+      body: "The client is Example Co. Talk soon.",
+      cc: [],
+    });
+  } finally {
+    await view.close();
+  }
+});

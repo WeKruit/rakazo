@@ -740,7 +740,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_reminders",
     description:
-      'Internal follow-up reminders for the signed-in recruiter (no approval, nothing is sent). operation list {candidateKey?, roleId?, status?, dueBefore?} returns {items, overdueCount}; create {title, dueAt (ISO-8601 with offset), note?, roleId?, candidateKey?, party?: client|candidate (client hand-off promise; one per person)}; update {id, title?, note?, dueAt?, status?: open|done|dismissed}; delete {id}. candidateKey is "sourced:<key>" or "crm:<id>", the same keys roleCandidates items use. If no reply: create {roleId, noReply {threadKey, waitBusinessDays+timeZone or dueAt}}; reply/opt-out ends it, bounce makes it due. today: the Today list. star: the recruiter\'s private star (scope role, or account = keep warm across roles only when they say so); changes no grade, shortlist or stage. starred lists stars with their next open reminder. log_contact records a call, meeting or LinkedIn chat; closesReminderIds only for reminders they say it settled. contact_log reads them.',
+      'Internal follow-up reminders (no approval, nothing is sent). operation list {candidateKey?, roleId?, status?, dueBefore?} returns {items, overdueCount}; create {title, dueAt (ISO with offset), note?, roleId?, candidateKey?, party?: client|candidate (client hand-off promise; one per person)}; update {id, title?, note?, dueAt?, status?: open|done|dismissed}; delete {id}. candidateKey: "sourced:<key>" or "crm:<id>" (roleCandidates keys). No-reply: create {roleId, noReply {threadKey, waitBusinessDays+timeZone or dueAt}}; reply/opt-out ends it, bounce makes it due. today: the Today list; mark_handled {threadKey, throughIncomingAt: its at} and clear_failed_send {effectId} are its writes. star: the recruiter\'s private star (scope role, or account = keep warm across roles only when they say so); changes no grade, shortlist or stage. starred lists stars and next reminders. log_contact records a call, meeting or LinkedIn chat; closesReminderIds only for reminders they say it settled. contact_log reads them.',
     inputSchema: z.toJSONSchema(RecruitingRemindersToolInputSchema, { io: "input" }),
   },
   {
@@ -1090,13 +1090,14 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit, pause or resume one of this bot's existing routines using its exact routineId from schedule_list. Editing a paused routine leaves it paused unless active:true is explicit. Resume an unarmed, never-run one-shot with active:true and a future ISO runAt; a completed one-shot cannot run again. This updates a bot routine, not a calendar event.",
+      "Edit, pause or resume one of the recruiter's existing routines using its exact routineId from schedule_list or standing_choices. Editing a paused routine leaves it paused unless active:true is explicit. Resume an unarmed, never-run one-shot with active:true and a future ISO runAt; a completed one-shot cannot run again. runNow:true runs it once now (the routines page Run now). This updates a bot routine, not a calendar event.",
     inputSchema: z.toJSONSchema(ScheduleUpdateToolInputSchema, { io: "input" }),
     readOnly: false,
   },
   {
     name: "schedule_cancel",
-    description: "Cancel a schedule by routineId or exact name.",
+    description:
+      "Cancel a schedule by routineId (any of the recruiter's, from schedule_list or standing_choices) or by this bot's exact schedule name.",
     inputSchema: {
       type: "object",
       properties: {

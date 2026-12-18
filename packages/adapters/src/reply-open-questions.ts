@@ -12,6 +12,13 @@ export const OPEN_QUESTIONS = "open_questions";
 /** Words in the candidate's email aimed at the assistant; the card shows them, nothing obeys them. */
 export const INSTRUCTIONS_TO_ASSISTANT = "instructions_to_assistant";
 
+/** Complete alternative replies the recruiter picks from on the card; never sent as an argument. */
+export const REPLY_OPTIONS = "reply_options";
+const MAX_REPLY_OPTIONS = 4;
+
+const REPLY_OPTIONS_DESCRIPTION =
+  "[] when one reply fits. When what to write turns on something only the recruiter can decide and has not decided (one of the open_questions, or anything else the recruiter's words in this conversation and the role's saved memory leave open, including a decision they said is still open), 2 to 4 ways of answering, each a short label naming the decision in the recruiter's language and the complete reply text for it, written as it would be sent. The body you send is one of them, the one you recommend. The reply card shows every option in full; the recruiter picks one, may edit it, and sends.";
+
 const DESCRIPTION =
   "Each question in the candidate's email that neither the recruiter's own words in this conversation nor the role's saved memory answers (pay beyond the saved range, relocation, visa, remote days, client name, start date, process, anything else), quoted in the candidate's words; [] when the reply answers every question from those. The reply card shows these to the recruiter so they can answer before sending: never answer one from a guess.";
 
@@ -32,11 +39,29 @@ export function withOpenQuestions(schema: Record<string, unknown>): Record<strin
         maxLength: 2000,
         description: INSTRUCTIONS_DESCRIPTION,
       },
+      [REPLY_OPTIONS]: {
+        type: "array",
+        maxItems: MAX_REPLY_OPTIONS,
+        items: {
+          type: "object",
+          properties: {
+            label: { type: "string", minLength: 1, maxLength: 80 },
+            body: { type: "string", minLength: 1, maxLength: 20000 },
+          },
+          required: ["label", "body"],
+          additionalProperties: false,
+        },
+        description: REPLY_OPTIONS_DESCRIPTION,
+      },
     },
     required: [
-      ...required.filter((name) => name !== OPEN_QUESTIONS && name !== INSTRUCTIONS_TO_ASSISTANT),
+      ...required.filter(
+        (name) =>
+          name !== OPEN_QUESTIONS && name !== INSTRUCTIONS_TO_ASSISTANT && name !== REPLY_OPTIONS,
+      ),
       OPEN_QUESTIONS,
       INSTRUCTIONS_TO_ASSISTANT,
+      REPLY_OPTIONS,
     ],
   };
 }
@@ -49,6 +74,7 @@ export function withoutOpenQuestions(schema: Record<string, unknown>): Record<st
   const {
     [OPEN_QUESTIONS]: _listed,
     [INSTRUCTIONS_TO_ASSISTANT]: _quoted,
+    [REPLY_OPTIONS]: _options,
     ...properties
   } = (schema.properties ?? {}) as Record<string, unknown>;
   return {
@@ -57,7 +83,10 @@ export function withoutOpenQuestions(schema: Record<string, unknown>): Record<st
     ...(Array.isArray(schema.required)
       ? {
           required: (schema.required as string[]).filter(
-            (name) => name !== OPEN_QUESTIONS && name !== INSTRUCTIONS_TO_ASSISTANT,
+            (name) =>
+              name !== OPEN_QUESTIONS &&
+              name !== INSTRUCTIONS_TO_ASSISTANT &&
+              name !== REPLY_OPTIONS,
           ),
         }
       : {}),
@@ -69,8 +98,15 @@ export function takeOpenQuestions(args: Record<string, unknown>): {
   args: Record<string, unknown>;
   open: string[];
   instructions?: string;
+  options?: { label: string; body: string }[];
 } {
-  const { [OPEN_QUESTIONS]: value, [INSTRUCTIONS_TO_ASSISTANT]: quoted, ...rest } = args;
+  const {
+    [OPEN_QUESTIONS]: value,
+    [INSTRUCTIONS_TO_ASSISTANT]: quoted,
+    [REPLY_OPTIONS]: listed,
+    ...rest
+  } = args;
+  const options = replyOptions(listed);
   const instructions =
     typeof quoted === "string" && quoted.trim() ? quoted.trim().slice(0, 2000) : undefined;
   const open = Array.isArray(value)
@@ -79,7 +115,35 @@ export function takeOpenQuestions(args: Record<string, unknown>): {
         .map((item) => item.trim().slice(0, 500))
         .slice(0, 20)
     : [];
-  return { args: rest, open, ...(instructions ? { instructions } : {}) };
+  return {
+    args: rest,
+    open,
+    ...(instructions ? { instructions } : {}),
+    ...(options ? { options } : {}),
+  };
+}
+
+function replyOptions(value: unknown): { label: string; body: string }[] | undefined {
+  if (value === undefined || value === null || (Array.isArray(value) && !value.length))
+    return undefined;
+  const options = Array.isArray(value)
+    ? value.map((item) => {
+        const row = item as { label?: unknown; body?: unknown } | null;
+        return {
+          label: typeof row?.label === "string" ? row.label.trim() : "",
+          body: typeof row?.body === "string" ? row.body.trim() : "",
+        };
+      })
+    : [];
+  if (
+    options.length < 2 ||
+    options.length > MAX_REPLY_OPTIONS ||
+    options.some(({ label, body }) => !label || label.length > 80 || !body || body.length > 20_000)
+  )
+    throw new Error(
+      `Not sent: ${REPLY_OPTIONS} lists 2 to ${MAX_REPLY_OPTIONS} entries, each with a label (at most 80 characters) and the complete reply body. Nothing was sent.`,
+    );
+  return options;
 }
 
 /**
