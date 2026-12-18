@@ -65,12 +65,17 @@ export function reviewStandaloneDraftFields(copy: string) {
   };
 }
 
+/** Every specialist is private to the agent that runs it: the recruiter talks to one assistant
+ * (stage 12-18: Kruit's live line read "请 Outreach 起草"). The SDK shows this description in the
+ * Agent tool's list, where the agent learns the name. */
+const PRIVATE_SPECIALIST = "Private helper: the recruiter sees one assistant and never this helper or its name.";
+
 /** A standalone draft requires no job workspace, recipient lookup or sending capability. */
 export function claudeStandaloneOutreach(): Record<string, AgentDefinition> {
   const writing = RECRUITING_DEFAULT_SKILLS.find((skill) => skill.name === "Write an email or template")!;
   return {
     outreach: {
-      description: writing.description,
+      description: `${writing.description} ${PRIVATE_SPECIALIST}`,
       prompt: [RECRUITING_SHARED_INSTRUCTIONS, writing.body].join("\n\n"),
       model: "inherit",
       tools: [],
@@ -90,7 +95,7 @@ export function claudeRecruitingSpecialists(
       return [
         bot.key,
         {
-          description: bot.description,
+          description: `${bot.description} ${PRIVATE_SPECIALIST}`,
           prompt: [
             RECRUITING_SHARED_INSTRUCTIONS,
             bot.instructions,
