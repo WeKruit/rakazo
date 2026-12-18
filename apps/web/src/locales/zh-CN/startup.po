@@ -6524,3 +6524,15 @@ msgstr "下一个问题"
 #: src/components/QuestionStack.tsx
 msgid "Your pick: {picked}"
 msgstr "已选：{picked}"
+
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "Change emails that are already sending?"
+msgstr "修改正在发送的邮件？"
+
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "People not yet reached get the new version. Emails already sent stay as they were."
+msgstr "还没收到的人会收到新版本，已经发出的邮件不变。"
+
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "Change emails"
+msgstr "修改邮件"

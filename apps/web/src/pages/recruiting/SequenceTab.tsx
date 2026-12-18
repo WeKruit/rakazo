@@ -352,12 +352,9 @@ export function SequenceTab(
       : roleCampaign.data?.serverId;
   const nativeDrafts = useKeyedRead<RecruitingSequenceOutput>(
     draftServerId && (groupId || botId)
-      ? JSON.stringify([campaignScope, draftServerId, selectedCampaignId])
+      ? JSON.stringify([campaignScope, draftServerId])
       : null,
-    async () => executeDraft({
-      operation: "read", roleId: props.roleId, serverId: draftServerId!,
-      ...(selectedCampaignId ? { campaignId: selectedCampaignId } : {}),
-    }),
+    async () => executeDraft({ operation: "read", roleId: props.roleId, serverId: draftServerId! }),
     {},
     [props.refreshSignal, reload],
   );
@@ -515,14 +512,6 @@ export function SequenceTab(
         </div>
       </header>
       <CrmGate crm={crm} />
-      {nativeDrafts.data?.unconfirmedDrafts ? (
-        <p role="alert" className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
-          <Trans>
-            A draft request could not be confirmed. Check the saved emails before asking for another
-            draft.
-          </Trans>
-        </p>
-      ) : null}
       {roleCampaign.loading ? <TabLoading /> : null}
       {roleCampaign.failed ? (
         <TabNotice alert>

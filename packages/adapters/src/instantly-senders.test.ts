@@ -533,11 +533,9 @@ it("keeps a confirmed pending sender's zero-recipient draft editable while refus
     rest,
     context,
     "source",
-    "native_instantly_create_role_draft",
+    "native_instantly_ensure_role_campaign",
     {
       role_id: "role",
-      client_nonce: "pending-draft",
-      name: "Engineer",
       eaccount: email,
       steps: [{ subject: "Hello", body: "Saved draft", delay_days: 0 }],
     },

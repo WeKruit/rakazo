@@ -25,9 +25,9 @@ export const AGENT_PARITY: Record<string, AgentParity> = {
   "recruiting.globalInbox": "read",
   "recruiting.globalInboxSummary": "read",
   "recruiting.analyticsPeople": "read",
-  "recruiting.sequenceDraft": {
-    gap: "the page edits a role's emails through executeRecruitingSequence; the agent uses ensure_role_campaign / change_role_emails, a second writer to the same emails",
-  },
+  // The page saves the role's one set of emails through the same writes (change_role_emails
+  // once sending has started, after the page's confirm).
+  "recruiting.sequenceDraft": { tool: "ensure_role_campaign" },
   "recruiting.candidateContact": { tool: "pause_campaign" },
   "recruiting.findEmails": { tool: "find_emails" },
   "recruiting.accountView": "read",
