@@ -91,8 +91,9 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
       mails.flatMap((m) => [m.providerMessageId, m.originalProviderMessageId].filter((id): id is string => !!id)),
     ),
   ];
-  const rows = await db.$queryRaw<(Prior & { senderSearch: boolean })[]>`
+  const rows = await db.$queryRaw<(Prior & { senderSearch: boolean; at: Date | null; campaign: string | null })[]>`
     SELECT id, role_id AS "roleId", search_text ILIKE ('%' || ${sender} || '%') AS "senderSearch",
+      COALESCE(message_at, observed_at) AS at, email->>'campaignId' AS campaign,
       jsonb_build_object(
       'direction', email->'direction', 'eaccount', email->'eaccount',
       'sender', email->'sender', 'recipients', email->'recipients',
@@ -127,6 +128,7 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
   const byThread = new Map<string, Prior[]>(),
     byId = new Map<string, Prior[]>();
   const sentRoles = new Set<string>();
+  const sends: { roleId: string; at: number; campaign: string }[] = [];
   const index = (map: Map<string, Prior[]>, id: string, row: Prior) => {
     const prior = map.get(id);
     if (prior) prior.push(row);
@@ -135,7 +137,11 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
   for (const row of involved) {
     if (row.email.direction === "sent") {
       // Evidence selected only through another letter's thread is local to that letter.
-      if (row.senderSearch) sentRoles.add(row.roleId);
+      if (row.senderSearch) {
+        sentRoles.add(row.roleId);
+        if (row.at && row.campaign)
+          sends.push({ roleId: row.roleId, at: row.at.getTime(), campaign: row.campaign });
+      }
     } else if (!assigned.has(JSON.stringify(["inbound-mail:" + row.id, row.roleId]))) continue;
     if (row.email.providerThreadId) index(byThread, row.email.providerThreadId, row);
     index(byId, row.email.providerMessageId, row);
@@ -147,7 +153,20 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
       ...(byId.get(m.providerMessageId ?? "") ?? []),
     ];
     const same = linked.filter((r) => r.email.providerMessageId === m.providerMessageId);
-    return new Set((same.length ? same : linked).map((r) => r.roleId));
+    if (same.length) return new Set(same.map((r) => r.roleId));
+    // A campaign mail service tags a reply with a campaign and thread by its own guess when the
+    // person is a lead in several campaigns on this mailbox, ours or another account's (Instantly
+    // attributes it to the "most relevant" or most recently contacted campaign:
+    // help.instantly.ai/en/articles/8797578). Stage 12-18 tagged replies to a role's letter with
+    // the campaign that wrote before it. Our own campaign sends are the record: when the latest one
+    // before the reply is another campaign than the tag, that role gets it.
+    if (m.campaignId) {
+      const latest = sends
+        .filter((x) => !m.date || x.at <= Date.parse(m.date))
+        .reduce<(typeof sends)[number] | undefined>((a, b) => (!a || b.at > a.at ? b : a), undefined);
+      if (latest && latest.campaign !== m.campaignId) return new Set([latest.roleId]);
+    }
+    return new Set(linked.map((r) => r.roleId));
   });
   if (exact.some((ids) => ids.size)) {
     for (const correction of await correctedThreadRoles(db, actor, mails, sender))

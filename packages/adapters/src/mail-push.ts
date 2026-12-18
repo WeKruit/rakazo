@@ -105,30 +105,10 @@ export async function receiveInstantlyPush(
     return refreshOutreachPeople(deps, event.campaign_id);
   }
   if (event?.event_type !== REPLY_EVENT) return 0;
+  const mailbox = (event as { email_account?: unknown }).email_account;
   if (typeof event.campaign_id !== "string") {
-    const mailbox = (event as { email_account?: unknown }).email_account;
     if (typeof mailbox !== "string") return 0;
-    const owners = await deps.prisma.recruitingSendingMailbox.findMany({
-      where: { email: { equals: mailbox, mode: "insensitive" } },
-      select: { spaceId: true, userId: true },
-    });
-    const assigned = await deps.prisma.sendingMailboxAssignment.findUnique({
-      where: { email: mailbox.trim().toLowerCase() },
-      select: { userId: true },
-    });
-    if (assigned?.userId)
-      owners.push(
-        ...(await deps.prisma.mcpServer.findMany({
-          where: {
-            userId: assigned.userId,
-            slug: "instantly",
-            secretId: null,
-            endpoint: INSTANTLY_MCP_ENDPOINT,
-            enabled: true,
-          },
-          select: { spaceId: true, userId: true },
-        })),
-      );
+    const owners = await mailboxOwners(deps.prisma, mailbox);
     return owners.length ? offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners) : 0;
   }
   // The workspace is shared between deployments: a campaign this one did not set up is not its own.
@@ -136,13 +116,45 @@ export async function receiveInstantlyPush(
   for (const threadId of threads) await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
   // The reply also changes that person's row on the Sent emails page.
   await refreshOutreachPeople(deps, event.campaign_id);
-  // Only owners established by this deployment's campaign can admit an account-mailbox scan.
-  const owners = threads.length ? await deps.prisma.thread.findMany({
-    where: { id: { in: threads } }, select: { userId: true, spaceId: true }, distinct: ["userId", "spaceId"],
-  }) : [];
+  // Owners established by this deployment's campaign, and the accounts whose mailbox received the
+  // reply: the mail service tags a reply with its own guess of the campaign when the person is a
+  // lead in several (help.instantly.ai/en/articles/8797578), so the receiving mailbox's account
+  // reads it too, and its own sends decide the role.
+  const owners = [
+    ...(threads.length ? await deps.prisma.thread.findMany({
+      where: { id: { in: threads } }, select: { userId: true, spaceId: true }, distinct: ["userId", "spaceId"],
+    }) : []),
+    ...(typeof mailbox === "string" ? await mailboxOwners(deps.prisma, mailbox) : []),
+  ];
   const accounts = owners.length ? await offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners, threads) : 0;
   getLogger().info("mail_push.instantly", { campaigns: 1, conversations: threads.length, accounts });
   return threads.length + accounts;
+}
+
+/** The accounts this deployment assigned the sending mailbox to. */
+async function mailboxOwners(prisma: PrismaClient, mailbox: string) {
+  const owners = await prisma.recruitingSendingMailbox.findMany({
+    where: { email: { equals: mailbox, mode: "insensitive" } },
+    select: { spaceId: true, userId: true },
+  });
+  const assigned = await prisma.sendingMailboxAssignment.findUnique({
+    where: { email: mailbox.trim().toLowerCase() },
+    select: { userId: true },
+  });
+  if (assigned?.userId)
+    owners.push(
+      ...(await prisma.mcpServer.findMany({
+        where: {
+          userId: assigned.userId,
+          slug: "instantly",
+          secretId: null,
+          endpoint: INSTANTLY_MCP_ENDPOINT,
+          enabled: true,
+        },
+        select: { spaceId: true, userId: true },
+      })),
+    );
+  return owners;
 }
 
 /** Re-reads the Sent emails rows of the roles bound to this campaign; other deployments' are skipped. */
