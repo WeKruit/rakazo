@@ -267,6 +267,7 @@ import {
   readSavedRoleInterest,
   readSentPeople,
   readRecruitingSearchQuality,
+  queueUserMessageFlag,
   recordDesktopActivity,
   recruitingContactFacets,
   recruitingCrmConversationId,
@@ -3295,13 +3296,14 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             payload: { messageId: message.id, role: "user", blocks, queued: true, clientNonce: input.clientNonce },
           });
           await touchGroupUpdatedAt(tx, target.groupId);
-          return { sessionIds, eventSeq: event.seq };
+          return { sessionIds, eventSeq: event.seq, messageId: message.id };
         });
         if (committed) {
           await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
             getLogger().error("group follow-up realtime notification", error);
           });
           await deps.events.wakeSessions(committed.sessionIds);
+          await queueUserMessageFlag(deps.jobs, committed.messageId);
         }
         return { ok: true as const };
       }),
