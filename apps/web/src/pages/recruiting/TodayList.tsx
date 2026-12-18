@@ -302,10 +302,17 @@ export function TodayList({
     if (item.kind === "card")
       return (
         <li key={keyOf(item)}>
+          {/* The card itself opens stacked from the right (Shell), answered there as in its chat. */}
           <Button
             variant="ghost"
             className="h-auto w-full justify-start gap-3 px-2 py-2 text-start font-normal"
-            onClick={() => onNavigate(conversationHref(item.groupId, item.messageId))}
+            render={
+              <a
+                href={`/app/g/${encodeURIComponent(item.groupId)}?${new URLSearchParams({ m: item.messageId })}`}
+                data-stacked-conversation=""
+              />
+            }
+            nativeButton={false}
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm" dir="auto">
