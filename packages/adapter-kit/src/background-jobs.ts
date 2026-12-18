@@ -88,6 +88,7 @@ const payloadSchemas = {
     roleCampaignId: z.string().min(1),
   }),
   "thread.reply_check": z.object({ threadId: z.string().min(1) }),
+  "user_message.flag": z.object({ messageId: z.string().min(1) }),
   "notification.retry": z.object({
     runId: z.string().min(1),
     message: z.object({
@@ -414,6 +415,16 @@ export function outreachSyncJob(
  * mailboxes. A payment runs it now, replacing a later delivery check; a delivery check leaves a
  * job that is already waiting alone.
  */
+/** One judge reading per message a person wrote; a repeat enqueue for the same message is kept once. */
+export function userMessageFlagJob(messageId: string): BackgroundJob {
+  return {
+    name: "user_message.flag",
+    payload: { messageId },
+    replaceKey: `user_message.flag:${messageId}`,
+    keepExisting: true,
+  };
+}
+
 export function mailboxOrderJob(userId: string, availableAt?: Date): BackgroundJob {
   return {
     name: "mailbox.order",

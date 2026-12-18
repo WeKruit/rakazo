@@ -652,6 +652,7 @@ export async function createApp(
     runtime,
     secretStore: secrets,
     judge: judgeSettings,
+    email,
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     messaging,
