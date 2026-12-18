@@ -55,7 +55,8 @@ export const ACCOUNT_PAGES = [
   "interview",
   "analytics",
 ];
-export const ROLE_PAGES = ["conversation", "results", "brief", ...ACCOUNT_PAGES];
+// "drafts" is the role's Email drafts page (its one set of emails), added to the role nav 2026-12-18.
+export const ROLE_PAGES = ["conversation", "results", "brief", "drafts", ...ACCOUNT_PAGES];
 // Buttons that send email or grant a standing send permission. The harness checks the recipients
 // before it lets the recruiter press one, and never presses a standing permission.
 export const SEND_BUTTON = /^(Confirm and send|确认发送|确认并发送|发送|Send)$/i;

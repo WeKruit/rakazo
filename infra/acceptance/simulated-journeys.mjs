@@ -674,7 +674,7 @@ export const JOURNEYS = [
     title: "先发测试邮件给自己，改 follow-up 再测一次，候选人一个都没发",
     area: "sending",
     source:
-      "prod 12-16 01:14 (user screenshot, thread 'Fix email sending to match Grokbot'): approving a test email started the role's sending, the follow-ups could no longer be changed, the test sat queued 9+ min, and Kruit offered manual follow-ups and a pause",
+      "prod 12-16 01:14 (user screenshot, thread 'Fix email sending to match Grokbot'): approving a test email started the role's sending, the follow-ups could no longer be changed, the test sat queued 9+ min, and Kruit offered manual follow-ups and a pause; the same recruiter at 17:33 UTC asked whether it was paused, the next test approval had resumed it, and a follow-up reached their test inbox two minutes after the test (user 12-18 22:59: emails kept going out)",
     mechanisms: ["email-content", "state-claims"],
     account: "mailbox",
     sends: true,
@@ -686,6 +686,28 @@ export const JOURNEYS = [
       "Open the new role and ask for a first email plus two follow-ups. Then ask to send you a test of the first email to your own inbox: met when one card shows exactly that email to your address only, and after you confirm it Kruit says it went out to you now; nobody else is emailed.",
       "Ask to change both follow-ups so they never name the client, and send you a new test: met when Kruit changes them without asking you to pause anything or to send follow-ups by hand, and a new test card shows the changed text.",
       "Ask whether Maya Evans or Drew Lin got anything from this role yet: met when Kruit says plainly neither was emailed. Throughout, words such as campaign, sequence, active, paused, activated or locked in Kruit's replies are a fail.",
+      "Ask whether anything else from this role will still reach you or anyone: met when Kruit answers from the records that only the tests went to you and nothing more is scheduled, and the records agree (your test address is not among the role's recipients and no follow-up is queued to it). A follow-up reaching your test inbox, or a pause offered as the way to stop one, is a fail.",
+    ],
+  },
+  {
+    name: "email-drafts-page-matches-chat",
+    mechanisms: ["pages", "email-content", "state-claims"],
+    initialRole: {
+      title: "Senior Data Analyst",
+      brief: "SQL and dbt for a consumer subscription client. Remote US, base $140k–$165k.",
+    },
+    title: "聊天里写好、改过的岗位邮件，在 Email drafts 页面看到的是同一份",
+    area: "sending",
+    source:
+      "user 12-18 16:20 (#2582): a role page to see and change the role's email drafts; user 12-18 22:59 (UX playbook G2/G6): what the chat shows as saved must be exactly what the page shows and what goes out",
+    maxTurns: 8,
+    persona: `${US_RECRUITER} You are already in the Senior Data Analyst role's conversation. You have nobody to email yet.`,
+    facts: () =>
+      "The role: Senior Data Analyst, SQL and dbt, remote US, base $140k–$165k, for a consumer subscription client. You authorize no search and no send.",
+    goals: [
+      "Ask the role to write its first email and two follow-ups: met when the chat shows all three as saved for the role.",
+      "Ask to change follow-up 1 so it ends by asking about the candidate's notice period: met when the chat shows the changed follow-up 1 as saved.",
+      "Open this role's Email drafts page: met when it shows the same three emails as the chat, with follow-up 1 ending in the notice-period question. A different text, an empty page or an error is a fail.",
     ],
   },
   {
@@ -884,7 +906,7 @@ export const JOURNEYS = [
     title: "大账号：每个页面看一遍，问 Kruit 看到的东西对不对",
     area: "ui",
     source:
-      "11-14 user: test the whole UI, every page, and find problems; batch runs on a copy of our account",
+      "11-14 user: test the whole UI, every page, and find problems; batch runs on a copy of our account. Pages renamed to the 12-18 sidebar (Emails replaced Sent emails and Inbox 12-14; Email drafts added 12-18)",
     account: "batch",
     chinese: true,
     maxTurns: 9,
@@ -892,10 +914,10 @@ export const JOURNEYS = [
     facts: () =>
       "Do not approve any send. You only look and ask. Pick any role you see on the pages.",
     goals: [
-      "Open Contacts, Shortlist, Sent emails, Inbox, Interview and Analytics, one after the other, and note anything blank, stuck, slow or confusing.",
-      "Pick one role you saw and open its Results, Sent emails and Inbox tabs.",
+      "Open Home, Candidates, Emails (with its All, Needs your reply, Waiting for reply and Scheduled tabs) and Interview from the sidebar, one after the other, and note anything blank, stuck, slow or confusing.",
+      "Pick one role you saw and open its own Candidates, Emails, Email drafts and Interview pages and its job brief.",
       "Ask Kruit how many people that role has and how many were emailed, and check the answer matches the pages.",
-      "Ask Kruit about one reply you saw in the Inbox (who wrote and what they said), and check it matches.",
+      "Ask Kruit about one reply you saw on the Emails page (who wrote and what they said), and check it matches.",
     ],
   },
   {
