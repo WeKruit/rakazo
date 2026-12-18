@@ -745,4 +745,6 @@ that repeats into the existing line instead of adding another.
 
 - 2026-12-18: the role's Email drafts page reused the developer sequence editor, so recruiters saw the sending address, a mailbox picker and variable chips, and the page read said "read-only" whenever the role's emails were per-person or on a non-preset schedule. Rule: a recruiter page shows only what the recruiter may change, and the page read must come from the same reading the agent uses (savedRoleEmails), never a narrower editor-only path.
 
+- 2026-12-18: A sentence asking the model to think after tool results (#2578) did not stop English self-notes after a tool error (0/2 on stage): notes written after a tool result are working notes, so the chat shows only the opening line and the final answer; don't steer what the display should decide.
+
 - 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
