@@ -329,6 +329,19 @@ describe("a candidate question the agent cannot answer", () => {
     expect(
       takeOpenQuestions({ body: "Hi", open_questions: [], instructions_to_assistant: null }),
     ).toEqual({ args: { body: "Hi" }, open: [] });
+    const options = [
+      { label: "Name the client", body: "The firm is Example." },
+      { label: "Keep it unnamed", body: "I can share the firm on a call." },
+    ];
+    expect(withoutOpenQuestions(schema).properties).toEqual({ body: {} });
+    expect(takeOpenQuestions({ body: "Hi", open_questions: [], reply_options: options })).toEqual({
+      args: { body: "Hi" },
+      open: [],
+      options,
+    });
+    expect(() =>
+      takeOpenQuestions({ body: "Hi", open_questions: [], reply_options: [options[0]] }),
+    ).toThrow("Nothing was sent");
   });
 
   it("stays listed for the recruiter across every card for that email", async () => {

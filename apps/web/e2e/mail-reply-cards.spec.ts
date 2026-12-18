@@ -42,6 +42,10 @@ for (const width of [1440, 390]) {
         roleId: original.roleId,
       },
       openQuestions: ["How does the team choose its office days?"],
+      replyOptions: [
+        { label: "Offer Thursday", body: "Thanks for your reply. Would Thursday afternoon work?" },
+        { label: "Ask for their times", body: "Thanks for your reply. Which days suit you next week?" },
+      ],
       status: "needs_approval",
       sentAt: null,
       canAnswer: true,
@@ -246,6 +250,14 @@ for (const width of [1440, 390]) {
     );
     expect(await card.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await captureScreenshot(page, info, `mail-pending-${width}`);
+    // Every way of answering is shown in full; picking one puts its text in the editor.
+    await expect(card.getByText(source.replyOptions![1]!.body, { exact: true })).toBeVisible();
+    await card.getByRole("radio", { name: "Ask for their times", exact: true }).check();
+    await expect(card.getByRole("textbox", { name: "Reply body", exact: true })).toHaveValue(
+      source.replyOptions![1]!.body,
+    );
+    await expect(card.getByText(source.body, { exact: true })).toBeVisible();
+    await captureScreenshot(page, info, `mail-reply-options-${width}`);
     await card
       .getByRole("textbox", { name: "Reply body", exact: true })
       .fill("Edited before sending. Thursday at 2 pm works for us.");

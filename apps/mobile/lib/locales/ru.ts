@@ -33,6 +33,7 @@ export const RU_MESSAGES: Record<string, string> = {
   Bcc: "Скрытая копия",
   Subject: "Тема",
   "Add Cc recipients": "Добавить получателей копии",
+  "Choose a reply": "Выберите ответ",
   "Reply message": "Текст ответа",
   "Sent at {time}": "Отправлено: {time}",
   "This reply could not be sent.": "Этот ответ не удалось отправить.",
