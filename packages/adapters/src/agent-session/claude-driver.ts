@@ -31,6 +31,7 @@ import {
   markSessionInputDelivered,
   type Prisma,
   pendingSessionInputs,
+  answerHeldOpenQuestions,
   recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
@@ -79,6 +80,7 @@ import {
   CHOICE_IN_TEXT_THRESHOLD,
   REPLY_CHOICE_SCHEMA,
   choiceInTextFact,
+  replyAnswered,
   replyChoices,
   replyMessage,
 } from "./claude-reply-choice.js";
@@ -2278,6 +2280,25 @@ async function runClaudeQuery(
           !held && !error && m.subtype === "success" ? replyChoices(m.structured_output) : [];
         for (const choice of choices)
           await tools.system("ask_user", { ...choice, keepWorking: true });
+        // The open questions the agent says the person's message answered close with their words;
+        // the agent reads the message and names the cards, code only records it.
+        const answeredBy = [run.input, ...consumed.map((uuid) => submitted.get(uuid))]
+          .filter(
+            (input) => input?.kind === "message" && !!input.messageId && !input.payload.internal,
+          )
+          .at(-1)?.messageId;
+        const answered =
+          !held && !error && m.subtype === "success" ? replyAnswered(m.structured_output) : [];
+        if (answered.length && answeredBy) {
+          const seq = await answerHeldOpenQuestions(db, key, {
+            cardIds: answered,
+            messageId: answeredBy,
+          }).catch((error) => {
+            getLogger().error("recruiting.held_open_answer", error, { runId: run?.id });
+            return null;
+          });
+          if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
+        }
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           draftGrant !== null &&
