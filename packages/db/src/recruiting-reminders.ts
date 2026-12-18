@@ -251,7 +251,10 @@ export function executeRecruitingRemindersTool(
   prisma: PrismaClient,
   actor: Actor,
   botId: string,
-  input: Exclude<RecruitingRemindersToolInput, { operation: "today" }>,
+  input: Exclude<
+    RecruitingRemindersToolInput,
+    { operation: "today" | "mark_handled" | "clear_failed_send" }
+  >,
 ) {
   switch (input.operation) {
     case "list": {

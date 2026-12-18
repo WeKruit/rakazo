@@ -77,6 +77,7 @@ export {
   EMPTY_ACTIVATION_DISPLAY,
   historyKey,
   lastUsedMailbox,
+  nativeInstantlyWrites,
   readRoleCampaignBinding,
   roleCampaignIds,
 } from "./instantly-native-writes.js";

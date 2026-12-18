@@ -1,7 +1,6 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
-import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
-import { ScheduleUpdateToolInputSchema } from "@rakazo/contracts";
+import { CreateRoutineInput, ScheduleUpdateToolInputSchema } from "@rakazo/contracts";
 import {
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
@@ -10,13 +9,21 @@ import {
   routineIntervalError,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { RoutineUpdateError, updateRoutine } from "./routine-update.js";
+import {
+  createRoutine,
+  RoutineUpdateError,
+  removeRoutine,
+  updateRoutine,
+} from "./routine-update.js";
 
 // The agent's schedule tools, after Claude Code's scheduled tasks (CronCreate / CronList /
 // CronDelete): a prompt plus a 5-field cron in the routine's timezone, or one future time for a
 // one-shot. A routine is a row and a Graphile job (`routineWakeupJob`); when it fires, its
 // condition and check command run before the model is woken (routine-precondition.ts,
-// routine-probe.ts). Each tool sees only this bot's routines, and in a group only the group's.
+// routine-probe.ts). Create, update and cancel go through the routine editor's own writes
+// (routine-update.ts), so chat and the routines page check and write the same way; an id from
+// standing_choices or the routines page reaches any of the recruiter's routines, as the page does.
+// schedule_list and cancel-by-name stay with this bot's routines, and in a group the group's.
 
 export { isOneShotRoutineCron, ONCE_ROUTINE_CRON };
 
@@ -92,10 +99,12 @@ export interface ScheduleToolDeps {
 
 type ToolScope = { spaceId: string; botId: string; userId: string; threadId?: string };
 
-/** Persist and enqueue a bot routine that wakes in the originating thread. */
+/** Create a bot routine that wakes in the originating thread, through the editor's own create. */
 export async function createScheduleFromTool(
   deps: ScheduleToolDeps,
-  input: ToolScope & {
+  input: {
+    actor: Actor;
+    botId: string;
     threadId: string;
     name: string;
     prompt: string;
@@ -110,55 +119,35 @@ export async function createScheduleFromTool(
   const timezone = String(input.timezone ?? "UTC");
   const resolved = resolveScheduleTiming(input.schedule, timezone);
   if (!resolved.ok) return { error: resolved.error };
-
-  const row = await deps.prisma.routine.create({
-    data: {
-      spaceId: input.spaceId,
-      botId: input.botId,
-      userId: input.userId,
-      threadId: input.threadId,
-      name,
-      prompt,
-      crons: [resolved.cron],
-      timezone,
-      notify: true,
-      active: true,
-      nextRunAt: resolved.nextRunAt,
-    },
+  const parsed = CreateRoutineInput.safeParse({
+    botId: input.botId,
+    threadId: input.threadId,
+    name,
+    prompt,
+    crons: [resolved.cron],
+    timezone,
+    notify: true,
+    active: true,
   });
+  if (!parsed.success) return { error: parsed.error.message };
   try {
-    await deps.jobs.enqueue(routineWakeupJob(row.id, resolved.nextRunAt));
-  } catch {
-    try {
-      await deps.prisma.routine.delete({ where: { id: row.id } });
-    } catch {
-      // Never leave an active row without its job.
-      await deps.prisma.routine.update({
-        where: { id: row.id },
-        data: { active: false, nextRunAt: null },
-      });
-    }
-    return { error: "Could not schedule the reminder. Try again." };
-  }
-  try {
-    await deps.events.append({
-      spaceId: input.spaceId,
-      threadId: input.threadId,
-      botId: input.botId,
-      type: "routine.created",
-      payload: { name: row.name },
+    const row = await createRoutine(deps, input.actor, {
+      ...parsed.data,
+      ...(resolved.oneShot ? { runAt: resolved.nextRunAt } : {}),
     });
-  } catch {
-    // The routine is live even if the thread signal fails.
+    return {
+      ok: true as const,
+      routineId: row.id,
+      name: row.name,
+      cron: row.crons[0],
+      nextRunAt: row.nextRunAt?.toISOString() ?? null,
+      oneShot: resolved.oneShot,
+    };
+  } catch (error) {
+    if (error instanceof RoutineUpdateError)
+      return { error: error.message || "Schedule not found.", code: error.code };
+    throw error;
   }
-  return {
-    ok: true as const,
-    routineId: row.id,
-    name: row.name,
-    cron: row.crons[0],
-    nextRunAt: row.nextRunAt?.toISOString() ?? null,
-    oneShot: resolved.oneShot,
-  };
 }
 
 const scopeWhere = (input: ToolScope) => ({
@@ -190,40 +179,33 @@ export async function listSchedulesFromTool(
   };
 }
 
-/** Cancel a bot routine, optionally restricted to the current group thread. */
+/**
+ * Cancel a routine: by id, any of the actor's routines (as the routines page can); by exact name,
+ * this bot's, and in a group only the group's.
+ */
 export async function cancelScheduleFromTool(
   deps: ScheduleToolDeps,
-  input: ToolScope & { routineId?: string; name?: string },
+  input: ToolScope & { actor: Actor; routineId?: string; name?: string },
 ) {
   const routineId = input.routineId?.trim();
   const name = input.name?.trim();
   if (!routineId && !name) return { error: "Provide routineId or the exact schedule name." };
-  const existing = await deps.prisma.routine.findFirst({
-    where: { ...scopeWhere(input), ...(routineId ? { id: routineId } : { name: name! }) },
-  });
+  const existing = routineId
+    ? { id: routineId }
+    : await deps.prisma.routine.findFirst({ where: { ...scopeWhere(input), name: name! } });
   if (!existing) return { error: "Schedule not found." };
-  await deps.prisma.routine.delete({ where: { id: existing.id } });
-  await deps.jobs.cancel(routineJobKey(existing.id));
-  return { ok: true as const, routineId: existing.id, name: existing.name };
+  try {
+    const removed = await removeRoutine(deps, input.actor, existing.id);
+    return { ok: true as const, routineId: removed.id, name: removed.name };
+  } catch (error) {
+    if (error instanceof RoutineUpdateError) return { error: "Schedule not found." };
+    throw error;
+  }
 }
 
 type UpdateScope = { actor: Actor; botId: string; threadId: string; groupId: string | null };
 
-async function routineInScope(prisma: PrismaClient, scope: UpdateScope, routineId: string) {
-  return prisma.routine.findFirst({
-    where: {
-      id: routineId,
-      ...scopeWhere({
-        spaceId: scope.actor.spaceId,
-        userId: scope.actor.userId,
-        botId: scope.botId,
-        threadId: scope.groupId ? scope.threadId : undefined,
-      }),
-    },
-  });
-}
-
-/** Edit, pause or resume one of this bot's routines through the editor's own update. */
+/** Edit, pause or resume one of the actor's routines through the editor's own update. */
 export async function updateScheduleFromTool(
   deps: ScheduleToolDeps,
   scope: UpdateScope,
@@ -231,8 +213,6 @@ export async function updateScheduleFromTool(
 ) {
   const parsed = ScheduleUpdateToolInputSchema.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.message };
-  if (!(await routineInScope(deps.prisma, scope, parsed.data.routineId)))
-    return { error: "Schedule not found.", code: "NOT_FOUND" };
   try {
     const row = await updateRoutine(deps, scope.actor, parsed.data);
     return {
