@@ -21,7 +21,6 @@ import {
   findRoleCampaign,
   IsolationError,
   planLimitFacts,
-  rememberDraftObservation,
   roleCampaignKey,
   roleHistoryKey,
   roleSequenceKey,
