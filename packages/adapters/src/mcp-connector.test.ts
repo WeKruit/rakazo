@@ -5107,7 +5107,11 @@ describe("local native Instantly campaign and lead tools", () => {
     const blank = [{ steps: [{ variants: [{ subject: "Hi", body: "<br /><br />" }] }] }];
     f.state.campaign.sequences = blank;
     const steps = [{ subject: "Hi", body: "Q&A", delay_days: 0 }];
-    const first = await f.run("ensure_role_campaign", { role_id: "role-1", steps });
+    const first = await f.run("ensure_role_campaign", {
+      role_id: "role-1",
+      steps,
+      timezone: "America/Chicago",
+    });
     expect(first[0]).toMatchObject({ type: "error", message: expect.stringMatching(/blank body/) });
     const retry = f.result(
       await f.run("ensure_role_campaign", {
