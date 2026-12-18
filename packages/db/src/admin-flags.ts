@@ -114,13 +114,16 @@ export async function readAdminFlags(
   return rows.map(flagRecord);
 }
 
-/** Every verified account at the operators' own email domain, e.g. the whole team. */
+/**
+ * Every verified account at the operators' own email domain, e.g. the whole team: one address per
+ * mailbox, so plus aliases (name+test@) collapse into the mailbox they deliver to.
+ */
 export async function operatorEmails(
   prisma: Pick<PrismaClient, "$queryRaw">,
   domain: string,
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<{ email: string }[]>`
-    SELECT DISTINCT lower(btrim(email)) AS "email" FROM "user"
+    SELECT DISTINCT regexp_replace(lower(btrim(email)), '[+][^@]*@', '@') AS "email" FROM "user"
     WHERE "emailVerified" IS TRUE AND right(lower(btrim(email)), ${domain.length + 1}) = ${`@${domain}`}
     ORDER BY 1`;
   return rows.map((row) => row.email);
