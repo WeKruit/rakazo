@@ -1,6 +1,7 @@
 import { approvedMailRecipients, candidateMailSinceApproval, CandidateMailReviewPending } from "./candidate-mail-approval.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
+import { userMessageFlagJob } from "@rakazo/adapter-kit";
 import type {
   AskAnswer,
   AskFormResponse,
@@ -422,6 +423,21 @@ export async function clearThread(
   };
 }
 
+/**
+ * After commit, for a message a person wrote themselves (every send path calls this): the judge's
+ * frustrated/complaint reading, best effort.
+ */
+export async function queueUserMessageFlag(
+  jobs: Pick<JobPublisher, "enqueue"> | undefined,
+  messageId: string,
+): Promise<void> {
+  try {
+    await jobs?.enqueue(userMessageFlagJob(messageId));
+  } catch (error) {
+    getLogger().error("user_message.flag.enqueue.failed", error, { messageId });
+  }
+}
+
 export async function sendUserMessage(
   prisma: PrismaClient,
   input: SendUserMessageInput,
@@ -629,6 +645,8 @@ export async function sendUserMessage(
     getLogger().error("user message realtime notification", error);
   });
   if (committed.sessionId) await wakeSessions({ realtime, jobs }, [committed.sessionId]);
+  if (!input.internal && !input.routineEvent && input.trigger !== "webhook")
+    await queueUserMessageFlag(jobs, committed.message.id);
   return {
     messageId: committed.message.id,
     seq: committed.message.seq,
@@ -1063,7 +1081,8 @@ export async function commitAnswerRunInput(
         ...(editedApprovalResult ? { result: editedApprovalResult } : {}),
       },
     });
-    if (answerText === "always") {
+    // A reply card shown before replies stopped taking a standing choice (2026-12-18) sends once.
+    if (answerText === "always" && pendingAsk.standingSend !== "reply") {
       // A send card's "don't ask again" covers this role and this kind of email only.
       const rule = pendingAsk.standingSend
         ? {

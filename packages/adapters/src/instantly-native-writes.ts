@@ -35,6 +35,7 @@ import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-ow
 import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
 import { instantlyThreadCorrespondent, receivedInstantlyAnchor } from "./instantly-reply.js";
+import { spreadOverAccountSenders } from "./instantly-sender-rotation.js";
 import type { SendingToday } from "./instantly-senders.js";
 import {
   adoptAssignedSenders,
@@ -125,9 +126,11 @@ const CampaignSetup = {
     .string()
     .max(64)
     .default("America/Chicago")
-    .describe("The sending schedule's timezone."),
+    .describe(
+      "The candidates' time zone, taken from the role's location (IANA name, e.g. America/Los_Angeles).",
+    ),
   send_hours: SendHoursPreset.optional().describe(
-    "When emails may go out; a campaign sends as soon as the recruiter confirms (any_time) unless they ask for weekdays_9_to_5.",
+    "Only when the recruiter asks for other hours: any_time or weekdays_9_to_5. Without it emails go out Monday to Friday, 9:00 to 18:00 in timezone.",
   ),
 };
 const CreateCampaignInput = z.strictObject({
@@ -431,7 +434,7 @@ export const nativeInstantlyWrites = [
     "ensure_role_campaign",
     EnsureRoleCampaignInput,
     false,
-    "Returns the role's emails at the mail service, setting them up (nothing sent, a person's emails stop when they reply, default mailbox) only if none exist. Idempotent; needs no arguments inside a role conversation. Pass steps to save the role's emails (with no sending mailbox yet, steps are still saved for the role, no connection needed): before anything is sent the new emails replace the old, once paused only the first; emails written outside this product are kept and come back as currentEmail. Saved emails are shown in the role's chat as saved (shownInChat). Without steps it returns the saved emails as text (emails). hasEmail says whether the role has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
+    "Returns the role's emails at the mail service, setting them up (nothing sent, a person's emails stop when they reply, default mailbox) only if none exist. Idempotent; needs no arguments inside a role conversation. Pass steps, with timezone (the candidates' time zone), to save the role's emails (with no sending mailbox yet, steps are still saved for the role, no connection needed): before anything is sent the new emails replace the old, once paused only the first; emails written outside this product are kept and come back as currentEmail. Saved emails are shown in the role's chat as saved (shownInChat). Without steps it returns the saved emails as text (emails). hasEmail says whether the role has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
   ),
   tool(
     "add_shortlist_leads",
@@ -889,10 +892,16 @@ type CampaignSettings = Omit<z.output<typeof CreateCampaignInput>, "send_hours">
   send_hours?: SendHours;
 };
 
+/** A role's emails go out on the candidates' weekdays unless the recruiter sets hours (2026-12-18). */
+const CANDIDATE_WEEKDAYS: SendHours = {
+  timing: { from: "09:00", to: "18:00" },
+  days: { "0": false, "1": true, "2": true, "3": true, "4": true, "5": true, "6": false },
+};
+
 function campaignBody(name: string, setup: CampaignSettings) {
   return {
     name,
-    campaign_schedule: campaignSchedule(setup.send_hours ?? "any_time", setup.timezone),
+    campaign_schedule: campaignSchedule(setup.send_hours ?? CANDIDATE_WEEKDAYS, setup.timezone),
     ...(setup.steps ? { sequences: sequences(setup.steps) } : {}),
     email_list: [setup.eaccount],
     // Instantly has no per-lead stop; the campaign flag is the only native stop on reply.
@@ -991,7 +1000,7 @@ export async function lastUsedMailbox(
 }
 
 const NO_MAILBOX =
-  "No sending mailbox is set up for this account yet. The account's free sending address is requested on Home (Get set up), in Settings, Usage, or with recruiting_sending_address claim.";
+  "No sending mailbox is set up for this account yet: the product's pool had no address left for it.";
 class NoMailboxError extends Error {
   constructor(message = NO_MAILBOX) {
     super(message);
@@ -2378,9 +2387,12 @@ async function ensureRoleCampaign(
   } catch (error) {
     // Saving the role's email needs no mailbox: it waits on the role until a campaign exists.
     if (!input.steps || !(error instanceof NoMailboxError)) throw error;
-    return saveRoleEmail(prisma, context, emailKey, role, serverId, input.steps);
+    if (!input.timezone) throw new Error(NO_TIMEZONE);
+    return saveRoleEmail(prisma, context, emailKey, role, serverId, input.steps, input.timezone);
   }
   const steps = input.steps ?? (await savedRoleEmail(prisma, context, emailKey));
+  const timezone =
+    input.timezone ?? (input.steps ? undefined : await savedRoleTimezone(prisma, emailKey));
   // The user-visible name is the role title; the role id lives in the stored mapping's request.
   const name = role.title;
   const adopt = (await sameTitleCampaigns(prisma, context, rest, role)).find(
@@ -2389,11 +2401,12 @@ async function ensureRoleCampaign(
   const pendingAllowed = (await confirmedSendingMailboxes(prisma, context)).some(
     (sender) => sender.email === eaccount.toLowerCase(),
   );
+  if (!adopt && input.steps && !input.timezone) throw new Error(NO_TIMEZONE);
   const campaign =
     adopt ??
     (await createCampaign(
       rest,
-      { ...input, timezone: input.timezone ?? "America/Chicago", steps, eaccount, name },
+      { ...input, timezone: timezone ?? "America/Chicago", steps, eaccount, name },
       pendingAllowed,
     ));
   if (adopt && input.send_hours)
@@ -2426,6 +2439,17 @@ async function ensureRoleCampaign(
 type Steps = NonNullable<z.output<typeof EnsureRoleCampaignInput>["steps"]>;
 
 /** The role's email saved before any sending mailbox existed. */
+// Written emails go out in the candidates' weekday hours, so their time zone comes with them.
+const NO_TIMEZONE =
+  "Nothing was saved: timezone is needed with steps (the candidates' time zone as an IANA name, e.g. America/Los_Angeles).";
+
+/** The candidates' time zone saved with the role's emails before a mailbox existed. */
+async function savedRoleTimezone(prisma: PrismaClient, key: string) {
+  const effect = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
+  const timezone = (effect?.result as { timezone?: unknown } | null)?.timezone;
+  return typeof timezone === "string" ? timezone : undefined;
+}
+
 async function savedRoleEmail(prisma: PrismaClient, context: AdapterContext, key: string) {
   const effect = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
   if (!effect) return undefined;
@@ -2440,10 +2464,11 @@ async function saveRoleEmail(
   role: { id: string; title: string },
   serverId: string,
   steps: Steps,
+  timezone: string,
 ) {
   const current = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
   if (current && current.spaceId !== context.spaceId) throw new IsolationError();
-  const result = { steps } as unknown as Prisma.InputJsonValue;
+  const result = { steps, timezone } as unknown as Prisma.InputJsonValue;
   if (current) await prisma.externalEffect.update({ where: { id: current.id }, data: { result } });
   else
     await prisma.externalEffect.create({
@@ -3220,7 +3245,7 @@ async function sendCampaign(
     throw new Error("This conversation has no linked role and no campaign_id was given.");
   const campaignId =
     input.campaign_id ??
-    (await ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }))
+    (await ensureRoleCampaign(prisma, rest, context, serverId, {}))
       .campaignId!;
   let campaign = await rest("GET", `/campaigns/${campaignId}`);
   const bound = await bindingOfCampaign(prisma, context, serverId, campaignId);
@@ -3254,6 +3279,12 @@ async function sendCampaign(
     const display = activationDisplay(campaign, leads, null, null, undefined, true);
     if (queuedEmailPreview(campaignId, display).revision !== context.sendNowRevision)
       throw new Error("The queued emails changed. Review them again before sending.");
+  }
+  if (confirmedSenderRequired) {
+    // Approval covers people, emails and timing; which of the account's addresses carry them is ours.
+    const spread = await spreadOverAccountSenders(prisma, rest, context, campaign);
+    if (spread !== campaign)
+      campaign = { ...spread, sendingToday: await sendingToday(rest, spread.email_list) };
   }
   const plan = planSend(
     campaign,

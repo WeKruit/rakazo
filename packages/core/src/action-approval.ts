@@ -496,7 +496,7 @@ export function withoutHiddenTools<T extends { name: string }>(
  * has no case for this kind, so it relaxes no other tool.
  */
 export const ROLE_SEND_RULE = "role_send";
-export type StandingSendKind = "first_email" | "reply";
+export type StandingSendKind = "first_email";
 export function roleSendRuleValue(threadId: string, kind: StandingSendKind): string {
   return `${threadId}:${kind}`;
 }

@@ -14,6 +14,7 @@ import {
   oidcAccountSubject,
   oidcConfigFromEnv,
 } from "./oidc.js";
+import { fakeSignupWaitlist } from "./waitlist.test-support.js";
 
 const state = vi.hoisted(() => ({
   db: {} as Record<string, Record<string, unknown>[]>,
@@ -84,6 +85,7 @@ function jwt(claims: Record<string, unknown>) {
 
 function setup(options: Partial<AuthEnv> = {}) {
   const prisma: Record<string, unknown> = {
+    signupWaitlistEntry: fakeSignupWaitlist().delegate,
     deploymentSettings: {
       findUnique: vi.fn(async () => null),
       updateMany: vi.fn(async () => ({ count: 1 })),
@@ -824,7 +826,7 @@ describe("OIDC callbacks", () => {
   });
   it("enforces the allowlist before inserting a user", async () => {
     setup({ signupAllowlist: "allowed@example.test" });
-    expect((await signIn()).headers.get("location")).toContain("error=EMAIL_NOT_ALLOWED");
+    expect((await signIn()).headers.get("location")).toContain("error=WAITLISTED");
     expect(rows("user")).toHaveLength(0);
     expect(rows("account")).toHaveLength(0);
   });

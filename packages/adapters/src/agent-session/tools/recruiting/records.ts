@@ -23,12 +23,6 @@ import {
 } from "@rakazo/db";
 import { archiveMailMaterial } from "../../../archive-mail-material.js";
 import {
-  accountSendingAddress,
-  claimFreeSendingAddress,
-  FreeAddressRefused,
-} from "../../../instantly-senders.js";
-import { freeAddressRequest } from "../../../mailbox-orders.js";
-import {
   readCandidateMailDisposition,
   resolveMailMaterials,
 } from "../../../candidate-mail-disposition.js";
@@ -111,30 +105,6 @@ export function recordTools(
         };
       },
     },
-    // One write with the Home setup and Usage pages (onboarding.claimAddress).
-    internal("recruiting_sending_address", async (args, call) => {
-      const actor = await actorOf(call);
-      if (args.operation === "claim") {
-        if (!deps.jobs) throw new Error("Sending addresses cannot be requested here.");
-        const firstName = typeof args.firstName === "string" ? args.firstName.trim() : "";
-        const lastName = typeof args.lastName === "string" ? args.lastName.trim() : "";
-        if (!firstName) return { error: "claim needs the recruiter's confirmed firstName." };
-        try {
-          const request = await claimFreeSendingAddress({ prisma: deps.prisma, jobs: deps.jobs }, actor, {
-            firstName,
-            lastName,
-          });
-          return { request };
-        } catch (error) {
-          if (error instanceof FreeAddressRefused) return { refused: error.reason, fact: error.message };
-          throw error;
-        }
-      }
-      return {
-        address: await accountSendingAddress(deps.prisma, actor),
-        request: await freeAddressRequest(deps.prisma, actor.userId),
-      };
-    }),
     internal("recruiting_notes", async (args, call) => {
       const turn = await loadTurn(deps, call);
       const input = RecruitingNotesToolInputSchema.parse(args);

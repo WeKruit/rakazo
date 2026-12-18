@@ -106,7 +106,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
   const selectedRole = roleScope.data?.roles.find((role) => role.id === selectedRoleId);
   const global = groups.find((group) => group.id.startsWith("recruiting-global-"));
   // Home, All roles, Tasks and Routines are account pages: the last role stays in the URL but is not open.
-  const accountPage = ["home", "roles", "tasks", "routines"].includes(recruitingWorkspaceView);
+  const accountPage = ["home", "roles", "company", "tasks", "routines"].includes(recruitingWorkspaceView);
   const roleGroup = accountPage
     ? undefined
     : selectedRoleId
@@ -214,6 +214,28 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
               navigate(roleViewHref(view));
             }}
             roleViewHref={roleViewHref}
+            roleBriefHref={
+              roleGroup
+                ? `/app/g/${encodeURIComponent(roleGroup)}?${new URLSearchParams({ view: "results", brief: "1" })}`
+                : undefined
+            }
+            roleBriefOpen={model.searchParams.get("brief") === "1"}
+            onOpenRoleBrief={(href) => {
+              setPanel(null);
+              setMobileSidebarOpen(false);
+              navigate(href);
+            }}
+            companyId={
+              recruitingWorkspaceView === "company"
+                ? (model.searchParams.get("company") ?? undefined)
+                : undefined
+            }
+            companyHref={(id) => `/app?${new URLSearchParams({ view: "company", company: id })}`}
+            onOpenCompany={(id) => {
+              setPanel(null);
+              setMobileSidebarOpen(false);
+              navigate(`/app?${new URLSearchParams({ view: "company", company: id })}`);
+            }}
             kruitHref={kruitHref}
             inboxUnread={
               inboxSummary.failed

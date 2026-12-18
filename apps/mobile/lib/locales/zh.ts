@@ -847,6 +847,8 @@ export const ZH_MESSAGES: Record<string, string> = {
   "Could not load sign-in options": "无法加载登录选项",
   "Deletion code": "删除验证码",
   "Email is not allowed to register": "该邮箱不允许注册",
+  "You’re on the waitlist. We’ll email you when your account is approved.":
+    "你已在候补名单中。账户通过审核后我们会发邮件通知你。",
   "Email verification required": "需要验证邮箱",
   "Link SSO": "关联 SSO",
   "Registration is closed": "注册已关闭",

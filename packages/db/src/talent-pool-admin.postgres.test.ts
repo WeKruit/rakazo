@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "./client.js";
+import { approveSignupWaitlist, listSignupWaitlist } from "./signup-waitlist.js";
 import { listAdminOrganizations, listAdminPoolPeople } from "./talent-pool-admin.js";
 
 // Temporary synthetic tables shadow the pool tables; never read real pool rows.
@@ -22,6 +23,10 @@ postgres("talent pool admin listings (PostgreSQL)", () => {
       CREATE TEMP TABLE recruiting_companies (LIKE public.recruiting_companies INCLUDING ALL);
       CREATE TEMP TABLE recruiting_pool_people (LIKE public.recruiting_pool_people INCLUDING ALL);
       CREATE TEMP TABLE recruiting_pool_organizations (LIKE public.recruiting_pool_organizations INCLUDING ALL);
+      CREATE TEMP TABLE signup_waitlist (LIKE public.signup_waitlist INCLUDING ALL);
+      INSERT INTO signup_waitlist (email, "requestedAt") VALUES
+        ('second@example.test', timestamp '2026-12-02'),
+        ('first@example.test', timestamp '2026-12-01');
       INSERT INTO recruiting_companies (id, "sourceId", name, industry) VALUES
         ('${ACME}', 'org:acme', 'Acme 100% AI', 'Robotics'),
         ('${GLOBEX}', 'org:globex', 'Globex', 'Semiconductors'),
@@ -150,5 +155,27 @@ postgres("talent pool admin listings (PostgreSQL)", () => {
       query: "semiconductors",
     });
     expect(industry.items.map((row) => row.name)).toEqual(["Globex"]);
+  });
+
+  it("lists the waitlist first come first served and approves an address once", async () => {
+    expect(await listSignupWaitlist(prisma, { status: "waiting", limit: 1 })).toMatchObject({
+      items: [{ email: "first@example.test", approvedAt: null }],
+      total: 2,
+      nextCursor: "1",
+    });
+    const approved = await approveSignupWaitlist(prisma, "Second@Example.test", "staff-1");
+    expect(approved).toMatchObject({ approved: true, entry: { email: "second@example.test" } });
+    expect(await approveSignupWaitlist(prisma, "second@example.test", "staff-2")).toEqual({
+      ...approved,
+      approved: false,
+    });
+    // An address that never joined is added already approved.
+    expect(await approveSignupWaitlist(prisma, "direct@example.test", "staff-1")).toMatchObject({
+      approved: true,
+    });
+    expect((await listSignupWaitlist(prisma, { status: "waiting" })).total).toBe(1);
+    expect(
+      (await listSignupWaitlist(prisma, { status: "approved" })).items.map((item) => item.email),
+    ).toEqual(expect.arrayContaining(["second@example.test", "direct@example.test"]));
   });
 });

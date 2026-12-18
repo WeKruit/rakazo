@@ -46,19 +46,13 @@ function PersonOutcome({ person }: { person: Person }) {
   if (person.outcome === "still_looking")
     return <Trans>Still looking. Check back in a few minutes.</Trans>;
   if (person.outcome === "no_profile") return <Trans>No LinkedIn profile to look up.</Trans>;
-  if (person.outcome === "not_shortlisted") return <Trans>Shortlist to find their email.</Trans>;
+  if (person.outcome === "over_monthly_limit")
+    return <Trans>This month's email lookups are used up.</Trans>;
   return <Trans>None found</Trans>;
 }
 
 /** Find email for the person open in the panel, with its cost and its answer in place. */
-export function FindEmailButton({
-  find,
-  shortlisted,
-}: {
-  find: () => Promise<CandidateEmailLookupOutput>;
-  /** Lookups are for shortlisted people only. */
-  shortlisted: boolean;
-}) {
+export function FindEmailButton({ find }: { find: () => Promise<CandidateEmailLookupOutput> }) {
   const [state, setState] = useState<"idle" | "pending" | "failed" | Person>("idle");
   const run = () => {
     setState("pending");
@@ -66,12 +60,6 @@ export function FindEmailButton({
       .then((result) => setState(result.people[0] ?? "failed"))
       .catch(() => setState("failed"));
   };
-  if (!shortlisted && typeof state !== "object")
-    return (
-      <small className="text-xs text-muted-foreground">
-        <Trans>Shortlist to find their email.</Trans>
-      </small>
-    );
   if (typeof state === "object")
     return (
       <span aria-live="polite" className="text-sm">
@@ -97,26 +85,21 @@ export function FindEmailButton({
 }
 
 /**
- * Find email for the ticked people who have no address yet. Only shortlisted people are looked
- * up; it says how many lookups it may use, and how many are left out, before it looks.
+ * Find email for the ticked people who have no address yet; it says how many lookups it may use
+ * before it looks.
  */
 export function BulkFindEmail({
   candidates,
   find,
 }: {
-  candidates: { candidateKey: string; shortlisted: boolean }[];
+  candidates: { candidateKey: string }[];
   find: EmailLookup;
 }) {
-  const { t } = useLingui();
   const [state, setState] = useState<
     "idle" | "confirm" | "pending" | "failed" | CandidateEmailLookupOutput
   >("idle");
-  const keys = candidates
-    .filter((candidate) => candidate.shortlisted)
-    .slice(0, 50)
-    .map((candidate) => candidate.candidateKey);
+  const keys = candidates.slice(0, 50).map((candidate) => candidate.candidateKey);
   const count = keys.length;
-  const notShortlisted = candidates.filter((candidate) => !candidate.shortlisted).length;
   if (!candidates.length && typeof state !== "object") return null;
   if (state === "confirm")
     return (
@@ -127,16 +110,6 @@ export function BulkFindEmail({
             one="Look up an email for # person? It uses up to one lookup, also when nothing is found."
             other="Look up emails for # people? It uses up to # lookups, also when nothing is found."
           />
-          {notShortlisted ? (
-            <>
-              {" "}
-              <Plural
-                value={notShortlisted}
-                one="# selected person is not shortlisted and is left out."
-                other="# selected people are not shortlisted and are left out."
-              />
-            </>
-          ) : null}
         </span>
         <Button
           size="sm"
@@ -175,7 +148,6 @@ export function BulkFindEmail({
         size="sm"
         variant="ghost"
         disabled={state === "pending" || !count}
-        title={count ? undefined : t`Shortlist them to find their emails.`}
         onClick={() => setState("confirm")}
       >
         {state === "pending" ? <Trans>Looking up…</Trans> : <Trans>Find email</Trans>}

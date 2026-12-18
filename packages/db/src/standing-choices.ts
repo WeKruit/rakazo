@@ -97,7 +97,7 @@ export async function listStandingChoices(prisma: Db, actor: Scope): Promise<Sta
       .map((rule) => ({
         id: rule.id,
         roleTitle: rule.roleTitle ?? null,
-        kind: rule.matchValue.endsWith(":reply") ? ("reply" as const) : ("first_email" as const),
+        kind: "first_email" as const,
         createdAt: rule.createdAt,
       })),
     schedules: routines.map((routine) => {

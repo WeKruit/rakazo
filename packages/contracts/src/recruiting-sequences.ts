@@ -149,8 +149,11 @@ export const CandidateEmailLookupOutputSchema = z.strictObject({
           origin: z.literal("profile").optional(),
         }),
       ),
-      /** found; none_found; still_looking (asking again reads the same lookup, unpaid); no_profile. */
-      outcome: z.enum(["found", "none_found", "still_looking", "no_profile", "not_shortlisted"]),
+      /**
+       * found; none_found; still_looking (asking again reads the same lookup, unpaid); no_profile;
+       * over_monthly_limit (the account's lookups for this month are used up; not looked up, unpaid).
+       */
+      outcome: z.enum(["found", "none_found", "still_looking", "no_profile", "over_monthly_limit"]),
     }),
   ),
   /** People sent to at least one paid source by this press. */

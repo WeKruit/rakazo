@@ -27,6 +27,7 @@ import {
 } from "./account-security.js";
 import type { OidcConfig } from "./oidc.js";
 import { oidcDiscovery } from "./oidc.js";
+import { joinSignupWaitlist, signupAdmitted } from "./waitlist.js";
 
 export { isBrowserRequest, withoutBrowserToken } from "./browser-token.js";
 export type { FirstPartySessionConfig } from "./first-party-session.js";
@@ -38,6 +39,7 @@ export {
 export type { OidcConfig } from "./oidc.js";
 export { getOidcAccessToken, getOidcAccountStatus, oidcConfigFromEnv } from "./oidc.js";
 export { createOwnerVouchedAccount, OwnerAccountError } from "./owner-account.js";
+export { joinSignupWaitlist, signupAdmitted } from "./waitlist.js";
 
 export interface AuthEnv {
   passwordAuth?: boolean;
@@ -52,6 +54,8 @@ export interface AuthEnv {
   extraOrigins?: string[];
   email?: TransactionalEmailProvider;
   onEmailError?: (error: unknown) => void;
+  /** A refused signup could not be recorded on the waitlist; the refusal stands. */
+  onWaitlistError?: (error: unknown) => void;
   beforeDeleteUser?: (userId: string) => Promise<void>;
   ensureUserSpace?: (user: { id: string; email: string }, spaceId: string) => Promise<void>;
   /** Runs when a session row is deleted. Delivery also drops a token whose session is missing or expired. */
@@ -342,7 +346,10 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           if (source.action === "create-user") {
             const policy = await resolveSignupPolicy(prisma, env);
             if (!policy.enabled) return { error: "REGISTRATION_CLOSED" };
-            if (!emailAllowed(email, policy.allowlist)) return { error: "EMAIL_NOT_ALLOWED" };
+            if (!(await signupAdmitted(prisma, email, policy.allowlist))) {
+              await joinSignupWaitlist(prisma, email, env.onWaitlistError);
+              return { error: "WAITLISTED" };
+            }
           }
           return;
         }
@@ -362,8 +369,14 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         if (source.action === "create-user") {
           const policy = await resolveSignupPolicy(prisma, env);
           if (!policy.enabled) return { error: "REGISTRATION_CLOSED" };
-          if (!env.oidc?.allowSignupBypass && !emailAllowed(email, policy.allowlist))
-            return { error: "EMAIL_NOT_ALLOWED" };
+          if (
+            !env.oidc?.allowSignupBypass &&
+            !(await signupAdmitted(prisma, email, policy.allowlist))
+          ) {
+            if (!verified) return { error: "EMAIL_NOT_ALLOWED" };
+            await joinSignupWaitlist(prisma, email, env.onWaitlistError);
+            return { error: "WAITLISTED" };
+          }
           if (!env.oidc?.allowSignupBypass && policy.allowlist.length > 0 && !verified)
             return { error: "EMAIL_VERIFICATION_REQUIRED" };
           return;
@@ -477,8 +490,12 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
             throw new APIError("BAD_REQUEST", { message: "Registration is closed" });
           }
           const email = String(ctx.body?.email ?? "");
-          if (!emailAllowed(email, policy.allowlist)) {
-            throw new APIError("BAD_REQUEST", { message: "Email is not allowed to register" });
+          if (!(await signupAdmitted(prisma, email, policy.allowlist))) {
+            await joinSignupWaitlist(prisma, email, env.onWaitlistError);
+            throw new APIError("BAD_REQUEST", {
+              code: "WAITLISTED",
+              message: "You're on the waitlist",
+            });
           }
           if (policy.allowlist.length > 0 && !env.email) {
             const held = await holdFirstAccountGate(prisma);
@@ -579,7 +596,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
             if (!membership) {
               if (
                 !policy.enabled ||
-                (!bypassAllowlist && !emailAllowed(user.email, policy.allowlist))
+                (!bypassAllowlist && !(await signupAdmitted(prisma, user.email, policy.allowlist)))
               ) {
                 throw new APIError("FORBIDDEN", { message: "Registration is closed" });
               }
@@ -680,6 +697,16 @@ export function verificationEmail(email: string, url: string): TransactionalEmai
     subject: "Verify your WeKruit Headhunter email",
     text: `Verify your email, then return to WeKruit Headhunter to sign in:\n\n${url}\n\nThis link expires in 24 hours. If you did not register, ignore this email.`,
     html: `<p><a href="${escapeHtml(url)}">Verify email</a>, then return to WeKruit Headhunter to sign in.</p><p>This link expires in 24 hours. If you did not register, ignore this email.</p>`,
+  };
+}
+
+/** Sent when staff approve an address on the signup waitlist. */
+export function waitlistApprovedEmail(email: string, signUpUrl: string): TransactionalEmail {
+  return {
+    to: email,
+    subject: "Your WeKruit Headhunter account is ready",
+    text: `You're off the waitlist. Create your WeKruit Headhunter account with this email address:\n\n${signUpUrl}`,
+    html: `<p>You're off the waitlist. <a href="${escapeHtml(signUpUrl)}">Create your WeKruit Headhunter account</a> with this email address.</p>`,
   };
 }
 

@@ -518,6 +518,7 @@ export async function createApp(
       );
     },
     onEmailError: (error) => getLogger().error("transactional email delivery failed", error),
+    onWaitlistError: (error) => getLogger().error("signup waitlist write failed", error),
     extraOrigins: MOBILE_AUTH_ORIGINS,
     beforeDeleteUser: async (userId) => {
       // First, so a provider failure aborts deletion before anything is destroyed.
@@ -651,6 +652,7 @@ export async function createApp(
     runtime,
     secretStore: secrets,
     judge: judgeSettings,
+    email,
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     messaging,
@@ -710,6 +712,7 @@ export async function createApp(
     productIdentityStatus: createProductIdentityStatus(prisma, env),
     createSpaceForMember: (input) => createSpaceForMember(prisma, input),
     deploymentOwnerPrisma: prisma,
+    ...(email ? { transactionalEmail: email } : {}),
     events: actorEvents,
     ticketChanges,
     boardEvents,

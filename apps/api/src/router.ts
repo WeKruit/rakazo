@@ -10,6 +10,7 @@ import type {
   MemoryStore,
   SandboxProvider,
   SecretStore,
+  TransactionalEmailProvider,
   UsageOperationKind,
 } from "@rakazo/adapter-kit";
 import {
@@ -37,9 +38,6 @@ import type {
   TicketChangeNotifier,
 } from "@rakazo/adapters";
 import {
-  accountSendingAddress,
-  claimFreeSendingAddress,
-  FreeAddressRefused,
   recruitingRoundCsv,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
@@ -83,7 +81,6 @@ import {
   executeRecruitingSequence,
   expireComputerControl,
   fillRecruitingRoleProfiles,
-  freeAddressRequest,
   getGlobalRecruitingInbox,
   getGlobalRecruitingInboxSummary,
   hasActiveComputerControl,
@@ -161,6 +158,7 @@ import {
   firstPartySessionEmail,
   getOidcAccountStatus,
   OwnerAccountError,
+  waitlistApprovedEmail,
 } from "@rakazo/auth";
 import type {
   ActionApprovalRule,
@@ -212,6 +210,10 @@ import {
   CannotRenameSpaceAsNonOwnerError,
   ComputerLimitError,
   changeCanvas,
+  editRecruitingClientCompany,
+  editRecruitingRoleFacts,
+  readRecruitingClientCompany,
+  readRecruitingRoleIdealProfiles,
   claimConversationNotification,
   claimEmptySpaceDeletionForMember,
   createExternalConversationRepos,
@@ -236,8 +238,10 @@ import {
   adminLabelOverview,
   adminLabelSet,
   freezeAdminLabelSet,
+  approveSignupWaitlist,
   listAdminOrganizations,
   listAdminPoolPeople,
+  listSignupWaitlist,
   saveAdminLabel,
   listApprovalRules,
   listRecruitingInbox,
@@ -267,6 +271,7 @@ import {
   readSavedRoleInterest,
   readSentPeople,
   readRecruitingSearchQuality,
+  queueUserMessageFlag,
   recordDesktopActivity,
   recruitingContactFacets,
   recruitingCrmConversationId,
@@ -378,6 +383,7 @@ import {
   deleteRecruitingReminder,
   editRecruitingCriteria,
   editRecruitingRequirements,
+  authenticated as recruitingAuthenticated,
   editRecruitingRoleIdeals,
   getRecruitingCorrespondence,
   getRecruitingCrmData,
@@ -738,6 +744,8 @@ export function createProductIdentityStatus(
 
 export interface RouterDeps {
   poolQuery?: ReturnType<typeof createPoolQuery>;
+  /** Product mail (verification, password reset, waitlist approval); absent when none is set up. */
+  transactionalEmail?: TransactionalEmailProvider;
   productIdentityStatus: (actor: Actor) => Promise<"connected" | "reconnect">;
   ownProfile?: ReturnType<typeof createOwnProfile>;
   cloudAgent?: CloudAgentConnection | null;
@@ -1723,6 +1731,7 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             mailboxLimit: true,
             contactedPeopleLimit: true,
             shortlistLimit: true,
+            emailLookupLimit: true,
           },
         });
       }),
@@ -3295,13 +3304,14 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             payload: { messageId: message.id, role: "user", blocks, queued: true, clientNonce: input.clientNonce },
           });
           await touchGroupUpdatedAt(tx, target.groupId);
-          return { sessionIds, eventSeq: event.seq };
+          return { sessionIds, eventSeq: event.seq, messageId: message.id };
         });
         if (committed) {
           await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
             getLogger().error("group follow-up realtime notification", error);
           });
           await deps.events.wakeSessions(committed.sessionIds);
+          await queueUserMessageFlag(deps.jobs, committed.messageId);
         }
         return { ok: true as const };
       }),
@@ -4597,6 +4607,31 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
         return saved;
       }),
+      editRoleFacts: authed.recruiting.editRoleFacts.handler(async ({ context, input }) => {
+        const target = { threadId: input.threadId };
+        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
+        const saved = await recruitingAuthenticated(() =>
+          editRecruitingRoleFacts(deps.prisma, context.actor, input),
+        );
+        await notifyRecruitingChange(deps, context.actor, input.threadId);
+        const edit = await requirementsEdit(deps.prisma, before, saved);
+        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
+        return saved;
+      }),
+      idealProfiles: authed.recruiting.idealProfiles.handler(({ context, input }) =>
+        recruitingAuthenticated(() =>
+          readRecruitingRoleIdealProfiles(deps.prisma, context.actor, input),
+        ),
+      ),
+      clientCompany: authed.recruiting.clientCompany.handler(({ context, input }) =>
+        recruitingAuthenticated(() =>
+          readRecruitingClientCompany(deps.prisma, context.actor, input.sectionId),
+        ),
+      ),
+      // The row trigger refreshes open pages; the role agent reads the context on its next read.
+      editClientCompany: authed.recruiting.editClientCompany.handler(({ context, input }) =>
+        recruitingAuthenticated(() => editRecruitingClientCompany(deps.prisma, context.actor, input)),
+      ),
       restorePreviousCriteria: authed.recruiting.restorePreviousCriteria.handler(
         async ({ context, input }) => {
           const target = { threadId: input.threadId };
@@ -5710,32 +5745,6 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           getLogger().warn("discovery.warm enqueue failed", { error: String(error) });
         });
         return workspace;
-      }),
-      setup: authed.onboarding.setup.handler(async ({ context }) => {
-        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
-        const plan = await accountPlan(deps.prisma, scope.userId);
-        return {
-          sendingAddress: await accountSendingAddress(deps.prisma, scope),
-          sendingIncluded: plan !== null,
-          addressRequest: await freeAddressRequest(deps.prisma, scope.userId),
-          sendingAddresses: (
-            await deps.prisma.sendingMailboxAssignment.findMany({
-              where: { userId: scope.userId },
-              orderBy: [{ createdAt: "asc" }, { email: "asc" }],
-              select: { email: true },
-            })
-          ).map((row) => row.email),
-        };
-      }),
-      claimAddress: authed.onboarding.claimAddress.handler(async ({ context, input }) => {
-        try {
-          return await claimFreeSendingAddress(deps, context.actor, input);
-        } catch (error) {
-          if (!(error instanceof FreeAddressRefused)) throw error;
-          throw new ORPCError(error.reason === "no_plan" ? "FORBIDDEN" : "CONFLICT", {
-            message: error.message,
-          });
-        }
       }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);
@@ -6852,18 +6861,12 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           }),
           accountPlan(deps.prisma, context.actor.userId),
         ]);
-        const use = (limit: "mailboxes" | "contactedPeople" | "shortlist") => ({
-          used: plan!.used[limit],
-          limit: plan!.limits[limit],
-        });
         return {
           ...costs,
           plan: plan
             ? {
                 name: plan.planName,
-                mailboxes: use("mailboxes"),
-                contactedPeople: use("contactedPeople"),
-                shortlist: use("shortlist"),
+                emailLookups: { used: plan.used.emailLookups, limit: plan.limits.emailLookups },
               }
             : null,
         };
@@ -6902,6 +6905,32 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");
         return listAdminOrganizations(deps.deploymentOwnerPrisma ?? deps.prisma, input);
+      }),
+      waitlist: authed.admin.waitlist.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        return listSignupWaitlist(deps.deploymentOwnerPrisma ?? deps.prisma, input);
+      }),
+      approveWaitlist: authed.admin.approveWaitlist.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        const { entry, approved } = await approveSignupWaitlist(
+          deps.deploymentOwnerPrisma ?? deps.prisma,
+          input.email,
+          context.actor.userId,
+        );
+        let notified = false;
+        if (approved && deps.transactionalEmail) {
+          const signUp = new URL("/sign-up", deps.env.webOrigin).href;
+          notified = await deps.transactionalEmail
+            .send(waitlistApprovedEmail(entry.email, signUp))
+            .then(() => true)
+            .catch((error: unknown) => {
+              getLogger().error("waitlist approval email failed", error);
+              return false;
+            });
+        }
+        return { entry, notified };
       }),
       labelOverview: authed.admin.labelOverview.handler(async ({ context }) => {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))

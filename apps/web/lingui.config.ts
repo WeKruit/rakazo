@@ -35,6 +35,8 @@ const deferredPages = [
   "src/pages/recruiting/RecruitingSummary.tsx",
   "src/pages/recruiting/RoleIdeals.tsx",
   "src/pages/recruiting/RoleRequirements.tsx",
+  "src/pages/recruiting/RoleFacts.tsx",
+  "src/pages/recruiting/CompanyContext.tsx",
   "src/pages/recruiting/SequenceTab.tsx",
   "src/pages/recruiting/CandidateDetailDialog.tsx",
 
@@ -51,7 +53,6 @@ const deferredPages = [
   "src/pages/HostComputerPrompt.tsx",
   "src/pages/IntegrationSetup.tsx",
   "src/pages/KnowledgeSection.tsx",
-  "src/pages/MailboxPurchase.tsx",
   "src/pages/SkillAssignments.tsx",
   "src/pages/LocalSettings.tsx",
   "src/pages/McpOAuthCallback.tsx",

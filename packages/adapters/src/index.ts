@@ -82,12 +82,7 @@ export {
   roleCampaignIds,
 } from "./instantly-native-writes.js";
 export { classifyInstantlyReplyReceipt, readInstantlyEmail } from "./instantly-reply.js";
-export {
-  accountSendingAddress,
-  claimFreeSendingAddress,
-  claimPlanPoolMailboxes,
-  FreeAddressRefused,
-} from "./instantly-senders.js";
+export { accountSendingAddress, claimPlanPoolMailboxes } from "./instantly-senders.js";
 export * from "./integration-provider-settings.js";
 export * from "./job-reconciler.js";
 export * from "./mail-push.js";

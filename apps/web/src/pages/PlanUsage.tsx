@@ -1,22 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
-import type { FreeAddressRequest, UsageCosts as Costs } from "@rakazo/contracts";
+import type { UsageCosts as Costs } from "@rakazo/contracts";
 import { cn, Progress } from "@rakazo/ui-web";
-import { useEffect, useState } from "react";
-import { rpc } from "../lib/rpc";
-import { MailboxPurchase } from "./MailboxPurchase";
-import { SendingAddressClaim } from "./recruiting/SendingAddressClaim";
 
 type Plan = NonNullable<Costs["plan"]>;
-type Meter = Plan["mailboxes"];
+type Meter = Plan["emailLookups"];
 
-/** The account's plan: a meter per limit with what is left, then extra sending addresses. */
-export function PlanUsage({ plan, onChanged }: { plan: Plan; onChanged?: () => void }) {
+/**
+ * The account's plan: a meter per limit with what is left. Sending addresses are the product's
+ * concern and never shown (maintainer decision 2026-12-18).
+ */
+export function PlanUsage({ plan }: { plan: Plan }) {
   const { t } = useLingui();
-  const meters: { key: string; name: string; value: Meter }[] = [
-    { key: "mailboxes", name: t`Sending addresses`, value: plan.mailboxes },
-    { key: "contacted", name: t`People contacted`, value: plan.contactedPeople },
-    { key: "shortlist", name: t`Shortlisted`, value: plan.shortlist },
-  ];
   return (
     <section
       className="space-y-4 rounded-xl border border-border px-4 py-4"
@@ -24,51 +18,9 @@ export function PlanUsage({ plan, onChanged }: { plan: Plan; onChanged?: () => v
     >
       <h4 className="text-[14px] font-medium text-foreground">{plan.name}</h4>
       <ul aria-label={t`Plan`} className="space-y-3">
-        {meters.map((meter) => (
-          <PlanMeter key={meter.key} name={meter.name} value={meter.value} />
-        ))}
+        <PlanMeter name={t`Email lookups this month`} value={plan.emailLookups} />
       </ul>
-      <FreeAddress held={plan.mailboxes.used} onChanged={onChanged} />
-      <MailboxPurchase onChanged={onChanged} />
     </section>
-  );
-}
-
-/**
- * The addresses the account's candidate emails go out from, always listed here; an account
- * without one asks for its free one here too (as on Home).
- */
-function FreeAddress({ held, onChanged }: { held: number; onChanged?: () => void }) {
-  const [request, setRequest] = useState<FreeAddressRequest | null | undefined>(undefined);
-  useEffect(() => {
-    let active = true;
-    rpc.onboarding
-      .setup({})
-      .then((setup) => {
-        if (!active) return;
-        if (setup.addressRequest) setRequest(setup.addressRequest);
-        else if (setup.sendingAddresses.length)
-          setRequest({
-            state: "ready",
-            email: setup.sendingAddresses[0]!,
-            addresses: setup.sendingAddresses,
-          });
-        else setRequest(setup.sendingIncluded && held === 0 ? null : undefined);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [held]);
-  if (request === undefined) return null;
-  return (
-    <SendingAddressClaim
-      request={request}
-      onRequested={(next) => {
-        setRequest(next);
-        onChanged?.();
-      }}
-    />
   );
 }
 

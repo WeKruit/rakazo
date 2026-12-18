@@ -1954,7 +1954,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
         }),
       });
       expect(disallowedSignup.status).toBe(400);
-      expect(await disallowedSignup.text()).toContain("Email is not allowed to register");
+      expect(await disallowedSignup.text()).toContain("You're on the waitlist");
+      expect(
+        await handles.prisma.signupWaitlistEntry.findUnique({
+          where: { email: `not-approved-${stamp}@rakazo.test` },
+          select: { approvedAt: true },
+        }),
+      ).toEqual({ approvedAt: null });
       const unverifiedSignup = await app.request("/api/auth/sign-up/email", {
         method: "POST",
         headers: { "content-type": "application/json" },

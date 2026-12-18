@@ -271,6 +271,8 @@ export const MailReplyErrorCodeSchema = z.enum([
 export type MailReplyErrorCode = z.infer<typeof MailReplyErrorCodeSchema>;
 export const MailReplySchema = z.strictObject({
   from: z.string().trim().toLowerCase().nullable(),
+  /** The sender name shown instead of the address (2026-12-18: recruiters never see sending addresses). */
+  fromName: z.string().optional(),
   to: z.array(z.string()),
   cc: z.array(z.string()),
   bcc: z.array(z.string()),
@@ -570,7 +572,8 @@ export const AskBlockSchema = z
     mailReply: MailReplySchema.optional(),
     /**
      * A recruiting email kind the recruiter may, on this card, let this role send without a card
-     * from now on ("always" action; their standing approval, decided 2026-12-12).
+     * from now on ("always" action; their standing approval, decided 2026-12-12). "reply" is kept
+     * so reply cards stored before 2026-12-18 still read; replies no longer take a standing choice.
      */
     standingSend: z.enum(["first_email", "reply"]).optional(),
     /** Retired main-chat role choice for a candidate email; kept so stored cards still read. */
@@ -1115,7 +1118,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 48;
+export const EVENT_FORMAT_VERSION = 49;
 
 export const ProductEventSchema = z
   .object({

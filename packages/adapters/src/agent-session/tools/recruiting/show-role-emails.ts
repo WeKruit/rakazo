@@ -34,9 +34,22 @@ export async function showSavedRoleEmails(
     body: typeof step.body === "string" ? step.body : "",
     ...(index && typeof step.delay_days === "number" ? { daysAfter: step.delay_days } : {}),
   }));
+  // The recruiter sees the sender's name, never the sending address (2026-12-18).
+  const sender =
+    typeof outcome?.eaccount === "string"
+      ? await deps.prisma.recruitingSendingMailbox.findFirst({
+          where: {
+            email: { equals: outcome.eaccount, mode: "insensitive" },
+            userId: call.scope.userId,
+            spaceId: call.scope.spaceId,
+          },
+          select: { displayName: true },
+        })
+      : null;
+  const from = sender?.displayName.trim() || null;
   const block: MessageBlock = {
     kind: "role_emails",
-    ...(typeof outcome?.eaccount === "string" ? { from: outcome.eaccount } : {}),
+    ...(from ? { from } : {}),
     emails,
   };
   const turn = await loadTurn(deps, call);

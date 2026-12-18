@@ -2,6 +2,7 @@ import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import { bootstrapUserSpace } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "./index.js";
+import { fakeSignupWaitlist } from "./waitlist.test-support.js";
 
 // Exercise Better Auth's real routing, password hashing, verification and
 // session hooks with its official offline adapter. Only persistence is faked.
@@ -65,6 +66,7 @@ function fixture({
         throw new Error("admission gate timeout");
       },
     ),
+    signupWaitlistEntry: fakeSignupWaitlist().delegate,
     deploymentSettings: {
       findUnique: vi.fn(async () => policy),
       updateMany: vi.fn(async ({ data: patch }: { data: { ownerUserId: string } }) => {
@@ -429,7 +431,8 @@ describe("identity trust through auth endpoints", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ token: null, user: { emailVerified: false } });
     expect(f.data.session).toHaveLength(0);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();    const again = await f.signup("anyone@elsewhere.test");
+    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    const again = await f.signup("anyone@elsewhere.test");
     expect(again.status).toBe(200);
     expect(f.data.user).toHaveLength(1);
     expect(f.messages.at(-1)).toMatchObject({

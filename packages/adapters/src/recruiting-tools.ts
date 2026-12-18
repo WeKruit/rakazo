@@ -7,11 +7,18 @@ import type {
 } from "@rakazo/adapter-kit";
 import { recruitingCandidateProfilesJob } from "@rakazo/adapter-kit";
 import { quickSearchResult } from "./recruiting/search/quick-search.js";
-import type { Actor, MessageBlock, RecruitingResearchToolInput } from "@rakazo/contracts";
+import type {
+  Actor,
+  MessageBlock,
+  RecruitingClientCompany,
+  RecruitingResearchToolInput,
+  RecruitingRoleClientInput,
+} from "@rakazo/contracts";
 import {
   RecruitingCrmCandidatesReadSchema,
   RecruitingCrmPresenceReadSchema,
   RecruitingCrmRoleMailReadSchema,
+  RecruitingRoleClientInputSchema,
   RecruitingRoleToolInputSchema,
 } from "@rakazo/contracts";
 import type { AutomaticReplyKind } from "@rakazo/core";
@@ -26,6 +33,7 @@ import type {
 import {
   confirmedSendRecipients,
   countRolePeople,
+  editRecruitingClientCompany,
   executeRecruitingRoleMutation,
   getRecruitingWorkspace,
   IsolationError,
@@ -33,8 +41,10 @@ import {
   listRecruitingCandidates,
   listRoleCampaigns,
   listRunToolResults,
+  readRecruitingClientCompany,
   readRoleCrmDecisionPeople,
   readRolePeople,
+  recruitingRoleClientSection,
   recruitingCsvImportReceipt,
   recruitingPeopleSearchReceipt,
   recruitingRoleContactScope,
@@ -362,10 +372,15 @@ export async function executeRecruitingRoleTool(
     progress?: Awaited<ReturnType<typeof roleRequestProgress>>;
     needingRecheck?: string[];
     countedLacking?: Record<string, number>;
+    /** The role's client company context (read), or the saved one (client). */
+    client?: RecruitingClientCompany | null;
+    clientNotSaved?: string;
   }
 > {
-  const input = RecruitingRoleToolInputSchema.parse(untrusted);
   const { actor, runId, sourceMessageId } = context;
+  if (object(untrusted) && untrusted.operation === "client")
+    return saveRoleClientCompany(prisma, context, RecruitingRoleClientInputSchema.parse(untrusted));
+  const input = RecruitingRoleToolInputSchema.parse(untrusted);
   if (input.operation !== "read") {
     if (!context.mutation) throw new IsolationError();
     const mutation = { ...context.mutation, runId, sourceMessageId };
@@ -411,7 +426,48 @@ export async function executeRecruitingRoleTool(
   const workspace = await getRecruitingWorkspace(prisma, actor, {
     threadId: run.threadId,
   });
-  return { status: "current", workspace, source: null, changed: false };
+  // The client company's context, so drafts and pitches use what the recruiter recorded.
+  const section = workspace
+    ? await recruitingRoleClientSection(prisma, actor, {
+        threadId: run.threadId,
+        roleId: workspace.role.id,
+      }).catch(() => null)
+    : null;
+  const client = section
+    ? await readRecruitingClientCompany(prisma, actor, section).catch(() => undefined)
+    : undefined;
+  return { status: "current", workspace, source: null, changed: false, ...(client ? { client } : {}) };
+}
+
+/** recruiting_role client: the role agent's change to its own role's client company context. */
+async function saveRoleClientCompany(
+  prisma: PrismaClient,
+  context: { actor: Actor; runId: string; mutation?: { threadId: string } },
+  input: RecruitingRoleClientInput,
+) {
+  if (!context.mutation) throw new IsolationError();
+  const { actor } = context;
+  const section = await recruitingRoleClientSection(prisma, actor, {
+    threadId: context.mutation.threadId,
+    roleId: input.roleId,
+  });
+  const workspace = await getRecruitingWorkspace(prisma, actor, {
+    threadId: context.mutation.threadId,
+  });
+  if (!section)
+    return {
+      status: "current" as const,
+      workspace,
+      source: null,
+      changed: false,
+      client: null,
+      clientNotSaved: "This role is not filed under a client company.",
+    };
+  const client = await editRecruitingClientCompany(prisma, actor, {
+    sectionId: section,
+    change: input.change,
+  });
+  return { status: "saved" as const, workspace, source: null, changed: true, client };
 }
 
 type ResearchDeps = {

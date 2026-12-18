@@ -51,7 +51,7 @@ export function formatCampaignApproval(
   return [
     field("Role", "岗位", display.campaignName ?? text("this role", "当前岗位")),
     field("From", "发件人", display.mailbox ?? missing),
-    ...(display.senderState
+    ...(display.senderState && display.senderState.state !== "active"
       ? [
           field(
             "Sending address",
