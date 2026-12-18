@@ -104,6 +104,10 @@ const HomeDashboard = lazyPanel(() =>
   ),
 );
 
+const TodoPage = lazyPanel(() =>
+  withFeatureMessages(() => import("./recruiting/TodoPage")).then((module) => module.TodoPage),
+);
+
 const AccountRecruitingView = lazyPanel(() =>
   withFeatureMessages(() => import("./recruiting/AccountRecruitingView")).then(
     (module) => module.AccountRecruitingView,
@@ -152,6 +156,10 @@ export function ShellPage() {
     !model.showToolActivity &&
     model.panel !== "create-group" &&
     accountParams.get("view") === "roles";
+  const todoView =
+    !model.showToolActivity &&
+    model.panel !== "create-group" &&
+    accountParams.get("view") === "todo";
   const companyId =
     !model.showToolActivity &&
     model.panel !== "create-group" &&
@@ -632,6 +640,22 @@ export function ShellPage() {
           )}
           refreshSignal={accountRefreshSignal}
           onOpenRole={(id) => navigate(`/app/g/${id}?view=results`)}
+          onOpenNavigation={() => {
+            setBotsSidebarCollapsedPref(false);
+            setMobileSidebarOpen(true);
+          }}
+        />
+      ) : todoView ? (
+        <TodoPage
+          groups={groups}
+          readCacheScope={
+            userId && bootstrapMe?.spaceId
+              ? JSON.stringify([userId, bootstrapMe.spaceId])
+              : undefined
+          }
+          refreshSignal={accountRefreshSignal}
+          onNavigate={(href) => navigate(href)}
+          navigationCollapsed={botsSidebarCollapsed}
           onOpenNavigation={() => {
             setBotsSidebarCollapsedPref(false);
             setMobileSidebarOpen(true);

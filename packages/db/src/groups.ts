@@ -429,17 +429,18 @@ export function createGroupRepos(prisma: PrismaClient) {
       const waitingThreadIds = [...work.values()].flatMap((thread) =>
         thread.turns.length ? [thread.threadId] : [],
       );
-      const pendingCards = waitingRunIds.length
-        ? await prisma.message.findMany({
-            where: {
-              threadId: { in: waitingThreadIds },
-              runId: { in: waitingRunIds },
-              role: "bot",
-              thread: { spaceId: actor.spaceId, userId: actor.userId },
-              blocks: { array_contains: [{ kind: "ask", status: "pending" }] },
-            },
-            select: { threadId: true, blocks: true },
-          })
+      const shownThreadIds = shown.flatMap((group) => (group.thread ? [group.thread.id] : []));
+      // A card its turn waits on, and a question left open after its turn ended (closed-asks.ts),
+      // read through the partial index on open questions.
+      const pendingCards = shownThreadIds.length
+        ? await prisma.$queryRaw<{ threadId: string; blocks: unknown }[]>`
+            SELECT m."threadId", m.blocks FROM messages m
+            WHERE m."threadId" = ANY(${waitingThreadIds}::text[]) AND m."runId" = ANY(${waitingRunIds}::text[])
+              AND m.role='bot' AND m.blocks @> '[{"kind":"ask","status":"pending"}]'::jsonb
+            UNION ALL
+            SELECT m."threadId", m.blocks FROM messages m
+            WHERE m."threadId" = ANY(${shownThreadIds}::text[])
+              AND m.role='bot' AND m.blocks @> '[{"kind":"ask","heldOpen":true,"status":"pending"}]'::jsonb`
         : [];
       const links = await getRecruitingGroupLinks(
         prisma,

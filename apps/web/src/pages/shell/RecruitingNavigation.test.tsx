@@ -98,6 +98,7 @@ it("distinguishes duplicate role titles by creation time without showing interna
     const primary = container.querySelector('nav[aria-label="Recruiting workspace"]')!;
     expect([...primary.querySelectorAll("a")].map((button) => button.textContent)).toEqual([
       "Kruit",
+      "To-do",
       "Candidates",
       "Emails",
       "Interview",
