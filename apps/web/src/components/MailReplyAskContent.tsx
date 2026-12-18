@@ -36,6 +36,14 @@ export function MailReplyAskContent({
   const setBody = (value: string) => keep({ body: value, cc });
   const setCc = (value: string) => keep({ body, cc: value });
   const [showCc, setShowCc] = useState(edited.cc.length > 0);
+  // Which complete reply the editor holds; none when the text matches no option (e.g. after a reload of an edit).
+  const [choice, setChoice] = useState(() =>
+    (reply.replyOptions ?? []).findIndex((option) => option.body.trim() === body.trim()),
+  );
+  const choose = (index: number) => {
+    setChoice(index);
+    setBody(reply.replyOptions?.[index]?.body ?? body);
+  };
   useEffect(() => {
     if (draftKey && !keepKey) writeCardDraft(draftKey, undefined);
   }, [draftKey, keepKey]);
@@ -126,6 +134,15 @@ export function MailReplyAskContent({
     }
   }
 
+  const editor = (
+    <Textarea
+      aria-label={t`Reply body`}
+      className="min-h-40 max-h-[60vh] text-base leading-relaxed"
+      maxLength={20000}
+      value={body}
+      onChange={(event) => setBody(event.target.value)}
+    />
+  );
   const { inboxKey, roleId } = reply.inReplyTo;
   const sentPath =
     status === "sent" && reply.sentEmailId && roleId && inboxKey
@@ -311,15 +328,39 @@ export function MailReplyAskContent({
               </ul>
             </div>
           ) : null}
-          {editable ? (
-            <Textarea
-              aria-label={t`Reply body`}
-              className="min-h-40 max-h-[60vh] text-base leading-relaxed"
-              maxLength={20000}
-              value={body}
-              onChange={(event) => setBody(event.target.value)}
-            />
-          ) : (
+          {editable && choice < 0 ? editor : null}
+          {editable && reply.replyOptions?.length ? (
+            <fieldset className="space-y-2" data-testid="mail-reply-options">
+              <legend className="mb-2 text-sm text-muted-foreground">
+                <Trans>Choose a reply</Trans>
+              </legend>
+              {reply.replyOptions.map((option, index) => (
+                <div
+                  key={`${index}:${option.label}`}
+                  className={`rounded-xl border p-3 ${choice === index ? "border-primary" : "border-border"}`}
+                >
+                  <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                    <input
+                      type="radio"
+                      name={`${id}-reply-option`}
+                      className="size-4 accent-primary"
+                      checked={choice === index}
+                      onChange={() => choose(index)}
+                    />
+                    <span className="min-w-0 break-words">{option.label}</span>
+                  </label>
+                  {choice === index ? (
+                    <div className="mt-2">{editor}</div>
+                  ) : (
+                    <EmailBodyContent
+                      className="mt-2 text-sm leading-relaxed text-muted-foreground"
+                      body={option.body}
+                    />
+                  )}
+                </div>
+              ))}
+            </fieldset>
+          ) : editable ? null : (
             <EmailBodyContent
               className="text-sm leading-relaxed"
               body={localPreview ? body : reply.body}

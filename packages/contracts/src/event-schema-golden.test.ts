@@ -105,6 +105,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   46: "858ae7cb16493084bfa3aa9f7135f60f3043a4bc8ec7e6a2f4c6f155e844e213",
   // 47: role_emails block, a role's emails shown in its chat as they were just saved.
   47: "09f468a7ec3ca0363582593301ba2374c51e9198fffabafd888edc59889b439c",
+  // 48: optional replyOptions on a mail reply (complete alternative replies the recruiter picks from).
+  48: "e4c3a70fcfdfbfb3c32fc31aafc968551d6e5bdb181ca9334955ba047b00c1c1",
 };
 
 const OLD_ROWS: unknown[] = [
