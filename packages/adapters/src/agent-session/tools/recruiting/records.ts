@@ -11,12 +11,14 @@ import {
 } from "@rakazo/contracts";
 import {
   accountSpend,
+  clearRecruitingFailedSend,
   executeNativeRecruitingShortlist,
   executeRecruitingCrmBinding,
   executeRecruitingNotesTool,
   executeRecruitingRemindersTool,
   readRecruitingToday,
   getRecruitingCrmTarget,
+  markRecruitingThreadHandled,
   updateRecruitingContactTags,
 } from "@rakazo/db";
 import { archiveMailMaterial } from "../../../archive-mail-material.js";
@@ -245,6 +247,14 @@ export function recordTools(
       const input = RecruitingRemindersToolInputSchema.parse(args);
       // The same Today list Home shows, so Kruit reports the count the recruiter sees.
       if (input.operation === "today") return readRecruitingToday(deps.prisma, actor);
+      if (input.operation === "mark_handled") {
+        await markRecruitingThreadHandled(deps.prisma, actor, input);
+        return { ok: true };
+      }
+      if (input.operation === "clear_failed_send") {
+        await clearRecruitingFailedSend(deps.prisma, actor, input.effectId);
+        return { ok: true };
+      }
       return executeRecruitingRemindersTool(deps.prisma, actor, call.scope.botId, input);
     }),
     // Stores a lookup this run already made.
