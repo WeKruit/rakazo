@@ -135,18 +135,6 @@ const CreateCampaignInput = z.strictObject({
   name: z.string().min(1).max(200),
   ...CampaignSetup,
 });
-const RoleDraftInput = CreateCampaignInput.extend({ role_id: z.string().min(1).max(100) });
-const CloneRoleDraftInput = z.strictObject({
-  client_nonce: z.string().min(1).max(200),
-  role_id: z.string().min(1).max(100),
-  campaign_id: Uuid,
-  name: z.string().trim().min(1).max(200),
-});
-const CreateRoleDraftInput = RoleDraftInput.extend({ client_nonce: z.string().min(1).max(200) });
-const UpdateRoleDraftInput = RoleDraftInput.extend({
-  campaign_id: Uuid,
-  expected_revision: z.string().regex(/^[a-f0-9]{64}$/),
-});
 const ReadRoleDraftInput = z.strictObject({
   role_id: z.string().min(1).max(100),
   campaign_id: Uuid.optional(),
@@ -356,24 +344,6 @@ export const nativeInstantlyWrites = [
     "Reads the exact role-bound campaign and connected sending mailboxes; never sends.",
   ),
   tool(
-    "clone_role_draft",
-    CloneRoleDraftInput,
-    false,
-    "Clones a role's exact emails into a new zero-recipient draft, retaining original content and history. Never activates or sends.",
-  ),
-  tool(
-    "create_role_draft",
-    CreateRoleDraftInput,
-    false,
-    "Creates a zero-recipient draft for a role without a bound campaign. Never sends or adopts a campaign by name.",
-  ),
-  tool(
-    "update_role_draft",
-    UpdateRoleDraftInput,
-    false,
-    "Edits only the exact role-bound draft. Refuses emails that are sending, paused, finished or unsupported. Never sends.",
-  ),
-  tool(
     "create_campaign",
     CreateCampaignInput,
     false,
@@ -473,9 +443,6 @@ const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName))
 export const SERVICE_ONLY_INSTANTLY_WRITES = new Set(
   [
     "get_role_draft",
-    "clone_role_draft",
-    "create_role_draft",
-    "update_role_draft",
     "create_campaign",
     "add_leads",
   ].map((name) => `native_instantly_${name}`),
@@ -3685,195 +3652,14 @@ export function sequenceConfigurationRevision(campaign: Record<string, unknown>)
     .digest("hex");
 }
 
-async function reserveSequenceEffect(
-  prisma: PrismaClient,
-  context: AdapterContext,
-  key: string,
-  input: object,
-  payload?: object,
-) {
-  const existing = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
-  if (existing) {
-    const request = existing.request as { input?: unknown; payload?: Record<string, unknown> };
-    if (
-      existing.spaceId !== context.spaceId ||
-      existing.kind !== "instantly_sequence_draft" ||
-      stableJsonValue(request.input) !== stableJsonValue(input)
-    )
-      throw new Error("This draft changed in another request. Reopen it before saving again.");
-    const result = existing.result as { campaignId?: string } | null;
-    if (typeof result?.campaignId === "string")
-      return { existing, campaignId: result.campaignId, payload: request.payload };
-    throw new Error(
-      "The previous draft request is still unconfirmed. Review the saved emails before retrying.",
-    );
-  }
-  if (!context.runId) throw new Error("Open the role conversation before changing a draft");
-  try {
-    await prisma.externalEffect.create({
-      data: {
-        spaceId: context.spaceId,
-        runId: context.runId,
-        kind: "instantly_sequence_draft",
-        idempotencyKey: key,
-        status: "executing",
-        request: { input, ...(payload ? { payload } : {}) } as unknown as Prisma.InputJsonValue,
-      },
-    });
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "P2002")
-      return reserveSequenceEffect(prisma, context, key, input, payload);
-    throw error;
-  }
-  return {
-    existing: null,
-    campaignId: null,
-    payload: payload as Record<string, unknown> | undefined,
-  };
-}
-
-/** A saved draft's verified readback is its role campaigns' observation (the Sequence page's). */
-async function rememberSavedSequence(
-  prisma: PrismaClient,
-  context: AdapterContext,
-  owner: { serverId: string; roleId: string },
-  observedAt: string,
-  campaign: Record<string, unknown>,
-) {
-  if (context.recruitingCampaignSourceRevision === undefined) return;
-  await rememberDraftObservation(
-    prisma,
-    {
-      spaceId: context.spaceId,
-      userId: context.userId,
-      roleId: owner.roleId,
-      mcpServerId: owner.serverId,
-    },
-    {
-      version: 1,
-      sourceRevision: context.recruitingCampaignSourceRevision,
-      observedAt,
-      campaign: {
-        id: String(campaign.id),
-        name: String(campaign.name),
-        status: typeof campaign.status === "number" ? campaign.status : null,
-        eaccount: typeof campaign.eaccount === "string" ? campaign.eaccount : null,
-        stopOnReply:
-          typeof campaign.stopOnReply === "boolean"
-            ? campaign.stopOnReply
-            : typeof campaign.stop_on_reply === "boolean"
-              ? campaign.stop_on_reply
-              : null,
-      },
-    },
-  );
-}
-
-/** No network call runs under a database lock. Unknown delivery consumes the nonce. */
-async function createAssociatedDraft(
-  prisma: PrismaClient,
-  rest: InstantlyRest,
-  context: AdapterContext,
-  serverId: string,
-  roleId: string,
-  operation: "create" | "clone",
-  nonce: string,
-  input: object,
-  payload: Record<string, unknown>,
-) {
-  const key = `instantly-sequence-draft:${serverId}:${roleId}:${operation}:${nonce}`;
-  const reservation = await reserveSequenceEffect(prisma, context, key, input, payload);
-  let id = reservation.campaignId;
-  if (reservation.existing?.status === "completed" && id) {
-    await context.reauthorize?.();
-    return roleDraft(prisma, rest, context, serverId, { role_id: roleId, campaign_id: id });
-  }
-  const expected = reservation.payload ?? payload;
-  try {
-    if (!id) {
-      const created = await rest("POST", "/campaigns", payload);
-      id = Uuid.parse(created.id);
-    }
-    const binding = {
-      campaignId: id,
-      campaignName: String(expected.name),
-      eaccount:
-        Array.isArray(expected.email_list) && typeof expected.email_list[0] === "string"
-          ? expected.email_list[0]
-          : "eaccount" in input && typeof input.eaccount === "string"
-            ? input.eaccount
-            : ((await defaultSendingMailbox(prisma, context)) ?? ""),
-      leads: {},
-      created: true,
-    };
-    const associationKey = roleSequenceKey(serverId, roleId, id);
-    // Commit the returned id and role association together; no provider I/O runs in this transaction.
-    await prisma.$transaction(async (tx) => {
-      await tx.externalEffect.updateMany({
-        where: { idempotencyKey: key },
-        data: { status: "created", result: { campaignId: id! } },
-      });
-      const owner = {
-        spaceId: context.spaceId,
-        userId: context.userId,
-        roleId,
-        mcpServerId: serverId,
-        runId: context.runId ?? null,
-      };
-      await createRoleCampaign(tx, { ...owner, key: associationKey, link: "sequence" }, binding);
-      if (operation === "create")
-        await createRoleCampaign(
-          tx,
-          { ...owner, key: bindingKey(serverId, roleId), link: "own" },
-          binding,
-        );
-    });
-    // Receipt and exact role association survive revocation after the provider accepted creation.
-    await context.reauthorize?.();
-    const observedAt = new Date().toISOString();
-    const saved = await rest("GET", `/campaigns/${id}`);
-    const people = await rest("POST", "/leads/list", { campaign: id, limit: 1 });
-    if (saved.status !== DRAFT || !Array.isArray(people.items) || people.items.length !== 0)
-      throw new Error("The saved draft could not be verified. Reopen the emails to review them.");
-    requireSavedConfiguration(saved, expected);
-    await rememberSavedSequence(prisma, context, { serverId, roleId }, observedAt, saved);
-    await prisma.externalEffect.updateMany({
-      where: { idempotencyKey: key },
-      data: { status: "completed", result: { campaignId: id } },
-    });
-    return roleDraft(
-      prisma,
-      rest,
-      context,
-      serverId,
-      { role_id: roleId, campaign_id: id },
-      expected,
-    );
-  } catch (error) {
-    // ponytail: the provider has no idempotency keys; never re-POST an uncertain create. A
-    // known id resumes readback; an unknown id needs provider reconciliation, not a blind retry.
-    await prisma.externalEffect.updateMany({
-      where: { idempotencyKey: key, status: "executing" },
-      data: { status: "unknown" },
-    });
-    throw error;
-  }
-}
-
-/** An explicit secondary sequence never replaces the role's primary outreach binding. */
+/** The role's one bound campaign (maintainer 12-18: one set of emails per role). */
 async function roleDraftBinding(
   prisma: PrismaClient,
   context: AdapterContext,
   serverId: string,
   roleId: string,
-  campaignId?: string,
 ) {
-  const key = bindingKey(serverId, roleId);
-  const primary = await readBinding(prisma, context, key);
-  if (!campaignId || primary?.binding.campaignId === campaignId) return primary;
-  const selected = await readBinding(prisma, context, `${key}:campaign:${campaignId}`);
-  if (selected?.binding.campaignId !== campaignId) throw new IsolationError();
-  return selected;
+  return readBinding(prisma, context, bindingKey(serverId, roleId));
 }
 
 async function roleDraft(
@@ -3882,11 +3668,9 @@ async function roleDraft(
   context: AdapterContext,
   serverId: string,
   args: z.output<typeof ReadRoleDraftInput>,
-  expected?: Record<string, unknown>,
-  verifiedReceipt?: string,
 ) {
   const role = await requireRole(prisma, context, args.role_id);
-  const existing = await roleDraftBinding(prisma, context, serverId, role.id, args.campaign_id);
+  const existing = await roleDraftBinding(prisma, context, serverId, role.id);
   if (args.campaign_id && args.campaign_id !== existing?.binding.campaignId)
     throw new IsolationError();
   const observedAt = new Date().toISOString();
@@ -3897,56 +3681,22 @@ async function roleDraft(
       observedAt,
     });
   const campaign = existing ? await rest("GET", `/campaigns/${existing.binding.campaignId}`) : null;
-  if (expected && campaign) requireSavedConfiguration(campaign, expected);
   const accounts = await rest("GET", "/accounts?limit=100");
   const mailboxes = (Array.isArray(accounts.items) ? accounts.items : []).flatMap((item) =>
     typeof item?.email === "string" ? [item.email as string] : [],
   );
   for (const sender of await confirmedSendingMailboxes(prisma, context))
     if (!mailboxes.includes(sender.email)) mailboxes.push(sender.email);
-  const drafts = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: context.spaceId,
-      run: { userId: context.userId },
-      kind: "instantly_sequence_draft",
-      status: { in: ["executing", "unknown"] },
-      idempotencyKey: { startsWith: `instantly-sequence-draft:${serverId}:${role.id}:` },
-    },
-    select: { idempotencyKey: true },
-  });
-  const unconfirmedDrafts = drafts.filter(
-    (effect) => effect.idempotencyKey !== verifiedReceipt,
-  ).length;
-  const bound = await prisma.recruitingRoleCampaign.findMany({
-    where: {
-      spaceId: context.spaceId,
-      userId: context.userId,
-      roleId: role.id,
-      mcpServerId: serverId,
-    },
-    select: { campaignId: true, campaignName: true },
-    orderBy: { createdAt: "desc" },
-  });
-  const campaigns = [
-    ...new Map(
-      bound.flatMap((binding) => {
-        return typeof binding.campaignName === "string"
-          ? [
-              [
-                binding.campaignId,
-                {
-                  id: binding.campaignId,
-                  name:
-                    campaign?.id === binding.campaignId && typeof campaign.name === "string"
-                      ? campaign.name
-                      : binding.campaignName,
-                },
-              ] as const,
-            ]
-          : [];
-      }),
-    ).values(),
-  ];
+  // The role's one set of emails (maintainer 12-18: one set per role, no picking among others).
+  const campaigns =
+    existing && campaign
+      ? [
+          {
+            id: existing.binding.campaignId,
+            name: typeof campaign.name === "string" ? campaign.name : role.title,
+          },
+        ]
+      : [];
   if (!campaign) {
     // The email ensure_role_campaign saved for the role before a mailbox existed: staging 11-14,
     // it was saved three times while this read kept saying nothing was saved.
@@ -3960,7 +3710,6 @@ async function roleDraft(
       roleTitle: role.title,
       mailboxes,
       campaigns,
-      unconfirmedDrafts,
       campaign: null,
       ...(savedEmail?.length ? { savedEmail } : {}),
     };
@@ -3983,7 +3732,6 @@ async function roleDraft(
     observedAt,
     mailboxes,
     campaigns,
-    unconfirmedDrafts,
     campaign: {
       id: existing!.binding.campaignId,
       ...(existing!.binding.drafts && {
@@ -3997,8 +3745,9 @@ async function roleDraft(
       revision: sequenceConfigurationRevision(campaign),
       observedDetails: campaignObservedDetails(campaign),
       stopOnReply: typeof campaign.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
+      // The role's one set of emails, edited on the page in any state: once sending, the page's
+      // save is change_role_emails after the recruiter confirms (recruiting-sequences.ts).
       editable:
-        campaign.status === DRAFT &&
         editableDraft(campaign) &&
         hours !== null &&
         Array.isArray(campaign.email_list) &&
@@ -4054,145 +3803,6 @@ export async function runInstantlyWrite(
       return ensureSendingIdentity(prisma, accountRest, context, serverId, args);
     case "native_instantly_get_role_draft":
       return roleDraft(prisma, rest, context, serverId, ReadRoleDraftInput.parse(args));
-    case "native_instantly_clone_role_draft": {
-      const input = CloneRoleDraftInput.parse(args);
-      const role = await requireRole(prisma, context, input.role_id);
-      await roleDraftBinding(prisma, context, serverId, role.id, input.campaign_id);
-      if (!context.runId) throw new Error("Start a role conversation before cloning a draft");
-      const original = await rest("GET", `/campaigns/${input.campaign_id}`);
-      if (
-        original.id !== input.campaign_id ||
-        !Array.isArray(original.sequences) ||
-        !original.campaign_schedule
-      )
-        throw new Error("The complete saved emails could not be read");
-      // Copy template fields verbatim. Status, recipients, analytics and historical run state
-      // are not POSTed; the provider's create operation always makes a new inactive draft.
-      const fields = [
-        "campaign_schedule",
-        "sequences",
-        "email_list",
-        "stop_on_reply",
-        "stop_on_auto_reply",
-        "stop_for_company",
-        "open_tracking",
-        "link_tracking",
-        "text_only",
-        "insert_unsubscribe_header",
-        "daily_limit",
-        "daily_max_leads",
-        "email_gap",
-        "random_wait_max",
-        "allow_risky_contacts",
-      ];
-      const body = Object.fromEntries(
-        fields
-          .filter((field) => original[field] !== undefined)
-          .map((field) => [field, original[field]]),
-      );
-      return createAssociatedDraft(
-        prisma,
-        rest,
-        context,
-        serverId,
-        role.id,
-        "clone",
-        input.client_nonce,
-        input,
-        { ...body, name: input.name },
-      );
-    }
-    case "native_instantly_create_role_draft": {
-      const input = CreateRoleDraftInput.parse(args);
-      const role = await requireRole(prisma, context, input.role_id);
-      const connected = await requireOwnMailbox(
-        rest,
-        input.eaccount,
-        Boolean(owned?.mailboxes.has(input.eaccount.toLowerCase())),
-      );
-      return createAssociatedDraft(
-        prisma,
-        rest,
-        context,
-        serverId,
-        role.id,
-        "create",
-        input.client_nonce,
-        input,
-        { ...campaignBody(input.name, input), email_list: connected ? [input.eaccount] : [] },
-      );
-    }
-    case "native_instantly_update_role_draft": {
-      const input = UpdateRoleDraftInput.parse(args);
-      const role = await requireRole(prisma, context, input.role_id);
-      const existing = await roleDraftBinding(
-        prisma,
-        context,
-        serverId,
-        role.id,
-        input.campaign_id,
-      );
-      if (existing?.binding.campaignId !== input.campaign_id) throw new IsolationError();
-      const effectKey = `instantly-sequence-draft:${serverId}:${role.id}:save:${input.campaign_id}:${input.expected_revision}`;
-      const previous = await prisma.externalEffect.findUnique({
-        where: { idempotencyKey: effectKey },
-      });
-      if (previous) {
-        await reserveSequenceEffect(prisma, context, effectKey, input);
-        return roleDraft(prisma, rest, context, serverId, input, campaignBody(input.name, input));
-      }
-      const campaign = await rest("GET", `/campaigns/${input.campaign_id}`);
-      if (campaign.status !== DRAFT) throw new Error("Only a draft can be edited here");
-      if (
-        !editableDraft(campaign) ||
-        draftDelivery(campaign).hours === null ||
-        !Array.isArray(campaign.email_list) ||
-        campaign.email_list.length !== 1
-      )
-        throw new Error(`This sequence cannot be edited here. ${RESAVE_DRAFT}`);
-      if (sequenceConfigurationRevision(campaign) !== input.expected_revision)
-        throw new Error(
-          "These emails changed since they were opened. Reopen them before saving again.",
-        );
-      const connected = await requireOwnMailbox(
-        rest,
-        input.eaccount,
-        Boolean(owned?.mailboxes.has(input.eaccount.toLowerCase())),
-      );
-      await reserveSequenceEffect(prisma, context, effectKey, input);
-      try {
-        // ponytail: this revision claim fences native editors. The provider has no CAS;
-        // an external writer racing final GET/PATCH needs provider ETag/If-Match support.
-        const expected = {
-          ...campaignBody(input.name, input),
-          email_list: connected ? [input.eaccount] : [],
-        };
-        await rest("PATCH", `/campaigns/${input.campaign_id}`, expected);
-        await context.reauthorize?.();
-        const observedAt = new Date().toISOString();
-        const output = await roleDraft(prisma, rest, context, serverId, input, expected, effectKey);
-        if (output.campaign)
-          await rememberSavedSequence(
-            prisma,
-            context,
-            { serverId, roleId: role.id },
-            observedAt,
-            output.campaign,
-          );
-        await prisma.externalEffect.updateMany({
-          where: { idempotencyKey: effectKey },
-          data: { status: "completed", result: { campaignId: input.campaign_id } },
-        });
-        await context.reauthorize?.();
-        return output;
-      } catch (error) {
-        await prisma.externalEffect.updateMany({
-          where: { idempotencyKey: effectKey, status: "executing" },
-          data: { status: "unknown" },
-        });
-        throw error;
-      }
-    }
     case "native_instantly_create_campaign": {
       const input = CreateCampaignInput.parse(args);
       const campaign = await createCampaign(rest, input);

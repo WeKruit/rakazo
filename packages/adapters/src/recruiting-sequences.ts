@@ -5,12 +5,9 @@ import type { Actor, RecruitingSequenceInput, RecruitingSequenceOutput } from "@
 import { RecruitingSequenceInputSchema, RecruitingSequenceOutputSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
-  createRoleCampaign,
   getRecruitingWorkspace,
   IsolationError,
   rememberRecruitingSequenceObservation,
-  roleCampaignKey,
-  roleSequenceKey,
 } from "@rakazo/db";
 import { confirmedRecipients } from "./campaign-send-record.js";
 import { describeCampaignActivation, queuedEmailPreview } from "./instantly-native-writes.js";
@@ -19,6 +16,8 @@ import { getRecruitingRoleCampaign } from "./recruiting-reads.js";
 
 /** The mail service's status for a lead whose email bounced. */
 const BOUNCED = -1;
+/** The mail service's status for a campaign that has not started sending. */
+const DRAFT = 0;
 
 /**
  * Web drafts share native REST authorization. This closed operation set cannot activate or send,
@@ -79,7 +78,6 @@ export async function executeRecruitingSequence(
   };
   const run =
     input.operation === "create" ||
-    input.operation === "clone" ||
     input.operation === "save" ||
     input.operation === "send_now"
       ? await deps.prisma.run.findFirst({
@@ -139,9 +137,8 @@ export async function executeRecruitingSequence(
     tool:
       | "get_campaign"
       | "get_role_draft"
-      | "create_role_draft"
-      | "update_role_draft"
-      | "clone_role_draft"
+      | "ensure_role_campaign"
+      | "change_role_emails"
       | "pause_campaign"
       | "activate_campaign"
       | "list_leads"
@@ -221,50 +218,6 @@ export async function executeRecruitingSequence(
         state: observed.lt_interest_status === interest ? "saved" : "pending",
       },
     });
-  }
-  if (input.operation === "read" && input.campaignId) {
-    const primary = await deps.prisma.recruitingRoleCampaign.findUnique({
-      where: { key: roleCampaignKey(input.serverId, input.roleId) },
-    });
-    const secondary =
-      primary?.campaignId === input.campaignId
-        ? primary
-        : await deps.prisma.recruitingRoleCampaign.findUnique({
-            where: { key: roleSequenceKey(input.serverId, input.roleId, input.campaignId) },
-          });
-    if (!secondary) {
-      const source = await getRecruitingRoleCampaign(deps, actor, target, {
-        campaignId: input.campaignId,
-        serverId: input.serverId,
-      });
-      await guard();
-      if (
-        source.status !== "ready" ||
-        source.serverId !== input.serverId ||
-        source.campaign?.id !== input.campaignId
-      )
-        throw new IsolationError();
-      const observed = source.campaign.observedDetails;
-      return RecruitingSequenceOutputSchema.parse({
-        roleId: input.roleId,
-        roleTitle: workspace.role.title,
-        roleBrief: workspace.revision?.brief ?? null,
-        mailboxes: source.campaign.eaccount ? [source.campaign.eaccount] : [],
-        campaign: {
-          id: input.campaignId,
-          name: source.campaign.name,
-          status: source.campaign.status,
-          editable: false,
-          eaccount: source.campaign.eaccount,
-          steps: [],
-          timezone:
-            observed?.schedules?.length === 1 ? (observed.schedules[0]?.timezone ?? null) : null,
-          send_hours: null,
-          observedDetails: observed,
-          stopOnReply: source.campaign.stopOnReply,
-        },
-      });
-    }
   }
   if (input.operation === "pause") {
     const current = RecruitingSequenceOutputSchema.parse(
@@ -372,72 +325,34 @@ export async function executeRecruitingSequence(
       }
     }
   }
-  if (input.operation === "clone") {
-    // Existing imported campaigns must first prove the exact role association through the
-    // same authorized read used by Sequence. Persist that proof, never infer it from a name.
-    const primary = await deps.prisma.recruitingRoleCampaign.findUnique({
-      where: { key: roleCampaignKey(input.serverId, input.roleId) },
-    });
-    const selectedKey = roleSequenceKey(input.serverId, input.roleId, input.campaignId);
-    const secondary =
-      primary?.campaignId === input.campaignId
-        ? null
-        : await deps.prisma.recruitingRoleCampaign.findUnique({ where: { key: selectedKey } });
-    if (primary?.campaignId !== input.campaignId && !secondary) {
-      const source = await getRecruitingRoleCampaign(deps, actor, target, {
-        serverId: input.serverId,
-        campaignId: input.campaignId,
-      });
-      await guard();
-      if (
-        !run ||
-        source.status !== "ready" ||
-        source.serverId !== input.serverId ||
-        source.campaign?.id !== input.campaignId
-      )
-        throw new IsolationError();
-      await createRoleCampaign(
-        deps.prisma,
-        {
-          key: selectedKey,
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          roleId: input.roleId,
-          mcpServerId: input.serverId,
-          runId: run.id,
-          link: "sequence",
-        },
-        {
-          campaignId: input.campaignId,
-          campaignName: source.campaign.name,
-          eaccount: source.campaign.eaccount ?? "",
-          leads: {},
-        },
-      );
-    }
-
-    return remember(
-      await call("clone_role_draft", {
-        role_id: input.roleId,
-        campaign_id: input.campaignId,
-        name: input.name,
-        client_nonce: input.clientNonce,
-      }),
+  // The page saves the role's one set of emails through the agent's own writes: the role's emails
+  // before sending (ensure_role_campaign), and a change once sending, which the recruiter confirmed
+  // on the page (change_role_emails; the press stands in for its card).
+  if (input.operation === "create" || input.operation === "save") {
+    const current = RecruitingSequenceOutputSchema.parse(
+      await call("get_role_draft", { role_id: input.roleId }),
     );
+    const campaign = current.campaign;
+    if (input.operation === "save") {
+      if (campaign?.id !== input.campaignId) throw new IsolationError();
+      if (campaign.revision !== input.expectedRevision)
+        throw new Error("These emails changed since you opened them. Open them again.");
+    } else if (campaign) throw new Error("This role already has its emails. Open them to edit.");
+    const steps = input.draft.steps;
+    if (campaign && campaign.status !== DRAFT) {
+      if (input.operation !== "save" || !input.confirmChange)
+        throw new Error("Confirm the change before it goes to people not yet reached.");
+      await call("change_role_emails", { role_id: input.roleId, steps });
+    } else
+      await call("ensure_role_campaign", {
+        role_id: input.roleId,
+        eaccount: input.draft.eaccount,
+        steps,
+        timezone: input.draft.timezone,
+        send_hours: input.draft.send_hours,
+      });
   }
-  const result =
-    input.operation === "create" || input.operation === "save"
-      ? await call(input.operation === "create" ? "create_role_draft" : "update_role_draft", {
-          role_id: input.roleId,
-          ...(input.operation === "save"
-            ? { campaign_id: input.campaignId, expected_revision: input.expectedRevision }
-            : { client_nonce: input.clientNonce }),
-          ...input.draft,
-        })
-      : await call("get_role_draft", {
-          role_id: input.roleId,
-          ...("campaignId" in input && input.campaignId ? { campaign_id: input.campaignId } : {}),
-        });
+  const result = await call("get_role_draft", { role_id: input.roleId });
   return remember({
     ...(result as object),
     roleBrief: workspace.revision?.brief ?? null,

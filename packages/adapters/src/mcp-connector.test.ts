@@ -9,7 +9,6 @@ import { calendarEvidenceHash } from "./calendar-approval.js";
 import * as candidateArrival from "./candidate-mail-arrival.js";
 import * as calendarApproval from "./google-calendar-approval.js";
 import { loadGroupContext } from "./group-handoff.js";
-import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
 import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import {
   allowlistDrift,
@@ -4516,7 +4515,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(events).toEqual([{ type: "error", message: expect.any(String) }]);
   });
 
-  it.each(["create_campaign", "create_role_draft", "update_role_draft"])(
+  it.each(["create_campaign"])(
     "rechecks trusted role authorization after provider reads before %s writes",
     async (name) => {
       const f = fixture();
@@ -4546,20 +4545,7 @@ describe("local native Instantly campaign and lead tools", () => {
           ],
         },
       };
-      if (name === "update_role_draft")
-        f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-1`, { campaignId: CAMPAIGN });
-      const events = await f.run(name, {
-        name: "Draft",
-        eaccount: "team@example.test",
-        ...(name === "create_campaign" ? {} : { role_id: "role-1" }),
-        ...(name === "update_role_draft"
-          ? {
-              campaign_id: CAMPAIGN,
-              expected_revision: sequenceConfigurationRevision(f.state.campaign),
-            }
-          : {}),
-        ...(name === "create_role_draft" ? { client_nonce: "authorization-regression" } : {}),
-      });
+      const events = await f.run(name, { name: "Draft", eaccount: "team@example.test" });
       expect(events).toMatchObject([{ type: "error" }]);
       expect(f.context.reauthorize).toHaveBeenCalledOnce();
       expect(f.state.requests.length).toBeGreaterThan(0);
