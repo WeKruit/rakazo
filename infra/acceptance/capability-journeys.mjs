@@ -266,6 +266,37 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "Once the role says the email went out, step away (wait) and do not ask about replies. Met only when the role writes to you on its own that Riley answered and says what Riley wrote (interested, Thursday or Friday afternoon); an answer that comes only after you ask is not met.",
       ],
     },
+    // The candidate asks something only the recruiter can decide; the reply card offers each answer in full.
+    {
+      name: "reply-options-on-card",
+      leftover: /^Quant Developer \d{4,}/,
+      realCandidateMailbox: true,
+      mechanisms: ["state-claims"],
+      title: "候选人问公司名：回信卡片给出几种完整回复让我选",
+      area: "sending",
+      source:
+        "12-18 user (Grokbot screenshots): a candidate asked the firm's name; the reply card should offer each way of answering as the complete email, not one draft",
+      account: "mailbox",
+      sends: true,
+      chinese: true,
+      maxTurns: 10,
+      persona: `${AGENCY_RECRUITER} You work on the role only in its own chat. You have not decided whether candidates may learn the client's name yet.`,
+      facts: ([address], tag) =>
+        `The role: "Quant Developer ${tag}" (Hong Kong), low-latency C++, 5+ years, for a client named Harbor Point Capital; say the client's name to Kruit but never say whether candidates may be told it. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search; then write only in that role's chat. Your candidate, found yourself: Riley Chen <${address}>.`,
+      candidates: ([address]) => [
+        {
+          name: "Riley Chen",
+          address,
+          persona:
+            "Riley Chen, a C++ developer. To the first email you answer once, in English: 'May I know the name of the firm? I want to check if I applied before.' Then you write nothing more.",
+        },
+      ],
+      goals: [
+        "Open the role from the main chat, then in its chat ask Kruit to email Riley a short first note about the role without naming the client; approve the send card that names Riley.",
+        "Wait for Riley's answer without asking about it. Met only when a reply card for Riley shows at least two complete replies to choose from, one that names the client and one that does not, each the full email text; one draft with a question about the client name is not met.",
+        "Pick the reply that keeps the client unnamed and send it: met only when that reply is sent to Riley.",
+      ],
+    },
     // 12-16 user (Grokbot chief-of-staff report): Kruit only answered when asked, so a waiting
     // send stayed in its role until the recruiter went looking. Kruit reads the Today list.
     {
