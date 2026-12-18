@@ -343,7 +343,9 @@ export function recruitingBotKey(bot: {
  * It reads what the recruiter gives it, an attachment (artifact_read) or a link (web_fetch), to
  * tell which role the work belongs to (staging 12-15: a careers-page link listing many jobs got
  * "I can't open web pages" here). Personal correspondence uses the connected mailbox's approval flow. Recruiting
- * skills belong to the role and its specialists; Kruit shares only the product map with them.
+ * skills belong to the role and its specialists; Kruit shares the product map with them and writes a
+ * standalone email or template itself with the writing skill (stage 12-18: handing that to a helper
+ * put the helper's name in its live chat line).
  * Kruit has its own system instructions.
  */
 const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
@@ -367,7 +369,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "message_user",
     "attach_file",
   ],
-  skills: [PRODUCT_MAP_SKILL_NAME, KRUIT_WATCH_SKILL_NAME],
+  skills: ["Write an email or template", PRODUCT_MAP_SKILL_NAME, KRUIT_WATCH_SKILL_NAME],
   userSkills: false,
   connectorTools: "correspondence",
 };
