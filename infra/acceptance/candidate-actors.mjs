@@ -379,15 +379,21 @@ export async function driveCandidateReplies(args) {
     decisions,
     mode = "autonomous",
     providerCopy = false,
+    receivedSince = -Infinity,
   } = args;
   if (mode === "controlled") return driveControlledCandidateReplies(args);
   if (mode !== "autonomous") throw Error("Unknown candidate simulation mode");
   const answers = [];
   for (const candidate of candidates) {
     const address = addressOf(candidate.address);
-    const received = mail.filter((m) => candidateReceived(m, address));
+    const received = mail.filter(
+      (m) => candidateReceived(m, address) && Date.parse(m.timestamp_created) >= receivedSince,
+    );
     if (!received.length) continue;
-    const history = candidateHistory(mail, address);
+    const history = candidateHistory(
+      mail.filter((m) => Date.parse(m.timestamp_created) >= receivedSince),
+      address,
+    );
     const messageIds = history.map((m) => m.id);
     const key = JSON.stringify([address, messageIds]);
     if (attempted.has(key)) continue;
