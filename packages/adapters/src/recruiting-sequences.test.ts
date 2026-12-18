@@ -486,7 +486,7 @@ describe("the page saves the role's one set of emails through the agent's writes
     timezone: "America/Chicago",
     send_hours: "any_time" as const,
   };
-  function withCampaign(status: number | null) {
+  function withCampaign(status: number | null, steps: object[] = []) {
     const deps = dependencies();
     const calls: string[] = [];
     deps.execute.mockImplementation(async function* (request: { tool: string }) {
@@ -509,7 +509,7 @@ describe("the page saves the role's one set of emails through the agent's writes
                       editable: true,
                       revision,
                       eaccount: "team@example.test",
-                      steps: [],
+                      steps,
                       timezone: "America/Chicago",
                       send_hours: "any_time",
                     },
@@ -551,6 +551,23 @@ describe("the page saves the role's one set of emails through the agent's writes
     await executeRecruitingSequence(confirmed.deps, actor, target, save({ confirmChange: true }));
     expect(confirmed.calls).toContain("native_instantly_change_role_emails");
     expect(confirmed.calls).not.toContain("native_instantly_ensure_role_campaign");
+  });
+
+  it("reads and saves follow-ups the agent left without a subject (reply in the first thread)", async () => {
+    // Stage ae3a7ef4: the page read of a role Kruit had saved threw a ZodError (follow-up subject "").
+    const steps = [
+      { subject: "Backend role", body: "Hi", delay_days: 0 },
+      { subject: "", body: "Following up", delay_days: 3 },
+    ];
+    const { deps, calls } = withCampaign(0, steps);
+    const read = await executeRecruitingSequence(deps, actor, target, {
+      operation: "read",
+      roleId: "role",
+      serverId: "server",
+    });
+    expect(read.campaign?.steps[1]?.subject).toBe("");
+    await executeRecruitingSequence(deps, actor, target, save({ draft: { ...draft, steps } }));
+    expect(calls).toContain("native_instantly_ensure_role_campaign");
   });
 
   it("refuses a save made on emails that changed since the page read them", async () => {

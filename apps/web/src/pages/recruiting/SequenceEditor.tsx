@@ -600,7 +600,7 @@ export function SequenceEditor({
                               <Input
                                 id={`${formId}-subject-${index}`}
                                 name={`subject-${index}`}
-                                required
+                                required={index === 0}
                                 maxLength={500}
                                 autoComplete="off"
                                 value={step.subject}
