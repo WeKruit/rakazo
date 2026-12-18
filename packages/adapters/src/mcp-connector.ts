@@ -125,7 +125,7 @@ import {
 } from "./platform-mcp-credential.js";
 import { ProviderLimitPause, ProviderSpacing, providerLimitMessage } from "./provider-limit.js";
 import { FindEmailsInput, findEmails } from "./recruiting/candidates/contact-lookup.js";
-import { shortlistedOnly } from "./recruiting/candidates/contact-shortlist.js";
+import { withinMonthlyLookups } from "./recruiting/candidates/contact-allowance.js";
 import type { EmailOwnerJudge } from "./recruiting/candidates/email-owner.js";
 import {
   callPeopleSearchRun,
@@ -523,7 +523,7 @@ function localContactTools(
   const tool: ConnectorTool = {
     name: `mcp__${assignment.server.slug}__find_emails`,
     description:
-      "Find email addresses for shortlisted candidates. Only people on a shortlist of this account are looked up; anyone else comes back by name under not_shortlisted, unpaid. Pass each person's name, LinkedIn URL and current company. One call looks up the first 50; the result names who is left for the next call. To look up the first N shortlisted people of this role's Results (for example \"find emails for 500 people\"), pass next_from_role N instead of people: the server picks the next 50 shortlisted people not yet looked up in Results order, and the result says how many are left; call again with the same N until none are left, without paging the list yourself. For every shortlisted person (all, everyone, 所有), pass next_from_role 5000: the server stops after the last person. People already looked up cost nothing and come back with their saved emails. Checks several contact sources one after another, each only for people still without an email, and reuses emails already found for this account. A source that already found nothing for someone, on any role, is never charged for them again (the summary counts people skipped this way as already_looked_up); pass recheck only when the recruiter explicitly asks to search those people again. A source with no credits left is skipped for the next one. Waits for the result (up to about four minutes); people whose lookup is still running then are counted as still_looking, and calling again for them reads that same lookup at no cost. Pass want work or personal when the recruiter asked for that kind of address: sources then keep going for anyone without one of that kind, and an address of the other kind is kept and counted as other_type_only, not found. An address a person published on their own saved profile goes in published_email with its kind; it is saved with origin profile, unchecked, and no source is paid for that person unless want names the other kind. Returns, per person, the emails found (type work or personal, the source's delivery check, e.g. DELIVERABLE, or null when unchecked, and owner: whose mailbox the judge reads it as) and what each source did, plus a summary. An address that may be wrong to send to carries notice: someone_else (the name is plainly another person's), unclear_name (a nickname or handle not clearly theirs), company (an employer's mailbox) or risky (the delivery check did not pass, e.g. catch-all). Each person's first address is the best one; every address stays usable, and the recruiter sees the notice before any send. Its results are the saved contacts. Does not send anything.",
+      "Find email addresses for candidates. Pass each person's name, LinkedIn URL and current company. An account looks up a limited number of new people per calendar month (UTC); people past it come back by name under over_monthly_limit, unpaid, with monthly_lookups {used, limit}. One call looks up the first 50; the result names who is left for the next call. To look up the first N people of this role's Results (for example \"find emails for 500 people\"), pass next_from_role N instead of people: the server picks the next 50 people not yet looked up in Results order, and the result says how many are left; call again with the same N until none are left, without paging the list yourself. For every person (all, everyone, 所有), pass next_from_role 5000: the server stops after the last person. People already looked up cost nothing and come back with their saved emails. Checks several contact sources one after another, each only for people still without an email, and reuses emails already found for this account. A source that already found nothing for someone, on any role, is never charged for them again (the summary counts people skipped this way as already_looked_up); pass recheck only when the recruiter explicitly asks to search those people again. A source with no credits left is skipped for the next one. Waits for the result (up to about four minutes); people whose lookup is still running then are counted as still_looking, and calling again for them reads that same lookup at no cost. Pass want work or personal when the recruiter asked for that kind of address: sources then keep going for anyone without one of that kind, and an address of the other kind is kept and counted as other_type_only, not found. An address a person published on their own saved profile goes in published_email with its kind; it is saved with origin profile, unchecked, and no source is paid for that person unless want names the other kind. Returns, per person, the emails found (type work or personal, the source's delivery check, e.g. DELIVERABLE, or null when unchecked, and owner: whose mailbox the judge reads it as) and what each source did, plus a summary. An address that may be wrong to send to carries notice: someone_else (the name is plainly another person's), unclear_name (a nickname or handle not clearly theirs), company (an employer's mailbox) or risky (the delivery check did not pass, e.g. catch-all). Each person's first address is the best one; every address stays usable, and the recruiter sees the notice before any send. Its results are the saved contacts. Does not send anything.",
     inputSchema: z.toJSONSchema(FindEmailsInput, { io: "input" }),
     readOnly: true,
     route: {
@@ -2573,10 +2573,13 @@ export class McpConnector implements ConnectorProvider {
         call.route!,
         "enrich_bulk",
       );
-      const { input, notShortlisted } = await shortlistedOnly(
+      // Every lookup connection of this account, so a person is never paid for twice.
+      const saved = await lookedUpContacts(this.prisma, context);
+      const { input, overMonthlyLimit, month } = await withinMonthlyLookups(
         this.prisma,
         context,
         FindEmailsInput.parse(call.args),
+        saved,
       );
       const { server } = assignment;
       if (server.endpoint !== FULLENRICH_MCP || server.transport !== "streamable_http")
@@ -2597,8 +2600,6 @@ export class McpConnector implements ConnectorProvider {
       const contactout = process.env.CONTACTOUT_API_KEY?.trim();
       const leadmagic = process.env.LEADMAGIC_API_KEY?.trim();
       redactions.push(...[fullenrich, contactout, leadmagic].filter((key): key is string => !!key));
-      // Every lookup connection of this account, so a person is never paid for twice.
-      const saved = await lookedUpContacts(this.prisma, context);
       const result = await findEmails(input, {
         fetch: safeFetch,
         signal: context.signal,
@@ -2607,7 +2608,10 @@ export class McpConnector implements ConnectorProvider {
         judge: this.options.judge,
         ...saved,
       });
-      if (notShortlisted.length) result.summary.not_shortlisted = notShortlisted;
+      if (overMonthlyLimit.length) {
+        result.summary.over_monthly_limit = overMonthlyLimit;
+        if (month) result.summary.monthly_lookups = month;
+      }
       yield {
         type: "result",
         data: redactConnectorPayload(

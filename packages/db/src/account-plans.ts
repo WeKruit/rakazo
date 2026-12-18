@@ -6,12 +6,18 @@ export interface AccountPlanUse {
   planId: string;
   planName: string;
   /** `mailboxes` includes the mailboxes the account pays for on top of its plan. */
-  limits: { mailboxes: number; contactedPeople: number | null; shortlist: number | null };
-  used: { mailboxes: number; contactedPeople: number; shortlist: number };
+  limits: {
+    mailboxes: number;
+    contactedPeople: number | null;
+    shortlist: number | null;
+    /** New people looked up per calendar month (UTC). */
+    emailLookups: number | null;
+  };
+  used: { mailboxes: number; contactedPeople: number; shortlist: number; emailLookups: number };
   purchasedMailboxes: number;
 }
 
-export type PlanLimit = "mailboxes" | "contactedPeople" | "shortlist";
+export type PlanLimit = "mailboxes" | "contactedPeople" | "shortlist" | "emailLookups";
 
 /** A write past the account's plan limit; its message is the facts, safe to show. */
 export class AccountPlanLimitError extends Error {
@@ -35,6 +41,7 @@ const LIMIT_WORDS: Record<PlanLimit, string> = {
   mailboxes: "sending addresses",
   contactedPeople: "people contacted",
   shortlist: "shortlisted people",
+  emailLookups: "new people's email lookups this month",
 };
 
 /**
@@ -62,6 +69,8 @@ export async function accountPlan(
       contactedPeople: number;
       shortlistedPeople: number;
       purchasedMailboxes: number;
+      emailLookupLimit: number | null;
+      emailLookups: number;
     }>
   >`SELECT * FROM public.rakazo_account_plan(${userId})`;
   // No row means the asking connection may not read this account, or its plan row is gone: never
@@ -74,11 +83,13 @@ export async function accountPlan(
       mailboxes: row.mailboxLimit + row.purchasedMailboxes,
       contactedPeople: row.contactedPeopleLimit,
       shortlist: row.shortlistLimit,
+      emailLookups: row.emailLookupLimit,
     },
     used: {
       mailboxes: row.mailboxes,
       contactedPeople: row.contactedPeople,
       shortlist: row.shortlistedPeople,
+      emailLookups: row.emailLookups,
     },
     purchasedMailboxes: row.purchasedMailboxes,
   };
@@ -162,6 +173,7 @@ export async function accountPlansOverview(
         mailboxLimit: true,
         contactedPeopleLimit: true,
         shortlistLimit: true,
+        emailLookupLimit: true,
       },
     }),
     poolMailboxCount(prisma),

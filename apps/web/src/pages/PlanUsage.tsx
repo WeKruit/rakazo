@@ -16,6 +16,7 @@ export function PlanUsage({ plan, onChanged }: { plan: Plan; onChanged?: () => v
     { key: "mailboxes", name: t`Sending addresses`, value: plan.mailboxes },
     { key: "contacted", name: t`People contacted`, value: plan.contactedPeople },
     { key: "shortlist", name: t`Shortlisted`, value: plan.shortlist },
+    { key: "emailLookups", name: t`Email lookups this month`, value: plan.emailLookups },
   ];
   return (
     <section

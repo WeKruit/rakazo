@@ -1723,6 +1723,7 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             mailboxLimit: true,
             contactedPeopleLimit: true,
             shortlistLimit: true,
+            emailLookupLimit: true,
           },
         });
       }),
@@ -6852,7 +6853,7 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           }),
           accountPlan(deps.prisma, context.actor.userId),
         ]);
-        const use = (limit: "mailboxes" | "contactedPeople" | "shortlist") => ({
+        const use = (limit: "mailboxes" | "contactedPeople" | "shortlist" | "emailLookups") => ({
           used: plan!.used[limit],
           limit: plan!.limits[limit],
         });
@@ -6864,6 +6865,7 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
                 mailboxes: use("mailboxes"),
                 contactedPeople: use("contactedPeople"),
                 shortlist: use("shortlist"),
+                emailLookups: use("emailLookups"),
               }
             : null,
         };
