@@ -34,7 +34,7 @@ describe("schedule_update", () => {
       ).toBe(false);
   });
 
-  it("finds a routine only in this bot's scope, and in a group only in its thread", async () => {
+  it("reaches any of the recruiter's routines by id, as the routines page does", async () => {
     const findFirst = vi.fn(async () => null);
     const deps = {
       prisma: { routine: { findFirst } },
@@ -46,19 +46,7 @@ describe("schedule_update", () => {
       code: "NOT_FOUND",
     });
     expect(findFirst).toHaveBeenCalledWith({
-      where: {
-        id: "r",
-        spaceId: "space",
-        userId: "owner",
-        botId: "bot",
-        threadId: "group-thread",
-      },
-    });
-    expect(
-      await updateScheduleFromTool(deps, { ...scope, groupId: null }, { routineId: "r" }),
-    ).toMatchObject({ code: "NOT_FOUND" });
-    expect(findFirst).toHaveBeenLastCalledWith({
-      where: { id: "r", spaceId: "space", userId: "owner", botId: "bot" },
+      where: { id: "r", spaceId: "space", userId: "owner", bot: { archivedAt: null } },
     });
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
     expect(deps.jobs.cancel).not.toHaveBeenCalled();
@@ -185,6 +173,16 @@ describe("isOneShotRoutineCron", () => {
 });
 
 describe("schedule tool persistence", () => {
+  const actor = {
+    spaceId: "ws-1",
+    userId: "user-1",
+    email: "user@example.test",
+    isDeploymentOwner: false,
+  };
+  const botAndThread = {
+    bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null })) },
+    thread: { findFirst: vi.fn(async () => ({ id: "thread-1" })) },
+  };
   it("creates routines with routine.created and enqueues wakeup", async () => {
     const append = vi.fn(async () => undefined);
     const enqueue = vi.fn(async () => undefined);
@@ -194,15 +192,14 @@ describe("schedule tool persistence", () => {
       nextRunAt: args.data.nextRunAt,
     }));
     const deps = {
-      prisma: { routine: { create } },
+      prisma: { routine: { create }, ...botAndThread },
       events: { append },
       jobs: { enqueue, cancel: vi.fn(async () => undefined) },
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
 
     const result = await createScheduleFromTool(deps, {
-      spaceId: "ws-1",
+      actor,
       botId: "bot-1",
-      userId: "user-1",
       threadId: "thread-1",
       name: "Morning joke",
       prompt: "Tell a joke",
@@ -241,6 +238,7 @@ describe("schedule tool persistence", () => {
           })),
           delete: remove,
         },
+        ...botAndThread,
       },
       events: {
         append: vi.fn(async () => {
@@ -251,9 +249,8 @@ describe("schedule tool persistence", () => {
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
 
     const result = await createScheduleFromTool(deps, {
-      spaceId: "ws-1",
+      actor,
       botId: "bot-1",
-      userId: "user-1",
       threadId: "thread-1",
       name: "Morning joke",
       prompt: "Tell a joke",
@@ -278,6 +275,7 @@ describe("schedule tool persistence", () => {
           })),
           delete: remove,
         },
+        ...botAndThread,
       },
       events: { append: vi.fn(async () => undefined) },
       jobs: {
@@ -289,16 +287,18 @@ describe("schedule tool persistence", () => {
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
 
     const result = await createScheduleFromTool(deps, {
-      spaceId: "ws-1",
+      actor,
       botId: "bot-1",
-      userId: "user-1",
       threadId: "thread-1",
       name: "Morning joke",
       prompt: "Tell a joke",
       schedule: { cron: "*/5 * * * *" },
     });
 
-    expect(result).toEqual({ error: "Could not schedule the reminder. Try again." });
+    expect(result).toEqual({
+      error: "Could not schedule the reminder. Try again.",
+      code: "SERVICE_UNAVAILABLE",
+    });
     expect(remove).toHaveBeenCalledWith({ where: { id: "routine-1" } });
   });
 
@@ -318,6 +318,7 @@ describe("schedule tool persistence", () => {
           }),
           update,
         },
+        ...botAndThread,
       },
       events: { append: vi.fn(async () => undefined) },
       jobs: {
@@ -329,16 +330,18 @@ describe("schedule tool persistence", () => {
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
 
     const result = await createScheduleFromTool(deps, {
-      spaceId: "ws-1",
+      actor,
       botId: "bot-1",
-      userId: "user-1",
       threadId: "thread-1",
       name: "Morning joke",
       prompt: "Tell a joke",
       schedule: { cron: "*/5 * * * *" },
     });
 
-    expect(result).toEqual({ error: "Could not schedule the reminder. Try again." });
+    expect(result).toEqual({
+      error: "Could not schedule the reminder. Try again.",
+      code: "SERVICE_UNAVAILABLE",
+    });
     expect(update).toHaveBeenCalledWith({
       where: { id: "routine-1" },
       data: { active: false, nextRunAt: null },
@@ -362,6 +365,7 @@ describe("schedule tool persistence", () => {
             throw new Error("deactivate failed");
           }),
         },
+        ...botAndThread,
       },
       events: { append: vi.fn(async () => undefined) },
       jobs: {
@@ -374,9 +378,8 @@ describe("schedule tool persistence", () => {
 
     await expect(
       createScheduleFromTool(deps, {
-        spaceId: "ws-1",
+        actor,
         botId: "bot-1",
-        userId: "user-1",
         threadId: "thread-1",
         name: "Morning joke",
         prompt: "Tell a joke",
@@ -385,7 +388,7 @@ describe("schedule tool persistence", () => {
     ).rejects.toThrow("deactivate failed");
   });
 
-  it("scopes group list and cancel to the current thread without narrowing DMs", async () => {
+  it("scopes list and cancel-by-name to the current thread without narrowing DMs", async () => {
     const findMany = vi.fn(async () => []);
     const findFirst = vi.fn(async () => null);
     const deps = {
@@ -414,24 +417,23 @@ describe("schedule tool persistence", () => {
     );
 
     const cancelled = await cancelScheduleFromTool(deps, {
+      actor,
       spaceId: "ws-1",
       botId: "bot-1",
       userId: "user-1",
       threadId: "group-thread-1",
-      routineId: "routine-1",
+      name: "Morning joke",
     });
     expect(cancelled).toEqual({ error: "Schedule not found." });
-    expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          spaceId: "ws-1",
-          botId: "bot-1",
-          userId: "user-1",
-          threadId: "group-thread-1",
-          id: "routine-1",
-        },
-      }),
-    );
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        spaceId: "ws-1",
+        botId: "bot-1",
+        userId: "user-1",
+        threadId: "group-thread-1",
+        name: "Morning joke",
+      },
+    });
 
     findMany.mockClear();
     await listSchedulesFromTool(deps, { spaceId: "ws-1", botId: "bot-1", userId: "user-1" });
@@ -441,18 +443,19 @@ describe("schedule tool persistence", () => {
       }),
     );
 
+    // By id, any of the recruiter's routines, as the routines page can remove it.
     findFirst.mockClear();
     await cancelScheduleFromTool(deps, {
+      actor,
       spaceId: "ws-1",
       botId: "bot-1",
       userId: "user-1",
+      threadId: "group-thread-1",
       routineId: "routine-1",
     });
-    expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { spaceId: "ws-1", botId: "bot-1", userId: "user-1", id: "routine-1" },
-      }),
-    );
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: "routine-1", spaceId: "ws-1", userId: "user-1" },
+    });
   });
 });
 

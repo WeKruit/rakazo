@@ -18,7 +18,6 @@ import {
   discoveryWarmJob,
   pollCloseJob,
   routineJobKey,
-  routineWakeupJob,
   SecretStoreUnavailableError,
 } from "@rakazo/adapter-kit";
 import type {
@@ -104,7 +103,6 @@ import {
   mapScratchpadItem,
   modelCredentialAuthKindsForSpace,
   modelCredentialDto,
-  nextRoutineDate as nextScheduleDate,
   PushSessionEndedError,
   parseModelSecret,
   persistPreparedSecret,
@@ -128,7 +126,6 @@ import {
   resolveBotWorkspacePath,
   revokeScreenControl,
   roleInterviews,
-  routineOptionError,
   sanitizeComposioError,
   savePushToken,
   scheduleComputerControlExpiry,
@@ -145,6 +142,8 @@ import {
   touchRunningComputer,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
   updateRoutine,
+  createRoutine,
+  removeRoutine,
   validateConnectedModelChoice,
   validateModelAuthAvailability,
   validateStoredModelAuth,
@@ -194,12 +193,8 @@ import {
   CALL_CLIENT_NONCE_PREFIX,
   clampCatalogThinkingLevel,
   containsSecret,
-  hasMixedOneShotSchedule,
-  isOneShotRoutineCrons,
-  nextRoutineWakeAt,
   promptTextForAttachments,
   resolveGroupTargetBotIds,
-  routineIntervalError,
   streamRecruitingOverview,
 } from "@rakazo/core";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -4826,87 +4821,17 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         });
       }),
       create: authed.routines.create.handler(async ({ context, input }) => {
-        if (hasMixedOneShotSchedule(input.crons)) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "A one-time schedule can't be combined with other schedules.",
-          });
+        try {
+          return mapRoutine(
+            await createRoutine(deps, context.actor, input, {
+              assertModel: (model) => assertRoutineModel(context.actor, model),
+            }),
+          );
+        } catch (error) {
+          if (error instanceof RoutineUpdateError)
+            throw new ORPCError(error.code, { message: error.message || undefined });
+          throw error;
         }
-        if (input.active && isOneShotRoutineCrons(input.crons)) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "One-shot schedules must be created from chat.",
-          });
-        }
-        const intervalError = routineIntervalError(input.crons, input.timezone);
-        if (intervalError) throw new ORPCError("BAD_REQUEST", { message: intervalError });
-        const bot = await repos.getBot(context.actor, input.botId);
-        if (input.threadId) {
-          const target = await deps.prisma.thread.findFirst({
-            where: {
-              id: input.threadId,
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              group: {
-                userId: context.actor.userId,
-                archivedAt: null,
-                members: { some: { botId: bot.id } },
-              },
-            },
-            select: { id: true },
-          });
-          if (!target) throw new ORPCError("NOT_FOUND");
-        }
-        await assertRoutineModel(context.actor, input);
-        const optionError = routineOptionError(input);
-        if (optionError) throw new ORPCError("BAD_REQUEST", { message: optionError });
-        // Validate every recurring cron even when inactive; @once and webhook-only have no next date.
-        let nextRunAt: Date | null =
-          input.active && input.recordTrigger
-            ? nextRoutineWakeAt({ ...input, recordTrigger: input.recordTrigger }, new Date())
-            : null;
-        if (input.crons.length > 0 && !isOneShotRoutineCrons(input.crons)) {
-          const computedNextRunAt = nextRoutineDate(input.crons, input.timezone);
-          nextRunAt = input.active ? computedNextRunAt : null;
-        }
-        const row = await deps.prisma.routine.create({
-          data: {
-            spaceId: context.actor.spaceId,
-            botId: input.botId,
-            userId: context.actor.userId,
-            threadId: input.threadId ?? null,
-            name: input.name,
-            prompt: input.prompt,
-            crons: input.crons,
-            timezone: input.timezone,
-            notify: input.notify,
-            active: input.active,
-            webhookEnabled: input.webhookEnabled,
-            githubEnabled: input.githubEnabled,
-            messageProvider: input.messageProvider,
-            modelProvider: input.modelProvider,
-            modelId: input.modelId,
-            thinkingLevel: input.thinkingLevel,
-            sessionMode: input.sessionMode,
-            condition: input.condition || null,
-            probeCommand: input.probeCommand || null,
-            recordTrigger: input.recordTrigger ?? null,
-            shared: input.shared ?? false,
-            nextRunAt,
-          },
-        });
-        const signalThreadId = row.threadId ?? bot.thread?.id;
-        if (signalThreadId) {
-          await deps.events.append({
-            spaceId: context.actor.spaceId,
-            threadId: signalThreadId,
-            botId: bot.id,
-            type: "routine.created",
-            payload: { name: row.name },
-          });
-        }
-        if (row.active && row.nextRunAt) {
-          await deps.jobs.enqueue(routineWakeupJob(row.id, row.nextRunAt));
-        }
-        return mapRoutine(row);
       }),
       update: authed.routines.update.handler(async ({ context, input }) => {
         try {
@@ -4928,12 +4853,12 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         mapRoutine(await createSharedRoutines(deps).add(context.actor, input)),
       ),
       remove: authed.routines.remove.handler(async ({ context, input }) => {
-        const existing = await deps.prisma.routine.findFirst({
-          where: { id: input.routineId, spaceId: context.actor.spaceId },
-        });
-        if (!existing) throw new IsolationError();
-        await deps.prisma.routine.delete({ where: { id: existing.id } });
-        await deps.jobs.cancel(routineJobKey(existing.id));
+        try {
+          await removeRoutine(deps, context.actor, input.routineId);
+        } catch (error) {
+          if (error instanceof RoutineUpdateError) throw new IsolationError();
+          throw error;
+        }
         return { ok: true as const };
       }),
       testRun: authed.routines.testRun.handler(async ({ context, input }) => {
@@ -8049,14 +7974,6 @@ async function persistModelCredential(
 
 function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason ?? new Error("Request cancelled");
-}
-
-function nextRoutineDate(crons: string[], timezone: string): Date {
-  try {
-    return nextScheduleDate(crons, timezone);
-  } catch {
-    throw new ORPCError("BAD_REQUEST", { message: "Enter a valid cron expression." });
-  }
 }
 
 /**
