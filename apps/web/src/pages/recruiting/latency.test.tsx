@@ -14,8 +14,9 @@ const listCandidates = vi.hoisted(() => vi.fn());
 const crmData = vi.hoisted(() => vi.fn());
 const correspondence = vi.hoisted(() => vi.fn());
 const roleCampaign = vi.hoisted(() => vi.fn());
+const sequenceDraft = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/rpc", () => ({
-  rpc: { recruiting: { listCandidates, crmData, correspondence, roleCampaign } },
+  rpc: { recruiting: { listCandidates, crmData, correspondence, roleCampaign, sequenceDraft } },
 }));
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -211,6 +212,31 @@ for (const [name, Tab] of Object.entries(tabs)) {
     expect(crmData).toHaveBeenCalled();
   });
 }
+
+it("SequenceTab reads the role's emails beside its campaign, not after it", async () => {
+  roleCampaign.mockImplementation(() =>
+    delayed(() => ({ status: "none", serverId: "server-1", campaign: null, leads: [] })),
+  );
+  sequenceDraft.mockImplementation(() =>
+    delayed(() => ({ roleId: "role-1", roleTitle: "Role", mailboxes: [], campaigns: [], campaign: null })),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
+  await act(async () => root.render(<SequenceTab {...props} crmTarget={target} />));
+  // Before any read has answered, the campaign and the role's emails are both asked for.
+  expect(roleCampaign).toHaveBeenCalledTimes(1);
+  expect(sequenceDraft).toHaveBeenCalledTimes(1);
+  expect(sequenceDraft.mock.calls[0]![0]).toMatchObject({ command: { operation: "read", roleId: "role-1" } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LATENCY);
+  });
+  expect(sequenceDraft).toHaveBeenCalledTimes(1);
+});
 
 it("discards a response issued before the read cache was cleared", async () => {
   const readCache = createRecruitingReadCache();
