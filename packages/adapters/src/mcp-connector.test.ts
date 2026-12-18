@@ -6498,7 +6498,9 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(sends(f)).toEqual([]);
       });
 
-      it("refuses to change the role's sequence once someone was emailed from it", async () => {
+      it("saves it once the role's emails have gone out, everyone else's email unchanged", async () => {
+        // Prod 12-18: asked to send one person their own first email in a role that had already
+        // emailed someone, the save was refused and the role changed every unsent person's email.
         for (const emailed of [
           (f: ReturnType<typeof fixture>) => {
             f.state.campaign.status = 2;
@@ -6508,15 +6510,27 @@ describe("local native Instantly campaign and lead tools", () => {
           },
         ]) {
           const { f, binding } = await roleWithSixteen();
+          f.state.campaign.sequences = [
+            { steps: [{ delay: 0, variants: [{ subject: "Hi", body: "<p>Hi {{firstName}}</p>" }] }] },
+          ];
           emailed(f);
-          const before = JSON.stringify(binding.state);
-          const events = await saveForAbe(f);
-          expect((events[0] as { message: string }).message).toBe(
-            "The email service's native_instantly_ensure_role_campaign failed. Abe Stone's own email was not saved and nothing was sent: this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved.",
-          );
-          expect(patches(f)).toEqual([]);
-          expect(JSON.stringify(binding.state)).toBe(before);
+          const out = f.result(await saveForAbe(f));
+          expect(out).toMatchObject({ ownEmailSavedFor: ["abe@x.test"] });
+          const writes = patches(f);
+          expect(writes[0]).toMatchObject({ path: "/api/v2/leads/lead-abe", body: { custom_variables: OWN_VARIABLES } });
+          expect(writes[1]).toMatchObject({
+            path: "/api/v2/leads/lead-0",
+            body: { custom_variables: { rk_subject: "Hi", rk_body: "Hi P0" } },
+          });
+          expect(writes.at(-1)).toMatchObject({ path: `/api/v2/campaigns/${CAMPAIGN}` });
+          expect(binding.state).toMatchObject({ drafts: { "abe@x.test": OWN } });
         }
+        // Someone already emailed keeps what they were sent.
+        const { f } = await roleWithSixteen();
+        f.state.campaignLeads[0]!.timestamp_last_contact = "2026-10-28T22:27:50.954Z";
+        const events = await saveForAbe(f);
+        expect((events[0] as { message: string }).message).toMatch(/already getting this role's emails/);
+        expect(patches(f)).toEqual([]);
       });
 
       it("refuses an unfillable variable, more than one step, or a person not yet added", async () => {

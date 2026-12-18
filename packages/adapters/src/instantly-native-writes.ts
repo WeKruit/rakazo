@@ -2654,13 +2654,6 @@ async function saveOwnEmail(
   if (binding.created !== true)
     throw new Error(askAbout(who, "this role's emails were set up outside this product"));
   const templated = isTemplated(campaign);
-  if (!templated && (campaign.status !== DRAFT || leads.some((lead) => lead.contacted)))
-    throw new Error(
-      askAbout(
-        who,
-        "this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved",
-      ),
-    );
   // Saving the email they already have changes nothing, even once it is sending.
   if (
     chosen.every((person) =>
@@ -2709,6 +2702,10 @@ async function saveOwnEmail(
     });
     if (!isTemplated(await rest("GET", `/campaigns/${binding.campaignId}`)))
       throw new Error("The mail service did not save the email, and nothing was sent.");
+    // A sending campaign can gain a lead while it switches: it gets the role's email too.
+    for (const lead of await allLeads(rest, binding.campaignId))
+      if (lead.id && !leads.some((old) => old.id === lead.id) && emailFor(next, lead))
+        await rest("PATCH", `/leads/${lead.id}`, { custom_variables: variablesOf(next, lead) });
   }
   return {
     campaignId: binding.campaignId,
