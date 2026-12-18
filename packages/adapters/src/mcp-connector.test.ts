@@ -6378,6 +6378,18 @@ describe("local native Instantly campaign and lead tools", () => {
         ]);
       });
 
+      it("reads the role's email back as editable on the page once a person has their own", async () => {
+        // Stage 12-18: the role's Email drafts page was read-only and showed the provider's fields.
+        const { f } = await roleWithSixteen();
+        await saveForAbe(f);
+        f.state.campaign.status = 1;
+        const draft = f.result(await f.run("get_role_draft", { role_id: "role-1" })) as {
+          campaign: { editable: boolean; steps: { subject: string; body: string }[] };
+        };
+        expect(draft.campaign.editable).toBe(true);
+        expect(draft.campaign.steps[0]).toMatchObject({ subject: "Hi", body: "Hello" });
+      });
+
       it("sends the saved email the card showed when the mail service still holds an older one", async () => {
         // Gate deb21fb1, stop-after-approve: the card was read from the mail service seconds
         // after a save and the check at approval read it again; three approved cards sent nothing.
