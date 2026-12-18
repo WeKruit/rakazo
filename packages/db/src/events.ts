@@ -1063,7 +1063,8 @@ export async function commitAnswerRunInput(
         ...(editedApprovalResult ? { result: editedApprovalResult } : {}),
       },
     });
-    if (answerText === "always") {
+    // A reply card shown before replies stopped taking a standing choice (2026-12-18) sends once.
+    if (answerText === "always" && pendingAsk.standingSend !== "reply") {
       // A send card's "don't ask again" covers this role and this kind of email only.
       const rule = pendingAsk.standingSend
         ? {
