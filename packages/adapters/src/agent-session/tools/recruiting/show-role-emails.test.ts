@@ -6,8 +6,15 @@ import { showSavedRoleEmails } from "./show-role-emails.js";
 const mocks = vi.hoisted(() => ({ turn: vi.fn(), publish: vi.fn() }));
 vi.mock("./turn.js", () => ({ loadTurn: mocks.turn }));
 vi.mock("../../run-projection.js", () => ({ publishMessage: mocks.publish }));
-const deps = {} as RecruitingToolDeps;
-const call = { operationId: "run", invocationId: "call-1" } as ToolCall;
+const findSender = vi.fn();
+const deps = {
+  prisma: { recruitingSendingMailbox: { findFirst: findSender } },
+} as unknown as RecruitingToolDeps;
+const call = {
+  operationId: "run",
+  invocationId: "call-1",
+  scope: { userId: "user", spaceId: "space" },
+} as ToolCall;
 const steps = [
   { subject: "Growth Marketing Lead, remote US", body: "Hi {{firstName}},\n\nFirst.", delay_days: 0 },
   { subject: "", body: "Following up.", delay_days: 3 },
@@ -21,7 +28,8 @@ beforeEach(() => {
   mocks.publish.mockResolvedValue({ id: "shown" });
 });
 
-it("shows the role's emails as saved, in order, from the role's mailbox", async () => {
+it("shows the role's emails as saved, in order, from the sender's name", async () => {
+  findSender.mockResolvedValue({ displayName: "Alex Morgan" });
   const shown = await showSavedRoleEmails(deps, call, { steps }, saved({
     created: true, adopted: false, eaccount: "sender@example.test",
   }));
@@ -29,7 +37,7 @@ it("shows the role's emails as saved, in order, from the role's mailbox", async 
   expect(mocks.publish.mock.calls[0]![3]).toEqual([
     {
       kind: "role_emails",
-      from: "sender@example.test",
+      from: "Alex Morgan",
       emails: [
         { subject: steps[0]!.subject, body: steps[0]!.body },
         { subject: "", body: "Following up.", daysAfter: 3 },
