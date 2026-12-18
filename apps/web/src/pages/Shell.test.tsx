@@ -6303,6 +6303,21 @@ it("keeps the top links on every role and the CRM role context in the open role'
   ).toBe("page");
 });
 
+it("keeps the To-do page at its own address and marks it in the navigation", async () => {
+  const view = await renderFeedbackShell("bot", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: "/app?view=todo",
+  });
+  const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
+  await vi.waitFor(() => {
+    const todo = [...nav.querySelectorAll("a")].find((item) => item.textContent?.startsWith("To-do"))!;
+    expect(todo.getAttribute("aria-current")).toBe("page");
+    expect(todo.getAttribute("href")).toBe("/app?view=todo");
+  });
+  expect(view.getPath()).toBe("/app?view=todo");
+});
+
 it("opens account Emails and Interview from an account page, not the bot conversation", async () => {
   await renderFeedbackShell("bot", undefined, {
     isDeploymentOwner: false,
