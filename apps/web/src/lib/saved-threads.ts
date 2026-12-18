@@ -12,7 +12,12 @@ export const SAVED_THREAD_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 /** A reopen replays at most this many missed events; a larger gap reads the whole thread. */
 export const SAVED_THREAD_REPLAY_EVENTS = 200;
 
-type SavedRow = { key: string; savedAt: number; snapshot: ThreadSnapshot };
+type SavedRow = {
+  key: string;
+  savedAt: number;
+  snapshot: ThreadSnapshot;
+  needsDraftRefresh?: boolean;
+};
 
 /** The small key-value surface the cache needs; IndexedDB in the browser, a Map in tests. */
 export type SavedStore<Row extends { key: string }> = {
@@ -37,9 +42,16 @@ export function savedThreadKey(
   ]);
 }
 
-/** What is kept: the conversation as shown, without credentials or the computer screen. */
+/** Predictive text requires a current grant. Card answers belong to their question. */
+export function withoutDraftPrediction(snapshot: ThreadSnapshot): ThreadSnapshot {
+  return snapshot.suggestion && !snapshot.suggestion.card
+    ? { ...snapshot, suggestion: undefined }
+    : snapshot;
+}
+
+/** What is kept: the conversation as shown, without credentials, predictions or the screen. */
 export function savedThreadSnapshot(snapshot: ThreadSnapshot): ThreadSnapshot {
-  const { computer: _computer, ...rest } = snapshot;
+  const { computer: _computer, ...rest } = withoutDraftPrediction(snapshot);
   return {
     ...rest,
     messages: snapshot.messages.map((message) => ({
@@ -56,7 +68,7 @@ export function savedThreadSnapshot(snapshot: ThreadSnapshot): ThreadSnapshot {
 export function createSavedThreads(store: SavedThreadStore | null, now = () => Date.now()) {
   const idle = (row: SavedRow) => now() - row.savedAt > SAVED_THREAD_IDLE_MS;
   return {
-    async read(key: string): Promise<ThreadSnapshot | null> {
+    async read(key: string): Promise<(ThreadSnapshot & { needsDraftRefresh?: true }) | null> {
       if (!store) return null;
       try {
         const row = await store.get(key);
@@ -65,7 +77,11 @@ export function createSavedThreads(store: SavedThreadStore | null, now = () => D
           await store.delete(key);
           return null;
         }
-        return row.snapshot;
+        // Older browser rows may still contain a prediction.
+        const snapshot = withoutDraftPrediction(row.snapshot);
+        return row.needsDraftRefresh || snapshot !== row.snapshot
+          ? { ...snapshot, needsDraftRefresh: true }
+          : snapshot;
       } catch {
         return null;
       }
@@ -73,7 +89,12 @@ export function createSavedThreads(store: SavedThreadStore | null, now = () => D
     async write(key: string, snapshot: ThreadSnapshot): Promise<void> {
       if (!store) return;
       try {
-        const row = { key, savedAt: now(), snapshot: savedThreadSnapshot(snapshot) };
+        const row = {
+          key,
+          savedAt: now(),
+          snapshot: savedThreadSnapshot(snapshot),
+          needsDraftRefresh: Boolean(snapshot.suggestion && !snapshot.suggestion.card),
+        };
         if (new TextEncoder().encode(JSON.stringify(row)).length > SAVED_THREAD_MAX_BYTES) {
           await store.delete(key);
           return;

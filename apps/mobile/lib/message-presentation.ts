@@ -1,6 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { isToolActivityBlock } from "@rakazo/core";
-import { MAX_QUOTABLE_SOURCE_LENGTH, visibleTextFromMarkdown } from "@rakazo/core/message-quote";
+import { visibleTextFromMarkdown } from "@rakazo/core/message-quote";
 
 export function isCenteredAgentEvent(blocks: readonly MessageBlock[]): boolean {
   return blocks.some(
@@ -86,8 +86,6 @@ const quotableSegmentsCache = new WeakMap<readonly MessageBlock[], Map<string, s
  * Text segments the reply-quote sheet offers for selection. Quotes derive
  * against the server's visible text, not the bubbles' typographer-rendered
  * glyphs — selecting straight `--` where the bubble drew `—` still validates.
- * A message past the server's source bound yields no segments: it cannot be
- * quoted, so the action must not be offered.
  */
 export function quotableMessageSegments(
   role: "user" | "bot" | "system",
@@ -96,14 +94,8 @@ export function quotableMessageSegments(
   const cached = quotableSegmentsCache.get(blocks)?.get(role);
   if (cached) return cached;
   const segments: string[] = [];
-  let sourceLength = 0;
   for (const block of blocks) {
     if (block.kind !== "text" || !block.text) continue;
-    sourceLength += block.text.length;
-    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) {
-      segments.length = 0;
-      break;
-    }
     const text = role === "user" ? block.text : visibleTextFromMarkdown(block.text);
     if (text.trim()) segments.push(text);
   }

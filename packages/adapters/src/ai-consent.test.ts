@@ -61,9 +61,9 @@ describe("mobile AI recipient disclosure", () => {
   });
 });
 
-it("requires a distinct grant for the disclosed recruiting history window", () => {
+it("requires a distinct grant for the native Claude session without reusing the legacy provider", () => {
   try {
-    vi.stubEnv("RAKAZO_REPLY_SUGGESTIONS", "openai");
+    vi.stubEnv("RAKAZO_REPLY_SUGGESTIONS", undefined);
     const draft = recruitingDraftModel()!;
     const chat = aiRecipient({
       use: "model",
@@ -71,9 +71,13 @@ it("requires a distinct grant for the disclosed recruiting history window", () =
       modelId: draft.model.id,
     });
     expect(draft.recipient.key).not.toBe(chat?.key);
-    expect(draft.recipient.detail).toContain("12");
+    expect(draft.recipient.detail).toContain("session context");
+    expect(draft.model.provider).toBe("anthropic");
+    expect(draft.recipient.detail).not.toContain("OpenAI");
     expect(draft.recipient.detail).toContain(draft.model.id);
     expect(recruitingDraftModel()?.recipient.key).toBe(draft.recipient.key);
+    vi.stubEnv("RAKAZO_REPLY_SUGGESTIONS", "openai");
+    expect(recruitingDraftModel()).toBeNull();
     vi.stubEnv("RAKAZO_REPLY_SUGGESTIONS", "off");
     expect(recruitingDraftModel()).toBeNull();
   } finally {

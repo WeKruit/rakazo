@@ -153,6 +153,7 @@ import {
   announceInterviewOutcome,
   WorkspacePathError,
   armStaleRoleCampaigns,
+  draftFeedbackId,
 } from "@rakazo/adapters";
 import type { CrmMembershipReads, CrmRoleListReads } from "@rakazo/adapters/recruiting-reads";
 import type { Auth, FirstPartySessionConfig, OidcConfig } from "@rakazo/auth";
@@ -441,6 +442,7 @@ import {
 } from "./thread-message-pages.js";
 import { withReplySources } from "./thread-reply-sources.js";
 import {
+  canReadReplyPrediction,
   listThreadBackgroundTasks,
   reactToThreadMessage,
   isRecruitingThreadTarget,
@@ -2994,6 +2996,19 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             } else if (await isBackgroundRun(deps.prisma, event.runId, backgroundRunCache)) {
               if (!shouldForwardBackgroundThreadEvent(event)) continue;
             }
+            if (
+              event.type === "thread.suggestion" &&
+              event.payload.card !== true &&
+              !(await canReadReplyPrediction(deps.prisma, context.actor, Date.parse(event.createdAt)))
+            )
+              continue;
+            // Tool receipts and read artifacts belong to the audit, never the conversation.
+            if (
+              event.type === "effect.recorded" ||
+              event.type === "effect.reconciled" ||
+              event.type === "recruiting.read"
+            )
+              continue;
             yield await projectRecruitingApprovalEvent(
               deps.prisma,
               context.actor,
@@ -3020,9 +3035,7 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
       }),
       reportDraftFeedback: authed.threads.reportDraftFeedback.handler(({ context, input }) => {
         // Count distinct suggestions across tabs and reloads without logging identity or text.
-        const suggestionId = createHash("sha256")
-          .update(JSON.stringify([context.actor.spaceId, context.actor.userId, input.messageId]))
-          .digest("hex");
+        const suggestionId = draftFeedbackId(context.actor, input.messageId);
         getLogger().info("client.draft.suggestion", {
           suggestionId,
           source: input.source,

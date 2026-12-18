@@ -4978,22 +4978,40 @@ describe("Composer", () => {
     expect(container?.querySelector("[data-testid='mention-chip']")?.textContent).toContain("Bob");
     expect(container?.textContent).not.toContain("Follow up");
   });
-  it.each(["Tab", " "])("fills a suggested draft with %j without sending", (key) => {
+  it.each([
+    ["Tab", "tab"],
+    [" ", "space"],
+    ["click", "button"],
+  ] as const)("fills an editable draft with %j and reports once without sending", async (key, method) => {
+    const { DraftFeedbackContext, createDraftFeedback } = await import("../components/DraftSuggestion");
     const onSend = vi.fn();
-    const textarea = renderComposer(onSend, { suggestion: "Find 20 more" });
-    expect(textarea.placeholder).toBe("Find 20 more");
-    act(() =>
-      textarea.dispatchEvent(
-        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-      ),
-    );
-    expect(textarea.value).toBe("Find 20 more");
-    expect(onSend).not.toHaveBeenCalled();
-    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    const report = vi.fn().mockResolvedValue({});
+    const feedback = createDraftFeedback("m1", "chat", report);
+    const suggestion = "Which matches have supporting evidence?";
+    renderComposer(onSend);
+    act(() => root?.render(
+      <DraftFeedbackContext.Provider value={feedback}>
+        <Composer {...composerProps} suggestion={suggestion} suggestionMessageId="m1" />
+      </DraftFeedbackContext.Provider>,
+    ));
+    const textarea = container!.querySelector("textarea")!;
+    expect(textarea.placeholder).toBe(suggestion);
     act(() => {
-      textarea.dispatchEvent(space);
+      if (key === "click") container!.querySelector<HTMLButtonElement>("button[aria-keyshortcuts]")!.click();
+      else textarea.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     });
+    expect(textarea.value).toBe(suggestion);
+    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    act(() => { textarea.dispatchEvent(space); });
     expect(space.defaultPrevented).toBe(false);
+    type(textarea, "Edited question");
+    expect(textarea.value).toBe("Edited question");
+    expect(onSend).not.toHaveBeenCalled();
+    const base = { messageId: "m1", source: "chat", field: "composer" };
+    expect(report.mock.calls).toEqual([
+      [{ ...base, action: "shown" }],
+      [{ ...base, action: "accepted", method }],
+    ]);
   });
 
   it("dismisses per message and never replaces an attachment or an accepted draft", () => {
@@ -5883,6 +5901,8 @@ describe("chat open latency with 300 ms reads", () => {
   };
   async function openSlowly(options: Parameters<typeof renderFeedbackShell>[2] = {}) {
     const view = await renderFeedbackShell("bot", undefined, { openFeedback: false, ...options });
+    // Only time the RPCs, including when this test starts with a cold chat bundle.
+    await act(async () => vi.dynamicImportSettled());
     vi.useFakeTimers();
     const get = shellApi.get.getMockImplementation()!;
     shellApi.get.mockImplementation(
@@ -5973,6 +5993,26 @@ describe("chat open latency with 300 ms reads", () => {
       { botId: "bot-2", cursor: 1 },
       expect.anything(),
     );
+  });
+
+  it("paints a saved chat but asks the server again for a previously predicted reply", async () => {
+    const view = await openSlowly();
+    vi.spyOn(savedThreads, "read").mockResolvedValue({
+      threadId: "thread-2",
+      botId: "bot-2",
+      cursor: 1,
+      olderCursor: null,
+      run: null,
+      messages: [sourcerReply],
+      needsDraftRefresh: true,
+    });
+    vi.mocked(rpc.threads.head).mockResolvedValue({ threadId: "thread-2", cursor: 1 });
+    await view.navigate("/app/bot-2");
+    expect(await msUntil("Sourcer found two leads")).toBe(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LATENCY * 2);
+    });
+    expect(shellApi.get).toHaveBeenCalledWith({ botId: "bot-2" }, expect.anything());
   });
 
   it("reads the whole saved chat again when too much changed", async () => {

@@ -1637,13 +1637,6 @@ describeJourneys("required product journeys", () => {
       instructions: "Be useful",
       notifyOnFinish: true,
     });
-    const secret = "test-openrouter-key-not-a-real-secret";
-    await rpc(app, cookie, "models/connect", {
-      provider: "openrouter",
-      apiKey: secret,
-      label: "hidden",
-      modelId: "openrouter/auto",
-    });
     await pinModel(app, cookie, bot.id);
     await sendAndWait(app, cookie, bot.id, exportAsk);
     const other = await rpc<Bot>(app, cookie, "bots/create", {
@@ -1652,6 +1645,15 @@ describeJourneys("required product journeys", () => {
       description: "",
       instructions: "",
       notifyOnFinish: true,
+    });
+    // bots/create waits for the new bot's introduction. Keep the emulator as the default
+    // until both introductions finish, then add the connection the export must exclude.
+    const secret = "test-openrouter-key-not-a-real-secret";
+    await rpc(app, cookie, "models/connect", {
+      provider: "openrouter",
+      apiKey: secret,
+      label: "hidden",
+      modelId: "openrouter/auto",
     });
     await pinModel(app, cookie, other.id);
     await sendAndWait(app, cookie, other.id, otherAsk);
