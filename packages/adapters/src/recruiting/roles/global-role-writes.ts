@@ -8,8 +8,6 @@ const ROLE_CAMPAIGN_WRITES = new Set([
   "native_instantly_change_role_emails",
   "native_instantly_send_test_email",
   "native_instantly_email_interview_guests",
-  "native_instantly_update_role_draft",
-  "native_instantly_clone_role_draft",
   "native_instantly_add_leads",
   "native_instantly_add_shortlist_leads",
 ]);

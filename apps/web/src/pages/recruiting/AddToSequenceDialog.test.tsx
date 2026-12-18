@@ -40,7 +40,7 @@ it("pages saved choices, previews actual steps and preserves cancel without enro
     .mockResolvedValueOnce({ roles: [], items: [], nextCursor: "second" })
     .mockResolvedValue({
       roles: [{ id: "role-two", groupId: "group-two", title: "Role Two" }],
-      items: [{ roleId: "role-two", campaigns: [{ serverId: "source", campaign }] }],
+      items: [{ roleId: "role-two", campaign: { serverId: "source", campaign } }],
       nextCursor: null,
     });
   api.sequenceDraft.mockResolvedValue({
@@ -92,7 +92,6 @@ it("pages saved choices, previews actual steps and preserves cancel without enro
       operation: "read",
       roleId: "role-two",
       serverId: "source",
-      campaignId: "sequence-two",
     },
   });
   expect(onContinue).not.toHaveBeenCalled();
@@ -119,7 +118,7 @@ it("previews retained rich variants without making editable steps or executing m
   };
   api.accountView.mockResolvedValue({
     roles: [{ id: "role", groupId: "group", title: "Engineer" }],
-    items: [{ roleId: "role", campaigns: [{ serverId: "source", campaign }] }],
+    items: [{ roleId: "role", campaign: { serverId: "source", campaign } }],
     nextCursor: null,
   });
   api.sequenceDraft.mockResolvedValue({

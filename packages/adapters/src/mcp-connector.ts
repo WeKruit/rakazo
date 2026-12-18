@@ -2339,11 +2339,7 @@ export class McpConnector implements ConnectorProvider {
       // cannot undo a saved draft; the send boundary verifies it again before releasing outreach.
       if (
         enableReplyPush &&
-        [
-          "native_instantly_ensure_role_campaign",
-          "native_instantly_create_role_draft",
-          "native_instantly_clone_role_draft",
-        ].includes(call.route!.toolName)
+        call.route!.toolName === "native_instantly_ensure_role_campaign"
       ) {
         const saved = result as { campaignId?: string; campaign?: { id?: string } | null };
         const id = saved?.campaignId ?? saved?.campaign?.id;

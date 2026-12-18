@@ -75,6 +75,7 @@ export function SequenceEditor({
   const [composerOpen, setComposerOpen] = useState(true);
   const [composerWidth, setComposerWidth] = useState(300);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [confirmChange, setConfirmChange] = useState(false);
   const epoch = useRef(0);
   const nonceScope = JSON.stringify([userId, spaceId, roleId, serverId, "create"]);
   const clientNonce = useMemo(() => sequenceDraftNonce(nonceScope), [nonceScope]);
@@ -118,7 +119,6 @@ export function SequenceEditor({
           operation: "read",
           roleId,
           serverId,
-          ...(expectedCampaignId ? { campaignId: expectedCampaignId } : {}),
         }),
       )
       .then((result) => {
@@ -150,8 +150,14 @@ export function SequenceEditor({
     setSaved(false);
     setDirty(true);
   };
-  const save = async (operation: "create" | "save" | "pause") => {
+  // Once sending has started, a change reaches people not yet emailed: the recruiter confirms it.
+  const sending = Boolean(data?.campaign && data.campaign.status !== 0);
+  const save = async (operation: "create" | "save" | "pause", confirmed = false) => {
     if (!draft || busy || mismatch || (operation !== "pause" && !editable)) return;
+    if (operation === "save" && sending && !confirmed) {
+      setConfirmChange(true);
+      return;
+    }
     const current = epoch.current;
     setBusy(true);
     setError(false);
@@ -168,6 +174,7 @@ export function SequenceEditor({
                 campaignId: data!.campaign!.id,
                 draft,
                 expectedRevision: draftRevision.current!,
+                ...(sending ? { confirmChange: true as const } : {}),
               }
             : { operation, roleId, serverId, campaignId: data!.campaign!.id };
       const result = await execute(input);
@@ -593,7 +600,7 @@ export function SequenceEditor({
                               <Input
                                 id={`${formId}-subject-${index}`}
                                 name={`subject-${index}`}
-                                required
+                                required={index === 0}
                                 maxLength={500}
                                 autoComplete="off"
                                 value={step.subject}
@@ -725,6 +732,33 @@ export function SequenceEditor({
           </Button>
         </footer>
       ) : null}
+      <AlertDialog open={confirmChange} onOpenChange={setConfirmChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <Trans>Change emails that are already sending?</Trans>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <Trans>
+                People not yet reached get the new version. Emails already sent stay as they were.
+              </Trans>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              <Trans>Keep editing</Trans>
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmChange(false);
+                void save("save", true);
+              }}
+            >
+              <Trans>Change emails</Trans>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={confirmExit} onOpenChange={setConfirmExit}>
         <AlertDialogContent>
           <AlertDialogHeader>

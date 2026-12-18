@@ -2,7 +2,8 @@ import { z } from "zod";
 import { RecruitingBriefDraftSchema, RecruitingCampaignDetailsSchema } from "./recruiting.js";
 
 export const RecruitingSequenceStepSchema = z.strictObject({
-  subject: z.string().min(1).max(500),
+  /** Same rule as the agent's emails: a blank follow-up subject replies in the first email's thread. */
+  subject: z.string().max(500),
   body: z.string().min(1).max(20_000),
   delay_days: z.number().int().min(0).max(366),
 });
@@ -15,7 +16,7 @@ export const RecruitingSequenceDraftSchema = z.strictObject({
 });
 const Scope = z.strictObject({ roleId: z.string().min(1), serverId: z.string().min(1) });
 export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
-  Scope.extend({ operation: z.literal("read"), campaignId: z.uuid().optional() }),
+  Scope.extend({ operation: z.literal("read") }),
   Scope.extend({
     operation: z.literal("create"),
     clientNonce: z.string().min(1).max(200),
@@ -26,6 +27,8 @@ export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
     expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
     campaignId: z.uuid(),
     draft: RecruitingSequenceDraftSchema,
+    /** The recruiter confirmed on the page that the change goes to everyone not reached yet. */
+    confirmChange: z.literal(true).optional(),
   }),
   Scope.extend({ operation: z.literal("pause"), campaignId: z.uuid() }),
   Scope.extend({ operation: z.literal("preview_send_now"), campaignId: z.uuid() }),
@@ -42,12 +45,6 @@ export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
     campaignId: z.uuid(),
     email: z.email(),
     response: z.enum(["none", "interested", "not_interested"]),
-  }),
-  Scope.extend({
-    operation: z.literal("clone"),
-    clientNonce: z.string().min(1).max(200),
-    campaignId: z.uuid(),
-    name: z.string().trim().min(1).max(200),
   }),
 ]);
 export type RecruitingSequenceInput = z.infer<typeof RecruitingSequenceInputSchema>;
@@ -82,7 +79,6 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
   roleTitle: z.string(),
   roleBrief: RecruitingBriefDraftSchema.nullable().optional(),
   mailboxes: z.array(z.string()),
-  unconfirmedDrafts: z.number().int().nonnegative().optional(),
   campaigns: z.array(z.strictObject({ id: z.uuid(), name: z.string() })).optional(),
   /** The role's email saved before any sending mailbox existed; it becomes the campaign's. */
   savedEmail: z.array(RecruitingSequenceStepSchema).optional(),
