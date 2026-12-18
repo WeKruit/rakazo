@@ -742,3 +742,5 @@ that repeats into the existing line instead of adding another.
 - 2026-12-18: reply routing trusted Instantly's thread_id as the real mail thread, but it is per campaign and lead (its prefix is the campaign's), so a reply to one role's letter came back on an older role's thread and campaign. Rule: read the provider's docs on what an id means before using it as proof; when a provider says a field is its own guess, route by our own records.
 
 - 2026-12-18: a role asked to send one person their own first email was refused by ensure_role_campaign once the role had emailed anyone, so it changed the role's email for everyone not yet emailed (a role-wide card before the one-person card). Rule: when a tool refuses a reasonable ask, the agent falls back to a broader operation; make the narrow operation work instead of refusing.
+
+- 2026-12-18: A sentence asking the model to think after tool results (#2578) did not stop English self-notes after a tool error (0/2 on stage): notes written after a tool result are working notes, so the chat shows only the opening line and the final answer; don't steer what the display should decide.

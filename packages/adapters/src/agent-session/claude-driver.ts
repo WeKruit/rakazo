@@ -331,6 +331,8 @@ async function runClaudeQuery(
   let replyOutput: unknown;
   let askedThisTurn = false;
   const shownLive = new Set<string>();
+  // A tool ran in this turn: later text is the agent's working notes (user decision 2026-12-18).
+  let workedThisTurn = false;
   // Live words wait for the next block of their model response: words that response ends with a
   // StructuredOutput call are that reply's own text, and the reply posts its message instead
   // (stage 12-17: a response wrote "StructuredOutput" as text before the call).
@@ -1541,7 +1543,7 @@ async function runClaudeQuery(
         : []),
       ...(endpoint.recruiting
         ? [
-            `When a message the recruiter typed starts the turn, in a role's conversation or in Kruit's main chat, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
+            `When a message the recruiter typed starts the turn, in a role's conversation or in Kruit's main chat, what you write before your first tool call appears in their chat at once, exactly as written; text you write after a tool result stays in your working notes, which the recruiter does not see; your final answer is shown when you finish. On other turns only your final answer shows; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Write what the recruiter sees in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. Put everything the recruiter needs from the work (people found, a count reached, a step that failed and what you did instead) in the final answer. Do not repeat facts or questions the recruiter already has.`,
           ]
         : []),
       ...(endpoint.recruiting ? [
@@ -2084,13 +2086,15 @@ async function runClaudeQuery(
             lastAnswer = { uuid: m.uuid, text };
             if (!toolStep) closingText = lastAnswer;
             // On a message the recruiter typed, in a role's conversation or Kruit's main chat, they
-            // see the agent's words as it works, as in Claude Code (user decisions 2026-12-11 and
-            // 2026-12-15). A request Kruit forwarded, notices, resumes, and mail and send-card turns
-            // show their answer alone.
+            // see the agent's opening words at once (user decisions 2026-12-11 and 2026-12-15).
+            // Text written after a tool result is the agent's working notes, kept like thinking;
+            // the turn's answer shows at its result (user decision 2026-12-18: stage notes such as
+            // "Try adding as a lead directly." followed a tool error). A request Kruit forwarded,
+            // notices, resumes, and mail and send-card turns show their answer alone.
             const input = run.input;
             const recruiterTurn = isRecruiterMessage(input);
             if (
-              (!endpoint.recruiting || recruiterTurn) &&
+              (!endpoint.recruiting || (recruiterTurn && !workedThisTurn)) &&
               !activeMailInput() &&
               !(input?.kind === "cardAnswer" && input.payload.effectId)
             ) {
@@ -2104,6 +2108,7 @@ async function runClaudeQuery(
               }
             }
           }
+          if (toolStep) workedThisTurn = true;
         }
         if (m.type !== "result") continue;
         const resultAt = lastActivity;
@@ -2128,6 +2133,7 @@ async function runClaudeQuery(
         askedThisTurn = false;
         choiceSentBack = undefined;
         shownLive.clear();
+        workedThisTurn = false;
         settling = true;
         const id = run.id;
         let error =
