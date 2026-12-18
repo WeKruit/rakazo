@@ -122,9 +122,11 @@ describe("recruiting tool budget", () => {
       // choice card fills with Tab, Space or a tap (#2466, user's stage request 12-16).
       // +100 (12-16): recruiting_candidates today gives Kruit the Today list read back (#2471 took
       // it with the reminder writes) for its weekday watch (user card 12-16: watch on by default).
-      // +630 (12-18): recruiting_reminders mark_handled / clear_failed_send, the Today list's
+      // +520 (12-18): recruiting_reminders mark_handled / clear_failed_send, the Today list's
       // Mark handled and dismiss writes (UI-chat parity K14, agent-parity.ts).
-      expect(chars).toBeLessThanOrEqual(102_180);
+      // +320 (12-18): schedule_update runNow, the routines page's Run now (UI-chat parity K14),
+      // with room for #2571's reply_options (+105 on the merged tree).
+      expect(chars).toBeLessThanOrEqual(102_500);
     },
   );
 });

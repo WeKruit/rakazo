@@ -58,7 +58,7 @@ export const AGENT_PARITY: Record<string, AgentParity> = {
   "recruiting.overview": "read",
   "recruiting.roleCandidates": "read",
   "recruiting.crmSync": {
-    gap: "the page's Sync to CRM (syncRecruitingCrm) has no agent tool; recruiting_crm_import imports one person",
+    pageOnly: "no page calls it; the CRM pull runs on its own (recruiting-crm-autosync.ts)",
   },
   "recruiting.fillRoleProfiles": { pageOnly: "maintenance backfill with no page caller" },
   "recruiting.listCandidateSources": "read",
@@ -106,7 +106,7 @@ export const AGENT_PARITY: Record<string, AgentParity> = {
   "routines.addShared": {
     pageOnly: "adds a routine another member shared; chat has no share list",
   },
-  "routines.testRun": { gap: "the page's Run now has no agent tool" },
+  "routines.testRun": { tool: "schedule_update", operation: "runNow" },
   "standingChoices.list": "read",
   "standingChoices.remove": { tool: "standing_choices", operation: "remove" },
   "standingChoices.savePreferences": { tool: "memory" },

@@ -10,10 +10,12 @@ import {
   routineIntervalError,
 } from "@rakazo/core";
 import type { PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
+import { IsolationError, lockOwnedGroup } from "@rakazo/db";
 import type { z } from "zod";
+import { submitRoutineInput } from "./agent-session/routine-input.js";
 
 // Routine writes. The routine editor (`routines.*`) and the agent's schedule tools
-// (schedule-tools.ts) both create, update and remove routines through these, so a reminder set in
+// (schedule-tools.ts) both create, update, remove and run routines now through these, so a reminder set in
 // chat and one set on the page pass the same checks and write the same row and job.
 // Update checks every setting against the routine's current row and writes only if it is unchanged.
 
@@ -501,4 +503,72 @@ export function nextRoutineDate(crons: string[], timezone: string): Date {
   if (!next)
     throw new RoutineUpdateError("BAD_REQUEST", { message: "Enter a valid cron expression." });
   return next;
+}
+
+/**
+ * Run one of the actor's routines once, now: its prompt goes into its agent's session in its
+ * conversation, the same input a scheduled wake submits. A repeated `clientNonce` submits nothing.
+ */
+export async function runRoutineNow(
+  deps: RoutineDeps,
+  actor: Actor,
+  input: { routineId: string; clientNonce?: string | undefined },
+): Promise<void> {
+  const routine = await deps.prisma.routine.findFirst({
+    where: { id: input.routineId, spaceId: actor.spaceId, userId: actor.userId },
+  });
+  if (!routine) throw new IsolationError();
+  const bot = await deps.prisma.bot.findFirst({
+    where: { id: routine.botId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+    include: { thread: true },
+  });
+  if (!bot?.thread) throw new IsolationError();
+  const targetThread = routine.threadId
+    ? await deps.prisma.thread.findFirst({
+        where: {
+          id: routine.threadId,
+          spaceId: actor.spaceId,
+          OR: [
+            { botId: bot.id },
+            { group: { archivedAt: null, members: { some: { botId: bot.id } } } },
+          ],
+        },
+        select: { id: true, groupId: true },
+      })
+    : bot.thread;
+  if (!targetThread) throw new RoutineUpdateError("NOT_FOUND");
+  const threadId = targetThread.id;
+  const submitted = await deps.prisma.$transaction(async (tx) => {
+    if (targetThread.groupId) {
+      await lockOwnedGroup(tx, actor, targetThread.groupId);
+      const group = await tx.chatGroup.findFirst({
+        where: {
+          id: targetThread.groupId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          archivedAt: null,
+          thread: { id: threadId },
+          members: { some: { botId: bot.id, bot: { archivedAt: null } } },
+        },
+        select: { id: true },
+      });
+      if (!group) throw new IsolationError();
+    }
+    const model = await tx.routine.findUnique({
+      where: { id: routine.id },
+      select: { modelProvider: true, modelId: true, thinkingLevel: true },
+    });
+    if (!model) throw new IsolationError();
+    return submitRoutineInput(tx, {
+      routineId: routine.id,
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      threadId,
+      botId: bot.id,
+      prompt: routine.prompt,
+      model,
+      ...(input.clientNonce ? { wakeKey: `routine-test:${input.clientNonce}` } : {}),
+    });
+  });
+  if (submitted) await deps.events.wakeSessions([submitted.sessionId]);
 }

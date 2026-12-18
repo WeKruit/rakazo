@@ -318,7 +318,12 @@ describe("a candidate question the agent cannot answer", () => {
       properties: { body: {} },
       required: ["body"],
     });
-    expect(schema.required).toEqual(["body", "open_questions", "instructions_to_assistant"]);
+    expect(schema.required).toEqual([
+      "body",
+      "open_questions",
+      "instructions_to_assistant",
+      "reply_options",
+    ]);
     expect(withoutOpenQuestions(schema).required).toEqual(["body"]);
     expect(
       takeOpenQuestions({ body: "Hi", open_questions: ["Is relocation paid?", " ", 3] }),

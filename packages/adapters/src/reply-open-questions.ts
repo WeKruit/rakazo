@@ -17,7 +17,7 @@ export const REPLY_OPTIONS = "reply_options";
 const MAX_REPLY_OPTIONS = 4;
 
 const REPLY_OPTIONS_DESCRIPTION =
-  "Leave out when one reply fits. When what to write turns on a decision only the recruiter can make (one of the open_questions, or anything else not settled by their words or the role's saved memory), 2 to 4 ways of answering, each a short label naming the decision in the recruiter's language and the complete reply text for it, written as it would be sent. The body you send is one of them, the one you recommend. The reply card shows every option in full; the recruiter picks one, may edit it, and sends.";
+  "[] when one reply fits. When what to write turns on something only the recruiter can decide and has not decided (one of the open_questions, or anything else the recruiter's words in this conversation and the role's saved memory leave open, including a decision they said is still open), 2 to 4 ways of answering, each a short label naming the decision in the recruiter's language and the complete reply text for it, written as it would be sent. The body you send is one of them, the one you recommend. The reply card shows every option in full; the recruiter picks one, may edit it, and sends.";
 
 const DESCRIPTION =
   "Each question in the candidate's email that neither the recruiter's own words in this conversation nor the role's saved memory answers (pay beyond the saved range, relocation, visa, remote days, client name, start date, process, anything else), quoted in the candidate's words; [] when the reply answers every question from those. The reply card shows these to the recruiter so they can answer before sending: never answer one from a guess.";
@@ -41,7 +41,6 @@ export function withOpenQuestions(schema: Record<string, unknown>): Record<strin
       },
       [REPLY_OPTIONS]: {
         type: "array",
-        minItems: 2,
         maxItems: MAX_REPLY_OPTIONS,
         items: {
           type: "object",
@@ -56,9 +55,13 @@ export function withOpenQuestions(schema: Record<string, unknown>): Record<strin
       },
     },
     required: [
-      ...required.filter((name) => name !== OPEN_QUESTIONS && name !== INSTRUCTIONS_TO_ASSISTANT),
+      ...required.filter(
+        (name) =>
+          name !== OPEN_QUESTIONS && name !== INSTRUCTIONS_TO_ASSISTANT && name !== REPLY_OPTIONS,
+      ),
       OPEN_QUESTIONS,
       INSTRUCTIONS_TO_ASSISTANT,
+      REPLY_OPTIONS,
     ],
   };
 }
@@ -80,7 +83,10 @@ export function withoutOpenQuestions(schema: Record<string, unknown>): Record<st
     ...(Array.isArray(schema.required)
       ? {
           required: (schema.required as string[]).filter(
-            (name) => name !== OPEN_QUESTIONS && name !== INSTRUCTIONS_TO_ASSISTANT,
+            (name) =>
+              name !== OPEN_QUESTIONS &&
+              name !== INSTRUCTIONS_TO_ASSISTANT &&
+              name !== REPLY_OPTIONS,
           ),
         }
       : {}),

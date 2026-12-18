@@ -436,6 +436,7 @@ function formatApprovalDetail(
     if (args.active !== undefined) lines.push(`Status: ${args.active ? "Active" : "Paused"}`);
     if (args.notify !== undefined) lines.push(`Notifications: ${args.notify ? "On" : "Off"}`);
     if (args.runAt !== undefined) lines.push(`Run at: ${args.runAt}`);
+    if (args.runNow === true) lines.push("Run now: Yes");
     return lines.join("\n");
   }
   if (toolName === "recruiting_shortlist")

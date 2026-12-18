@@ -13,6 +13,7 @@ import {
   createRoutine,
   RoutineUpdateError,
   removeRoutine,
+  runRoutineNow,
   updateRoutine,
 } from "./routine-update.js";
 
@@ -213,9 +214,18 @@ export async function updateScheduleFromTool(
 ) {
   const parsed = ScheduleUpdateToolInputSchema.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.message };
+  const { runNow, ...edit } = parsed.data;
   try {
-    const row = await updateRoutine(deps, scope.actor, parsed.data);
+    const row =
+      Object.keys(edit).length > 1 || !runNow
+        ? await updateRoutine(deps, scope.actor, edit)
+        : await deps.prisma.routine.findFirst({
+            where: { id: edit.routineId, spaceId: scope.actor.spaceId, userId: scope.actor.userId },
+          });
+    if (!row) return { error: "Schedule not found.", code: "NOT_FOUND" as const };
+    if (runNow) await runRoutineNow(deps, scope.actor, { routineId: row.id });
     return {
+      ...(runNow ? { ranNow: true } : {}),
       ok: true as const,
       routineId: row.id,
       name: row.name,

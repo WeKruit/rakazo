@@ -136,7 +136,6 @@ import {
   serializeModelSecret,
   stopBackgroundTask,
   stopRuns,
-  submitRoutineInput,
   takeoverLeaseMs,
   toComputerRef,
   touchRunningComputer,
@@ -144,6 +143,7 @@ import {
   updateRoutine,
   createRoutine,
   removeRoutine,
+  runRoutineNow,
   validateConnectedModelChoice,
   validateModelAuthAvailability,
   validateStoredModelAuth,
@@ -4862,64 +4862,12 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         return { ok: true as const };
       }),
       testRun: authed.routines.testRun.handler(async ({ context, input }) => {
-        const routine = await deps.prisma.routine.findFirst({
-          where: {
-            id: input.routineId,
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-          },
-        });
-        if (!routine) throw new IsolationError();
-        const bot = await repos.getBot(context.actor, routine.botId);
-        if (!bot.thread) throw new IsolationError();
-        const targetThread = routine.threadId
-          ? await deps.prisma.thread.findFirst({
-              where: {
-                id: routine.threadId,
-                spaceId: context.actor.spaceId,
-                OR: [
-                  { botId: bot.id },
-                  { group: { archivedAt: null, members: { some: { botId: bot.id } } } },
-                ],
-              },
-              select: { id: true, groupId: true },
-            })
-          : bot.thread;
-        if (!targetThread) throw new ORPCError("NOT_FOUND");
-        const threadId = targetThread.id;
-        const submitted = await deps.prisma.$transaction(async (tx) => {
-          if (targetThread.groupId) {
-            await lockOwnedGroup(tx, context.actor, targetThread.groupId);
-            const group = await tx.chatGroup.findFirst({
-              where: {
-                id: targetThread.groupId,
-                spaceId: context.actor.spaceId,
-                userId: context.actor.userId,
-                archivedAt: null,
-                thread: { id: threadId },
-                members: { some: { botId: bot.id, bot: { archivedAt: null } } },
-              },
-              select: { id: true },
-            });
-            if (!group) throw new IsolationError();
-          }
-          const model = await tx.routine.findUnique({
-            where: { id: routine.id },
-            select: { modelProvider: true, modelId: true, thinkingLevel: true },
-          });
-          if (!model) throw new IsolationError();
-          return submitRoutineInput(tx, {
-            routineId: routine.id,
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            threadId,
-            botId: bot.id,
-            prompt: routine.prompt,
-            model,
-            ...(input.clientNonce ? { wakeKey: `routine-test:${input.clientNonce}` } : {}),
-          });
-        });
-        if (submitted) await deps.events.wakeSessions([submitted.sessionId]);
+        try {
+          await runRoutineNow(deps, context.actor, input);
+        } catch (error) {
+          if (error instanceof RoutineUpdateError) throw new ORPCError(error.code);
+          throw error;
+        }
         return { ok: true as const };
       }),
     },

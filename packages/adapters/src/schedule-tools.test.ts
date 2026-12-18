@@ -2,7 +2,7 @@ import { DisabledBuiltinToolsSchema, ScheduleUpdateToolInputSchema } from "@raka
 import { ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "./builtin-tools.js";
-import { routineOptionError } from "./routine-update.js";
+import { routineOptionError, runRoutineNow } from "./routine-update.js";
 import {
   cancelScheduleFromTool,
   compactScheduleInput,
@@ -13,6 +13,11 @@ import {
   resolveScheduleTiming,
   updateScheduleFromTool,
 } from "./schedule-tools.js";
+
+vi.mock("./routine-update.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./routine-update.js")>()),
+  runRoutineNow: vi.fn(async () => undefined),
+}));
 
 describe("schedule_update", () => {
   const actor = {
@@ -102,6 +107,59 @@ describe("schedule_update", () => {
     });
     expect(cancel).toHaveBeenCalledWith("routine:routine");
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("schedule_update runNow", () => {
+  const actor = { spaceId: "space", userId: "owner", email: "", isDeploymentOwner: false };
+  const scope = { actor, botId: "bot", threadId: "thread", groupId: null };
+
+  it("runs the recruiter's own routine once through the page's Run now, without editing it", async () => {
+    const row = {
+      id: "routine",
+      name: "Replies",
+      prompt: "Check replies",
+      crons: ["0 9 * * 1-5"],
+      timezone: "UTC",
+      active: false,
+      notify: true,
+      nextRunAt: null,
+    };
+    const findFirst = vi.fn(async () => row);
+    const update = vi.fn();
+    const deps = {
+      prisma: { routine: { findFirst, update } },
+      events: { append: vi.fn() },
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
+    } as unknown as Parameters<typeof updateScheduleFromTool>[0];
+    expect(
+      await updateScheduleFromTool(deps, scope, { routineId: "routine", runNow: true }),
+    ).toMatchObject({
+      ok: true,
+      ranNow: true,
+      active: false,
+    });
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: "routine", spaceId: "space", userId: "owner" },
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect(runRoutineNow).toHaveBeenCalledWith(deps, actor, { routineId: "routine" });
+  });
+
+  it("runs nothing for a routine that is not the recruiter's", async () => {
+    vi.mocked(runRoutineNow).mockClear();
+    const deps = {
+      prisma: { routine: { findFirst: vi.fn(async () => null) } },
+      events: { append: vi.fn() },
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
+    } as unknown as Parameters<typeof updateScheduleFromTool>[0];
+    expect(await updateScheduleFromTool(deps, scope, { routineId: "other", runNow: true })).toEqual(
+      {
+        error: "Schedule not found.",
+        code: "NOT_FOUND",
+      },
+    );
+    expect(runRoutineNow).not.toHaveBeenCalled();
   });
 });
 
