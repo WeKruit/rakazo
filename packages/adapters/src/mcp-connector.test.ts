@@ -5263,7 +5263,13 @@ describe("local native Instantly campaign and lead tools", () => {
     const f = fixture();
     f.state.accounts = [];
     const steps = [{ subject: "Hi {{firstName}}", body: "A role for you", delay_days: 0 }];
-    const saved = f.result(await f.run("ensure_role_campaign", { role_id: "role-1", steps }));
+    const saved = f.result(
+      await f.run("ensure_role_campaign", {
+        role_id: "role-1",
+        steps,
+        timezone: "America/New_York",
+      }),
+    );
     expect(saved).toMatchObject({ saved: true, hasEmail: true });
     expect(f.state.requests.some((r) => r.method === "POST")).toBe(false);
     // Read back without a mailbox: the saved email, not an error.
@@ -5280,6 +5286,8 @@ describe("local native Instantly campaign and lead tools", () => {
       (r) => r.method === "POST" && r.path === "/api/v2/campaigns",
     );
     expect(JSON.stringify(create?.body)).toContain("A role for you");
+    // With the candidates' time zone saved beside it (stage 12-18 sent such a role on Chicago time).
+    expect(JSON.stringify(create?.body)).toContain("America/Detroit");
   });
 
   it("sends a confirmed test from the role's mailbox and leaves the role's sending as it was", async () => {
