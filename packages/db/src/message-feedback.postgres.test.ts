@@ -28,6 +28,7 @@ postgres("message feedback (PostgreSQL)", () => {
         VALUES ('u', 'recruiter@example.com', 'R', true, now(), now()),
           ('w1', ' Noah@WeKruit.com', 'N', true, now(), now()),
           ('w2', 'unverified@wekruit.com', 'U', false, now(), now()),
+          ('w4', 'noah+flag1@wekruit.com', 'N', true, now(), now()),
           ('w3', 'someone@notwekruit.com', 'O', true, now(), now());
       INSERT INTO messages (id, "threadId", seq, role, blocks, "replyToMessageId") VALUES
         ('b1', 't', 1, 'bot', '[{"kind":"text","text":"Here are ten people."}]', NULL),
