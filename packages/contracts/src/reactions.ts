@@ -29,18 +29,26 @@ export const MessageFeedbackDetailSchema = z.object({
 });
 export type MessageFeedbackDetail = z.infer<typeof MessageFeedbackDetailSchema>;
 
-const FeedbackRatingSchema = z.enum(["up", "down"]);
+/** "flag" is the judge's reading of a person's own message, not a rating they gave. */
+const FeedbackRatingSchema = z.enum(["up", "down", "flag"]);
+export const MessageFlagKindSchema = z.enum(["frustrated", "complaint"]);
+export type MessageFlagKind = z.infer<typeof MessageFlagKindSchema>;
 
-/** One rated reply, as the deployment operators read it across accounts. */
+/** One rated reply or flagged message, as the deployment operators read it across accounts. */
 export const MessageFeedbackEntrySchema = z.object({
   id: z.string(),
   createdAt: z.string(),
   rating: FeedbackRatingSchema,
   reasons: z.array(FeedbackReasonSchema),
+  /** For a flag: what the judge read in the message. */
+  flags: z.array(MessageFlagKindSchema).default([]),
   note: z.string().nullable(),
   accountEmail: z.string().nullable(),
   conversation: z.string().nullable(),
-  /** The start of the rated reply, so the entry can be read without opening the account. */
+  /**
+   * The start of the rated reply, or of the person's flagged message, so the entry can be read
+   * without opening the account.
+   */
   reply: z.string(),
 });
 export type MessageFeedbackEntry = z.infer<typeof MessageFeedbackEntrySchema>;
@@ -49,6 +57,8 @@ export const MessageFeedbackReportSchema = z.object({
   windowDays: z.number().int(),
   up: z.number().int(),
   down: z.number().int(),
+  /** Messages the judge flagged as frustrated or a complaint. */
+  flagged: z.number().int().default(0),
   reasons: z.array(z.object({ reason: FeedbackReasonSchema, count: z.number().int() })),
   entries: z.array(MessageFeedbackEntrySchema),
   /** Opaque token for the next older page; absent on the last page. */

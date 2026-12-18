@@ -1,6 +1,7 @@
 import { approvedMailRecipients, candidateMailSinceApproval, CandidateMailReviewPending } from "./candidate-mail-approval.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
+import { userMessageFlagJob } from "@rakazo/adapter-kit";
 import type {
   AskAnswer,
   AskFormResponse,
@@ -629,6 +630,11 @@ export async function sendUserMessage(
     getLogger().error("user message realtime notification", error);
   });
   if (committed.sessionId) await wakeSessions({ realtime, jobs }, [committed.sessionId]);
+  // A message the person wrote themselves gets the judge's frustrated/complaint reading.
+  if (!input.internal && !input.routineEvent && input.trigger !== "webhook")
+    await jobs?.enqueue(userMessageFlagJob(committed.message.id)).catch((error) => {
+      getLogger().error("user_message.flag.enqueue.failed", error, { messageId: committed.message.id });
+    });
   return {
     messageId: committed.message.id,
     seq: committed.message.seq,

@@ -1,7 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MessageFeedbackEntry, MessageFeedbackReport } from "@rakazo/contracts";
+import type {
+  MessageFeedbackEntry,
+  MessageFeedbackReport,
+  MessageFlagKind,
+} from "@rakazo/contracts";
 import { Badge, Button } from "@rakazo/ui-web";
-import { ThumbsDown, ThumbsUp } from "lucide-react";
+import { Flag, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { rpc } from "../lib/rpc";
 import { useFeedbackReasonLabel } from "./shell/ReplyFeedbackForm";
@@ -11,24 +15,37 @@ const count = (value: number) => new Intl.NumberFormat().format(value);
 function Entry({ entry }: { entry: MessageFeedbackEntry }) {
   const { t } = useLingui();
   const label = useFeedbackReasonLabel();
-  const Icon = entry.rating === "up" ? ThumbsUp : ThumbsDown;
+  const Icon = entry.rating === "up" ? ThumbsUp : entry.rating === "flag" ? Flag : ThumbsDown;
+  const flagLabel = (kind: MessageFlagKind) =>
+    kind === "frustrated" ? t`Frustrated` : t`Complaint`;
   return (
     <li className="space-y-1.5 border-t border-border py-3 text-[13px]">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <Icon
           className="size-3.5 text-foreground"
           strokeWidth={1.75}
-          aria-label={entry.rating === "up" ? t`Good reply` : t`Bad reply`}
+          aria-label={
+            entry.rating === "up"
+              ? t`Good reply`
+              : entry.rating === "flag"
+                ? t`Flagged message`
+                : t`Bad reply`
+          }
         />
         <span>{new Date(entry.createdAt).toLocaleString()}</span>
         {entry.accountEmail ? <span>{entry.accountEmail}</span> : null}
         {entry.conversation ? <span>{entry.conversation}</span> : null}
       </div>
-      {entry.reasons.length ? (
+      {entry.reasons.length || entry.flags.length ? (
         <div className="flex flex-wrap gap-1">
           {entry.reasons.map((reason) => (
             <Badge key={reason} variant="secondary">
               {label(reason)}
+            </Badge>
+          ))}
+          {entry.flags.map((kind) => (
+            <Badge key={kind} variant="secondary">
+              {flagLabel(kind)}
             </Badge>
           ))}
         </div>
@@ -121,6 +138,12 @@ export function FeedbackSettingsPanel() {
             <Trans>Bad replies</Trans>
           </dt>
           <dd className="mt-1 tabular-nums text-foreground">{count(report.down)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">
+            <Trans>Flagged messages</Trans>
+          </dt>
+          <dd className="mt-1 tabular-nums text-foreground">{count(report.flagged)}</dd>
         </div>
         {report.reasons.map((row) => (
           <div key={row.reason}>
