@@ -902,6 +902,7 @@ model Message {
   /// Rating and reasons this reaction message carries, when it is a 👍 or 👎.
   feedback         MessageFeedback?  @relation("FeedbackReaction")
   ratedBy          MessageFeedback[] @relation("FeedbackTarget")
+  adminFlags       AdminFlag[]
   createdAt        DateTime  @default(now())
   /// Bumped on every change, so a resident history copy can tell which rows to re-read.
   updatedAt        DateTime  @default(now()) @updatedAt
@@ -952,6 +953,37 @@ model MessageFeedback {
   @@index([createdAt, id])
   @@index([messageId])
   @@map("message_feedback")
+}
+
+/// Something the team (verified accounts at the operator domain) must hear about: the judge's
+/// reading of a person's message (kind user_message, labels frustrated | complaint), or a fact an
+/// agent could not find for an account (e.g. missing_company_info). One row per dedupeKey; the
+/// team is emailed once per row, and an admin's answer closes it.
+model AdminFlag {
+  id         String    @id @default(cuid())
+  kind       String
+  labels     String[]  @default([])
+  dedupeKey  String    @unique
+  spaceId    String
+  userId     String
+  threadId   String?
+  messageId  String?
+  message    Message?  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  roleId     String?
+  /// What the team reads: the person's words or the agent's question, verbatim.
+  text       String
+  /// open | answered
+  status     String    @default("open")
+  answer     String?
+  answeredBy String?
+  answeredAt DateTime?
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([createdAt, id])
+  @@index([status, kind])
+  @@index([messageId])
+  @@map("admin_flags")
 }
 
 /// Meaning vector of a message's searchable text, for history search when no words match.

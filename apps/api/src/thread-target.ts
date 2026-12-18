@@ -46,6 +46,7 @@ import {
   lockOwnedGroup,
   Prisma,
   QueuedMessageError,
+  queueUserMessageFlag,
   recordMessageFeedback,
   seesOperatorSpend,
   submitConversationInput,
@@ -1099,6 +1100,7 @@ export async function sendThreadMessage(
       getLogger().error("thread send realtime notification", error);
     }),
     deps.events.wakeSessions(committed.sessionIds),
+    queueUserMessageFlag(deps.jobs, committed.message.id),
   ]);
   if (releaseTakeover && target.kind === "bot") {
     // The person writing takes the computer back from the live run they were watching.

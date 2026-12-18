@@ -661,7 +661,10 @@ describe("sendThreadMessage", () => {
           payload: expect.objectContaining({ messageId: "message-1", clientNonce: "send-1" }),
         }),
       });
-      expect(enqueue).not.toHaveBeenCalled();
+      // The only job is the judge's reading of the person's own message.
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ name: "user_message.flag", payload: { messageId: "message-1" } }),
+      );
     },
   );
 
@@ -2491,7 +2494,10 @@ describe("send path round trips", () => {
       }),
     ]);
     expect(order).toEqual(["notify", "wake"]);
-    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+    // No run job: the only job is the judge's reading of the person's own message.
+    expect(deps.jobs.enqueue).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: "user_message.flag" }),
+    );
   });
 });
 
