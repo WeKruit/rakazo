@@ -70,93 +70,6 @@ it("rejects results if authorization is revoked while the provider responds", as
   expect(deps.execute).toHaveBeenCalledOnce();
 });
 
-it("previews an exact imported sequence through its authorized role read without adopting or rewriting it", async () => {
-  const deps = dependencies();
-  const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
-  const findUnique = vi.fn(async () => null);
-  const create = vi.fn();
-  Object.assign(deps.prisma, {
-    externalEffect: { findUnique, create },
-    recruitingRoleCampaign: { findUnique },
-  });
-  const observedDetails = {
-    schedules: null,
-    sequences: [
-      {
-        steps: [
-          {
-            type: "email",
-            delay: 2,
-            delayUnit: "days",
-            variants: [
-              {
-                subject: "Saved rich content",
-                body: '<p>Hi <strong>there</strong><img src="https://example.test/asset.png" /></p>',
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  };
-  vi.mocked(getRecruitingRoleCampaign).mockResolvedValue({
-    status: "ready",
-    serverId: "server",
-    leads: [],
-    campaign: {
-      id,
-      name: "Saved sequence",
-      eaccount: "team@example.test",
-      status: 1,
-      stopOnReply: true,
-      observedDetails,
-    },
-  });
-  const output = await executeRecruitingSequence(deps, actor, target, {
-    operation: "read",
-    roleId: "role",
-    serverId: "server",
-    campaignId: id,
-  });
-  expect(getRecruitingRoleCampaign).toHaveBeenCalledWith(deps, actor, target, {
-    campaignId: id,
-    serverId: "server",
-  });
-  expect(output.campaign).toMatchObject({
-    id,
-    editable: false,
-    steps: [],
-    observedDetails,
-    eaccount: "team@example.test",
-  });
-  expect(create).not.toHaveBeenCalled();
-  expect(deps.execute).not.toHaveBeenCalled();
-});
-
-it("rejects an imported read from a different assigned source before returning content", async () => {
-  const deps = dependencies();
-  const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
-  Object.assign(deps.prisma, {
-    externalEffect: { findUnique: vi.fn(async () => null) },
-    recruitingRoleCampaign: { findUnique: vi.fn(async () => null) },
-  });
-  vi.mocked(getRecruitingRoleCampaign).mockResolvedValue({
-    status: "ready",
-    serverId: "another-source",
-    leads: [],
-    campaign: { id, name: "Other", eaccount: null, status: 0, stopOnReply: true },
-  });
-  await expect(
-    executeRecruitingSequence(deps, actor, target, {
-      operation: "read",
-      roleId: "role",
-      serverId: "server",
-      campaignId: id,
-    }),
-  ).rejects.toThrow();
-  expect(deps.execute).not.toHaveBeenCalled();
-});
-
 it("checks exact campaign membership before response changes and reports asynchronous updates honestly", async () => {
   const deps = dependencies();
   const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
@@ -212,10 +125,10 @@ it("checks exact campaign membership before response changes and reports asynchr
   ]);
 });
 
-it.each(["read", "pause", "save"] as const)(
+it.each(["read", "pause"] as const)(
   "returns verified %s without awaiting the derived-cache write",
   async (operation) => {
-    const { runInstantlyWrite, sequenceConfigurationRevision } = await import(
+    const { runInstantlyWrite } = await import(
       "./instantly-native-writes.js"
     );
     const deps = dependencies();
@@ -223,7 +136,7 @@ it.each(["read", "pause", "save"] as const)(
     let campaign: Record<string, unknown> = {
       id,
       name: "Original",
-      status: operation === "save" ? 0 : 1,
+      status: 1,
       email_list: ["team@example.test"],
       sequences: [],
       campaign_schedule: {
@@ -353,7 +266,6 @@ it.each(["read", "pause", "save"] as const)(
     } as never);
     const work: Array<() => Promise<void>> = [];
     try {
-      const expectedRevision = sequenceConfigurationRevision(campaign);
       const result = await executeRecruitingSequence(
         {
           ...deps,
@@ -363,27 +275,14 @@ it.each(["read", "pause", "save"] as const)(
         },
         actor,
         target,
-        operation === "save"
-          ? {
-              operation,
-              roleId: "role",
-              serverId: "server",
-              campaignId: id,
-              expectedRevision,
-              draft: {
-                name: "Verified renamed",
-                eaccount: "team@example.test",
-                steps: [{ subject: "Hi", body: "Saved copy", delay_days: 0 }],
-                timezone: "America/Chicago",
-                send_hours: "weekdays_9_to_5",
-              },
-            }
+        operation === "read"
+          ? { operation, roleId: "role", serverId: "server" }
           : { operation, roleId: "role", serverId: "server", campaignId: id },
       );
       expect(result.campaign).toMatchObject({
         id,
-        name: operation === "save" ? "Verified renamed" : "Original",
-        status: operation === "pause" ? 2 : operation === "save" ? 0 : 1,
+        name: "Original",
+        status: operation === "pause" ? 2 : 1,
       });
       expect(result.observedAt).toBe(
         operation === "read" ? "2030-01-01T00:00:00.000Z" : "2031-01-01T00:00:00.000Z",
@@ -393,16 +292,7 @@ it.each(["read", "pause", "save"] as const)(
           sequence.indexOf("mutation-completed"),
         );
       expect(write).not.toHaveBeenCalled();
-      if (operation === "save") {
-        expect(work).toHaveLength(1);
-        expect(drafts).toMatchObject([
-          {
-            sourceRevision: 1,
-            observedAt: "2031-01-01T00:00:00.000Z",
-            campaign: { name: "Verified renamed", status: 0 },
-          },
-        ]);
-      } else {
+      {
         expect(work).toHaveLength(1);
         let finished = false;
         const pending = work[0]!().then(() => {
@@ -583,5 +473,91 @@ describe("send now from the page", () => {
       }),
     ).rejects.toThrow();
     expect(other.tools()).not.toContain("native_instantly_activate_campaign");
+  });
+});
+
+describe("the page saves the role's one set of emails through the agent's writes", () => {
+  const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
+  const revision = "b".repeat(64);
+  const draft = {
+    name: "Engineer",
+    eaccount: "team@example.test",
+    steps: [{ subject: "Hi", body: "New copy", delay_days: 0 }],
+    timezone: "America/Chicago",
+    send_hours: "any_time" as const,
+  };
+  function withCampaign(status: number | null) {
+    const deps = dependencies();
+    const calls: string[] = [];
+    deps.execute.mockImplementation(async function* (request: { tool: string }) {
+      calls.push(request.tool);
+      yield {
+        type: "result" as const,
+        data: {
+          structuredContent: {
+            result: {
+              roleId: "role",
+              roleTitle: "Engineer",
+              mailboxes: [],
+              campaign:
+                status === null
+                  ? null
+                  : {
+                      id,
+                      name: "Engineer",
+                      status,
+                      editable: true,
+                      revision,
+                      eaccount: "team@example.test",
+                      steps: [],
+                      timezone: "America/Chicago",
+                      send_hours: "any_time",
+                    },
+            },
+          },
+        },
+      };
+    } as never);
+    (deps.prisma as { run?: unknown }).run = { findFirst: vi.fn(async () => ({ id: "run" })) };
+    return { deps, calls };
+  }
+  const save = (extra: object = {}) => ({
+    operation: "save" as const,
+    roleId: "role",
+    serverId: "server",
+    campaignId: id,
+    expectedRevision: revision,
+    draft,
+    ...extra,
+  });
+
+  it("saves an unsent role's emails with ensure_role_campaign", async () => {
+    const { deps, calls } = withCampaign(0);
+    await executeRecruitingSequence(deps, actor, target, save());
+    expect(calls).toEqual([
+      "native_instantly_get_role_draft",
+      "native_instantly_ensure_role_campaign",
+      "native_instantly_get_role_draft",
+    ]);
+  });
+
+  it("changes a sending role's emails only after the recruiter confirmed it on the page", async () => {
+    const refused = withCampaign(1);
+    await expect(executeRecruitingSequence(refused.deps, actor, target, save())).rejects.toThrow(
+      "Confirm the change",
+    );
+    expect(refused.calls).toEqual(["native_instantly_get_role_draft"]);
+    const confirmed = withCampaign(1);
+    await executeRecruitingSequence(confirmed.deps, actor, target, save({ confirmChange: true }));
+    expect(confirmed.calls).toContain("native_instantly_change_role_emails");
+    expect(confirmed.calls).not.toContain("native_instantly_ensure_role_campaign");
+  });
+
+  it("refuses a save made on emails that changed since the page read them", async () => {
+    const { deps, calls } = withCampaign(0);
+    await expect(
+      executeRecruitingSequence(deps, actor, target, save({ expectedRevision: "c".repeat(64) })),
+    ).rejects.toThrow("changed since you opened them");
+    expect(calls).toEqual(["native_instantly_get_role_draft"]);
   });
 });

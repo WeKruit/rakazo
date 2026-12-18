@@ -111,9 +111,6 @@ export function recruitingMailSourceRead(endpoint: string | null, providerMessag
 const INSTANTLY_NATIVE_INTERNAL_WRITES = new Set([
   "native_instantly_ensure_sender",
   "native_instantly_create_campaign",
-  "native_instantly_create_role_draft",
-  "native_instantly_update_role_draft",
-  "native_instantly_clone_role_draft",
   "native_instantly_ensure_role_campaign",
   "native_instantly_add_leads",
   "native_instantly_add_shortlist_leads",

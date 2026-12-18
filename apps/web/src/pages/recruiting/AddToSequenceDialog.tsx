@@ -82,7 +82,8 @@ export function AddToSequenceDialog({
         for (const item of page.items) {
           const role = page.roles.find((entry) => entry.id === item.roleId);
           if (!role?.groupId) continue;
-          for (const entry of item.campaigns ?? (item.campaign ? [item.campaign] : [])) {
+          // Each role has one set of emails: the one Kruit drafts and the Emails page edits.
+          for (const entry of item.campaign ? [item.campaign] : []) {
             if (!entry.campaign || !entry.serverId) continue;
             const key = JSON.stringify([item.roleId, entry.serverId, entry.campaign.id]);
             items.set(key, {
@@ -122,7 +123,6 @@ export function AddToSequenceDialog({
           operation: "read",
           roleId: choice.roleId,
           serverId: choice.serverId,
-          campaignId: choice.campaignId,
         },
       });
       if (

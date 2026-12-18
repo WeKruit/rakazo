@@ -97,6 +97,34 @@ it("reopens actual steps and save never activates; sending goes through the agen
   await act(async () => root.unmount());
 });
 
+it("changes emails that are already sending only after the page's confirm", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const sending = { ...campaign, campaign: { ...campaign.campaign!, status: 1 } };
+  const execute = vi.fn(async () => sending);
+  await act(async () =>
+    root.render(<SequenceEditor roleId="role" serverId="server" execute={execute} />),
+  );
+  const reads = execute.mock.calls.length;
+  await act(async () =>
+    container
+      .querySelector('form[id$="-form"]')!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(execute).toHaveBeenCalledTimes(reads);
+  await act(async () =>
+    [...document.body.querySelectorAll("button")]
+      .find((button) => button.textContent === "Change emails")!
+      .click(),
+  );
+  expect(execute).toHaveBeenLastCalledWith(
+    expect.objectContaining({ operation: "save", campaignId: id, confirmChange: true }),
+  );
+  await act(async () => root.unmount());
+});
+
 it("ignores an earlier role read that resolves after changing role", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let resolve!: (value: RecruitingSequenceOutput) => void;
