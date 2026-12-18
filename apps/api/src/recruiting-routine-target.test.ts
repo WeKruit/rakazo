@@ -72,7 +72,10 @@ describe("recruiting routine targets", () => {
           id: "group-thread",
           userId: actor.userId,
           spaceId: actor.spaceId,
-          group: expect.objectContaining({ members: { some: { botId: "main" } } }),
+          OR: [
+            { botId: "main" },
+            { group: expect.objectContaining({ members: { some: { botId: "main" } } }) },
+          ],
         }),
       }),
     );
@@ -165,5 +168,16 @@ describe("recruiting routine targets", () => {
       f.client.routines.list({ botId: "main", allConversations: true, threadId: "other-thread" }),
     ).rejects.toThrow();
     expect(f.prisma.routine.findMany).not.toHaveBeenCalled();
+  });
+  it("removes only the signed-in recruiter's own routine, with its queued wake", async () => {
+    const f = fixture();
+    const routine = f.prisma.routine as typeof f.prisma.routine & Record<string, unknown>;
+    routine.findFirst = vi.fn().mockResolvedValue(null);
+    routine.delete = vi.fn();
+    await expect(f.client.routines.remove({ routineId: "someone-elses" })).rejects.toThrow();
+    expect(routine.findFirst).toHaveBeenCalledWith({
+      where: { id: "someone-elses", spaceId: actor.spaceId, userId: actor.userId },
+    });
+    expect(routine.delete).not.toHaveBeenCalled();
   });
 });
