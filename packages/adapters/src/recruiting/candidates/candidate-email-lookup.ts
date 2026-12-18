@@ -54,7 +54,6 @@ export async function executeCandidateEmailLookup(
     },
     select: {
       candidateKey: true,
-      shortlisted: true,
       contactName: true,
       sourcingName: true,
       occurrences: { select: { name: true, company: true, linkedinUrl: true } },
@@ -66,7 +65,6 @@ export async function executeCandidateEmailLookup(
     );
     return {
       candidateKey: candidate.candidateKey,
-      shortlisted: candidate.shortlisted,
       name:
         candidate.sourcingName?.trim() ||
         candidate.contactName?.trim() ||
@@ -76,8 +74,8 @@ export async function executeCandidateEmailLookup(
       company: row?.company?.trim() || undefined,
     };
   });
-  // Lookups are for shortlisted people only; find_emails holds the same rule for every caller.
-  const lookable = people.filter((person) => person.linkedinUrl && person.shortlisted);
+  // find_emails holds the month's lookup limit for every caller (contact-allowance.ts).
+  const lookable = people.filter((person) => person.linkedinUrl);
   if (!lookable.length) return answer(people, undefined);
 
   const botIds = target.kind === "group" ? target.memberBotIds : [target.botId];
@@ -214,7 +212,7 @@ function answer(
         outcome: !person.linkedinUrl
           ? "no_profile"
           : !found
-            ? "not_shortlisted"
+            ? "over_monthly_limit"
             : emails.length
               ? "found"
               : found?.lookups.some((attempt) => attempt.outcome === "pending")

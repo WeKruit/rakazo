@@ -413,6 +413,8 @@ model AccountPlan {
   mailboxLimit         Int
   contactedPeopleLimit Int?
   shortlistLimit       Int?
+  /// New people an account may look up emails for per calendar month (UTC); null = no limit.
+  emailLookupLimit     Int?
   assignments          AccountPlanAssignment[]
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @default(now()) @updatedAt

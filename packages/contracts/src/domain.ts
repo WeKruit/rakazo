@@ -1088,9 +1088,8 @@ export const UsageCostsSchema = z.object({
   plan: z
     .object({
       name: z.string(),
-      mailboxes: PlanUseSchema,
-      contactedPeople: PlanUseSchema,
-      shortlist: PlanUseSchema,
+      /** New people whose emails were looked up this calendar month (UTC). */
+      emailLookups: PlanUseSchema,
     })
     .nullable()
     .optional(),
@@ -1628,6 +1627,8 @@ export const AccountPlanSchema = z.object({
   mailboxLimit: z.number().int().min(0).max(1000),
   contactedPeopleLimit: z.number().int().min(0).nullable(),
   shortlistLimit: z.number().int().min(0).nullable(),
+  /** New people whose emails an account may look up per calendar month (UTC); null = no limit. */
+  emailLookupLimit: z.number().int().min(0).nullable().optional(),
 });
 export type AccountPlanDto = z.infer<typeof AccountPlanSchema>;
 

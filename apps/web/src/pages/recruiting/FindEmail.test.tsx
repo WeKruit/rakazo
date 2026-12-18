@@ -21,8 +21,8 @@ vi.mock("@lingui/react/macro", () => ({
 import { BulkFindEmail, emailLookup } from "./FindEmail";
 
 // User 2026-12-15: Find email ran through the role chat, one person at a time. It now calls the
-// lookup directly for the ticked people, says what it may use first, and only for shortlisted ones.
-it("looks up only the ticked shortlisted people after saying how many lookups it may use", async () => {
+// lookup directly for the ticked people and says what it may use first.
+it("looks up the ticked people after saying how many lookups it may use", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   findEmails.mockResolvedValue({
     people: [
@@ -44,9 +44,8 @@ it("looks up only the ticked shortlisted people after saying how many lookups it
       <BulkFindEmail
         find={emailLookup({ groupId: "group" }, "role", done)}
         candidates={[
-          { candidateKey: "ada", shortlisted: true },
-          { candidateKey: "bo", shortlisted: true },
-          { candidateKey: "cy", shortlisted: false },
+          { candidateKey: "ada" },
+          { candidateKey: "bo" },
         ]}
       />,
     );
@@ -58,7 +57,6 @@ it("looks up only the ticked shortlisted people after saying how many lookups it
   };
   await press("Find email");
   expect(host.textContent).toContain("It uses up to 2 lookups");
-  expect(host.textContent).toContain("1 selected people are not shortlisted");
   expect(findEmails).not.toHaveBeenCalled();
   await press("Look up");
   expect(findEmails).toHaveBeenCalledExactlyOnceWith({
