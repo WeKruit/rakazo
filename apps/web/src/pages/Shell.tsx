@@ -104,6 +104,10 @@ const HomeDashboard = lazyPanel(() =>
   ),
 );
 
+const TodoPage = lazyPanel(() =>
+  withFeatureMessages(() => import("./recruiting/TodoPage")).then((module) => module.TodoPage),
+);
+
 const AccountRecruitingView = lazyPanel(() =>
   withFeatureMessages(() => import("./recruiting/AccountRecruitingView")).then(
     (module) => module.AccountRecruitingView,
@@ -129,6 +133,9 @@ export function ShellPage() {
     groupId: string;
     messageId?: string;
   } | null>(null);
+  // A card answered in the stacked conversation changes what waits on the recruiter; the pages
+  // under it (Today, To-do) read again when it closes.
+  const [stackedClosed, setStackedClosed] = useState(0);
   const location = useLocation();
   const visit = (location.state as { roleOpeningVisit?: string } | null)?.roleOpeningVisit ?? location.key;
   const model = useShellController(stacked ? null : visit);
@@ -152,6 +159,10 @@ export function ShellPage() {
     !model.showToolActivity &&
     model.panel !== "create-group" &&
     accountParams.get("view") === "roles";
+  const todoView =
+    !model.showToolActivity &&
+    model.panel !== "create-group" &&
+    accountParams.get("view") === "todo";
   const companyId =
     !model.showToolActivity &&
     model.panel !== "create-group" &&
@@ -390,7 +401,7 @@ export function ShellPage() {
       />
     ) : null;
   // Account pages show every role, so they also revalidate on changes outside the open conversation.
-  const accountRefreshSignal = recruitingRefresh + accountRecruitingRefresh;
+  const accountRefreshSignal = recruitingRefresh + accountRecruitingRefresh + stackedClosed;
   const accountPage = (
     <AccountRecruitingView
       key={accountKey}
@@ -530,7 +541,10 @@ export function ShellPage() {
               : stackedGroup.name
           }
           bots={bots}
-          onBack={() => setStacked(null)}
+          onBack={() => {
+            setStacked(null);
+            setStackedClosed((value) => value + 1);
+          }}
           onOpenFull={() => {
             setStacked(null);
             setPanel(null);
@@ -632,6 +646,23 @@ export function ShellPage() {
           )}
           refreshSignal={accountRefreshSignal}
           onOpenRole={(id) => navigate(`/app/g/${id}?view=results`)}
+          onOpenNavigation={() => {
+            setBotsSidebarCollapsedPref(false);
+            setMobileSidebarOpen(true);
+          }}
+        />
+      ) : todoView ? (
+        <TodoPage
+          groups={groups}
+          readCache={recruitingReadCache.current}
+          readCacheScope={
+            userId && bootstrapMe?.spaceId
+              ? JSON.stringify([userId, bootstrapMe.spaceId])
+              : undefined
+          }
+          refreshSignal={accountRefreshSignal}
+          onNavigate={(href) => navigate(href)}
+          navigationCollapsed={botsSidebarCollapsed}
           onOpenNavigation={() => {
             setBotsSidebarCollapsedPref(false);
             setMobileSidebarOpen(true);

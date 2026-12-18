@@ -304,6 +304,52 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(await roleMayReadCandidateMail(prisma, actor, analytics, incoming)).toBe(true);
     expect(await roleMayReadCandidateMail(prisma, actor, platform, incoming)).toBe(false);
   });
+  it("files a reply the mail service tagged to an older role's thread in the role that wrote last", async () => {
+    // Instantly guesses a reply's campaign and thread when one person is a lead in several of the
+    // account's campaigns on the same mailbox (help.instantly.ai/en/articles/8797578). Stage 12-18:
+    // a reply to Analytics' 20:25 letter came back tagged with Platform's 11:15 campaign and thread.
+    const address = randomUUID() + "@example.test";
+    const platformCampaign = randomUUID(), analyticsCampaign = randomUUID();
+    const older = { ...email(address, "Security opening", "sent"), campaignId: platformCampaign, date: "2026-03-01T11:15:00Z" };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform, emails: [older], observedAt: new Date("2026-03-01T11:15:00Z"),
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: analytics,
+      emails: [{ ...email(address, "Analytics opening", "sent"), campaignId: analyticsCampaign, date: "2026-03-01T20:25:51Z" }],
+      observedAt: new Date("2026-03-01T20:25:51Z"),
+    });
+    const incoming = {
+      ...email(address, "Re: Analytics opening", "received"),
+      campaignId: platformCampaign,
+      providerThreadId: older.providerThreadId,
+      date: "2026-03-01T20:26:05Z",
+    };
+    await ingest(incoming);
+    const rows = await prisma.recruitingInboxMessage.findMany({
+      where: { ...scope, email: { path: ["providerMessageId"], equals: incoming.providerMessageId } },
+      select: { roleId: true },
+    });
+    expect(rows).toEqual([{ roleId: analytics }]);
+    expect(await roleMayReadCandidateMail(prisma, actor, analytics, incoming)).toBe(true);
+    expect(await roleMayReadCandidateMail(prisma, actor, platform, incoming)).toBe(false);
+  });
+  it("files a reply tagged with another account's campaign in the role that wrote to them", async () => {
+    // Stage 12-18 a82368c0: the reply to this account's only letter came back tagged with a
+    // campaign from an earlier, deleted test account on the same mailbox, and was dropped.
+    const address = randomUUID() + "@example.test";
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: approvalRole,
+      emails: [{ ...email(address, "Data opening", "sent"), campaignId: randomUUID(), date: "2026-04-01T21:25:27Z" }],
+      observedAt: new Date("2026-04-01T21:25:27Z"),
+    });
+    const incoming = {
+      ...email(address, "Re: Data opening", "received"),
+      campaignId: randomUUID(),
+      date: "2026-04-01T21:25:38Z",
+    };
+    expect(await roleMayReadCandidateMail(prisma, actor, approvalRole, incoming)).toBe(true);
+  });
   it("delivers a new subject in full to the one role and replays the same notification once across workers", async () => {
     await prisma.recruitingRole.updateMany({ where: { id: { in: [analytics, approvalRole] } }, data: { archivedAt: new Date() } });
     await projectRecruitingInboxMessages(prisma, actor, {

@@ -1722,7 +1722,7 @@ suite("stored global Inbox projection", () => {
       expect(today.later.some((item) => item.reminder.id === optOut.id)).toBe(false);
     });
 
-    it("counts a waiting card once, only while its turn waits", async () => {
+    it("counts a waiting card once while its turn waits, and an open question until answered", async () => {
       const group = await prisma.chatGroup.create({
         data: { id: `today-${suffix}`, spaceId: actor.spaceId, userId: actor.userId, name: "Payments role" },
       });
@@ -1744,7 +1744,25 @@ suite("stored global Inbox projection", () => {
       expect(await cards()).toEqual([
         expect.objectContaining({ card: "approval", groupId: group.id, roleId, title: "Send first email to Casey" }),
       ]);
+      const question = await prisma.message.create({
+        data: {
+          threadId: actor.userId,
+          seq: 9_002,
+          role: "bot",
+          runId: run.id,
+          blocks: [{ kind: "ask", status: "pending", heldOpen: true, text: "Reply to Casey's question about pay?" }],
+        },
+      });
+      expect(await cards()).toHaveLength(2);
       await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
+      // The approval card's wait ended with its turn; the question the agent left open stays.
+      expect(await cards()).toEqual([
+        expect.objectContaining({ card: "question", messageId: question.id, title: "Reply to Casey's question about pay?" }),
+      ]);
+      await prisma.message.update({
+        where: { id: question.id },
+        data: { blocks: [{ kind: "ask", status: "answered", heldOpen: true, text: "Reply to Casey's question about pay?" }] },
+      });
       expect(await cards()).toEqual([]);
       await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: null, botId: actor.userId } });
     });
