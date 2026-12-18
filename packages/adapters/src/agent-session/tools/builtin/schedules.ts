@@ -28,9 +28,8 @@ export function scheduleTools(services: BuiltinServices): ToolDefinition[] {
       const { run, bot, thread } = await services.operation(call);
       return orThrow(
         await createScheduleFromTool(services.deps, {
-          spaceId: run.spaceId,
+          actor: actorOf(run),
           botId: bot.id,
-          userId: run.userId,
           threadId: thread.id,
           name: String(args.name ?? ""),
           prompt: String(args.prompt ?? ""),
@@ -73,6 +72,7 @@ export function scheduleTools(services: BuiltinServices): ToolDefinition[] {
       const { run, bot, thread } = await services.operation(call);
       return orThrow(
         await cancelScheduleFromTool(services.deps, {
+          actor: actorOf(run),
           spaceId: run.spaceId,
           botId: bot.id,
           userId: run.userId,

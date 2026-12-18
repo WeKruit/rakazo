@@ -297,6 +297,13 @@ const AddShortlistLeadsInput = z.strictObject({
     )
     .min(1)
     .max(100),
+  also_contacted_by_other_roles: z
+    .array(z.string().min(1).max(500))
+    .max(100)
+    .optional()
+    .describe(
+      "candidate_keys of people another of this account's roles already has in its email, whom the recruiter asked to email for this role too. Leave out otherwise: such people are skipped (alreadyInOtherCampaign). The send card names the role that emailed them before.",
+    ),
 });
 
 const EmailIdInput = z.strictObject({
@@ -461,7 +468,7 @@ export const nativeInstantlyWrites = [
     "add_shortlist_leads",
     AddShortlistLeadsInput,
     false,
-    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the emails); a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
+    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the emails); a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice, unless the recruiter asked to email them for this role too: also_contacted_by_other_roles), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
@@ -3021,8 +3028,13 @@ async function addShortlistLeads(
   const stagedHere = new Set(
     Object.values(binding.staged ?? {}).map((entry) => entry.email.toLowerCase()),
   );
+  // ...unless the recruiter asked to email them for this role too (the send card names the role).
+  const alsoHere = new Set(input.also_contacted_by_other_roles ?? []);
   const inOtherCampaign = pending.filter(
-    (candidate) => counted.has(emailKey(candidate)) && !stagedHere.has(emailKey(candidate)),
+    (candidate) =>
+      counted.has(emailKey(candidate)) &&
+      !stagedHere.has(emailKey(candidate)) &&
+      !alsoHere.has(candidate.candidate_key),
   );
   pending = pending.filter((candidate) => !inOtherCampaign.includes(candidate));
   const { kept, over: overPlan } = splitByPlanRoom(
