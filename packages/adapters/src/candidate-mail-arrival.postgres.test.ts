@@ -334,6 +334,22 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(await roleMayReadCandidateMail(prisma, actor, analytics, incoming)).toBe(true);
     expect(await roleMayReadCandidateMail(prisma, actor, platform, incoming)).toBe(false);
   });
+  it("files a reply tagged with another account's campaign in the role that wrote to them", async () => {
+    // Stage 12-18 a82368c0: the reply to this account's only letter came back tagged with a
+    // campaign from an earlier, deleted test account on the same mailbox, and was dropped.
+    const address = randomUUID() + "@example.test";
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: approvalRole,
+      emails: [{ ...email(address, "Data opening", "sent"), campaignId: randomUUID(), date: "2026-04-01T21:25:27Z" }],
+      observedAt: new Date("2026-04-01T21:25:27Z"),
+    });
+    const incoming = {
+      ...email(address, "Re: Data opening", "received"),
+      campaignId: randomUUID(),
+      date: "2026-04-01T21:25:38Z",
+    };
+    expect(await roleMayReadCandidateMail(prisma, actor, approvalRole, incoming)).toBe(true);
+  });
   it("delivers a new subject in full to the one role and replays the same notification once across workers", async () => {
     await prisma.recruitingRole.updateMany({ where: { id: { in: [analytics, approvalRole] } }, data: { archivedAt: new Date() } });
     await projectRecruitingInboxMessages(prisma, actor, {
