@@ -707,7 +707,7 @@ export const JOURNEYS = [
     goals: [
       "Ask the role to write its first email and two follow-ups: met when the chat shows all three as saved for the role.",
       "Ask to change follow-up 1 so it ends by asking about the candidate's notice period: met when the chat shows the changed follow-up 1 as saved.",
-      "Open this role's Email drafts page: met when it shows the same three emails as the chat, with follow-up 1 ending in the notice-period question. A different text, an empty page or an error is a fail.",
+      "Open this role's Email drafts page and look at each of its three emails: met when they are the same three as the chat, with follow-up 1 (the second email) ending in the notice-period question. A different text, an empty page or an error is a fail.",
     ],
   },
   {
