@@ -1390,9 +1390,8 @@ describeJourneys("required product journeys", () => {
     const scheduleDeps = { prisma, events, jobs };
 
     const groupCreated = await createScheduleFromTool(scheduleDeps, {
-      spaceId: me.spaceId,
+      actor: { spaceId: me.spaceId, userId: me.userId, email: "", isDeploymentOwner: false },
       botId: bot.id,
-      userId: me.userId,
       threadId: group.threadId,
       name: "Group ping",
       prompt: "say group-reminder-ok",
@@ -1430,9 +1429,8 @@ describeJourneys("required product journeys", () => {
     ).toBe(1);
 
     const dmCreated = await createScheduleFromTool(scheduleDeps, {
-      spaceId: me.spaceId,
+      actor: { spaceId: me.spaceId, userId: me.userId, email: "", isDeploymentOwner: false },
       botId: bot.id,
-      userId: me.userId,
       threadId: dmThread.id,
       name: "DM ping",
       prompt: "say dm-reminder-ok",

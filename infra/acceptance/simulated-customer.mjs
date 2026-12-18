@@ -1095,9 +1095,14 @@ async function play(journey, label, owner, mailbox, out) {
       await closeStaleCards(user.rpc, label);
     }
     // Roles earlier plays of this journey left behind (idle an hour, so not a play running now).
-    if (journey.leftover && !KEEP_DATA) {
+    // Journeys whose candidate is the one stage test mailbox share that address, so a role any of
+    // them left behind already holds it and would make the next play's first email a repeat.
+    const leftovers = (
+      journey.realCandidateMailbox ? JOURNEYS.filter((other) => other.realCandidateMailbox) : [journey]
+    ).flatMap((other) => (other.leftover ? [other.leftover] : []));
+    if (leftovers.length && !KEEP_DATA) {
       const old = (await groupsOf(user.rpc)).filter((group) =>
-        journey.leftover.test(group.name ?? ""),
+        leftovers.some((pattern) => pattern.test(group.name ?? "")),
       );
       if (old.length)
         await removeRoles(

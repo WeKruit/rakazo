@@ -33,6 +33,7 @@ export const DE_MESSAGES: Record<string, string> = {
   Bcc: "Bcc",
   Subject: "Betreff",
   "Add Cc recipients": "Cc-Empfänger hinzufügen",
+  "Choose a reply": "Antwort auswählen",
   "Reply message": "Antworttext",
   "Sent at {time}": "Gesendet um {time}",
   "This reply could not be sent.": "Diese Antwort konnte nicht gesendet werden.",
