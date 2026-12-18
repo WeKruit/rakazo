@@ -9,10 +9,11 @@ export const RecruitingSequenceStepSchema = z.strictObject({
 });
 export const RecruitingSequenceDraftSchema = z.strictObject({
   name: z.string().trim().min(1).max(200),
-  eaccount: z.email().max(254),
+  /** The role's own page edits only the emails; it leaves the mailbox and hours as saved. */
+  eaccount: z.email().max(254).optional(),
   steps: z.array(RecruitingSequenceStepSchema).min(1).max(10),
-  timezone: z.string().min(1).max(64),
-  send_hours: z.enum(["weekdays_9_to_5", "any_time"]),
+  timezone: z.string().min(1).max(64).optional(),
+  send_hours: z.enum(["weekdays_9_to_5", "any_time"]).optional(),
 });
 const Scope = z.strictObject({ roleId: z.string().min(1), serverId: z.string().min(1) });
 export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
