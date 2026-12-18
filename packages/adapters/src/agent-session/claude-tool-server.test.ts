@@ -13,6 +13,8 @@ import { claudeUserInput } from "./claude-driver.js";
 import {
   type ClaudeCardAnswer,
   claudeRecruitingSpecialists,
+  claudeStandaloneOutreach,
+  reviewStandaloneDraftFields,
   createClaudeToolServer,
 } from "./claude-tool-server.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
@@ -293,6 +295,22 @@ it("delivers the original inbound email and facts as ordinary SDK input for the 
   expect(message).not.toHaveProperty("origin");
   const human = { ...inbound, trigger: "user" as const, messageId: "human", payload: { text } };
   expect(claudeUserInput(human, "native", [])).toMatchObject({ origin: { kind: "human" } });
+});
+
+it("returns the sender field contract to the drafting agent when a draft cannot expand", () => {
+  expect(reviewStandaloneDraftFields("Hi {{first_name}}, the role pays {{compensation_range}}.")).toMatchObject({
+    decision: "block", reason: expect.stringContaining("{{compensation_range}}"),
+  });
+  expect(reviewStandaloneDraftFields("Hi {{first_name}}, would you like to discuss the role?")).toEqual({});
+  expect(reviewStandaloneDraftFields("Could we discuss this role?")).toEqual({});
+});
+
+it("routes a standalone draft to the maintained writing skill without granting account or role tools", () => {
+  const agents = claudeStandaloneOutreach();
+  const writing = RECRUITING_DEFAULT_SKILLS.find((skill) => skill.name === "Write an email or template")!;
+  expect(Object.keys(agents)).toEqual(["outreach"]);
+  expect(agents.outreach?.prompt).toContain(writing.body);
+  expect(agents.outreach?.tools).toEqual([]);
 });
 
 it("gives each native specialist its own prompt and an on-demand catalog of only assigned skills", () => {

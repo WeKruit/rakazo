@@ -22,7 +22,6 @@ import {
   RUN_COST_LIMIT_USD,
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
-  RECRUITING_DEFAULT_SKILLS,
   redactSecrets,
   type ReplyLanguage,
 } from "@rakazo/core";
@@ -72,6 +71,8 @@ import {
   type ClaudeCardAnswer,
   type ClaudeToolRun,
   claudeRecruitingSpecialists,
+  claudeStandaloneOutreach,
+  reviewStandaloneDraftFields,
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
@@ -1230,7 +1231,11 @@ async function runClaudeQuery(
     // the SDK's initialize message: a session resumed on a deferred tool call starts that turn
     // before initialize-borne agents and in-process MCP servers are registered (stage 12-16:
     // after a send card was approved the role lost both and converted a time by hand).
-    const specialists = roleAgent ? claudeRecruitingSpecialists(config) : undefined;
+    const specialists = roleAgent
+      ? claudeRecruitingSpecialists(config)
+      : endpoint.recruiting
+        ? claudeStandaloneOutreach()
+        : undefined;
     const agentsFile = specialists && join(skillsDir, "agents.json");
     if (agentsFile) await writeFile(agentsFile, JSON.stringify(specialists), { mode: 0o600 });
     if (endpoint.recruiting) clockEndpoint = await listenClaudeTools(recruitingClockServer());
@@ -1548,10 +1553,6 @@ async function runClaudeQuery(
       ...(endpoint.recruiting ? [
         "An explicit mailbox refresh requires a new Gmail read in this turn for the requested scope. The successful Gmail result's checkedAt timestamps that read. Message dates timestamp the original correspondence. Report the scopes actually checked and leave outstanding checks open.",
         ...(!roleAgent ? [
-          // Kruit writes a standalone email or template in its own turn under the maintained writing
-          // rules, the same text its writer specialist used to carry (stage 12-18: the hand-off put
-          // the specialist's name in Kruit's live chat line).
-          RECRUITING_DEFAULT_SKILLS.find((skill) => skill.name === "Write an email or template")!.body,
           "When opening a role, read both the position and hiring company from the recruiter's brief, including attachments and earlier material. Pass the hiring company as new_role.client even if it has no existing client entry or does not appear in the role title. Use null only when the employer is unknown or ambiguous. The returned client is the saved filing.",
         ] : []),
         roleAgent
@@ -1693,6 +1694,16 @@ async function runClaudeQuery(
           return child;
         },
         hooks: {
+          ...(endpoint.recruiting && !roleAgent ? {
+            SubagentStop: [{
+              matcher: "outreach",
+              hooks: [async (event) =>
+                event.hook_event_name === "SubagentStop" && event.agent_type === "outreach" &&
+                !event.stop_hook_active && event.last_assistant_message
+                  ? reviewStandaloneDraftFields(event.last_assistant_message)
+                  : {}],
+            }],
+          } : {}),
           Stop: [
             {
               hooks: [async (e) => (e.hook_event_name === "Stop" ? beforeRoleStops(e) : {})],
