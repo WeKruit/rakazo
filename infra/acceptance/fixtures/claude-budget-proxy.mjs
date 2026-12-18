@@ -162,6 +162,7 @@ export async function startTestModelBudget(
   captureProtocol = false,
   observeMessages,
   clientToken,
+  { tab = false } = {},
 ) {
   const limit = Math.floor(limitUsd * unitsPerDollar);
   if (!apiKey || !Number.isSafeInteger(limit) || limit <= 0)
@@ -170,6 +171,7 @@ export async function startTestModelBudget(
     held = 0;
   const waiting = new Set();
   const ledger = {
+    ...(tab ? { replyChecks: 0 } : {}),
     requested: 0,
     denied: 0,
     responseModels: {},
@@ -217,6 +219,21 @@ export async function startTestModelBudget(
       }
       const path = new URL(req.url, "http://localhost").pathname;
       if (clientToken && req.method === "GET" && path === "/lease-health") {
+        if (tab) res.setHeader("x-lease-reply-check", "1");
+        res.writeHead(204).end();
+        return;
+      }
+      if (tab && clientToken && req.method === "POST" && path === "/lease-reply-check") {
+        // https://docs.typesafe.ai/models — one Jev text check, < 263k input tokens
+        // even with long context. At $0.042/M, retain $0.012 including on lost replies.
+        const amount = 120_000;
+        if (signal.aborted || settled + held + amount > limit) {
+          ledger.denied++;
+          res.writeHead(402).end();
+          return;
+        }
+        settled += amount;
+        ledger.replyChecks++;
         res.writeHead(204).end();
         return;
       }
@@ -229,6 +246,12 @@ export async function startTestModelBudget(
       const body = JSON.parse(Buffer.concat(bytes).toString());
       if (
         body.model !== "claude-sonnet-5-5" ||
+        (tab && (
+          body.mcp_servers?.length || body.container || body.context_management?.edits?.length ||
+          (body.service_tier && !["auto", "standard_only"].includes(body.service_tier)) ||
+          body.tools?.some(tool => tool.type && tool.type !== "custom" &&
+            !/^tool_search_tool_(regex|bm25)_\d{8}$/.test(tool.type))
+        )) ||
         body.speed === "fast" ||
         (body.inference_geo && body.inference_geo !== "global")
       ) {
@@ -289,8 +312,10 @@ export async function startTestModelBudget(
       if (!tokens(input) || !tokens(body.max_tokens))
         throw Error("Provider token count unavailable");
       if (!clientToken) body.max_tokens = Math.min(body.max_tokens, 6000);
-      const inputPrice = inputRate(body);
-      const amount = input * inputPrice + body.max_tokens * rate.output;
+      // The token counter is an estimate. In the disposable Tab wave reserve a whole
+      // Sonnet context at the highest cache-write price, then settle the actual usage.
+      const inputPrice = tab ? rate.write1h : inputRate(body);
+      const amount = (tab ? Math.max(1_048_576, input) : input) * inputPrice + body.max_tokens * rate.output;
       const allowed = await admit(amount, signal);
       if (allowed) reserve = amount;
       if (signal.aborted) return;

@@ -33,19 +33,32 @@ it.skipIf(!local)(
                 transport: "streamable_http",
               },
             });
-            await tx.$executeRaw`INSERT INTO recruiting_crm_contacts
+            // Collect statistics before the large insert so the active row trigger can use
+            // the full owner and identity index even in a newly migrated, empty database.
+            const seedStart = performance.now();
+            const seed = (first: number, last: number) =>
+              tx.$executeRaw`INSERT INTO recruiting_crm_contacts
         (id,"spaceId","userId","mcpServerId","organizationId","crmCandidateId",name,title,company,email,"contactStatus","outreachStatus","clientLabel","roleLabel","syncedAt")
         SELECT ${id}||'-'||n,${id},${id},${id},'synthetic-org',n::text,
           CASE WHEN n=29999 THEN 'Synthetic-Person Example' ELSE 'Synthetic contact '||n END,
           'Engineer','Example company','person'||n||'@example.test','saved','not_contacted','Synthetic','Synthetic',now()
-        FROM generate_series(1,30000) n`;
+        FROM generate_series(${first}::int, ${last}::int) n`;
+            const initial = await seed(1, 1000);
+            await tx.$executeRaw`ANALYZE recruiting_crm_contacts`;
+            const inserted = initial + (await seed(1001, 30000));
+            expect(inserted).toBe(30000);
             const account = {
               userId: id,
               spaceId: id,
               email: "synthetic@example.test",
               isDeploymentOwner: false,
             };
-            await buildRecruitingContactPeopleInTransaction(tx, account);
+            const buildStart = performance.now();
+            const built = await buildRecruitingContactPeopleInTransaction(tx, account);
+            expect(built.people).toBe(30000);
+            process.stdout.write(
+              `Synthetic contact setup milliseconds: seed ${Math.round(buildStart - seedStart)}, build ${Math.round(performance.now() - buildStart)}\n`,
+            );
             const samples: number[] = [];
             for (let i = 0; i < 3; i++) {
               const start = performance.now();

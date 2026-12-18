@@ -1350,7 +1350,7 @@ export const ThreadSnapshotSchema = z.object({
   computer: ComputerStatusSchema.optional(),
   /** Guessed next user message after the newest reply, while that reply is still the newest. */
   suggestion: z
-    .object({ runId: Id, text: z.string(), card: z.literal(true).optional() })
+    .object({ runId: Id, messageId: Id.optional(), text: z.string(), card: z.literal(true).optional() })
     .optional(),
   /** This chat's effort mode; present only for accounts that may change it. */
   effortMode: EffortModeSchema.optional(),

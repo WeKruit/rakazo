@@ -16,6 +16,7 @@ import type { RakazoUserMessage, RunProjectionContext } from "./run-projection.j
 import {
   createRunProjection,
   persistMessageInTransaction,
+  publishProjectedReply,
   replayProjection,
 } from "./run-projection.js";
 
@@ -468,6 +469,8 @@ describePostgres("run projection (PostgreSQL)", () => {
       description: "Ask",
       parameters: { type: "object", properties: {} } as never,
       execute: async () => {
+        // The harness emits run_start asynchronously. Wait for its row before pausing it.
+        await t.settle();
         await prisma.run.update({ where: { id: "op-card-1" }, data: { status: "waiting_input" } });
         return { content: [{ type: "text", text: "asked" }], details: {}, terminate: true };
       },
@@ -562,6 +565,8 @@ describePostgres("run projection (PostgreSQL)", () => {
       description: "Ask",
       parameters: { type: "object", properties: {} } as never,
       execute: async () => {
+        // The harness emits run_start asynchronously. Wait for its row before pausing it.
+        await t.settle();
         const card = await prisma.run.update({
           where: { id: "op-src-1" },
           data: { status: "waiting_input" },
@@ -591,6 +596,10 @@ describePostgres("run projection (PostgreSQL)", () => {
     const first = await t.run("op-src-1", "send the first email");
     await first.driven;
     await t.settle();
+    expect(await prisma.run.findUniqueOrThrow({ where: { id: "op-src-1" } })).toMatchObject({
+      status: "waiting_input",
+      sourceMessageId: first.input.id,
+    });
     // An approval answered on the card, also written as the recruiter's message: the run still
     // acts for the card's request (branch play 11-28, email-states-the-role).
     const answer = await t.userMessage("allow");
@@ -678,6 +687,43 @@ describePostgres("run projection (PostgreSQL)", () => {
     expect(row?.costUsd).toBe(0.042);
     await t.harness.close(C);
   });
+  it("retains the complete template after an acknowledgement and reuses its identity on replay", async () => {
+    const t = await setup([]);
+    const { threadId, botId } = t.key;
+    const run = await prisma.run.create({
+      data: { spaceId, userId, threadId, botId, status: "running", trigger: "user" },
+    });
+    const sessionId = `draft-${threadId}`;
+    await prisma.conversationSession.create({
+      data: { id: sessionId, spaceId, userId, threadId, botId },
+    });
+    const deps = { prisma, events: createThreadEvents(prisma) };
+    const post = (entryId: string, text: string) =>
+      publishProjectedReply(deps, { ...run, botId }, [{ kind: "text", text }], {
+        sessionId,
+        entryId,
+      });
+    const read = () =>
+      prisma.message.findMany({
+        where: { threadId, runId: run.id },
+        orderBy: { seq: "asc" },
+        select: { id: true, piEntryId: true, blocks: true },
+      });
+    const acknowledgement = "模板已写好，尚未发送。";
+    const draft = "主题：面试后跟进\n\n您好，感谢您参加面试。我们会尽快告知后续安排。\n祝好";
+    expect(await post("ack", acknowledgement)).toBe(true);
+    expect(await post("draft", draft)).toBe(true);
+    const first = await read();
+    expect(first.map(({ piEntryId, blocks }) => [piEntryId, blocks])).toEqual([
+      ["ack", [{ kind: "text", text: acknowledgement }]],
+      ["draft", [{ kind: "text", text: draft }]],
+    ]);
+    expect(first[1]!.id).not.toBe(first[0]!.id);
+    expect(await post("draft", draft)).toBe(false);
+    expect(await read()).toEqual(first);
+    await t.harness.close(C);
+  });
+
   it("replays a reply and its usage that Pi committed before the worker died, once", async () => {
     const t = await setup([fauxAssistantMessage("Done.")]);
     await (await t.run("op-replay-1", "hello")).driven;
