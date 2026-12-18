@@ -2387,9 +2387,12 @@ async function ensureRoleCampaign(
   } catch (error) {
     // Saving the role's email needs no mailbox: it waits on the role until a campaign exists.
     if (!input.steps || !(error instanceof NoMailboxError)) throw error;
-    return saveRoleEmail(prisma, context, emailKey, role, serverId, input.steps);
+    if (!input.timezone) throw new Error(NO_TIMEZONE);
+    return saveRoleEmail(prisma, context, emailKey, role, serverId, input.steps, input.timezone);
   }
   const steps = input.steps ?? (await savedRoleEmail(prisma, context, emailKey));
+  const timezone =
+    input.timezone ?? (input.steps ? undefined : await savedRoleTimezone(prisma, emailKey));
   // The user-visible name is the role title; the role id lives in the stored mapping's request.
   const name = role.title;
   const adopt = (await sameTitleCampaigns(prisma, context, rest, role)).find(
@@ -2398,16 +2401,12 @@ async function ensureRoleCampaign(
   const pendingAllowed = (await confirmedSendingMailboxes(prisma, context)).some(
     (sender) => sender.email === eaccount.toLowerCase(),
   );
-  // Written emails go out in the candidates' weekday hours, so their time zone comes with them.
-  if (!adopt && input.steps && !input.timezone)
-    throw new Error(
-      "Nothing was saved: timezone is needed with steps (the candidates' time zone as an IANA name, e.g. America/Los_Angeles).",
-    );
+  if (!adopt && input.steps && !input.timezone) throw new Error(NO_TIMEZONE);
   const campaign =
     adopt ??
     (await createCampaign(
       rest,
-      { ...input, timezone: input.timezone ?? "America/Chicago", steps, eaccount, name },
+      { ...input, timezone: timezone ?? "America/Chicago", steps, eaccount, name },
       pendingAllowed,
     ));
   if (adopt && input.send_hours)
@@ -2440,6 +2439,17 @@ async function ensureRoleCampaign(
 type Steps = NonNullable<z.output<typeof EnsureRoleCampaignInput>["steps"]>;
 
 /** The role's email saved before any sending mailbox existed. */
+// Written emails go out in the candidates' weekday hours, so their time zone comes with them.
+const NO_TIMEZONE =
+  "Nothing was saved: timezone is needed with steps (the candidates' time zone as an IANA name, e.g. America/Los_Angeles).";
+
+/** The candidates' time zone saved with the role's emails before a mailbox existed. */
+async function savedRoleTimezone(prisma: PrismaClient, key: string) {
+  const effect = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
+  const timezone = (effect?.result as { timezone?: unknown } | null)?.timezone;
+  return typeof timezone === "string" ? timezone : undefined;
+}
+
 async function savedRoleEmail(prisma: PrismaClient, context: AdapterContext, key: string) {
   const effect = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
   if (!effect) return undefined;
@@ -2454,10 +2464,11 @@ async function saveRoleEmail(
   role: { id: string; title: string },
   serverId: string,
   steps: Steps,
+  timezone: string,
 ) {
   const current = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
   if (current && current.spaceId !== context.spaceId) throw new IsolationError();
-  const result = { steps } as unknown as Prisma.InputJsonValue;
+  const result = { steps, timezone } as unknown as Prisma.InputJsonValue;
   if (current) await prisma.externalEffect.update({ where: { id: current.id }, data: { result } });
   else
     await prisma.externalEffect.create({
@@ -3234,7 +3245,7 @@ async function sendCampaign(
     throw new Error("This conversation has no linked role and no campaign_id was given.");
   const campaignId =
     input.campaign_id ??
-    (await ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }))
+    (await ensureRoleCampaign(prisma, rest, context, serverId, {}))
       .campaignId!;
   let campaign = await rest("GET", `/campaigns/${campaignId}`);
   const bound = await bindingOfCampaign(prisma, context, serverId, campaignId);
