@@ -126,9 +126,11 @@ const CampaignSetup = {
     .string()
     .max(64)
     .default("America/Chicago")
-    .describe("The sending schedule's timezone."),
+    .describe(
+      "The candidates' time zone, taken from the role's location (IANA name, e.g. America/Los_Angeles).",
+    ),
   send_hours: SendHoursPreset.optional().describe(
-    "When emails may go out; a campaign sends as soon as the recruiter confirms (any_time) unless they ask for weekdays_9_to_5.",
+    "Only when the recruiter asks for other hours: any_time or weekdays_9_to_5. Without it emails go out Monday to Friday, 9:00 to 18:00 in timezone.",
   ),
 };
 const CreateCampaignInput = z.strictObject({
@@ -890,10 +892,16 @@ type CampaignSettings = Omit<z.output<typeof CreateCampaignInput>, "send_hours">
   send_hours?: SendHours;
 };
 
+/** A role's emails go out on the candidates' weekdays unless the recruiter sets hours (2026-12-18). */
+const CANDIDATE_WEEKDAYS: SendHours = {
+  timing: { from: "09:00", to: "18:00" },
+  days: { "0": false, "1": true, "2": true, "3": true, "4": true, "5": true, "6": false },
+};
+
 function campaignBody(name: string, setup: CampaignSettings) {
   return {
     name,
-    campaign_schedule: campaignSchedule(setup.send_hours ?? "any_time", setup.timezone),
+    campaign_schedule: campaignSchedule(setup.send_hours ?? CANDIDATE_WEEKDAYS, setup.timezone),
     ...(setup.steps ? { sequences: sequences(setup.steps) } : {}),
     email_list: [setup.eaccount],
     // Instantly has no per-lead stop; the campaign flag is the only native stop on reply.

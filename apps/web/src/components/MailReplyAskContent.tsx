@@ -232,7 +232,7 @@ export function MailReplyAskContent({
             <dt className="text-muted-foreground">
               <Trans>From</Trans>
             </dt>
-            <dd className="break-words">{reply.from ?? t`Sender unavailable`}</dd>
+            <dd className="break-words">{reply.fromName ?? reply.from ?? t`Sender unavailable`}</dd>
             <dt className="text-muted-foreground">
               <Trans>In reply to</Trans>
             </dt>

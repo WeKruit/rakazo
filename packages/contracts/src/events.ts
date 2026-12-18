@@ -271,6 +271,8 @@ export const MailReplyErrorCodeSchema = z.enum([
 export type MailReplyErrorCode = z.infer<typeof MailReplyErrorCodeSchema>;
 export const MailReplySchema = z.strictObject({
   from: z.string().trim().toLowerCase().nullable(),
+  /** The sender name shown instead of the address (2026-12-18: recruiters never see sending addresses). */
+  fromName: z.string().optional(),
   to: z.array(z.string()),
   cc: z.array(z.string()),
   bcc: z.array(z.string()),
@@ -1115,7 +1117,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 48;
+export const EVENT_FORMAT_VERSION = 49;
 
 export const ProductEventSchema = z
   .object({

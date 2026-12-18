@@ -4572,16 +4572,16 @@ describe("local native Instantly campaign and lead tools", () => {
             schedules: [
               {
                 // A confirmed send goes out at once unless the recruiter asks for hours.
-                name: "Any time",
-                timing: { from: "00:00", to: "23:59" },
+                name: "Custom",
+                timing: { from: "09:00", to: "18:00" },
                 days: {
-                  "0": true,
+                  "0": false,
                   "1": true,
                   "2": true,
                   "3": true,
                   "4": true,
                   "5": true,
-                  "6": true,
+                  "6": false,
                 },
                 timezone: "America/Chicago",
               },
