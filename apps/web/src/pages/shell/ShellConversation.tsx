@@ -84,6 +84,11 @@ const SequenceTab = lazyPanel(() =>
     (module) => module.SequenceTab,
   ),
 );
+const RoleEmailDrafts = lazyPanel(() =>
+  withFeatureMessages(() => import("../recruiting/RoleEmailDrafts")).then(
+    (module) => module.RoleEmailDrafts,
+  ),
+);
 
 import type { ReactNode } from "react";
 
@@ -627,6 +632,14 @@ export function ShellConversation({
                       : null}
                   </details>
                 </>
+              ) : recruitingWorkspaceView === "drafts" ? (
+                <RoleEmailDrafts
+                  roleId={currentBindingRead.workspace.role.id}
+                  spaceId={currentBindingRead.workspace.role.spaceId}
+                  conversation={inGroup ? { groupId: groupId! } : { botId: active!.id }}
+                  refreshSignal={recruitingRefresh}
+                  onAskChat={(text) => openRoleChat(text)}
+                />
               ) : (
                 <InterviewTab
                   eventId={searchParams.get("event") ?? undefined}
