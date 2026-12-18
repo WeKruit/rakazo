@@ -1,0 +1,119 @@
+import type { Actor, RecruitingClientCompany } from "@rakazo/contracts";
+import { EditRecruitingClientCompanyInput, RecruitingClientCompanySchema } from "@rakazo/contracts";
+import type { PrismaClient } from "./client.js";
+import { IsolationError } from "./scope.js";
+
+type Db = Pick<PrismaClient, "botSection" | "recruitingClientCompany" | "recruitingCompany">;
+
+/** A web address without scheme, "www." or trailing slash, so one company's links compare equal. */
+function siteKey(url: string | null) {
+  if (!url) return null;
+  return url
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/[?#].*$/, "")
+    .replace(/\/+$/, "");
+}
+
+/** The shared company record with the same LinkedIn page or website as the account's context. */
+async function knownCompany(
+  db: Db,
+  context: { linkedinUrl: string | null; website: string | null },
+) {
+  const keys = [siteKey(context.linkedinUrl), siteKey(context.website)].filter(
+    (key): key is string => !!key,
+  );
+  if (!keys.length) return null;
+  const variants = keys.flatMap((key) => [
+    `https://${key}`,
+    `https://${key}/`,
+    `https://www.${key}`,
+    `https://www.${key}/`,
+    `http://${key}`,
+  ]);
+  const rows = await db.recruitingCompany.findMany({
+    where: {
+      OR: [
+        { linkedinUrl: { in: variants } },
+        { sourceId: { in: variants } },
+        { website: { in: variants } },
+      ],
+    },
+    select: { name: true, website: true, linkedinUrl: true, industry: true, description: true },
+    orderBy: { readAt: { sort: "desc", nulls: "last" } },
+    take: 1,
+  });
+  return rows[0] ?? null;
+}
+
+async function requireSection(db: Db, actor: Actor, sectionId: string) {
+  const section = await db.botSection.findFirst({
+    where: { id: sectionId, userId: actor.userId, spaceId: actor.spaceId },
+    select: { id: true, name: true },
+  });
+  if (!section) throw new IsolationError();
+  return section;
+}
+
+/** A client company's context as the page and the role agent read it. */
+export async function readRecruitingClientCompany(
+  prisma: PrismaClient,
+  actor: Actor,
+  sectionId: string,
+): Promise<RecruitingClientCompany> {
+  const section = await requireSection(prisma, actor, sectionId);
+  const row = await prisma.recruitingClientCompany.findFirst({
+    where: { sectionId, userId: actor.userId, spaceId: actor.spaceId },
+  });
+  const fields = {
+    website: row?.website ?? null,
+    linkedinUrl: row?.linkedinUrl ?? null,
+    industry: row?.industry ?? null,
+    description: row?.description ?? null,
+    pitch: row?.pitch ?? null,
+    hideName: row?.hideName ?? false,
+    descriptor: row?.descriptor ?? null,
+  };
+  return RecruitingClientCompanySchema.parse({
+    sectionId,
+    name: section.name,
+    ...fields,
+    known: await knownCompany(prisma, fields),
+    updatedAt: row?.updatedAt.toISOString() ?? null,
+  });
+}
+
+/**
+ * Change a client company's context: only the supplied fields change, null clears one. The page
+ * (recruiting.editClientCompany) and the role agent (recruiting_role client) both write here.
+ */
+export async function editRecruitingClientCompany(
+  prisma: PrismaClient,
+  actor: Actor,
+  raw: unknown,
+): Promise<RecruitingClientCompany> {
+  const { sectionId, change } = EditRecruitingClientCompanyInput.parse(raw);
+  await requireSection(prisma, actor, sectionId);
+  await prisma.recruitingClientCompany.upsert({
+    where: { sectionId },
+    create: { sectionId, userId: actor.userId, spaceId: actor.spaceId, ...change },
+    update: change,
+  });
+  return readRecruitingClientCompany(prisma, actor, sectionId);
+}
+
+/** The client a role's conversation is filed under, when the conversation is the actor's. */
+export async function recruitingRoleClientSection(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: { threadId: string; roleId: string },
+) {
+  const thread = await prisma.thread.findFirst({
+    where: { id: target.threadId, userId: actor.userId, spaceId: actor.spaceId },
+    select: { activeRecruitingRoleId: true, group: { select: { sectionId: true } } },
+  });
+  if (!thread || thread.activeRecruitingRoleId !== target.roleId) throw new IsolationError();
+  return thread.group?.sectionId ?? null;
+}

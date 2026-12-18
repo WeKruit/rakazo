@@ -212,6 +212,10 @@ import {
   CannotRenameSpaceAsNonOwnerError,
   ComputerLimitError,
   changeCanvas,
+  editRecruitingClientCompany,
+  editRecruitingRoleFacts,
+  readRecruitingClientCompany,
+  readRecruitingRoleIdealProfiles,
   claimConversationNotification,
   claimEmptySpaceDeletionForMember,
   createExternalConversationRepos,
@@ -378,6 +382,7 @@ import {
   deleteRecruitingReminder,
   editRecruitingCriteria,
   editRecruitingRequirements,
+  authenticated as recruitingAuthenticated,
   editRecruitingRoleIdeals,
   getRecruitingCorrespondence,
   getRecruitingCrmData,
@@ -4597,6 +4602,31 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
         return saved;
       }),
+      editRoleFacts: authed.recruiting.editRoleFacts.handler(async ({ context, input }) => {
+        const target = { threadId: input.threadId };
+        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
+        const saved = await recruitingAuthenticated(() =>
+          editRecruitingRoleFacts(deps.prisma, context.actor, input),
+        );
+        await notifyRecruitingChange(deps, context.actor, input.threadId);
+        const edit = await requirementsEdit(deps.prisma, before, saved);
+        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
+        return saved;
+      }),
+      idealProfiles: authed.recruiting.idealProfiles.handler(({ context, input }) =>
+        recruitingAuthenticated(() =>
+          readRecruitingRoleIdealProfiles(deps.prisma, context.actor, input),
+        ),
+      ),
+      clientCompany: authed.recruiting.clientCompany.handler(({ context, input }) =>
+        recruitingAuthenticated(() =>
+          readRecruitingClientCompany(deps.prisma, context.actor, input.sectionId),
+        ),
+      ),
+      // The row trigger refreshes open pages; the role agent reads the context on its next read.
+      editClientCompany: authed.recruiting.editClientCompany.handler(({ context, input }) =>
+        recruitingAuthenticated(() => editRecruitingClientCompany(deps.prisma, context.actor, input)),
+      ),
       restorePreviousCriteria: authed.recruiting.restorePreviousCriteria.handler(
         async ({ context, input }) => {
           const target = { threadId: input.threadId };

@@ -80,6 +80,7 @@ describe("bot tool permissions", () => {
       "archive",
       "unarchive",
       "bind",
+      "client",
     ]);
     expect(
       selectBuiltinToolsForRun({ ...options, disabledBuiltinTools: ["recruiting_role"] }).some(

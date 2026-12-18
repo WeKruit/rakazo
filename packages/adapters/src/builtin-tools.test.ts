@@ -126,7 +126,9 @@ describe("recruiting tool budget", () => {
       // Mark handled and dismiss writes (UI-chat parity K14, agent-parity.ts).
       // +320 (12-18): schedule_update runNow, the routines page's Run now (UI-chat parity K14),
       // with room for #2571's reply_options (+105 on the merged tree).
-      expect(chars).toBeLessThanOrEqual(102_500);
+      // +800 (12-18): recruiting_role client reads and saves the role's client company context,
+      // the Company context page's same write (user 12-18: one interface for page and agent).
+      expect(chars).toBeLessThanOrEqual(103_300);
     },
   );
 });

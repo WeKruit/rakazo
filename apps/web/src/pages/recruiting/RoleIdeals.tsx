@@ -6,8 +6,26 @@ import { Badge, Button, Input, NativeSelect, NativeSelectOption } from "@rakazo/
 import { X } from "lucide-react";
 import { useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { OrgBadge } from "./OrgBadge";
+import { PersonAvatar } from "./ProfileImage";
+import { useKeyedRead } from "./shared";
 
 type Kind = "people" | "companies" | "industries" | "backgrounds";
+
+type IdealProfile = Awaited<
+  ReturnType<typeof rpc.recruiting.idealProfiles>
+>["people"][number]["profile"];
+
+/** The saved profile of each ideal person, read again whenever the role's version changes. */
+function useIdealProfiles(threadId: string, revision: number, people: number) {
+  const read = useKeyedRead(
+    people ? JSON.stringify(["ideal-profiles", threadId, revision]) : null,
+    (signal) => rpc.recruiting.idealProfiles({ threadId }, { signal }),
+  );
+  return new Map<string, IdealProfile>(
+    (read.data?.people ?? []).map((person) => [person.linkedinUrl, person.profile]),
+  );
+}
 
 /** The role's saved ideals, or none for a version saved before ideals existed. */
 export function roleIdeals(revision: Pick<RecruitingRoleRevision, "ideals">): RecruitingRoleIdeals {
@@ -34,6 +52,7 @@ export function RoleIdeals({
 }) {
   const { t } = useLingui();
   const ideals = roleIdeals(revision);
+  const profiles = useIdealProfiles(threadId, revision.revision, ideals.people.length);
   const [kind, setKind] = useState<Kind>("people");
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -110,15 +129,21 @@ export function RoleIdeals({
         <ul className="space-y-2">
           {ideals.people.map((person) => (
             <li key={person.linkedinUrl} className="flex items-start gap-2">
+              <PersonAvatar
+                name={person.name ?? person.linkedinUrl}
+                src={profiles.get(person.linkedinUrl)?.profileImageUrl}
+                size="sm"
+              />
               <div className="min-w-0 flex-1">
                 <a
                   href={person.linkedinUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="break-all underline-offset-2 hover:underline"
+                  className="break-all font-medium underline-offset-2 hover:underline"
                 >
                   {person.name ?? person.linkedinUrl}
                 </a>
+                <IdealPersonLine profile={profiles.get(person.linkedinUrl)} />
                 {person.reasons.length ? (
                   <ul className="mt-1 list-disc space-y-0.5 ps-5 text-muted-foreground">
                     {person.reasons.map((reason) => (
@@ -205,6 +230,26 @@ export function RoleIdeals({
         </Button>
       </form>
       {error ? <p className="text-destructive">{error}</p> : null}
+    </div>
+  );
+}
+
+/** The person's headline and current job, the way a candidate row shows them. */
+function IdealPersonLine({ profile }: { profile: IdealProfile | undefined }) {
+  if (!profile) return null;
+  const job = profile.experience.find((entry) => entry.is_current) ?? profile.experience[0];
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground">
+      {profile.headline ? <span className="min-w-0 truncate">{profile.headline}</span> : null}
+      {job?.company_name ? (
+        <OrgBadge
+          name={job.company_name}
+          label={job.title ? `${job.title} · ${job.company_name}` : job.company_name}
+          src={job.company_logo_url}
+          host={job.company_url ? (URL.parse(job.company_url)?.host ?? null) : null}
+          description={job.company_industry}
+        />
+      ) : null}
     </div>
   );
 }

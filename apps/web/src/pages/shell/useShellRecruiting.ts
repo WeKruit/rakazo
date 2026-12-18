@@ -164,6 +164,7 @@ export function useShellRecruiting({
   const workspaceViews: readonly RecruitingWorkspaceView[] = [
     "home",
     "roles",
+    "company",
     "conversation",
     "results",
     "brief",
@@ -189,7 +190,7 @@ export function useShellRecruiting({
     !searchParams.has("role");
   const recruitingWorkspaceView: RecruitingWorkspaceView =
     requestedWorkspaceView && workspaceViews.includes(requestedWorkspaceView)
-      ? plainChat && !["home", "roles", "conversation"].includes(requestedWorkspaceView)
+      ? plainChat && !["home", "roles", "company", "conversation"].includes(requestedWorkspaceView)
         ? "conversation"
         : requestedWorkspaceView
       : roleConversation

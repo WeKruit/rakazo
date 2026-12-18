@@ -472,7 +472,7 @@ it("counts every archived role and pages through them twenty at a time", () => {
   }
 });
 
-it("shows the client a role is filed under and finds roles by client", () => {
+it("groups roles under their company, opens the open role's company and finds roles by client", () => {
   const container = document.createElement("div");
   const root = createRoot(container);
   const group = (id: string, name: string, sectionId: string | null): Group => ({
@@ -496,6 +496,7 @@ it("shows the client a role is filed under and finds roles by client", () => {
           viewHref={(view) => `/app?view=${view}`}
           kruitHref="/app?view=conversation"
           groupId={groupId}
+          companyHref={(id) => `/app?view=company&company=${id}`}
           groups={[group("one", "Engineer", "client-acme"), group("two", "Designer", null)]}
           clients={[
             {
@@ -530,14 +531,29 @@ it("shows the client a role is filed under and finds roles by client", () => {
     );
   try {
     render("");
+    const companies = () =>
+      [...container.querySelectorAll('nav[aria-label="Role conversations"] button[aria-expanded]')]
+        .filter((button) => button.classList.contains("hire-company-button"))
+        .map((button) => [button.textContent, button.getAttribute("aria-expanded")]);
     const roles = () =>
-      [...container.querySelectorAll('nav[aria-label="Role conversations"] button')]
-        .map((button) => button.textContent)
-        .filter((text) => text && text !== "Across all roles");
-    expect(roles()).toEqual(["EngineerAcme", "Designer"]);
+      [...container.querySelectorAll('nav[aria-label="Role conversations"] .hire-role-name')].map(
+        (name) => name.textContent,
+      );
+    // Companies start closed, roles without one last.
+    expect(companies()).toEqual([
+      ["ACAcme1", "false"],
+      ["No company1", "false"],
+    ]);
+    expect(roles()).toEqual([]);
     render("acme");
-    expect(roles()).toEqual(["EngineerAcme"]);
+    expect(companies()).toEqual([["ACAcme1", "true"]]);
+    expect(roles()).toEqual(["Engineer"]);
     render("", "one");
+    // The open role's company opens, with its context page first.
+    expect(roles()).toEqual(["Engineer"]);
+    expect(
+      container.querySelector('a[href="/app?view=company&company=client-acme"]')?.textContent,
+    ).toBe("Company context");
     const current = container.querySelectorAll('[aria-current="page"]');
     expect(current).toHaveLength(1);
     expect(current[0]?.textContent).toBe("Candidates");
