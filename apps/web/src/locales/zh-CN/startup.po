@@ -6544,3 +6544,11 @@ msgstr "公司背景"
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "No company"
 msgstr "未归属公司"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Email drafts"
+msgstr "邮件草稿"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "Emails can be drafted once a sending address is set up."
+msgstr "设置好发信地址后就可以写邮件了。"

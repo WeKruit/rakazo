@@ -9,6 +9,7 @@ import {
   FileText,
   Mail,
   MessageSquare,
+  PenLine,
   MoreHorizontal,
   PanelLeft,
   PlusCircle,
@@ -41,6 +42,7 @@ export type RecruitingWorkspaceView =
   | "shortlist"
   | "contacts"
   | "sequence"
+  | "drafts"
   | "inbox"
   | "interview"
   | "analytics"
@@ -360,6 +362,13 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     { view: "inbox", label: t`Emails`, Icon: Mail },
     { view: "interview", label: t`Interview`, Icon: CalendarDays },
   ] as const;
+  // A role's own pages add its one set of emails to edit, after its mail (decided 2026-12-18).
+  const rolePages = [
+    destinations[0],
+    destinations[1],
+    { view: "drafts", label: t`Email drafts`, Icon: PenLine },
+    destinations[2],
+  ] as const;
   // A role is open: the top destinations still mean every role, so only its own links are current.
   const inRole = Boolean(groupId || crmSelection);
   const matches = (target: RecruitingWorkspaceView, current: RecruitingWorkspaceView) =>
@@ -477,7 +486,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
               {group.id === groupId ? (
                 // The open role's own pages, nested under it (Linear's team pages; NN/g local navigation).
                 <ul aria-label={group.name} className="hire-role-pages">
-                  {destinations.map(({ view: target, label, Icon }) => {
+                  {rolePages.map(({ view: target, label, Icon }) => {
                     const roleTarget = target === "contacts" ? "results" : target;
                     return (
                       <li key={target}>

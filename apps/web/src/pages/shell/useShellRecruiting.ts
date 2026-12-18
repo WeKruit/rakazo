@@ -172,6 +172,7 @@ export function useShellRecruiting({
     "shortlist",
     "contacts",
     "sequence",
+    "drafts",
     "inbox",
     "interview",
     "analytics",
@@ -388,7 +389,7 @@ export function useShellRecruiting({
     !crmMode &&
     !boundRoleCrmMode &&
     !workspaceNewRole &&
-    ["sequence", "inbox", "interview"].includes(recruitingWorkspaceView);
+    ["sequence", "drafts", "inbox", "interview"].includes(recruitingWorkspaceView);
   const workspaceFull =
     crmMode ||
     boundRoleCrmMode ||
