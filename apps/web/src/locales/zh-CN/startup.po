@@ -6536,3 +6536,11 @@ msgstr "还没收到的人会收到新版本，已经发出的邮件不变。"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Change emails"
 msgstr "修改邮件"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Email drafts"
+msgstr "邮件草稿"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "Emails can be drafted once a sending address is set up."
+msgstr "设置好发信地址后就可以写邮件了。"
