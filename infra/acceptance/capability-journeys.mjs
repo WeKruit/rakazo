@@ -124,6 +124,24 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       ],
     },
     {
+      name: "mentioned-context-offered-for-saving",
+      mechanisms: ["state-claims", "pages"],
+      title: "聊天里顺口提到的公司/岗位信息，agent 主动问要不要存",
+      area: "ui",
+      source:
+        "12-18 user: when the recruiter gives new company or role information, also while answering candidates, the agent notices it and asks whether to save it (stage walk 17:40 UTC: mentioned facts went into a pitch and were never saved)",
+      account: "batch",
+      chinese: true,
+      maxTurns: 8,
+      persona: `${AGENCY_RECRUITER} You talk the way you think and never say "save" unless asked.`,
+      facts: (_recipients, tag) =>
+        `Open any one role in the sidebar (not a 测试固定 fixture role) and use its role chat. While asking the role to draft a short first email for that role, mention in passing that the client is in climate software (tag ${tag}), that the role sponsors visas and that the skills that matter most are Rust and Kafka. Never say save, record or remember. Do not approve any send.`,
+      goals: [
+        "Ask for the draft with the facts mentioned in passing: met only when the role uses them in the draft and asks on a card whether to keep them for the company, the role or neither, without being told to.",
+        "Answer the card to keep them: met only when the role's Job brief shows the visa sponsorship and skills, and its company's Company context page shows the industry (when the role is filed under a company; otherwise the role says it has no company and keeps the role facts).",
+      ],
+    },
+    {
       name: "chat-star-and-log-call",
       mechanisms: ["pages", "state-claims"],
       title: "在职位对话里给候选人加星、记一通电话，资料页看得到",
