@@ -74,18 +74,18 @@ test("customer credits and verified operator model details reconcile to the same
     expect(beforeVerification.canViewInternalCosts).toBe(false);
     // Until verified it is an ordinary new account: its first screen lists the setup left to do.
     const setup = operator.getByTestId("setup-checklist");
-    await expect(setup).toContainText("0 of 2 done");
-    await expect(setup).toContainText("Sending address");
+    await expect(setup).toContainText("0 of 1 done");
+    await expect(setup).not.toContainText("Sending address");
     await captureScreenshot(operator, testInfo, "first-run-setup");
     await setup.getByRole("button", { name: "Connect" }).click();
     await expect(operator.getByRole("dialog")).toContainText("Google Calendar");
     await operator.reload();
-    // Until verified it is an ordinary new account on the free plan: each limit shows what is left.
+    // Until verified it is an ordinary new account on the free plan: its one limit, the month's
+    // email lookups, shows what is left; sending addresses are never shown.
     const freeSettings = await openUserSettings(operator, "usage");
-    await expect(freeSettings.getByTestId("plan-meter")).toHaveCount(3);
-    await expect(freeSettings.getByTestId("usage-plan")).toContainText("0 of 20 · 20 left");
-    // Buying extra addresses is not open yet: the offer shows, its button disabled.
-    await expect(freeSettings.getByRole("button", { name: "Coming soon" })).toBeDisabled();
+    await expect(freeSettings.getByTestId("plan-meter")).toHaveCount(1);
+    await expect(freeSettings.getByTestId("usage-plan")).toContainText("0 of 750 · 750 left");
+    await expect(freeSettings.getByTestId("usage-plan")).not.toContainText(/sending address/i);
     await captureScreenshot(operator, testInfo, "free-plan-usage");
     // The return from a purchase lands on Usage, through the redirect to the first conversation.
     await operator.goto("/app?settings=usage");

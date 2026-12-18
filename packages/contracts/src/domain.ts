@@ -1088,9 +1088,6 @@ export const UsageCostsSchema = z.object({
   plan: z
     .object({
       name: z.string(),
-      mailboxes: PlanUseSchema,
-      contactedPeople: PlanUseSchema,
-      shortlist: PlanUseSchema,
       /** New people whose emails were looked up this calendar month (UTC). */
       emailLookups: PlanUseSchema,
     })

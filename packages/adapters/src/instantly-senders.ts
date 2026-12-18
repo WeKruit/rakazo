@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
-import { mailboxOrderJob } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
@@ -19,13 +18,7 @@ import {
 } from "@rakazo/db";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import {
-  freeAddressFromPool,
-  freeAddressRequest,
-  orderedAccounts,
-  paidMailboxesHeld,
-  requestFreeAddress,
-} from "./mailbox-orders.js";
+import { orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -72,7 +65,7 @@ export function isSenderRead(name: string, args: Record<string, unknown>): boole
 export function noSelfSetup(ownEmail: boolean) {
   return ownEmail
     ? "No outreach mailbox: this account sends from the recruiter's own Gmail."
-    : "No sending email yet. The account's free sending address is requested on Home (Get set up), in Settings, Usage, or with recruiting_sending_address claim.";
+    : "No sending email yet: the product's pool had no address left for this account.";
 }
 
 /**
@@ -467,17 +460,16 @@ async function ownedLegacySender(
 
 /**
  * An account on a plan with no sending address yet takes the product's ready mailboxes up to its
- * plan's own allowance, when the recruiter asks for them with the name to send under
- * (onboarding.claimAddress; docs/superpowers/plans/2026-12-13-free-sending-address.md). Addresses
- * it pays for come from their own order (mailbox-orders.ts), never the pool. The deployment owner
- * and operator accounts (no plan limits) keep the mailboxes assigned to them, and an account whose
- * own campaigns already send from a mailbox keeps that one (adoptLegacySender). Returns the
- * addresses taken.
+ * plan's own allowance on its first mail call, under its sign-up name; the recruiter never picks or
+ * sees them (maintainer decision 2026-12-18, docs/superpowers/plans/
+ * 2026-12-18-send-at-scale-without-setup.md). Addresses it pays for come from their own order
+ * (mailbox-orders.ts), never the pool. The deployment owner and operator accounts (no plan limits)
+ * keep the mailboxes assigned to them, and an account whose own campaigns already send from a
+ * mailbox keeps that one (adoptLegacySender). Returns the addresses taken.
  */
 export async function claimPlanPoolMailboxes(
   prisma: PrismaClient,
   context: Pick<AdapterContext, "userId" | "spaceId">,
-  options: { onlyAfterRequest?: boolean } = {},
 ): Promise<string[]> {
   if (await hasOutreachMailbox(prisma, context)) return [];
   const legacy = await prisma.recruitingRoleCampaign.findFirst({
@@ -487,7 +479,6 @@ export async function claimPlanPoolMailboxes(
   if (legacy) return [];
   const plan = await accountPlan(prisma, context.userId);
   if (!plan) return [];
-  if (options.onlyAfterRequest && !(await freeAddressRequest(prisma, context.userId))) return [];
   const allowance = plan.limits.mailboxes - plan.purchasedMailboxes;
   const taken: string[] = [];
   // Each claim is atomic and stops at the allowance, so a parallel request never passes it.
@@ -517,46 +508,6 @@ export async function accountSendingAddress(
   return assigned?.email ?? null;
 }
 
-/** Why an account cannot ask for its free sending address. */
-export class FreeAddressRefused extends Error {
-  constructor(
-    readonly reason: "no_plan" | "has_address",
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-/**
- * The account's one free sending address, asked for with the name candidates see on it: from the
- * Home setup and Usage pages (onboarding.claimAddress) and from chat (recruiting_sending_address),
- * one write either way. A second call returns the first request. Ready pool mailboxes first, up to
- * the plan's allowance; else one is ordered on our domain (docs/superpowers/plans/
- * 2026-12-13-free-sending-address.md).
- */
-export async function claimFreeSendingAddress(
-  deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
-  context: Pick<AdapterContext, "userId" | "spaceId">,
-  names: { firstName: string; lastName: string },
-) {
-  const { prisma } = deps;
-  const existing = await freeAddressRequest(prisma, context.userId);
-  if (existing) return existing;
-  if (!(await accountPlan(prisma, context.userId)))
-    throw new FreeAddressRefused("no_plan", "This account's sending is set up by us.");
-  if (await accountSendingAddress(prisma, context))
-    throw new FreeAddressRefused("has_address", "This account already has a sending address.");
-  if (!(await requestFreeAddress(prisma, context.userId, names)))
-    return (await freeAddressRequest(prisma, context.userId))!;
-  // The confirmed name is the one candidates see on every address and in the signature.
-  const name = [names.firstName, names.lastName].filter(Boolean).join(" ");
-  await prisma.user.update({ where: { id: context.userId }, data: { name } });
-  const [first] = await claimPlanPoolMailboxes(prisma, context);
-  if (first) await freeAddressFromPool(prisma, context.userId, first);
-  else await deps.jobs.enqueue(mailboxOrderJob(context.userId));
-  return (await freeAddressRequest(prisma, context.userId))!;
-}
-
 /**
  * The mailboxes the deployment owner assigned to this account become its senders on the account's
  * next mail call, each recorded as the same native receipt, unless another account already holds
@@ -571,8 +522,8 @@ export async function adoptAssignedSenders(
   serverId: string,
 ) {
   if (!context.runId) return [];
-  // An address given back as unusable is replaced once the recruiter has asked for addresses.
-  await claimPlanPoolMailboxes(prisma, context, { onlyAfterRequest: true });
+  // A new account takes its addresses here; one given back as unusable is replaced.
+  await claimPlanPoolMailboxes(prisma, context);
   const assignments = await prisma.sendingMailboxAssignment.findMany({
     where: { userId: context.userId },
     orderBy: [{ createdAt: "asc" }, { email: "asc" }],

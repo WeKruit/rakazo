@@ -90,7 +90,7 @@ describePostgres("account plans (PostgreSQL)", () => {
       planName: "Free trial",
       // No shortlist cap on the free plan (user decision 2026-12-16); 750 new people's email
       // lookups a month (2026-12-18).
-      limits: { mailboxes: 3, contactedPeople: 20, shortlist: null, emailLookups: 750 },
+      limits: { mailboxes: 3, contactedPeople: null, shortlist: null, emailLookups: 750 },
       used: { mailboxes: 0, contactedPeople: 0, shortlist: 0, emailLookups: 0 },
       purchasedMailboxes: 0,
     });

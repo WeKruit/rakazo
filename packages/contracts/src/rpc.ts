@@ -419,16 +419,6 @@ export const SidebarBotStateSchema = z.object({
 });
 export type SidebarBotState = z.infer<typeof SidebarBotStateSchema>;
 
-/** An account's request for its one free sending address. */
-export const FreeAddressRequest = z.object({
-  state: z.enum(["setting_up", "ready", "failed"]),
-  /** The address, once chosen. */
-  email: z.string().nullable(),
-  /** Every sending address the account holds once ready, oldest first. */
-  addresses: z.array(z.string()),
-});
-export type FreeAddressRequest = z.infer<typeof FreeAddressRequest>;
-
 export const appContract = {
   aiConsent: {
     status: oc.input(AiConsentQuerySchema).output(AiConsentStatusSchema),
@@ -1503,34 +1493,6 @@ export const appContract = {
       /** The device's time zone, for Kruit's weekday watch. */
       .input(z.object({ timeZone: z.string().max(100).optional() }))
       .output(z.object({ botId: Id, groupId: Id })),
-    /**
-     * First-run setup facts. Gives an account on a plan its first sending address from the
-     * product's pool if it has none yet (idempotent), then reports the address it sends from.
-     */
-    setup: oc.input(z.object({})).output(
-      z.object({
-        /** The address this account's candidate emails go out from, once it has one. */
-        sendingAddress: z.string().nullable(),
-        /** The product provides this account's sending address (false for internal accounts). */
-        sendingIncluded: z.boolean(),
-        /** The account's one free address, once asked for: being set up, ready, or not set up. */
-        addressRequest: FreeAddressRequest.nullable(),
-        /** Every sending address the account holds, oldest first. */
-        sendingAddresses: z.array(z.string()),
-      }),
-    ),
-    /**
-     * Asks for the account's one free sending address on one of our domains, named from the
-     * recruiter's first and last name. Once per account: a second call returns the first request.
-     */
-    claimAddress: oc
-      .input(
-        z.object({
-          firstName: z.string().trim().min(1).max(60),
-          lastName: z.string().trim().max(60),
-        }),
-      )
-      .output(FreeAddressRequest),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
     start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Post the focus choice card when the thread is still idle. */

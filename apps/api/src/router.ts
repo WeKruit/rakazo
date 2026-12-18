@@ -37,9 +37,6 @@ import type {
   TicketChangeNotifier,
 } from "@rakazo/adapters";
 import {
-  accountSendingAddress,
-  claimFreeSendingAddress,
-  FreeAddressRefused,
   recruitingRoundCsv,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
@@ -83,7 +80,6 @@ import {
   executeRecruitingSequence,
   expireComputerControl,
   fillRecruitingRoleProfiles,
-  freeAddressRequest,
   getGlobalRecruitingInbox,
   getGlobalRecruitingInboxSummary,
   hasActiveComputerControl,
@@ -5712,32 +5708,6 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         });
         return workspace;
       }),
-      setup: authed.onboarding.setup.handler(async ({ context }) => {
-        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
-        const plan = await accountPlan(deps.prisma, scope.userId);
-        return {
-          sendingAddress: await accountSendingAddress(deps.prisma, scope),
-          sendingIncluded: plan !== null,
-          addressRequest: await freeAddressRequest(deps.prisma, scope.userId),
-          sendingAddresses: (
-            await deps.prisma.sendingMailboxAssignment.findMany({
-              where: { userId: scope.userId },
-              orderBy: [{ createdAt: "asc" }, { email: "asc" }],
-              select: { email: true },
-            })
-          ).map((row) => row.email),
-        };
-      }),
-      claimAddress: authed.onboarding.claimAddress.handler(async ({ context, input }) => {
-        try {
-          return await claimFreeSendingAddress(deps, context.actor, input);
-        } catch (error) {
-          if (!(error instanceof FreeAddressRefused)) throw error;
-          throw new ORPCError(error.reason === "no_plan" ? "FORBIDDEN" : "CONFLICT", {
-            message: error.message,
-          });
-        }
-      }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);
         return { ok: true as const };
@@ -6853,19 +6823,12 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           }),
           accountPlan(deps.prisma, context.actor.userId),
         ]);
-        const use = (limit: "mailboxes" | "contactedPeople" | "shortlist" | "emailLookups") => ({
-          used: plan!.used[limit],
-          limit: plan!.limits[limit],
-        });
         return {
           ...costs,
           plan: plan
             ? {
                 name: plan.planName,
-                mailboxes: use("mailboxes"),
-                contactedPeople: use("contactedPeople"),
-                shortlist: use("shortlist"),
-                emailLookups: use("emailLookups"),
+                emailLookups: { used: plan.used.emailLookups, limit: plan.limits.emailLookups },
               }
             : null,
         };
