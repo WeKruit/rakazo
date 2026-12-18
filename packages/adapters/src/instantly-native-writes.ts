@@ -434,7 +434,7 @@ export const nativeInstantlyWrites = [
     "ensure_role_campaign",
     EnsureRoleCampaignInput,
     false,
-    "Returns the role's emails at the mail service, setting them up (nothing sent, a person's emails stop when they reply, default mailbox) only if none exist. Idempotent; needs no arguments inside a role conversation. Pass steps to save the role's emails (with no sending mailbox yet, steps are still saved for the role, no connection needed): before anything is sent the new emails replace the old, once paused only the first; emails written outside this product are kept and come back as currentEmail. Saved emails are shown in the role's chat as saved (shownInChat). Without steps it returns the saved emails as text (emails). hasEmail says whether the role has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
+    "Returns the role's emails at the mail service, setting them up (nothing sent, a person's emails stop when they reply, default mailbox) only if none exist. Idempotent; needs no arguments inside a role conversation. Pass steps, with timezone (the candidates' time zone), to save the role's emails (with no sending mailbox yet, steps are still saved for the role, no connection needed): before anything is sent the new emails replace the old, once paused only the first; emails written outside this product are kept and come back as currentEmail. Saved emails are shown in the role's chat as saved (shownInChat). Without steps it returns the saved emails as text (emails). hasEmail says whether the role has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
   ),
   tool(
     "add_shortlist_leads",
@@ -2398,6 +2398,11 @@ async function ensureRoleCampaign(
   const pendingAllowed = (await confirmedSendingMailboxes(prisma, context)).some(
     (sender) => sender.email === eaccount.toLowerCase(),
   );
+  // Written emails go out in the candidates' weekday hours, so their time zone comes with them.
+  if (!adopt && input.steps && !input.timezone)
+    throw new Error(
+      "Nothing was saved: timezone is needed with steps (the candidates' time zone as an IANA name, e.g. America/Los_Angeles).",
+    );
   const campaign =
     adopt ??
     (await createCampaign(
