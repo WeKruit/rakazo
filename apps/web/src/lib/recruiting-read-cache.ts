@@ -220,3 +220,6 @@ export function forgetSavedRecruitingReads(): Promise<void> {
   startupRows = undefined;
   return savedReadsStore?.clear().catch(() => undefined) ?? Promise.resolve();
 }
+
+/** One cache slot for the Today read, so Home, the To-do page and the navigation count agree. */
+export const todayReadKey = (scope: string | undefined) => `today:${scope ?? "local"}`;
