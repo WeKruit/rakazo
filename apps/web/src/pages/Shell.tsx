@@ -654,6 +654,7 @@ export function ShellPage() {
       ) : todoView ? (
         <TodoPage
           groups={groups}
+          readCache={recruitingReadCache.current}
           readCacheScope={
             userId && bootstrapMe?.spaceId
               ? JSON.stringify([userId, bootstrapMe.spaceId])

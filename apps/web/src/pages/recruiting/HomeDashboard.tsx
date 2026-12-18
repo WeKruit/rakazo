@@ -631,6 +631,7 @@ export function HomeDashboard({
           <TodayList
             key={readCacheScope}
             scope={readCacheScope}
+            readCache={readCache}
             refreshSignal={refreshSignal}
             roleGroups={roleGroups}
             project={project}

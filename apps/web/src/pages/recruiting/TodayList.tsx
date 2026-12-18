@@ -5,6 +5,8 @@ import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ListPager } from "../../components/ListPager";
 import { hasCardDraft, listStartedDrafts, type StartedDraft } from "../../lib/composer-draft";
+import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
+import { todayReadKey } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
 import { RetryNotice } from "./RetryNotice";
 import { roleCandidateProfilePath } from "./roleCandidates";
@@ -160,12 +162,15 @@ const when = (value: string) =>
  */
 export function TodayList({
   scope,
+  readCache,
   refreshSignal,
   roleGroups,
   project,
   onNavigate,
 }: {
   scope: string | undefined;
+  /** The Shell's shared cache: the navigation's To-do count shows this same read. */
+  readCache?: RecruitingReadCache;
   refreshSignal: number;
   /** Role id → its conversation, for naming and the project filter. */
   roleGroups: ReadonlyMap<string, Group>;
@@ -180,7 +185,7 @@ export function TodayList({
   const read = useKeyedRead(
     JSON.stringify(["today", scope]),
     () => rpc.recruiting.today.read(),
-    {},
+    { cache: readCache, key: todayReadKey(scope) },
     [refreshSignal, reload],
   );
   const inProject = (roleId: string | null | undefined, groupId?: string) =>

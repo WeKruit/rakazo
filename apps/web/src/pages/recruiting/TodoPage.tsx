@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Group } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { PanelLeftOpen } from "lucide-react";
+import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { isRoleConversation } from "../../lib/role-conversation";
 import { TodayList } from "./TodayList";
 
@@ -11,6 +12,7 @@ import { TodayList } from "./TodayList";
  */
 export function TodoPage({
   groups,
+  readCache,
   readCacheScope,
   refreshSignal,
   onNavigate,
@@ -18,6 +20,7 @@ export function TodoPage({
   navigationCollapsed = false,
 }: {
   groups: readonly Group[];
+  readCache?: RecruitingReadCache;
   readCacheScope: string | undefined;
   refreshSignal: number;
   onNavigate: (href: string) => void;
@@ -49,6 +52,7 @@ export function TodoPage({
         <TodayList
           key={readCacheScope}
           scope={readCacheScope}
+          readCache={readCache}
           refreshSignal={refreshSignal}
           roleGroups={roleGroups}
           project={null}
