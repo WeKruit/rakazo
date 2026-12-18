@@ -1090,7 +1090,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit, pause or resume one of the recruiter's existing routines using its exact routineId from schedule_list or standing_choices. Editing a paused routine leaves it paused unless active:true is explicit. Resume an unarmed, never-run one-shot with active:true and a future ISO runAt; a completed one-shot cannot run again. This updates a bot routine, not a calendar event.",
+      "Edit, pause or resume one of the recruiter's existing routines using its exact routineId from schedule_list or standing_choices. Editing a paused routine leaves it paused unless active:true is explicit. Resume an unarmed, never-run one-shot with active:true and a future ISO runAt; a completed one-shot cannot run again. runNow:true runs it once now (the routines page Run now). This updates a bot routine, not a calendar event.",
     inputSchema: z.toJSONSchema(ScheduleUpdateToolInputSchema, { io: "input" }),
     readOnly: false,
   },

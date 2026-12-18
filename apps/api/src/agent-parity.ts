@@ -106,7 +106,7 @@ export const AGENT_PARITY: Record<string, AgentParity> = {
   "routines.addShared": {
     pageOnly: "adds a routine another member shared; chat has no share list",
   },
-  "routines.testRun": { gap: "the page's Run now has no agent tool" },
+  "routines.testRun": { tool: "schedule_update", operation: "runNow" },
   "standingChoices.list": "read",
   "standingChoices.remove": { tool: "standing_choices", operation: "remove" },
   "standingChoices.savePreferences": { tool: "memory" },

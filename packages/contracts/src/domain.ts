@@ -574,7 +574,12 @@ export const ScheduleUpdateToolInputSchema = RoutineUpdateFields.pick({
   active: true,
   notify: true,
   runAt: true,
-}).strict();
+})
+  .extend({
+    /** Run the routine once now, the routines page's Run now; any edits apply first. */
+    runNow: z.literal(true).optional(),
+  })
+  .strict();
 
 export const ScratchpadItemStatusSchema = z.enum(["open", "parked", "done"]);
 export type ScratchpadItemStatus = z.infer<typeof ScratchpadItemStatusSchema>;

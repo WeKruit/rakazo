@@ -8,7 +8,7 @@ import { AGENT_PARITY, PARITY_NAMESPACES } from "./agent-parity.js";
 const SESSION_TOOLS = ["new_role", "restore_role", "email_when_done"];
 
 /** Gaps still open (K14 debt). Closing one lowers this; adding one is refused. */
-const OPEN_GAPS = 3;
+const OPEN_GAPS = 2;
 
 function procedures(node: unknown, prefix: string): string[] {
   if (node && typeof node === "object" && "~orpc" in node) return [prefix];
