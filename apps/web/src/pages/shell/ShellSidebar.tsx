@@ -19,7 +19,7 @@ import { clearStoredDrafts } from "../../lib/composer-draft";
 import { desktopBridge } from "../../lib/desktop";
 import { isRoleConversation } from "../../lib/role-conversation";
 import { withFeatureMessages } from "../../lib/i18n";
-import { forgetSavedRecruitingReads } from "../../lib/recruiting-read-cache";
+import { forgetSavedRecruitingReads, todayReadKey } from "../../lib/recruiting-read-cache";
 import { canBrowseAdminPool } from "../../lib/recruiting-read-view";
 import { clearSpaceSelection, rpc } from "../../lib/rpc";
 import { savedShell } from "../../lib/saved-shell";
@@ -103,7 +103,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
       ? JSON.stringify(["today", todoScope])
       : null,
     () => rpc.recruiting.today.read(),
-    {},
+    { cache: recruitingReadCache.current, key: todayReadKey(todoScope) },
     [model.recruitingRefresh, model.groups.map((group) => group.attention ?? "").join()],
   );
   const selectedRoleId = model.searchParams.get("role");
