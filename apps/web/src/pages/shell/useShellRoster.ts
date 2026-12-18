@@ -233,7 +233,7 @@ export function useShellRoster({
     !routeGroupId.current &&
     !routeBotId.current &&
     (isAccountRecruitingView(searchParamsRef.current.get("view")) ||
-      ["analytics", "roles", "company"].includes(searchParamsRef.current.get("view") ?? ""));
+      ["analytics", "todo", "roles", "company"].includes(searchParamsRef.current.get("view") ?? ""));
 
   const archivedPageRequest = useRef(0);
   const openArchivedGroupPage = useCallback(
