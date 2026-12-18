@@ -84,6 +84,7 @@ export * from "./recruiting-role-people.js";
 export { countRoleResults } from "./recruiting-role-results-count.js";
 export * from "./recruiting-role-delete.js";
 export * from "./recruiting-account-pool.js";
+export * from "./signup-waitlist.js";
 export * from "./talent-pool-admin.js";
 export * from "./recruiting-label-sets.js";
 export * from "./recruiting-saved-profiles.js";

@@ -875,6 +875,8 @@ export const RU_MESSAGES: Record<string, string> = {
   "Could not load sign-in options": "Не удалось загрузить способы входа",
   "Deletion code": "Код удаления",
   "Email is not allowed to register": "Регистрация с этим адресом электронной почты запрещена",
+  "You’re on the waitlist. We’ll email you when your account is approved.":
+    "Вы в списке ожидания. Мы напишем вам, когда ваш аккаунт одобрят.",
   "Email verification required": "Требуется подтверждение электронной почты",
   "Link SSO": "Привязать SSO",
   "Registration is closed": "Регистрация закрыта",

@@ -5,6 +5,7 @@ import type * as PrismaAdapterModule from "better-auth/adapters/prisma";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "./index.js";
 import { createAuth } from "./index.js";
+import { fakeSignupWaitlist } from "./waitlist.test-support.js";
 
 const state = vi.hoisted(() => ({ db: {} as Record<string, Record<string, unknown>[]> }));
 vi.mock("better-auth/adapters/prisma", async (original) => {
@@ -23,6 +24,7 @@ const origin = "https://rakazo.example.test";
 let auth: Auth;
 let cookies: string;
 let policy: { signupsEnabled: boolean; signupAllowlist: string };
+let waitlist: ReturnType<typeof fakeSignupWaitlist>;
 let claims: Record<string, unknown>;
 const ensureUserSpace = vi.fn(async () => undefined);
 
@@ -109,7 +111,9 @@ describe("Google sign-in", () => {
         throw new Error(`unexpected fetch ${url}`);
       }),
     );
+    waitlist = fakeSignupWaitlist();
     const prisma: Record<string, unknown> = {
+      signupWaitlistEntry: waitlist.delegate,
       deploymentSettings: {
         findUnique: vi.fn(async () => ({ ...policy, signupPolicyInitialized: true })),
       },
@@ -148,11 +152,21 @@ describe("Google sign-in", () => {
 
   it("follows the signup policy", async () => {
     policy = { signupsEnabled: true, signupAllowlist: "owner@wekruit.test" };
-    expect((await signInWithGoogle()).headers.get("location")).toContain("EMAIL_NOT_ALLOWED");
+    expect((await signInWithGoogle()).headers.get("location")).toContain("WAITLISTED");
+    expect([...waitlist.rows.keys()]).toEqual(["new@gmail.test"]);
     cookies = "";
     policy = { signupsEnabled: false, signupAllowlist: "" };
     expect((await signInWithGoogle()).headers.get("location")).toContain("REGISTRATION_CLOSED");
     expect(state.db.user).toHaveLength(0);
+  });
+
+  it("admits an address staff approved on the waitlist", async () => {
+    policy = { signupsEnabled: true, signupAllowlist: "owner@wekruit.test" };
+    waitlist.approve("new@gmail.test");
+    const response = await signInWithGoogle();
+    expect(response.headers.get("location")).toBe(`${origin}/onboarding`);
+    expect(state.db.user).toMatchObject([{ email: "new@gmail.test" }]);
+    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
   });
 
   it("replaces an unproven password on the same email with the verified Google sign-in", async () => {
