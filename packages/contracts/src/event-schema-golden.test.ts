@@ -107,6 +107,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   47: "09f468a7ec3ca0363582593301ba2374c51e9198fffabafd888edc59889b439c",
   // 48: optional replyOptions on a mail reply (complete alternative replies the recruiter picks from).
   48: "e4c3a70fcfdfbfb3c32fc31aafc968551d6e5bdb181ca9334955ba047b00c1c1",
+  // 49: optional fromName on a mail reply (the sender name shown instead of the address).
+  49: "5f1a1e03c49cb8309fc6f58ce0ed491db08e9e6c7dbec7ca78c328f3a39a4c0e",
 };
 
 const OLD_ROWS: unknown[] = [

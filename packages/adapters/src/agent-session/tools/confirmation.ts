@@ -12,10 +12,11 @@ import {
   sendRequestHash,
   takeCardConfirmation,
 } from "../../send-confirmation.js";
+import { showSenderNames } from "./card-sender-names.js";
 import type { ConfirmationDecision, SendConfirmation, ToolCall } from "./contract.js";
 import type { Ledger } from "./effects.js";
-import { standingSendRule } from "./standing-send-approval.js";
 import { effectKey, storedOutcome } from "./effects.js";
+import { standingSendRule } from "./standing-send-approval.js";
 
 // Send confirmation for the runner (plan step 5, workstream C), over R1's send-confirmation.ts.
 // A send tool's `execute` calls `decide` (factory.ts); the confirmation is never in Pi's
@@ -23,7 +24,10 @@ import { effectKey, storedOutcome } from "./effects.js";
 // interruption runs on resume, as that call), Claude Code permission prompts, Pi `before_tool`
 // (harness/hooks.js). One card per send request, confirmed once (P17); "Send now" is one card.
 
-type Store = Pick<PrismaClient, "$transaction" | "externalEffect" | "message" | "actionApprovalRule">;
+type Store = Pick<
+  PrismaClient,
+  "$transaction" | "externalEffect" | "message" | "actionApprovalRule" | "recruitingSendingMailbox"
+>;
 
 export interface SendConfirmationDeps {
   prisma: Store;
@@ -116,7 +120,13 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
               })
             ).request as JsonValue,
           };
-        if (stored.open === "intended" && claimed.duplicate.result && typeof claimed.duplicate.result === "object" && "queuedApproval" in claimed.duplicate.result) return queuedDecision(claimed.effectId);
+        if (
+          stored.open === "intended" &&
+          claimed.duplicate.result &&
+          typeof claimed.duplicate.result === "object" &&
+          "queuedApproval" in claimed.duplicate.result
+        )
+          return queuedDecision(claimed.effectId);
         if (stored.open === "intended")
           return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
         const unknown = await deps.effects.outcome(claimed.effectId, toolName);
@@ -139,10 +149,15 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
           where: { id: claimed.effectId },
           select: { request: true },
         });
-        return { kind: "confirmed", effectId: claimed.effectId, request: approved.request as JsonValue };
+        return {
+          kind: "confirmed",
+          effectId: claimed.effectId,
+          request: approved.request as JsonValue,
+        };
       }
 
-      if (!await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets)) return queuedDecision(claimed.effectId);
+      if (!(await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets)))
+        return queuedDecision(claimed.effectId);
       return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
     },
   };
@@ -203,6 +218,7 @@ async function showCard(
     send.card.content,
   ].filter(Boolean);
   if (lines.length) block.detail = lines.join("\n\n");
+  await showSenderNames(prisma, scope, block);
   // A card with scheduling evidence saves that evidence's hash, which holds the request hash;
   // every other card saves the request hash itself (R1 `cardRequestHash`).
   const evidence =
@@ -228,10 +244,12 @@ async function showCard(
           result: { ...(isObject(send.evidence) ? send.evidence : {}), standingApproval: standing },
         },
       });
-    const waiting = standing ? [] : await tx.message.findMany({
-      where: { threadId: scope.threadId, runId, botId: scope.botId, role: "bot" },
-      select: { blocks: true },
-    });
+    const waiting = standing
+      ? []
+      : await tx.message.findMany({
+          where: { threadId: scope.threadId, runId, botId: scope.botId, role: "bot" },
+          select: { blocks: true },
+        });
     const another = waiting.some((message) => {
       const blocks = MessageBlockSchema.array().safeParse(message.blocks);
       return (

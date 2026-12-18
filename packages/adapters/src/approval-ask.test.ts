@@ -498,7 +498,6 @@ describe("buildApprovalAskBlock", () => {
       [
         "Role: Founding Engineer",
         "From: team@example.test",
-        "Sending address: ready to send",
         "To (1):",
         "- Ada Lovelace <ada@example.test>",
         "  Subject: Founding role",
