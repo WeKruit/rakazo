@@ -44,7 +44,7 @@ export async function executeRecruitingSequence(
   const assignmentWhere = {
     userId: actor.userId,
     spaceId: actor.spaceId,
-    serverId: input.serverId,
+    ...(input.serverId ? { serverId: input.serverId } : {}),
     botId: { in: botIds },
     server: {
       userId: actor.userId,
@@ -103,7 +103,7 @@ export async function executeRecruitingSequence(
         botId: assignment.botId,
         roleId: input.roleId,
         threadId: target.threadId,
-        serverId: input.serverId,
+        serverId: assignment.server.id,
         sourceRevision: assignment.server.revision,
         observedAt: observedRead.observedAt,
         campaign: { ...result.campaign, stopOnReply: result.campaign.stopOnReply ?? null },

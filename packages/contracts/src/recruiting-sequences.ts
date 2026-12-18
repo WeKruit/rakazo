@@ -16,7 +16,8 @@ export const RecruitingSequenceDraftSchema = z.strictObject({
 });
 const Scope = z.strictObject({ roleId: z.string().min(1), serverId: z.string().min(1) });
 export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
-  Scope.extend({ operation: z.literal("read") }),
+  /** Without a server, the role's own mail server: the page reads it beside the campaign, not after. */
+  Scope.extend({ operation: z.literal("read"), serverId: z.string().min(1).optional() }),
   Scope.extend({
     operation: z.literal("create"),
     clientNonce: z.string().min(1).max(200),
