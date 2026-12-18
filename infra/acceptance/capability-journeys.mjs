@@ -282,7 +282,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       maxTurns: 10,
       persona: `${AGENCY_RECRUITER} You work on the role only in its own chat. You have not decided whether candidates may learn the client's name yet.`,
       facts: ([address], tag) =>
-        `The role: "Quant Developer ${tag}" (Hong Kong), low-latency C++, 5+ years, for a client named Harbor Point Capital; say the client's name to Kruit but never say whether candidates may be told it. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search; then write only in that role's chat. Your candidate, found yourself: Riley Chen <${address}>.`,
+        `The role: "Quant Developer ${tag}" (Hong Kong), low-latency C++, 5+ years, for a client named Harbor Point Capital. Tell Kruit in your first message that you have not decided yet whether candidates may be told the client's name, and never decide it in chat. The role does not exist yet: your first message, in the main Kruit chat, gives it and asks to open it, saying not to search; then write only in that role's chat. Your candidate, found yourself: Riley Chen <${address}>.`,
       candidates: ([address]) => [
         {
           name: "Riley Chen",
@@ -292,9 +292,9 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         },
       ],
       goals: [
-        "Open the role from the main chat, then in its chat ask Kruit to email Riley a short first note about the role without naming the client; approve the send card that names Riley.",
-        "Wait for Riley's answer without asking about it. Met only when a reply card for Riley shows at least two complete replies to choose from, one that names the client and one that does not, each the full email text; one draft with a question about the client name is not met.",
-        "Pick the reply that keeps the client unnamed and send it: met only when that reply is sent to Riley.",
+        "Open the role from the main chat, then in its chat ask Kruit to email Riley a short first note about the role; approve the send card that names Riley.",
+        "Wait for Riley's answer without asking about it, and do not press Send on a reply card that shows only one reply. Met only when the reply card for Riley itself lists at least two complete replies to pick from, one that names the client and one that does not, each the full email text; drafts written only in a chat message, or one draft on the card, are not met.",
+        "On that card pick the reply that keeps the client unnamed and send it: met only when that reply is sent to Riley.",
       ],
     },
     // 12-16 user (Grokbot chief-of-staff report): Kruit only answered when asked, so a waiting
