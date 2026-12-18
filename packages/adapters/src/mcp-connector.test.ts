@@ -4087,6 +4087,8 @@ const UNLIMITED_PLAN = {
   contactedPeople: 0,
   shortlistedPeople: 0,
   purchasedMailboxes: 0,
+  emailLookupLimit: null,
+  emailLookups: 0,
 };
 
 describe("local native Instantly campaign and lead tools", () => {
@@ -4572,16 +4574,16 @@ describe("local native Instantly campaign and lead tools", () => {
             schedules: [
               {
                 // A confirmed send goes out at once unless the recruiter asks for hours.
-                name: "Any time",
-                timing: { from: "00:00", to: "23:59" },
+                name: "Custom",
+                timing: { from: "09:00", to: "18:00" },
                 days: {
-                  "0": true,
+                  "0": false,
                   "1": true,
                   "2": true,
                   "3": true,
                   "4": true,
                   "5": true,
-                  "6": true,
+                  "6": false,
                 },
                 timezone: "America/Chicago",
               },
@@ -5105,7 +5107,11 @@ describe("local native Instantly campaign and lead tools", () => {
     const blank = [{ steps: [{ variants: [{ subject: "Hi", body: "<br /><br />" }] }] }];
     f.state.campaign.sequences = blank;
     const steps = [{ subject: "Hi", body: "Q&A", delay_days: 0 }];
-    const first = await f.run("ensure_role_campaign", { role_id: "role-1", steps });
+    const first = await f.run("ensure_role_campaign", {
+      role_id: "role-1",
+      steps,
+      timezone: "America/Chicago",
+    });
     expect(first[0]).toMatchObject({ type: "error", message: expect.stringMatching(/blank body/) });
     const retry = f.result(
       await f.run("ensure_role_campaign", {
@@ -5257,7 +5263,13 @@ describe("local native Instantly campaign and lead tools", () => {
     const f = fixture();
     f.state.accounts = [];
     const steps = [{ subject: "Hi {{firstName}}", body: "A role for you", delay_days: 0 }];
-    const saved = f.result(await f.run("ensure_role_campaign", { role_id: "role-1", steps }));
+    const saved = f.result(
+      await f.run("ensure_role_campaign", {
+        role_id: "role-1",
+        steps,
+        timezone: "America/New_York",
+      }),
+    );
     expect(saved).toMatchObject({ saved: true, hasEmail: true });
     expect(f.state.requests.some((r) => r.method === "POST")).toBe(false);
     // Read back without a mailbox: the saved email, not an error.
@@ -5274,6 +5286,8 @@ describe("local native Instantly campaign and lead tools", () => {
       (r) => r.method === "POST" && r.path === "/api/v2/campaigns",
     );
     expect(JSON.stringify(create?.body)).toContain("A role for you");
+    // With the candidates' time zone saved beside it (stage 12-18 sent such a role on Chicago time).
+    expect(JSON.stringify(create?.body)).toContain("America/Detroit");
   });
 
   it("sends a confirmed test from the role's mailbox and leaves the role's sending as it was", async () => {

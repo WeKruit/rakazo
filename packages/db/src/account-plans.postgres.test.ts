@@ -88,9 +88,10 @@ describePostgres("account plans (PostgreSQL)", () => {
     expect(await db.accountPlan(prisma, userId)).toEqual({
       planId: "free",
       planName: "Free trial",
-      // No shortlist cap on the free plan (user decision 2026-12-16).
-      limits: { mailboxes: 3, contactedPeople: 20, shortlist: null },
-      used: { mailboxes: 0, contactedPeople: 0, shortlist: 0 },
+      // No shortlist cap on the free plan (user decision 2026-12-16); 750 new people's email
+      // lookups a month (2026-12-18).
+      limits: { mailboxes: 3, contactedPeople: null, shortlist: null, emailLookups: 750 },
+      used: { mailboxes: 0, contactedPeople: 0, shortlist: 0, emailLookups: 0 },
       purchasedMailboxes: 0,
     });
     const campaign = (key: string, link: string, state: Record<string, unknown>) =>
@@ -127,6 +128,7 @@ describePostgres("account plans (PostgreSQL)", () => {
       mailboxes: 1,
       contactedPeople: 3,
       shortlist: 2,
+      emailLookups: 0,
     });
     expect([
       ...(await db.alreadyContacted(prisma, userId, ["a@x.test", "D@x.test", "new@x.test"])),
@@ -141,8 +143,66 @@ describePostgres("account plans (PostgreSQL)", () => {
       mailboxes: 10,
       contactedPeople: null,
       shortlist: null,
+      emailLookups: 750,
     });
     await prisma.accountPlanAssignment.delete({ where: { userId } });
+  });
+
+  // Each person counts once, in the month a paid source first looked them up (2026-12-18).
+  it("counts the new people a paid source looked up this month", async () => {
+    const lookupServer = await prisma.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        slug: "find",
+        name: "Find",
+        transport: "streamable_http",
+        endpoint: "https://mcp.fullenrich.com/mcp",
+      },
+    });
+    const threadId = (await prisma.thread.findFirstOrThrow({ where: { spaceId, userId } })).id;
+    const botId = (await prisma.bot.findFirstOrThrow({ where: { spaceId, userId } })).id;
+    const runId = `plan-run-${suffix}`;
+    await prisma.run.create({
+      data: { id: runId, spaceId, botId, threadId, userId, status: "completed", trigger: "user" },
+    });
+    const route = {
+      connectorId: "mcp",
+      resourceId: lookupServer.id,
+      resourceRevision: 1,
+      toolName: "native_find_emails",
+    };
+    const person = (handle: string, source: number | string, outcome: string) => ({
+      linkedin_url: `https://www.linkedin.com/in/${handle}`,
+      emails: [],
+      lookups: [{ source, outcome }],
+    });
+    const lookup = (label: string, at: Date, people: object[]) =>
+      prisma.externalEffect.create({
+        data: {
+          kind: "connector",
+          spaceId,
+          runId,
+          status: "completed",
+          idempotencyKey: `${suffix}-lookup-${label}`,
+          createdAt: at,
+          request: ["__rakazoCatalogTool", "direct", { route, args: {} }],
+          result: { structuredContent: { people } } as never,
+        },
+      });
+    const now = new Date();
+    const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15));
+    await lookup("old", lastMonth, [person("known", 1, "not_found")]);
+    await lookup("new", now, [
+      person("fresh", 1, "found"),
+      person("pending", 1, "pending"),
+      person("known", 2, "not_found"),
+      person("saved", "saved", "found"),
+      person("skipped", 3, "skipped"),
+    ]);
+    expect((await db.accountPlan(prisma, userId))?.used.emailLookups).toBe(2);
+    await prisma.externalEffect.deleteMany({ where: { runId } });
+    await prisma.run.delete({ where: { id: runId } });
   });
 
   it("hands each pool mailbox to one account only, under that account's name", async () => {
@@ -259,8 +319,8 @@ describePostgres("account plans (PostgreSQL)", () => {
     const plan = {
       planId: "free",
       planName: "Free trial",
-      limits: { mailboxes: 1, contactedPeople: 20, shortlist: 50 },
-      used: { mailboxes: 1, contactedPeople: 18, shortlist: 50 },
+      limits: { mailboxes: 1, contactedPeople: 20, shortlist: 50, emailLookups: 750 },
+      used: { mailboxes: 1, contactedPeople: 18, shortlist: 50, emailLookups: 0 },
       purchasedMailboxes: 0,
     };
     expect(() => db.requirePlanRoom(plan, "shortlist")).toThrow(

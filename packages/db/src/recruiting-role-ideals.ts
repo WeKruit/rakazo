@@ -7,11 +7,12 @@ import type {
 } from "@rakazo/contracts";
 import {
   EditRecruitingRequirementsInput,
+  EditRecruitingRoleFactsInput,
   EditRecruitingRoleIdealsInput,
   RecruitingRoleIdealsSchema,
   recruitingCriterionText,
 } from "@rakazo/contracts";
-import { RecruitingPlaybookValidationError } from "@rakazo/core";
+import { RecruitingPlaybookValidationError, recruitingLinkedinPersonKey } from "@rakazo/core";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { createThreadMessageInTransaction } from "./messages.js";
@@ -25,6 +26,7 @@ import {
   reviseRecruitingRoleInTransaction,
 } from "./recruiting.js";
 import { staleRoleRevision } from "./recruiting-errors.js";
+import { listRecruitingSavedProfiles, withCompanyFacts } from "./recruiting-saved-profiles.js";
 import { IsolationError } from "./scope.js";
 
 /** The lines an edit of a role's ideals adds, changes and removes; facts only. */
@@ -75,7 +77,11 @@ async function saveRolePageEdit(
   change: (
     current: Awaited<ReturnType<typeof recruitingRoleSnapshot>>,
     source: RecruitingSourceRef,
-  ) => { heading: string; lines: string[]; update: Pick<RoleUpdate, "criteria" | "ideals"> },
+  ) => {
+    heading: string;
+    lines: string[];
+    update: Pick<RoleUpdate, "criteria" | "ideals" | "brief">;
+  },
 ) {
   const loaded = await getRecruitingWorkspace(prisma, actor, { threadId: target.threadId });
   if (loaded?.role.id !== target.roleId) throw new IsolationError();
@@ -137,6 +143,59 @@ export async function editRecruitingRoleIdeals(prisma: PrismaClient, actor: Acto
     ),
     update: { ideals: input.ideals },
   }));
+}
+
+/**
+ * The recruiter's edit of a role's facts on the page (salary range, location, visa sponsorship,
+ * skills needed and any other brief field): the same brief the role agent's update writes, each
+ * set fact cited by the page edit's message, which also answers an open question about it.
+ */
+export async function editRecruitingRoleFacts(prisma: PrismaClient, actor: Actor, raw: unknown) {
+  const input = EditRecruitingRoleFactsInput.parse(raw);
+  return saveRolePageEdit(prisma, actor, input, "recruiter", (current, source) => {
+    const brief = current.revision.brief ?? {
+      fields: [],
+      searchFilters: [],
+      questions: [],
+      rules: [],
+    };
+    const lines: string[] = [];
+    let fields = [...brief.fields];
+    let questions = [...brief.questions];
+    for (const item of input.set) {
+      const saved = fields.find((field) => field.key === item.key);
+      if (item.value === null) {
+        if (!saved) continue;
+        lines.push(`Clear ${item.key}${saved.value ? ` (was ${saved.value})` : ""}`);
+        fields = fields.filter((field) => field.key !== item.key);
+        questions = questions.filter((question) => question.fieldKey !== item.key);
+        continue;
+      }
+      if (saved?.state === "known" && saved.value === item.value) continue;
+      lines.push(`${item.key}: ${item.value}`);
+      const next = {
+        key: item.key,
+        value: item.value,
+        origin: "user_instruction" as const,
+        state: "known" as const,
+        consequential: saved?.consequential ?? item.consequential ?? false,
+        sourceRefIds: [source.id],
+      };
+      fields = saved
+        ? fields.map((field) => (field.key === item.key ? next : field))
+        : [...fields, next];
+      questions = questions.map((question) =>
+        question.fieldKey === item.key && !question.answeredBySourceRefId
+          ? { ...question, answeredBySourceRefId: source.id }
+          : question,
+      );
+    }
+    return {
+      heading: "Update the role details",
+      lines,
+      update: { brief: { ...brief, fields, questions } },
+    };
+  });
 }
 
 const PRIORITY_NAME = { hard: "must-have", preferred: "nice-to-have" } as const;
@@ -214,4 +273,34 @@ export async function editRecruitingRequirements(
       update: { criteria: { upsert, remove } },
     };
   });
+}
+
+/**
+ * The role's ideal people with the profile saved for each (the same record and shape as a
+ * candidate's), so the page shows them like candidates; null until the profile is saved.
+ */
+export async function readRecruitingRoleIdealProfiles(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: { threadId: string },
+) {
+  const workspace = await getRecruitingWorkspace(prisma, actor, target);
+  if (!workspace) return { people: [] };
+  const ideals = RecruitingRoleIdealsSchema.parse(workspace.revision.ideals ?? {});
+  const keyed = ideals.people.map((person) => ({
+    ...person,
+    personKey: recruitingLinkedinPersonKey(person.linkedinUrl),
+  }));
+  const saved = await listRecruitingSavedProfiles(
+    prisma,
+    actor,
+    keyed.flatMap((person) => (person.personKey ? [person.personKey] : [])),
+  );
+  await withCompanyFacts(prisma, saved.values());
+  return {
+    people: keyed.map(({ personKey, ...person }) => ({
+      ...person,
+      profile: (personKey && saved.get(personKey)) || null,
+    })),
+  };
 }

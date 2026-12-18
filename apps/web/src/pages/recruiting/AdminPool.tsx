@@ -17,6 +17,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
 import { rpc } from "../../lib/rpc";
 import { LabelSets, LabelSetView } from "../AdminLabels";
+import { AdminWaitlist } from "./AdminWaitlist";
 import { AllContacts } from "./AllContacts";
 import { CompanyLogo } from "./CompanyLogo";
 import type { RecruitingDetailTarget } from "./detail";
@@ -29,12 +30,12 @@ const ProfilePanel = lazy(() =>
 );
 
 const PAGE_SIZE = 50;
-const tabs = ["people", "companies", "schools", "labels"] as const;
+const tabs = ["people", "companies", "schools", "labels", "waitlist"] as const;
 type Tab = (typeof tabs)[number];
 
 /**
- * WeKruit staff's view of the internal people pool, its companies and schools, and the label
- * sets. People are the Candidates table and profile drawer over the pool; a company or school
+ * WeKruit staff's view of the internal people pool, its companies and schools, the label
+ * sets and the signup waitlist. People are the Candidates table and profile drawer over the pool; a company or school
  * opens that table filtered to it. The server refuses every read for accounts that are not staff.
  */
 export function AdminPool({
@@ -96,6 +97,9 @@ export function AdminPool({
                 <TabsTrigger value="labels">
                   <Trans>Labels</Trans>
                 </TabsTrigger>
+                <TabsTrigger value="waitlist">
+                  <Trans>Waitlist</Trans>
+                </TabsTrigger>
               </TabsList>
             </Tabs>
             <Button variant="outline" size="sm" onClick={() => navigate("/app")}>
@@ -114,6 +118,8 @@ export function AdminPool({
               refreshSignal={refreshSignal}
               onBack={() => update({ tab: directory })}
             />
+          ) : tab === "waitlist" ? (
+            <AdminWaitlist accountKey={accountKey} refreshSignal={refreshSignal} />
           ) : tab === "labels" ? (
             labelSetId ? (
               <>

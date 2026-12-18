@@ -26,7 +26,7 @@ export const FindEmailsInput = z.strictObject({
     .min(1)
     .max(500)
     .optional(),
-  /** The first N shortlisted people of the conversation's role in Results order; the server picks the batch. */
+  /** The first N people of the conversation's role in Results order; the server picks the batch. */
   next_from_role: z.number().int().min(1).max(5000).optional(),
   /** Set by the server with next_from_role: people still to look up after this batch. */
   remaining_after: z.number().int().nonnegative().optional(),
@@ -84,8 +84,10 @@ export type FindEmailsResult = {
     still_looking?: number;
     /** People past the first {@link LOOKUP_BATCH}, left for the next call. */
     not_looked_up?: number;
-    /** Named people on no shortlist of this account: not looked up (lookups are for shortlisted people). */
-    not_shortlisted?: string[];
+    /** Named people past this month's lookups for the account: not looked up, unpaid. */
+    over_monthly_limit?: string[];
+    /** With over_monthly_limit: new people looked up this calendar month (UTC) and the limit. */
+    monthly_lookups?: { used: number; limit: number };
     next_step?: string;
   };
 };
@@ -338,7 +340,7 @@ export async function findEmails(
       ...(input.remaining_after
         ? {
             not_looked_up: input.remaining_after,
-            next_step: `${input.remaining_after} of the first ${input.next_from_role} shortlisted people are still to look up; the same next_from_role looks up the next batch.`,
+            next_step: `${input.remaining_after} of the first ${input.next_from_role} people are still to look up; the same next_from_role looks up the next batch.`,
           }
         : later.length
           ? {

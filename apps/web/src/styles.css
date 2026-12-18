@@ -301,7 +301,7 @@ body,
 }
 /* Reveal the distinguishing suffix on selection and keyboard focus without moving hover targets. */
 [data-product-view="recruiting"] .hire-role-button:is([aria-current="page"], :focus-visible)
-  :is(.hire-role-name, .hire-role-client) {
+  .hire-role-name {
   display: block;
   overflow-wrap: anywhere;
   white-space: normal;

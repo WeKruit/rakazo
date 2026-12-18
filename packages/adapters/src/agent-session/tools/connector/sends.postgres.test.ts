@@ -1583,13 +1583,34 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       approvalEffectId: approved.id,
     });
 
-    // A reply, or a send with no standing kind, still shows its card.
+    // A send with no standing kind (a reply to a candidate) still shows its card.
+    const { standing: _firstEmailKind, ...noStandingKind } = firstEmail;
     const reply = await services.confirmation.decide({
       call: call(services, second.id),
       toolName: "send",
-      send: { ...firstEmail, standing: "reply" },
+      send: noStandingKind,
     });
     expect(reply.kind).toBe("card");
+
+    // A reply card stored before replies stopped taking a standing choice sends once on "always":
+    // no rule, neither for replies nor for the whole tool.
+    const old = await run();
+    await services.confirmation.decide({
+      call: call(services, old.id),
+      toolName: "send",
+      send: { ...firstEmail, standing: "reply" as never },
+    });
+    const oldCard = await p.message.findFirstOrThrow({ where: { threadId: scope.threadId, runId: old.id, role: "bot" } });
+    expect(MessageBlock.array().parse(oldCard.blocks)[0]).toMatchObject({ standingSend: "reply" });
+    await answerRunInput(p, {
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      runId: old.id,
+      messageId: oldCard.id,
+      answeredByUserId: scope.userId,
+      answer: "always",
+    });
+    expect(await p.actionApprovalRule.count({ where: { spaceId: id } })).toBe(1);
 
     // The recruiter takes it back in chat or Settings: only their own choice goes, never a site
     // block, a routine goes with its queued wake, and the card returns.

@@ -74,18 +74,18 @@ test("customer credits and verified operator model details reconcile to the same
     expect(beforeVerification.canViewInternalCosts).toBe(false);
     // Until verified it is an ordinary new account: its first screen lists the setup left to do.
     const setup = operator.getByTestId("setup-checklist");
-    await expect(setup).toContainText("0 of 2 done");
-    await expect(setup).toContainText("Sending address");
+    await expect(setup).toContainText("0 of 1 done");
+    await expect(setup).not.toContainText("Sending address");
     await captureScreenshot(operator, testInfo, "first-run-setup");
     await setup.getByRole("button", { name: "Connect" }).click();
     await expect(operator.getByRole("dialog")).toContainText("Google Calendar");
     await operator.reload();
-    // Until verified it is an ordinary new account on the free plan: each limit shows what is left.
+    // Until verified it is an ordinary new account on the free plan: its one limit, the month's
+    // email lookups, shows what is left; sending addresses are never shown.
     const freeSettings = await openUserSettings(operator, "usage");
-    await expect(freeSettings.getByTestId("plan-meter")).toHaveCount(3);
-    await expect(freeSettings.getByTestId("usage-plan")).toContainText("0 of 20 · 20 left");
-    // Buying extra addresses is not open yet: the offer shows, its button disabled.
-    await expect(freeSettings.getByRole("button", { name: "Coming soon" })).toBeDisabled();
+    await expect(freeSettings.getByTestId("plan-meter")).toHaveCount(1);
+    await expect(freeSettings.getByTestId("usage-plan")).toContainText("0 of 750 · 750 left");
+    await expect(freeSettings.getByTestId("usage-plan")).not.toContainText(/sending address/i);
     await captureScreenshot(operator, testInfo, "free-plan-usage");
     // The return from a purchase lands on Usage, through the redirect to the first conversation.
     await operator.goto("/app?settings=usage");
@@ -152,9 +152,14 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await signup(page, `admin-customer-${stamp}@example.test`, "password12", "Customer");
     await completeOnboarding(page);
     // The internal pools are staff-only: a customer has no admin view and every read is refused.
-    for (const procedure of ["admin/poolPeople", "admin/organizations", "admin/labelOverview"]) {
+    for (const procedure of [
+      "admin/poolPeople",
+      "admin/organizations",
+      "admin/labelOverview",
+      "admin/waitlist",
+    ]) {
       const response = await page.request.post(`/rpc/${procedure}`, {
-        data: { json: { kind: "company" } },
+        data: { json: { kind: "company", status: "waiting" } },
       });
       expect(response.status()).toBe(403);
     }
@@ -362,6 +367,17 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
       SELECT l.grade FROM recruiting_labels l JOIN recruiting_label_sets s ON s.id = l."setId"
       WHERE s."roleId" = ${roleId}`;
     expect(label?.grade).toBe("A");
+
+    // Waitlist: staff approve a person who asked for an account.
+    const waiting = `waiting-${stamp}@example.test`;
+    await prisma.$executeRaw`INSERT INTO signup_waitlist (email) VALUES (${waiting})`;
+    await admin.getByRole("tab", { name: "Waitlist" }).click();
+    await admin.getByRole("button", { name: `Approve ${waiting}` }).click();
+    await expect(admin).toContainText(`Approved ${waiting}`);
+    await captureScreenshot(operator, testInfo, "admin-view-waitlist");
+    const [approved] = await prisma.$queryRaw<{ approved: boolean }[]>`
+      SELECT "approvedAt" IS NOT NULL AS approved FROM signup_waitlist WHERE email = ${waiting}`;
+    expect(approved?.approved).toBe(true);
     await admin.getByRole("button", { name: "Customer view" }).click();
     await expect(operator.getByTestId("recruiting-navigation")).toBeVisible();
     await expect(admin).toHaveCount(0);
@@ -370,6 +386,7 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await prisma.$executeRaw`DELETE FROM recruiting_roles WHERE id = ${`label-role-${stamp}`}`;
     await prisma.$executeRaw`DELETE FROM recruiting_pool_people WHERE "personKey" = ${personKey}`;
     await prisma.$executeRaw`DELETE FROM recruiting_companies WHERE name = ${companyName}`;
+    await prisma.$executeRaw`DELETE FROM signup_waitlist WHERE email = ${`waiting-${stamp}@example.test`}`;
     await operatorContext.close();
     await prisma.$disconnect();
     await pool.end();

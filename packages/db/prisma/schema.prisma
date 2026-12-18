@@ -74,6 +74,7 @@ model User {
   secrets                     Secret[]
   mcpServers                  McpServer[]
   botSections                 BotSection[]
+  recruitingClientCompanies   RecruitingClientCompany[]
   actionApprovalRules         ActionApprovalRule[]
   createdSpaces               Space[]                      @relation("SpaceCreator")
   botSecrets BotSecret[]
@@ -266,6 +267,7 @@ model Space {
   memberships                 SpaceMember[]
   bots                        Bot[]
   botSections                 BotSection[]
+  recruitingClientCompanies   RecruitingClientCompany[]
   botDeletions                BotDeletion[]
   threads                     Thread[]
   events                      Event[]
@@ -393,6 +395,19 @@ model DeploymentSettings {
   @@map("deployment_settings")
 }
 
+/// People who asked for an account while signup is closed to a list. Staff approve an address,
+/// and that address may then create its account like one on the signup allowlist.
+model SignupWaitlistEntry {
+  /// Lower-case email address.
+  email            String    @id
+  requestedAt      DateTime  @default(now())
+  approvedAt       DateTime?
+  approvedByUserId String?
+
+  @@index([approvedAt, requestedAt])
+  @@map("signup_waitlist")
+}
+
 /// A plan's limits (docs/superpowers/plans/2026-12-07-account-plans.md). Null = no limit.
 model AccountPlan {
   id                   String                  @id
@@ -400,6 +415,8 @@ model AccountPlan {
   mailboxLimit         Int
   contactedPeopleLimit Int?
   shortlistLimit       Int?
+  /// New people an account may look up emails for per calendar month (UTC); null = no limit.
+  emailLookupLimit     Int?
   assignments          AccountPlanAssignment[]
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @default(now()) @updatedAt
@@ -633,6 +650,7 @@ model BotSection {
   updatedAt DateTime    @updatedAt
   bots      Bot[]
   groups    ChatGroup[]
+  recruitingClientCompany RecruitingClientCompany?
 
   @@unique([spaceId, userId, name])
   @@index([spaceId, userId, position, createdAt])
@@ -886,6 +904,7 @@ model Message {
   /// Rating and reasons this reaction message carries, when it is a 👍 or 👎.
   feedback         MessageFeedback?  @relation("FeedbackReaction")
   ratedBy          MessageFeedback[] @relation("FeedbackTarget")
+  adminFlags       AdminFlag[]
   createdAt        DateTime  @default(now())
   /// Bumped on every change, so a resident history copy can tell which rows to re-read.
   updatedAt        DateTime  @default(now()) @updatedAt
@@ -936,6 +955,37 @@ model MessageFeedback {
   @@index([createdAt, id])
   @@index([messageId])
   @@map("message_feedback")
+}
+
+/// Something the team (verified accounts at the operator domain) must hear about: the judge's
+/// reading of a person's message (kind user_message, labels frustrated | complaint), or a fact an
+/// agent could not find for an account (e.g. missing_company_info). One row per dedupeKey; the
+/// team is emailed once per row, and an admin's answer closes it.
+model AdminFlag {
+  id         String    @id @default(cuid())
+  kind       String
+  labels     String[]  @default([])
+  dedupeKey  String    @unique
+  spaceId    String
+  userId     String
+  threadId   String?
+  messageId  String?
+  message    Message?  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  roleId     String?
+  /// What the team reads: the person's words or the agent's question, verbatim.
+  text       String
+  /// open | answered
+  status     String    @default("open")
+  answer     String?
+  answeredBy String?
+  answeredAt DateTime?
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([createdAt, id])
+  @@index([status, kind])
+  @@index([messageId])
+  @@map("admin_flags")
 }
 
 /// Meaning vector of a message's searchable text, for history search when no words match.
@@ -2475,6 +2525,31 @@ model RecruitingCompany {
   people RecruitingPoolOrganization[]
 
   @@map("recruiting_companies")
+}
+
+/// One account's context for a client company, the section its roles are filed under: the shared
+/// company facts in this account's words plus how to pitch the company. Page and role agent write it
+/// through editRecruitingClientCompany.
+model RecruitingClientCompany {
+  sectionId   String      @id
+  section     BotSection  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  spaceId     String
+  space       Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  website     String?
+  linkedinUrl String?
+  industry    String?
+  description String?
+  pitch       String?
+  /// Outreach keeps the company's name hidden; the descriptor stands in for it.
+  hideName    Boolean     @default(false)
+  descriptor  String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @default(now()) @updatedAt
+
+  @@index([spaceId, userId])
+  @@map("recruiting_client_companies")
 }
 
 /// Our internal people pool: one public profile per person any account has found, kept current by a

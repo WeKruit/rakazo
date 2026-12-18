@@ -403,8 +403,13 @@ function QuestionAskCard({
     : [];
   const unquoted = quoted.length ? (block.reviewedEmails?.length ?? 0) - quoted.length : 0;
   const submitting = pendingAction !== null;
-  const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
-  const askActions = block.actions;
+  // A reply card stored before replies stopped taking a standing choice (2026-12-18) sends once.
+  const offered =
+    block.standingSend === "reply"
+      ? block.actions?.filter((action) => action.id !== "always")
+      : block.actions;
+  const approvalActions = isApprovalAskBlock(block) ? offered : undefined;
+  const askActions = offered;
   const choiceIdBase = useId();
   const multiple = Boolean(
     block.multiple && askActions?.length && !approvalActions && !secretInput,

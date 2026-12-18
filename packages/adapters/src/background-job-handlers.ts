@@ -9,6 +9,7 @@ import type {
   NotificationProvider,
   SandboxProvider,
   SecretStore,
+  TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import { mailboxOrderJob, messagingDeliverJob } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -38,6 +39,7 @@ import type { TextJudge } from "./recruiting/judge/judge.js";
 import type { LanguageService } from "./recruiting/judge/language-evidence.js";
 import { gradeSuppliedPeople } from "./recruiting/candidates/supplied-people.js";
 import { rejudgeSavedPeople } from "./recruiting/candidates/rejudge-saved.js";
+import { flagUserMessage } from "./user-message-flag.js";
 import { runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
 import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
@@ -125,6 +127,8 @@ export function createBackgroundJobHandlers(deps: {
   /** Saved files; a reply's attachments read in the background are kept here. */
   artifacts?: ArtifactStore;
   judge?: LanguageService & { resolve(): Promise<TextJudge | undefined> };
+  /** The deployment's own mail; the team hears of a flagged message through it. */
+  email?: TransactionalEmailProvider;
   /** Owns one session until it is idle (plan Task 4 `runSessionHost`, deps bound). */
   driveSession: DriveSession;
   /** Aborted when the worker drains: each owned session quiesces and releases its lease. */
@@ -347,6 +351,12 @@ export function createBackgroundJobHandlers(deps: {
     },
     // Retired: checks already queued before the upgrade finish without pushing the agent.
     "thread.reply_check": async () => {},
+    "user_message.flag": async (payload) => {
+      await flagUserMessage(
+        { prisma: deps.prisma, judge: deps.judge, email: deps.email },
+        payload.messageId,
+      );
+    },
     "recruiting_checkin.start": async (payload) => {
       await startRecruitingCheckin(
         {

@@ -14,6 +14,11 @@ const RecruitingRolesDirectory = lazyPanel(() =>
     (module) => module.RecruitingRolesDirectory,
   ),
 );
+const CompanyContext = lazyPanel(() =>
+  withFeatureMessages(() => import("./recruiting/CompanyContext")).then(
+    (module) => module.CompanyContext,
+  ),
+);
 
 import { ShellSidebar } from "./shell/ShellSidebar";
 import { useShellController } from "./shell/useShellController";
@@ -147,6 +152,12 @@ export function ShellPage() {
     !model.showToolActivity &&
     model.panel !== "create-group" &&
     accountParams.get("view") === "roles";
+  const companyId =
+    !model.showToolActivity &&
+    model.panel !== "create-group" &&
+    accountParams.get("view") === "company"
+      ? accountParams.get("company")
+      : null;
   const roleCorrespondencePage =
     !model.showToolActivity &&
     model.panel !== "create-group" &&
@@ -612,7 +623,21 @@ export function ShellPage() {
         />
       ) : null}
       {/* Keep the composer's z-index inside the chat so phone overlays like the side panel cover it. */}
-      {rolesDirectoryView ? (
+      {companyId ? (
+        <CompanyContext
+          key={JSON.stringify([userId, bootstrapMe?.spaceId, companyId])}
+          sectionId={companyId}
+          roles={groups.filter(
+            (group) => group.sectionId === companyId && isRoleConversation(group),
+          )}
+          refreshSignal={accountRefreshSignal}
+          onOpenRole={(id) => navigate(`/app/g/${id}?view=results`)}
+          onOpenNavigation={() => {
+            setBotsSidebarCollapsedPref(false);
+            setMobileSidebarOpen(true);
+          }}
+        />
+      ) : rolesDirectoryView ? (
         <RecruitingRolesDirectory
           key={JSON.stringify([userId, bootstrapMe?.spaceId])}
           spaceId={bootstrapMe?.spaceId}

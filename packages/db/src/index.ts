@@ -31,6 +31,7 @@ export * from "./approval-rules.js";
 export * from "./message-embeddings.js";
 export { isStageModelAccount } from "./stage-model-account.js";
 export * from "./message-thinking.js";
+export * from "./admin-flags.js";
 export * from "./message-feedback.js";
 export * from "./messages.js";
 export * from "./messaging.js";
@@ -42,8 +43,11 @@ export * from "./recruiting.js";
 export {
   describeIdealsChange,
   editRecruitingRequirements,
+  editRecruitingRoleFacts,
   editRecruitingRoleIdeals,
+  readRecruitingRoleIdealProfiles,
 } from "./recruiting-role-ideals.js";
+export * from "./recruiting-client-companies.js";
 export * from "./recruiting-role-match.js";
 export * from "./recruiting-workspaces.js";
 export { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
@@ -84,6 +88,7 @@ export * from "./recruiting-role-people.js";
 export { countRoleResults } from "./recruiting-role-results-count.js";
 export * from "./recruiting-role-delete.js";
 export * from "./recruiting-account-pool.js";
+export * from "./signup-waitlist.js";
 export * from "./talent-pool-admin.js";
 export * from "./recruiting-label-sets.js";
 export * from "./recruiting-saved-profiles.js";

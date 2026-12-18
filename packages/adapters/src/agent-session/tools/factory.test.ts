@@ -130,6 +130,31 @@ describe("buildToolSet", () => {
     );
   });
 
+  it("tells the agent what the recruiter changed on the card before sending", async () => {
+    const dispatch = vi.fn<SendToolDefinition["dispatch"]>(async () => ({
+      status: "sent",
+      result: { sent: true },
+    }));
+    const edited = services({
+      kind: "confirmed",
+      effectId: "effect-1",
+      request: { to: "b@example.com" },
+    });
+    const set = buildToolSet([sendTool(dispatch)], { services: edited });
+    const result = await set.tools[0]!.execute(
+      "call",
+      { to: "a@example.com", confirmed_by: { card: "card-1" } },
+      () => undefined,
+      scope,
+      invocation,
+      context,
+    );
+    expect(result.details).toEqual({
+      sent: true,
+      recruiterChangedBeforeSending: { to: { drafted: "a@example.com", sent: "b@example.com" } },
+    });
+  });
+
   it("records a send tool's call that sends nothing, with no card and no confirmation", async () => {
     const tool = sendTool(vi.fn());
     tool.prepareSend = async () => ({ settled: { plans: [] } });

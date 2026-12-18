@@ -8,7 +8,7 @@ vi.mock("@rakazo/db", async (original) => ({
 }));
 
 import { executeCandidateEmailLookup } from "./candidate-email-lookup.js";
-import { shortlistedOnly } from "./contact-shortlist.js";
+import { withinMonthlyLookups } from "./contact-allowance.js";
 
 const actor = { userId: "user", spaceId: "space" } as never;
 const target = { kind: "bot", botId: "bot", threadId: "thread" } as const;
@@ -42,7 +42,6 @@ function setup(stored?: { status: string; result?: unknown }) {
       findMany: vi.fn(async () => [
         {
           candidateKey: "ada",
-          shortlisted: true,
           sourcingName: "Ada",
           contactName: null,
           occurrences: [
@@ -51,7 +50,6 @@ function setup(stored?: { status: string; result?: unknown }) {
         },
         {
           candidateKey: "bo",
-          shortlisted: true,
           sourcingName: "Bo",
           contactName: null,
           occurrences: [{ name: "Bo", company: null, linkedinUrl: "https://linkedin.com/in/bo/" }],
@@ -64,7 +62,6 @@ function setup(stored?: { status: string; result?: unknown }) {
         },
         {
           candidateKey: "di",
-          shortlisted: false,
           sourcingName: "Di",
           contactName: null,
           occurrences: [
@@ -122,7 +119,8 @@ it("runs the agent's find_emails for the people with a LinkedIn link and stores 
       },
       { candidateKey: "bo", emails: [], outcome: "none_found" },
       { candidateKey: "cy", emails: [], outcome: "no_profile" },
-      { candidateKey: "di", emails: [], outcome: "not_shortlisted" },
+      // Left out of the lookup's answer: past the account's lookups for this month.
+      { candidateKey: "di", emails: [], outcome: "over_monthly_limit" },
     ],
     paidLookups: 2,
   });
@@ -139,6 +137,7 @@ it("runs the agent's find_emails for the people with a LinkedIn link and stores 
       people: [
         { name: "Ada", linkedin_url: "https://www.linkedin.com/in/ada", company: "Acme" },
         { name: "Bo", linkedin_url: "https://linkedin.com/in/bo/" },
+        { name: "Di", linkedin_url: "https://www.linkedin.com/in/di" },
       ],
     },
   });
@@ -167,27 +166,39 @@ it("does not look anyone up once the account reached its monthly limit", async (
   expect(prisma.externalEffect.create).not.toHaveBeenCalled();
 });
 
-// User rule 2026-12-15: only shortlisted people get an email lookup, from every caller.
-it("passes only people shortlisted in this account to the lookup and names the rest", async () => {
-  const findMany = vi.fn(async () => [{ candidateKey: "linkedin:/in/ada" }]);
-  const { input, notShortlisted } = await shortlistedOnly(
-    { recruitingCandidate: { findMany } } as never,
-    { spaceId: "space", userId: "user" },
-    {
-      people: [
-        { name: "Ada", linkedin_url: "https://www.linkedin.com/in/ada/" },
-        { name: "Bo", linkedin_url: "https://linkedin.com/in/bo" },
-      ],
-    },
+// User rule 2026-12-18: anyone can be looked up, up to the plan's new people per month.
+it("looks up new people only while the month has room; known people and no-profile ones are free", async () => {
+  const queryRaw = vi
+    .fn()
+    .mockResolvedValueOnce([{ exempt: false }])
+    .mockResolvedValueOnce([
+      {
+        planId: "free",
+        planName: "Free trial",
+        mailboxLimit: 3,
+        contactedPeopleLimit: null,
+        shortlistLimit: null,
+        mailboxes: 3,
+        contactedPeople: 0,
+        shortlistedPeople: 0,
+        purchasedMailboxes: 0,
+        emailLookupLimit: 750,
+        emailLookups: 749,
+      },
+    ]);
+  const people = [
+    { name: "Ada", linkedin_url: "https://www.linkedin.com/in/ada/" },
+    { name: "Bo", linkedin_url: "https://linkedin.com/in/bo" },
+    { name: "Cy", linkedin_url: "https://linkedin.com/in/cy" },
+    { name: "Dee", linkedin_url: "not a profile" },
+  ];
+  const { input, overMonthlyLimit, month } = await withinMonthlyLookups(
+    { $queryRaw: queryRaw } as never,
+    { userId: "user" },
+    { people },
+    { emails: new Map([["linkedin:/in/ada", [{ address: "a@x.test" } as never]]]), searched: new Map() },
   );
-  expect(input.people).toEqual([{ name: "Ada", linkedin_url: "https://www.linkedin.com/in/ada/" }]);
-  expect(notShortlisted).toEqual(["Bo"]);
-  expect(findMany).toHaveBeenCalledWith({
-    where: {
-      candidateKey: { in: ["linkedin:/in/ada", "linkedin:/in/bo"] },
-      shortlisted: true,
-      role: { spaceId: "space", userId: "user" },
-    },
-    select: { candidateKey: true },
-  });
+  expect(input.people).toEqual([people[0], people[1], people[3]]);
+  expect(overMonthlyLimit).toEqual(["Cy"]);
+  expect(month).toEqual({ used: 749, limit: 750 });
 });
