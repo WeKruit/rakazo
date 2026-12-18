@@ -2,7 +2,12 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "./client.js";
-import { recordMessageFeedback, summarizeMessageFeedback } from "./message-feedback.js";
+import {
+  operatorEmails,
+  recordMessageFeedback,
+  recordMessageFlag,
+  summarizeMessageFeedback,
+} from "./message-feedback.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
 const enabled = process.env.VERIFY_DATABASE && process.env.DATABASE_URL;
@@ -18,17 +23,22 @@ postgres("message feedback (PostgreSQL)", () => {
     await pool.query(`
       CREATE TEMP TABLE messages (LIKE public.messages INCLUDING DEFAULTS);
       CREATE TEMP TABLE message_feedback (LIKE public.message_feedback INCLUDING DEFAULTS INCLUDING INDEXES);
+      CREATE TEMP TABLE message_flags (LIKE public.message_flags INCLUDING DEFAULTS INCLUDING INDEXES);
       CREATE TEMP TABLE "user" (LIKE public."user" INCLUDING DEFAULTS);
       CREATE TEMP TABLE threads (LIKE public.threads INCLUDING DEFAULTS);
       CREATE TEMP TABLE bots (LIKE public.bots INCLUDING DEFAULTS);
       CREATE TEMP TABLE chat_groups (LIKE public.chat_groups INCLUDING DEFAULTS);
       INSERT INTO "user" (id, email, name, "emailVerified", "createdAt", "updatedAt")
-        VALUES ('u', 'recruiter@example.com', 'R', true, now(), now());
+        VALUES ('u', 'recruiter@example.com', 'R', true, now(), now()),
+          ('w1', ' Noah@WeKruit.com', 'N', true, now(), now()),
+          ('w2', 'unverified@wekruit.com', 'U', false, now(), now()),
+          ('w3', 'someone@notwekruit.com', 'O', true, now(), now());
       INSERT INTO messages (id, "threadId", seq, role, blocks, "replyToMessageId") VALUES
         ('b1', 't', 1, 'bot', '[{"kind":"text","text":"Here are ten people."}]', NULL),
         ('r1', 't', 2, 'user', '[{"kind":"text","text":"👎"}]', 'b1'),
         ('r2', 't', 3, 'user', '[{"kind":"text","text":"👍"}]', 'b1'),
-        ('r3', 't', 4, 'user', '[{"kind":"text","text":"🎉"}]', 'b1');
+        ('r3', 't', 4, 'user', '[{"kind":"text","text":"🎉"}]', 'b1'),
+        ('m5', 't', 5, 'user', '[{"kind":"text","text":"Third time I ask for this."}]', NULL);
     `);
   });
   afterAll(async () => {
@@ -76,5 +86,25 @@ postgres("message feedback (PostgreSQL)", () => {
       ["down", "recruiter@example.com", "Here are ten people."],
     ]);
     expect(report.nextPageToken).toBeUndefined();
+  });
+
+  it("lists only verified accounts at the team's domain", async () => {
+    expect(await operatorEmails(prisma, "wekruit.com")).toEqual(["noah@wekruit.com"]);
+  });
+
+  it("keeps one flag per message and lists it with the ratings, newest first", async () => {
+    const flag = { ...base, messageId: "m5", kinds: ["frustrated" as const] };
+    expect(await recordMessageFlag(prisma, flag)).toEqual({ id: expect.any(String) });
+    const report = await summarizeMessageFeedback(prisma);
+    expect(report.flagged).toBe(1);
+    expect(report.entries[0]).toMatchObject({
+      rating: "flag",
+      flags: ["frustrated"],
+      accountEmail: "recruiter@example.com",
+      reply: "Third time I ask for this.",
+    });
+    expect(report.entries.map((entry) => entry.rating)).toEqual(["flag", "up", "down"]);
+    // Last: the unique violation ends this pooled session and its temporary tables.
+    expect(await recordMessageFlag(prisma, flag)).toBeNull();
   });
 });

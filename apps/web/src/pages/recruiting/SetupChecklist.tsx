@@ -4,27 +4,27 @@ import { Button, cn, Skeleton } from "@rakazo/ui-web";
 import { CheckCircle2, Circle } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { rpc } from "../../lib/rpc";
-import { SendingAddressClaim } from "./SendingAddressClaim";
 import { OpenConnectionsContext } from "./shared";
 
-type Setup = Awaited<ReturnType<typeof rpc.onboarding.setup>> & { calendar: boolean };
+type Setup = { calendar: boolean };
 
 const CALENDAR = USER_CONNECTIONS.find((connection) => connection.slug === "google-calendar");
 
 async function readSetup(): Promise<Setup> {
-  const [setup, servers] = await Promise.all([rpc.onboarding.setup({}), rpc.mcp.servers.list()]);
+  const servers = await rpc.mcp.servers.list();
   const calendar = servers.some(
     (server) =>
       server.enabled &&
       server.oauthStatus === "connected" &&
       userConnectionAt(server.endpoint) === CALENDAR,
   );
-  return { ...setup, calendar };
+  return { calendar };
 }
 
 /**
- * A new account's first-run setup: the sending address the product gave it and the calendar it
- * connects for interviews, each checked from the account's records. Gone once both are done.
+ * A new account's first-run setup: the calendar it connects for interviews, checked from the
+ * account's records. Sending needs no setup: the product gives each account its addresses on its
+ * first email. Gone once done.
  */
 export function SetupChecklist() {
   const { t } = useLingui();
@@ -51,8 +51,7 @@ export function SetupChecklist() {
   if (setup === undefined)
     return <Skeleton data-testid="setup-checklist-loading" className="h-24 w-full rounded-xl" />;
   if (!setup) return null;
-  const sending = setup.sendingIncluded || setup.sendingAddress !== null;
-  const steps = [...(sending ? [setup.sendingAddress !== null] : []), setup.calendar];
+  const steps = [setup.calendar];
   const done = steps.filter(Boolean).length;
   if (done === steps.length && !shownIncomplete.current) return null;
   shownIncomplete.current = true;
@@ -74,37 +73,6 @@ export function SetupChecklist() {
         </span>
       </div>
       <ul className="mt-2 divide-y divide-border">
-        {sending ? (
-          <SetupStep
-            done={setup.sendingAddress !== null}
-            title={t`Sending address`}
-            detail={
-              setup.addressRequest
-                ? null
-                : setup.sendingAddress
-                  ? t`Emails to candidates go out from ${setup.sendingAddress}`
-                  : t`The name candidates see`
-            }
-          >
-            {setup.sendingAddress && !setup.addressRequest ? null : (
-              <SendingAddressClaim
-                request={setup.addressRequest}
-                onRequested={(addressRequest) =>
-                  setSetup((current) =>
-                    current
-                      ? {
-                          ...current,
-                          addressRequest,
-                          sendingAddress:
-                            addressRequest.state === "ready" ? addressRequest.email : null,
-                        }
-                      : current,
-                  )
-                }
-              />
-            )}
-          </SetupStep>
-        ) : null}
         <SetupStep
           done={setup.calendar}
           title={t`Connect your calendar`}
@@ -127,13 +95,11 @@ function SetupStep({
   title,
   detail,
   action,
-  children,
 }: {
   done: boolean;
   title: string;
   detail: string | null;
   action?: ReactNode;
-  children?: ReactNode;
 }) {
   const Icon = done ? CheckCircle2 : Circle;
   return (
@@ -147,7 +113,6 @@ function SetupStep({
           {title}
         </p>
         {detail ? <p className="truncate text-[12px] text-muted-foreground">{detail}</p> : null}
-        {children}
       </div>
       {action}
     </li>

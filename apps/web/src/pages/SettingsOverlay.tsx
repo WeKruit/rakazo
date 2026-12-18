@@ -297,7 +297,7 @@ export function SettingsOverlay({
                 <AgentSkills personalOnly onSkillsChange={onSkillsChange} />
               ) : null}
               {section === "usage" ? (
-                <UsageSettingsPanel usage={usage} panelRef={usageRef} onChanged={onUsageOpen} />
+                <UsageSettingsPanel usage={usage} panelRef={usageRef} />
               ) : null}
               {section === "internal-costs" && usage?.canViewInternalCosts ? (
                 <InternalCostsSettingsPanel />

@@ -398,6 +398,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     runtime,
     secretStore: secrets,
     judge,
+    email,
     deploymentModelKey,
     deploymentModelConfigured,
     messaging,
