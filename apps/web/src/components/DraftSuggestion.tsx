@@ -39,6 +39,7 @@ export function useDraftSuggestion(
   input: RefObject<HTMLTextAreaElement | null>,
   onFill: (value: string) => void,
   surface: Field,
+  localFeedback?: ReturnType<typeof createDraftFeedback> | null,
 ) {
   const { t } = useLingui();
   const [dismissed, setDismissed] = useState<{ scope: string | undefined; text: string }>();
@@ -47,7 +48,8 @@ export function useDraftSuggestion(
       ? undefined
       : suggestion || undefined;
 
-  const feedback = useContext(DraftFeedbackContext);
+  const sharedFeedback = useContext(DraftFeedbackContext);
+  const feedback = localFeedback === undefined ? sharedFeedback : localFeedback;
   const pending = useRef<{ method: Method; text: string; feedback: typeof feedback } | null>(null);
   useLayoutEffect(() => {
     const fill = pending.current;

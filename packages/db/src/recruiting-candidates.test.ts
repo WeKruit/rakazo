@@ -244,7 +244,12 @@ describe("candidate listing and shortlist boundaries", () => {
       try {
         await db.query(`
           CREATE TEMP TABLE recruiting_roles (id text, "currentRevisionId" text);
-          CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb, verdict jsonb, grade text, "gradedPageId" text);
+          CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb, verdict jsonb, grade text, "gradedPageId" text,
+            "contactName" text, "contactEmail" text);
+          CREATE TEMP TABLE recruiting_candidate_exa_grades (
+            "roleId" text, "candidateKey" text, grade text, score double precision, reason text,
+            "pageId" text, "roleRevisionId" text, "providerEffectId" text, PRIMARY KEY ("roleId", "candidateKey")
+          );
           CREATE TEMP TABLE recruiting_candidate_pages ("effectId" text, "roleId" text, "roleRevisionId" text, "observedAt" timestamptz, "actionId" text);
           CREATE TEMP TABLE runs (id text, "clientNonce" text);
           CREATE TEMP TABLE external_effects (id text, kind text, status text, request jsonb, result jsonb, "runId" text DEFAULT 'run', "spaceId" text DEFAULT 'space', "recruitingExaSource" boolean DEFAULT false);
@@ -275,7 +280,15 @@ describe("candidate listing and shortlist boundaries", () => {
           ["zero", "provider", null, 0],
         ] as const;
         for (const [index, [key, page, tier, score]] of candidates.entries()) {
-          // The person's grade lives on their role row, with the saved page that gave it.
+          // The ranking read uses the stored Exa grade and its original requirements revision.
+          if (tier) {
+            await db.query(
+              `INSERT INTO recruiting_candidate_exa_grades
+               SELECT "roleId", $1, $2, $3, NULL, "effectId", "roleRevisionId", 'terminal'
+               FROM recruiting_candidate_pages WHERE "effectId" = $4`,
+              [key, tier, score, page],
+            );
+          }
           await db.query(
             'INSERT INTO recruiting_candidates ("roleId", "candidateKey", grade, "gradedPageId") VALUES ($1, $2, $3, $4)',
             ["role", key, tier, tier ? page : null],

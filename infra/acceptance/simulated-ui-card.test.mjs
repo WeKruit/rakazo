@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { closeBrowser, dialogMoveProblem, openUi } from "./simulated-ui.mjs";
 import { candidatePublicDocuments } from "./fixtures/candidate-public-documents.mjs";
 
@@ -18,6 +21,25 @@ test("a bounded chat observation includes the message in the reopened viewport",
     assert.match((await ui.view(150)).text, /The revised proposal is ready for review/);
     await history.evaluate(node => { node.scrollTop = 0; });
     assert.doesNotMatch((await ui.view(150)).text, /revised proposal|Workspace overview/);
+  } finally { await ui.close(); }
+});
+
+test("the main chat readback records the actual document after a browser reload", async () => {
+  const out = await mkdtemp(path.join(tmpdir(), "main-chat-readback-"));
+  const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local", out });
+  try {
+    let reads = 0;
+    await ui.page.route("http://127.0.0.1/app/g/recruiting-global-fixture", route => route.fulfill({
+      contentType: "text/html",
+      body: `<main><p data-message-id="draft">${++reads === 1 ? "The full draft appears on the first visit." : "Only an acknowledgement was saved."}</p></main>`,
+    }));
+    await ui.openChat("recruiting-global-fixture");
+    const screens = await ui.readChatAcrossReload();
+    assert.match(screens.before.text, /full draft/);
+    assert.match(screens.after.text, /acknowledgement/);
+    assert.doesNotMatch(screens.after.text, /full draft/);
+    assert.equal(reads, 2);
+    assert.notEqual(screens.before.screenshot, screens.after.screenshot);
   } finally { await ui.close(); }
 });
 

@@ -5,6 +5,7 @@ import {
   ATTACHMENT_ACCEPT,
   addPendingUserMessage,
   attachmentsForThread,
+  currentReplyDraft,
   openAskMessageIds,
   removePendingUserMessage,
   runThreadSubscription,
@@ -14,8 +15,9 @@ import {
 } from "@rakazo/core";
 import { Button, cn, Textarea } from "@rakazo/ui-web";
 import { ArrowDown, ArrowLeft, Maximize2, Paperclip, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
+import { createDraftFeedback, useDraftSuggestion } from "../../components/DraftSuggestion";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import {
   beginComposerDraftSubmission,
@@ -29,7 +31,8 @@ import { localTimezone } from "../../lib/local-timezone";
 import { isRunPhase, threadTailLabel } from "../../lib/roster-status";
 import { rpc } from "../../lib/rpc";
 import { prepareConversation } from "../../lib/conversation-prepare";
-import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-events";
+import { withoutDraftPrediction } from "../../lib/saved-threads";
+import { activeThreadRuns, isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-events";
 import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 import { errorText } from "../../lib/user-error";
 
@@ -62,6 +65,7 @@ export function StackedConversation({
   subtitle,
   bots,
   docked = false,
+  draftsDisabled = false,
   onBack,
   onOpenFull,
 }: {
@@ -76,6 +80,7 @@ export function StackedConversation({
   subtitle?: string;
   bots: Bot[];
   docked?: boolean;
+  draftsDisabled?: boolean;
   onBack: () => void;
   onOpenFull: () => void;
 }) {
@@ -112,11 +117,25 @@ export function StackedConversation({
   const current = useRef(groupId);
   current.current = groupId;
 
+  // Invalidate reads from a previous grant, including a read spanning revoke and re-grant.
+  const grant = useMemo(() => ({ disabled: draftsDisabled }), [draftsDisabled]);
+  const currentGrant = useRef(grant);
+  useLayoutEffect(() => {
+    currentGrant.current = grant;
+    const previous = acceptedSnapshot.current;
+    if (previous && grant.disabled) {
+      acceptedSnapshot.current = withoutDraftPrediction(previous);
+      setSnapshot(acceptedSnapshot.current);
+    }
+  }, [grant]);
+
   const commit = useCallback((next: ThreadSnapshot) => {
+    if (grant !== currentGrant.current) return;
+    if (grant.disabled) next = withoutDraftPrediction(next);
     acceptedSnapshot.current = next;
     setSnapshot(next);
     if (isRunPhase(threadTailPhase(next))) setAnswerInFlight(false);
-  }, []);
+  }, [grant]);
 
   const load = useCallback(async () => {
     const next = await rpc.threads.get({ groupId });
@@ -230,6 +249,35 @@ export function StackedConversation({
     isRunPhase(phase) || phase === "compacting" || phase === "retrying"
       ? threadTailLabel(phase)
       : null;
+  const input = useRef<HTMLTextAreaElement>(null);
+  const prediction =
+    snapshot && !focused && !draftsDisabled && !answerable.length && !snapshot.suggestion?.card
+      ? currentReplyDraft(snapshot, activeThreadRuns(snapshot), null)
+      : null;
+  const suggestionId = prediction?.messageId;
+  const feedback = useMemo(
+    () =>
+      suggestionId
+        ? createDraftFeedback(suggestionId, "chat", async (event) =>
+            rpc.threads.reportDraftFeedback(event),
+          )
+        : null,
+    [suggestionId],
+  );
+  function edit(text: string) {
+    editRevision.current += 1;
+    setDraft(text);
+    writeComposerDraft(draftKey, text);
+    if (text.trim()) prepareConversation(groupId);
+  }
+  const hint = useDraftSuggestion(
+    !draft && !sending && !answerInFlight && !picked.length ? prediction?.text : null,
+    suggestionId,
+    input,
+    edit,
+    "composer",
+    feedback,
+  );
   const botName = (botId: string | undefined) => bots.find((bot) => bot.id === botId)?.name;
 
   useLayoutEffect(() => {
@@ -434,6 +482,7 @@ export function StackedConversation({
         </ul>
       ) : null}
       <SkippedAttachmentChips items={attachments.attachmentNotice} onRemove={attachments.removeSkippedAttachment} />
+      {hint.button ? <div className="px-3 pb-2">{hint.button}</div> : null}
       <form
         className="flex items-end gap-2 border-t border-border p-3"
         onSubmit={(event) => {
@@ -451,21 +500,18 @@ export function StackedConversation({
           <Paperclip size={18} aria-hidden />
         </Button>
         <Textarea
+          ref={input}
           value={draft}
-          onChange={(event) => {
-            editRevision.current += 1;
-            setDraft(event.target.value);
-            writeComposerDraft(draftKey, event.target.value);
-            if (event.target.value.trim()) prepareConversation(groupId);
-          }}
+          onChange={(event) => edit(event.target.value)}
           onKeyDown={(event) => {
+            if (hint.handleKey(event)) return;
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               void send();
             }
           }}
           aria-label={t`Message`}
-          placeholder={t`Message…`}
+          placeholder={hint.text ?? t`Message…`}
           className="max-h-40 min-h-10 flex-1 resize-none"
         />
         <Button type="submit" disabled={(!draft.trim() && !picked.length) || sending}>

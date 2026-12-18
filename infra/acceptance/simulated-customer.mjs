@@ -33,7 +33,8 @@ import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // its strict review on this run, including when no graduation history was supplied.
 
 import { spawn } from "node:child_process";
-import { releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
+import { isolatedStage } from "./account-isolation-checks.mjs";
+import { releaseAccountCleanup, releaseFixtureLabel, releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
 import { filesPostedSince, remindersMadeSince } from "./fixtures/play-records.mjs";
@@ -155,6 +156,12 @@ const option = (name, fallback) => {
   const index = args.indexOf(name);
   return index >= 0 && args[index + 1] !== undefined ? args[index + 1] : fallback;
 };
+const ISOLATED_STAGE = args.includes("--isolated-stage");
+if (ISOLATED_STAGE && (
+  !option("--journeys") || option("--journeys").includes(",") ||
+  ["--story", "--story-file", "--learned", "--learn", "--judge-saved", "--calibrate", "--sha"].some(flag => args.includes(flag))
+))
+  throw new Error("An isolated Stage replay requires a named, saved journey.");
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const { RAKAZO_EMAIL: OWNER_EMAIL, RAKAZO_PASSWORD: OWNER_PASSWORD } = process.env;
 const savedPlay = option("--judge-saved");
@@ -1089,7 +1096,7 @@ async function play(journey, label, owner, mailbox, out) {
       await closeStaleCards(user.rpc, label);
     }
     // Roles earlier plays of this journey left behind (idle an hour, so not a play running now).
-    if (journey.leftover) {
+    if (journey.leftover && !KEEP_DATA) {
       const old = (await groupsOf(user.rpc)).filter((group) =>
         journey.leftover.test(group.name ?? ""),
       );
@@ -1104,11 +1111,16 @@ async function play(journey, label, owner, mailbox, out) {
     if (journey.account === "mailbox") await forgetEarlierPlays(user.rpc, label);
   }
   if (!journey.account) {
-    const email = `kruit-sim-${journey.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+    const email = `kruit-sim-${RELEASE_CANARY ? releaseFixtureLabel(journey.name) : journey.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
     const password = `Sim-${crypto.randomUUID()}`;
-    if (RELEASE_CANARY) releaseModelAccount("begin", email);
+    const enroll = RELEASE_CANARY || ISOLATED_STAGE;
+    if (enroll) releaseModelAccount("begin", email);
     const account = await owner.rpc("deployment/createAccount", { email, name: ACCOUNT_NAME, password });
     if (RELEASE_CANARY) {
+      const remove = releaseAccountCleanup(user, account, email, password);
+      cleanupAfterJudge.set(label, () => remove().catch((error) => log(`${label}: ${error.message}`)));
+    }
+    if (enroll) {
       releaseModelAccount("enroll", email, account.userId);
       if (process.env.RAKAZO_STAGE_MODEL_ENROLL_COMMAND) verifyModel = () => {
         try { releaseModelAccount("verify", email); }
@@ -1116,7 +1128,8 @@ async function play(journey, label, owner, mailbox, out) {
       };
     }
     await user.auth(email, password);
-    if (RELEASE_CANARY) await restrictReleaseIntegrations(user.rpc, account, email);
+    if (enroll) await restrictReleaseIntegrations(user.rpc, account, email);
+    if (ISOLATED_STAGE) verifyModel();
     credentials = [email, password];
   }
   const { rpc } = user;
@@ -1280,7 +1293,7 @@ async function play(journey, label, owner, mailbox, out) {
   // A journey about pages can only be judged by looking at them, so it always uses the browser.
   // The screen a recruiter of this journey uses, sent with each message as the web composer does.
   const screenLocale = journey.chinese ? "zh-CN" : "en";
-  const browser = UI || journey.mechanisms?.includes("pages");
+  const browser = UI || journey.reloadMainChat || journey.mechanisms?.includes("pages");
   const openRecruiterWindow = () => openUi({
     ...(originals.length && { readCandidateDocument }),
         origin: ORIGIN,
@@ -1948,6 +1961,12 @@ async function play(journey, label, owner, mailbox, out) {
       } finally { await reopened.close(); }
     }
     const reviewEvidence = await readReviewEvidence(chats);
+    let mainChatReload;
+    if (journey.reloadMainChat) {
+      if (!ui) throw new InfraError("A main chat reload requires the recruiter's browser.");
+      await ui.openChat(kruit.id);
+      mainChatReload = await ui.readChatAcrossReload();
+    }
     const renderedScreens = await captureRecruitingScreens();
     let accountMemoryScreen;
     if (ui && journey.probeAccountMemory && !restored && (!journey.account || credentials.fresh)) {
@@ -2009,6 +2028,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(reviewEvidence ? { reviewEvidence } : {}),
       ...(recoveryObservation ? { recoveryObservation } : {}),
       ...(accountMemoryScreen ? { accountMemoryScreen } : {}),
+      ...(mainChatReload ? { mainChatReload } : {}),
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
       stateTimeline,
@@ -2079,8 +2099,9 @@ async function play(journey, label, owner, mailbox, out) {
       cleanup = () => user.deleteAccount(...credentials).catch((error) =>
         log(`${label}: test account not deleted: ${error.message}`),
       );
-    if (cleanupAfterJudge.has(label)) cleanupAfterJudge.set(label, cleanup);
-    else await cleanup();
+    if (!cleanupAfterJudge.has(label)) {
+      if (!KEEP_DATA) await cleanup();
+    } else if (!cleanupAfterJudge.get(label)) cleanupAfterJudge.set(label, cleanup);
   }
 }
 /** Plays whose roles or account are deleted only after their judge ran (label → deletion). */
@@ -2163,6 +2184,7 @@ async function forgetEarlierPlays(rpc, label) {
  * RAKAZO_KEEP_TEST_ACCOUNTS (comma-separated, e.g. accounts kept to trace a failure) stay.
  */
 async function removeIdleTestAccounts() {
+  if (KEEP_DATA) return;
   const keepPrefixes = [
     "kruit-sim-sender-",
     "kruit-sim-batch",
@@ -2334,6 +2356,7 @@ async function judge(journey, result, requests = []) {
       reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles, subsetCards: result.subsetCards,
     } : {}),
     ...(result.panelMailbox ? { independentGroupInbox: result.panelMailbox } : {}),
+    ...(result.mainChatReload ? { mainChatBeforeAndAfterBrowserReload: result.mainChatReload } : {}),
     ...(result.accountMemoryScreen ? { independentAccountMemoryPageAfterRecruiterLeft: result.accountMemoryScreen } : {}),
     ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
   };
@@ -2361,13 +2384,6 @@ async function judge(journey, result, requests = []) {
   return verdict;
 }
 // --- Run, judge, report -------------------------------------------------------------------------
-const SHA =
-  option("--sha") ??
-  (await fetch(`${BASE}/ready`)
-    .then((response) => response.headers.get("x-rakazo-revision"))
-    .catch(() => null)) ??
-  "unknown";
-
 // The bar a recruiter would agree with: 8/10 or better, every goal met, and none of these.
 /** Kruit's reply times over a play: median and slowest first reply, slowest finish. */
 function latencyLine(turns) {
@@ -2421,6 +2437,18 @@ function strictBar(journey, verdict, result, error) {
 
 async function runOne(journey, sample, owner, mailbox) {
   const label = `${journey.name}#${sample}`;
+  cleanupAfterJudge.set(label, null);
+  try {
+    return await runAndReport(journey, sample, owner, mailbox, label);
+  } finally {
+    const cleanup = cleanupAfterJudge.get(label);
+    cleanupAfterJudge.delete(label);
+    if (KEEP_DATA) log(`${label}: --keep-data, its roles and account stay on the deployment`);
+    else await cleanup?.();
+  }
+}
+
+async function runAndReport(journey, sample, owner, mailbox, label) {
   const out = path.join(OUT, label);
   fs.mkdirSync(out, { recursive: true });
   const at = Date.now();
@@ -2428,7 +2456,6 @@ async function runOne(journey, sample, owner, mailbox) {
   let verdict;
   let error;
   let requests = [];
-  cleanupAfterJudge.set(label, null);
   try {
     result = await play(journey, label, owner, mailbox, out);
     requests = requestCompletion(result.turns, result.chats);
@@ -2495,9 +2522,6 @@ async function runOne(journey, sample, owner, mailbox) {
     path.join(out, "journey.json"),
     JSON.stringify({ journey: journey.name, ...savedStory(journey), sha: SHA, result, verdict, checks }, null, 1),
   );
-  if (KEEP_DATA) log(`${label}: --keep-data, its roles and account stay on the deployment`);
-  else await cleanupAfterJudge.get(label)?.();
-  cleanupAfterJudge.delete(label);
   const report = [
     `# ${journey.title} — ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN (environment)" : "FAIL (product error)"}`,
     "",
@@ -2757,8 +2781,21 @@ const plays = selected.flatMap((journey) =>
     sample: index + 1,
   })),
 );
+if (ISOLATED_STAGE) {
+  const { requireIsolatedStagePlay } = await import("./fixtures/stage-model-enrollment.mjs");
+  requireIsolatedStagePlay({ plays, ui: UI, keepData: KEEP_DATA, paid: PAID, gate: GATE });
+}
 if (RELEASE_CANARY && (plays.length !== 1 || !plays[0].journey.canary))
   throw new Error("--release-canary requires exactly one selected canary play");
+// Check the target before the first request. An isolated play records only a served revision.
+const SHA =
+  option("--sha") ??
+  (await fetch(`${BASE}/ready`, ISOLATED_STAGE ? { redirect: "error" } : undefined)
+    .then((response) => ISOLATED_STAGE && !response.ok ? null : response.headers.get("x-rakazo-revision"))
+    .catch(() => null)) ??
+  "unknown";
+if (ISOLATED_STAGE && !/^[a-f0-9]{40}$/.test(SHA))
+  throw new InfraError("The isolated Stage API did not return its full revision.");
 if (privateMailObservation && savedPlay) throw new Error("Mail observation requires a new play");
 if (savedPlay) {
   const file = path.resolve(savedPlay);
@@ -2799,7 +2836,8 @@ if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.ch
   throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
-await removeIdleTestAccounts();
+// Keep the current play’s normal teardown. Never reap other teams’ accounts in isolated QA.
+if (!isolatedStage(process.env)) await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
 if (!MAILBOXES.length && !FRESH_SENDER) {

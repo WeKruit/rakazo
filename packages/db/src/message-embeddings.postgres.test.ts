@@ -1,6 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "./client.js";
 import { searchHistory } from "./history-retrieval.js";
 import type { TextEmbedder } from "./message-embeddings.js";
@@ -156,5 +156,62 @@ postgres("message embeddings (PostgreSQL)", () => {
       throw new Error("down");
     });
     expect(failing.messages).toEqual([]);
+  });
+
+  it("excludes all three leased Stage identities from background and query embeddings", async () => {
+    vi.stubEnv("MODAL_ENVIRONMENT", "test");
+    try {
+      await pool.query(`
+        CREATE TEMP TABLE "user" (id text PRIMARY KEY, email text NOT NULL);
+        INSERT INTO "user" VALUES
+          ('user-a','kruit-sim-tab-qa-1900000000000-aaaaaaaaaaaaaaaa@example.com'),
+          ('user-b','kruit-sim-leased-memory-1900000000000-m123@example.com'),
+          ('user-c','kruit-sim-leased-template-then-send-1900000000000-x@example.com'),
+          ('user-d','kruit-sim-template-then-send-1900000000000-abcd@example.com');
+        INSERT INTO threads VALUES ('thread-c','space-a','user-c','bot-a',NULL),
+          ('thread-d','space-a','user-d','bot-a',NULL);
+        INSERT INTO messages (id,"threadId",seq,role,blocks,"createdAt")
+          SELECT 'late-' || n, 'thread-a', 100+n, 'user', '[{"kind":"text","text":"saved"}]'::jsonb,
+            now() + interval '1 second' FROM generate_series(1,65) n;
+      `);
+      for (const id of ["b", "c", "d"]) {
+        await pool.query(
+          `INSERT INTO messages (id,"threadId",seq,role,blocks) VALUES ($1,$2,91,'bot',$3::jsonb)`,
+          ["late-" + id, "thread-" + id, text(id === "d" ? "ordinary" : "saved")],
+        );
+      }
+      const calls: string[][] = [];
+      const sweep = await embedRecentMessages(prisma, fakeEmbedder(calls), {
+        maxTokensPerDay: 10_000,
+      });
+      expect(calls.flat()).toEqual(["ordinary"]);
+      expect.soft(sweep).toMatchObject({ embedded: 1, failed: 0, swept: true });
+      const embed = vi.fn(async (_query: string) => null);
+      const lookup = async (id: string, mine: boolean) => {
+        await searchHistory(
+          prisma,
+          { ...scope, userId: "user-" + id, threadId: "thread-" + id },
+          { query: "nonexistent", ...(mine ? { scope: "mine" as const } : {}) },
+          embed,
+        );
+      };
+      for (const id of ["a", "b", "c"]) {
+        await lookup(id, false);
+        await lookup(id, true);
+      }
+      expect.soft(embed).toHaveBeenCalledTimes(0);
+      expect(
+        (await searchHistory(prisma, scope, { query: "saved" }, embed)).messages.length,
+      ).toBeGreaterThan(0);
+      embed.mockClear();
+      await lookup("d", false);
+      await lookup("d", true);
+      expect(embed).toHaveBeenCalledTimes(2);
+      vi.stubEnv("MODAL_ENVIRONMENT", "main");
+      await lookup("a", false);
+      expect(embed).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -237,6 +237,15 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     };
     const linked = await save({ name: "Mei Chen", linkedinUrl: "linkedin.com/in/mei-chen-42" });
     expect(linked).toMatchObject({ candidateKey: "linkedin:/in/mei-chen-42", linkedinUrl: "https://www.linkedin.com/in/mei-chen-42" });
+    // A replay can return stored JSON. Check its shape before reusing the saved key.
+    if (
+      !linked ||
+      typeof linked !== "object" ||
+      !("candidateKey" in linked) ||
+      typeof linked.candidateKey !== "string"
+    ) {
+      throw new Error("Expected a saved contact with a candidate key");
+    }
     expect(await save({ linkedinUrl: "https://www.linkedin.com/in/Mei-Chen-42/" })).toMatchObject({ candidateKey: linked.candidateKey });
     await expect(save({ linkedinUrl: "https://example.test/in/mei" })).rejects.toThrow("LinkedIn profile");
     expect(await save({ email: "mei@example.test", candidateKey: linked.candidateKey })).toMatchObject({
@@ -274,7 +283,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     await save("Noah Liu", "noah@example.test");
     // The agent reads which address and person the recruiter meant; code checks only the references.
     const agentReply = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
-      threadId, role: "assistant", botId, blocks: [{ kind: "text", text: "Saved dipto@example.test." }],
+      threadId, role: "bot", botId, blocks: [{ kind: "text", text: "Saved dipto@example.test." }],
     }));
     await expect(save("Dipto", "dipto@example.test", { sourceMessageId: agentReply.id })).rejects.toThrow(
       "recruiter message",

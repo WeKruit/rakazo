@@ -617,7 +617,7 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
             onUsageOpen={refreshUsage}
             initialSection={settingsSection}
             onSectionChange={model.selectSettingsTab}
-            onDraftRevoked={model.clearDraftPredictions}
+            onDraftConsentChange={model.onDraftConsentChange}
             isDeploymentOwner={bootstrapMe?.isDeploymentOwner === true}
             billingEnabled={bootstrapMe?.billingEnabled === true}
             sandboxProvider={bootstrapMe?.sandboxProvider}

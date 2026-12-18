@@ -1,5 +1,7 @@
 # Lessons
 
+- Verify reply suggestions on the Inbox drawer and docked Kruit pane as well as the full chat. A passing composer test misses a separate textarea that receives the same thread events.
+
 - Exercise CSV import and direct registration in both orders. Verify that the role, account directory, email record and prior feedback agree on identity, while ambiguous shared addresses remain separate.
 
 - Wire first-party identity status through the authentication client and exercise the RPC with distinct authentication and actor clients. A single shared test client can conceal missing permissions on production auth tables.
@@ -731,5 +733,8 @@ that repeats into the existing line instead of adding another.
 - 2026-12-17: a contact lookup that waits up to 240 s for its provider was cut at 60 s by the agent CLI's default HTTP tool-call wait, and the judges could not see the found email because the reviewer evidence dropped it. When tools move onto an MCP transport, set its documented per-server `timeout` above the longest tool wait, and give reviewers every saved field a reply can claim.
 - 2026-12-17: "today at 8:35 PM Pacific" was booked on the next day, because the per-turn clock listed the week in UTC dates while the recruiter's evening was already tomorrow in UTC. A date the agent reads states it on the recruiter's own clock when their zone is known.
 - 2026-12-17: a new MessageBlock kind passed web+adapters tsc but broke core's exhaustive switch (message-quote); vitest doesn't type-check. Rule: after a contracts union change, run tsc for core, api, web, db, worker and adapters before handing a head to release.
+- 2026-12-17: Hiding a tool error in the conversation view still delivered it to the browser. Check serialized live, resumed and saved responses with a marked tool receipt on both success and failure.
+
+- 2026-12-17: a delegated-draft fixture carried the complete template in the validated final structured output, but the driver substituted an earlier acknowledgement and published no template. The SDK's validated final message is the final answer; earlier prose can share its message identity only when the text is identical. A fresh replay account can still inherit enabled external services. For an isolated UI play, verify the registered account and disabled integrations before the first turn, independently of the canary.
 
 - 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.

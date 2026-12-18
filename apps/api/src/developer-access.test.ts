@@ -27,11 +27,6 @@ function router() {
   const deps = {
     prisma: prisma as unknown as PrismaClient,
     secrets: { put: vi.fn(fail), load: vi.fn(fail) },
-    // Exercise the real route and endpoint policy without public DNS or catalog requests.
-    remoteConnectors: {
-      resolveHostname: async () => [{ address: "93.184.216.34", family: 4 }],
-      fetch: async () => Response.json({ results: [] }),
-    },
     env: {
       defaultProvider: "fake",
       defaultModel: "fake-model",
@@ -39,6 +34,8 @@ function router() {
       screenProxySecret: "fake-test-secret",
       sandboxProvider: "fake",
     },
+    // Keep the real URL checks while making the offline authorization test independent of DNS.
+    remoteConnectors: { resolveHostname: async () => [{ address: "93.184.216.34", family: 4 }] },
     dataDir: "/tmp/rakazo-router-test",
   } as unknown as RouterDeps;
   const handler = new RPCHandler(createRouter(deps));

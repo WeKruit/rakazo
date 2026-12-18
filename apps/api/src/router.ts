@@ -442,6 +442,7 @@ import {
 } from "./thread-message-pages.js";
 import { withReplySources } from "./thread-reply-sources.js";
 import {
+  canReadReplyPrediction,
   listThreadBackgroundTasks,
   reactToThreadMessage,
   isRecruitingThreadTarget,
@@ -2995,6 +2996,19 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             } else if (await isBackgroundRun(deps.prisma, event.runId, backgroundRunCache)) {
               if (!shouldForwardBackgroundThreadEvent(event)) continue;
             }
+            if (
+              event.type === "thread.suggestion" &&
+              event.payload.card !== true &&
+              !(await canReadReplyPrediction(deps.prisma, context.actor, Date.parse(event.createdAt)))
+            )
+              continue;
+            // Tool receipts and read artifacts belong to the audit, never the conversation.
+            if (
+              event.type === "effect.recorded" ||
+              event.type === "effect.reconciled" ||
+              event.type === "recruiting.read"
+            )
+              continue;
             yield await projectRecruitingApprovalEvent(
               deps.prisma,
               context.actor,

@@ -13,6 +13,77 @@ async function openRoute(page: Page, view: string) {
   await expect(page.locator('[data-rakazo-app-state="failed"]')).toHaveCount(0);
 }
 
+for (const width of [1440, 390]) {
+  test(`Kruit shows a complete template after typing and reload at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const fixture = await mockRecruitingApp(page, { kruitHandoff: true });
+    const groupId = "recruiting-global-fixture";
+    const threadId = "fixture-kruit-thread";
+    const request = "帮我写一封面试后跟进邮件的模板";
+    const template = "主题：面试后跟进\n\n您好，[候选人姓名]：\n\n感谢您参加[岗位名称]的面试。我们会在[日期]前告知后续安排。如有问题，欢迎回复。\n\n祝好，\n[招聘顾问姓名]";
+    let sent = false;
+    let release!: () => void;
+    const submitted = new Promise<void>((resolve) => { release = resolve; });
+    const messages = [
+      { id: "template-request", threadId, seq: 1, role: "user", createdAt: checkedAt, blocks: [{ kind: "text", text: request }] },
+      { id: "template-ack", threadId, seq: 2, role: "bot", botId: "fixture-bot", runId: "template-run", createdAt: checkedAt, blocks: [{ kind: "text", text: "模板已写好，尚未发送。" }] },
+      { id: "template-answer", threadId, seq: 3, role: "bot", botId: "fixture-bot", runId: "template-run", createdAt: checkedAt, blocks: [{ kind: "text", text: template }] },
+    ];
+    await page.route("**/rpc/threads/get", (route) => route.request().postDataJSON().json.groupId === groupId
+      ? route.fulfill({ json: { json: { threadId, groupId, groupName: "Kruit", members: [], messages: sent ? messages : [], cursor: sent ? messages.length : 0, olderCursor: null, run: null, activeRuns: [] } } })
+      : route.fallback());
+    await page.route("**/rpc/threads/head", (route) => route.request().postDataJSON().json.groupId === groupId
+      ? route.fulfill({ json: { json: { threadId, cursor: sent ? messages.length : 0 } } }) : route.fallback());
+    await page.route("**/rpc/threads/send", async (route) => {
+      expect(route.request().postDataJSON().json).toMatchObject({ groupId, text: request });
+      sent = true;
+      await route.fulfill({ json: { json: { runId: "template-run", messageId: "template-request" } } });
+      release();
+    });
+    await page.route("**/rpc/threads/subscribe", async (route) => {
+      const input = route.request().postDataJSON().json;
+      if (input.groupId !== groupId || input.cursor >= messages.length) return route.fallback();
+      await submitted;
+      const events = messages.filter((message) => message.seq > (input.cursor ?? 0)).map((message) => ({
+        id: `template-event-${message.seq}`, spaceId: "fixture-space", threadId, seq: message.seq, createdAt: checkedAt,
+        type: "thread.message.created", ...(message.runId ? { runId: message.runId } : {}),
+        payload: { role: message.role, messageId: message.id, blocks: message.blocks },
+      }));
+      const stream = events
+        .map((event) => `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`)
+        .join("");
+      await route
+        .fulfill({
+          contentType: "text/event-stream",
+          body: `${stream}event: done\ndata: {}\n\n`,
+        })
+        .catch(() => {});
+    });
+    const openKruit = async () => {
+      await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+      return page.locator("[data-stacked-conversation-panel]");
+    };
+    await page.goto("/app?view=inbox&role=all");
+    let drawer = await openKruit();
+    await drawer.getByRole("textbox", { name: "Message", exact: true }).fill(request);
+    await drawer.getByRole("button", { name: "Send", exact: true }).click();
+    const verifyDraft = async () => {
+      await expect(drawer).toContainText("模板已写好，尚未发送。");
+      const answer = drawer.locator('[data-message-id="template-answer"]');
+      await expect(answer).toHaveCount(1);
+      await expect(answer).toContainText(template);
+      await expect(drawer.getByText("感谢您参加[岗位名称]的面试。", { exact: false })).toHaveCount(1);
+      await expect(drawer).not.toContainText("Outreach");
+    };
+    await verifyDraft();
+    await page.reload();
+    if (!(await page.locator("[data-stacked-conversation-panel]").isVisible())) drawer = await openKruit();
+    await verifyDraft();
+    await capture(page, info, `kruit-template-reload-${width}`);
+    expect(fixture.calls.filter((call) => /send|campaign|approval/i.test(call.method))).toEqual([]);
+  });
+}
+
 async function capture(page: Page, testInfo: TestInfo, label: string) {
   await page.screenshot({
     path: testInfo.outputPath(`${label}.png`),
@@ -823,5 +894,56 @@ for (const width of [390, 1440]) {
       releaseBootstrap();
       releaseFacets();
     }
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`Kruit drawer fills a suggestion without sending at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const fixture = await mockRecruitingApp(page, { kruitHandoff: true });
+    const groupId = "recruiting-global-fixture";
+    const threadId = "fixture-kruit-thread";
+    const draft = "Which roles have interviews this week?";
+    const suggestion = { messageId: "overview", runId: "run", text: draft };
+    const answer = {
+      id: suggestion.messageId, threadId, seq: 1, role: "bot", botId: "fixture-bot",
+      runId: suggestion.runId, createdAt: checkedAt, blocks: [{ kind: "text", text: "Two roles are open." }],
+    };
+    const head = { threadId, cursor: 2 };
+    const snapshot = {
+      ...head, groupId, groupName: "Kruit", members: [], messages: [answer],
+      suggestion, olderCursor: null, run: null, activeRuns: [],
+    };
+    for (const [method, json] of Object.entries({ get: snapshot, head })) {
+      await page.route(`**/rpc/threads/${method}`, (route) =>
+        route.request().postDataJSON().json.groupId === groupId
+          ? route.fulfill({ json: { json } })
+          : route.fallback(),
+      );
+    }
+    const accepted: string[] = [];
+    await page.route("**/rpc/threads/reportDraftFeedback", (route) => {
+      const event = route.request().postDataJSON().json;
+      if (event.action === "accepted" && event.messageId === suggestion.messageId)
+        accepted.push(event.method);
+      return route.fulfill({ json: { json: { ok: true } } });
+    });
+    await page.goto("/app?view=inbox&role=all");
+    await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+    const pane = page.locator("[data-stacked-conversation-panel]");
+    const input = pane.getByRole("textbox", { name: "Message", exact: true });
+    await expect(pane.getByText("Two roles are open.", { exact: true })).toBeVisible();
+    await expect(input).toHaveAttribute("placeholder", draft);
+    await expect(input).toHaveValue("");
+    await capture(page, info, `kruit-drawer-suggestion-${width}`);
+    if (width === 390) await pane.getByRole("button", { name: "Fill draft" }).click();
+    else await input.press("Tab");
+    await expect(input).toHaveValue(draft);
+    await expect(input).toBeFocused();
+    await expect.poll(() => accepted).toEqual([width === 390 ? "button" : "tab"]);
+    await input.press("End");
+    await input.press("!");
+    await expect(input).toHaveValue(`${draft}!`);
+    expect(fixture.calls.filter((call) => call.method === "threads/send")).toEqual([]);
   });
 }

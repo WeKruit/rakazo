@@ -165,8 +165,10 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
         orderBy: { seq: "asc" },
         select: { payload: true },
       });
-      expect(tools).toHaveLength(2);
-      expect(JSON.stringify(tools[0])).toContain("write_file");
+      expect(tools).toMatchObject([
+        { payload: { name: "write_file" } },
+        { payload: { name: "shell" } },
+      ]);
       const commands = await rpc<Array<Record<string, unknown>>>(
         handles.app,
         cookie,

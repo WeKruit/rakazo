@@ -77,6 +77,12 @@ async function listBuilt(
   return listRecruitingAccountContacts(prisma, actor, input);
 }
 
+// The Gmail recovery cases exercise the optional mailbox path. Production currently
+// lists only calendar as a user connection. The scanner reads that list at import time.
+vi.mock("@rakazo/core", () =>
+  import("./testing/gmail-user-connection.js").then((m) => m.coreWithGmail()),
+);
+
 const url = process.env.INBOX_TEST_DATABASE_URL;
 (url ? describe.sequential : describe.skip)("candidate mail arrives with no open chat", () => {
   const { prisma, pool } = createDb(url!);

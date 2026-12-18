@@ -1637,8 +1637,8 @@ describeJourneys("required product journeys", () => {
       instructions: "Be useful",
       notifyOnFinish: true,
     });
-    // Bot creation runs its intro on the account default. Finish both intros on the
-    // emulator before adding the credential whose exclusion the export must prove.
+    await pinModel(app, cookie, bot.id);
+    await sendAndWait(app, cookie, bot.id, exportAsk);
     const other = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Other",
       title: "",
@@ -1646,6 +1646,8 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
+    // bots/create waits for the new bot's introduction. Keep the emulator as the default
+    // until both introductions finish, then add the connection the export must exclude.
     const secret = "test-openrouter-key-not-a-real-secret";
     await rpc(app, cookie, "models/connect", {
       provider: "openrouter",
@@ -1653,8 +1655,6 @@ describeJourneys("required product journeys", () => {
       label: "hidden",
       modelId: "openrouter/auto",
     });
-    await pinModel(app, cookie, bot.id);
-    await sendAndWait(app, cookie, bot.id, exportAsk);
     await pinModel(app, cookie, other.id);
     await sendAndWait(app, cookie, other.id, otherAsk);
     // Export reads the saved home; stopping the Team Computer saves what the bots wrote on it.
