@@ -133,6 +133,9 @@ export function ShellPage() {
     groupId: string;
     messageId?: string;
   } | null>(null);
+  // A card answered in the stacked conversation changes what waits on the recruiter; the pages
+  // under it (Today, To-do) read again when it closes.
+  const [stackedClosed, setStackedClosed] = useState(0);
   const location = useLocation();
   const visit = (location.state as { roleOpeningVisit?: string } | null)?.roleOpeningVisit ?? location.key;
   const model = useShellController(stacked ? null : visit);
@@ -398,7 +401,7 @@ export function ShellPage() {
       />
     ) : null;
   // Account pages show every role, so they also revalidate on changes outside the open conversation.
-  const accountRefreshSignal = recruitingRefresh + accountRecruitingRefresh;
+  const accountRefreshSignal = recruitingRefresh + accountRecruitingRefresh + stackedClosed;
   const accountPage = (
     <AccountRecruitingView
       key={accountKey}
@@ -538,7 +541,10 @@ export function ShellPage() {
               : stackedGroup.name
           }
           bots={bots}
-          onBack={() => setStacked(null)}
+          onBack={() => {
+            setStacked(null);
+            setStackedClosed((value) => value + 1);
+          }}
           onOpenFull={() => {
             setStacked(null);
             setPanel(null);
