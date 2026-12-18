@@ -1026,7 +1026,6 @@ export async function mockRecruitingApp(
     )
       value = [];
     else if (method === "threads/prepare") value = { ok: true };
-    else if (method === "onboarding/setup") value = { sendingAddress: null, sendingIncluded: false };
     else if (method === "voice/status") value = null;
     else if (method === "messaging/status") value = { enabled: false, providers: [] };
     else if (method === "usage/summary") value = { inputTokens: 0, outputTokens: 0, runs: 0 };

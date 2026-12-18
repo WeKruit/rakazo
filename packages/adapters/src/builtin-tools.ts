@@ -669,21 +669,6 @@ export const builtinAgentTools: ConnectorTool[] = [
     readOnly: true,
   },
   {
-    name: "recruiting_sending_address",
-    description:
-      "The address candidate emails go from. read: it, or the free address request's state. claim: the account's one free address (as on Home), under the name candidates see; confirm first and last name first.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        operation: { type: "string", enum: ["read", "claim"] },
-        firstName: { type: "string", minLength: 1, maxLength: 60 },
-        lastName: { type: "string", maxLength: 60 },
-      },
-      required: ["operation"],
-      additionalProperties: false,
-    },
-  },
-  {
     name: "recruiting_role",
     description: RECRUITING_ROLE_TOOL_DESCRIPTION,
     inputSchema: z.toJSONSchema(RecruitingRoleAgentInputSchema, { io: "input", reused: "ref" }),

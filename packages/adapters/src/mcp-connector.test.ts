@@ -4087,6 +4087,8 @@ const UNLIMITED_PLAN = {
   contactedPeople: 0,
   shortlistedPeople: 0,
   purchasedMailboxes: 0,
+  emailLookupLimit: null,
+  emailLookups: 0,
 };
 
 describe("local native Instantly campaign and lead tools", () => {
