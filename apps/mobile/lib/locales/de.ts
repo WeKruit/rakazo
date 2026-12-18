@@ -871,6 +871,8 @@ export const DE_MESSAGES: Record<string, string> = {
   "Could not load sign-in options": "Anmeldeoptionen konnten nicht geladen werden",
   "Deletion code": "Löschcode",
   "Email is not allowed to register": "Diese E-Mail-Adresse ist nicht zur Registrierung zugelassen",
+  "You’re on the waitlist. We’ll email you when your account is approved.":
+    "Sie stehen auf der Warteliste. Wir schreiben Ihnen, sobald Ihr Konto freigegeben ist.",
   "Email verification required": "E-Mail-Verifizierung erforderlich",
   "Link SSO": "SSO verknüpfen",
   "Registration is closed": "Registrierung ist geschlossen",

@@ -75,3 +75,44 @@ export const AdminOrganizationsOutput = z.object({
   nextCursor: z.string().nullable(),
 });
 export type AdminOrganizationsOutput = z.infer<typeof AdminOrganizationsOutput>;
+
+/**
+ * The signup waitlist: people refused an account while signup is closed to a list. Staff approve
+ * an address, and that address may then create its account. Pages like the Contacts list.
+ */
+export const AdminWaitlistStatus = z.enum(["waiting", "approved"]);
+export type AdminWaitlistStatus = z.infer<typeof AdminWaitlistStatus>;
+
+export const AdminWaitlistInput = z.object({
+  status: AdminWaitlistStatus,
+  cursor: ListRecruitingContactsInput.shape.cursor,
+  limit: ListRecruitingContactsInput.shape.limit,
+});
+export type AdminWaitlistInput = z.input<typeof AdminWaitlistInput>;
+
+export const AdminWaitlistEntrySchema = z.object({
+  email: z.string(),
+  requestedAt: z.iso.datetime(),
+  approvedAt: z.iso.datetime().nullable(),
+});
+export type AdminWaitlistEntry = z.infer<typeof AdminWaitlistEntrySchema>;
+
+export const AdminWaitlistOutput = z.object({
+  items: z.array(AdminWaitlistEntrySchema),
+  total: z.number().int().nonnegative(),
+  nextCursor: z.string().nullable(),
+});
+export type AdminWaitlistOutput = z.infer<typeof AdminWaitlistOutput>;
+
+/** Approve an address, on the waitlist or not yet; approving again keeps the first approval. */
+export const AdminApproveWaitlistInput = z.strictObject({
+  email: z.email().max(254),
+});
+export type AdminApproveWaitlistInput = z.infer<typeof AdminApproveWaitlistInput>;
+
+export const AdminApproveWaitlistOutput = z.object({
+  entry: AdminWaitlistEntrySchema,
+  /** Whether the "your account is ready" email was handed to the mail service. */
+  notified: z.boolean(),
+});
+export type AdminApproveWaitlistOutput = z.infer<typeof AdminApproveWaitlistOutput>;

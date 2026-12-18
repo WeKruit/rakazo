@@ -393,6 +393,19 @@ model DeploymentSettings {
   @@map("deployment_settings")
 }
 
+/// People who asked for an account while signup is closed to a list. Staff approve an address,
+/// and that address may then create its account like one on the signup allowlist.
+model SignupWaitlistEntry {
+  /// Lower-case email address.
+  email            String    @id
+  requestedAt      DateTime  @default(now())
+  approvedAt       DateTime?
+  approvedByUserId String?
+
+  @@index([approvedAt, requestedAt])
+  @@map("signup_waitlist")
+}
+
 /// A plan's limits (docs/superpowers/plans/2026-12-07-account-plans.md). Null = no limit.
 model AccountPlan {
   id                   String                  @id

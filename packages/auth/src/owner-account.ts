@@ -1,9 +1,10 @@
-import { emailAllowed, isMessagingEmail } from "@rakazo/core";
+import { isMessagingEmail } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { generateId } from "better-auth";
 import { hashPassword } from "better-auth/crypto";
 import type { AuthEnv } from "./index.js";
 import { resolveSignupPolicy } from "./index.js";
+import { signupAdmitted } from "./waitlist.js";
 
 export class OwnerAccountError extends Error {
   constructor(readonly reason: "closed" | "not_allowed" | "exists") {
@@ -30,7 +31,7 @@ export async function createOwnerVouchedAccount(
   const email = input.email.trim().toLowerCase();
   const policy = await resolveSignupPolicy(prisma, env);
   if (!policy.enabled) throw new OwnerAccountError("closed");
-  if (isMessagingEmail(email) || !emailAllowed(email, policy.allowlist))
+  if (isMessagingEmail(email) || !(await signupAdmitted(prisma, email, policy.allowlist)))
     throw new OwnerAccountError("not_allowed");
   const existing = await prisma.user.findFirst({
     where: { email: { equals: email, mode: "insensitive" } },

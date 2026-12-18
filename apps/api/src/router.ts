@@ -10,6 +10,7 @@ import type {
   MemoryStore,
   SandboxProvider,
   SecretStore,
+  TransactionalEmailProvider,
   UsageOperationKind,
 } from "@rakazo/adapter-kit";
 import {
@@ -161,6 +162,7 @@ import {
   firstPartySessionEmail,
   getOidcAccountStatus,
   OwnerAccountError,
+  waitlistApprovedEmail,
 } from "@rakazo/auth";
 import type {
   ActionApprovalRule,
@@ -236,8 +238,10 @@ import {
   adminLabelOverview,
   adminLabelSet,
   freezeAdminLabelSet,
+  approveSignupWaitlist,
   listAdminOrganizations,
   listAdminPoolPeople,
+  listSignupWaitlist,
   saveAdminLabel,
   listApprovalRules,
   listRecruitingInbox,
@@ -738,6 +742,8 @@ export function createProductIdentityStatus(
 
 export interface RouterDeps {
   poolQuery?: ReturnType<typeof createPoolQuery>;
+  /** Product mail (verification, password reset, waitlist approval); absent when none is set up. */
+  transactionalEmail?: TransactionalEmailProvider;
   productIdentityStatus: (actor: Actor) => Promise<"connected" | "reconnect">;
   ownProfile?: ReturnType<typeof createOwnProfile>;
   cloudAgent?: CloudAgentConnection | null;
@@ -6902,6 +6908,32 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");
         return listAdminOrganizations(deps.deploymentOwnerPrisma ?? deps.prisma, input);
+      }),
+      waitlist: authed.admin.waitlist.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        return listSignupWaitlist(deps.deploymentOwnerPrisma ?? deps.prisma, input);
+      }),
+      approveWaitlist: authed.admin.approveWaitlist.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        const { entry, approved } = await approveSignupWaitlist(
+          deps.deploymentOwnerPrisma ?? deps.prisma,
+          input.email,
+          context.actor.userId,
+        );
+        let notified = false;
+        if (approved && deps.transactionalEmail) {
+          const signUp = new URL("/sign-up", deps.env.webOrigin).href;
+          notified = await deps.transactionalEmail
+            .send(waitlistApprovedEmail(entry.email, signUp))
+            .then(() => true)
+            .catch((error: unknown) => {
+              getLogger().error("waitlist approval email failed", error);
+              return false;
+            });
+        }
+        return { entry, notified };
       }),
       labelOverview: authed.admin.labelOverview.handler(async ({ context }) => {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))

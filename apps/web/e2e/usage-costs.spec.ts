@@ -152,9 +152,14 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await signup(page, `admin-customer-${stamp}@example.test`, "password12", "Customer");
     await completeOnboarding(page);
     // The internal pools are staff-only: a customer has no admin view and every read is refused.
-    for (const procedure of ["admin/poolPeople", "admin/organizations", "admin/labelOverview"]) {
+    for (const procedure of [
+      "admin/poolPeople",
+      "admin/organizations",
+      "admin/labelOverview",
+      "admin/waitlist",
+    ]) {
       const response = await page.request.post(`/rpc/${procedure}`, {
-        data: { json: { kind: "company" } },
+        data: { json: { kind: "company", status: "waiting" } },
       });
       expect(response.status()).toBe(403);
     }
@@ -362,6 +367,17 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
       SELECT l.grade FROM recruiting_labels l JOIN recruiting_label_sets s ON s.id = l."setId"
       WHERE s."roleId" = ${roleId}`;
     expect(label?.grade).toBe("A");
+
+    // Waitlist: staff approve a person who asked for an account.
+    const waiting = `waiting-${stamp}@example.test`;
+    await prisma.$executeRaw`INSERT INTO signup_waitlist (email) VALUES (${waiting})`;
+    await admin.getByRole("tab", { name: "Waitlist" }).click();
+    await admin.getByRole("button", { name: `Approve ${waiting}` }).click();
+    await expect(admin).toContainText(`Approved ${waiting}`);
+    await captureScreenshot(operator, testInfo, "admin-view-waitlist");
+    const [approved] = await prisma.$queryRaw<{ approved: boolean }[]>`
+      SELECT "approvedAt" IS NOT NULL AS approved FROM signup_waitlist WHERE email = ${waiting}`;
+    expect(approved?.approved).toBe(true);
     await admin.getByRole("button", { name: "Customer view" }).click();
     await expect(operator.getByTestId("recruiting-navigation")).toBeVisible();
     await expect(admin).toHaveCount(0);
@@ -370,6 +386,7 @@ test("only verified WeKruit staff open the admin view of the internal pools", as
     await prisma.$executeRaw`DELETE FROM recruiting_roles WHERE id = ${`label-role-${stamp}`}`;
     await prisma.$executeRaw`DELETE FROM recruiting_pool_people WHERE "personKey" = ${personKey}`;
     await prisma.$executeRaw`DELETE FROM recruiting_companies WHERE name = ${companyName}`;
+    await prisma.$executeRaw`DELETE FROM signup_waitlist WHERE email = ${`waiting-${stamp}@example.test`}`;
     await operatorContext.close();
     await prisma.$disconnect();
     await pool.end();
