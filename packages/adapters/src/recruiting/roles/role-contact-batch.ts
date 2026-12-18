@@ -6,7 +6,7 @@ import type { SavedContactLookups } from "../search/research.js";
 
 export type RoleContactBatch = {
   people: { name: string; linkedin_url: string; company?: string }[];
-  /** Shortlisted people among the first `target` still to look up after this batch. */
+  /** People among the first `target` still to look up after this batch. */
   remaining: number;
   /** People among the first `target` some source already looked up. */
   alreadyLookedUp: number;
@@ -15,9 +15,8 @@ export type RoleContactBatch = {
 };
 
 /**
- * The next people to look up among the first `target` shortlisted people of the role's Results,
- * in Results order (lookups are for shortlisted people only),
- * skipping anyone a source already looked up. The server pages the list itself, so a long lookup
+ * The next people to look up among the first `target` people of the role's Results, in Results
+ * order, skipping anyone a source already looked up. The server pages the list itself, so a long lookup
  * never depends on the agent carrying cursors or choosing the order.
  */
 export async function nextRoleContactBatch(
@@ -35,7 +34,6 @@ export async function nextRoleContactBatch(
       { ...actor, email: "", isDeploymentOwner: false },
       {
         roleId,
-        shortlisted: true,
         limit: 100,
         ...(cursor ? { cursor } : {}),
       },

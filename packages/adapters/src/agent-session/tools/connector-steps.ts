@@ -83,7 +83,7 @@ export function connectorReadArgs(deps: ConnectorStepsDeps) {
             looked_up: 0,
             already_looked_up: batch.alreadyLookedUp,
             without_linkedin: batch.withoutProfile,
-            next_step: `Every one of the first ${target} shortlisted people with a LinkedIn link is looked up.`,
+            next_step: `Every one of the first ${target} people with a LinkedIn link is looked up.`,
           },
         },
       };

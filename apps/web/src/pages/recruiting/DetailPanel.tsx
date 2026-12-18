@@ -668,11 +668,7 @@ export function RecruitingDetailPanel({
                   ) : null}
                 </span>
                 {!email && actions?.findEmail ? (
-                  <FindEmailButton
-                    key={person.candidateId}
-                    find={actions.findEmail}
-                    shortlisted={Boolean(isShortlisted ?? candidate?.shortlisted)}
-                  />
+                  <FindEmailButton key={person.candidateId} find={actions.findEmail} />
                 ) : null}
               </dd>
               {(directoryPhones.length > 0 || !mailContacts.length) && (

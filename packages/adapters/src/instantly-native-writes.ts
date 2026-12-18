@@ -991,7 +991,7 @@ export async function lastUsedMailbox(
 }
 
 const NO_MAILBOX =
-  "No sending mailbox is set up for this account yet. The account's free sending address is requested on Home (Get set up), in Settings, Usage, or with recruiting_sending_address claim.";
+  "No sending mailbox is set up for this account yet: the product's pool had no address left for it.";
 class NoMailboxError extends Error {
   constructor(message = NO_MAILBOX) {
     super(message);

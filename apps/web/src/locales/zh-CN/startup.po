@@ -6544,3 +6544,11 @@ msgstr "邮件草稿"
 #: src/pages/recruiting/RoleEmailDrafts.tsx
 msgid "Emails can be drafted once a sending address is set up."
 msgstr "设置好发信地址后就可以写邮件了。"
+
+#: src/pages/recruiting/FindEmail.tsx
+msgid "This month's email lookups are used up."
+msgstr "本月查邮箱的次数已用完。"
+
+#: src/pages/PlanUsage.tsx
+msgid "Email lookups this month"
+msgstr "本月查邮箱"
