@@ -30,6 +30,7 @@ import {
 export * from "./recruiting-candidate-ranking.js";
 
 import { ListRecruitingCandidatesInput, RolePeopleCountsSchema } from "./recruiting-candidate-filters.js";
+import { RecruitingClientCompanyChangeSchema } from "./recruiting-client-company.js";
 import { RecruitingId } from "./recruiting-identifiers.js";
 
 export * from "./recruiting-candidate-filters.js";
@@ -410,6 +411,29 @@ export const EditRecruitingRoleIdealsInput = z.strictObject({
   ideals: RecruitingRoleIdealsSchema,
 });
 export type EditRecruitingRoleIdealsInput = z.infer<typeof EditRecruitingRoleIdealsInput>;
+
+/**
+ * The recruiter's page edit of a role's facts (brief fields such as salary_range, location,
+ * visa_sponsorship, skills_needed): set each to the recruiter's words, or clear it with null.
+ */
+export const EditRecruitingRoleFactsInput = z.strictObject({
+  threadId: RecruitingId,
+  roleId: RecruitingId,
+  expectedRevision: Revision,
+  set: z
+    .array(
+      z.strictObject({
+        key: Text.max(60),
+        value: Text.max(2000).nullable(),
+        /** Whether the fact changes who is searched for; a saved field keeps its own. */
+        consequential: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(20)
+    .refine((set) => new Set(set.map((item) => item.key)).size === set.length, "Each fact is set once"),
+});
+export type EditRecruitingRoleFactsInput = z.infer<typeof EditRecruitingRoleFactsInput>;
 
 /** The recruiter's page edit of a role's must-haves and nice-to-haves: add, reword or move, remove. */
 export const EditRecruitingRequirementsInput = z.strictObject({
@@ -854,6 +878,15 @@ export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
 ]);
 export type RecruitingRoleToolInput = z.infer<typeof RecruitingRoleToolInputSchema>;
 
+/** recruiting_role's change to the role's client company context; not part of the role's versions. */
+export const RecruitingRoleClientInputSchema = z.strictObject({
+  operation: z.literal("client"),
+  roleId: RecruitingId,
+  change: RecruitingClientCompanyChangeSchema,
+  intent: RecruitingHumanIntentSchema,
+});
+export type RecruitingRoleClientInput = z.infer<typeof RecruitingRoleClientInputSchema>;
+
 /**
  * A requirement as the agent writes it: its id, priority and the requirement word for word. The
  * runtime adds the atom, the citation of the message the call acts for and empty definition
@@ -947,6 +980,7 @@ export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", 
     roleId: RecruitingId.nullable(),
     intent: AgentIntent,
   }),
+  RecruitingRoleClientInputSchema,
 ]);
 
 const ResearchText = z.string().regex(/\S/, "Text must not be blank");

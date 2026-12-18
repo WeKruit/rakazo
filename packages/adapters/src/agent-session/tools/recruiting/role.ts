@@ -61,8 +61,18 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       deps.artifacts ? { artifacts: deps.artifacts, context: turn.context } : undefined,
     );
   const result = (saved: Awaited<ReturnType<typeof execute>>): ToolOutput => {
-    const { status, workspace, source, changed, alreadyFound, progress, needingRecheck, countedLacking } =
-      saved;
+    const {
+      status,
+      workspace,
+      source,
+      changed,
+      alreadyFound,
+      progress,
+      needingRecheck,
+      countedLacking,
+      client,
+      clientNotSaved,
+    } = saved;
     return {
       status,
       workspace,
@@ -72,6 +82,8 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       ...(progress ? { progress: agentRequestProgress(progress) } : {}),
       ...(needingRecheck ? { needingRecheck } : {}),
       ...(countedLacking ? { countedLacking } : {}),
+      ...(client !== undefined ? { client } : {}),
+      ...(clientNotSaved ? { clientNotSaved } : {}),
     } as ToolOutput;
   };
   return {

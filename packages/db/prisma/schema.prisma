@@ -74,6 +74,7 @@ model User {
   secrets                     Secret[]
   mcpServers                  McpServer[]
   botSections                 BotSection[]
+  recruitingClientCompanies   RecruitingClientCompany[]
   actionApprovalRules         ActionApprovalRule[]
   createdSpaces               Space[]                      @relation("SpaceCreator")
   botSecrets BotSecret[]
@@ -266,6 +267,7 @@ model Space {
   memberships                 SpaceMember[]
   bots                        Bot[]
   botSections                 BotSection[]
+  recruitingClientCompanies   RecruitingClientCompany[]
   botDeletions                BotDeletion[]
   threads                     Thread[]
   events                      Event[]
@@ -646,6 +648,7 @@ model BotSection {
   updatedAt DateTime    @updatedAt
   bots      Bot[]
   groups    ChatGroup[]
+  recruitingClientCompany RecruitingClientCompany?
 
   @@unique([spaceId, userId, name])
   @@index([spaceId, userId, position, createdAt])
@@ -2488,6 +2491,31 @@ model RecruitingCompany {
   people RecruitingPoolOrganization[]
 
   @@map("recruiting_companies")
+}
+
+/// One account's context for a client company, the section its roles are filed under: the shared
+/// company facts in this account's words plus how to pitch the company. Page and role agent write it
+/// through editRecruitingClientCompany.
+model RecruitingClientCompany {
+  sectionId   String      @id
+  section     BotSection  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  spaceId     String
+  space       Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  website     String?
+  linkedinUrl String?
+  industry    String?
+  description String?
+  pitch       String?
+  /// Outreach keeps the company's name hidden; the descriptor stands in for it.
+  hideName    Boolean     @default(false)
+  descriptor  String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @default(now()) @updatedAt
+
+  @@index([spaceId, userId])
+  @@map("recruiting_client_companies")
 }
 
 /// Our internal people pool: one public profile per person any account has found, kept current by a

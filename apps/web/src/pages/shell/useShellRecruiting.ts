@@ -164,6 +164,7 @@ export function useShellRecruiting({
   const workspaceViews: readonly RecruitingWorkspaceView[] = [
     "home",
     "roles",
+    "company",
     "conversation",
     "results",
     "brief",
@@ -171,6 +172,7 @@ export function useShellRecruiting({
     "shortlist",
     "contacts",
     "sequence",
+    "drafts",
     "inbox",
     "interview",
     "analytics",
@@ -189,7 +191,7 @@ export function useShellRecruiting({
     !searchParams.has("role");
   const recruitingWorkspaceView: RecruitingWorkspaceView =
     requestedWorkspaceView && workspaceViews.includes(requestedWorkspaceView)
-      ? plainChat && !["home", "roles", "conversation"].includes(requestedWorkspaceView)
+      ? plainChat && !["home", "roles", "company", "conversation"].includes(requestedWorkspaceView)
         ? "conversation"
         : requestedWorkspaceView
       : roleConversation
@@ -387,7 +389,7 @@ export function useShellRecruiting({
     !crmMode &&
     !boundRoleCrmMode &&
     !workspaceNewRole &&
-    ["sequence", "inbox", "interview"].includes(recruitingWorkspaceView);
+    ["sequence", "drafts", "inbox", "interview"].includes(recruitingWorkspaceView);
   const workspaceFull =
     crmMode ||
     boundRoleCrmMode ||

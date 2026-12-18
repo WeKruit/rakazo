@@ -7338,3 +7338,63 @@ msgstr "什么样的人或做过什么"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Generating meeting link"
 msgstr "正在生成会议链接"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "Company context"
+msgstr "公司背景"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "Could not load this company. Refresh to try again."
+msgstr "无法加载这家公司，请刷新重试。"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "Edit {label}"
+msgstr "编辑{label}"
+
+#: src/pages/recruiting/RecruitingSummary.tsx
+msgid "Facts about the job; a must-have goes under Must-haves."
+msgstr "岗位本身的情况；必备条件请写在“必备条件”里。"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "How to describe it while unnamed"
+msgstr "不具名时怎么描述"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "How to pitch it to candidates"
+msgstr "怎么向候选人介绍这家公司"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "Keep the company name hidden"
+msgstr "不透露公司名称"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "LinkedIn page"
+msgstr "领英主页"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "Name in outreach"
+msgstr "联系候选人时的公司名称"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "No open roles."
+msgstr "没有在招岗位。"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "Not known yet"
+msgstr "暂未知道"
+
+#: src/pages/recruiting/RoleFacts.tsx
+msgid "Not stated"
+msgstr "未说明"
+
+#: src/pages/recruiting/RoleFacts.tsx
+msgid "Skills needed"
+msgstr "所需技能"
+
+#: src/pages/recruiting/RoleFacts.tsx
+msgid "Visa sponsorship"
+msgstr "签证担保"
+
+#: src/pages/recruiting/CompanyContext.tsx
+msgid "What the company does"
+msgstr "公司做什么"

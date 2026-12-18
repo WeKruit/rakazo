@@ -2940,6 +2940,56 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).rejects.toMatchObject({ name: "RecruitingConflictError" });
   });
 
+  // Role details on the page write the same brief fields the role agent's update writes.
+  it("sets and clears a role's details from the page as brief fields cited by the page edit", async () => {
+    const f = await researchFixture(true);
+    const target = { threadId: f.thread.id, roleId: f.role.role.id };
+    const saved = await recruiting.editRecruitingRoleFacts(prisma, actor, {
+      ...target,
+      expectedRevision: f.role.role.revision,
+      set: [
+        { key: "visa_sponsorship", value: "Yes, H-1B transfers", consequential: true },
+        { key: "skills_needed", value: "Go, Kubernetes", consequential: true },
+      ],
+    });
+    expect(saved.role.revision).toBe(f.role.role.revision + 1);
+    const visa = saved.revision.brief?.fields.find((field) => field.key === "visa_sponsorship");
+    expect(visa).toMatchObject({ value: "Yes, H-1B transfers", state: "known", consequential: true });
+    const quote = saved.revision.sourceRefs.find((ref) => ref.id === visa?.sourceRefIds[0])?.quote;
+    expect(quote).toContain("visa_sponsorship: Yes, H-1B transfers");
+    expect(saved.revision.criteria).toEqual(f.role.revision.criteria);
+    const cleared = await recruiting.editRecruitingRoleFacts(prisma, actor, {
+      ...target,
+      expectedRevision: saved.role.revision,
+      set: [{ key: "skills_needed", value: null }],
+    });
+    expect(cleared.revision.brief?.fields.map((field) => field.key)).not.toContain("skills_needed");
+    expect(cleared.revision.brief?.fields.map((field) => field.key)).toContain("visa_sponsorship");
+  });
+
+  // Company context: one account's record per client section; another account's section is refused.
+  it("saves a client company's context only for the account's own section", async () => {
+    const section = await prisma.botSection.create({
+      data: { userId, spaceId, name: `Client ${Date.now()}` },
+    });
+    const saved = await recruiting.editRecruitingClientCompany(prisma, actor, {
+      sectionId: section.id,
+      change: { website: "https://example.com", pitch: "Series B, remote-first" },
+    });
+    expect(saved).toMatchObject({ name: section.name, website: "https://example.com", pitch: "Series B, remote-first" });
+    const changed = await recruiting.editRecruitingClientCompany(prisma, actor, {
+      sectionId: section.id,
+      change: { pitch: null, industry: "Payments" },
+    });
+    expect(changed).toMatchObject({ website: "https://example.com", pitch: null, industry: "Payments" });
+    await expect(
+      recruiting.editRecruitingClientCompany(prisma, { ...actor, userId: otherUserId }, {
+        sectionId: section.id,
+        change: { pitch: "x" },
+      }),
+    ).rejects.toBeInstanceOf(IsolationError);
+  });
+
   it("adds, rewords, moves and removes requirements from the page through the agent's update", async () => {
     const f = await researchFixture(true);
     const target = { threadId: f.thread.id, roleId: f.role.role.id };
