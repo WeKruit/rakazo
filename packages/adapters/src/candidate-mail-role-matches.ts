@@ -155,13 +155,16 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
     const same = linked.filter((r) => r.email.providerMessageId === m.providerMessageId);
     if (same.length) return new Set(same.map((r) => r.roleId));
     // A campaign mail service tags a reply with a campaign and thread by its own guess when the
-    // person is a lead in several of our campaigns on this mailbox (Instantly attributes it to the
-    // "most relevant" or most recently contacted campaign: help.instantly.ai/en/articles/8797578).
-    // Our own campaign sends are the record then: the role that wrote to them last before the reply.
+    // person is a lead in several campaigns on this mailbox, ours or another account's (Instantly
+    // attributes it to the "most relevant" or most recently contacted campaign:
+    // help.instantly.ai/en/articles/8797578). Stage 12-18 tagged replies to a role's letter with
+    // the campaign that wrote before it. Our own campaign sends are the record: when the latest one
+    // before the reply is another campaign than the tag, that role gets it.
     if (m.campaignId) {
-      const before = sends.filter((x) => !m.date || x.at <= Date.parse(m.date));
-      if (new Set(before.map((x) => x.campaign)).size > 1 && new Set(before.map((x) => x.roleId)).size > 1)
-        return new Set([before.reduce((a, b) => (b.at > a.at ? b : a)).roleId]);
+      const latest = sends
+        .filter((x) => !m.date || x.at <= Date.parse(m.date))
+        .reduce<(typeof sends)[number] | undefined>((a, b) => (!a || b.at > a.at ? b : a), undefined);
+      if (latest && latest.campaign !== m.campaignId) return new Set([latest.roleId]);
     }
     return new Set(linked.map((r) => r.roleId));
   });
