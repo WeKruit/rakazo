@@ -6560,3 +6560,31 @@ msgstr "本月查邮箱的次数已用完。"
 #: src/pages/PlanUsage.tsx
 msgid "Email lookups this month"
 msgstr "本月查邮箱"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "No emails yet. Ask in the conversation to draft them."
+msgstr "还没有邮件。在对话里让我起草。"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "First email"
+msgstr "第一封邮件"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "Follow-up {index}"
+msgstr "跟进 {index}"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "Days after the previous email"
+msgstr "上一封之后的天数"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "days later"
+msgstr "天后"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "Reply in the first email's thread"
+msgstr "在第一封邮件的同一封往来里回复"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "Could not read these emails. Try refreshing."
+msgstr "读不到这些邮件。请刷新再试。"

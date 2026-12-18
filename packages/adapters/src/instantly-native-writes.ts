@@ -3755,6 +3755,10 @@ async function roleDraft(
   }
   const { timezone, hours } = draftDelivery(campaign);
   const raw = Array.isArray(campaign.sequences) ? campaign.sequences : [];
+  // The page reads the role's emails the way the agent reads them back (savedRoleEmails): a first
+  // step that reads each person's own email shows the role's saved one (stage 12-18: the page was
+  // read-only and showed the provider's fields instead).
+  const templated = isTemplated(campaign);
   const steps = editableDraft(campaign)
     ? (
         (raw[0]?.steps ?? []) as { variants: { subject: string; body: string }[]; delay: number }[]
@@ -3763,7 +3767,13 @@ async function roleDraft(
         body: htmlToPlainText(step.variants[0]!.body),
         delay_days: step.delay as number,
       }))
-    : [];
+    : templated
+      ? savedRoleEmails(campaign, existing!.binding).map((email) => ({
+          subject: email.subject,
+          body: email.body,
+          delay_days: email.daysAfter ?? 0,
+        }))
+      : [];
   return {
     roleId: role.id,
     roleTitle: role.title,
@@ -3786,11 +3796,8 @@ async function roleDraft(
       stopOnReply: typeof campaign.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
       // The role's one set of emails, edited on the page in any state: once sending, the page's
       // save is change_role_emails after the recruiter confirms (recruiting-sequences.ts).
-      editable:
-        editableDraft(campaign) &&
-        hours !== null &&
-        Array.isArray(campaign.email_list) &&
-        campaign.email_list.length === 1,
+      // The page edits only the emails: the sending schedule and mailbox stay as saved.
+      editable: editableDraft(campaign) || (templated && steps.length > 0),
       eaccount:
         Array.isArray(campaign.email_list) && campaign.email_list.length === 1
           ? campaign.email_list[0]
