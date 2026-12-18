@@ -269,7 +269,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
     // The candidate asks something only the recruiter can decide; the reply card offers each answer in full.
     {
       name: "reply-options-on-card",
-      leftover: /^Quant Developer \d{4,}/,
+      leftover: /^Quant Developer\b/,
       realCandidateMailbox: true,
       mechanisms: ["state-claims"],
       title: "候选人问公司名：回信卡片给出几种完整回复让我选",
