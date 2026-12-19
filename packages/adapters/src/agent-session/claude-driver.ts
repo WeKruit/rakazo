@@ -869,6 +869,8 @@ async function runClaudeQuery(
       return { decision: "block" as const, reason: reasons.join(" ") };
     };
     let recoveringReturn = false;
+    /** Reads the current run's opening facts again from the records. */
+    let readFactsAgain: (() => ReturnType<typeof config.runFacts>) | undefined;
     /** The instructions this process passes as the system prompt; set before the query starts. */
     let instructions: { text: string; hash: string } | undefined;
     const priorUsage = ((await getValue("usage")) ?? {}) as Record<string, ModelUsage>;
@@ -1360,14 +1362,15 @@ async function runClaudeQuery(
           seen: typeof seen === "number" ? seen : null,
           skip,
         })),
-        // The role's context goes into the session once per role revision, and again after a
-        // compaction, as Claude Code's SessionStart hook does (sources startup and compact).
-        config.runFacts(
-          [human],
-          allSignals,
-          async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
-          { ...i, messageId: i.messageId ?? null },
-        ),
+        // Every run opens with the current facts read from the records (role, count, cards, the
+        // recruiter's own words); a compaction inside the run reads them again (SessionStart hook).
+        (readFactsAgain = () =>
+          config.runFacts(
+            [human],
+            allSignals,
+            async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
+            { ...i, messageId: i.messageId ?? null },
+          ))(),
         instructions
           ? getValue(INSTRUCTIONS_VALUE).then((held) => held !== instructions?.hash)
           : false,
@@ -1716,6 +1719,33 @@ async function runClaudeQuery(
           return child;
         },
         hooks: {
+          // A compaction summarizes the run's opening facts away. Claude Code runs SessionStart
+          // hooks with source "compact" right after it, and their additionalContext goes back
+          // into the conversation (code.claude.com/docs/en/hooks#sessionstart): the same facts
+          // are read again from the records, so the rest of the run still has them.
+          SessionStart: [
+            {
+              matcher: "compact",
+              hooks: [
+                async (e) => {
+                  if (e.hook_event_name !== "SessionStart" || !readFactsAgain) return {};
+                  const facts = await readFactsAgain().catch(() => undefined);
+                  const text = (facts === undefined ? [] : Array.isArray(facts) ? facts : [facts])
+                    .flatMap((m) =>
+                      m.role !== "user"
+                        ? []
+                        : typeof m.content === "string"
+                          ? [m.content]
+                          : m.content.flatMap((p) => (p.type === "text" ? [p.text] : [])),
+                    )
+                    .join("\n\n");
+                  return text
+                    ? { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: text } }
+                    : {};
+                },
+              ],
+            },
+          ],
           Stop: [
             {
               hooks: [async (e) => (e.hook_event_name === "Stop" ? beforeRoleStops(e) : {})],
@@ -2007,8 +2037,8 @@ async function runClaudeQuery(
           } else if (!sameResponse || m.message.content.some((b) => b.type === "tool_use"))
             await showHeldLive();
         }
-        // A compaction summarizes the role context away; the next turn adds it again.
-        // and the SDK records the current instructions as the system prompt again.
+        // A compaction summarizes the role context away; the SessionStart hook above reads it
+        // again, and the SDK records the current instructions as the system prompt again.
         if (m.type === "system" && m.subtype === "compact_boundary") {
           await setValue(ROLE_CONTEXT_VALUE, null);
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);

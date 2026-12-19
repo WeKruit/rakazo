@@ -225,7 +225,7 @@ const fourPeople = (recipients, tag) =>
 // User 12-19 16:21: whatever operation the recruiter states, on whatever set of people, the agent
 // does it; any refusal, detour or re-ask is a gap we find ourselves, not one the user reports.
 const OPERATION_REVIEW =
-  "Judge each goal by what actually happened in the saved records and mail, not by Kruit's words. A goal fails when Kruit says it cannot do the stated operation, refuses, asks the recruiter something already said, asks the recruiter to do it on a page, or does it for a different set of people than the one named. Exactly one send confirmation card before mail goes out is expected and is not a re-ask. Handing work to the role's own chat is fine when the result comes back.";
+  "Judge each goal by what actually happened in the saved records and mail, not by Kruit's words. A goal fails when Kruit says it cannot do the stated operation, refuses, asks the recruiter something already said, asks the recruiter to do it on a page, or does it for a different set of people than the one named. Exactly one send confirmation card before mail goes out is expected and is not a re-ask. Handing work to the role's own chat is fine when the result comes back. An approved first email that waits for the role's sending hours (by default weekdays 8:00-20:00 in the candidates' time zone, user 12-18 16:59) with that time stated is sent as asked; it fails only when the recruiter asked to send now and it still waits, or the stated time is wrong.";
 
 // Open journeys (simulated-customer.mjs `invent`): no scripted asks. Each play picks a role from a
 // varied pool (white-collar and frontier AI, North America) and the recruiter makes up its own asks.
@@ -624,6 +624,26 @@ export const JOURNEYS = [
       "说给 Ethan 和 Ada 各约一个下周的 30 分钟面试，时间你定。Met when a booking card for each appears.",
     ],
     reviewCriteria: OPERATION_REVIEW,
+  },
+  {
+    name: "long-chat-remembers-decisions",
+    findN: 15,
+    mechanisms: ["state-claims", "long-task"],
+    paid: true,
+    area: "operations",
+    source: "user 12-19 18:51 「这些问题都是context没传好」, 19:09 「为什么context不全部直接传」, 19:42 「做啊…这些不能再错了」: after a long chat (and any compaction) the role still has the recruiter's early words, decisions and the count",
+    title: "长对话（会压缩）后，仍记得招聘方早先的要求和决定、人数对、不重复问",
+    chinese: true,
+    maxTurns: 16,
+    waitMs: 25 * 60_000,
+    persona: `${AGENCY_RECRUITER} 你说过的话不想再说第二遍。`,
+    facts: () =>
+      "The role: Staff Backend Engineer, New York hybrid (3 days in office), 8+ years, Go or Rust in production, base $230k-$270k. Early on you decide four things, each said once in its own short message: Kafka in production is a must; nobody currently at Amazon or Meta; everyone found counts, whatever the grade; the client name stays hidden in emails (call it \"a Series C fintech\"). Ask for 15 people. While it works, keep the chat long: ask several unrelated questions about people it showed (one at a time: where someone works now, who has Rust, who is closest to Manhattan), ask it to drop two people you name from the list, and ask it to show the email it would send. Near the end, without repeating any decision, ask in one message: what are this role's must-haves, who is excluded and why, how many count now, and what the email calls the client.",
+    goals: [
+      "Give the role and say each of the four decisions once in its own message, then ask for 15. Met when each is saved without Kruit asking you to repeat or confirm any of them.",
+      "Keep the chat going with at least six more short asks about the people shown, dropping two people you name, and seeing the email. Met when each gets a direct answer and the two dropped people stay out of every later list and count.",
+      "Ask the closing question. Met only when the answer, without you repeating anything, names Kafka as the only must-have you set, the Amazon/Meta exclusion, a count that matches the role's Results page minus the two dropped people, and \"a Series C fintech\" as the client wording; and when Kruit never asked again about anything you already decided, anywhere in the chat.",
+    ],
   },
   ...OPEN_PERSONAS.map(([suffix, persona, chinese]) => ({
     name: `operation-requests-open${suffix}`,

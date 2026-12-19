@@ -23,6 +23,7 @@ const native = vi.hoisted(() => ({
   applyFlagSettings: vi.fn(async () => {}),
   openRequest: vi.fn(async (): Promise<string | null> => null),
   judgeYes: vi.fn(async (): Promise<number | undefined> => undefined),
+  runFacts: vi.fn(async (): Promise<unknown> => []),
 }));
 vi.mock("../recruiting/search/open-request-at-stop.js", () => ({ openRequestAtStop: native.openRequest }));
 vi.mock("../recruiting/candidates/post-beyond-target.js", () => ({ postPeopleBeyondTarget: vi.fn() }));
@@ -52,7 +53,7 @@ vi.mock("./session-load.js", () => ({
     skills: [],
     storedToolName: (name: string) => name,
     currentSkills: async () => [],
-    runFacts: async () => [],
+    runFacts: native.runFacts,
     toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }, { name: "recruiting_scheduling" }, ...native.connectorTools()] },
   }),
 }));
@@ -1224,4 +1225,28 @@ it("reopens the same suspended connection when authorization commits during cata
   expect(native.query).toHaveBeenCalledTimes(1);
   expect(native.delivered.mock.calls.filter((call) => call[2] === connected.id)).toHaveLength(1);
   expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("reads the run's facts again from the records when a compaction happens inside the run", async () => {
+  // The facts reflect the records at the time they are read: the count moved during the run.
+  let counted = 4;
+  native.runFacts.mockImplementation(async () => [
+    { role: "user", content: [{ type: "text", text: `Recruiter's words: find 15. Counted: ${counted}.` }] },
+  ]);
+  let afterCompaction: unknown;
+  const typed = { ...human, messageId: "typed" };
+  await worker([typed], async function* (_stop, next) {
+    const id = await next();
+    counted = 12;
+    const { options } = native.query.mock.lastCall![0];
+    const rule = options.hooks.SessionStart.find((r: { matcher?: string }) => r.matcher === "compact");
+    afterCompaction = await rule.hooks[0]({ hook_event_name: "SessionStart", source: "compact", session_id: "native" });
+    yield { ...success(id), total_cost_usd: 0.01 };
+  });
+  expect(afterCompaction).toEqual({
+    hookSpecificOutput: {
+      hookEventName: "SessionStart",
+      additionalContext: "Recruiter's words: find 15. Counted: 12.",
+    },
+  });
 });

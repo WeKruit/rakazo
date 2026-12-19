@@ -122,7 +122,7 @@ function cardChoice(choice: unknown): ReplyChoice | undefined {
  * text after the structured reply shipped, so the field alone does not make it a card.
  */
 export const CHOICE_IN_TEXT_QUESTION =
-  "This is an assistant's final reply to a recruiter. Does it leave a next step that waits on the recruiter's choice or yes, such as a closing question about which to do first or whether to go ahead, or a list of options to pick from? A reply that only reports results, asks for a fact that has no fixed options, or only points to questions already listed in openCards (cards the recruiter can already answer) is no.";
+  "This is an assistant's final reply to a recruiter. Does it leave a next step that waits on the recruiter's choice or yes, such as a closing question about which to do first or whether to go ahead, or a list of options to pick from? A reply that only reports results, asks for a fact that has no fixed options, only points to questions already listed in openCards (cards the recruiter can already answer), or reports and says what the recruiter can do whenever they like (for example shortlist the people they want) without asking them anything, is no.";
 
 /** The fact the Stop hook returns when the judge finds a choice in the reply's words alone. */
 export function choiceInTextFact(replyShown: boolean): string {

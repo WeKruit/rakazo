@@ -177,7 +177,7 @@ export function recordTools(
       if (input.operation === "archive_material") {
         const roleId = turn.thread.activeRecruitingRoleId;
         if (!roleId)
-          throw new Error("File candidate materials in their assigned role conversation.");
+          throw new Error("Candidate materials are filed in their role's own conversation; Kruit hands the request to it.");
         return archiveMailMaterial(deps, turn, call, roleId, input);
       }
       const roleId = turn.thread.activeRecruitingRoleId;
