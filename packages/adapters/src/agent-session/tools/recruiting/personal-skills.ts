@@ -54,11 +54,16 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
           "Manage a personal skill from the recruiter's own current request in a role.",
         );
       }
+      // The agent saves the procedures it works out itself (user 12-19 16:27: a general agent that
+      // makes its own skills), so only publish, which copies the recruiter's own wording, matches
+      // that wording against their message. Every operation still runs only on a recruiter's own
+      // request, never on candidate mail or a routine (security, Development standard 12).
+      const quoted = input.operation === "publish";
       const source = await deps.prisma.message.findFirst({
         where: { id: turn.run.sourceMessageId, threadId: turn.thread.id },
         include: humanMessageInclude,
       });
-      if (!containsRequest(source, input.sourceQuote))
+      if (!source || !containsRequest(source, quoted ? input.sourceQuote : ""))
         throw new Error("Quote the recruiter's original request.");
       let approval = source;
       const forwardedId = originalRecruiterMessageId(source.clientNonce);
@@ -74,7 +79,7 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
           },
           include: humanMessageInclude,
         });
-        if (!containsRequest(global, input.sourceQuote))
+        if (!containsRequest(global, quoted ? input.sourceQuote : ""))
           throw new Error("The original request in Kruit does not match.");
         approval = global;
       } else if (

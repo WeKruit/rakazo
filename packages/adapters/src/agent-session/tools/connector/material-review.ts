@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { inboxMessagePath, type MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { unfiledCorrespondence } from "../../../candidate-mail-disposition.js";
 import { roleMaterialSharingRefusal } from "../../../material-sharing.js";
 import { recruiterScreenLanguage } from "../../../recruiter-language.js";
 import { persistMessageInTransaction } from "../../run-projection.js";
@@ -16,13 +15,6 @@ export async function reviewRoleMaterialShare(
 ) {
   const { scope } = call;
   if (!scope.roleId || !drafts.length) return;
-  // A correspondent's contacts and sharing limits are on record once their latest email is filed;
-  // text going to them together with anyone else waits for that filing.
-  const shared = [...new Set(drafts.flatMap((draft) => draft.recipients.length > 1 ? draft.recipients : []))];
-  const [unfiled] = await unfiledCorrespondence(deps.prisma, scope, scope.roleId, shared);
-  if (unfiled)
-    return `${unfiled.sender}'s email ${unfiled.providerMessageId}${unfiled.messageAt ? ` of ${unfiled.messageAt.toISOString()}` : ""} ` +
-      "has no filing decision (recruiting_notes resolve_mail_materials), so its contacts and sharing limits are not on record. Nothing was sent.";
   const blocked = await roleMaterialSharingRefusal(deps.prisma, scope, scope.threadId, drafts);
   if (!blocked) return;
   const zh = (await recruiterScreenLanguage(deps.prisma, scope)) === "zh";
@@ -49,9 +41,7 @@ export async function reviewRoleMaterialShare(
     });
     const reason = "limited" in blocked
       ? (zh ? "候选人只允许把这个联系方式用于指定用途。" : "The candidate gave this contact for one purpose only.")
-      : blocked.withdrawn
-        ? (zh ? "候选人已撤回本岗位的资料分享许可。" : "The candidate withdrew permission to share this material for this role.")
-        : (zh ? "需要核实候选人的资料分享许可。" : "The candidate’s sharing instructions require review.");
+      : (zh ? "候选人已撤回本岗位的资料分享许可。" : "The candidate withdrew permission to share this material for this role.");
     const title = phase === "prepare"
       ? (zh ? "转发草稿已拦截，未创建发送审批" : "Sharing blocked before send approval")
       : (zh ? "发送已拦截" : "Sharing blocked before delivery");

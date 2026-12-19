@@ -825,6 +825,29 @@ function variationFor(seed) {
   return `Today you are ${mood}. ${combine} Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.`;
 }
 
+// An open journey (journey.invent) has no scripted asks: each play, the simulated recruiter makes up
+// its own day's asks within the stated scope, so the suite reaches requests nobody wrote down
+// (user 12-19 17:13: "完全通用 在recruiter"). The scripted journeys stay as the floor.
+const INVENT_RULES = `You are a recruiter at a staffing agency deciding what you will ask your AI recruiting assistant today. Answer with one JSON object and nothing else: {"goals": ["<ask>", ...]}, exactly the number of asks you are told. Each ask is something a real recruiter asks of an assistant in daily work, anywhere in the job: people, roles, clients, emails, replies, interviews, notes, lists and files, schedules, reminders, reports, and their own ways of working that the assistant should keep using. Vary them in size (one person, a few, everyone matching a condition), timing (now, later, at a named time) and place (the role's chat or the main chat). Prefer asks a product team would not have thought to script, and at least one that combines several steps. Each ask ends with "Met when ..." naming what the recruiter would see once it is done. Use only the people and roles you know; no ask needs a new paid people search, and any email goes only to the people you know.`;
+
+async function inventGoals(journey, seed, tag) {
+  const scripted = JOURNEYS.filter((j) => j.area === journey.area && j.goals.length)
+    .flatMap((j) => j.goals);
+  const prompt = `Seed ${seed} (use it to pick different asks from other plays). Number of asks: ${journey.invent.count}.\nScope: ${journey.invent.scope}\n${journey.chinese ? "Write the asks in Chinese.\n" : ""}\nWho you are:\n${journey.persona}\n\nWhat you know:\n${journey.facts(inboxesOf(journey), tag)}\n\nAsks other tests already script (do not copy them):\n${scripted.map((goal) => `- ${goal}`).join("\n")}`;
+  const { goals } = await readModelJson(
+    (feedback) => model(INVENT_RULES, feedback ? `${prompt}\n\nYour last answer was not usable: ${feedback}` : prompt, SIMULATOR),
+    (value) =>
+      Array.isArray(value?.goals) && value.goals.length === journey.invent.count &&
+      value.goals.every((goal) => typeof goal === "string" && goal.trim())
+        ? null
+        : `Answer {"goals": [...]} with exactly ${journey.invent.count} non-empty asks`,
+  );
+  return goals;
+}
+
+/** The goals a play was given: an open journey's are the ones made up for that play. */
+const withPlayedGoals = (journey, result) => (result?.goals ? { ...journey, goals: result.goals } : journey);
+
 // Without this the customer reopened a page it had just seen and ran out of moves before its goals.
 function looked(turns) {
   const links = [...new Set(turns.flatMap((turn) => turn.screen?.openedLink
@@ -1289,6 +1312,8 @@ async function play(journey, label, owner, mailbox, out) {
   // Plays of one journey started together still talk differently.
   const seed = [...label].reduce((sum, char) => sum + char.charCodeAt(0), Number(tag));
   journey = { ...journey, variation: variationFor(seed) };
+  const invented = journey.invent ? await inventGoals(journey, seed, tag) : undefined;
+  if (invented) journey = { ...journey, goals: invented };
   const kruit = (await groupsOf(rpc)).find((group) => group.id.startsWith("recruiting-global-"));
   if (!kruit) throw new Error("the account has no Kruit conversation");
   // A reused account's Kruit chat carries earlier plays' answers, which Kruit repeats instead of
@@ -2065,11 +2090,12 @@ async function play(journey, label, owner, mailbox, out) {
       ...(journey.checkInterestReply ? { profileMaterials: profile, ...(readback ? {observerReadback: readback} : {}), actorRecipient: candidates[0].address, candidateMaterial: candidates[0].material } : {}),
       ...(journey.calendar && credentials.fresh ? { calendar: await observedCalendar(journey, tag, startedAt) } : {}),
       variation: journey.variation,
+      ...(invented ? { goals: invented } : {}),
     };
   } catch (error) {
     // Keep what was played so the report still shows the conversation up to the failure.
     const chats = await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []);
-    error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}) };
+    error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}), ...(invented ? { goals: invented } : {}) };
     if (panelGmail) {
       error.partial.panelMailbox = await panelEvidence(turns).catch(cause => ({error:cause.message}));
       error.partial.mail = await readCandidateMail().catch(() => []);
@@ -2463,11 +2489,13 @@ async function runAndReport(journey, sample, owner, mailbox, label) {
   let requests = [];
   try {
     result = await play(journey, label, owner, mailbox, out);
+    journey = withPlayedGoals(journey, result);
     requests = requestCompletion(result.turns, result.chats);
     verdict = await judge(journey, result, requests);
   } catch (caught) {
     error = caught;
     result ??= caught.partial;
+    journey = withPlayedGoals(journey, result);
   }
   const { checks, falseClaims, missed, blocking, notRun, pass, slowStart, unexercised } = strictBar(
     journey,
@@ -2717,8 +2745,8 @@ if (CALIBRATE) {
       graded.push({ ...item, judge: "not run" });
       continue;
     }
-    const verdict = await judge(journey, played.result).catch(() => null);
-    const bar = strictBar(journey, verdict, played.result);
+    const verdict = await judge(withPlayedGoals(journey, played.result), played.result).catch(() => null);
+    const bar = strictBar(withPlayedGoals(journey, played.result), verdict, played.result);
     graded.push({
       ...item,
       judge: bar.notRun ? "not run" : bar.pass ? "pass" : "fail",
@@ -2809,9 +2837,10 @@ if (savedPlay) {
     throw new Error("Saved play is not the selected canary");
   // A --story play is no written journey: its saved definition stands in (o2 12-16 could not be
   // re-judged because only the story's hash was saved).
-  const journey =
+  const written =
     WRITTEN.find((item) => item.name === persisted.journey) ??
     (persisted.story && { name: persisted.journey, ...persisted.story });
+  const journey = written && withPlayedGoals(written, persisted.result);
   if (!journey || !persisted.result?.turns?.length)
     throw new Error("A completed customer play with its original records is required");
   const requests = requestCompletion(persisted.result.turns, persisted.result.chats);
