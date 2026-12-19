@@ -1219,7 +1219,7 @@ export function RecruitingCorrespondence({
   const loaded = sequenceRead?.key === readKey ? sequenceRead : null;
   const prepareDrafts = () =>
     onRequest(
-      t`Prepare personalized first email drafts and follow-up emails for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send or schedule anything.`,
+      t`Prepare the first email and follow-up emails for the selected candidates in this role. Keep missing contact details unknown. Save the drafts here. Don't send or schedule anything.`,
     );
 
   if (view === "sequence") {
