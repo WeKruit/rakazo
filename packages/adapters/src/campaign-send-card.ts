@@ -76,12 +76,23 @@ export async function describeSend(input: {
         args.send_now === true,
       )
     : { ...EMPTY_ACTIVATION_DISPLAY, mailbox: eaccount };
+  // A time the recruiter named for this send is its send time (P17: recipient, content and time).
+  if (typeof args.send_at === "string") display.schedule = sendAtLabel(args.send_at);
   return { campaignId, display };
 }
 
+/** A named send time as the card shows it: its own date, clock time and UTC offset. */
+export const sendAtLabel = (iso: string) =>
+  `${iso.slice(0, 16).replace("T", " ")} (UTC${iso.match(/([+-]\d\d:\d\d)$/)?.[1] ?? "+00:00"})`;
+
 /** What the recruiter approves on a send card: who gets which emails, and when. */
-export const sendCard = (display: InstantlyActivationDisplay, sendNow: boolean) => ({
+export const sendCard = (
+  display: InstantlyActivationDisplay,
+  sendNow: boolean,
+  sendAt?: unknown,
+) => ({
   sendNow,
+  ...(typeof sendAt === "string" ? { sendAt } : {}),
   // When each was confirmed before, and any doubt about an address, are shown beside the card,
   // not part of what is approved.
   recipients: display.recipients.map(
