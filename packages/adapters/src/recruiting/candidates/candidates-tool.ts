@@ -309,7 +309,7 @@ export async function executeRecruitingCandidatesTool(
     connector?: Pick<ConnectorProvider, "execute">;
     /** Web app origin, for the link to the role's Results. */
     webOrigin?: string;
-    recheck?: (candidateKeys: string[], evidence?: string) => Promise<unknown>;
+    recheck?: (candidateKeys: string[], evidence?: string, preferencesOnly?: true) => Promise<unknown>;
   },
   trusted: RecruitingRunContext,
   untrusted: unknown,
@@ -515,7 +515,7 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "recheck") {
       if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");
       if (!deps.recheck) throw new Error("This role has no assigned people-search connection.");
-      const result = await deps.recheck(input.candidateKeys, input.evidence);
+      const result = await deps.recheck(input.candidateKeys, input.evidence, input.preferencesOnly);
       itemCount = input.candidateKeys.length;
       succeeded = true;
       return { operation: input.operation, search: result };

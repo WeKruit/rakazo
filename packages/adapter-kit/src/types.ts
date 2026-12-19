@@ -723,6 +723,8 @@ export interface BackgroundJobPayloads {
     roleId: string;
     requirementsRevision: number;
     candidateKeys: string[];
+    /** Only the role's nice-to-haves are read; the grade and hard findings stay (P2). */
+    preferencesOnly?: true;
   };
   /** Bring a people-search agent run that outlived its turn back to the agent that started it. */
   "recruiting_agent_run.wait": { threadId: string; botId: string; agentRunId: string };

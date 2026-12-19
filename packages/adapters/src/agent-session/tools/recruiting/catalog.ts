@@ -71,11 +71,34 @@ export function recruitingCatalog(
           call,
         );
       });
-      const candidates = candidatesTool(deps, async (call, allKeys, evidence) => {
+      const candidates = candidatesTool(deps, async (call, allKeys, evidence, preferencesOnly) => {
         // The recruiter's card 2026-12-14: people whose full profile text is saved are re-read by
         // the judge first (rejudge-saved.ts); only the rest go to the paid search re-check.
         // Evidence the recruiter supplied is new material, so that re-check stays with the search.
         const roleId = thread.activeRecruitingRoleId;
+        // Nice-to-haves only: the judge reads the saved profiles; nothing is searched (P2).
+        if (preferencesOnly) {
+          if (!roleId || !deps.jobs) throw new Error("Re-checking people runs in the role's own conversation.");
+          const { revision } = await roleSearchRequirementsSnapshot(deps.prisma, {
+            roleId,
+            spaceId: scope.spaceId,
+            userId: scope.userId,
+          });
+          await deps.jobs.enqueue(
+            recruitingRecheckRejudgeJob({
+              threadId: scope.threadId,
+              botId: scope.botId,
+              runId: call.operationId,
+              invocationId: call.invocationId,
+              roleId,
+              requirementsRevision: revision,
+              candidateKeys: allKeys,
+              preferencesOnly: true,
+            }),
+          );
+          const queued = { niceToHavesReadFromSavedProfiles: allKeys.length };
+          return { details: queued, content: [{ type: "text", text: JSON.stringify(queued) }] };
+        }
         const saved =
           !evidence && roleId && deps.jobs
             ? [...(await savedProfileTexts(deps.prisma, scope, roleId, allKeys)).keys()]
