@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
 import type { EditRecruitingRequirementsInput, RecruitingCriterion } from "@rakazo/contracts";
 import { recruitingCriterionText } from "@rakazo/contracts";
 import { Badge, Button, Input, Textarea } from "@rakazo/ui-web";
@@ -58,14 +57,8 @@ export function RoleRequirements({
       setEditing(null);
       setAdding("");
       onSaved();
-    } catch (err) {
-      const changed = err instanceof ORPCError && err.code === "CONFLICT";
-      setError(
-        changed
-          ? t`This role changed meanwhile. Your text is kept: save again.`
-          : t`Could not save. Try again.`,
-      );
-      if (changed) onSaved();
+    } catch {
+      setError(t`Could not save. Try again.`);
     } finally {
       setSaving(false);
     }
