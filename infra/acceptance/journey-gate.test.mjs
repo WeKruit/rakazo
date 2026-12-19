@@ -7,6 +7,7 @@ import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-sessi
 import {
   acceptedReadings,
   integrationCoverage,
+  integrationOutcomes,
   brokenTools,
   clickEffect,
   findNOutcome,
@@ -715,31 +716,51 @@ test("a play whose page calls one server call more than the budget a minute fail
 });
 
 test("integrationCoverage proves nothing on an emulated backend", () => {
-  const rows = INTEGRATION_JOURNEYS.map((journey) => ({ scenario: journey.name, pass: true }));
-  const coverage = integrationCoverage(INTEGRATION_JOURNEYS, rows, false);
+  const rows = [{ scenario: "a", pass: true, integrations: { people_search: "proven" } }];
+  const coverage = integrationCoverage(rows, false);
   assert.ok(Object.values(coverage).every((state) => state === "not run"));
 });
 
-test("integrationCoverage names what a passing play reached, keeps a failure, and leaves the rest not run", () => {
+test("an integration is proven by its own steps, whatever the play's verdict", () => {
+  // Stage 12-17 (f715cf61): a lookup play failed on wording while the search, grades and lookup
+  // all returned real results, and the line read them as failed providers.
+  const play = integrationOutcomes(
+    chat(
+      ["People search  agent run", false],
+      ["Contacts  find emails", true],
+      ["Contacts  find emails", false],
+      ["Mail  send email", true],
+      ["Recruiting role", false],
+    ),
+  );
+  assert.deepEqual(play, {
+    people_search: "proven",
+    judge: "proven",
+    contact_lookup: "proven",
+    email: "failed",
+  });
   const coverage = integrationCoverage(
-    INTEGRATION_JOURNEYS,
     [
-      { scenario: "book", pass: true },
-      { scenario: "search", pass: true },
-      { scenario: "link", pass: false },
-      { scenario: "lookup", pass: true, infra: true },
+      { scenario: "lookup", pass: false, integrations: play },
+      { scenario: "book", pass: true, integrations: { calendar: "proven", email: "proven" } },
+      { scenario: "broken", pass: false, infra: true, integrations: { page_reader: "failed" } },
     ],
     true,
   );
   assert.deepEqual(coverage, {
-    people_search: "failed",
-    judge: "failed",
-    contact_lookup: "not run",
+    people_search: "proven",
+    judge: "proven",
+    contact_lookup: "proven",
     email: "proven",
     calendar: "proven",
-    page_reader: "failed",
+    page_reader: "not run",
   });
+  assert.equal(
+    integrationCoverage([{ integrations: { page_reader: "failed" } }], true).page_reader,
+    "failed",
+  );
 });
+<<<<<<< /tmp/sm_o
 
 const INTEGRATION_JOURNEYS = [
   { name: "book", sends: true, calendar: true },
@@ -769,3 +790,5 @@ test("run context: a run without a listed item, or a step after a compaction wit
   const gate = strictJourneyBar({ goals: [] }, null, { runContext: result }, null);
   assert.ok(gate.checks.some((check) => check.includes("went without: role state and count")));
 });
+=======
+>>>>>>> /tmp/sm_t
