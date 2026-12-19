@@ -135,7 +135,9 @@ describe("recruiting tool budget", () => {
       // +140 (12-19): recruiting_role says how a must-have the recruiter stressed is cited; one
       // without it is saved as preferred (user 12-19: only stressed requirements exclude people).
       // +20 (12-19): role_open says an ambiguous role is acted on in the most likely one (no blocks).
-      expect(chars).toBeLessThanOrEqual(103_760);
+      // +210 (12-19): memory everyRoleQuote: account memory keeps only what the recruiter said
+      // applies to all roles (stage 12-19: one role's job post reached every role).
+      expect(chars).toBeLessThanOrEqual(103_970);
     },
   );
 });
