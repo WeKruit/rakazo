@@ -503,6 +503,16 @@ describe("run facts", () => {
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
   });
 
+  it("names the account's own sending addresses by their sender name in the stored mail headers", async () => {
+    // Stage 12-19: every header the run facts listed was "from" the sending address.
+    const deps = fakeDeps({ inputs: [person("a")], mailboxes: 1 });
+    deps.readRoleMail = async () =>
+      ({ messages: [{ direction: "sent", from: "Sender0@outreach.test", to: ["c@x.test"] }] }) as never;
+    const text = runFactsText(await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal));
+    expect(text).toContain('"from":"Sender"');
+    expect(text.toLowerCase()).not.toContain("sender0@outreach.test");
+  });
+
   it("starts every role run, a notice's or a person's, with the role's state read then", async () => {
     const reads: string[] = [];
     const roleState = async () => (reads.push("state"), { target: 40, counted: 15, remaining: 25 });

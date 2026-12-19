@@ -17,6 +17,7 @@ import { accountSendRoute } from "../instantly-senders.js";
 import { loadAgentMemoryContext } from "../memory/memory-context.js";
 import { recruiterScreenLanguage, recruiterTimeZone } from "../recruiter-language.js";
 import type { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
+import { senderNames } from "./tools/card-sender-names.js";
 
 // Facts each run starts with, placed by Pi's `before_run` hook as one message after the run's
 // prompt (Pi harness/runtime/drive/checkpoint.js `startRun`), as Claude Code's SessionStart and
@@ -293,6 +294,7 @@ export interface RunFactsDeps {
   readAccountSpend?: (userId: string) => ReturnType<typeof accountSpend>;
   prisma: Pick<
     PrismaClient,
+    | "recruitingSendingMailbox"
     | "sessionInput"
     | "message"
     | "chatGroup"
@@ -521,6 +523,14 @@ export async function loadRunFacts(
   ]);
   const connections = await connectionsRead;
   const roleState = await roleStateRead;
+  // The account's own sending addresses read as their sender names, as on cards and tool results:
+  // the agent never sees which address sends (maintainer decision 2026-12-18; stage 12-19 run
+  // facts listed every stored message "from" the sending address).
+  const names =
+    scope.recruiting && (roleMail || recruiterMailHistory)
+      ? await senderNames(deps.prisma, scope).catch(() => undefined)
+      : undefined;
+  const named = <T,>(value: T): T => (names && value ? JSON.parse(names.shown(JSON.stringify(value))) : value);
   const typedLocale = personBlocks
     .flatMap((block) => (block.uiLocale ? [block.uiLocale] : []))
     .at(-1);
@@ -550,8 +560,8 @@ export async function loadRunFacts(
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles !== undefined ? { roles } : {}),
     ...(roleState != null ? { roleState } : {}),
-    ...(roleMail ? { roleMail } : {}),
-    ...(recruiterMailHistory ? { recruiterMailHistory } : {}),
+    ...(roleMail ? { roleMail: named(roleMail) } : {}),
+    ...(recruiterMailHistory ? { recruiterMailHistory: named(recruiterMailHistory) } : {}),
     ...(connections ? { connections } : {}),
     unread,
   };
