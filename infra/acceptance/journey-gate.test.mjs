@@ -760,7 +760,6 @@ test("an integration is proven by its own steps, whatever the play's verdict", (
     "failed",
   );
 });
-<<<<<<< /tmp/sm_o
 
 const INTEGRATION_JOURNEYS = [
   { name: "book", sends: true, calendar: true },
@@ -790,5 +789,3 @@ test("run context: a run without a listed item, or a step after a compaction wit
   const gate = strictJourneyBar({ goals: [] }, null, { runContext: result }, null);
   assert.ok(gate.checks.some((check) => check.includes("went without: role state and count")));
 });
-=======
->>>>>>> /tmp/sm_t
