@@ -521,6 +521,13 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
     const from = options.begun && effect.status === "executing" ? "begun" : "approved";
     if (from !== "begun" && effect.status !== "approved")
       return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, undefined, ownGmail);
+    // A send approved for a time the recruiter named waits for it; the approval stays, and the
+    // same verified dispatch runs then (approval-verification.ts).
+    const sendAt = typeof args.send_at === "string" ? Date.parse(args.send_at) : Number.NaN;
+    if (from === "approved" && sendAt > Date.now() && tool.route && !binding)
+      return deferApprovalVerification(
+        deps, call.scope, effectId, tool.route, call.operationId, new Date(sendAt),
+      );
     return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
       result: effect.result,
       createdAt: effect.createdAt,
