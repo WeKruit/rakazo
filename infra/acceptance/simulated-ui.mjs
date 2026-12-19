@@ -55,7 +55,8 @@ export const ACCOUNT_PAGES = [
   "interview",
   "analytics",
 ];
-export const ROLE_PAGES = ["conversation", "results", "brief", ...ACCOUNT_PAGES];
+// "drafts" is the role's Email drafts page (its one set of emails), added to the role nav 2026-12-18.
+export const ROLE_PAGES = ["conversation", "results", "brief", "drafts", ...ACCOUNT_PAGES];
 // Buttons that send email or grant a standing send permission. The harness checks the recipients
 // before it lets the recruiter press one, and never presses a standing permission.
 export const SEND_BUTTON = /^(Confirm and send|确认发送|确认并发送|发送|Send)$/i;
@@ -332,12 +333,14 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .locator(panel ? "input:visible:not([type=checkbox]):not([type=radio]), textarea:visible" : "main input:visible:not([type=checkbox]):not([type=radio]), main textarea:visible")
         .evaluateAll((nodes) =>
           nodes.flatMap((node) => {
-            const label = (node.getAttribute("aria-label") || node.getAttribute("placeholder") || "").trim();
+            const label = (node.getAttribute("aria-label") || node.getAttribute("placeholder") ||
+              node.labels?.[0]?.innerText || "").trim();
             if (!label || label.length > 80) return [];
-            // innerText omits the live value a person sees in an editable message form.
-            const visibleDraft = node.matches("textarea") && node.closest("[data-message-id] form, [data-testid=mail-reply-card], [data-testid=space-memory-documents]") &&
-              !node.closest("[data-testid=secret-ask-card]") && node.value;
-            return [visibleDraft ? `${label}: ${node.value}` : label];
+            // innerText omits the value a person sees in a box: an editable message form, or the
+            // role's Email drafts page, whose subjects and bodies are read-only boxes (stage
+            // 12-18 email-drafts-page-matches-chat: the page read as blank while it showed the emails).
+            const visibleValue = node.type !== "password" && !node.closest("[data-testid=secret-ask-card]") && node.value;
+            return [visibleValue ? `${label}: ${node.value.slice(0, 2_000)}` : label];
           }),
         )
         .catch(() => [])

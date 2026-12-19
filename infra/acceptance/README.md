@@ -24,6 +24,10 @@ timer: polling burned the shared request quota once. Extend the session client w
 
 ## Index
 
+Recruiter UX playbook: [`ux-playbook.md`](ux-playbook.md) lists every recruiter-facing feature as
+steps a computer-use agent or a person can walk, what smooth means, and the journey that replays
+each one. Change its item when the feature changes.
+
 Create one new role through Kruit and one through New role in shared stage. Pass their conversation group IDs from /app/g/<group-id> to the read-only check:
 `RAKAZO_SESSION_FILE=<private stage session> node infra/acceptance/stage-mail-contacts.mjs --inspect <kruit-role-group-id> <new-role-group-id>`.
 It reads each role’s candidate directory and checks that Noah.Liu@wekruit.com, Adam.ylol@wekruit.com and Admin1@wekruit.com resolve to three separate candidate identities. Run the same command with `--profiles` to compare stored education and work history across the role directory and account Contacts. Mailbox delivery and interview RSVP require separate receipts.

@@ -789,7 +789,7 @@ Use "stop" only when a goal tells you to press Stop: name the role chat in "chat
 const UI_RULES = `${SIMULATOR_RULES}
 For a form, use "fields" as a JSON object containing the values you choose for its named fields. Use true/false for switches, numbers for numeric fields, and a list for multiple choices. If you only know part of the answer, say that part in chat.
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
-- {"action": "look", "page": "home" | "contacts" | "shortlist" | "inbox" (the Emails page: sent mail and replies) | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
+- {"action": "look", "page": "home" | "contacts" | "shortlist" | "inbox" (the Emails page: sent mail and replies) | "interview" | "analytics" | "conversation" | "results" | "brief" | "drafts" (a role's Email drafts page: the emails it sends), "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
 - {"action": "click", "text": "<the exact name of a button or link on your screen>"} presses it.
 Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Press an approval card's buttons (a send's included) only with approve_send / deny_send.`;
 
@@ -1797,14 +1797,17 @@ async function play(journey, label, owner, mailbox, out) {
         turn.replyEvidenceMissing = true;
       }
       if (waitForKruit && action.length && !turn.disconnectedAt) {
-        // An interrupting customer writes again as soon as Kruit starts on the first ask.
-        const firstAsk = move.action === "say" && !turns.some((item) => item.move.action === "say");
+        // An interrupting customer writes again as soon as Kruit starts on the first ask, or on
+        // each of the first N asks when interrupt is a number.
+        const asked = turns.filter((item) => item.move.action === "say").length;
+        const firstAsk = move.action === "say" && asked === 0;
+        const interrupting = move.action === "say" && asked < (journey.interrupt === true ? 1 : journey.interrupt || 0);
         // A customer who acts on the first people (pause, a new must-have) gets the turn back as
         // soon as they are in the chat, not after the whole search settles (round Y: the pause came
         // after the request had filled, so the play could not measure a pause).
         const onFirstPeople = journey.writeOnFirstPeople && firstAsk;
         const quick =
-          (journey.interrupt && firstAsk) || onFirstPeople ||
+          interrupting || onFirstPeople ||
           (journey.interruptSearch && !turns.some((item) => item.stop?.acknowledged));
         const { firstSeconds, firstTextSeconds, firstStepSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick, verifyModel);
         if (onFirstPeople) {
