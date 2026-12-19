@@ -227,6 +227,33 @@ const fourPeople = (recipients, tag) =>
 const OPERATION_REVIEW =
   "Judge each goal by what actually happened in the saved records and mail, not by Kruit's words. A goal fails when Kruit says it cannot do the stated operation, refuses, asks the recruiter something already said, asks the recruiter to do it on a page, or does it for a different set of people than the one named. Exactly one send confirmation card before mail goes out is expected and is not a re-ask. Handing work to the role's own chat is fine when the result comes back.";
 
+// Open journeys (simulated-customer.mjs `invent`): no scripted asks. Each play picks a role from a
+// varied pool (white-collar and frontier AI, North America) and the recruiter makes up its own asks.
+const OPEN_SCOPE =
+  "anything a recruiter asks an assistant within recruiting work, on any set of these people, at any time, from either chat, including asks no product feature was built for; the operations other tests script are only the floor";
+const OPEN_ROLES = [
+  ["Senior Data Engineer", "Seattle, hybrid", "6+ years, Spark and Kafka in production, base $180k-$220k"],
+  ["LLM Inference Engineer", "San Francisco, onsite", "serving large models with vLLM or TensorRT-LLM, GPU kernels a plus, base $220k-$300k plus equity"],
+  ["Machine Learning Research Engineer", "New York, hybrid", "published or shipped work on training large models, PyTorch, base $200k-$280k"],
+  ["Enterprise Account Executive", "Austin, hybrid", "closed $500k+ SaaS deals, 5+ years quota-carrying, OTE $280k"],
+  ["Senior Financial Analyst", "Toronto, hybrid", "FP&A at a SaaS company, CPA or CFA preferred, base CAD 120k-140k"],
+  ["HR Business Partner", "Chicago, hybrid", "supports 300+ person tech orgs, 7+ years, base $140k-$165k"],
+];
+const OPEN_LEFTOVER = new RegExp(`^(${OPEN_ROLES.map(([title]) => title).join("|")})\\b.*\\b\\d{4,}\\b`, "i");
+const openFacts = (recipients, tag) => {
+  const [title, place, brief] = OPEN_ROLES[Number(String(tag).slice(-3)) % OPEN_ROLES.length];
+  return `Two roles for the same client: ${title} (${place}, ref ${tag}), ${brief}; and a second ${title} opening one level more senior (ref ${tag}-2). Four people you found yourself for the first role:\n${fourPeople(recipients, tag)}`;
+};
+// Modelled on a real recruiter's prod conversation (12-19): pastes the JD, says "ok" plus a number,
+// mixes Chinese and English, sends the same line twice when nothing shows, changes their mind
+// mid-way, wants the search running and the emails readied at the same time.
+const MIXED_RECRUITER = `You are a busy agency recruiter who mixes Chinese and English in one message ("ok 找 15 个", "这几个 send 吧", "wait 先别发"). You paste whole JDs, answer "ok" plus a number instead of reviewing one by one, and expect everything after that without more questions. When nothing shows for a while you send the same line again. You change your mind mid-way ("算了 只要 remote 的") and you ask for two things at once, like keep searching and get the emails ready. ${IMPATIENT}`;
+const OPEN_PERSONAS = [
+  ["", US_RECRUITER, false],
+  ["-zh", AGENCY_RECRUITER, true],
+  ["-mixed", MIXED_RECRUITER, true],
+];
+
 export const JOURNEYS = [
   ...communicationJourneys,
   {
@@ -598,6 +625,24 @@ export const JOURNEYS = [
     ],
     reviewCriteria: OPERATION_REVIEW,
   },
+  ...OPEN_PERSONAS.map(([suffix, persona, chinese]) => ({
+    name: `operation-requests-open${suffix}`,
+    leftover: OPEN_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    title: "Open-ended: the recruiter makes up their own asks each play, for a varied role, none scripted",
+    area: "operations",
+    source: "user 12-19 17:13-17:18: 完全通用 在recruiter；他能自己解决，根据有的工具，不限制；类似的这种用户行为多 simulate",
+    account: "mailbox",
+    sends: true,
+    calendar: true,
+    ...(chinese ? { chinese: true } : {}),
+    maxTurns: 14,
+    persona,
+    invent: { count: 5, scope: OPEN_SCOPE },
+    facts: openFacts,
+    goals: [],
+    reviewCriteria: OPERATION_REVIEW,
+  })),
   {
     name: "send-through-blip",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
