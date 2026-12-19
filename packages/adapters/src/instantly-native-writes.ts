@@ -194,6 +194,14 @@ export const RoleId = z
   .optional()
   .describe("Recruiting role id; omit inside a role conversation (its linked role is used).");
 const Recipients = z.array(z.string().trim().min(1).max(254)).min(1).max(100).optional();
+/** Sentences the fact check named that the recruiter chose to keep (email-fact-review.ts). */
+const RecruiterKept = z
+  .array(z.string().max(1_000))
+  .max(20)
+  .optional()
+  .describe(
+    "Sentences an earlier try named as stated by no record, that the recruiter said to keep as written; each exactly as named.",
+  );
 const ActivateCampaignInput = z.strictObject({
   campaign_id: Uuid.optional().describe(
     "Omit inside a role conversation to activate the role's own campaign (created if needed).",
@@ -212,7 +220,7 @@ const ActivateCampaignInput = z.strictObject({
     .optional()
     .describe(
       "Leave out: the send card sets it when it shows people who already got a first email, and confirming that card confirms emailing them again.",
-    ),
+    ),  recruiter_kept: RecruiterKept,
 });
 export const SendTestEmailInput = z.strictObject({
   role_id: RoleId,
@@ -240,11 +248,11 @@ export const SendTestEmailInput = z.strictObject({
     .describe("Emails not saved on the role yet, tested as written; first item is email 1. Omit to test the role's saved emails. Testing them saves nothing."),
   as_person: Email.optional().describe(
     "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omitted, the fields are filled in for the first person in the list with a first name, else for the recruiter.",
-  ),
+  ),  recruiter_kept: RecruiterKept,
 });
 export const ChangeRoleEmailsInput = z.strictObject({
   role_id: RoleId,
-  steps: Steps.describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
+  steps: Steps.describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),  recruiter_kept: RecruiterKept,
 });
 const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
