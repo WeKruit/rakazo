@@ -115,5 +115,14 @@ postgres("held-open questions (PostgreSQL)", () => {
     await expect(
       answerHeldOpenQuestions(prisma, { spaceId: "space", threadId: "thread" }, { cardIds: [], messageId: "typed" }),
     ).resolves.toBeNull();
+    // A question the recruiter moved past closes as expired and leaves the run facts (stage 12-19:
+    // a day-old test-send question was listed as open on every turn).
+    await answerHeldOpenQuestions(
+      prisma,
+      { spaceId: "space", threadId: "thread" },
+      { cardIds: [], messageId: "typed", superseded: ["later"] },
+    );
+    expect((await blocks("later"))[0]).toMatchObject({ status: "expired" });
+    expect(await heldOpenQuestions(prisma, "thread")).toEqual([]);
   });
 });

@@ -48,8 +48,14 @@ export const REPLY_CHOICE_SCHEMA = {
       type: "array",
       items: { type: "string", minLength: 1 },
     },
+    superseded: {
+      description:
+        "The ids of the open question cards listed in the run facts that no longer need an answer: the recruiter moved past them or settled the question another way. They close; empty when none.",
+      type: "array",
+      items: { type: "string", minLength: 1 },
+    },
   },
-  required: ["message", "choices", "answered"],
+  required: ["message", "choices", "answered", "superseded"],
   additionalProperties: false,
 } as const;
 
@@ -72,6 +78,15 @@ export function replyAnswered(output: unknown): string[] {
   const answered = (output as { answered?: unknown }).answered;
   return Array.isArray(answered)
     ? [...new Set(answered.filter((id): id is string => typeof id === "string" && id.length > 0))]
+    : [];
+}
+
+/** The open question cards a turn's structured output says no longer need an answer. */
+export function replySuperseded(output: unknown): string[] {
+  if (!output || typeof output !== "object") return [];
+  const superseded = (output as { superseded?: unknown }).superseded;
+  return Array.isArray(superseded)
+    ? [...new Set(superseded.filter((id): id is string => typeof id === "string" && id.length > 0))]
     : [];
 }
 
