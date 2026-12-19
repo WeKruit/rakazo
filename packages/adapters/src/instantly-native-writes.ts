@@ -207,7 +207,7 @@ const ActivateCampaignInput = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Send everyone already queued in this sending campaign now instead of waiting for its sending hours or the gap between emails (recipients are ignored). Its card lists who is queued.",
+      "Send now instead of waiting for the sending hours: on a role already sending, everyone queued goes now (recipients are ignored) and its card lists who is queued; on a role not sending yet, its first email goes to the recipients at once. Use when the recruiter asks to send now.",
     ),
   resend: z
     .boolean()
@@ -1665,9 +1665,11 @@ function planSend(
   copy: Copy = null,
   sendNow = false,
 ): SendPlan {
-  const plan = sendNow
-    ? planSendNow(campaign, leads)
-    : planRecipients(campaign, leads, staged, wanted);
+  // A send-now on a role not sending yet is its first send, at once instead of at the hours.
+  const plan =
+    sendNow && campaign?.status === ACTIVE
+      ? planSendNow(campaign, leads)
+      : planRecipients(campaign, leads, staged, wanted);
   if ("refusal" in plan) return plan;
   // A templated first email is in each person's variables: nobody goes out without one.
   const blank = templated
@@ -3349,7 +3351,7 @@ async function sendCampaign(
   // bindings did not distinguish a chosen weekday window from the previous default.
   let resume = false;
   const window = nextSendWindow(campaign);
-  const widen = plan.send === "now" && window && !window.now;
+  const widen = (plan.send === "now" || input.send_now === true) && window && !window.now;
   // A send-now, or starting a campaign for a few people, shortens the gap between emails to a
   // minute so they go out together instead of one every ten minutes. A campaign already sending
   // is not paused just for that: pausing can restart the provider's pickup for everyone queued.
