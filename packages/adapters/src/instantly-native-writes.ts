@@ -61,15 +61,9 @@ import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { RefusedBeforeSending } from "./send-outcome.js";
-import { EmailFacts, requireFactSources } from "./email-fact-sources.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
-import {
-  confirmedTestRequest,
-  rolePreviewPerson,
-  savedRoleEmails,
-  sendTestEmails,
-} from "./instantly-test-email.js";
+import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
@@ -244,9 +238,6 @@ export const SendTestEmailInput = z.strictObject({
     .max(10)
     .optional()
     .describe("Emails not saved on the role yet, tested as written; first item is email 1. Omit to test the role's saved emails. Testing them saves nothing."),
-  facts: EmailFacts.optional().describe(
-    "With drafts: each statement of fact in them with its source and the exact words there. Required with drafts.",
-  ),
   as_person: Email.optional().describe(
     "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omitted, the fields are filled in for the first person in the list with a first name, else for the recruiter.",
   ),
@@ -254,7 +245,6 @@ export const SendTestEmailInput = z.strictObject({
 export const ChangeRoleEmailsInput = z.strictObject({
   role_id: RoleId,
   steps: Steps.describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
-  facts: EmailFacts,
 });
 const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
@@ -262,9 +252,6 @@ const EnsureRoleCampaignInput = z.strictObject({
     .optional()
     .describe("Sending mailbox; omit to use the last-used or first connected sending mailbox."),
   steps: CampaignSetup.steps,
-  facts: EmailFacts.optional().describe(
-    "With steps: each statement of fact in them with its source and the exact words there. Required with steps.",
-  ),
   timezone: CampaignSetup.timezone.removeDefault().optional(),
   send_hours: SendHours.optional().describe(
     "Set sending hours only when requested. Use timing.from/to (24-hour local time) and days (0 Sunday through 6 Saturday) for an exact window, with timezone. To change just a cutoff, read the saved start, days and timezone first.",
@@ -4029,11 +4016,8 @@ export async function runInstantlyWrite(
         ),
       );
     }
-    case "native_instantly_send_test_email": {
-      const request = confirmedTestRequest(args);
-      if (request.drafts) await requireFactSources(prisma, context, request.facts);
+    case "native_instantly_send_test_email":
       return sendTestEmails(rest, args);
-    }
     case "native_instantly_email_interview_guests":
       return sendInterviewGuestEmail(prisma, rest, context, args, {
         ready: (from) => requireOwnMailbox(rest, from),
@@ -4041,7 +4025,6 @@ export async function runInstantlyWrite(
       });
     case "native_instantly_change_role_emails": {
       const input = ChangeRoleEmailsInput.parse(args);
-      await requireFactSources(prisma, context, input.facts);
       const lock = roleLock(
         context,
         serverId,
@@ -4061,7 +4044,6 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_ensure_role_campaign": {
       const input = EnsureRoleCampaignInput.parse(args);
-      if (input.steps) await requireFactSources(prisma, context, input.facts);
       // Agents call this in parallel (sim 11-14: three at once); the role's campaign is made and
       // bound by one call at a time, and the others then find it.
       const lock = roleLock(

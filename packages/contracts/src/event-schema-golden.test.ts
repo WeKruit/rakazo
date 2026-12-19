@@ -109,8 +109,6 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   48: "e4c3a70fcfdfbfb3c32fc31aafc968551d6e5bdb181ca9334955ba047b00c1c1",
   // 49: optional fromName on a mail reply (the sender name shown instead of the address).
   49: "5f1a1e03c49cb8309fc6f58ce0ed491db08e9e6c7dbec7ca78c328f3a39a4c0e",
-  // 50: optional emailFacts on ask blocks (each fact of an email with its record and words).
-  50: "1c4c70f752214123bd0817733758594488ddeeac71a4269fb0b3e62e7562e746",
 };
 
 const OLD_ROWS: unknown[] = [

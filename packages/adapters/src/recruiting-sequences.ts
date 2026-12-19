@@ -343,8 +343,6 @@ export async function executeRecruitingSequence(
         throw new Error("These emails changed since you opened them. Open them again.");
     } else if (campaign) throw new Error("This role already has its emails. Open them to edit.");
     const steps = input.draft.steps;
-    // The recruiter wrote these on the page: their own words, with no sources to list.
-    context.recruiterWrittenEmails = true;
     if (campaign && campaign.status !== DRAFT) {
       if (input.operation !== "save" || !input.confirmChange)
         throw new Error("Confirm the change before it goes to people not yet reached.");
