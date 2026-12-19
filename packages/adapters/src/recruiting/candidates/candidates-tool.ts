@@ -599,10 +599,13 @@ export async function executeRecruitingCandidatesTool(
         // The role table's Export for client: the same rows the page edits (recruitingClientHandoff).
         const forRole = input.roleId ?? roleId;
         if (!forRole) throw new Error("A client hand-off needs the role (roleId).");
-        const handoff = await recruitingClientHandoff(deps.prisma, trusted.actor, {
-          roleId: forRole,
-          candidateKeys: input.forClient,
-        });
+        const handoff = await recruitingClientHandoff(
+          deps.prisma,
+          trusted.actor,
+          input.forClient === "counted"
+            ? { roleId: forRole, counted: true }
+            : { roleId: forRole, candidateKeys: input.forClient },
+        );
         itemCount = handoff.items.length;
         succeeded = true;
         return {
