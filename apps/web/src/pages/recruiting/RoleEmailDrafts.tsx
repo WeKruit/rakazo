@@ -52,6 +52,14 @@ export function RoleEmailDrafts(props: {
       rpc.recruiting.sequenceDraft({ ...conversation, command }),
     [conversation],
   );
+  // The emails are read beside the role's campaign, not after it (stage 12-19: the tab took
+  // 5.6–7.8 s waiting for one, then the other); without a server the read uses the role's own.
+  const firstRead = useKeyedRead(
+    JSON.stringify(["role-email-drafts-read", conversation, props.roleId]),
+    () => execute({ operation: "read", roleId: props.roleId }),
+    {},
+    props.refreshSignal,
+  );
   const serverId = binding.data?.serverId;
   const content =
     binding.loading && !binding.data ? (
@@ -64,12 +72,15 @@ export function RoleEmailDrafts(props: {
       <TabNotice>
         <Trans>No emails yet. Ask in the conversation to draft them.</Trans>
       </TabNotice>
+    ) : firstRead.loading && !firstRead.data ? (
+      <TabLoading />
     ) : (
       <RoleEmails
         key={`${props.roleId}:${serverId}`}
         roleId={props.roleId}
         serverId={serverId}
         execute={execute}
+        initial={firstRead.data}
       />
     );
   // The Drafts tab of the role's Emails page (user 12-18: one Emails page, drafts as a tab).
@@ -90,13 +101,17 @@ function RoleEmails(props: {
   roleId: string;
   serverId: string;
   execute: (input: RecruitingSequenceInput) => Promise<RecruitingSequenceOutput>;
+  /** The read made beside the campaign's; without it this reads once itself. */
+  initial?: RecruitingSequenceOutput;
 }) {
-  const { roleId, serverId, execute } = props;
+  const { roleId, serverId, execute, initial } = props;
   const { t } = useLingui();
   const formId = useId();
   const [data, setData] = useState<RecruitingSequenceOutput>();
   const [steps, setSteps] = useState<Step[]>();
   const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
+  editingRef.current = editing;
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -114,6 +129,12 @@ function RoleEmails(props: {
   };
   useEffect(() => {
     const current = ++epoch.current;
+    if (initial) {
+      // A live refresh never replaces emails the recruiter is editing.
+      if (!editingRef.current) accept(initial);
+      setBusy(false);
+      return;
+    }
     setBusy(true);
     setFailed(false);
     execute({ operation: "read", roleId, serverId })
@@ -126,7 +147,7 @@ function RoleEmails(props: {
       .finally(() => {
         if (epoch.current === current) setBusy(false);
       });
-  }, [roleId, serverId, execute]);
+  }, [roleId, serverId, execute, initial]);
   useUnsavedChangesWarning(dirty);
   const campaign = data?.campaign;
   const editable = !campaign || (campaign.editable && Boolean(campaign.revision));
