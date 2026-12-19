@@ -750,3 +750,5 @@ that repeats into the existing line instead of adding another.
 
 
 - 2026-12-19: after a 300-person prod search left about 117 counted people only in Results, I made the system post every one of them into the chat, following P22's "a counted person never posted in the chat is the worst failure"; the user had already said the Results table is enough for them. Rule: before fixing against a written principle, check the user's latest word on it, and update the principle in the same PR when they have changed it.
+
+- 12-14: the client-problem brief fields (#2370) went into the Sourcing map skill, which a role opens only for a reference profile or feedback, so a role from a plain JD never saved them (stage play: brief null); an offline eval that injects the text directly cannot show this. Put an instruction in the skill that runs on the path you mean, and play that path on stage before calling it in.
