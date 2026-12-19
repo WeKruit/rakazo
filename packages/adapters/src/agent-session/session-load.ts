@@ -162,15 +162,16 @@ async function readThreadEffort(deps: EffortDeps, key: SessionKey) {
  * check-ins that wake it, uses that conversation's effort. Anthropic's effort guidance for
  * Sonnet 5.5 starts multistep tool use at medium (platform.claude.com/docs/en/build-with-claude/effort):
  * at low the model makes fewer tool calls and skips checks, and on stage 12-19 roles stated
- * state they had not read (sent, still searching) instead of reading it. Fast is medium, deep is
- * high; balanced keeps the selected Sonnet model's own level.
+ * state they had not read (sent, still searching) instead of reading it. Maintainer 12-19
+ * 22:02: every agent runs Opus 5.5 at high ("全部走high", "opus5.5 high"); balanced keeps a level
+ * set in the agent's own settings.
  */
 export async function recruitingClaudeEffort(
   deps: EffortDeps,
   key: SessionKey,
 ): Promise<EffortLevel | undefined> {
   const { mode, agent } = await readThreadEffort(deps, key);
-  if (mode !== "balanced") return mode === "deep" ? "high" : "medium";
+  if (mode !== "balanced") return "high";
   let level =
     agent?.modelProvider === "anthropic" && agent.modelId === RECRUITING_CLAUDE_MODEL
       ? agent.thinkingLevel
