@@ -1263,7 +1263,7 @@ it("re-adds long facts after a compaction in parts under the SDK's per-hook cap,
     const { options } = native.query.mock.lastCall![0];
     const rules = options.hooks.SessionStart.filter((r: { matcher?: string }) => r.matcher === "compact");
     const event = { hook_event_name: "SessionStart", source: "compact", session_id: "native" };
-    outputs = await Promise.all(rules.map((rule: { hooks: ((e: object) => Promise<never>)[] }) => rule.hooks[0](event)));
+    outputs = await Promise.all(rules.map((rule: { hooks: ((e: object) => Promise<never>)[] }) => rule.hooks[0]!(event)));
     yield { ...success(id), total_cost_usd: 0.01 };
   });
   const parts = outputs.flatMap((o) => (o.hookSpecificOutput ? [o.hookSpecificOutput.additionalContext] : []));
