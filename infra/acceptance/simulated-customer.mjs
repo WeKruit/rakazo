@@ -714,6 +714,16 @@ async function resultsPage(rpc, group) {
       const fields = sources?.items.find((item) => item.report?.fields?.length)?.report.fields;
       if (fields) person.profileFields = fields.map(({ label, value }) => ({ label, value }));
     }
+  // The notes saved on a small role's people (the candidate drawer's Notes), so "I saved a note"
+  // is checked against the record, not taken from the reply.
+  if (marked.candidates.length <= 40) {
+    const keys = marked.candidates.map((person) => person.candidateKey);
+    for (let at = 0; at < keys.length; at += 10) {
+      const read = await rpc("recruiting/notes/list", { roleId, candidateKeys: keys.slice(at, at + 10) }).catch(() => null);
+      for (const note of read?.items ?? [])
+        (marked.notes ??= []).push({ candidateKey: note.candidateKey, body: note.body, createdAt: note.createdAt });
+    }
+  }
   // The server's own list of verified people the chat never showed (request_state's), by name:
   // the worst failure, read from the records instead of inferred from the chat (P22).
   if (Array.isArray(calibration?.notShownInChat)) {
