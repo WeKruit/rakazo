@@ -1096,28 +1096,24 @@ export async function setRoleSearchTarget(
   } else {
     if (latest && latest.sourceSeq >= source.seq)
       throw new Error("A later recruiter request is already current.");
-    const lastRound = await tx.recruitingCalibrationRound.findFirst({
-      where: { roleId: scope.roleId },
-      orderBy: { round: "desc" },
-      select: { round: true },
-    });
+    // Every request is a role total, so the request, the role page, the chat and Results report one
+    // number: "get me to 25" is 25, and "N more" is everyone the role counts now plus N (prod walk
+    // 12-13: "get me to 25" after 19 dropped the 19; stage 12-19: "10 more" searches made the page
+    // say 14 counted while 40 were found).
+    const already = input.total || !latest ? 0 : verifiedRequestCount(await roleRequestProgress(tx, scope));
     await tx.recruitingSearchRequest.create({
       data: {
         roleId: scope.roleId,
         sourceMessageId: key,
         sourceSeq: source.seq,
-        target: input.asked,
-        // A total target counts everyone the role already counts, so the request, the role page
-        // and Results report one number (prod walk 12-13: "get me to 25" after 19 found dropped
-        // the 19 from the count and searched for 25 new people).
-        afterRound: input.total ? 0 : (lastRound?.round ?? 0),
+        target: already + input.asked,
+        afterRound: 0,
       },
     });
-    if (input.total)
-      await tx.recruitingCandidate.updateMany({
-        where: { roleId: scope.roleId, creditedRequestId: { not: null } },
-        data: { creditedRequestId: key },
-      });
+    await tx.recruitingCandidate.updateMany({
+      where: { roleId: scope.roleId, creditedRequestId: { not: null } },
+      data: { creditedRequestId: key },
+    });
   }
   await assignQualifiedRequestPeople(tx, scope, "discovery");
   return roleRequestProgress(tx, scope);
