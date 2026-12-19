@@ -748,4 +748,5 @@ that repeats into the existing line instead of adding another.
 
 - 2026-12-18: A sentence asking the model to think after tool results (#2578) did not stop English self-notes after a tool error (0/2 on stage): notes written after a tool result are working notes, so the chat shows only the opening line and the final answer; don't steer what the display should decide.
 
+
 - 2026-12-19: after a 300-person prod search left about 117 counted people only in Results, I made the system post every one of them into the chat, following P22's "a counted person never posted in the chat is the worst failure"; the user had already said the Results table is enough for them. Rule: before fixing against a written principle, check the user's latest word on it, and update the principle in the same PR when they have changed it.
