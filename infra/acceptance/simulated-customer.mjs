@@ -75,6 +75,7 @@ import {
   readHistory,
   sharedBrokenTools,
   integrationCoverage,
+  integrationOutcomes,
 } from "./journey-gate.mjs";
 import {
   cardAnswer,
@@ -2545,6 +2546,7 @@ async function runAndReport(journey, sample, owner, mailbox, label) {
     rolesOpened: result?.newRoleGroupIds?.length ?? result?.roles?.length ?? 0,
     ...(journey.initialRole ? { initialRoleCheck: initialRoleProblem(result) } : {}),
     brokenTools: [...brokenTools(result?.chats ?? [])],
+    integrations: integrationOutcomes(result?.chats ?? []),
     // Each independent reading's score: their spread is the judge's own noise on this play, so a
     // score change between rounds can be told from a product change.
     ...(verdict ? { verdict: verdict.verdict, independentReadings: verdict.readings?.length, readingScores: verdict.readings?.map((reading) => reading.score) } : {}),
@@ -3052,7 +3054,7 @@ const completion = completionSummary(ranRows.flatMap((row) => row.requests ?? []
 const realServices =
   ![BASE, ORIGIN].some((url) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname)) &&
   !(await fetch(`${BASE}/__e2e/outreach`).then((response) => response.ok, () => false));
-const integrations = integrationCoverage(JOURNEYS, rows, realServices);
+const integrations = integrationCoverage(rows, realServices);
 fs.writeFileSync(path.join(OUT, "integrations.json"), `${JSON.stringify({ realServices, integrations }, null, 2)}\n`);
 const summary = [
   `真实接口（standard 11）：${realServices ? Object.entries(integrations).map(([name, state]) => `${name} ${state}`).join(" · ") : "本次后端是模拟服务，不算真实接口的证明"}`,
