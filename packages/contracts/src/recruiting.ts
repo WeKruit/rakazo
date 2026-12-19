@@ -1057,7 +1057,7 @@ export const RecruitingSearchTargetInputSchema = z.strictObject({
       .boolean()
       .optional()
       .describe(
-        "true when asked is the role total: people already counted count. Omit for \"N more\".",
+        "true when asked is the role total. Omit for \"N more\": the role total becomes everyone already counted plus asked.",
       ),
 });
 /** The recruiter's own acceptance of the current calibration round, in their words. */
@@ -1351,14 +1351,14 @@ export type RecruitingProfileEducation = z.infer<typeof RecruitingProfileEducati
 export const RecruitingProfilesToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("list"),
-    candidateKeys: z.array(RecruitingId).min(1).max(50),
+    candidateKeys: z.array(RecruitingId).min(1).max(1000),
     /** Also return each saved profile's work history, education and public links. */
     details: z.boolean().optional(),
   }),
   z.strictObject({ operation: z.literal("save"), candidateKey: RecruitingId }),
   z.strictObject({
     operation: z.literal("save_many"),
-    candidateKeys: z.array(RecruitingId).min(1).max(50),
+    candidateKeys: z.array(RecruitingId).min(1).max(1000),
   }),
 ]);
 export type RecruitingProfilesToolInput = z.infer<typeof RecruitingProfilesToolInputSchema>;
@@ -1712,7 +1712,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("sources"),
     /** Several people in one read, in place of candidateKey. */
     candidateKey: RecruitingId.optional(),
-    candidateKeys: z.array(RecruitingId).min(1).max(20).optional(),
+    candidateKeys: z.array(RecruitingId).min(1).max(1000).optional(),
     // As for list: a role conversation always reads its own role.
     roleId: RecruitingId.optional(),
   }),
@@ -1742,7 +1742,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     evidence: Text.optional().describe(
       "Source or evidence the recruiter supplied for these people.",
     ),
-    candidateKeys: z.array(RecruitingId).min(1).max(20),
+    candidateKeys: z.array(RecruitingId).min(1).max(1000),
     preferencesOnly: z.literal(true).optional(),
     roleId: RecruitingId.optional(),
   }),
@@ -1809,11 +1809,11 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     contacted: z.boolean().optional(),
     replied: z.boolean().optional(),
     /** Exactly these people, by the personKey a contacts read returned. */
-    personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
+    personKeys: z.array(z.string().min(1).max(600)).min(1).max(5000).optional(),
     /** Post the matching people (every page) to the chat as the Contacts page's CSV export. */
     export: z.boolean().optional(),
     /** With roleId and export: the client hand-off file for these role candidateKeys, or "counted". */
-    forClient: z.union([z.array(RecruitingId).min(1).max(50), z.literal("counted")]).optional(),
+    forClient: z.union([z.array(RecruitingId).min(1).max(5000), z.literal("counted")]).optional(),
     cursor: z
       .string()
       .regex(/^\d{1,7}$/)
@@ -1827,8 +1827,8 @@ export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesT
 export const RecruitingExportPeopleInputSchema = z.strictObject({
   roleId: RecruitingId.optional(),
   /** With roleId: the client hand-off file for these role candidateKeys, or "counted", instead of Contacts. */
-  forClient: z.union([z.array(RecruitingId).min(1).max(50), z.literal("counted")]).optional(),
-  personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
+  forClient: z.union([z.array(RecruitingId).min(1).max(5000), z.literal("counted")]).optional(),
+  personKeys: z.array(z.string().min(1).max(600)).min(1).max(5000).optional(),
   query: z.string().trim().min(1).max(200).optional(),
   contacted: z.boolean().optional(),
   replied: z.boolean().optional(),

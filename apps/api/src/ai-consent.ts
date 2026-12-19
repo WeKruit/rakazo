@@ -103,7 +103,7 @@ export async function aiConsentStatus(
     deps.env.recruitingModelConfigured &&
     (!target || (await isRecruitingThreadTarget(deps.prisma, actor, target)))
   ) {
-    add(aiRecipient({ use: "model", provider: "anthropic", modelId: "claude-sonnet-5-5" }));
+    add(aiRecipient({ use: "model", provider: "anthropic", modelId: "claude-opus-5-5" }));
     const draft = recruitingDraftModel();
     if (draft) add(draft.recipient);
   }

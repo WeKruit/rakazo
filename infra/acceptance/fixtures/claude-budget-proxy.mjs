@@ -11,7 +11,11 @@ import { exaCassette } from "./exa-cassette.mjs";
 
 // Integer tenths of a microdollar per token. Convert to dollars only for the public ledger.
 const unitsPerDollar = 10_000_000;
-const rate = { input: 20, output: 100, write5m: 25, write1h: 40, read: 1 };
+// Per model, from platform.claude.com/docs/en/about-claude/pricing (Opus 5.5 is twice Sonnet 5.5).
+const RATES = {
+  "claude-sonnet-5-5": { input: 20, output: 100, write5m: 25, write1h: 40, read: 1 },
+  "claude-opus-5-5": { input: 40, output: 200, write5m: 50, write1h: 80, read: 2 },
+};
 const tokens = (value) => Number.isSafeInteger(value) && value >= 0;
 
 async function exaRequestJson(input, init) {
@@ -102,7 +106,7 @@ export function recordSearchConnectFailure(admission, error) {
 }
 
 // https://platform.claude.com/docs/en/build-with-claude/prompt-caching
-function inputRate(body) {
+function inputRate(body, rate) {
   let highest = rate.input;
   function inspect(block) {
     if (!block || typeof block !== "object") return;
@@ -133,7 +137,7 @@ function inputRate(body) {
   return highest;
 }
 
-function usageCharge(usage, inputPrice) {
+function usageCharge(usage, inputPrice, rate) {
   if (!tokens(usage?.input_tokens) || !tokens(usage.output_tokens)) return null;
   const written = usage.cache_creation_input_tokens ?? 0;
   const read = usage.cache_read_input_tokens ?? 0;
@@ -207,6 +211,7 @@ export async function startTestModelBudget(
     let phase = "read-request";
     let reserve = null;
     let charge = 0;
+    let rate = RATES["claude-sonnet-5-5"];
     const disconnected = new AbortController();
     res.once("close", () => {
       if (!res.writableFinished) disconnected.abort();
@@ -245,7 +250,7 @@ export async function startTestModelBudget(
       for await (const part of req) bytes.push(part);
       const body = JSON.parse(Buffer.concat(bytes).toString());
       if (
-        body.model !== "claude-sonnet-5-5" ||
+        !Object.hasOwn(RATES, body.model) ||
         (tab && (
           body.mcp_servers?.length || body.container || body.context_management?.edits?.length ||
           (body.service_tier && !["auto", "standard_only"].includes(body.service_tier)) ||
@@ -314,7 +319,8 @@ export async function startTestModelBudget(
       if (!clientToken) body.max_tokens = Math.min(body.max_tokens, 6000);
       // The token counter is an estimate. In the disposable Tab wave reserve a whole
       // Sonnet context at the highest cache-write price, then settle the actual usage.
-      const inputPrice = tab ? rate.write1h : inputRate(body);
+      rate = RATES[body.model];
+      const inputPrice = tab ? rate.write1h : inputRate(body, rate);
       const amount = (tab ? Math.max(1_048_576, input) : input) * inputPrice + body.max_tokens * rate.output;
       const allowed = await admit(amount, signal);
       if (allowed) reserve = amount;
@@ -403,7 +409,7 @@ export async function startTestModelBudget(
       }
       if (reportedModel)
         ledger.responseModels[reportedModel] = (ledger.responseModels[reportedModel] ?? 0) + 1;
-      charge = usageCharge(usage, inputPrice) ?? reserve;
+      charge = usageCharge(usage, inputPrice, rate) ?? reserve;
     } catch (error) {
       // Log only transport codes. Provider messages and request bodies can contain recruiter data.
       console.warn("test-model-transport", { phase, aborted: signal.aborted, code: error?.cause?.code ?? null });
