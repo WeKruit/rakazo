@@ -185,6 +185,7 @@ export function createJobReconciler(
   let interviewsCheckedAt = 0;
   let testRolesCheckedAt = 0;
   let clientCompaniesFilledAt = 0;
+  const clientCompaniesTried = new Set<string>();
   // Alerts run on their own timer, beside the pass: a hung probe must not delay recovery work,
   // and a pass that never ends must still be reported.
   let alertTimer: ReturnType<typeof setInterval> | undefined;
@@ -307,7 +308,7 @@ export function createJobReconciler(
       if (now.getTime() - clientCompaniesFilledAt >= CLIENT_COMPANY_FILL_MS) {
         clientCompaniesFilledAt = now.getTime();
         try {
-          await fillClientCompanies({ prisma: deps.prisma });
+          await fillClientCompanies({ prisma: deps.prisma }, undefined, clientCompaniesTried);
         } catch (error) {
           getLogger().error("client company fill", error);
         }
