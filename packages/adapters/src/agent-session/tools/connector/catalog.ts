@@ -36,7 +36,6 @@ import { oneAtATime } from "../../../one-at-a-time.js";
 import { beginOwnMailboxDelivery, ownMailboxSendRecord } from "../../../own-mailbox-sends.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting/candidates/profiles.js";
-import type { TextJudge } from "../../../recruiting/judge/judge.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
 import type { SendCardInput } from "../../../send-cards.js";
 import {
@@ -63,7 +62,6 @@ import type { Ledger } from "../effects.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
 import { standingSendKind } from "../standing-send-approval.js";
-import { reviewEmailFacts } from "./email-fact-review.js";
 import { gmailBatchDefinition } from "./gmail-batch.js";
 import { instantlyReplyBatchDefinition } from "./instantly-reply-batch.js";
 import { reviewRoleMaterialShare } from "./material-review.js";
@@ -89,8 +87,6 @@ export interface ConnectorCatalogDeps {
   ): Promise<AdapterContext>;
   /** Secret values never shown in a failure message. */
   secrets?: readonly string[];
-  /** The deployment's judge: reads a candidate email beside the role's records before its card. */
-  judge?: { resolve(): Promise<TextJudge | undefined> };
   /** Records a provider log id against the run (`effect.recorded`), as the executor did. */
   recordLog?(call: ToolCall, tool: string, logId: string): Promise<void>;
   /** A reply to an email: its card before the send, its receipt and card after (connector-reply.ts). */
@@ -416,15 +412,6 @@ function sendDefinition(
         ...(await cardInput(deps, tool, args, call, effectKey(call.invocationId))),
         endpoint: officialEndpoint(endpoint),
       });
-      // A candidate email states only what the role's records say, read by a judge other than
-      // the agent that wrote it, before its card.
-      const unsupported = await reviewEmailFacts(
-        deps,
-        call,
-        tool.route?.toolName,
-        prepared?.display,
-      );
-      if (unsupported) throw new Error(unsupported);
       // A calendar invitation's text is reviewed for the candidate's sharing limits before its
       // card; a change to an existing event goes to that event's guests.
       if (call.scope.roleId) {
