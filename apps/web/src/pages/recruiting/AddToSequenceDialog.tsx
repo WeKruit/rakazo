@@ -181,7 +181,7 @@ export function AddToSequenceDialog({
         .join("\n\n") ||
       "";
     onContinue(
-      t`Prepare to send the saved emails "${choice.name}" in role ${choice.roleTitle} to exactly these ${people.length} selected people. Check these exact saved emails, the sender and who already got them before changing anything. Sender: ${saved.eaccount ?? t`Not saved`}. Requested start: ${schedule}. Use saved email addresses only; resolve missing addresses with me first. Show the final recipients, content and time for my confirmation before anything is sent.` +
+      t`Prepare to send the saved emails "${choice.name}" in role ${choice.roleTitle} to exactly these ${people.length} selected people. Check these exact saved emails and who already got them before changing anything. Requested start: ${schedule}. Use saved email addresses only; resolve missing addresses with me first. Show the final recipients, content and time for my confirmation before anything is sent.` +
         `\n\n${recipients}\n\n${steps}`,
       choice.groupId,
     );
