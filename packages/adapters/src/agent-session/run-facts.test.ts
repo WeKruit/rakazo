@@ -537,7 +537,7 @@ describe("run facts", () => {
     const read = () => loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
     const empty = await read();
     expect(empty.roles).toEqual([]);
-    expect(runFactsText(empty)).toContain("No open role conversations were found in this scope.");
+    expect(runFactsText(empty)).toContain("Roles, from their records: no open role conversations in this scope.");
     deps.roleActivity = async () => {
       throw Error("directory offline");
     };
@@ -666,4 +666,42 @@ it("renders every item of the run-context list with the marker the stage check l
   );
   const fromRunFacts = runContext.items.filter((item) => item.id !== "role details");
   expect(fromRunFacts.filter((item) => !text.includes(item.marker)).map((item) => item.id)).toEqual([]);
+});
+
+it("re-adds the state in brief after a compaction: every list item, the newest words, well under the hook cap", () => {
+  // Stage 12-19: the full facts re-added after a compaction ran to 21.9 KB (a pasted JD, every
+  // message, the memory files). After a compaction they come back in brief; details are one read away.
+  const role = {
+    roleId: "r", threadId: "t", title: "Engineer", search: null, waitingOnRecruiter: false,
+    hasSavedCandidates: true,
+    progress: { requestId: null, counted: 0, target: null, remaining: null, stopped: false },
+  };
+  const recruiterWords = [
+    { at: new Date(0), text: `JD: ${"long job post line. ".repeat(400)}` },
+    ...Array.from({ length: 60 }, (_, n) => ({ at: new Date(n * 60_000), text: `decision ${n}: ${"x".repeat(150)}` })),
+    { at: new Date(9e6), text: "exclude Amazon and Meta" },
+  ];
+  const text = runFactsText(
+    {
+      kinds: ["person"],
+      screen: "en",
+      waitingCards: ["Send 3 emails"],
+      roles: [role as unknown as RoleActivity],
+      roleState: { counted: 3 },
+      connections: { calendar: false } as never,
+      recruiterWords,
+      otherRoles: ["Staff Engineer"],
+      memory: `<memory>\nMemory files at the start of this run.\n${"m".repeat(5_000)}\n</memory>`,
+      roleMail: { headers: [] } as never,
+      afterCompaction: true,
+      unread: [],
+    },
+    new Date(0),
+  );
+  const checked = runContext.items.filter((item) => item.id !== "role details" && item.when !== "present");
+  expect(checked.filter((item) => !text.includes(item.marker)).map((item) => item.id)).toEqual([]);
+  expect(text).toContain("exclude Amazon and Meta");
+  expect(text).not.toContain("decision 0:");
+  expect(text).toContain("Not repeated after the compaction, each one read away: this role's inbox headers, the memory files.");
+  expect(text.length).toBeLessThan(7_000);
 });

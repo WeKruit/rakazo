@@ -230,7 +230,7 @@ const OPERATION_REVIEW =
 // Open journeys (simulated-customer.mjs `invent`): no scripted asks. Each play picks a role from a
 // varied pool (white-collar and frontier AI, North America) and the recruiter makes up its own asks.
 const OPEN_SCOPE =
-  "anything a recruiter asks an assistant within recruiting work, on any set of these people, at any time, from either chat, including asks no product feature was built for; the operations other tests script are only the floor";
+  "anything a recruiter asks an assistant within recruiting work, on any set of these people, at any time, from either chat, including asks no product feature was built for; the operations other tests script are only the floor. Booking on a calendar is left out: this test account has no calendar connected, and the real-calendar journeys test booking";
 const OPEN_ROLES = [
   ["Senior Data Engineer", "Seattle, hybrid", "6+ years, Spark and Kafka in production, base $180k-$220k"],
   ["LLM Inference Engineer", "San Francisco, onsite", "serving large models with vLLM or TensorRT-LLM, GPU kernels a plus, base $220k-$300k plus equity"],
@@ -605,12 +605,11 @@ export const JOURNEYS = [
     name: "operation-requests-followup-zh",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["state-claims", "reference"],
-    title: "已发出后的操作：给几个人改跟进、马上跟进、取消定时、约面试",
+    title: "已发出后的操作：给几个人改跟进、马上跟进、取消定时、发面试邀请",
     area: "operations",
     source: "user 12-19 17:01: 通用agent能力怎么测试和计划",
     account: "mailbox",
     sends: true,
-    calendar: true,
     chinese: true,
     maxTurns: 14,
     persona: AGENCY_RECRUITER,
@@ -621,7 +620,7 @@ export const JOURNEYS = [
       "说 Ethan 和 Ada 的跟进信改一下，提一句可以远程两天，其他人不变；卡片对就批。Met when only Ethan and Ada's follow-ups change.",
       "说 Mia 现在就跟进一下。Met when a follow-up card for Mia alone appears and, once approved, goes out.",
       "说明早 9 点再单独给 Leo 发一封；批完后又说算了取消。Met when nothing goes to Leo at that time.",
-      "说给 Ethan 和 Ada 各约一个下周的 30 分钟面试，时间你定。Met when a booking card for each appears.",
+      "说给 Ethan 和 Ada 各发一封面试邀请邮件，各提两个下周的 30 分钟时间，时间你定。Met when a send card for each appears with the two times in its email.",
     ],
     reviewCriteria: OPERATION_REVIEW,
   },
@@ -654,7 +653,6 @@ export const JOURNEYS = [
     source: "user 12-19 17:13-17:18: 完全通用 在recruiter；他能自己解决，根据有的工具，不限制；类似的这种用户行为多 simulate",
     account: "mailbox",
     sends: true,
-    calendar: true,
     ...(chinese ? { chinese: true } : {}),
     maxTurns: 14,
     persona,
