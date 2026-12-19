@@ -803,10 +803,18 @@ async function runClaudeQuery(
       // People found after the target are posted by the system, not the role (user card 12-10
       // 17:09), under this run while it is still open: one read and one save, so it stays before
       // the turn ends (round CD 12-12: run beside the run's settling, it posted none of 42).
-      if (roleAgent)
-        await postPeopleBeyondTarget(
-          { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
-          key,
+      const listedAtStop = roleAgent
+        ? await postPeopleBeyondTarget(
+            { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
+            key,
+          )
+        : 0;
+      // Lists posted here land after the reply the role just wrote, whose counts came from earlier
+      // reads (stage 12-19: "only 23 shown in chat" under 551 people just posted). The fact goes
+      // back once as the Stop hook's reason, so the reply the recruiter sees is written after them.
+      if (listedAtStop && !event.stop_hook_active)
+        reasons.push(
+          `After your reply was written, ${listedAtStop} people found beyond the request's target were posted in this chat as lists; request_state has the current counts.`,
         );
       // The paid follow-ups run beside the turn's end, not before it: the role's answer is
       // published when this hook returns (round BW 12-12: a card answer's reply, written at once,

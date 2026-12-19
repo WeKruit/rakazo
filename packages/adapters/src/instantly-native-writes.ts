@@ -3707,21 +3707,20 @@ async function roleDraft(
       campaignId: existing.binding.campaignId,
       observedAt,
     });
-  // Both reads at once: the drafts page waited for one after the other (stage 12-18).
-  const [campaign, accounts] = await Promise.all([
+  // All reads at once: the drafts page waited for one after the other (stage 12-18). The person
+  // the page fills the emails in for is a side read: when it fails the emails show as written.
+  const [campaign, accounts, example] = await Promise.all([
     existing ? rest("GET", `/campaigns/${existing.binding.campaignId}`) : null,
     rest("GET", "/accounts?limit=100"),
+    existing
+      ? rolePreviewPerson(rest, existing.binding.campaignId, existing.binding).catch(() => undefined)
+      : undefined,
   ]);
   const mailboxes = (Array.isArray(accounts.items) ? accounts.items : []).flatMap((item) =>
     typeof item?.email === "string" ? [item.email as string] : [],
   );
   for (const sender of await confirmedSendingMailboxes(prisma, context))
     if (!mailboxes.includes(sender.email)) mailboxes.push(sender.email);
-  // Who the page fills the emails in for.
-  // A side read: when it fails the page shows the emails as written, never an error.
-  const examplePerson = existing
-    ? rolePreviewPerson(rest, existing.binding.campaignId, existing.binding).catch(() => undefined)
-    : undefined;
   // The role's one set of emails (maintainer 12-18: one set per role, no picking among others).
   const campaigns =
     existing && campaign
@@ -3749,7 +3748,6 @@ async function roleDraft(
       ...(savedEmail?.length ? { savedEmail } : {}),
     };
   }
-  const example = await examplePerson;
   const { timezone, hours } = draftDelivery(campaign);
   const raw = Array.isArray(campaign.sequences) ? campaign.sequences : [];
   // The page reads the role's emails the way the agent reads them back (savedRoleEmails): a first
