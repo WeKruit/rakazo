@@ -4167,7 +4167,6 @@ describe("local native Instantly campaign and lead tools", () => {
     const prisma = {
       recruitingRoleCampaign: roles.delegate,
       recruitingSendingMailbox: senders.delegate,
-      user: { findUnique: vi.fn(async () => ({ name: "Rae Recruiter" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },

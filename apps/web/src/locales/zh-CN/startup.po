@@ -6607,9 +6607,5 @@ msgid "As {personName} will get them"
 msgstr "{personName} 收到的样子"
 
 #: src/pages/recruiting/RoleEmailDrafts.tsx
-msgid "As each person will get them"
-msgstr "每个人收到的样子"
-
-#: src/pages/recruiting/RoleEmailDrafts.tsx
 msgid "1 day later"
 msgstr "1 天后"

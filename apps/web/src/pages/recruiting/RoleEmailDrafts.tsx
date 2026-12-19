@@ -183,19 +183,20 @@ function RoleEmails(props: {
         <Trans>No emails yet. Ask in the conversation to draft them.</Trans>
       </TabNotice>
     );
-  const firstSubject = fillEmailFields(steps[0]?.subject ?? "", person);
+  // Filled in for the role's first named person; with nobody yet, each name shows where it goes.
+  const shownText = (text: string) =>
+    person.first_name ? fillEmailFields(text, person) : emailFieldsToMarkers(text);
+  const firstSubject = shownText(steps[0]?.subject ?? "");
   // Follow-ups go out a number of days after the email before them; the page shows the day each
   // one lands, counted from the first.
   return (
     <section aria-label={t`Drafts`} className="w-full max-w-3xl space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {editing ? (
+          {editing || !personName ? (
             <Trans>Names in brackets are filled in for each person.</Trans>
-          ) : personName ? (
-            <Trans>As {personName} will get them</Trans>
           ) : (
-            <Trans>As each person will get them</Trans>
+            <Trans>As {personName} will get them</Trans>
           )}
         </p>
         <div className="flex items-center gap-2">
@@ -283,12 +284,12 @@ function RoleEmails(props: {
               ) : (
                 <div className="space-y-3 px-5 py-4">
                   <p className="font-medium">
-                    {fillEmailFields(step.subject, person).trim() || (
+                    {shownText(step.subject).trim() || (
                       <span className="text-muted-foreground">Re: {firstSubject}</span>
                     )}
                   </p>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                    {fillEmailFields(step.body, person)}
+                    {shownText(step.body)}
                   </p>
                 </div>
               )}

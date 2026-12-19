@@ -89,7 +89,6 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
       first_name: z.string().optional(),
       last_name: z.string().optional(),
       company_name: z.string().optional(),
-      personalization: z.string().optional(),
     })
     .optional(),
   /** An unsent email this writer cannot edit in place, and that saving the whole email replaces it. */

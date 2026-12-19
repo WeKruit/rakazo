@@ -3729,14 +3729,7 @@ async function roleDraft(
   // Who the page fills the emails in for.
   // A side read: when it fails the page shows the emails as written, never an error.
   const examplePerson = existing
-    ? Promise.resolve()
-        .then(() =>
-          prisma.user.findUnique({ where: { id: context.userId }, select: { name: true } }),
-        )
-        .then((user) =>
-          rolePreviewPerson(rest, existing.binding.campaignId, existing.binding, user?.name),
-        )
-        .catch(() => undefined)
+    ? rolePreviewPerson(rest, existing.binding.campaignId, existing.binding).catch(() => undefined)
     : undefined;
   // The role's one set of emails (maintainer 12-18: one set per role, no picking among others).
   const campaigns =

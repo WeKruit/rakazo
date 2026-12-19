@@ -7,7 +7,6 @@ export type EmailPersonFields = {
   first_name?: string;
   last_name?: string;
   company_name?: string;
-  personalization?: string;
 };
 
 const FIELDS: Record<string, keyof EmailPersonFields> = {
@@ -17,7 +16,6 @@ const FIELDS: Record<string, keyof EmailPersonFields> = {
   last_name: "last_name",
   companyName: "company_name",
   company_name: "company_name",
-  personalization: "personalization",
 };
 const VARIABLE = /\{\{\s*([^{}]*?)\s*\}\}/g;
 
