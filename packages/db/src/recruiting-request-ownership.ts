@@ -161,11 +161,8 @@ export function requestPresentationPeople(
     throw new RecruitingCalibrationRoundError(
       "A candidate already credited to an earlier request cannot fill this request.",
     );
-  const room = listRoom(facts);
-  if (candidateKeys.length > room && room > 0)
-    throw new RecruitingCalibrationRoundError(
-      `Until the recruiter reviews the first ${RECRUITING_CALIBRATION_ROUND_SIZE} people, a list can show ${room} more (${facts.sampleShown} shown so far); the others stay in Results until that review.`,
-    );
+  // The list the agent chose is shown whole: the room before the first-ten review (listRoom) sizes
+  // only the system's own posts (user 12-19 18:14: the review is a default, never a precondition).
   return { keys: [...candidateKeys], calibrating };
 }
 
