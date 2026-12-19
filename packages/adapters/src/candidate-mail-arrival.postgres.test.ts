@@ -1407,6 +1407,55 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       }),
     ).toBe(1);
   });
+  it("saves an announced sent email from the notice's own copy without any mail read", async () => {
+    const campaignId = randomUUID();
+    const to = "sent-by-notice-" + id + "@candidate.example.test";
+    const key = "linkedin:/in/sent-by-notice-" + id;
+    // A second campaign of the same role (the role's first one is bound by the test above).
+    await createRoleCampaign(
+      prisma,
+      { ...scope, key: `${roleCampaignKey(source, platform)}:campaign:${campaignId}`, roleId: platform, mcpServerId: source, link: "sequence" },
+      { campaignId, leads: { [key]: { email: to, leadId: "sent-by-notice-lead" } } },
+    );
+    const emailId = randomUUID();
+    const calls: string[] = [];
+    const connector: Pick<ConnectorProvider, "execute"> = {
+      // biome-ignore lint/correctness/useYield: a read here is the failure this test guards.
+      async *execute(call) {
+        calls.push(call.tool);
+        throw new Error("Could not reach the mail service");
+      },
+    };
+    const jobs = { enqueue: async () => undefined } as never;
+    vi.stubEnv("INSTANTLY_API_KEY", "local-only");
+    try {
+      await storeSentRecruitingEmail(
+        { prisma, jobs, connector },
+        {
+          threadId: platform,
+          campaignId,
+          emailId,
+          email: {
+            workspace: id,
+            eaccount: sender,
+            to,
+            subject: "Intro",
+            html: "<p>Hello from the notice</p>",
+            sentAt: new Date().toISOString(),
+          },
+        },
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(calls).toEqual([]);
+    const saved = await prisma.recruitingInboxMessage.findMany({
+      where: { roleId: platform, direction: "sent", email: { path: ["providerMessageId"], equals: emailId } },
+      select: { email: true },
+    });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.email).toMatchObject({ subject: "Intro", body: "Hello from the notice", recipients: [to] });
+  });
   it("recognizes only unique identities in the role's attached CRM and keeps different people sharing an address separate", async () => {
     const address = "crm-" + id + "@candidate.example.test",
       profile = "crm-" + id;

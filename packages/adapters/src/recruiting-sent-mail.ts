@@ -1,4 +1,9 @@
-import type { ArtifactStore, ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
+import type {
+  ArtifactStore,
+  BackgroundJobPayloads,
+  ConnectorProvider,
+  JobPublisher,
+} from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { projectRecruitingInboxMessages } from "@rakazo/db";
@@ -8,9 +13,12 @@ import type { RecruitingThreadTarget } from "./recruiting-reads.js";
 import { getRecruitingCorrespondence } from "./recruiting-reads.js";
 
 /**
- * Saves one sent email the mail service announced (its `email_sent` notice carries the email's id)
- * to its role's mail. It reads that one email by id, the service's per-email read, instead of
- * listing the campaign: the list read has a small per-minute limit for the whole workspace.
+ * Saves one sent email the mail service announced (its `email_sent` notice) to its role's mail.
+ * The notice carries the email itself, and that copy is stored through the same role read, so a
+ * slow or unreachable mail service never keeps a sent email off the Emails page. A notice without
+ * that copy reads the one email by id, the service's per-email read, instead of listing the
+ * campaign: the list read has a small per-minute limit for the whole workspace.
+ * https://developer.instantly.ai/guides/webhook-events
  * https://developer.instantly.ai/api-reference/email/get-email
  */
 export async function storeSentRecruitingEmail(
@@ -20,7 +28,7 @@ export async function storeSentRecruitingEmail(
     connector?: Pick<ConnectorProvider, "execute">;
     artifacts?: ArtifactStore;
   },
-  payload: { threadId: string; campaignId: string; emailId: string },
+  payload: BackgroundJobPayloads["recruiting_inbox.sent"],
 ): Promise<void> {
   const skipped = (reason: string) =>
     getLogger().info("recruiting.sent_mail.skipped", { threadId: payload.threadId, reason });
@@ -60,7 +68,13 @@ export async function storeSentRecruitingEmail(
     "inbox",
     undefined,
     undefined,
-    { sentEmail: { campaignId: payload.campaignId, providerMessageId: payload.emailId } },
+    {
+      sentEmail: {
+        campaignId: payload.campaignId,
+        providerMessageId: payload.emailId,
+        ...(payload.email ? { notice: payload.email } : {}),
+      },
+    },
     {
       connectors: deps.connector,
       jobs: deps.jobs,
