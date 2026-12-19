@@ -136,7 +136,8 @@ describe("recruiting tool budget", () => {
       // without it is saved as preferred (user 12-19: only stressed requirements exclude people).
       // +3,600 (12-19): write_file, render_view and render_plot for the role agent (user 12-19
       // 17:15: it solves a request with the tools it has, no fixed path per operation).
-      expect(chars).toBeLessThanOrEqual(107_460);
+      // +20 (12-19): role_open says an ambiguous role is acted on in the most likely one (no blocks).
+      expect(chars).toBeLessThanOrEqual(107_480);
     },
   );
 });

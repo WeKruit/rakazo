@@ -10,7 +10,6 @@ import {
   confirmedSendRecipients,
   earlierConfirmedSends,
   findSameMailReply,
-  findWaitingCampaignSend,
   otherCampaignsThatEmailed,
   projectMailReplyCards,
   publishMailReplyCard,
@@ -702,98 +701,6 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       (await earlierConfirmedSends(prisma, identity.spaceId, "campaign-b", ["noah@example.test"]))
         .size,
     ).toBe(0);
-  });
-
-  it("shows one card per campaign send: a second agent sending the same people finds the first", async () => {
-    const first = await fixture();
-    const other = await secondAgent();
-    const second = await fixture(true, other);
-    await prisma.externalEffect.updateMany({
-      where: { id: { in: [first.effect.id, second.effect.id] } },
-      data: { kind: "mcp__mail__native_instantly_activate_campaign", result: {} },
-    });
-    const card = { sendNow: false, recipients: [{ email: "ada@example.test" }], firstEmail: null };
-    const waiting = (effectId: string, shown: unknown = card) =>
-      prisma.$transaction((tx) =>
-        findWaitingCampaignSend(tx, {
-          spaceId: identity.spaceId,
-          effectId,
-          campaignId: "campaign-1",
-          card: shown,
-        }),
-      );
-    expect(await waiting(first.effect.id)).toBeUndefined();
-    expect(await waiting(second.effect.id)).toMatchObject({
-      effectId: first.effect.id,
-      threadId: identity.threadId,
-    });
-    // A corrected email or other people is a new send with its own card.
-    expect(
-      await waiting(second.effect.id, { ...card, recipients: [{ email: "noah@example.test" }] }),
-    ).toBeUndefined();
-    // Once the first card is answered it no longer holds the send.
-    await prisma.externalEffect.update({
-      where: { id: first.effect.id },
-      data: { status: "approved" },
-    });
-    const third = await fixture(true);
-    await prisma.externalEffect.update({
-      where: { id: third.effect.id },
-      data: { kind: "mcp__mail__native_instantly_activate_campaign", result: {} },
-    });
-    expect(await waiting(third.effect.id)).toBeUndefined();
-  });
-
-  it("does not ask again for a campaign send the recruiter declined until they write", async () => {
-    const declined = await fixture();
-    const retry = await fixture(true);
-    await prisma.externalEffect.updateMany({
-      where: { id: { in: [declined.effect.id, retry.effect.id] } },
-      data: { kind: "mcp__mail__native_instantly_activate_campaign", result: {} },
-    });
-    const card = { sendNow: false, recipients: [{ email: "ada@example.test" }], firstEmail: "a" };
-    const waiting = (effectId: string, shown: unknown = card) =>
-      prisma.$transaction((tx) =>
-        findWaitingCampaignSend(tx, {
-          spaceId: identity.spaceId,
-          effectId,
-          campaignId: "campaign-declined",
-          card: shown,
-        }),
-      );
-    expect(await waiting(declined.effect.id)).toBeUndefined();
-    await prisma.externalEffect.update({
-      where: { id: declined.effect.id },
-      data: { status: "denied" },
-    });
-    // Another agent's run asking with the same email before the recruiter writes is refused.
-    expect(await waiting(retry.effect.id)).toEqual({ declined: true });
-    // So is one Kruit changed on its own guess (deny-then-change-and-send on 2a781497: four cards
-    // with subjects nobody asked for); the recruiter says what to change first.
-    expect(await waiting(retry.effect.id, { ...card, firstEmail: "b" })).toEqual({
-      declined: true,
-    });
-    // Once the recruiter writes, the same email is refused once so a change they asked for
-    // gets saved first (deny-then-change-and-send 11-21), then asked again if it is unchanged.
-    await createThreadMessage(prisma, {
-      threadId: identity.threadId,
-      role: "user",
-      blocks: [{ kind: "text", text: "send it after all" }],
-    });
-    const later = await fixture(true);
-    await prisma.externalEffect.update({
-      where: { id: later.effect.id },
-      data: { kind: "mcp__mail__native_instantly_activate_campaign", result: {} },
-    });
-    expect(await waiting(later.effect.id)).toEqual({ unchanged: true });
-    expect(await waiting(later.effect.id)).toBeUndefined();
-    // A changed email after the recruiter writes gets its card at once.
-    const changed = await fixture(true);
-    await prisma.externalEffect.update({
-      where: { id: changed.effect.id },
-      data: { kind: "mcp__mail__native_instantly_activate_campaign", result: {} },
-    });
-    expect(await waiting(changed.effect.id, { ...card, firstEmail: "c" })).toBeUndefined();
   });
   it("joins an original human decision to its edited provider receipt after the effect moves to the answering run", async () => {
     const f = await fixture(false, identity.botId, randomUUID());

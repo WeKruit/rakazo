@@ -216,7 +216,9 @@ export function outreachStopRefusal(
     on_hold: "they are on hold for this role",
     passed: "they were passed on for this role",
   };
-  return `${afterApproval ? "Nothing was sent" : "Nothing was sent and no card was shown"}: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}.`;
+  // Each stop is the recruiter's own earlier decision; a newer one replaces it (recruiting_feedback
+  // for hold or pass, pause_campaign allow_again for a stopped address).
+  return `${afterApproval ? "Nothing was sent" : "Nothing was sent and no card was shown"}: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}. These are the recruiter's own earlier decisions; a newer decision replaces them: recruiting_feedback changes a hold or pass, and pause_campaign with allow_again lifts a stopped address.`;
 }
 
 type Rest = (
