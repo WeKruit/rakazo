@@ -770,6 +770,83 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       expect(execute.mock.calls.filter(([c]) => c.tool === activate.name)).toHaveLength(1);
     }
   });
+  it("holds a send approved for a time the recruiter named, then sends exactly it", async () => {
+    // Stage 12-19 operation-requests-set: "send Leo his first email tomorrow at 10am" had no way
+    // to happen; the card now shows the time and the approved send waits for it.
+    const recipient = "leo-timed@example.test";
+    const campaignId = randomUUID();
+    const activate: ConnectorTool = {
+      name: "native_instantly_activate_campaign",
+      description: "Sends the campaign's first email.",
+      inputSchema: { type: "object", properties: { campaign_id: { type: "string" } } },
+      route: { connectorId: "mcp", toolName: "native_instantly_activate_campaign", resourceId: "s" },
+    };
+    const read = (data: unknown): ConnectorEvent[] => [
+      { type: "result", data: { structuredContent: { result: data } } },
+    ];
+    const { set, execute, services, definitions } = harness(
+      (connectorCall) =>
+        connectorCall.tool === "native_instantly_get_campaign"
+          ? read({
+              id: campaignId,
+              name: "Backend role",
+              status: 0,
+              email_list: ["sender@send.example.test"],
+              sequences: [{ steps: [{ variants: [{ subject: "Backend role", body: "<p>Hi Leo</p>" }] }] }],
+            })
+          : connectorCall.tool === "native_instantly_list_leads"
+            ? read({ items: [{ id: randomUUID(), email: recipient, first_name: "Leo" }] })
+            : read({ emailed: [recipient], notEmailedYet: [], unconfirmed: [] }),
+      activate,
+    );
+    const sendAt = new Date(Date.now() + 2 * 3_600_000);
+    const at = sendAt.toISOString().replace("Z", "+00:00");
+    const current = await run();
+    await set.tools[0]!.execute(
+      "call",
+      { campaign_id: campaignId, recipients: [recipient], send_at: at },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    expect((card.blocks as { detail: string }[])[0]!.detail).toContain(at.slice(0, 16).replace("T", " "));
+    await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
+    await expect(
+      (definitions[0] as SendToolDefinition).dispatch(effect.request as never, call(services, current.id), effect.id),
+    ).resolves.toMatchObject({ status: "queued", result: { dispatched: false, scheduledFor: sendAt.toISOString() } });
+    const jobs = { enqueue: vi.fn(async () => {}), cancel: vi.fn(async () => {}) };
+    const recover = (now: Date) =>
+      verifyDeferredApproval(
+        { prisma: p, jobs },
+        scope,
+        effect.id,
+        new AbortController().signal,
+        (operationId, binding) =>
+          runApprovedCall(
+            {
+              prisma: p,
+              config: { toolSet: set, toolContext: async () => scope },
+              services,
+              signal: new AbortController().signal,
+              approvalVerification: binding,
+            },
+            operationId,
+            null,
+            effect.id,
+          ),
+        now,
+      );
+    await recover(new Date(sendAt.getTime() - 60_000));
+    expect(execute.mock.calls.filter(([c]) => c.tool === activate.name)).toHaveLength(0);
+    await recover(new Date(sendAt.getTime() + 1_000));
+    expect(execute.mock.calls.filter(([c]) => c.tool === activate.name)).toHaveLength(1);
+    expect((await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).status).toBe("completed");
+  });
   it("a Gmail reply's card preserves its approved thread and rechecks an opt-out before dispatch", async () => {
     const gmail: ConnectorTool = {
       name: "mcp__gmail__send_message",

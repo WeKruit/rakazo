@@ -202,6 +202,12 @@ const ActivateCampaignInput = z.strictObject({
   recipients: Recipients.describe(
     "Only these people get the email: each one's email or name as added with add_shortlist_leads. Omit to send to everyone in the campaign.",
   ),
+  send_at: z.iso
+    .datetime({ offset: true })
+    .optional()
+    .describe(
+      "When the recruiter names a time for these recipients' first email: that time, ISO 8601 with their UTC offset. Give recipients with it. The card shows it, and the approved send goes out then.",
+    ),
   send_now: z
     .boolean()
     .optional()
