@@ -1666,18 +1666,33 @@ function planSend(
   const plan = sendNow
     ? planSendNow(campaign, leads)
     : planRecipients(campaign, leads, staged, wanted);
-  if ("refusal" in plan || !templated) return plan;
+  if ("refusal" in plan) return plan;
   // A templated first email is in each person's variables: nobody goes out without one.
-  const blank = plan.recipients.filter((person) =>
-    leads.includes(person)
-      ? !person.saved && !savedVariables(copy, person)
-      : !emailFor(copy, person),
-  );
-  return blank.length
-    ? {
-        refusal: `No first email is saved for ${label(blank)}, so nothing was sent.`,
-      }
-    : plan;
+  const blank = templated
+    ? plan.recipients.filter((person) =>
+        leads.includes(person)
+          ? !person.saved && !savedVariables(copy, person)
+          : !emailFor(copy, person),
+      )
+    : [];
+  if (blank.length)
+    return { refusal: `No first email is saved for ${label(blank)}, so nothing was sent.` };
+  // An email that names a field this person has no value for would go out with a blank where
+  // their name belongs ("Hi ,"): nobody gets one (user 12-19: first contact must not go wrong).
+  const later = followUps(campaign);
+  const first = templated ? undefined : (firstEmail(campaign) ?? undefined);
+  const missing = plan.recipients.flatMap((person) => {
+    const own = templated && copy?.drafts?.[person.email.toLowerCase()];
+    const role = templated ? (own ? undefined : copy?.roleEmail) : first;
+    const used = [role, ...later].flatMap((email) => (email ? missingFields(email, person) : []));
+    const fields = [...new Set(used)];
+    return fields.length ? [{ person, fields }] : [];
+  });
+  if (!missing.length) return plan;
+  const names = [...new Set(missing.flatMap((entry) => entry.fields))];
+  return {
+    refusal: `Nothing was sent: the emails use ${names.map((name) => `{{${name}}}`).join(", ")}, and no value is known for ${label(missing.map((entry) => entry.person))}, so their emails would have a blank there.`,
+  };
 }
 /**
  * Who a send-now emails: everyone in the sending campaign it has not emailed yet. They wait for
