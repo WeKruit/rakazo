@@ -11,6 +11,7 @@ import type {
   ConnectorRoute,
   JobPublisher,
 } from "@rakazo/adapter-kit";
+import type { InstantlySentNotice } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type {
   Actor,
@@ -1163,8 +1164,8 @@ export async function getRecruitingCorrespondence(
     cursor?: string;
     /** Server-selected owned stored row, never an unverified provider ID from the UI. */
     message?: RecruitingCorrespondence["emails"][number];
-    /** Internal: a sent email the mail service announced, read alone by its id and saved. */
-    sentEmail?: { campaignId: string; providerMessageId: string };
+    /** Internal: a sent email the mail service announced, from its notice or read alone by id. */
+    sentEmail?: { campaignId: string; providerMessageId: string; notice?: InstantlySentNotice };
     /** Exact participant lookup from a role's live inbox, with the same assignment fences. */
     contactEmail?: string;
     /** Internal: return every contact in one read instead of one page. */
