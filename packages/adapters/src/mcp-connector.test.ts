@@ -4167,6 +4167,7 @@ describe("local native Instantly campaign and lead tools", () => {
     const prisma = {
       recruitingRoleCampaign: roles.delegate,
       recruitingSendingMailbox: senders.delegate,
+      user: { findUnique: vi.fn(async () => ({ name: "Rae Recruiter" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },
@@ -6388,6 +6389,8 @@ describe("local native Instantly campaign and lead tools", () => {
         };
         expect(draft.campaign.editable).toBe(true);
         expect(draft.campaign.steps[0]).toMatchObject({ subject: "Hi", body: "Hello" });
+        // The page shows the emails as the role's first named person gets them, with no address.
+        expect((draft as { example?: unknown }).example).toEqual({ first_name: "Abe", last_name: "Stone" });
       });
 
       it("sends the saved email the card showed when the mail service still holds an older one", async () => {

@@ -63,7 +63,7 @@ import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { RefusedBeforeSending } from "./send-outcome.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
-import { savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
+import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
@@ -3719,6 +3719,18 @@ async function roleDraft(
       campaignId: existing.binding.campaignId,
       observedAt,
     });
+  // Read beside the campaign: who the page fills the emails in for.
+  // A side read: when it fails the page shows the emails as written, never an error.
+  const examplePerson = existing
+    ? Promise.resolve()
+        .then(() =>
+          prisma.user.findUnique({ where: { id: context.userId }, select: { name: true } }),
+        )
+        .then((user) =>
+          rolePreviewPerson(rest, existing.binding.campaignId, existing.binding, user?.name),
+        )
+        .catch(() => undefined)
+    : undefined;
   const campaign = existing ? await rest("GET", `/campaigns/${existing.binding.campaignId}`) : null;
   const accounts = await rest("GET", "/accounts?limit=100");
   const mailboxes = (Array.isArray(accounts.items) ? accounts.items : []).flatMap((item) =>
@@ -3753,6 +3765,7 @@ async function roleDraft(
       ...(savedEmail?.length ? { savedEmail } : {}),
     };
   }
+  const example = await examplePerson;
   const { timezone, hours } = draftDelivery(campaign);
   const raw = Array.isArray(campaign.sequences) ? campaign.sequences : [];
   // The page reads the role's emails the way the agent reads them back (savedRoleEmails): a first
@@ -3781,6 +3794,7 @@ async function roleDraft(
     observedAt,
     mailboxes,
     campaigns,
+    ...(example ? { example } : {}),
     campaign: {
       id: existing!.binding.campaignId,
       ...(existing!.binding.drafts && {

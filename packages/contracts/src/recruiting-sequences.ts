@@ -83,6 +83,15 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
   campaigns: z.array(z.strictObject({ id: z.uuid(), name: z.string() })).optional(),
   /** The role's email saved before any sending mailbox existed; it becomes the campaign's. */
   savedEmail: z.array(RecruitingSequenceStepSchema).optional(),
+  /** The person the role's page fills its emails in for, so they read as that person gets them. */
+  example: z
+    .strictObject({
+      first_name: z.string().optional(),
+      last_name: z.string().optional(),
+      company_name: z.string().optional(),
+      personalization: z.string().optional(),
+    })
+    .optional(),
   /** An unsent email this writer cannot edit in place, and that saving the whole email replaces it. */
   state: z.string().max(500).optional(),
   campaign: z
