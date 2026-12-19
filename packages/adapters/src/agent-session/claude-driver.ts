@@ -1679,7 +1679,11 @@ async function runClaudeQuery(
             }
           );
         },
-        maxBudgetUsd: RUN_COST_LIMIT_USD,
+        // No per-call spend ceiling: in streaming input one query() carries every turn of the
+        // conversation and maxBudgetUsd counts the whole call (agent-sdk/cost-tracking, "Track
+        // costs in streaming input mode"), so a $5 ceiling stopped a recruiter's send after the
+        // conversation's earlier turns had spent it (prod 12-19). Spend stops only at the account's
+        // monthly cap (maintainer 12-19: no blocks on recruiter requests).
         abortController: controller,
         systemPrompt: instructions.text,
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -2342,7 +2346,6 @@ async function runClaudeQuery(
             return other && other.id !== run?.input?.id && isRecruiterMessage(other);
           }) &&
           m.subtype === "success" &&
-          m.total_cost_usd < RUN_COST_LIMIT_USD &&
           m.result.trim() &&
           !isExactNoResponse(m.result)
             ? {
