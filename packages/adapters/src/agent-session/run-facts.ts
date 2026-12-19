@@ -208,7 +208,7 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
     `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
     ...(connections.sendsFrom
       ? [
-          `The default candidate sender is ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}. A requested role PDF can go as a real attachment from the recruiter's Gmail, after connecting it if needed and showing its sender on the send approval.`,
+          `The default candidate sender is ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}.${connections.gmail === undefined ? "" : " A requested role PDF can go as a real attachment from the recruiter's Gmail, after connecting it if needed and showing its sender on the send approval."}`,
         ]
       : []),
   ];
@@ -392,9 +392,11 @@ export async function loadRunFacts(
   connectionsRead.catch(() => undefined);
   const isMailWake = (input: RunInputFacts) =>
     input.trigger === "recruiting_checkin" && input.kind === "followUp";
-  // A notice (a job result or a server wake) carries the role's state as it is when the run starts.
+  // Every role-chat run carries the role's state (count, people, open request) as it is when the
+  // run starts, from the same read request_state returns: one source each turn (user 12-19: the
+  // day's failures came from a count, a card state or a decision missing from what the agent saw).
   const roleStateRead =
-    scope.recruiting && deps.roleState && kinds.some((kind) => kind === "job_result" || kind === "teammate_or_server")
+    scope.recruiting && deps.roleState
       ? attempt("this role's state", () => deps.roleState!(scope), null)
       : Promise.resolve(null);
   const mailWake = scope.recruiting && inputs.some(isMailWake);
