@@ -77,6 +77,8 @@ export function SequenceEditor({
   const [confirmExit, setConfirmExit] = useState(false);
   const [confirmChange, setConfirmChange] = useState(false);
   const epoch = useRef(0);
+  // The sender name the role's emails go out under; the server never sends the address.
+  const sender = data?.campaign?.eaccount ?? data?.mailboxes[0] ?? "";
   const nonceScope = JSON.stringify([userId, spaceId, roleId, serverId, "create"]);
   const clientNonce = useMemo(() => sequenceDraftNonce(nonceScope), [nonceScope]);
   const accept = (result: RecruitingSequenceOutput, reading = false) => {
@@ -84,7 +86,6 @@ export function SequenceEditor({
     setData({ ...result, campaign });
     setDraft({
       name: campaign?.name ?? result.roleTitle,
-      eaccount: campaign?.eaccount ?? result.mailboxes[0] ?? "",
       // A new draft starts from the role's email saved before a mailbox existed.
       steps: campaign?.steps.length
         ? campaign.steps
@@ -408,25 +409,6 @@ export function SequenceEditor({
                       onChange={(event) => change({ name: event.target.value })}
                     />
                   </label>
-                  <label className="space-y-1 text-xs">
-                    <span>
-                      <Trans>Sending mailbox</Trans>
-                    </span>
-                    <select
-                      className="w-full min-w-0 rounded-md border bg-background p-2 text-sm text-foreground"
-                      name="sending-mailbox"
-                      required
-                      value={draft.eaccount}
-                      onChange={(event) => change({ eaccount: event.target.value })}
-                    >
-                      <option value="">{t`Select a mailbox`}</option>
-                      {data?.mailboxes.map((email) => (
-                        <option key={email} value={email}>
-                          {email}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
                 </fieldset>
                 <div className="grid min-w-0 gap-4 xl:grid-cols-[160px_minmax(0,1fr)]">
                   <nav
@@ -446,9 +428,7 @@ export function SequenceEditor({
                           <Mail size={13} aria-hidden />
                           <Trans>Email {index + 1}</Trans>
                         </span>
-                        <span className="block truncate" title={draft.eaccount}>
-                          {draft.eaccount || t`Choose sender`}
-                        </span>
+                        {sender ? <span className="block truncate">{sender}</span> : null}
                         <span className="mt-1 block text-muted-foreground">
                           {step.delay_days === 0
                             ? t`No delay`
@@ -587,9 +567,11 @@ export function SequenceEditor({
                             </div>
                           </header>
                           <fieldset disabled={busy || !editable} className="min-w-0 space-y-3 p-4">
-                            <p className="break-words text-xs text-muted-foreground">
-                              <Trans>From</Trans> · {draft.eaccount || "—"}
-                            </p>
+                            {sender ? (
+                              <p className="break-words text-xs text-muted-foreground">
+                                <Trans>From</Trans> · {sender}
+                              </p>
+                            ) : null}
                             <label
                               htmlFor={`${formId}-subject-${index}`}
                               className="block space-y-1 text-xs"

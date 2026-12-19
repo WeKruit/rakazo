@@ -39,7 +39,12 @@ function dependencies() {
     };
   });
   return {
-    prisma: { botMcpServer: { findFirst: vi.fn(async () => assignment) } } as never,
+    prisma: {
+      botMcpServer: { findFirst: vi.fn(async () => assignment) },
+      recruitingSendingMailbox: {
+        findMany: vi.fn(async () => [{ email: "team@example.test", displayName: "Maya Chen" }]),
+      },
+    } as never,
     connectors: { execute } as never,
     reauthorize: vi.fn(async () => target),
     stillAuthorized: vi.fn(async () => true),
@@ -128,9 +133,7 @@ it("checks exact campaign membership before response changes and reports asynchr
 it.each(["read", "pause"] as const)(
   "returns verified %s without awaiting the derived-cache write",
   async (operation) => {
-    const { runInstantlyWrite } = await import(
-      "./instantly-native-writes.js"
-    );
+    const { runInstantlyWrite } = await import("./instantly-native-writes.js");
     const deps = dependencies();
     const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
     let campaign: Record<string, unknown> = {
@@ -533,7 +536,10 @@ describe("the page saves the role's one set of emails through the agent's writes
 
   it("saves an unsent role's emails with ensure_role_campaign", async () => {
     const { deps, calls } = withCampaign(0);
-    await executeRecruitingSequence(deps, actor, target, save());
+    const shown = await executeRecruitingSequence(deps, actor, target, save());
+    // User 12-18: the page shows the sender name, never the sending address.
+    expect(shown.campaign?.eaccount).toBe("Maya Chen");
+    expect(JSON.stringify(shown)).not.toContain("team@example.test");
     expect(calls).toEqual([
       "native_instantly_get_role_draft",
       "native_instantly_ensure_role_campaign",
