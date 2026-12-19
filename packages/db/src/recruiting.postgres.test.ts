@@ -3013,6 +3013,46 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(IsolationError);
   });
 
+  it("archives test roles under WeKruit only after seven idle days", async () => {
+    // Revisions are immutable, so the sweep runs eight days ahead instead of backdating rows.
+    const later = new Date(Date.now() + 8 * 24 * 60 * 60_000);
+    const roleUnder = async (client: string) => {
+      const f = await researchFixture();
+      const section =
+        (await prisma.botSection.findFirst({ where: { userId, spaceId, name: client } })) ??
+        (await prisma.botSection.create({ data: { userId, spaceId, name: client } }));
+      const group = await prisma.chatGroup.create({
+        data: { userId, spaceId, name: "Role", sectionId: section.id },
+      });
+      await prisma.thread.update({ where: { id: f.thread.id }, data: { groupId: group.id } });
+      return f;
+    };
+    const idleTest = await roleUnder("WeKruit");
+    const activeTest = await roleUnder("WeKruit");
+    const last = await prisma.message.findFirstOrThrow({
+      where: { threadId: activeTest.thread.id },
+      orderBy: { seq: "desc" },
+    });
+    await prisma.message.create({
+      data: {
+        threadId: activeTest.thread.id,
+        seq: last.seq + 1,
+        role: "user",
+        blocks: [{ kind: "text", text: "still testing" }],
+        createdAt: new Date(later.getTime() - 24 * 60 * 60_000),
+      },
+    });
+    const idleClient = await roleUnder(`Acme ${Date.now()}`);
+    const swept = await recruiting.archiveIdleTestRoles(prisma, later, 500);
+    expect(swept.archived).toContain(idleTest.role.role.id);
+    expect(swept.archived).not.toContain(activeTest.role.role.id);
+    expect(swept.archived).not.toContain(idleClient.role.role.id);
+    const role = await prisma.recruitingRole.findUniqueOrThrow({
+      where: { id: idleTest.role.role.id },
+    });
+    expect(role.archivedAt).not.toBeNull();
+  });
+
   it("adds, rewords, moves and removes requirements from the page through the agent's update", async () => {
     const f = await researchFixture(true);
     const target = { threadId: f.thread.id, roleId: f.role.role.id };
