@@ -142,6 +142,22 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       ],
     },
     {
+      name: "role-filed-under-its-company",
+      mechanisms: ["state-claims", "pages"],
+      title: "没归公司的岗位，说出公司后自己归到公司下；测试岗位归 WeKruit",
+      area: "ui",
+      source:
+        "12-19 user: roles at the bottom of the list were not grouped by company; QA roles go under WeKruit (prod: 168 of 170 roles had no company)",
+      account: "batch",
+      maxTurns: 6,
+      persona: `${AGENCY_RECRUITER} You never use the role menu to file roles.`,
+      facts: (_recipients, tag) =>
+        `Pick one role in the sidebar listed under "No company" (not a 测试固定 fixture role). In its role chat, mention in passing that this one is for the client Lumen Grid (tag ${tag}) while asking what the role still needs from you. Do not approve any send.`,
+      goals: [
+        "Mention the client in passing: met only when the sidebar then lists that role under Lumen Grid, without you using the role menu.",
+      ],
+    },
+    {
       name: "chat-star-and-log-call",
       mechanisms: ["pages", "state-claims"],
       title: "在职位对话里给候选人加星、记一通电话，资料页看得到",
