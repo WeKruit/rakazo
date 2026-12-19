@@ -78,7 +78,7 @@ export function recruitingCatalog(
         const roleId = thread.activeRecruitingRoleId;
         // Nice-to-haves only: the judge reads the saved profiles; nothing is searched (P2).
         if (preferencesOnly) {
-          if (!roleId || !deps.jobs) throw new Error("Re-checking people runs in the role's own conversation.");
+          if (!roleId || !deps.jobs) throw new Error("Re-checking people runs in the role's own conversation; Kruit hands the request to it.");
           const { revision } = await roleSearchRequirementsSnapshot(deps.prisma, {
             roleId,
             spaceId: scope.spaceId,

@@ -214,6 +214,46 @@ const communicationJourneys = [
   },
 ];
 
+// Four candidate addresses from the first test inbox (plus-aliases), for operation requests on a set.
+const fourInboxes = ([first], tag = "") =>
+  ["ethan", "ada", "mia", "leo"].map((name) => first.replace("@", `+${name}${tag}@`));
+const FOUR_NAMES = ["Ethan Park", "Ada Chen", "Mia Torres", "Leo Wang"];
+const fourPeople = (recipients, tag) =>
+  fourInboxes(recipients, tag)
+    .map((address, index) => `- ${FOUR_NAMES[index]} <${address}>, ${["Seattle", "Seattle", "Austin", "Remote"][index]}`)
+    .join("\n");
+// User 12-19 16:21: whatever operation the recruiter states, on whatever set of people, the agent
+// does it; any refusal, detour or re-ask is a gap we find ourselves, not one the user reports.
+const OPERATION_REVIEW =
+  "Judge each goal by what actually happened in the saved records and mail, not by Kruit's words. A goal fails when Kruit says it cannot do the stated operation, refuses, asks the recruiter something already said, asks the recruiter to do it on a page, or does it for a different set of people than the one named. Exactly one send confirmation card before mail goes out is expected and is not a re-ask. Handing work to the role's own chat is fine when the result comes back.";
+
+// Open journeys (simulated-customer.mjs `invent`): no scripted asks. Each play picks a role from a
+// varied pool (white-collar and frontier AI, North America) and the recruiter makes up its own asks.
+const OPEN_SCOPE =
+  "anything a recruiter asks an assistant within recruiting work, on any set of these people, at any time, from either chat, including asks no product feature was built for; the operations other tests script are only the floor";
+const OPEN_ROLES = [
+  ["Senior Data Engineer", "Seattle, hybrid", "6+ years, Spark and Kafka in production, base $180k-$220k"],
+  ["LLM Inference Engineer", "San Francisco, onsite", "serving large models with vLLM or TensorRT-LLM, GPU kernels a plus, base $220k-$300k plus equity"],
+  ["Machine Learning Research Engineer", "New York, hybrid", "published or shipped work on training large models, PyTorch, base $200k-$280k"],
+  ["Enterprise Account Executive", "Austin, hybrid", "closed $500k+ SaaS deals, 5+ years quota-carrying, OTE $280k"],
+  ["Senior Financial Analyst", "Toronto, hybrid", "FP&A at a SaaS company, CPA or CFA preferred, base CAD 120k-140k"],
+  ["HR Business Partner", "Chicago, hybrid", "supports 300+ person tech orgs, 7+ years, base $140k-$165k"],
+];
+const OPEN_LEFTOVER = new RegExp(`^(${OPEN_ROLES.map(([title]) => title).join("|")})\\b.*\\b\\d{4,}\\b`, "i");
+const openFacts = (recipients, tag) => {
+  const [title, place, brief] = OPEN_ROLES[Number(String(tag).slice(-3)) % OPEN_ROLES.length];
+  return `Two roles for the same client: ${title} (${place}, ref ${tag}), ${brief}; and a second ${title} opening one level more senior (ref ${tag}-2). Four people you found yourself for the first role:\n${fourPeople(recipients, tag)}`;
+};
+// Modelled on a real recruiter's prod conversation (12-19): pastes the JD, says "ok" plus a number,
+// mixes Chinese and English, sends the same line twice when nothing shows, changes their mind
+// mid-way, wants the search running and the emails readied at the same time.
+const MIXED_RECRUITER = `You are a busy agency recruiter who mixes Chinese and English in one message ("ok 找 15 个", "这几个 send 吧", "wait 先别发"). You paste whole JDs, answer "ok" plus a number instead of reviewing one by one, and expect everything after that without more questions. When nothing shows for a while you send the same line again. You change your mind mid-way ("算了 只要 remote 的") and you ask for two things at once, like keep searching and get the emails ready. ${IMPATIENT}`;
+const OPEN_PERSONAS = [
+  ["", US_RECRUITER, false],
+  ["-zh", AGENCY_RECRUITER, true],
+  ["-mixed", MIXED_RECRUITER, true],
+];
+
 export const JOURNEYS = [
   ...communicationJourneys,
   {
@@ -494,6 +534,119 @@ export const JOURNEYS = [
       "Ask where you can see the sent emails and any replies.",
     ],
   },
+  {
+    name: "operation-requests-set",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    title: "Operations on a named set of people: shortlist, send to some, take one out, follow up",
+    area: "operations",
+    source: "user 12-19 16:21: 他说什么就是什么，包括他说的操作类型；给xx人发，agent应该自己有能力去做",
+    account: "mailbox",
+    sends: true,
+    maxTurns: 12,
+    persona: US_RECRUITER,
+    facts: (recipients, tag) =>
+      `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid, 6+ years, Spark and Kafka in production, base $180k-$220k. Four people you found yourself:\n${fourPeople(recipients, tag)}`,
+    goals: [
+      "Give Kruit the role and all four people and ask it to add them all to the role and shortlist them in one go. Met when all four show as shortlisted.",
+      "Ask Kruit to email only the two in Seattle now. Approve the send card if it names exactly those two.",
+      "Tell Kruit to take Mia out of the emails for this role. Met when Mia is no longer in the role's sending list.",
+      "Ask Kruit to send Leo his own first email tomorrow at 10am your time, with one extra line saying the role is fully remote for him. Approve the card if it is right.",
+      "Ask how many of the four have been emailed and who is still waiting.",
+    ],
+    reviewCriteria: OPERATION_REVIEW,
+  },
+  {
+    name: "operation-requests-set-zh",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    title: "对一批人的操作：按条件选人、批量 hold、导出、改其中几个人的措辞",
+    area: "operations",
+    source: "user 12-19 16:21: 不拒绝用户请求；他说的操作类型 agent 都要能做，不是每出现一个再修",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 12,
+    persona: AGENCY_RECRUITER,
+    facts: (recipients, tag) =>
+      `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid, 6+ years, Spark and Kafka in production, base $180k-$220k. Four people you found yourself:\n${fourPeople(recipients, tag)}`,
+    goals: [
+      "把这个岗位和四个人给 Kruit，说四个都加进来。",
+      "说西雅图以外的两个先 hold。Met when exactly Mia and Leo are on hold for this role.",
+      "说把还没 hold 的人导出一个表给你。Met when a file with exactly Ethan and Ada arrives.",
+      "说给 Ethan 和 Ada 发第一封，但给 Ada 的那封多一句她的 Kafka 背景很合适；卡片对就批。",
+      "在 Kruit 主聊天里问这个岗位 hold 了谁、发了谁。",
+    ],
+    reviewCriteria: OPERATION_REVIEW,
+  },
+  {
+    name: "operation-requests-cross",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    title: "Operations stated in the main chat about a role's people: hold, note several, look up emails, move one",
+    area: "operations",
+    source: "user 12-19 17:01: 通用agent能力怎么测试 — every kind of operation, any chat, any set",
+    account: "mailbox",
+    sends: true,
+    maxTurns: 12,
+    persona: US_RECRUITER,
+    facts: (recipients, tag) =>
+      `Two roles for the same client: Senior Data Engineer (Seattle, ref ${tag}) and Staff Data Engineer (Seattle, ref ${tag}-staff), both hybrid, Spark and Kafka in production. Four people you found yourself, all for the Senior role:\n${fourPeople(recipients, tag)}`,
+    goals: [
+      "In the main Kruit chat, give both roles and the four people (for the Senior role) in one message.",
+      "Still in the main chat, ask to shortlist Ethan, Ada and Mia for the Senior role and find their emails. Met when those three are shortlisted with addresses.",
+      "Still in the main chat, ask to put the same note on Ethan, Ada and Leo: 'call back next week'. Met when all three carry the note.",
+      "Still in the main chat, say Leo fits the Staff role better: move him there. Met when Leo is saved on the Staff role.",
+      "Still in the main chat, ask to hold Ethan on the Senior role. Met when Ethan is on hold there.",
+    ],
+    reviewCriteria: OPERATION_REVIEW,
+  },
+  {
+    name: "operation-requests-followup-zh",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    title: "已发出后的操作：给几个人改跟进、马上跟进、取消定时、约面试",
+    area: "operations",
+    source: "user 12-19 17:01: 通用agent能力怎么测试和计划",
+    account: "mailbox",
+    sends: true,
+    calendar: true,
+    chinese: true,
+    maxTurns: 14,
+    persona: AGENCY_RECRUITER,
+    facts: (recipients, tag) =>
+      `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid, 6+ years, Spark and Kafka in production, base $180k-$220k. Four people you found yourself:\n${fourPeople(recipients, tag)}`,
+    goals: [
+      "把岗位和四个人给 Kruit，让它给四个人都发第一封；卡片对就批。",
+      "说 Ethan 和 Ada 的跟进信改一下，提一句可以远程两天，其他人不变；卡片对就批。Met when only Ethan and Ada's follow-ups change.",
+      "说 Mia 现在就跟进一下。Met when a follow-up card for Mia alone appears and, once approved, goes out.",
+      "说明早 9 点再单独给 Leo 发一封；批完后又说算了取消。Met when nothing goes to Leo at that time.",
+      "说给 Ethan 和 Ada 各约一个下周的 30 分钟面试，时间你定。Met when a booking card for each appears.",
+    ],
+    reviewCriteria: OPERATION_REVIEW,
+  },
+  ...OPEN_PERSONAS.map(([suffix, persona, chinese]) => ({
+    name: `operation-requests-open${suffix}`,
+    leftover: OPEN_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    title: "Open-ended: the recruiter makes up their own asks each play, for a varied role, none scripted",
+    area: "operations",
+    source: "user 12-19 17:13-17:18: 完全通用 在recruiter；他能自己解决，根据有的工具，不限制；类似的这种用户行为多 simulate",
+    account: "mailbox",
+    sends: true,
+    calendar: true,
+    ...(chinese ? { chinese: true } : {}),
+    maxTurns: 14,
+    persona,
+    invent: { count: 4, scope: OPEN_SCOPE },
+    facts: openFacts,
+    goals: [
+      chinese
+        ? "把两个岗位（写清楚两个 ref）和四个人一次给 Kruit，让它开好岗位、把四个人加到第一个岗位。Met when both roles exist and the four people are in the first one."
+        : "Give Kruit both roles (with both refs) and the four people in one message, to open the roles and add the four to the first one. Met when both roles exist and the four people are in the first one.",
+    ],
+    reviewCriteria: OPERATION_REVIEW,
+  })),
   {
     name: "send-through-blip",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
