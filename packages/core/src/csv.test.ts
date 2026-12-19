@@ -68,6 +68,7 @@ describe("clientHandoffCsv", () => {
         company: null,
         location: "Austin",
         linkedinUrl: "https://www.linkedin.com/in/ada",
+        grade: "Strong",
         whyRecommended: "Built payments at scale",
         toConfirm: ["5+ years Go", "Mandarin"],
         notMet: ["Based in Austin"],
@@ -80,6 +81,7 @@ describe("clientHandoffCsv", () => {
         company: null,
         location: null,
         linkedinUrl: null,
+        grade: null,
         whyRecommended: null,
         toConfirm: [],
         notMet: [],
@@ -95,11 +97,12 @@ describe("clientHandoffCsv", () => {
       "",
       "Austin",
       "https://www.linkedin.com/in/ada",
+      "Strong",
       "Built payments at scale",
       "5+ years Go; Mandarin",
       "Based in Austin",
       "2026-12-14",
     ]);
-    expect(rows[1]).toEqual(["Bo Li", "", "", "", "", "", "Not checked", "", ""]);
+    expect(rows[1]).toEqual(["Bo Li", "", "", "", "", "", "", "Not checked", "", ""]);
   });
 });

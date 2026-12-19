@@ -747,3 +747,5 @@ that repeats into the existing line instead of adding another.
 - 2026-12-18: the role's emails were put on a page of their own and the recruiter's own sending address showed in mail From/To lines and list rows, though the user had said recruiters never see addresses. Rule: a "never show X" decision is applied to every screen that prints X in the same change (grep the field), not only the page the complaint named.
 
 - 2026-12-18: A sentence asking the model to think after tool results (#2578) did not stop English self-notes after a tool error (0/2 on stage): notes written after a tool result are working notes, so the chat shows only the opening line and the final answer; don't steer what the display should decide.
+
+- 2026-12-18: on a 300-person prod search the system posted people found beyond the target one list of 50 per save, so after the last save about 117 counted people sat only in Results, and the role, reading while later lists landed, said 83 were posted when 183 were. Rule: a system post that has a per-message size posts until nobody is waiting, in the same call, before the role is woken.
