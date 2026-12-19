@@ -140,6 +140,7 @@ export function ClientHandoffDialog({
           t`Company`,
           t`Location`,
           t`LinkedIn`,
+          t`Match grade`,
           t`Why recommended`,
           t`To confirm`,
           t`Not met`,
