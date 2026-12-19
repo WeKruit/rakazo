@@ -83,6 +83,7 @@ import {
   REPLY_CHOICE_SCHEMA,
   choiceInTextFact,
   replyAnswered,
+  replySuperseded,
   replyChoices,
   replyMessage,
 } from "./claude-reply-choice.js";
@@ -2320,10 +2321,13 @@ async function runClaudeQuery(
           .at(-1)?.messageId;
         const answered =
           !held && !error && m.subtype === "success" ? replyAnswered(m.structured_output) : [];
-        if (answered.length && answeredBy) {
+        const superseded =
+          !held && !error && m.subtype === "success" ? replySuperseded(m.structured_output) : [];
+        if ((answered.length || superseded.length) && answeredBy) {
           const seq = await answerHeldOpenQuestions(db, key, {
             cardIds: answered,
             messageId: answeredBy,
+            superseded,
           }).catch((error) => {
             getLogger().error("recruiting.held_open_answer", error, { runId: run?.id });
             return null;

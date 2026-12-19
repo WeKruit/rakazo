@@ -58,6 +58,11 @@ export const MEMORY_TOOL: ConnectorTool = {
       },
       old_path: { type: "string", description: "rename: the file to move." },
       new_path: { type: "string", description: "rename: where it goes." },
+      everyRoleQuote: {
+        type: ["string", "null"],
+        description:
+          "Adding to /memories/account/: the recruiter's exact words saying it applies to all their roles, else null (a role chat then saves it in that role's preferences.md).",
+      },
       selectedDraftArtifactId: {
         type: ["string", "null"],
         description:
@@ -263,6 +268,37 @@ export async function runMemoryCommand(
       error:
         "A selected recruiting draft is retained in this role's /memories/conversation/MEMORY.md.",
     };
+  }
+  // Account memory is read by every role: what the recruiter did not say applies to all of them
+  // stays with the role it was said in (stage 12-19: a role's job post and "no one at Samsung"
+  // sat in account memory and reached every role). The agent reads the words and passes the quote.
+  const quote = typeof args.everyRoleQuote === "string" ? args.everyRoleQuote.trim() : "";
+  if (
+    target.scope === "user" &&
+    (command === "create" || command === "insert") &&
+    !quote &&
+    scope.groupId &&
+    (!scope.writable || scope.writable.includes("group"))
+  ) {
+    const role: MemoryTarget = { scope: "group", path: "preferences.md" };
+    const current = await readFile(role);
+    const text = current?.content ?? "";
+    const merged = insertMemoryLines(text, text === "" ? 0 : text.split("\n").length, edit);
+    if ("error" in merged) return merged;
+    const long = tooLong(role, merged.content);
+    if (long) return long;
+    try {
+      const saved = await commit(role, merged.content, current?.revision ?? 0);
+      return {
+        ok: true,
+        path: memoryDisplayPath(role.scope, saved.path),
+        revision: saved.revision,
+        savedFor: "this role",
+        notSavedFor: "every role: no everyRoleQuote, the recruiter's words saying it applies to all roles, was given",
+      };
+    } catch (error) {
+      return conflict(error, role);
+    }
   }
   let content: string;
   if (command === "create") content = edit;
