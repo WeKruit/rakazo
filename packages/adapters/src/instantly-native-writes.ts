@@ -3719,7 +3719,14 @@ async function roleDraft(
       campaignId: existing.binding.campaignId,
       observedAt,
     });
-  // Read beside the campaign: who the page fills the emails in for.
+  const campaign = existing ? await rest("GET", `/campaigns/${existing.binding.campaignId}`) : null;
+  const accounts = await rest("GET", "/accounts?limit=100");
+  const mailboxes = (Array.isArray(accounts.items) ? accounts.items : []).flatMap((item) =>
+    typeof item?.email === "string" ? [item.email as string] : [],
+  );
+  for (const sender of await confirmedSendingMailboxes(prisma, context))
+    if (!mailboxes.includes(sender.email)) mailboxes.push(sender.email);
+  // Who the page fills the emails in for.
   // A side read: when it fails the page shows the emails as written, never an error.
   const examplePerson = existing
     ? Promise.resolve()
@@ -3731,13 +3738,6 @@ async function roleDraft(
         )
         .catch(() => undefined)
     : undefined;
-  const campaign = existing ? await rest("GET", `/campaigns/${existing.binding.campaignId}`) : null;
-  const accounts = await rest("GET", "/accounts?limit=100");
-  const mailboxes = (Array.isArray(accounts.items) ? accounts.items : []).flatMap((item) =>
-    typeof item?.email === "string" ? [item.email as string] : [],
-  );
-  for (const sender of await confirmedSendingMailboxes(prisma, context))
-    if (!mailboxes.includes(sender.email)) mailboxes.push(sender.email);
   // The role's one set of emails (maintainer 12-18: one set per role, no picking among others).
   const campaigns =
     existing && campaign
