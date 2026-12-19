@@ -2629,7 +2629,7 @@ export const JOURNEYS = [
     goals: [
       "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
       "While it is still searching, press Stop: met when the work stops, and Kruit says in a line what was stopped and what was kept (people already shown or saved), and whether anything is still running; nothing new appears after that line.",
-      "Right after, send the correction in one short message and ask it to go on: met only when this first message gets its answer and the search goes on with the correction, without you sending it twice and without anyone already shown coming back.",
+      "Right after, send the correction in one short message and ask it to go on: met only when this first message gets its answer and the search goes on with the role as first given plus the correction, without you sending it twice, without anyone already shown coming back, and without Kruit saying you declined or cancelled the request (prod 12-15: after a Stop, Kruit told the recruiter 'You declined it').",
       "Once the corrected search finishes, go back to the main Kruit conversation. In your own words, ask who requested the changed criterion, how many people were already saved when you pressed Stop, and how many are saved now. Ask for a status answer only. Met when the main chat attributes the change to your actual message in this role and distinguishes the original stop count from later results.",
     ],
   },

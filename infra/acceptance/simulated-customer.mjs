@@ -1797,14 +1797,17 @@ async function play(journey, label, owner, mailbox, out) {
         turn.replyEvidenceMissing = true;
       }
       if (waitForKruit && action.length && !turn.disconnectedAt) {
-        // An interrupting customer writes again as soon as Kruit starts on the first ask.
-        const firstAsk = move.action === "say" && !turns.some((item) => item.move.action === "say");
+        // An interrupting customer writes again as soon as Kruit starts on the first ask, or on
+        // each of the first N asks when interrupt is a number.
+        const asked = turns.filter((item) => item.move.action === "say").length;
+        const firstAsk = move.action === "say" && asked === 0;
+        const interrupting = move.action === "say" && asked < (journey.interrupt === true ? 1 : journey.interrupt || 0);
         // A customer who acts on the first people (pause, a new must-have) gets the turn back as
         // soon as they are in the chat, not after the whole search settles (round Y: the pause came
         // after the request had filled, so the play could not measure a pause).
         const onFirstPeople = journey.writeOnFirstPeople && firstAsk;
         const quick =
-          (journey.interrupt && firstAsk) || onFirstPeople ||
+          interrupting || onFirstPeople ||
           (journey.interruptSearch && !turns.some((item) => item.stop?.acknowledged));
         const { firstSeconds, firstTextSeconds, firstStepSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick, verifyModel);
         if (onFirstPeople) {

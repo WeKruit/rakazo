@@ -434,5 +434,30 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
         "A little later, ask again for the same person's email: met only when the answer comes from the first lookup (the same address, still looking, or none found) and Kruit does not start a new lookup.",
       ],
     },
+    {
+      name: "steer-mid-search-combined",
+      // The first three asks go in while Kruit is still working on the one before.
+      interrupt: 3,
+      leftover: /^测试固定 · 追加 23 · \d{4,}/,
+      mechanisms: ["reference", "long-task", "guard-dead-end"],
+      paid: true,
+      integrations: ["people_search", "judge"],
+      title: "找人刚开始就连发补充要求：前后要求合在一起，交回一整组人，不让重发、不推到下一轮",
+      area: "search",
+      source:
+        "prod 12-15 17:39–17:50 (Noah, role AI Research Engineer): 「找能接受150-300k的人」 then 「cash base」 4 s later were refused with 'send go'; 「来10个」 then 「最好是有video模型生成 或者图片生成经验的」 mid-search was 'saved for the next round'. User 12-19 00:00: a steer keeps the earlier context and comes back as one complete new result",
+      chinese: true,
+      maxTurns: 8,
+      waitMs: 12 * 60_000,
+      persona: `${AGENCY_RECRUITER} You think aloud in short messages, one right after another, while Kruit is already searching.`,
+      facts: (_recipients, tag) =>
+        `The role is named 「测试固定 · 追加 23 · ${tag}」: AI Research Engineer, Mountain View (on site), Master's or PhD, strong Python with PyTorch, published or shipped generative-model work, pay $190K–$300K. Do not approve any send. Keep the search to 10 people.`,
+      goals: [
+        "Give Kruit the role under that exact name with all its details in one message and ask for 10 people.",
+        "Right away, before any people show, send two short messages one after the other: first that people should accept 150-300k, then only the words 「cash base」: met when Kruit takes both in as one pay requirement (base salary 150-300k) without asking you to send anything again, to say go, or to wait.",
+        "While it is still searching, send one more short message: ideally people with video or image generation model experience: met when Kruit takes it in at once and applies it to the 10 it is finding now; a reply that keeps it only for a later round while the current 10 go on without it is a fail.",
+        "When Kruit says the 10 are done, check the list: met only when one list of 10 comes back for the whole ask (the job, the base-pay range and the video/image preference together), Kruit says how many show the video or image experience, nobody is listed twice, and nothing you said earlier was dropped.",
+      ],
+    },
   ];
 }

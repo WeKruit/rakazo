@@ -108,14 +108,19 @@ These apply to every item below. A failure here is a row in the report, whatever
 
 ## E. Feedback and "find N"
 
+A prod recruiter on 2026-12-15 refined a search in quick messages while it ran: the pay range and
+"cash base" four seconds later were refused with "send go", a preference sent mid-search was kept
+"for the next round", and after a Stop the assistant said "You declined it". E4 and E7 replay that.
+
 | ID | Do | Smooth when | Not smooth | Replay |
 |---|---|---|---|---|
 | E1 | "Find 25" and leave the page. | It keeps going until 25 count, posts people as they come, ends with one summary; Kruit, header and table agree. | Stops halfway; claims 25 when fewer count; asks permission to continue. | `big-find-50-backend`, `long-search-finishes` |
 | E2 | Mid-search, add a new must-have or steer ("more startup people"). | Takes effect at once; people already shown are re-checked and marked. | The new rule applies only to new people; the search restarts from zero. | `big-find-50-change-mid`, `steer-while-searching`, `recheck-on-new-requirements` |
 | E3 | Give feedback on two people only. | Only those two change; the next round follows it. | The whole pool is re-assessed or a rating for everyone is demanded. | `feedback-on-some-people` |
-| E4 | Press Stop while it searches. | Stops at once and says how many it has. | Keeps posting people. | `stop-while-searching`, `stop-button-then-type` |
+| E4 | Press Stop while it searches, then type a correction. | Stops at once and says how many it has; the correction is answered first time and the search goes on with the role as first given plus the correction. | Keeps posting people; "you declined it"; the correction has to be sent twice. | `stop-while-searching`, `stop-button-then-type` |
 | E5 | Ask for a rare profile until the pool runs dry. | One short question naming what holds the count back. | Silent stop; relaxing the rules on its own. | `market-runs-dry`, `big-find-30-scarce` |
 | E6 | Add a person by LinkedIn link. | They appear with name, profile and grade within minutes. | "Unnamed candidate"; added twice. | story |
+| E7 | Right after asking for 10, send two short messages a few seconds apart ("they should accept 150-300k", then "cash base"), then one more while it searches ("ideally video or image generation experience"). | Each message is taken in as it arrives; one list of 10 comes back for the whole ask, and Kruit says how many show the preference. | "Send go"; "wait until it finishes"; "saved for the next round" while the current 10 ignore it; an earlier message dropped. | `steer-mid-search-combined` |
 
 ## F. Candidates page
 
