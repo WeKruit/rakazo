@@ -69,6 +69,7 @@ const COMPANY_SUMMARY = {
     type: "object",
     required: ["industry", "what_it_does"],
     properties: {
+      name: { type: "string", description: "The organization's own name, as it writes it" },
       industry: { type: "string", description: "The organization's industry, in a few words" },
       website: { type: "string", description: "The organization's official website URL" },
       what_it_does: { type: "string", description: "One sentence on what the organization does" },
