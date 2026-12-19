@@ -128,7 +128,9 @@ describe("recruiting tool budget", () => {
       // with room for #2571's reply_options (+105 on the merged tree).
       // +800 (12-18): recruiting_role client reads and saves the role's client company context,
       // the Company context page's same write (user 12-18: one interface for page and agent).
-      expect(chars).toBeLessThanOrEqual(103_300);
+      // +80 (12-19): recruiting_role client company files the role under its client by name, the
+      // role menu's Client write (user 12-19: every role grouped under its company).
+      expect(chars).toBeLessThanOrEqual(103_380);
     },
   );
 });
