@@ -10,7 +10,7 @@ import {
   sessionDriveJob,
 } from "@rakazo/adapter-kit";
 import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { archiveIdleTestRoles, Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { PoolClient } from "pg";
 import { reconcileApprovalVerifications } from "./approval-verification.js";
@@ -39,6 +39,8 @@ const SEARCH_WAIT_REARM_MS = 2 * 60_000;
 const INTERVIEW_ENDED_CHECK_MS = 2 * 60_000;
 /** How often the reply safety net's interval is looked up. */
 const REPLY_SAFETY_NET_CHECK_MS = 5 * 60_000;
+/** Test roles under WeKruit idle seven days are archived once a day (user card 12-19). */
+const TEST_ROLE_ARCHIVE_CHECK_MS = 24 * 60 * 60_000;
 /** A child job's end is first left to its run's own hook; the sweep picks up one it missed. */
 const CHILD_JOB_HOOK_GRACE_MS = 2 * 60_000;
 // Two keys give Rakazo's lock a namespace without relying on a hash that might collide
@@ -178,6 +180,7 @@ export function createJobReconciler(
   let checkinsOfferedAt = 0;
   let safetyNetCheckedAt = 0;
   let interviewsCheckedAt = 0;
+  let testRolesCheckedAt = 0;
   // Alerts run on their own timer, beside the pass: a hung probe must not delay recovery work,
   // and a pass that never ends must still be reported.
   let alertTimer: ReturnType<typeof setInterval> | undefined;
@@ -283,6 +286,17 @@ export function createJobReconciler(
           }
         } catch (error) {
           getLogger().error("reply check-in sweep", error);
+        }
+      }
+      if (stopped) return;
+      if (now.getTime() - testRolesCheckedAt >= TEST_ROLE_ARCHIVE_CHECK_MS) {
+        testRolesCheckedAt = now.getTime();
+        try {
+          const swept = await archiveIdleTestRoles(deps.prisma, now);
+          if (swept.archived.length || swept.failed.length)
+            getLogger().info("idle test roles archived", swept);
+        } catch (error) {
+          getLogger().error("idle test role archive", error);
         }
       }
       if (stopped) return;
