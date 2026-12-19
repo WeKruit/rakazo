@@ -745,3 +745,5 @@ that repeats into the existing line instead of adding another.
 
 - 2026-12-18: the role's Email drafts page reused the developer sequence editor, so recruiters saw the sending address, a mailbox picker and variable chips, and the page read said "read-only" whenever the role's emails were per-person or on a non-preset schedule. Rule: a recruiter page shows only what the recruiter may change, and the page read must come from the same reading the agent uses (savedRoleEmails), never a narrower editor-only path.
 - 2026-12-18: the role's emails were put on a page of their own and the recruiter's own sending address showed in mail From/To lines and list rows, though the user had said recruiters never see addresses. Rule: a "never show X" decision is applied to every screen that prints X in the same change (grep the field), not only the page the complaint named.
+
+- 2026-12-18: A sentence asking the model to think after tool results (#2578) did not stop English self-notes after a tool error (0/2 on stage): notes written after a tool result are working notes, so the chat shows only the opening line and the final answer; don't steer what the display should decide.
