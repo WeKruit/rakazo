@@ -6,11 +6,10 @@ import {
   type PrismaClient,
 } from "@rakazo/db";
 
-import { unfiledCorrespondence } from "./candidate-mail-disposition.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
 
 type ConnectBlock = ReturnType<typeof connectAskBlock>;
-/** roleId: the role conversation asking; its unfiled correspondence holds the card (see below). */
+/** roleId: the role conversation asking. */
 type Scope = { spaceId: string; userId: string; botId: string; threadId: string; roleId?: string };
 
 const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -136,17 +135,6 @@ export async function requestConnection(
   };
   const existing = await existingCard();
   if (existing) return existing;
-  // The card holds this conversation until the recruiter answers it, so an email this role was
-  // given is filed first; otherwise its materials wait behind the card.
-  const [unfiled] = scope.roleId
-    ? await unfiledCorrespondence(prisma, scope, scope.roleId, null)
-    : [];
-  if (unfiled)
-    return {
-      error:
-        `${unfiled.sender}'s email ${unfiled.providerMessageId}${unfiled.messageAt ? ` of ${unfiled.messageAt.toISOString()}` : ""} ` +
-        "has no filing decision (recruiting_notes resolve_mail_materials). A Connect card holds this conversation until the recruiter answers it. No card was shown.",
-    };
   const shown = await pause(
     connectAskBlock({
       serverId,
