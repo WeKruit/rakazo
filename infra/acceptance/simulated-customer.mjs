@@ -603,6 +603,13 @@ async function routinesOf(rpc, group) {
   return [...found.values()].map(({ name, prompt, crons, enabled, nextRunAt, timezone }) =>
     ({ name, prompt, crons, enabled, nextRunAt, timezone }));
 }
+/** Whether any campaign in the records has a queued first email and nothing sent yet. */
+function queuedUnsent(value) {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some(queuedUnsent);
+  if (value.queuedFirstEmail && !value.sent) return true;
+  return Object.values(value).some(queuedUnsent);
+}
 async function records(rpc, since, before) {
   const now = await campaigns(rpc);
   const roles = [];
@@ -1924,6 +1931,11 @@ async function play(journey, label, owner, mailbox, out) {
     // A candidate's mail starts its own role turn, also one that lands after the last move: let
     // it finish, so the transcript shows what the recruiter is told about it.
     if (turns.some((turn) => turn.candidateMail?.length)) await settle(rpc, { quietMs: 30_000, limitMs: 4 * 60_000 });
+    // An approved first email the provider has queued goes out within about 15 minutes; a goal that
+    // asks for actual delivery is judged on the mail that went out, so wait for it (stage 12-19:
+    // the Noah story's mail reached the inbox 3 minutes after the play ended).
+    for (const end = Date.now() + 15 * 60_000; Date.now() < end && queuedUnsent(await records(rpc, startedAt, before)); )
+      await sleep(30_000);
     // Keep the recruiter's departure and any later worker effect as separate observations.
     const leftAt = new Date().toISOString();
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);
