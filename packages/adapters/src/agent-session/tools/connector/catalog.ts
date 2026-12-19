@@ -423,6 +423,7 @@ function sendDefinition(
         call,
         tool.route?.toolName,
         prepared?.display,
+        args,
       );
       if (unsupported) throw new Error(unsupported);
       // A calendar invitation's text is reviewed for the candidate's sharing limits before its
