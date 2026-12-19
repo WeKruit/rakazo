@@ -19,21 +19,6 @@ import { recruitingRoundDelivery } from "../../turn-end-guard.js";
  * the role's turn ends, so a batch saved while the role's run was queued is posted at its end.
  */
 export async function postPeopleBeyondTarget(deps: PostDeps, scope: PostScope, wait = POST_RETRY_MS) {
-  // One list holds at most RECRUITING_ROUND_MAX_PEOPLE people, so every person waiting is posted
-  // now, list after list, before the caller wakes the role (prod Creatify 12-18: one list of 50 per
-  // save left 117 counted people out of the chat after the search ended, and the role, reading
-  // while the lists landed, said 83 were posted when 183 were). Each list re-reads the request, so
-  // it stops when nobody is left or the room before the review is full. Returns how many were posted.
-  let posted = 0;
-  for (let list = 0; list < MAX_LISTS_PER_CALL; list += 1) {
-    const people = await postWithRetry(deps, scope, wait);
-    if (!people) break;
-    posted += people;
-  }
-  return posted;
-}
-
-async function postWithRetry(deps: PostDeps, scope: PostScope, wait: number) {
   // A failed post never fails the save that called it. It is tried again at once: the role's run it
   // used can end between being read and the save (round AK 12-10: "Resource not found" on the last
   // save of a search, with no later save or turn end, left two verified people unposted).
@@ -51,8 +36,6 @@ async function postWithRetry(deps: PostDeps, scope: PostScope, wait: number) {
 }
 
 const POST_ATTEMPTS = 3;
-/** A deadlock bound, not a cap on people: 40 lists of 50 is 2,000 people from one save. */
-const MAX_LISTS_PER_CALL = 40;
 const POST_RETRY_MS = 1_000;
 
 type PostDeps = { prisma: PrismaClient; notify?: ThreadEvents["notify"] };
