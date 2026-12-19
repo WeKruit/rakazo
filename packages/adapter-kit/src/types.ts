@@ -24,6 +24,8 @@ export interface AdapterContext {
   schedulingConfirmationEffectId?: string;
   /** Reviewed queue content; checked inside the same campaign lock as edits and dispatch. */
   sendNowRevision?: string;
+  /** Trusted: the recruiter wrote these emails on the role's page; never a tool argument. */
+  recruiterWrittenEmails?: boolean;
   /** Trusted native approval for creating/selecting a sending identity; never an RPC/tool argument. */
   senderConfirmationEffectId?: string;
   /** Opaque fence for releasing a graphical screen without tearing down its replacement. */

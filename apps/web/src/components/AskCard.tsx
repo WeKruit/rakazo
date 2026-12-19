@@ -517,6 +517,35 @@ function QuestionAskCard({
             // An email waiting to go out reads as written, quoted, with who it is for.
             <div className="space-y-3">
               <EmailPreview emails={quoted} />
+              {block.emailFacts?.length ? (
+                // Each fact the emails state, beside the saved words it was checked against.
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-muted-foreground">
+                    <Plural
+                      value={block.emailFacts.length}
+                      one="Where # fact comes from"
+                      other="Where # facts come from"
+                    />
+                  </summary>
+                  <ul className="mt-2 space-y-2">
+                    {block.emailFacts.map((fact, index) => (
+                      <li key={index} className="min-w-0 [overflow-wrap:anywhere]">
+                        <span>{fact.claim}</span>
+                        <span className="block text-[13px] text-muted-foreground">
+                          {fact.source === "role"
+                            ? t`Job brief`
+                            : fact.source === "company"
+                              ? t`Company`
+                              : t`You said`}
+                          {" · “"}
+                          {fact.quote}
+                          {"”"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
               {unquoted > 0 ? (
                 <p className="text-[13px] text-muted-foreground">
                   <Plural
