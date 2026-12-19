@@ -345,6 +345,15 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       expect(result).toMatchObject({ roleId, shortlisted: true, candidateKey });
       expect(await apply()).toEqual(result);
     }
+    // People put into the role's email land on its shortlist through the same write.
+    await recruiting.setRecruitingCandidateShortlist(prisma, actor, {
+      threadId, roleId, candidateKey: "contact:noah@example.test", shortlisted: false,
+      expectedRevision: (await recruiting.readRoleDecisionPeople(prisma, actor, roleId, ["contact:noah@example.test"]))[0]!.revision,
+    });
+    expect(await recruiting.shortlistRolePeopleForEmail(prisma, actor, {
+      runId, roleId, candidateKeys: ["contact:noah@example.test", "not-in-role"],
+    })).toMatchObject({ shortlisted: ["contact:noah@example.test"], notShortlisted: [{ candidateKey: "not-in-role" }] });
+    expect((await recruiting.readRoleDecisionPeople(prisma, actor, roleId, ["contact:noah@example.test"]))[0]?.shortlisted).toBe(true);
     expect(
       await prisma.recruitingCandidate.count({
         where: { roleId, contactEmail: "adam@example.test" },
