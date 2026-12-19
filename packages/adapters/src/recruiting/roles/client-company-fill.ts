@@ -26,12 +26,11 @@ function summary(page: Record<string, unknown> | undefined) {
   }
 }
 
-/** A company name as an identity: case, punctuation and a legal suffix (Inc, LLC…) aside. */
+/** A company name as an identity: case and punctuation aside. */
 function identity(name: string) {
   return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s(inc|llc|ltd|limited|corp|corporation|co|gmbh)$/, "")
     .trim();
 }
 
