@@ -51,10 +51,12 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
     await close();
   });
 
-  const keys = Array.from({ length: 17 }, (_, i) => `linkedin:/in/beyond-${i}`);
+  const personKeys = (people: number) => Array.from({ length: people }, (_, i) => `linkedin:/in/beyond-${i}`);
+  const keys = personKeys(17);
 
-  /** A role asked for `target`, with 17 confirmed people in Results and `shown` listed in chat. */
-  async function role(target: number, shown: number[]) {
+  /** A role asked for `target`, with `people` confirmed people in Results and `shown` listed in chat. */
+  async function role(target: number, shown: number[], people = 17) {
+    const keys = personKeys(people);
     const group = await prisma.chatGroup.create({
       data: { spaceId, userId, name: "Role search", members: { create: { botId } } },
     });
@@ -265,6 +267,18 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
     },
     30_000,
   );
+
+  // Prod Creatify 12-18: asked for the 326 counted people, the only export wrote all 631 saved.
+  it("exports exactly the people the one count credits to the request", async () => {
+    const f = await role(10, [10], 25);
+    await prisma.recruitingCandidate.create({ data: { roleId: f.roleId, candidateKey: "linkedin:/in/saved-not-verified" } });
+    const counted = (await readRoleState(prisma, actor, f.roleId))!.counted;
+    expect(counted).toBe(25);
+    const file = await recruiting.recruitingClientHandoff(prisma, actor, { roleId: f.roleId, counted: true });
+    expect(file.items).toHaveLength(counted);
+    expect(file.items.map((row) => row.candidateKey)).not.toContain("linkedin:/in/saved-not-verified");
+    expect(file.items.every((row) => "grade" in row)).toBe(true);
+  }, 60_000);
 
   it("marks a refused post failed and posts on the retry under the same record", async () => {
     const f = await role(10, []);
