@@ -150,7 +150,8 @@ const Lead = z.strictObject({
 });
 const AddLeadsInput = z.strictObject({
   campaign_id: Uuid,
-  leads: z.array(Lead).min(1).max(100),
+  // The mail service's own limit per add (POST /api/v2/leads/add: up to 1000 leads).
+  leads: z.array(Lead).min(1).max(1000),
   skip_if_in_workspace: z.boolean().default(false),
 });
 const ListLeadsInput = z.strictObject({
@@ -194,7 +195,7 @@ export const RoleId = z
   .max(100)
   .optional()
   .describe("Recruiting role id; omit inside a role conversation (its linked role is used).");
-const Recipients = z.array(z.string().trim().min(1).max(254)).min(1).max(100).optional();
+const Recipients = z.array(z.string().trim().min(1).max(254)).min(1).max(1000).optional();
 const ActivateCampaignInput = z.strictObject({
   campaign_id: Uuid.optional().describe(
     "Omit inside a role conversation to activate the role's own campaign (created if needed).",
@@ -280,10 +281,10 @@ const AddShortlistLeadsInput = z.strictObject({
       }),
     )
     .min(1)
-    .max(100),
+    .max(1000),
   also_contacted_by_other_roles: z
     .array(z.string().min(1).max(500))
-    .max(100)
+    .max(1000)
     .optional()
     .describe(
       "candidate_keys of people another of this account's roles already has in its email, whom the recruiter asked to email for this role too. Leave out otherwise: such people are skipped (alreadyInOtherCampaign). The send card names the role that emailed them before.",
@@ -3275,6 +3276,11 @@ async function sendCampaign(
       senders = Array.isArray(campaign.email_list) ? campaign.email_list : [];
       if (senders.length !== 1 || senders[0] !== bound.binding.eaccount)
         throw new Error("The confirmed sending address was not saved for this role.");
+    }
+    if (!senders.length) {
+      // No role address yet: any ready address of the account carries the approved send.
+      campaign = await spreadOverAccountSenders(prisma, rest, context, campaign);
+      senders = Array.isArray(campaign.email_list) ? campaign.email_list : [];
     }
     if (!senders.length || senders.some((email) => typeof email !== "string"))
       throw new Error("Choose this account's confirmed sending address before sending.");

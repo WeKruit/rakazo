@@ -182,11 +182,11 @@ export function recordTools(
       }
       const roleId = turn.thread.activeRecruitingRoleId;
       if (roleId && (input.operation === "create" || input.operation === "list")) {
-        if (input.roleId && input.roleId !== roleId)
-          throw new Error("Open the selected role to read or write its candidate notes.");
+        // A note for another of this account's roles is written there directly (the service checks
+        // the role is the account's own); this conversation's role is the default.
         const result = await executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, {
           ...input,
-          roleId,
+          roleId: input.roleId ?? roleId,
         });
         if (deps.webOrigin && turn.thread.groupId) {
           const notesPage = (note: { id: string; candidateKey: string }) => {

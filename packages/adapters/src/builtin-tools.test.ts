@@ -134,7 +134,8 @@ describe("recruiting tool budget", () => {
       // company that no record or web search gave (user 12-18/12-19: search first, then flag).
       // +140 (12-19): recruiting_role says how a must-have the recruiter stressed is cited; one
       // without it is saved as preferred (user 12-19: only stressed requirements exclude people).
-      expect(chars).toBeLessThanOrEqual(103_740);
+      // +20 (12-19): role_open says an ambiguous role is acted on in the most likely one (no blocks).
+      expect(chars).toBeLessThanOrEqual(103_760);
     },
   );
 });
