@@ -271,6 +271,17 @@ suite("personal skill publication in the recruiter's role conversations", () => 
     expect(skill.content).toContain(proposed.id);
     expect(skill.roleScope).toEqual({ kind: "all" });
     await prisma.run.update({ where: { id: run.id }, data: { sourceMessageId: original.id } });
+    // The agent saves a procedure it worked out itself; its words need not be the recruiter's
+    // (user 12-19 16:27), while a routine or candidate-mail run below is still refused.
+    const authored = {
+      operation: "author",
+      sourceQuote: "Email the Seattle ones now.",
+      name: "Send to a named subset",
+      description: "Email a subset the recruiter names",
+      body: "Resolve the people, then one send card.",
+      roleScope: { kind: "all" },
+    };
+    expect(await tool.run(authored, call)).toMatchObject({ revision: 1 });
     const mutate = {
       operation: "update",
       sourceQuote,
