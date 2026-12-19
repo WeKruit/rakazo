@@ -1,5 +1,6 @@
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
+import type { InstantlySentNotice } from "@rakazo/adapter-kit";
 
 const Nonblank = z.string().refine((value) => value.trim().length > 0);
 const Header = Nonblank.refine((value) => !/[\r\n\0]/.test(value));
@@ -136,6 +137,35 @@ export function readInstantlyReplyRequest(args: unknown): InstantlyReplyRequest 
 export function readInstantlyEmail(payload: unknown): InstantlyEmail | null {
   const parsed = Email.safeParse(payload);
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The sent email an `email_sent` webhook delivery carried, as the email the per-email read
+ * returns. The delivery has no Message-ID header or provider thread; a later read of the
+ * campaign fills those in on the same stored row.
+ */
+export function instantlySentNoticeEmail(
+  notice: InstantlySentNotice,
+  emailId: string,
+  campaignId: string,
+): InstantlyEmail {
+  return {
+    id: emailId,
+    timestamp_created: notice.sentAt,
+    timestamp_email: notice.sentAt,
+    message_id: "",
+    subject: notice.subject,
+    from_address_email: notice.eaccount,
+    to_address_email_list: notice.to,
+    body: {
+      ...(notice.text ? { text: notice.text } : {}),
+      ...(notice.html ? { html: notice.html } : {}),
+    },
+    organization_id: notice.workspace,
+    campaign_id: campaignId,
+    eaccount: notice.eaccount,
+    ue_type: 1,
+  };
 }
 
 export function readInstantlyEmailPage(payload: unknown): InstantlyEmailPage | null {
