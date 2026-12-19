@@ -182,11 +182,16 @@ export function recordTools(
       }
       const roleId = turn.thread.activeRecruitingRoleId;
       if (roleId && (input.operation === "create" || input.operation === "list")) {
+<<<<<<< HEAD
         if (input.roleId && input.roleId !== roleId)
           throw new Error("That role's notes are read and written in its own conversation; Kruit hands the request to it.");
+=======
+        // A note for another of this account's roles is written there directly (the service checks
+        // the role is the account's own); this conversation's role is the default.
+>>>>>>> 5599da0c7efe3ee51cab8124f96d59db68b22715
         const result = await executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, {
           ...input,
-          roleId,
+          roleId: input.roleId ?? roleId,
         });
         if (deps.webOrigin && turn.thread.groupId) {
           const notesPage = (note: { id: string; candidateKey: string }) => {
