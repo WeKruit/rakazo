@@ -63,6 +63,11 @@ export interface RunFacts {
   roleState?: unknown;
   /** The recruiter's own connections and how this account's emails go out, from its records. */
   connections?: RecruiterConnections;
+  /**
+   * Every message the recruiter typed in this conversation, oldest first, so their words and
+   * decisions reach each turn whole and survive a compaction (user 12-19: pass the full context).
+   */
+  recruiterWords?: { at: Date; text: string }[];
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
   unread: string[];
 }
@@ -257,6 +262,13 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       lines.push("Search progress describes only the search request. Saved people, selected recipients and confirmed sends are distinct.");
     } else lines.push("No open role conversations were found in this scope.");
   }
+  if (facts.recruiterWords?.length)
+    lines.push(
+      "The recruiter's own messages in this conversation, oldest first:",
+      ...facts.recruiterWords.map(
+        (word) => `- ${formatPostedAt(word.at, facts.timeZone)}: ${JSON.stringify(word.text).replace(/</g, "\\u003c")}`,
+      ),
+    );
   if (facts.roleState !== undefined)
     lines.push(
       "This role's state when this run started (request_state reads it again later):",
@@ -523,6 +535,9 @@ export async function loadRunFacts(
   ]);
   const connections = await connectionsRead;
   const roleState = await roleStateRead;
+  const recruiterWords = scope.recruiting
+    ? await attempt("the recruiter's messages here", () => readRecruiterWords(deps.prisma, scope.threadId), [])
+    : [];
   // The account's own sending addresses read as their sender names, as on cards and tool results:
   // the agent never sees which address sends (maintainer decision 2026-12-18; stage 12-19 run
   // facts listed every stored message "from" the sending address).
@@ -563,8 +578,40 @@ export async function loadRunFacts(
     ...(roleMail ? { roleMail: named(roleMail) } : {}),
     ...(recruiterMailHistory ? { recruiterMailHistory: named(recruiterMailHistory) } : {}),
     ...(connections ? { connections } : {}),
+    ...(recruiterWords.length ? { recruiterWords } : {}),
     unread,
   };
+}
+
+/** Recruiter messages kept per run, newest kept when there are more (about 25k characters). */
+const RECRUITER_WORDS_CHARS = 25_000;
+
+/** What the recruiter typed in this conversation, oldest first; the newest are kept within the bound. */
+async function readRecruiterWords(prisma: RunFactsDeps["prisma"], threadId: string) {
+  const rows = await prisma.message.findMany({
+    where: { threadId, role: "user" },
+    orderBy: { seq: "desc" },
+    take: 500,
+    select: { blocks: true, createdAt: true },
+  });
+  const words: { at: Date; text: string }[] = [];
+  let size = 0;
+  for (const row of rows) {
+    const text = (Array.isArray(row.blocks) ? row.blocks : [])
+      .flatMap((block) =>
+        block && typeof block === "object" && (block as { kind?: unknown }).kind === "text" &&
+        typeof (block as { text?: unknown }).text === "string" && !(block as { internal?: unknown }).internal
+          ? [(block as { text: string }).text.trim()]
+          : [],
+      )
+      .filter(Boolean)
+      .join("\n\n");
+    if (!text) continue;
+    if (size + text.length > RECRUITER_WORDS_CHARS && words.length) break;
+    size += text.length;
+    words.push({ at: row.createdAt, text });
+  }
+  return words.reverse();
 }
 
 /** The account's own Gmail and Google Calendar rows (a stored credential is connected) and its send route. */

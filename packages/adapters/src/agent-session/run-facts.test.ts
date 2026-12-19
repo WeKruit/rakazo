@@ -503,6 +503,13 @@ describe("run facts", () => {
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
   });
 
+  it("carries what the recruiter typed in this conversation into every run", async () => {
+    const deps = fakeDeps({ inputs: [person("a")], recentLocale: "en" });
+    const text = runFactsText(await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal));
+    expect(text).toContain("The recruiter's own messages in this conversation, oldest first:");
+    expect(text).toMatch(/- .*: "hi"/);
+  });
+
   it("names the account's own sending addresses by their sender name in the stored mail headers", async () => {
     // Stage 12-19: every header the run facts listed was "from" the sending address.
     const deps = fakeDeps({ inputs: [person("a")], mailboxes: 1 });
