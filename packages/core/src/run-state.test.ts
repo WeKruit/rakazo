@@ -5,9 +5,6 @@ import {
   canTransition,
   isBackgroundRunTrigger,
   isConversationalRun,
-  RUN_COST_LIMIT_USD,
-  RUN_WALL_CLOCK_LIMIT_MS,
-  runBudgetExceeded,
 } from "./run-state.js";
 
 describe("run state machine", () => {
@@ -53,17 +50,6 @@ describe("run state machine", () => {
           expect(canTransition(from, to)).toBe(false);
         },
       ),
-    );
-  });
-});
-
-describe("run budget guardrails", () => {
-  it("names the first limit crossed and stays quiet under both", () => {
-    expect(runBudgetExceeded({ costUsd: RUN_COST_LIMIT_USD - 0.01, elapsedMs: 0 })).toBeNull();
-    expect(runBudgetExceeded({ costUsd: RUN_COST_LIMIT_USD, elapsedMs: 0 })).toBe("cost");
-    expect(runBudgetExceeded({ costUsd: 0, elapsedMs: RUN_WALL_CLOCK_LIMIT_MS })).toBe("time");
-    expect(runBudgetExceeded({ costUsd: 1, elapsedMs: 1 }, { costUsd: 1, wallClockMs: 1 })).toBe(
-      "cost",
     );
   });
 });

@@ -1753,7 +1753,8 @@ describe("session guardrails", () => {
     expect(ofType(host.events, "run_start")).toHaveLength(2);
   });
 
-  // R5 (E28): a run past its spending limit starts no more tools and says so in its own reply.
+  // 12-19 (no blocks on the recruiter): a run's spend never stops its tools; only the account's
+  // monthly cap refuses paid calls (tool-checks.ts).
   const overLimitRun = async (third: FauxResponseStep) => {
     const { faux, models, model } = fauxModels();
     const seen: string[][] = [];
@@ -1765,7 +1766,6 @@ describe("session guardrails", () => {
       },
       third,
     ]);
-    const limits: unknown[] = [];
     const inputs = memoryInputs();
     let host: HostHandle;
     // A paid lookup's cost recorded against the running operation.
@@ -1788,41 +1788,21 @@ describe("session guardrails", () => {
       startHost({
         openSession: memorySessions(),
         inputs,
-        config: simpleConfig(models, model, [lookup], {
-          runLimits: { costUsd: 1, wallClockMs: 60_000 },
-          onRunLimit: (fact) => limits.push(fact),
-        }),
+        config: simpleConfig(models, model, [lookup]),
       }),
     );
     inputs.submit("message", "search everything");
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    return { host, lookup, limits, seen };
+    return { host, lookup, seen };
   };
 
-  it("spend over limit refuses the run's next tools and lets it answer", async () => {
-    const { host, lookup, limits, seen } = await overLimitRun(
-      fauxAssistantMessage("Paused at the limit; 2 still to find. Continue?"),
-    );
-    expect(lookup.calls).toHaveLength(1);
+  it("a run that has spent a lot keeps running the tools it calls", async () => {
+    const { host, lookup, seen } = await overLimitRun(fauxAssistantMessage("Found 6."));
+    expect(lookup.calls).toHaveLength(2);
     expect(seen[0]).toEqual(["found 3"]);
     expect(ofType(host.events, "run_end")[0]?.status).not.toBe("aborted");
-    expect(JSON.stringify(lastReply(host.events))).toContain("2 still to find. Continue?");
-    expect(limits).toEqual([
-      expect.objectContaining({ limit: "cost", costUsd: 2, aborted: false }),
-    ]);
-  });
-
-  it("a run that keeps calling tools a turn after the limit is aborted", async () => {
-    const { host, lookup, limits } = await overLimitRun(
-      fauxAssistantMessage(fauxToolCall("lookup", {})),
-    );
-    expect(lookup.calls).toHaveLength(1);
-    expect(ofType(host.events, "run_end")[0]?.status).toBe("aborted");
-    expect(limits).toEqual([
-      expect.objectContaining({ limit: "cost", aborted: false }),
-      expect.objectContaining({ limit: "cost", aborted: true }),
-    ]);
+    expect(JSON.stringify(lastReply(host.events))).toContain("Found 6.");
   });
 });
 

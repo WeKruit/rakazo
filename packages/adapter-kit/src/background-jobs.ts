@@ -91,6 +91,15 @@ const payloadSchemas = {
   }),
   "thread.reply_check": z.object({ threadId: z.string().min(1) }),
   "user_message.flag": z.object({ messageId: z.string().min(1) }),
+  "admin_flag.missing_company_info": z.object({
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    threadId: z.string().min(1),
+    roleId: z.string().min(1),
+    roleTitle: z.string().optional(),
+    company: z.string().nullable().optional(),
+    missing: z.array(z.string()).min(1),
+  }),
   "notification.retry": z.object({
     runId: z.string().min(1),
     message: z.object({
@@ -423,6 +432,22 @@ export function userMessageFlagJob(messageId: string): BackgroundJob {
     name: "user_message.flag",
     payload: { messageId },
     replaceKey: `user_message.flag:${messageId}`,
+    keepExisting: true,
+  };
+}
+
+/**
+ * The team's flag for company facts a role's emails need and nobody found, raised by the worker
+ * (admin_flags is server-only); one per role and set of missing items.
+ */
+export function missingCompanyInfoJob(
+  payload: BackgroundJobPayloads["admin_flag.missing_company_info"],
+): BackgroundJob {
+  const missing = [...new Set(payload.missing.map((item) => item.trim()).filter(Boolean))].sort();
+  return {
+    name: "admin_flag.missing_company_info",
+    payload: { ...payload, missing },
+    replaceKey: `admin_flag.missing_company_info:${payload.roleId}:${missing.join("|")}`,
     keepExisting: true,
   };
 }
