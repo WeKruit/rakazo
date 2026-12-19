@@ -14,6 +14,7 @@ import type { BuiltinServices } from "./builtin/services.js";
 import { createSendConfirmation } from "./confirmation.js";
 import type { ConnectorCatalogDeps } from "./connector/catalog.js";
 import { connectorCatalog, createConnectorSend } from "./connector/catalog.js";
+import { emailFactFindings } from "./connector/email-fact-review.js";
 import { createReplySteps } from "./connector-reply.js";
 import { connectorReadArgs, connectorReadDone } from "./connector-steps.js";
 import type { ToolCall } from "./contract.js";
@@ -57,7 +58,6 @@ export function createSessionRunner(
     effects,
     context: adapterContext,
     secrets: deps.secrets,
-    ...(deps.judge ? { judge: deps.judge } : {}),
   });
   const recruitingDeps = {
     readAccountSpend,
@@ -111,8 +111,11 @@ export function createSessionRunner(
         async afterInternal(call, write) {
           if (write.tool.route?.toolName !== "native_instantly_ensure_role_campaign") return write.result;
           const shown = await showSavedRoleEmails(recruitingDeps, call, write.args, write.result);
-          return shown && write.result && typeof write.result === "object" && !Array.isArray(write.result)
-            ? ({ ...write.result, shownInChat: shown } as JsonValue)
+          // What the saved emails say that no record states, as a fact for the role (never a stop).
+          const steps = Array.isArray(write.args.steps) ? (write.args.steps as Record<string, unknown>[]) : [];
+          const facts = steps.length ? await emailFactFindings(deps, call, steps).catch(() => undefined) : undefined;
+          return (shown || facts) && write.result && typeof write.result === "object" && !Array.isArray(write.result)
+            ? ({ ...write.result, ...(shown ? { shownInChat: shown } : {}), ...facts } as JsonValue)
             : write.result;
         },
       }
