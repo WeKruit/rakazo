@@ -71,53 +71,68 @@ function waitedOn(block: MessageBlock): boolean {
 }
 
 /**
- * A message the person typed answers the held-open questions posted before it (Claude Code
- * AskUserQuestion takes typed text as the answer; here the agent kept working, so the message
- * itself reaches the agent as usual). The card records the typed words. Returns the last event's
- * seq, or null when no card changed. The caller holds the thread lock.
+ * The held-open questions the agent says the recruiter's message answered: the agent reads the
+ * message and names the cards in its structured reply (claude-reply-choice.ts); only those close,
+ * recording the words the recruiter typed (Claude Code AskUserQuestion takes typed text as the
+ * answer). A message that answers none closes none. Returns the last event's seq, or null when no
+ * card changed.
  */
-export async function answerHeldOpenCardsInTransaction(
-  tx: Prisma.TransactionClient,
-  input: { spaceId: string; threadId: string; text: string; beforeSeq: number },
+export async function answerHeldOpenQuestions(
+  prisma: Pick<PrismaClient, "$transaction">,
+  key: { spaceId: string; threadId: string },
+  input: { cardIds: readonly string[]; messageId: string },
 ): Promise<number | null> {
-  const text = input.text.trim();
-  if (!text) return null;
-  const cards = await tx.message.findMany({
-    where: {
-      threadId: input.threadId,
-      role: "bot",
-      seq: { lt: input.beforeSeq },
-      blocks: { array_contains: [{ kind: "ask", heldOpen: true, status: "pending" }] },
-    },
-    select: { id: true, botId: true, runId: true, blocks: true },
-  });
-  let seq: number | null = null;
-  for (const card of cards) {
-    const parsed = MessageBlockSchema.array().safeParse(card.blocks);
-    if (!parsed.success || !card.botId) continue;
-    let changed = false;
-    const blocks: MessageBlock[] = parsed.data.map((block) => {
-      if (block.kind !== "ask" || !block.heldOpen || !isOpenAskBlock(block)) return block;
-      const answer = closedAskAnswer(block, text);
-      if (!answer) return block;
-      changed = true;
-      return { ...block, status: "answered" as const, answer: answer.recorded, answeredInChat: true as const };
+  if (!input.cardIds.length) return null;
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR NO KEY UPDATE`;
+    const typed = await tx.message.findFirst({
+      where: { id: input.messageId, threadId: key.threadId, role: "user" },
+      select: { blocks: true },
     });
-    if (!changed) continue;
-    await tx.message.update({ where: { id: card.id }, data: { blocks } });
-    seq = (
-      await appendEventInTransaction(tx, {
-        spaceId: input.spaceId,
-        threadId: input.threadId,
-        botId: card.botId,
-        type: "thread.message.updated",
-        runId: card.runId ?? undefined,
-        allowCancelledRun: true,
-        payload: { messageId: card.id, role: "bot", blocks },
-      })
-    ).seq;
-  }
-  return seq;
+    const typedBlocks = typed ? MessageBlockSchema.array().safeParse(typed.blocks) : null;
+    const text = typedBlocks?.success
+      ? typedBlocks.data
+          .flatMap((block) => (block.kind === "text" && block.text.trim() ? [block.text.trim()] : []))
+          .join("\n\n")
+      : "";
+    if (!text) return null;
+    const cards = await tx.message.findMany({
+      where: {
+        id: { in: [...input.cardIds] },
+        threadId: key.threadId,
+        role: "bot",
+        blocks: { array_contains: [{ kind: "ask", heldOpen: true, status: "pending" }] },
+      },
+      select: { id: true, botId: true, runId: true, blocks: true },
+    });
+    let seq: number | null = null;
+    for (const card of cards) {
+      const parsed = MessageBlockSchema.array().safeParse(card.blocks);
+      if (!parsed.success || !card.botId) continue;
+      let changed = false;
+      const blocks: MessageBlock[] = parsed.data.map((block) => {
+        if (block.kind !== "ask" || !block.heldOpen || !isOpenAskBlock(block)) return block;
+        const answer = closedAskAnswer(block, text);
+        if (!answer) return block;
+        changed = true;
+        return { ...block, status: "answered" as const, answer: answer.recorded, answeredInChat: true as const };
+      });
+      if (!changed) continue;
+      await tx.message.update({ where: { id: card.id }, data: { blocks } });
+      seq = (
+        await appendEventInTransaction(tx, {
+          spaceId: key.spaceId,
+          threadId: key.threadId,
+          botId: card.botId,
+          type: "thread.message.updated",
+          runId: card.runId ?? undefined,
+          allowCancelledRun: true,
+          payload: { messageId: card.id, role: "bot", blocks },
+        })
+      ).seq;
+    }
+    return seq;
+  });
 }
 
 /**
@@ -232,7 +247,7 @@ export async function waitingCardBlocks(
 export async function heldOpenQuestions(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-): Promise<{ text: string; postedAt: Date }[]> {
+): Promise<{ id: string; text: string; postedAt: Date }[]> {
   const cards = await prisma.message.findMany({
     where: {
       threadId,
@@ -241,14 +256,14 @@ export async function heldOpenQuestions(
     },
     orderBy: { seq: "asc" },
     take: 10,
-    select: { blocks: true, createdAt: true },
+    select: { id: true, blocks: true, createdAt: true },
   });
   return cards.flatMap((card) => {
     const parsed = MessageBlockSchema.array().safeParse(card.blocks);
     if (!parsed.success) return [];
     return parsed.data.flatMap((block) =>
       block.kind === "ask" && block.heldOpen && isOpenAskBlock(block)
-        ? [{ text: block.text, postedAt: card.createdAt }]
+        ? [{ id: card.id, text: block.text, postedAt: card.createdAt }]
         : [],
     );
   });

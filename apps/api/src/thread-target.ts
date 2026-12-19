@@ -35,7 +35,6 @@ import {
 import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
 import type { PrismaClient, QueuedMessageChange, ThreadEvents } from "@rakazo/db";
 import {
-  answerHeldOpenCardsInTransaction,
   appendEventInTransaction,
   conversationWork,
   createGroupRepos,
@@ -834,17 +833,6 @@ export async function sendThreadMessage(
               message: "Open the current role's email before sending this message.",
             });
         };
-        // Typed words answer the questions the agent left open while it kept working; a press
-        // on such a card (answeredCard) is recorded by the card-answer route instead.
-        const answerHeldOpenCards = (beforeSeq: number) =>
-          input.answeredCard || !input.text?.trim()
-            ? Promise.resolve(null)
-            : answerHeldOpenCardsInTransaction(tx, {
-                spaceId: actor.spaceId,
-                threadId: target.threadId,
-                text: input.text,
-                beforeSeq,
-              });
         let replyToMessageId: string | undefined;
         let replyQuote: string | undefined;
         let replyPreview: ReplyPreview | null | undefined;
@@ -965,8 +953,7 @@ export async function sendThreadMessage(
               clientNonce: input.clientNonce,
             },
           });
-          const answered = await answerHeldOpenCards(message.seq);
-          return { message, sessionIds: [submitted.sessionId], eventSeq: answered ?? event.seq };
+          return { message, sessionIds: [submitted.sessionId], eventSeq: event.seq };
         }
 
         const members = await lockAndLoadGroupMembers(tx, actor, target);
@@ -1076,8 +1063,7 @@ export async function sendThreadMessage(
             clientNonce: input.clientNonce,
           },
         });
-        const answered = await answerHeldOpenCards(message.seq);
-        return { message, sessionIds, eventSeq: answered ?? event.seq };
+        return { message, sessionIds, eventSeq: event.seq };
       },
       { timeout: 15_000, maxWait: 5_000 },
     );

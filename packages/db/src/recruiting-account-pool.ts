@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RecruitingCriterion } from "@rakazo/contracts";
 import { recruitingCriterionText } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
@@ -89,11 +90,22 @@ export async function rolePreferredCriteria(
 ): Promise<{ id: string; statement: string }[]> {
   const role = await prisma.recruitingRole.findUnique({
     where: { id: roleId },
-    select: { currentRevision: { select: { criteria: true } } },
+    select: { currentRevision: { select: { criteria: true, preferences: true } } },
   });
   const criteria = role?.currentRevision?.criteria;
-  if (!Array.isArray(criteria)) return [];
-  return (criteria as unknown as RecruitingCriterion[])
-    .filter((item) => item.priority === "preferred" && item.verificationMethod !== "spoken_language")
-    .map((item) => ({ id: item.id, statement: recruitingCriterionText(item.expression) }));
+  const preferences = role?.currentRevision?.preferences;
+  // The role saves a nice-to-have either as a preferred criterion or as a preference line in the
+  // recruiter's words (branch play 12-19: "最好有视频或图像生成模型经验" went to preferences); both
+  // are nice-to-haves, each with an id that stays while its words do.
+  return [
+    ...(Array.isArray(criteria) ? (criteria as unknown as RecruitingCriterion[]) : [])
+      .filter((item) => item.priority === "preferred" && item.verificationMethod !== "spoken_language")
+      .map((item) => ({ id: item.id, statement: recruitingCriterionText(item.expression) })),
+    ...(Array.isArray(preferences) ? preferences : [])
+      .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+      .map((statement) => ({
+        id: `preference:${createHash("sha256").update(statement.trim()).digest("hex").slice(0, 16)}`,
+        statement: statement.trim(),
+      })),
+  ];
 }

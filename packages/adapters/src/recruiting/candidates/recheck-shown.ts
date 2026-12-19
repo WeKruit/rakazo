@@ -1,5 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
-import { shownPeopleToRecheck } from "@rakazo/db";
+import { rolePreferredCriteria, shownPeopleMissingPreferences, shownPeopleToRecheck } from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
@@ -20,6 +20,8 @@ export async function recheckShownPeople(
   prisma: PrismaClient,
   scope: Pick<Actor, "userId" | "spaceId"> & { threadId: string },
   dispatch: (candidateKeys: string[]) => Promise<unknown>,
+  /** The same recheck, against the role's nice-to-haves only (user 12-19: re-check for preferences too). */
+  dispatchPreferences?: (candidateKeys: string[]) => Promise<unknown>,
 ) {
   try {
     const thread = await prisma.thread.findFirst({
@@ -33,6 +35,15 @@ export async function recheckShownPeople(
       const batch = keys.slice(start, start + RECHECK_BATCH);
       await dispatch(batch);
       getLogger().info("recruiting.recheck.system_started", { roleId, people: batch.length });
+    }
+    // A hard re-check above reads the nice-to-haves too; the rest are read against them alone.
+    const preferredIds = (await rolePreferredCriteria(prisma, roleId)).map(({ id }) => id);
+    const preferenceKeys = dispatchPreferences
+      ? (await shownPeopleMissingPreferences(prisma, roleId, preferredIds)).filter((key) => !keys.includes(key))
+      : [];
+    for (let start = 0; start < preferenceKeys.length; start += RECHECK_BATCH) {
+      await dispatchPreferences!(preferenceKeys.slice(start, start + RECHECK_BATCH));
+      getLogger().info("recruiting.recheck.preferences_started", { roleId, people: Math.min(RECHECK_BATCH, preferenceKeys.length - start) });
     }
   } catch (error) {
     // A refused recheck (spend limit, requirements changed again) is tried at the next turn end.

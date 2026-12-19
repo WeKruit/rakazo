@@ -68,6 +68,8 @@ const payloadSchemas = {
     roleId: z.string().min(1),
     requirementsRevision: z.number().int().positive(),
     candidateKeys: z.array(z.string().min(1)).min(1).max(200),
+    /** Only the role's nice-to-haves are read; the grade and hard findings stay (P2). */
+    preferencesOnly: z.literal(true).optional(),
   }),
   "recruiting_agent_run.wait": z.object({
     threadId: z.string().min(1),
@@ -360,7 +362,7 @@ export function recruitingRecheckRejudgeJob(
   return {
     name: "recruiting_recheck.rejudge",
     payload,
-    replaceKey: `recruiting_recheck.rejudge:${payload.roleId}:${payload.requirementsRevision}:${createHash("sha256").update(`${payload.invocationId ?? ""}|${people}`).digest("hex").slice(0, 32)}`,
+    replaceKey: `recruiting_recheck.rejudge:${payload.roleId}:${payload.requirementsRevision}:${payload.preferencesOnly ? "preferences:" : ""}${createHash("sha256").update(`${payload.invocationId ?? ""}|${people}`).digest("hex").slice(0, 32)}`,
     keepExisting: true,
   };
 }
