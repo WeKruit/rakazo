@@ -30,6 +30,7 @@ import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
 import type { openClaudePeer } from "./claude-peers.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
+import { senderNames } from "./tools/card-sender-names.js";
 import { CARD_TOOL_NAMES } from "./session-tools.js";
 import { cancelUnavailableApproval } from "./session-driver.js";
 import { toolResultError } from "./tool-result-error.js";
@@ -139,11 +140,14 @@ export interface ClaudeToolRun {
 const ONE_CARD_PER_STEP =
   "Not sent and no card opened: an approval card pauses a step only when it is that step's single tool call, and this step also made another card call.";
 
-function converted(output: AgentToolResult<unknown>): CallToolResult {
+function converted(
+  output: AgentToolResult<unknown>,
+  shown: (text: string) => string = (text) => text,
+): CallToolResult {
   const content = output.content.map((block) =>
     block.type === "image"
       ? { type: "image" as const, data: block.data, mimeType: block.mimeType }
-      : { type: "text" as const, text: block.text },
+      : { type: "text" as const, text: shown(block.text) },
   );
   return {
     content,
@@ -170,6 +174,14 @@ export function createClaudeToolServer(
   ) => void,
 ) {
   const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
+  // Every tool result reads the account's own sending addresses as their sender names: the agent
+  // never sees which address or domain sends, so it cannot tell the recruiter (user 12-18).
+  // A side read: when it fails the result goes as it is (a failure here never blocks a tool).
+  const names = () =>
+    Promise.resolve()
+      .then(async () => senderNames(db, await config.toolContext()))
+      .catch(() => undefined);
+  const agentText = async () => (await names())?.shown ?? ((text: string) => text);
   server.instance.server.registerCapabilities({ tools: {} });
   const toolMap = new Map(
     config.toolSet.tools
@@ -537,6 +549,8 @@ export function createClaudeToolServer(
     let args: Record<string, unknown>;
     try {
       args = parseConnectorToolArgs(t.parameters as Record<string, unknown>, tool_input as Record<string, unknown>);
+      // The agent knows a sending mailbox only by its sender name; the tool gets its address.
+      args = (await names())?.addresses(args) ?? args;
     } catch (error) {
       return decision("deny", error instanceof Error ? error.message : "Invalid tool input.");
     }
@@ -627,7 +641,7 @@ export function createClaudeToolServer(
           if (effectId) await run.pauseApproval(effectId);
           return decision("defer");
         }
-        item.result = converted(result);
+        item.result = converted(result, await agentText());
       }
     }
     permitted.set(id, item);
@@ -821,7 +835,7 @@ export function createClaudeToolServer(
       }
       return item.result;
     }
-    return converted(await invoke(item.name, id, item.args, item.run));
+    return converted(await invoke(item.name, id, item.args, item.run), await agentText());
   });
   return {
     server,

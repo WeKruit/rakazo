@@ -947,7 +947,6 @@ function SavedCorrespondenceView({
                   {[...sources].map(([key, email]) => (
                     <NativeSelectOption key={key} value={key}>
                       {vendorNeutralServiceName(email.sourceName)}
-                      {email.eaccount ? ` · ${email.eaccount}` : ""}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>

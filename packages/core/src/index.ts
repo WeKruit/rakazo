@@ -57,6 +57,7 @@ export * from "./recruiting.js";
 export * from "./recruiting-candidate-identity.js";
 export * from "./recruiting-candidates.js";
 export * from "./recruiting-crm.js";
+export * from "./email-fields.js";
 export * from "./recruiting-defaults.js";
 export * from "./recruiting-exa-evidence.js";
 export * from "./recruiting-interview-rounds.js";
