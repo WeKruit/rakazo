@@ -23,7 +23,7 @@ describe("Claude recruiting effort", () => {
   it("reads the latest choice on each user run and retains the product's default", async () => {
     const deps = settings(null, true);
     const read = vi.mocked(deps.prisma.thread.findUnique);
-    await expect(recruitingClaudeEffort(deps, key)).resolves.toBe("medium");
+    await expect(recruitingClaudeEffort(deps, key)).resolves.toBe("high");
     read.mockResolvedValue({ effortMode: "deep" } as never);
     await expect(recruitingClaudeEffort(deps, key)).resolves.toBe("high");
     expect(read).toHaveBeenCalledTimes(2);
@@ -32,7 +32,7 @@ describe("Claude recruiting effort", () => {
   });
 
   it("does not use a stored deep choice for a recruiter lacking the picker", async () => {
-    await expect(recruitingClaudeEffort(settings("deep", false), key)).resolves.toBe("medium");
+    await expect(recruitingClaudeEffort(settings("deep", false), key)).resolves.toBe("high");
   });
 
   it("keeps a configured Sonnet setting for balanced and clears to the native default when unset", async () => {

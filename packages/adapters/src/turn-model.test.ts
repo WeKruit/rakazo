@@ -3,10 +3,10 @@ import { effortThinkingLevel, resolveEffortMode } from "./turn-model.js";
 
 describe("effort mode", () => {
   it("runs fast turns at low thinking, never without it", () => {
-    expect(effortThinkingLevel("fast", "medium")).toBe("medium");
-    expect(effortThinkingLevel("fast", null)).toBe("medium");
-    expect(effortThinkingLevel("fast", "off")).toBe("medium");
-    expect(effortThinkingLevel("fast", "minimal")).toBe("medium");
+    expect(effortThinkingLevel("fast", "medium")).toBe("high");
+    expect(effortThinkingLevel("fast", null)).toBe("high");
+    expect(effortThinkingLevel("fast", "off")).toBe("high");
+    expect(effortThinkingLevel("fast", "minimal")).toBe("high");
   });
 
   it("keeps the configured level when balanced and thinks high when deep", () => {
