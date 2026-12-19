@@ -3,6 +3,7 @@ import type {
   AdapterContext,
   ArtifactStore,
   ConnectorProvider,
+  InstantlySentNotice,
   JobPublisher,
 } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
@@ -24,7 +25,8 @@ import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { saveEmailAttachments } from "./email-attachments.js";
-import { readInstantlyEmail } from "./instantly-reply.js";
+import type { InstantlyEmail } from "./instantly-reply.js";
+import { instantlySentNoticeEmail, readInstantlyEmail } from "./instantly-reply.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
@@ -186,8 +188,11 @@ export async function refreshRecruitingCorrespondence(
     view: "inbox" | "interview" | "contacts";
     pageEnd?: number;
     message?: RecruitingCorrespondence["emails"][number];
-    /** A sent email the mail service announced by its id, read alone instead of listing the campaign. */
-    sent?: { campaignId: string; providerMessageId: string };
+    /**
+     * A sent email the mail service announced: its notice's own copy when it carries one, else
+     * read alone by its id instead of listing the campaign.
+     */
+    sent?: { campaignId: string; providerMessageId: string; notice?: InstantlySentNotice };
     contactEmails?: readonly string[];
     /** One participant whose role-scoped campaign history is being refreshed. */
     contactEmail?: string;
@@ -637,29 +642,37 @@ export async function refreshRecruitingCorrespondence(
           const seenCursors = new Set<string>();
           do {
             const read: { value?: { observedAt: string; botId: string; operationId: string } } = {};
-            const body = record(
-              await execute(
-                source,
-                one ? "native_instantly_get_email" : tool,
-                one
-                  ? { id: one.providerMessageId }
-                  : {
-                      campaign_id: campaignId,
-                      ...(scope.contactEmail ? { lead: scope.contactEmail } : {}),
-                      limit: 100,
-                      ...(cursor ? { starting_after: cursor } : {}),
+            // A sent email's notice carries the email itself, so it is stored without a mail read.
+            const notice = scope.sent?.notice;
+            const body = notice
+              ? undefined
+              : record(
+                  await execute(
+                    source,
+                    one ? "native_instantly_get_email" : tool,
+                    one
+                      ? { id: one.providerMessageId }
+                      : {
+                          campaign_id: campaignId,
+                          ...(scope.contactEmail ? { lead: scope.contactEmail } : {}),
+                          limit: 100,
+                          ...(cursor ? { starting_after: cursor } : {}),
+                        },
+                    (observedAt, botId, operationId) => {
+                      read.value = { observedAt, botId, operationId };
                     },
-                (observedAt, botId, operationId) => {
-                  read.value = { observedAt, botId, operationId };
-                },
-              ),
-            );
-            const values = one ? [body] : body?.items;
+                  ),
+                );
+            const values = notice
+              ? [instantlySentNoticeEmail(notice, scope.sent!.providerMessageId, campaignId)]
+              : one
+                ? [body]
+                : body?.items;
             if (!Array.isArray(values)) throw new Error("Invalid mail page");
             fetched += values.length;
             const observed: RecruitingCorrespondence["emails"] = [];
             for (const value of values) {
-              const email = readInstantlyEmail(value);
+              const email = notice ? (value as InstantlyEmail) : readInstantlyEmail(value);
               if (
                 !email ||
                 email.campaign_id !== campaignId ||

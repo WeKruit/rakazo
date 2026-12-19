@@ -696,6 +696,17 @@ export interface RecruitingInboxObservation {
   emails: RecruitingCorrespondence["emails"];
 }
 
+/** The sent email as the mail service's `email_sent` webhook carries it (guides/webhook-events). */
+export type InstantlySentNotice = {
+  workspace: string;
+  eaccount: string;
+  to: string;
+  subject: string;
+  text?: string;
+  html?: string;
+  sentAt: string;
+};
+
 export interface BackgroundJobPayloads {
   "routine.wakeup": { routineId: string; scheduledFor: string };
   "computer.sleep": { computerId: string };
@@ -738,8 +749,16 @@ export interface BackgroundJobPayloads {
   };
   /** Project facts from one newly saved candidate page; authorization is re-read by the worker. */
   "recruiting_profile.project": { pageEffectId: string };
-  /** Save one sent email the mail service announced, read by its id, to its role's mail. */
-  "recruiting_inbox.sent": { threadId: string; campaignId: string; emailId: string };
+  /**
+   * Save one sent email the mail service announced to its role's mail: from the notice's own copy
+   * of the email when it carries one, else read by its id.
+   */
+  "recruiting_inbox.sent": {
+    threadId: string;
+    campaignId: string;
+    emailId: string;
+    email?: InstantlySentNotice;
+  };
   /** Save a role's Interview read again after a calendar write from its conversation. */
   "recruiting_interviews.refresh": { threadId: string };
   /** Rebuild one account's Contacts read model; queued by the database's change triggers. */

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { InstantlySentNotice, JobPublisher } from "@rakazo/adapter-kit";
 import {
   outreachSyncJob,
   recruitingCheckinStartJob,
@@ -91,14 +91,21 @@ export async function receiveInstantlyPush(
   if (typeof event?.event_type === "string" && OUTREACH_EVENTS.has(event.event_type)) {
     if (typeof event.campaign_id !== "string") return 0;
     // A sent email is stored in its role's mail when it goes out, so the Emails list shows it
-    // then instead of when someone next opens the list. The notice names the email, so only that
-    // email is read; without its id the same read a reply starts lists the campaign.
+    // then instead of when someone next opens the list. The notice carries the email itself
+    // (subject, text, html, sender, lead), so that copy is stored and no mail read is needed; a
+    // notice without it reads that one email by id, and one without an id lists the campaign.
     if (event.event_type === SENT_EVENT) {
       const emailId = typeof event.email_id === "string" ? event.email_id : "";
+      const email = sentNoticeEmail(payload);
       for (const threadId of await checkinThreadsForCampaign(deps.prisma, event.campaign_id))
         await deps.jobs.enqueue(
           emailId
-            ? recruitingSentEmailJob({ threadId, campaignId: event.campaign_id, emailId })
+            ? recruitingSentEmailJob({
+                threadId,
+                campaignId: event.campaign_id,
+                emailId,
+                ...(email ? { email } : {}),
+              })
             : recruitingCheckinStartJob({ threadId }),
         );
     }
@@ -129,6 +136,36 @@ export async function receiveInstantlyPush(
   const accounts = owners.length ? await offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners, threads) : 0;
   getLogger().info("mail_push.instantly", { campaigns: 1, conversations: threads.length, accounts });
   return threads.length + accounts;
+}
+
+/**
+ * The sent email an `email_sent` delivery carries, in the fields Instantly documents for every
+ * webhook (workspace, timestamp, email_account, lead_email, email_subject, email_text,
+ * email_html): https://developer.instantly.ai/guides/webhook-events. A delivery missing any of
+ * them carries no usable copy.
+ */
+function sentNoticeEmail(payload: unknown): InstantlySentNotice | undefined {
+  const event = payload as Record<string, unknown>;
+  const text = (key: string) => (typeof event[key] === "string" ? (event[key] as string) : "");
+  const body = { text: text("email_text"), html: text("email_html") };
+  if (
+    !text("workspace") ||
+    !text("timestamp") ||
+    !text("email_account") ||
+    !text("lead_email") ||
+    typeof event.email_subject !== "string" ||
+    !(body.text || body.html)
+  )
+    return undefined;
+  return {
+    workspace: text("workspace"),
+    eaccount: text("email_account"),
+    to: text("lead_email"),
+    subject: text("email_subject"),
+    ...(body.text ? { text: body.text } : {}),
+    ...(body.html ? { html: body.html } : {}),
+    sentAt: text("timestamp"),
+  };
 }
 
 /** The accounts this deployment assigned the sending mailbox to. */
