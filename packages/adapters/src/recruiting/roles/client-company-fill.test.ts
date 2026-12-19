@@ -21,13 +21,24 @@ describe("client companies filed with nothing known", () => {
               {
                 url: "https://www.linkedin.com/company/hellyeah-ai",
                 summary: JSON.stringify({
+                  name: "Hellyeah AI",
                   industry: "AI software",
                   website: "https://hellyeah.ai",
                   what_it_does: "Builds AI agents for operations teams.",
                 }),
               },
             ]
-          : [];
+          : [
+              {
+                title: "Brindle Labs",
+                url: "https://www.linkedin.com/company/brindle-labs",
+                summary: JSON.stringify({
+                  name: "Brindle Labs",
+                  industry: "Market Research",
+                  website: "https://brindlelabs.com/",
+                }),
+              },
+            ];
       return new Response(JSON.stringify({ results, costDollars: { total: 0.008 } }));
     });
     const result = await fillClientCompanies({

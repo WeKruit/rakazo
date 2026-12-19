@@ -16,6 +16,7 @@ function summary(page: Record<string, unknown> | undefined) {
         ? parsed[key].trim().slice(0, TEXT_MAX)
         : null;
     return {
+      name: field("name"),
       website: field("website"),
       industry: field("industry"),
       description: field("what_it_does"),
@@ -23,6 +24,26 @@ function summary(page: Record<string, unknown> | undefined) {
   } catch {
     return {};
   }
+}
+
+/** A company name as an identity: case, punctuation and a legal suffix (Inc, LLC…) aside. */
+function identity(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s(inc|llc|ltd|limited|corp|corporation|co|gmbh)$/, "")
+    .trim();
+}
+
+/** The page is the named company's own, by the name it gives itself or its title's first part. */
+function samePage(
+  name: string,
+  page: Record<string, unknown> | undefined,
+  own: string | null | undefined,
+) {
+  const title = typeof page?.title === "string" ? page.title.split(/\s[|\-–—:]\s/)[0]! : "";
+  const wanted = identity(name);
+  return Boolean(wanted) && [own ?? "", title].some((candidate) => identity(candidate) === wanted);
 }
 
 /**
@@ -56,7 +77,10 @@ export async function fillClientCompanies(
   );
   let filled = 0;
   for (const section of sections) {
-    const page = found.results.get(section.name);
+    const result = found.results.get(section.name);
+    // A page of another company with a similar name is not this one (stage 12-19: "Brindlewick
+    // Labs" came back as Brindle Labs): it fills nothing.
+    const page = samePage(section.name, result, summary(result).name) ? result : undefined;
     const facts = summary(page);
     const url = typeof page?.url === "string" ? page.url : null;
     const linkedinUrl = url && /^https:\/\/(www\.)?linkedin\.com\/company\//.test(url) ? url : null;
