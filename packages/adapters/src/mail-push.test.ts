@@ -184,6 +184,36 @@ describe("Instantly reply push", () => {
       }),
       expect.objectContaining({ payload: { userId: "u", spaceId: "s", roleCampaignId: "rc-1" } }),
     ]);
+    // A notice that carries the email itself passes that copy on, so storing it needs no mail
+    // read (stage 49041118: every read of the sent email timed out and the Emails page stayed empty).
+    jobs.enqueue.mockClear();
+    await receiveInstantlyPush(
+      { prisma, jobs },
+      {
+        event_type: "email_sent",
+        campaign_id: "c-1",
+        email_id: "e-1",
+        workspace: "w-1",
+        timestamp: "2026-12-19T18:11:08.000Z",
+        email_account: "sender@example.test",
+        lead_email: "lead@example.test",
+        email_subject: "Intro",
+        email_html: "<p>Hello</p>",
+      },
+    );
+    expect(jobs.enqueue.mock.calls[1]?.[0].payload).toEqual({
+      threadId: "role-thread",
+      campaignId: "c-1",
+      emailId: "e-1",
+      email: {
+        workspace: "w-1",
+        eaccount: "sender@example.test",
+        to: "lead@example.test",
+        subject: "Intro",
+        html: "<p>Hello</p>",
+        sentAt: "2026-12-19T18:11:08.000Z",
+      },
+    });
     jobs.enqueue.mockClear();
     expect(
       await receiveInstantlyPush(
