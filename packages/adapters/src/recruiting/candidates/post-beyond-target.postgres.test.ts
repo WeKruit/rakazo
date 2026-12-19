@@ -276,7 +276,7 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
       where: { roleId: f.roleId },
       data: { approvedAt: new Date(), approvedByUserId: userId },
     });
-    await postPeopleBeyondTarget({ prisma }, f.scope, 0);
+    expect(await postPeopleBeyondTarget({ prisma }, f.scope, 0)).toBe(120);
     const lists = await prisma.recruitingCalibrationRound.findMany({ where: { roleId: f.roleId } });
     expect(lists.map((list) => list.candidateKeys.length).sort((a, b) => a - b)).toEqual([10, 20, 50, 50]);
     expect(new Set(lists.flatMap((list) => list.candidateKeys)).size).toBe(130);
