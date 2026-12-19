@@ -182,14 +182,15 @@ function countQualification(
   if (resultsMark(recruiterDecision(consideration, actor), verdict === "not_fit") === "not a fit")
     return { state: "ineligible", reason: "Ruled out by the recruiter." };
   const qualification = exaQualification(evidence, hardCriteria);
-  // "Find N" counts the people the search graded Strong or Promising, together (recruiter's
-  // definition 2026-11-26, confirmed 2026-12-08); a must-have the evidence contradicts still rules
-  // a person out. A requirement the recruiter said counts only once confirmed is not covered by the
-  // grade (user card 12-11 12:52: the count follows the recruiter's words).
+  // "Find N" counts every person the search found and graded, whatever the grade (maintainer
+  // 2026-12-19: "不要再卡人，找出来是什么就是什么"); a profile silent on a requirement still counts.
+  // Only the recruiter's own words hold a person back: their Results mark, a requirement they said
+  // counts only once confirmed (user card 12-11 12:52), and a must-have the person's sourced
+  // evidence shows unmet (ineligible above).
   const mustConfirm = hardCriteria.filter((criterion) => criterion.confirmationRequired);
   if (
     qualification.state !== "pending" ||
-    (grade !== "Strong" && grade !== "Promising") ||
+    !grade ||
     unconfirmedRequirements(evidence, mustConfirm).length
   )
     return qualification;

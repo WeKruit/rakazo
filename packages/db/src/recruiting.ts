@@ -7255,7 +7255,7 @@ async function candidateProfiles(
   );
 }
 
-async function setCandidateShortlistInTransaction(
+export async function setCandidateShortlistInTransaction(
   tx: Tx,
   actor: Actor,
   input: ShortlistInput,

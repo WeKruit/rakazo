@@ -33,6 +33,7 @@ import {
   type Prisma,
   pendingSessionInputs,
   answerHeldOpenQuestions,
+  heldOpenQuestions,
   recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
@@ -770,7 +771,14 @@ async function runClaudeQuery(
       if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
       const judge = await deps.load.judge?.resolve().catch(() => undefined);
       if (judge) await endpoint.stageGateway?.reserveReplyCheck?.(key.spaceId);
-      const p = await judge?.yes(CHOICE_IN_TEXT_QUESTION, { reply }).catch(() => undefined);
+      // The questions already on cards the recruiter sees: a reply that points back to them leaves
+      // no new choice (prod 12-19: "four questions are still open above" re-posted each as a card).
+      const openCards = (await heldOpenQuestions(db, key.threadId).catch(() => [])).map(
+        (question) => question.text,
+      );
+      const p = await judge
+        ?.yes(CHOICE_IN_TEXT_QUESTION, { reply, openCards })
+        .catch(() => undefined);
       getLogger().info("recruiting.reply_choice.checked", { runId: run?.id, p });
       if (p === undefined || p < CHOICE_IN_TEXT_THRESHOLD) return undefined;
       choiceSentBack = p;
@@ -1670,7 +1678,11 @@ async function runClaudeQuery(
             }
           );
         },
-        maxBudgetUsd: RUN_COST_LIMIT_USD,
+        // No per-call spend ceiling: in streaming input one query() carries every turn of the
+        // conversation and maxBudgetUsd counts the whole call (agent-sdk/cost-tracking, "Track
+        // costs in streaming input mode"), so a $5 ceiling stopped a recruiter's send after the
+        // conversation's earlier turns had spent it (prod 12-19). Spend stops only at the account's
+        // monthly cap (maintainer 12-19: no blocks on recruiter requests).
         abortController: controller,
         systemPrompt: instructions.text,
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -2335,7 +2347,6 @@ async function runClaudeQuery(
             return other && other.id !== run?.input?.id && isRecruiterMessage(other);
           }) &&
           m.subtype === "success" &&
-          m.total_cost_usd < RUN_COST_LIMIT_USD &&
           m.result.trim() &&
           !isExactNoResponse(m.result)
             ? {
