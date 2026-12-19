@@ -192,9 +192,11 @@ describe("recruitingAgentScope", () => {
     expect(helper?.skills).not.toContain("Write or improve a skill");
   });
 
-  it("offers no recruiting agent a shell, file writing or computer site access", () => {
+  // User 12-19 17:15: the agent solves a request with the tools it has; writing a file in its own
+  // folder is one of them. A shell and computer site access stay out.
+  it("offers no recruiting agent a shell or computer site access", () => {
     for (const bot of RECRUITING_DEFAULT_BOTS)
-      for (const developer of ["shell", "write_file", "allow_computer_site"])
+      for (const developer of ["shell", "allow_computer_site"])
         expect(recruitingAgentScope(key(bot.key), "role-group")?.tools).not.toContain(developer);
   });
 });

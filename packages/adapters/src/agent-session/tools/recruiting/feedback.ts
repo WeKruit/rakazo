@@ -178,7 +178,7 @@ export function feedbackSaveRefused(error: Error): string {
   const fix =
     error instanceof RecruitingSourceCheckError
       ? error.message
-      : "roleId must be the conversation's current role, candidateKeys saved people on it, and sourceRefs only references this conversation's tools returned (or none).";
+      : "A decision is saved by the role's own conversation (Kruit hands it there), for people saved on that role, with sourceRefs only from references this conversation's tools returned (or none).";
   return `${FEEDBACK_NOT_SAVED} ${fix}`;
 }
 
