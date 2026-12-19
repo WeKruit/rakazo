@@ -134,7 +134,9 @@ describe("recruiting tool budget", () => {
       // company that no record or web search gave (user 12-18/12-19: search first, then flag).
       // +140 (12-19): recruiting_role says how a must-have the recruiter stressed is cited; one
       // without it is saved as preferred (user 12-19: only stressed requirements exclude people).
-      expect(chars).toBeLessThanOrEqual(103_740);
+      // +3,600 (12-19): write_file, render_view and render_plot for the role agent (user 12-19
+      // 17:15: it solves a request with the tools it has, no fixed path per operation).
+      expect(chars).toBeLessThanOrEqual(107_690);
     },
   );
 });
