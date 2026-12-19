@@ -464,7 +464,7 @@ it("checks the final structured question without claiming an earlier acknowledge
     blocked = await stop();
     yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
   });
-  expect(native.judgeYes).toHaveBeenCalledWith(expect.any(String), { reply: reply.message });
+  expect(native.judgeYes).toHaveBeenCalledWith(expect.any(String), { reply: reply.message, openCards: [] });
   expect(blocked).toMatchObject({ decision: "block" });
   expect(blocked.reason).not.toContain("already shown");
 });

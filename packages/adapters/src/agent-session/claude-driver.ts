@@ -32,6 +32,7 @@ import {
   type Prisma,
   pendingSessionInputs,
   answerHeldOpenQuestions,
+  heldOpenQuestions,
   recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
@@ -766,7 +767,14 @@ async function runClaudeQuery(
       if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
       const judge = await deps.load.judge?.resolve().catch(() => undefined);
       if (judge) await endpoint.stageGateway?.reserveReplyCheck?.(key.spaceId);
-      const p = await judge?.yes(CHOICE_IN_TEXT_QUESTION, { reply }).catch(() => undefined);
+      // The questions already on cards the recruiter sees: a reply that points back to them leaves
+      // no new choice (prod 12-19: "four questions are still open above" re-posted each as a card).
+      const openCards = (await heldOpenQuestions(db, key.threadId).catch(() => [])).map(
+        (question) => question.text,
+      );
+      const p = await judge
+        ?.yes(CHOICE_IN_TEXT_QUESTION, { reply, openCards })
+        .catch(() => undefined);
       getLogger().info("recruiting.reply_choice.checked", { runId: run?.id, p });
       if (p === undefined || p < CHOICE_IN_TEXT_THRESHOLD) return undefined;
       choiceSentBack = p;
