@@ -59,7 +59,12 @@ export function describeIdealsChange(before: RecruitingRoleIdeals, after: Recrui
 }
 
 type RoleUpdate = Extract<RecruitingRoleToolInput, { operation: "update" }>;
-type PageEditTarget = { threadId: string; roleId: string; expectedRevision: number };
+type PageEditTarget = {
+  threadId: string;
+  roleId: string;
+  expectedRevision: number;
+  replacesWhole?: boolean;
+};
 /** Who made an edit: the recruiter on the page, or the product applying a standing requirement. */
 type PageEditAuthor = "recruiter" | "product";
 
@@ -92,7 +97,10 @@ async function saveRolePageEdit(
     const thread = await requireRecruitingThreadForEdit(tx, actor, target.threadId);
     if (thread.activeRecruitingRoleId !== target.roleId) throw new IsolationError();
     const role = await requireRecruitingRoleForEdit(tx, actor, target.roleId, true, thread);
-    if (role.revision !== target.expectedRevision)
+    // Item edits (requirements, details) apply to the role as it is now: the recruiter's click is
+    // never bounced because the agent saved meanwhile. A whole-list replace (ideals) still names
+    // the version it replaces, so it never drops what the page did not show.
+    if (target.replacesWhole && role.revision !== target.expectedRevision)
       throw staleRoleRevision(role.revision, target.expectedRevision);
     const current = await recruitingRoleSnapshot(tx, role);
     // The source is cited by what the edit adds; its quote is the message written below.
@@ -134,7 +142,7 @@ async function saveRolePageEdit(
 /** The recruiter's edit of a role's ideal people, companies and industries on the page. */
 export async function editRecruitingRoleIdeals(prisma: PrismaClient, actor: Actor, raw: unknown) {
   const input = EditRecruitingRoleIdealsInput.parse(raw);
-  return saveRolePageEdit(prisma, actor, input, "recruiter", (current) => ({
+  return saveRolePageEdit(prisma, actor, { ...input, replacesWhole: true }, "recruiter", (current) => ({
     heading:
       "Update the ideal people, companies, industries and backgrounds; they are preferences, not requirements,",
     lines: describeIdealsChange(
