@@ -1,6 +1,7 @@
 import type { Actor, RecruitingClientCompany } from "@rakazo/contracts";
 import { EditRecruitingClientCompanyInput, RecruitingClientCompanySchema } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import { createBotSectionInTransaction } from "./repos.js";
 import { IsolationError } from "./scope.js";
 
 type Db = Pick<PrismaClient, "botSection" | "recruitingClientCompany" | "recruitingCompany">;
@@ -116,4 +117,28 @@ export async function recruitingRoleClientSection(
   });
   if (!thread || thread.activeRecruitingRoleId !== target.roleId) throw new IsolationError();
   return thread.group?.sectionId ?? null;
+}
+
+/**
+ * Files a role's conversation under a client company by name, the same write as the role menu's
+ * Client and as opening a role for a named client (createBotSectionInTransaction): an existing
+ * client with that name is reused, otherwise one is created.
+ */
+export async function fileRecruitingRoleUnderClient(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: { threadId: string; roleId: string; name: string },
+) {
+  const thread = await prisma.thread.findFirst({
+    where: { id: target.threadId, userId: actor.userId, spaceId: actor.spaceId },
+    select: { activeRecruitingRoleId: true, groupId: true },
+  });
+  if (!thread?.groupId || thread.activeRecruitingRoleId !== target.roleId) {
+    throw new IsolationError();
+  }
+  const groupId = thread.groupId;
+  const section = await prisma.$transaction((tx) =>
+    createBotSectionInTransaction(tx, actor, { groupId, name: target.name }),
+  );
+  return section.id;
 }

@@ -2990,6 +2990,29 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(IsolationError);
   });
 
+  it("files a role under a client by name, reusing the client the account already has", async () => {
+    const f = await researchFixture();
+    const group = await prisma.chatGroup.create({ data: { userId, spaceId, name: "Role" } });
+    await prisma.thread.update({ where: { id: f.thread.id }, data: { groupId: group.id } });
+    const target = { threadId: f.thread.id, roleId: f.role.role.id };
+    const name = `Acme ${Date.now()}`;
+    const first = await recruiting.fileRecruitingRoleUnderClient(prisma, actor, { ...target, name });
+    const again = await recruiting.fileRecruitingRoleUnderClient(prisma, actor, {
+      ...target,
+      name: name.toUpperCase(),
+    });
+    expect(again).toBe(first);
+    expect((await prisma.chatGroup.findUniqueOrThrow({ where: { id: group.id } })).sectionId).toBe(
+      first,
+    );
+    await expect(
+      recruiting.fileRecruitingRoleUnderClient(prisma, { ...actor, userId: otherUserId }, {
+        ...target,
+        name,
+      }),
+    ).rejects.toBeInstanceOf(IsolationError);
+  });
+
   it("adds, rewords, moves and removes requirements from the page through the agent's update", async () => {
     const f = await researchFixture(true);
     const target = { threadId: f.thread.id, roleId: f.role.role.id };

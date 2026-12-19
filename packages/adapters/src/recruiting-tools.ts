@@ -35,6 +35,7 @@ import {
   countRolePeople,
   editRecruitingClientCompany,
   executeRecruitingRoleMutation,
+  fileRecruitingRoleUnderClient,
   getRecruitingWorkspace,
   IsolationError,
   isRoleCrmDecisionKey,
@@ -447,10 +448,10 @@ async function saveRoleClientCompany(
 ) {
   if (!context.mutation) throw new IsolationError();
   const { actor } = context;
-  const section = await recruitingRoleClientSection(prisma, actor, {
-    threadId: context.mutation.threadId,
-    roleId: input.roleId,
-  });
+  const target = { threadId: context.mutation.threadId, roleId: input.roleId };
+  const section = input.company
+    ? await fileRecruitingRoleUnderClient(prisma, actor, { ...target, name: input.company })
+    : await recruitingRoleClientSection(prisma, actor, target);
   const workspace = await getRecruitingWorkspace(prisma, actor, {
     threadId: context.mutation.threadId,
   });
@@ -463,10 +464,9 @@ async function saveRoleClientCompany(
       client: null,
       clientNotSaved: "This role is not filed under a client company.",
     };
-  const client = await editRecruitingClientCompany(prisma, actor, {
-    sectionId: section,
-    change: input.change,
-  });
+  const client = input.change
+    ? await editRecruitingClientCompany(prisma, actor, { sectionId: section, change: input.change })
+    : await readRecruitingClientCompany(prisma, actor, section);
   return { status: "saved" as const, workspace, source: null, changed: true, client };
 }
 
