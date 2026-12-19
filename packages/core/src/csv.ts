@@ -146,6 +146,9 @@ export interface ClientHandoffExportRow {
   linkedinUrl: string | null;
   grade: string | null;
   whyRecommended: string | null;
+  /** Current hard requirements with sourced confirmation, so a grade given before a requirement
+   * changed is read beside what is confirmed now. */
+  confirmed: readonly string[];
   toConfirm: readonly string[];
   notMet: readonly string[];
   /** False writes "Not checked" in To confirm, so an unknown never reads as clear. */
@@ -169,6 +172,7 @@ export function clientHandoffCsv(
       person.linkedinUrl,
       person.grade,
       person.whyRecommended,
+      person.confirmed.join("; "),
       person.requirementsChecked ? person.toConfirm.join("; ") : notChecked,
       person.notMet.join("; "),
       person.evidenceDate?.slice(0, 10),
@@ -185,6 +189,7 @@ export const CLIENT_HANDOFF_CSV_HEADER = [
   "LinkedIn",
   "Match grade",
   "Why recommended",
+  "Confirmed",
   "To confirm",
   "Not met",
   "Evidence date",
