@@ -49,6 +49,7 @@ export {
 } from "./recruiting-role-ideals.js";
 export * from "./recruiting-client-companies.js";
 export * from "./recruiting-test-roles.js";
+export { shortlistRolePeopleForEmail } from "./recruiting-email-shortlist.js";
 export * from "./recruiting-role-match.js";
 export * from "./recruiting-workspaces.js";
 export { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
