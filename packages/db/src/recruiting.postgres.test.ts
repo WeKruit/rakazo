@@ -3103,13 +3103,14 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       change: [{ criterionId: "compensation", priority: "hard" as const }],
     });
     expect(same.role.revision).toBe(removed.role.revision);
-    await expect(
-      recruiting.editRecruitingRequirements(prisma, actor, {
-        ...target,
-        expectedRevision: f.role.role.revision,
-        remove: ["compensation"],
-      }),
-    ).rejects.toMatchObject({ name: "RecruitingConflictError" });
+    // A click made on an older version still applies, to the role as it is now.
+    const late = await recruiting.editRecruitingRequirements(prisma, actor, {
+      ...target,
+      expectedRevision: f.role.role.revision,
+      add: [{ priority: "preferred" as const, statement: "Has led a team" }],
+    });
+    expect(late.role.revision).toBe(removed.role.revision + 1);
+    expect(late.revision.criteria.some((item) => item.id === "compensation")).toBe(true);
   });
 
   // R5 (E30): the page goes back to the previous requirements; grades stay as they were.

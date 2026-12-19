@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
 import type { RecruitingBriefDraft } from "@rakazo/contracts";
 import { Badge, Button, Input } from "@rakazo/ui-web";
 import { Pencil } from "lucide-react";
@@ -73,14 +72,8 @@ export function RoleFacts({
       });
       setEditing(null);
       onSaved();
-    } catch (err) {
-      const changed = err instanceof ORPCError && err.code === "CONFLICT";
-      setError(
-        changed
-          ? t`This role changed meanwhile. Refresh and try again.`
-          : t`Could not save. Try again.`,
-      );
-      if (changed) onSaved();
+    } catch {
+      setError(t`Could not save. Try again.`);
     } finally {
       setSaving(false);
     }
