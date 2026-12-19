@@ -1057,7 +1057,7 @@ export const RecruitingSearchTargetInputSchema = z.strictObject({
       .boolean()
       .optional()
       .describe(
-        "true when asked is the role total: people already counted count. Omit for \"N more\".",
+        "true when asked is the role total. Omit for \"N more\": the role total becomes everyone already counted plus asked.",
       ),
 });
 /** The recruiter's own acceptance of the current calibration round, in their words. */
