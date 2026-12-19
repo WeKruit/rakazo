@@ -67,7 +67,6 @@ export function createSessionRunner(
     ...(deps.artifacts ? { artifacts: deps.artifacts } : {}),
     ...(deps.connector ? { connector: deps.connector } : {}),
     ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
-    ...(deps.email ? { email: deps.email } : {}),
     adapterContext: (call: Parameters<ReturnType<typeof adapterContextFor>>[1] & object) =>
       adapterContext(call.scope, call),
   };

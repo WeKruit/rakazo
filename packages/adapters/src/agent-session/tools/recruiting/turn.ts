@@ -3,7 +3,6 @@ import type {
   ArtifactStore,
   ConnectorProvider,
   JobPublisher,
-  TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ReplyLanguage } from "@rakazo/core";
@@ -38,8 +37,6 @@ export interface RecruitingToolDeps {
    * same records the executor used. Without it a call gets the ids and Pi's abort signal only.
    */
   adapterContext?(call: ToolCall): Promise<AdapterContext>;
-  /** The team's mail, for a flag the role raises (missing company info). */
-  email?: TransactionalEmailProvider;
 }
 
 export interface RecruitingTurn {

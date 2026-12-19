@@ -1,3 +1,4 @@
+import { missingCompanyInfoJob } from "@rakazo/adapter-kit";
 import { agentRequestProgress } from "@rakazo/contracts";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { fillRecruitingRoleArgs } from "@rakazo/db";
@@ -9,7 +10,6 @@ import {
   runMessageCitation,
 } from "../../../recruiting-tools.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
-import { flagMissingCompanyInfo } from "../../../recruiting/roles/missing-company-info.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
 import { recruitingToolError } from "./errors.js";
@@ -87,26 +87,34 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       ...(clientNotSaved ? { clientNotSaved } : {}),
     } as ToolOutput;
   };
-  // A client save naming what the emails need and nobody found tells the team (missing).
+  // A client save naming what the emails need and nobody found tells the team (missing): the
+  // worker raises the flag, since admin_flags is server-only.
   const teamTold = async (
     turn: RecruitingTurn,
     args: Record<string, unknown>,
     saved: Awaited<ReturnType<typeof execute>>,
   ) => {
-    const missing = args.operation === "client" && Array.isArray(args.missing) ? args.missing : [];
+    const missing = (
+      args.operation === "client" && Array.isArray(args.missing) ? args.missing : []
+    ).filter((item): item is string => typeof item === "string" && item.trim() !== "");
     if (!missing.length || typeof args.roleId !== "string") return {};
-    return flagMissingCompanyInfo(
-      { prisma: deps.prisma, ...(deps.email ? { email: deps.email } : {}) },
-      {
-        spaceId: turn.actor.spaceId,
-        userId: turn.actor.userId,
-        threadId: turn.thread.id,
-        roleId: args.roleId,
-        roleTitle: saved.workspace?.role.title,
-        company: saved.client?.name ?? null,
-        missing: missing.filter((item): item is string => typeof item === "string"),
-      },
-    );
+    if (!deps.jobs) return { teamTold: false, notTold: "No background queue in this deployment." };
+    try {
+      await deps.jobs.enqueue(
+        missingCompanyInfoJob({
+          spaceId: turn.actor.spaceId,
+          userId: turn.actor.userId,
+          threadId: turn.thread.id,
+          roleId: args.roleId,
+          ...(saved.workspace?.role.title ? { roleTitle: saved.workspace.role.title } : {}),
+          company: saved.client?.name ?? null,
+          missing,
+        }),
+      );
+      return { teamTold: true };
+    } catch (error) {
+      return { teamTold: false, notTold: error instanceof Error ? error.message : String(error) };
+    }
   };
   return {
     name,
