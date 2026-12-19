@@ -313,12 +313,13 @@ export async function runQuickPeopleSearch(
     args: { query, ...(objective ? { objective } : {}), category: "people", numResults: wanted },
     binding: { ...binding, creationKey: quickCreationKey(binding.creationKey) },
     idempotencyPrefix: `${WAKE_PREFIX}${creation.id}`,
+    preferred,
   };
   const freshAnswers = new Map<string, Answer>();
   const judged = await saveJudgedPeople(deps, saveScope, people, async (person) => {
     const answer =
       judge?.criteria && questions.length
-        ? await judge.criteria({ profile: person.item.text }, questions).catch(() => undefined)
+        ? await judge.criteria({ profile: person.item.text }, [...questions, ...preferred]).catch(() => undefined)
         : undefined;
     freshAnswers.set(person.key, answer);
     return answer;
@@ -436,6 +437,8 @@ export async function saveJudgedPeople(
     args: Prisma.InputJsonObject;
     binding: ExaRunBinding;
     idempotencyPrefix: string;
+    /** The role's nice-to-haves the judge also answered; their findings never enter the grade. */
+    preferred?: readonly { id: string; statement: string }[];
   },
   people: readonly JudgedPerson[],
   answer: (person: JudgedPerson) => Promise<Answer>,
@@ -492,6 +495,7 @@ export async function saveJudgedPeople(
   const questions = binding.hardCriteria.filter((c) => c.verificationMethod !== "spoken_language");
   const answered: JudgedPerson[] = [];
   const findingsByKey = new Map<string, Finding[]>();
+  const preferredByKey = new Map<string, Finding[]>();
   const graded = (person: JudgedPerson, verdicts: Answer) => {
     if (questions.length && !verdicts) return;
     // The row's short evidence line is the passages the judge chose, never the profile's opening
@@ -503,6 +507,8 @@ export async function saveJudgedPeople(
       item: { ...person.item, highlights: passages, fit_reasons: quickReason(hardCriteria) },
     });
     findingsByKey.set(person.key, hardCriteria);
+    if (scope.preferred?.length && verdicts)
+      preferredByKey.set(person.key, quickFindings([...scope.preferred], verdicts, person.url));
   };
   let wave = 0;
   let flushing: Promise<void> = Promise.resolve();
@@ -526,6 +532,7 @@ export async function saveJudgedPeople(
           sourceEffectId,
           sourceUrls: [person.url],
           hardCriteria,
+          ...(preferredByKey.has(person.key) ? { preferredCriteria: preferredByKey.get(person.key) } : {}),
         };
         grades[person.key] = quickGrade(hardCriteria);
       }
