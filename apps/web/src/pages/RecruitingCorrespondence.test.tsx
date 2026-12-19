@@ -839,7 +839,9 @@ it("opens both sent originals in a campaign-free conversation without including 
     const original = selected().querySelector("a[href*=mailMessage]") as HTMLAnchorElement;
     expect(new URL(original.href).searchParams.get("mailMessage")).toBe(emails[i]!.providerMessageId);
     expect(new URL(original.href).searchParams.get("role")).toBe("role-1");
-    expect(selected().textContent).toContain(sender);
+    // The recruiter's own sending address reads as "You" (user 12-18: addresses stay hidden).
+    expect(selected().textContent).not.toContain(sender);
+    expect(selected().textContent).toContain("You");
     expect(selected().textContent).toContain(person);
     expect(selected().querySelector('[data-artifact-id="approved-v1"]')?.textContent ?? null).toBe(
       i === 3 ? "Role.pdf" : null,

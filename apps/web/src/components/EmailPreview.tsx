@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { EmailNotice as Notice } from "@rakazo/contracts";
+import { emailFieldsToMarkers } from "@rakazo/core";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { EmailNotice } from "./EmailNotice";
@@ -60,14 +61,14 @@ export function EmailPreview({ emails }: { emails: PreviewEmail[] }) {
                     <span className="block text-xs text-muted-foreground">{place}</span>
                   ) : null}
                   <span className="block font-medium text-foreground [overflow-wrap:anywhere]">
-                    {email.subject ||
+                    {(email.subject && emailFieldsToMarkers(email.subject)) ||
                       (email.step && email.step > 1
                         ? t`Reply in the first email's thread`
                         : t`(no subject)`)}
                   </span>
                   {!expanded && email.body ? (
                     <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                      {email.body}
+                      {emailFieldsToMarkers(email.body)}
                     </span>
                   ) : null}
                 </span>
@@ -78,7 +79,7 @@ export function EmailPreview({ emails }: { emails: PreviewEmail[] }) {
               </button>
               {expanded && email.body ? (
                 <p className="whitespace-pre-wrap px-4 pb-4 text-[15px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
-                  {email.body}
+                  {emailFieldsToMarkers(email.body)}
                 </p>
               ) : null}
             </li>

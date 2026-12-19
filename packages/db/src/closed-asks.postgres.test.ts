@@ -3,7 +3,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "./client.js";
 import {
-  answerHeldOpenCardsInTransaction,
+  answerHeldOpenQuestions,
   closeRunAsksInTransaction,
   findClosedAskAnswer,
   heldOpenQuestions,
@@ -53,11 +53,13 @@ postgres("held-open questions (PostgreSQL)", () => {
       `INSERT INTO messages (id, "threadId", seq, role, "botId", "runId", blocks, "createdAt") VALUES
         ('held', 'thread', 1, 'bot', 'role', 'run-1', $1, '2026-12-12T16:13:51Z'),
         ('waited', 'thread', 2, 'bot', 'role', 'run-1', $2, now()),
-        ('later', 'thread', 4, 'bot', 'role', 'run-2', $3, now())`,
+        ('later', 'thread', 4, 'bot', 'role', 'run-2', $3, now()),
+        ('typed', 'thread', 5, 'user', NULL, NULL, $4, now())`,
       [
         JSON.stringify([question("Count only confirmed bilingual people?")]),
         JSON.stringify([{ ...question("Paused question?"), heldOpen: undefined }]),
         JSON.stringify([question("Asked after the typed message?")]),
+        JSON.stringify([{ kind: "text", text: "  只算确认的  " }]),
       ],
     );
   });
@@ -71,8 +73,12 @@ postgres("held-open questions (PostgreSQL)", () => {
     expect((await blocks("held"))[0]).toMatchObject({ status: "pending", heldOpen: true });
     expect((await blocks("waited"))[0]).toMatchObject({ status: "expired" });
     expect(await heldOpenQuestions(prisma, "thread")).toEqual([
-      { text: "Count only confirmed bilingual people?", postedAt: new Date("2026-12-12T16:13:51Z") },
-      { text: "Asked after the typed message?", postedAt: expect.any(Date) },
+      {
+        id: "held",
+        text: "Count only confirmed bilingual people?",
+        postedAt: new Date("2026-12-12T16:13:51Z"),
+      },
+      { id: "later", text: "Asked after the typed message?", postedAt: expect.any(Date) },
     ]);
   });
 
@@ -89,14 +95,11 @@ postgres("held-open questions (PostgreSQL)", () => {
     });
   });
 
-  it("takes a typed message as the answer of the questions posted before it", async () => {
-    const seq = await prisma.$transaction((tx) =>
-      answerHeldOpenCardsInTransaction(tx, {
-        spaceId: "space",
-        threadId: "thread",
-        text: "  只算确认的  ",
-        beforeSeq: 3,
-      }),
+  it("closes only the questions the agent says the recruiter's message answered", async () => {
+    const seq = await answerHeldOpenQuestions(
+      prisma,
+      { spaceId: "space", threadId: "thread" },
+      { cardIds: ["held"], messageId: "typed" },
     );
     expect(seq).toEqual(expect.any(Number));
     expect((await blocks("held"))[0]).toMatchObject({
@@ -104,9 +107,13 @@ postgres("held-open questions (PostgreSQL)", () => {
       answer: "只算确认的",
       answeredInChat: true,
     });
+    // An open question the message did not answer stays open, whenever it was posted.
     expect((await blocks("later"))[0]).toMatchObject({ status: "pending" });
     expect(await heldOpenQuestions(prisma, "thread")).toEqual([
-      { text: "Asked after the typed message?", postedAt: expect.any(Date) },
+      { id: "later", text: "Asked after the typed message?", postedAt: expect.any(Date) },
     ]);
+    await expect(
+      answerHeldOpenQuestions(prisma, { spaceId: "space", threadId: "thread" }, { cardIds: [], messageId: "typed" }),
+    ).resolves.toBeNull();
   });
 });

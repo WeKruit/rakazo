@@ -394,6 +394,23 @@ it("posts the structured reply, not words its own response wrote before the call
   expect(posted).not.toContain("StructuredOutput");
 });
 
+it("keeps the agent's notes after a tool result out of the chat, showing its opening line and answer", async () => {
+  // Stage 12-18: after a tool error the role posted "Try adding as a lead directly." in a Chinese chat.
+  const input = { ...human, messageId: "typed", payload: { text: "给 Riley 发邮件" } };
+  const reply = { message: "Riley 的邮件已经准备好，请在卡片上确认。", choices: [] };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "open", message: { id: "r1", content: [{ type: "text", text: "我来给 Riley 准备邮件。" }, { type: "tool_use", id: "t1", name: "ensure_role_campaign", input: {} }] } };
+    yield { type: "assistant", uuid: "note", message: { id: "r2", content: [{ type: "text", text: "Try adding as a lead directly." }, { type: "tool_use", id: "t2", name: "add_shortlist_leads", input: {} }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r3", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
+    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+  });
+  const posted = native.post.mock.calls.map((call) => call[1]);
+  expect(posted).toContain("我来给 Riley 准备邮件。");
+  expect(posted).toContain(reply.message);
+  expect(posted).not.toContain("Try adding as a lead directly.");
+});
+
 it("preserves a delegated template in the final structured reply across separate responses", async () => {
   native.title = "kruit";
   const input = { ...human, messageId: "typed", payload: { text: "帮我写一封面试后跟进邮件的模板" } };
@@ -410,7 +427,7 @@ it("preserves a delegated template in the final structured reply across separate
   });
   const posted = native.post.mock.calls.map((call) => call[1]);
   expect(native.finish.mock.calls.map((call) => call[1])).toEqual([undefined]);
-  expect(native.post.mock.calls).toContainEqual([input.id, "模板已写好，尚未发送。", "summary"]);
+  expect(posted).not.toContain("模板已写好，尚未发送。");
   expect(native.post.mock.calls).toContainEqual([input.id, template, "result"]);
   expect(posted.filter((text) => text === template)).toHaveLength(1);
   expect(posted.join("\n")).not.toContain("outreach");
