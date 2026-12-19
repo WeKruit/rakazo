@@ -28,7 +28,7 @@ export async function postPeopleBeyondTarget(deps: PostDeps, scope: PostScope, w
     } catch (error) {
       if (attempt >= POST_ATTEMPTS) {
         getLogger().warn("recruiting.beyond_target.skipped", { threadId: scope.threadId, attempt, error: String(error) });
-        return;
+        return 0;
       }
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
@@ -41,14 +41,14 @@ const POST_RETRY_MS = 1_000;
 type PostDeps = { prisma: PrismaClient; notify?: ThreadEvents["notify"] };
 type PostScope = Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string };
 
-async function postOnce(deps: PostDeps, scope: PostScope) {
+async function postOnce(deps: PostDeps, scope: PostScope): Promise<number> {
   const { prisma } = deps;
   const thread = await prisma.thread.findFirst({
     where: { id: scope.threadId, spaceId: scope.spaceId, userId: scope.userId },
     select: { activeRecruitingRoleId: true },
   });
   const roleId = thread?.activeRecruitingRoleId;
-  if (!roleId) return;
+  if (!roleId) return 0;
   const [state, role] = await Promise.all([
     roleRequestState(prisma, scope, roleId),
     prisma.recruitingRole.findFirst({ where: { id: roleId }, select: { revision: true } }),
@@ -63,7 +63,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     !state.qualifyingNotShownInChat.length ||
     !role
   )
-    return;
+    return 0;
   const input = {
     operation: "calibration_round" as const,
     expectedRoleRevision: role.revision,
@@ -86,7 +86,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     },
     select: { id: true, status: true, spaceId: true, threadId: true, botId: true },
   });
-  if (active && !["running", "waiting_input", "waiting_takeover"].includes(active.status)) return;
+  if (active && !["running", "waiting_input", "waiting_takeover"].includes(active.status)) return 0;
   const run =
     active ??
     (await prisma.run
@@ -103,10 +103,11 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
       })
       // The role's own run opened in between; its turn end posts them.
       .catch(() => null));
-  if (!run) return;
+  if (!run) return 0;
   const own = !active;
   let eventSeq: number | undefined;
   let effectId: string | undefined;
+  let posted = 0;
   try {
     const idempotencyKey = `recruiting-beyond-target:${run.id}:${createHash("sha256")
       .update(input.candidateKeys.join("\n"))
@@ -118,7 +119,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
       where: { idempotencyKey },
       select: { id: true, status: true },
     });
-    if (prior && prior.status !== "failed") return;
+    if (prior && prior.status !== "failed") return 0;
     const effect = prior
       ? await prisma.externalEffect.update({
           where: { id: prior.id },
@@ -180,6 +181,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
       },
     );
     getLogger().info("recruiting.beyond_target.posted", { roleId, people: input.candidateKeys.length });
+    posted = input.candidateKeys.length;
   } catch (error) {
     // Another list took these people first, or the role changed: they stay in Results and the
     // next save tries again.
@@ -197,4 +199,5 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
   }
   if (eventSeq !== undefined)
     await deps.notify?.(scope.threadId, eventSeq).catch(() => undefined);
+  return posted;
 }

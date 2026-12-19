@@ -384,8 +384,11 @@ it("lists everything waiting on the recruiter in one Today count and opens each"
   expect(container.querySelector("h2")?.textContent).toBeDefined();
   expect(text()).toContain("Today3");
   expect(list.children).toHaveLength(3);
-  await act(async () => button("Send first email to Ben").click());
-  expect(onNavigate).toHaveBeenCalledWith("/app/g/g2?view=conversation&m=msg-1");
+  // The card opens stacked over the page (Shell's listener), to be answered there.
+  const card = [...list.querySelectorAll("a[data-stacked-conversation]")].find((link) =>
+    link.textContent?.includes("Send first email to Ben"),
+  );
+  expect(card?.getAttribute("href")).toBe("/app/g/g2?m=msg-1");
   await act(async () => button("Casey").click());
   expect(onNavigate).toHaveBeenLastCalledWith(
     "/app?view=inbox&role=role-thread-g1&mailThread=thread-key&mailMessage=m1",

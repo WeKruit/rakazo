@@ -1741,6 +1741,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
       "Source or evidence the recruiter supplied for these people.",
     ),
     candidateKeys: z.array(RecruitingId).min(1).max(20),
+    preferencesOnly: z.literal(true).optional(),
     roleId: RecruitingId.optional(),
   }),
   z.strictObject({
@@ -1809,8 +1810,8 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
     /** Post the matching people (every page) to the chat as the Contacts page's CSV export. */
     export: z.boolean().optional(),
-    /** With roleId and export: the client hand-off file for these role candidateKeys instead. */
-    forClient: z.array(RecruitingId).min(1).max(50).optional(),
+    /** With roleId and export: the client hand-off file for these role candidateKeys, or "counted". */
+    forClient: z.union([z.array(RecruitingId).min(1).max(50), z.literal("counted")]).optional(),
     cursor: z
       .string()
       .regex(/^\d{1,7}$/)
@@ -1823,8 +1824,8 @@ export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesT
 /** The Contacts page's Export from chat: the same people filter, posted as a CSV file. */
 export const RecruitingExportPeopleInputSchema = z.strictObject({
   roleId: RecruitingId.optional(),
-  /** With roleId: the client hand-off file for these role candidateKeys instead of Contacts. */
-  forClient: z.array(RecruitingId).min(1).max(50).optional(),
+  /** With roleId: the client hand-off file for these role candidateKeys, or "counted", instead of Contacts. */
+  forClient: z.union([z.array(RecruitingId).min(1).max(50), z.literal("counted")]).optional(),
   personKeys: z.array(z.string().min(1).max(600)).min(1).max(500).optional(),
   query: z.string().trim().min(1).max(200).optional(),
   contacted: z.boolean().optional(),

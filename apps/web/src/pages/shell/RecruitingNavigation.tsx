@@ -7,9 +7,9 @@ import {
   CalendarDays,
   ChevronRight,
   FileText,
+  ListTodo,
   Mail,
   MessageSquare,
-  PenLine,
   MoreHorizontal,
   PanelLeft,
   PlusCircle,
@@ -33,6 +33,7 @@ import { ARCHIVED_GROUPS_PER_PAGE } from "./useShellRoster";
 
 export type RecruitingWorkspaceView =
   | "home"
+  | "todo"
   | "roles"
   | "company"
   | "conversation"
@@ -114,6 +115,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   kruitCurrent,
   kruitDisabled,
   inboxUnread,
+  todo,
   onAllRoles,
   onViewAllRoles,
   onSearch,
@@ -140,6 +142,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   inboxUnread?:
     | { status: "loading" | "failed" }
     | { status: "ready"; count: number; partial: boolean };
+  /** What waits on the recruiter across roles: the length of the Today read's `now`. */
+  todo?: { status: "loading" | "failed" } | { status: "ready"; count: number; partial: boolean };
   onAllRoles?: () => void;
   onViewAllRoles?: () => void;
   onSearch?: () => void;
@@ -362,22 +366,18 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     { view: "inbox", label: t`Emails`, Icon: Mail },
     { view: "interview", label: t`Interview`, Icon: CalendarDays },
   ] as const;
-  // A role's own pages add its one set of emails to edit, after its mail (decided 2026-12-18).
-  const rolePages = [
-    destinations[0],
-    destinations[1],
-    { view: "drafts", label: t`Email drafts`, Icon: PenLine },
-    destinations[2],
-  ] as const;
+  // A role's emails to send are the Drafts tab of its Emails page (user 12-18), not a page of their own.
+  const rolePages = destinations;
   // A role is open: the top destinations still mean every role, so only its own links are current.
   const inRole = Boolean(groupId || crmSelection);
   const matches = (target: RecruitingWorkspaceView, current: RecruitingWorkspaceView) =>
     current === target ||
     (target === "contacts" && ["shortlist", "results"].includes(current)) ||
-    (target === "inbox" && ["sequence", "analytics"].includes(current));
+    (target === "inbox" && ["sequence", "analytics", "drafts"].includes(current));
   // Scope selectors expand a destination. Only its most specific link is the current page.
   const hasDestination = destinations.some(({ view: target }) => matches(target, view));
-  const rolePage = !kruitCurrent && view !== "home" && view !== "roles" && view !== "company";
+  const rolePage =
+    !kruitCurrent && view !== "home" && view !== "todo" && view !== "roles" && view !== "company";
   // One role's row, with its own pages under it while it is open.
   const roleRow = (group: Group) => (
             <Fragment key={group.id}>
@@ -710,6 +710,49 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
         >
           <MessageSquare size={18} aria-hidden="true" />
           <span className="hire-nav-label">{RECRUITING_GLOBAL_AGENT_NAME}</span>
+        </Button>
+        <Button
+          variant="ghost"
+          aria-current={view === "todo" ? "page" : undefined}
+          role="link"
+          aria-label={t`To-do`}
+          title={t`To-do`}
+          aria-description={
+            todo?.status === "ready"
+              ? `${todo.count} ${t`waiting on you`}`
+              : todo?.status === "failed"
+                ? t`Could not load the to-do count`
+                : undefined
+          }
+          render={<a href={viewHref("todo")} />}
+          nativeButton={false}
+          onClick={(event) => {
+            if (
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              onView("todo");
+            }
+          }}
+        >
+          <ListTodo size={18} aria-hidden="true" />
+          <span className="hire-nav-label">
+            <Trans>To-do</Trans>
+          </span>
+          {todo?.status === "ready" && todo.count > 0 ? (
+            <span aria-hidden="true" className="hire-inbox-badge ms-auto text-xs tabular-nums">
+              {todo.count}
+              {todo.partial ? "+" : ""}
+            </span>
+          ) : todo?.status === "failed" ? (
+            <span aria-hidden="true" className="ms-auto text-muted-foreground">
+              —
+            </span>
+          ) : null}
         </Button>
         {destinations.map(({ view: target, label, Icon }) => (
           <Button

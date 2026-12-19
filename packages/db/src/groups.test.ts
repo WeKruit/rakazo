@@ -674,69 +674,78 @@ describe("createGroup", () => {
 });
 
 describe("group pending attention", () => {
-  it.each([false, true])("classifies pending card metadata (approval=%s)", async (approval) => {
-    const group = {
-      id: "group",
-      spaceId: "space",
-      userId: "human",
-      name: "Role",
-      pinned: false,
-      sectionId: null,
-      archivedAt: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      thread: { id: "thread", unread: false, messages: [] },
-      members: ["a", "b"].map((id) => ({ bot: { id, name: id, color: "ink", runs: [] } })),
-    };
-    const waiting = {
-      id: "run",
-      threadId: "thread",
-      botId: "a",
-      spaceId: "space",
-      userId: "human",
-      status: "waiting_input",
-      trigger: "user",
-      createdAt: new Date(),
-      startedAt: null,
-      bot: { name: "a" },
-      sourceMessage: null,
-    };
-    const findMany = vi.fn(async () => [
-      {
-        threadId: "thread",
-        blocks: [
-          { kind: "ask", status: "pending", ...(approval ? { approvalEffectId: "effect" } : {}) },
-        ],
-      },
-    ]);
+  const group = {
+    id: "group",
+    spaceId: "space",
+    userId: "human",
+    name: "Role",
+    pinned: false,
+    sectionId: null,
+    archivedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    thread: { id: "thread", unread: false, messages: [] },
+    members: ["a", "b"].map((id) => ({ bot: { id, name: id, color: "ink", runs: [] } })),
+  };
+  const waiting = {
+    id: "run",
+    threadId: "thread",
+    botId: "a",
+    spaceId: "space",
+    userId: "human",
+    status: "waiting_input",
+    trigger: "user",
+    createdAt: new Date(),
+    startedAt: null,
+    bot: { name: "a" },
+    sourceMessage: null,
+  };
+  const actor = {
+    spaceId: "space",
+    userId: "human",
+    email: "human@example.test",
+    isDeploymentOwner: false,
+  };
+  const list = (runs: unknown[], cards: unknown[]) => {
+    const queryRaw = vi.fn(async (sql: unknown) => {
+      const text = Array.isArray(sql) ? sql.join("?") : "";
+      // The one work read asks for the conversations' owners; previews and the rest come back empty.
+      if (text.includes("roleSearchActive"))
+        return [{ id: "thread", spaceId: "space", userId: "human", roleSearchActive: false }];
+      return text.includes('"heldOpen":true') ? cards : [];
+    });
     const prisma = {
       chatGroup: { findMany: vi.fn(async () => [group]) },
-      message: { findMany },
-      run: { findMany: vi.fn(async () => [waiting]) },
-      // The one work read asks for the conversations' owners; previews and the rest come back empty.
-      $queryRaw: vi.fn(async (sql: unknown) => {
-        const text = Array.isArray(sql) ? sql.join("?") : "";
-        return text.includes("roleSearchActive")
-          ? [{ id: "thread", spaceId: "space", userId: "human", roleSearchActive: false }]
-          : [];
-      }),
+      run: { findMany: vi.fn(async () => runs) },
+      $queryRaw: queryRaw,
     };
-    const actor = {
-      spaceId: "space",
-      userId: "human",
-      email: "human@example.test",
-      isDeploymentOwner: false,
-    };
-    const result = await createGroupRepos(prisma as unknown as PrismaClient).listGroups(actor);
+    return createGroupRepos(prisma as unknown as PrismaClient).listGroups(actor);
+  };
+
+  it.each([false, true])("classifies pending card metadata (approval=%s)", async (approval) => {
+    const result = await list(
+      [waiting],
+      [
+        {
+          threadId: "thread",
+          blocks: [
+            { kind: "ask", status: "pending", ...(approval ? { approvalEffectId: "effect" } : {}) },
+          ],
+        },
+      ],
+    );
     expect(result[0]).toMatchObject({
       needsInput: true,
       working: false,
       attention: approval ? "approval" : "question",
     });
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ thread: { spaceId: "space", userId: "human" } }),
-      }),
+  });
+
+  it("keeps a question left open after its turn ended", async () => {
+    const result = await list(
+      [],
+      [{ threadId: "thread", blocks: [{ kind: "ask", status: "pending", heldOpen: true }] }],
     );
+    expect(result[0]).toMatchObject({ attention: "question" });
   });
 });

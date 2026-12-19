@@ -44,7 +44,7 @@ export async function executeRecruitingSequence(
   const assignmentWhere = {
     userId: actor.userId,
     spaceId: actor.spaceId,
-    serverId: input.serverId,
+    ...(input.serverId ? { serverId: input.serverId } : {}),
     botId: { in: botIds },
     server: {
       userId: actor.userId,
@@ -103,7 +103,7 @@ export async function executeRecruitingSequence(
         botId: assignment.botId,
         roleId: input.roleId,
         threadId: target.threadId,
-        serverId: input.serverId,
+        serverId: assignment.server.id,
         sourceRevision: assignment.server.revision,
         observedAt: observedRead.observedAt,
         campaign: { ...result.campaign, stopOnReply: result.campaign.stopOnReply ?? null },
@@ -346,10 +346,15 @@ export async function executeRecruitingSequence(
     } else
       await call("ensure_role_campaign", {
         role_id: input.roleId,
-        eaccount: input.draft.eaccount,
         steps,
-        timezone: input.draft.timezone,
-        send_hours: input.draft.send_hours,
+        // A saved role keeps its mailbox and sending hours; the page edits only its emails.
+        ...(campaign
+          ? {}
+          : {
+              eaccount: input.draft.eaccount,
+              timezone: input.draft.timezone,
+              send_hours: input.draft.send_hours,
+            }),
       });
   }
   const result = await call("get_role_draft", { role_id: input.roleId });

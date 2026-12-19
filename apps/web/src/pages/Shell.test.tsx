@@ -3577,7 +3577,7 @@ it("opens a normal recruiting role on native candidate results and restores coll
   const labels = [...navigation.querySelectorAll(".hire-nav > :is(button,a)")].map(
     (button) => button.textContent,
   );
-  expect(labels).toEqual(["New role", "Kruit", "Candidates", "Emails", "Interview"]);
+  expect(labels).toEqual(["New role", "Kruit", "To-do", "Candidates", "Emails", "Interview"]);
   const card = document.body.querySelector('[data-message-id="pending-main"]');
   await view.click("Collapse navigation");
   expect(
@@ -3721,7 +3721,7 @@ it("starts an unsent email draft from Contacts while preserving the current comp
   await view.click("Email draft");
   expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
     groupId: "group-1",
-    text: expect.stringContaining("Prepare a personalized first email and follow-ups"),
+    text: expect.stringContaining("Prepare the first email and follow-ups"),
     recruitingContext: {
       roleTitle: "Systems engineer",
       contact: {
@@ -6303,6 +6303,21 @@ it("keeps the top links on every role and the CRM role context in the open role'
   ).toBe("page");
 });
 
+it("keeps the To-do page at its own address and marks it in the navigation", async () => {
+  const view = await renderFeedbackShell("bot", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: "/app?view=todo",
+  });
+  const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
+  await vi.waitFor(() => {
+    const todo = [...nav.querySelectorAll("a")].find((item) => item.textContent?.startsWith("To-do"))!;
+    expect(todo.getAttribute("aria-current")).toBe("page");
+    expect(todo.getAttribute("href")).toBe("/app?view=todo");
+  });
+  expect(view.getPath()).toBe("/app?view=todo");
+});
+
 it("opens account Emails and Interview from an account page, not the bot conversation", async () => {
   await renderFeedbackShell("bot", undefined, {
     isDeploymentOwner: false,
@@ -6345,7 +6360,6 @@ it("opens the account Emails from the top link and the role's Emails at the role
     ).toEqual([
       "/app/g/group-1?view=results",
       "/app/g/group-1?view=inbox",
-      "/app/g/group-1?view=drafts",
       "/app/g/group-1?view=interview",
       "/app/g/group-1?view=results&brief=1",
     ]);

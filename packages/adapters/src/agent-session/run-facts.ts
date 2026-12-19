@@ -41,7 +41,7 @@ export interface RunFacts {
   /** First lines of each approval card still waiting for the person's press. */
   waitingCards: string[];
   /** Questions this conversation posted with ask_user keepWorking that nobody answered yet. */
-  openQuestions?: { text: string; postedAt: Date }[];
+  openQuestions?: { id: string; text: string; postedAt: Date }[];
   /** The agent's memory as each run starts with it (`loadAgentMemoryContext`, facts only). */
   memory?: string;
   /** True when the monthly account cap currently prevents new paid work. */
@@ -241,7 +241,7 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       "Open question cards the recruiter has not answered:",
       ...facts.openQuestions.map(
         (question) =>
-          `- posted ${formatPostedAt(question.postedAt, facts.timeZone)}: ${question.text.replace(/\s+/gu, " ").slice(0, 200)}`,
+          `- ${question.id}, posted ${formatPostedAt(question.postedAt, facts.timeZone)}: ${question.text.replace(/\s+/gu, " ").slice(0, 200)}`,
       ),
     );
   if (facts.accountSpendingBlocked)

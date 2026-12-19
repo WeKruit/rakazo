@@ -63,7 +63,7 @@ import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { RefusedBeforeSending } from "./send-outcome.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
-import { savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
+import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
@@ -130,7 +130,7 @@ const CampaignSetup = {
       "The candidates' time zone, taken from the role's location (IANA name, e.g. America/Los_Angeles).",
     ),
   send_hours: SendHoursPreset.optional().describe(
-    "Only when the recruiter asks for other hours: any_time or weekdays_9_to_5. Without it emails go out Monday to Friday, 9:00 to 18:00 in timezone.",
+    "Only when the recruiter asks for other hours: any_time or weekdays_9_to_5. Without it emails go out Monday to Friday, 8:00 to 20:00 in timezone.",
   ),
 };
 const CreateCampaignInput = z.strictObject({
@@ -276,13 +276,6 @@ const AddShortlistLeadsInput = z.strictObject({
           .enum(["work", "personal"])
           .optional()
           .describe("Which kind of address the lookup found; the send card shows it."),
-        personalization: z
-          .string()
-          .max(1000)
-          .optional()
-          .describe(
-            "This person's own opening line, sent where the email has {{personalization}}.",
-          ),
       }),
     )
     .min(1)
@@ -440,7 +433,7 @@ export const nativeInstantlyWrites = [
     "add_shortlist_leads",
     AddShortlistLeadsInput,
     false,
-    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the emails); a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice, unless the recruiter asked to email them for this role too: also_contacted_by_other_roles), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
+    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name and company_name; a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice, unless the recruiter asked to email them for this role too: also_contacted_by_other_roles), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
@@ -778,7 +771,7 @@ const emailVariables = (email: FirstEmail) => ({
 });
 const LEAD_VARIABLES: Record<
   string,
-  "first_name" | "last_name" | "company_name" | "personalization"
+  "first_name" | "last_name" | "company_name"
 > = {
   firstName: "first_name",
   first_name: "first_name",
@@ -786,7 +779,6 @@ const LEAD_VARIABLES: Record<
   last_name: "last_name",
   companyName: "company_name",
   company_name: "company_name",
-  personalization: "personalization",
 };
 const VARIABLE = /\{\{\s*([^{}]*?)\s*\}\}/g;
 /** Refuses copy already on the campaign whose variables cannot be filled in per person (new copy is checked by Step). */
@@ -796,7 +788,7 @@ function requireFillable(email: FirstEmail) {
     .filter((name) => !LEAD_VARIABLES[name]);
   if (unknown.length)
     throw new Error(
-      `The role's first email uses {{${unknown[0]}}}; use only {{firstName}}, {{lastName}}, {{companyName}} and {{personalization}} in it, then save again.`,
+      `The role's first email uses {{${unknown[0]}}}; use only {{firstName}}, {{lastName}} and {{companyName}} in it, then save again.`,
     );
 }
 export const fillFor = (email: FirstEmail, person: Person): FirstEmail => {
@@ -894,7 +886,7 @@ type CampaignSettings = Omit<z.output<typeof CreateCampaignInput>, "send_hours">
 
 /** A role's emails go out on the candidates' weekdays unless the recruiter sets hours (2026-12-18). */
 const CANDIDATE_WEEKDAYS: SendHours = {
-  timing: { from: "09:00", to: "18:00" },
+  timing: { from: "08:00", to: "20:00" },
   days: { "0": false, "1": true, "2": true, "3": true, "4": true, "5": true, "6": false },
 };
 
@@ -953,7 +945,6 @@ type StagedLead = {
   first_name?: string;
   last_name?: string;
   company_name?: string;
-  personalization?: string;
   emailType?: "work" | "personal";
 };
 const bindingKey = roleCampaignKey;
@@ -1048,7 +1039,6 @@ export type InstantlyActivationDisplay = {
     name: string | null;
     email: string;
     emailType?: "work" | "personal";
-    personalization?: string;
     /** The first email exactly as this person gets it, when it is not the one shown for all. */
     firstEmail?: FirstEmail;
     /** The follow-ups exactly as this person gets them, when they are not the ones shown for all. */
@@ -1607,7 +1597,7 @@ const label = (people: Person[]) =>
 
 export function asPerson(lead: Record<string, unknown>): Person[] {
   if (typeof lead.email !== "string") return [];
-  const fields = ["first_name", "last_name", "company_name", "personalization"] as const;
+  const fields = ["first_name", "last_name", "company_name"] as const;
   const payload = (lead.payload ?? {}) as Record<string, unknown>;
   const subject = payload[OWN_SUBJECT];
   const body = payload[OWN_BODY];
@@ -1784,7 +1774,6 @@ const newLead = (person: Person, copy: Copy | false) => ({
   ...(person.first_name ? { first_name: person.first_name } : {}),
   ...(person.last_name ? { last_name: person.last_name } : {}),
   ...(person.company_name ? { company_name: person.company_name } : {}),
-  ...(person.personalization ? { personalization: person.personalization } : {}),
   ...(copy === false ? {} : variablesFor(copy, person)),
 });
 const stagedPeople = (binding: Pick<RoleBinding, "staged"> | null | undefined): Person[] =>
@@ -1892,7 +1881,6 @@ function activationDisplay(
       name: fullName(person) || null,
       email: person.email,
       ...(emailType ? { emailType } : {}),
-      ...(person.personalization && !received ? { personalization: person.personalization } : {}),
       ...(received ? { firstEmail: received } : {}),
       ...(fillLater
         ? { followUps: later.map((step) => ({ ...step, ...fillFor(step, person) })) }
@@ -2679,13 +2667,6 @@ async function saveOwnEmail(
   if (binding.created !== true)
     throw new Error(askAbout(who, "this role's emails were set up outside this product"));
   const templated = isTemplated(campaign);
-  if (!templated && (campaign.status !== DRAFT || leads.some((lead) => lead.contacted)))
-    throw new Error(
-      askAbout(
-        who,
-        "this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved",
-      ),
-    );
   // Saving the email they already have changes nothing, even once it is sending.
   if (
     chosen.every((person) =>
@@ -2734,6 +2715,10 @@ async function saveOwnEmail(
     });
     if (!isTemplated(await rest("GET", `/campaigns/${binding.campaignId}`)))
       throw new Error("The mail service did not save the email, and nothing was sent.");
+    // A sending campaign can gain a lead while it switches: it gets the role's email too.
+    for (const lead of await allLeads(rest, binding.campaignId))
+      if (lead.id && !leads.some((old) => old.id === lead.id) && emailFor(next, lead))
+        await rest("PATCH", `/leads/${lead.id}`, { custom_variables: variablesOf(next, lead) });
   }
   return {
     campaignId: binding.campaignId,
@@ -3722,8 +3707,15 @@ async function roleDraft(
       campaignId: existing.binding.campaignId,
       observedAt,
     });
-  const campaign = existing ? await rest("GET", `/campaigns/${existing.binding.campaignId}`) : null;
-  const accounts = await rest("GET", "/accounts?limit=100");
+  // All reads at once: the drafts page waited for one after the other (stage 12-18). The person
+  // the page fills the emails in for is a side read: when it fails the emails show as written.
+  const [campaign, accounts, example] = await Promise.all([
+    existing ? rest("GET", `/campaigns/${existing.binding.campaignId}`) : null,
+    rest("GET", "/accounts?limit=100"),
+    existing
+      ? rolePreviewPerson(rest, existing.binding.campaignId, existing.binding).catch(() => undefined)
+      : undefined,
+  ]);
   const mailboxes = (Array.isArray(accounts.items) ? accounts.items : []).flatMap((item) =>
     typeof item?.email === "string" ? [item.email as string] : [],
   );
@@ -3758,6 +3750,10 @@ async function roleDraft(
   }
   const { timezone, hours } = draftDelivery(campaign);
   const raw = Array.isArray(campaign.sequences) ? campaign.sequences : [];
+  // The page reads the role's emails the way the agent reads them back (savedRoleEmails): a first
+  // step that reads each person's own email shows the role's saved one (stage 12-18: the page was
+  // read-only and showed the provider's fields instead).
+  const templated = isTemplated(campaign);
   const steps = editableDraft(campaign)
     ? (
         (raw[0]?.steps ?? []) as { variants: { subject: string; body: string }[]; delay: number }[]
@@ -3766,7 +3762,13 @@ async function roleDraft(
         body: htmlToPlainText(step.variants[0]!.body),
         delay_days: step.delay as number,
       }))
-    : [];
+    : templated
+      ? savedRoleEmails(campaign, existing!.binding).map((email) => ({
+          subject: email.subject,
+          body: email.body,
+          delay_days: email.daysAfter ?? 0,
+        }))
+      : [];
   return {
     roleId: role.id,
     roleTitle: role.title,
@@ -3774,6 +3776,7 @@ async function roleDraft(
     observedAt,
     mailboxes,
     campaigns,
+    ...(example ? { example } : {}),
     campaign: {
       id: existing!.binding.campaignId,
       ...(existing!.binding.drafts && {
@@ -3789,11 +3792,8 @@ async function roleDraft(
       stopOnReply: typeof campaign.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
       // The role's one set of emails, edited on the page in any state: once sending, the page's
       // save is change_role_emails after the recruiter confirms (recruiting-sequences.ts).
-      editable:
-        editableDraft(campaign) &&
-        hours !== null &&
-        Array.isArray(campaign.email_list) &&
-        campaign.email_list.length === 1,
+      // The page edits only the emails: the sending schedule and mailbox stay as saved.
+      editable: editableDraft(campaign) || (templated && steps.length > 0),
       eaccount:
         Array.isArray(campaign.email_list) && campaign.email_list.length === 1
           ? campaign.email_list[0]

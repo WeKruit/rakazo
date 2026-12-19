@@ -1,3 +1,4 @@
+import type { EmailPersonFields } from "@rakazo/core";
 import { z } from "zod";
 import {
   asPerson,
@@ -169,6 +170,27 @@ export function sampleTestPerson(
     ...(first ? { first_name: first } : {}),
     ...(rest.length ? { last_name: rest.join(" ") } : {}),
   };
+}
+
+/**
+ * The person the role's page shows its emails filled in for, picked the way a test picks one
+ * (sampleTestPerson): the first person on the role's sending list with a first name, else a
+ * staged one. With neither, no fields: the page shows where each name goes. Only the fields an
+ * email fills in; never an address.
+ */
+export async function rolePreviewPerson(
+  rest: InstantlyRest,
+  campaignId: string,
+  binding: { staged?: Record<string, Person> } | null | undefined,
+): Promise<EmailPersonFields> {
+  const listed = await rest("POST", "/leads/list", { campaign: campaignId, limit: 10 });
+  const leads = (Array.isArray(listed?.items) ? listed.items : []) as Record<string, unknown>[];
+  const person = sampleTestPerson(leads, binding?.staged, { email: "" });
+  return Object.fromEntries(
+    (["first_name", "last_name", "company_name"] as const).flatMap((key) =>
+      typeof person[key] === "string" && person[key] ? [[key, person[key]]] : [],
+    ),
+  );
 }
 
 export const testEmailDisplay = (request: TestRequest): InstantlyTestDisplay => ({

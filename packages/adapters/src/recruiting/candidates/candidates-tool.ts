@@ -309,7 +309,7 @@ export async function executeRecruitingCandidatesTool(
     connector?: Pick<ConnectorProvider, "execute">;
     /** Web app origin, for the link to the role's Results. */
     webOrigin?: string;
-    recheck?: (candidateKeys: string[], evidence?: string) => Promise<unknown>;
+    recheck?: (candidateKeys: string[], evidence?: string, preferencesOnly?: true) => Promise<unknown>;
   },
   trusted: RecruitingRunContext,
   untrusted: unknown,
@@ -515,7 +515,7 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "recheck") {
       if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");
       if (!deps.recheck) throw new Error("This role has no assigned people-search connection.");
-      const result = await deps.recheck(input.candidateKeys, input.evidence);
+      const result = await deps.recheck(input.candidateKeys, input.evidence, input.preferencesOnly);
       itemCount = input.candidateKeys.length;
       succeeded = true;
       return { operation: input.operation, search: result };
@@ -599,10 +599,13 @@ export async function executeRecruitingCandidatesTool(
         // The role table's Export for client: the same rows the page edits (recruitingClientHandoff).
         const forRole = input.roleId ?? roleId;
         if (!forRole) throw new Error("A client hand-off needs the role (roleId).");
-        const handoff = await recruitingClientHandoff(deps.prisma, trusted.actor, {
-          roleId: forRole,
-          candidateKeys: input.forClient,
-        });
+        const handoff = await recruitingClientHandoff(
+          deps.prisma,
+          trusted.actor,
+          input.forClient === "counted"
+            ? { roleId: forRole, counted: true }
+            : { roleId: forRole, candidateKeys: input.forClient },
+        );
         itemCount = handoff.items.length;
         succeeded = true;
         return {

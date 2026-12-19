@@ -42,6 +42,15 @@ export const shellApi = {
       addresses: [],
       stopped: false,
     }),
+    today: {
+      read: rpcMock().mockResolvedValue({
+        now: [],
+        later: [],
+        starredWithoutNextStep: [],
+        unavailable: [],
+        checkedAt: "2026-11-01T00:00:00.000Z",
+      }),
+    },
     globalInboxSummary: rpcMock().mockResolvedValue({
       unread: { count: 0, unknownThreads: 0, scope: "indexed_stored_mail" },
       coverage: {

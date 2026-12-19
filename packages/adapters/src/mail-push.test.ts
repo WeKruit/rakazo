@@ -194,6 +194,30 @@ describe("Instantly reply push", () => {
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });
 
+  it("reads the receiving mailbox's account when a reply comes tagged with a campaign that is not its own", async () => {
+    // Stage 12-18 a82368c0: a reply to this account's letter came back tagged with a deleted test
+    // account's campaign; no conversation here reads that campaign, and the reply sat unread.
+    const prisma = {
+      $queryRaw: vi.fn(async () => []),
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
+      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRole: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findMany: vi.fn(async () => [{ userId: "u", spaceId: "s" }]) },
+      sendingMailboxAssignment: { findUnique: vi.fn(async () => null) },
+      thread: { findMany: vi.fn(async () => [
+        { id: "account-thread", userId: "u", spaceId: "s", groupId: recruitingGlobalGroupId({ userId: "u", spaceId: "s" }) },
+      ]) },
+    } as unknown as PrismaClient;
+    const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
+    expect(
+      await receiveInstantlyPush(
+        { prisma, jobs },
+        { event_type: "reply_received", campaign_id: "someone-elses", email_account: "box@x.test" },
+      ),
+    ).toBe(1);
+    expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "account-thread" }]);
+  });
+
   it("replaces an older reply-only webhook with one for all of the campaign's events", async () => {
     const mail = new InstantlyEmulator([]);
     const fetch = (url: URL, init: RequestInit) => mail.fetch(url, init);

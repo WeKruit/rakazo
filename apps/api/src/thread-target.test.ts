@@ -2482,8 +2482,6 @@ describe("send path round trips", () => {
       "message.create",
       "thread.update",
       "event.create",
-      // The typed words answer any question the agent left open while it kept working.
-      "message.findMany",
     ]);
     expect(sessions.inputs).toEqual([
       expect.objectContaining({

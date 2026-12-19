@@ -31,6 +31,7 @@ import {
   markSessionInputDelivered,
   type Prisma,
   pendingSessionInputs,
+  answerHeldOpenQuestions,
   recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
@@ -79,6 +80,7 @@ import {
   CHOICE_IN_TEXT_THRESHOLD,
   REPLY_CHOICE_SCHEMA,
   choiceInTextFact,
+  replyAnswered,
   replyChoices,
   replyMessage,
 } from "./claude-reply-choice.js";
@@ -331,6 +333,8 @@ async function runClaudeQuery(
   let replyOutput: unknown;
   let askedThisTurn = false;
   const shownLive = new Set<string>();
+  // A tool ran in this turn: later text is the agent's working notes (user decision 2026-12-18).
+  let workedThisTurn = false;
   // Live words wait for the next block of their model response: words that response ends with a
   // StructuredOutput call are that reply's own text, and the reply posts its message instead
   // (stage 12-17: a response wrote "StructuredOutput" as text before the call).
@@ -799,10 +803,18 @@ async function runClaudeQuery(
       // People found after the target are posted by the system, not the role (user card 12-10
       // 17:09), under this run while it is still open: one read and one save, so it stays before
       // the turn ends (round CD 12-12: run beside the run's settling, it posted none of 42).
-      if (roleAgent)
-        await postPeopleBeyondTarget(
-          { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
-          key,
+      const listedAtStop = roleAgent
+        ? await postPeopleBeyondTarget(
+            { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
+            key,
+          )
+        : 0;
+      // Lists posted here land after the reply the role just wrote, whose counts came from earlier
+      // reads (stage 12-19: "only 23 shown in chat" under 551 people just posted). The fact goes
+      // back once as the Stop hook's reason, so the reply the recruiter sees is written after them.
+      if (listedAtStop && !event.stop_hook_active)
+        reasons.push(
+          `After your reply was written, ${listedAtStop} people found beyond the request's target were posted in this chat as lists; request_state has the current counts.`,
         );
       // The paid follow-ups run beside the turn's end, not before it: the role's answer is
       // published when this hook returns (round BW 12-12: a card answer's reply, written at once,
@@ -812,8 +824,12 @@ async function runClaudeQuery(
         turnEndFollowups = turnEndFollowups.then(async () => {
           // Shown people whose findings predate the current hard requirements are re-checked by
           // the system, not the role (user card 12-11 12:52), after any search the turn started.
-          await recheckShownPeople(db, key, (candidateKeys) =>
-            tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
+          await recheckShownPeople(
+            db,
+            key,
+            (candidateKeys) => tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
+            (candidateKeys) =>
+              tools.system("recruiting_candidates", { operation: "recheck", candidateKeys, preferencesOnly: true }),
           );
         }).catch((error: unknown) =>
           getLogger().warn("recruiting.turn_end_followups_failed", { error: String(error) }),
@@ -1541,7 +1557,7 @@ async function runClaudeQuery(
         : []),
       ...(endpoint.recruiting
         ? [
-            `When a message the recruiter typed starts the turn, in a role's conversation or in Kruit's main chat, every sentence you write outside a tool call appears in their chat at once, exactly as written; on other turns only your final answer does; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Keep your reasoning and notes to yourself in thinking. Write each such sentence to the recruiter, in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. While working, add a short update only when something real lands for the recruiter (people found or graded, a count reached, an earlier result found wrong and being redone, a step that failed) and say what comes next; otherwise call the next tool without text. Do not repeat facts or questions the recruiter already has.`,
+            `When a message the recruiter typed starts the turn, in a role's conversation or in Kruit's main chat, what you write before your first tool call appears in their chat at once, exactly as written; text you write after a tool result stays in your working notes, which the recruiter does not see; your final answer is shown when you finish. On other turns only your final answer shows; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Write what the recruiter sees in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. Put everything the recruiter needs from the work (people found, a count reached, a step that failed and what you did instead) in the final answer. Do not repeat facts or questions the recruiter already has.`,
           ]
         : []),
       ...(endpoint.recruiting ? [
@@ -2084,13 +2100,15 @@ async function runClaudeQuery(
             lastAnswer = { uuid: m.uuid, text };
             if (!toolStep) closingText = lastAnswer;
             // On a message the recruiter typed, in a role's conversation or Kruit's main chat, they
-            // see the agent's words as it works, as in Claude Code (user decisions 2026-12-11 and
-            // 2026-12-15). A request Kruit forwarded, notices, resumes, and mail and send-card turns
-            // show their answer alone.
+            // see the agent's opening words at once (user decisions 2026-12-11 and 2026-12-15).
+            // Text written after a tool result is the agent's working notes, kept like thinking;
+            // the turn's answer shows at its result (user decision 2026-12-18: stage notes such as
+            // "Try adding as a lead directly." followed a tool error). A request Kruit forwarded,
+            // notices, resumes, and mail and send-card turns show their answer alone.
             const input = run.input;
             const recruiterTurn = isRecruiterMessage(input);
             if (
-              (!endpoint.recruiting || recruiterTurn) &&
+              (!endpoint.recruiting || (recruiterTurn && !workedThisTurn)) &&
               !activeMailInput() &&
               !(input?.kind === "cardAnswer" && input.payload.effectId)
             ) {
@@ -2104,6 +2122,7 @@ async function runClaudeQuery(
               }
             }
           }
+          if (toolStep) workedThisTurn = true;
         }
         if (m.type !== "result") continue;
         const resultAt = lastActivity;
@@ -2128,6 +2147,7 @@ async function runClaudeQuery(
         askedThisTurn = false;
         choiceSentBack = undefined;
         shownLive.clear();
+        workedThisTurn = false;
         settling = true;
         const id = run.id;
         let error =
@@ -2278,6 +2298,25 @@ async function runClaudeQuery(
           !held && !error && m.subtype === "success" ? replyChoices(m.structured_output) : [];
         for (const choice of choices)
           await tools.system("ask_user", { ...choice, keepWorking: true });
+        // The open questions the agent says the person's message answered close with their words;
+        // the agent reads the message and names the cards, code only records it.
+        const answeredBy = [run.input, ...consumed.map((uuid) => submitted.get(uuid))]
+          .filter(
+            (input) => input?.kind === "message" && !!input.messageId && !input.payload.internal,
+          )
+          .at(-1)?.messageId;
+        const answered =
+          !held && !error && m.subtype === "success" ? replyAnswered(m.structured_output) : [];
+        if (answered.length && answeredBy) {
+          const seq = await answerHeldOpenQuestions(db, key, {
+            cardIds: answered,
+            messageId: answeredBy,
+          }).catch((error) => {
+            getLogger().error("recruiting.held_open_answer", error, { runId: run?.id });
+            return null;
+          });
+          if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
+        }
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           draftGrant !== null &&

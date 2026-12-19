@@ -163,6 +163,7 @@ export function useShellRecruiting({
     null;
   const workspaceViews: readonly RecruitingWorkspaceView[] = [
     "home",
+    "todo",
     "roles",
     "company",
     "conversation",
@@ -191,7 +192,7 @@ export function useShellRecruiting({
     !searchParams.has("role");
   const recruitingWorkspaceView: RecruitingWorkspaceView =
     requestedWorkspaceView && workspaceViews.includes(requestedWorkspaceView)
-      ? plainChat && !["home", "roles", "company", "conversation"].includes(requestedWorkspaceView)
+      ? plainChat && !["home", "todo", "roles", "company", "conversation"].includes(requestedWorkspaceView)
         ? "conversation"
         : requestedWorkspaceView
       : roleConversation
@@ -469,7 +470,7 @@ export function useShellRecruiting({
         ? `/app/g/${groupId}?${new URLSearchParams({ view })}`
         : `/app?${new URLSearchParams({ view, role: scope ?? "all" })}`;
     }
-    if (view === "home") return "/app?view=home";
+    if (view === "home" || view === "todo") return `/app?view=${view}`;
     const next = new URLSearchParams(searchParams);
     next.set("view", view);
     next.delete("role");
@@ -717,7 +718,7 @@ export function useShellRecruiting({
     if (!candidateScopeCurrent(candidate)) return;
     const text =
       candidate.intent === "email_draft"
-        ? `${candidateReferenceText(candidate)}${t`Prepare a personalized first email and follow-ups for this person using our saved evidence and playbook. Keep unknown facts marked, do not invent an email address, and save the drafts here without sending.`}`
+        ? `${candidateReferenceText(candidate)}${t`Prepare the first email and follow-ups for this person. Keep unknown facts marked, do not invent an email address, and save the drafts here without sending.`}`
         : candidateReferenceText(candidate);
     if (!candidate.intent) {
       composerRef.current?.insertContext({ draftKey: composerDraftKey, text });
