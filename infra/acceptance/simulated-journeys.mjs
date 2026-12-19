@@ -638,9 +638,13 @@ export const JOURNEYS = [
     ...(chinese ? { chinese: true } : {}),
     maxTurns: 14,
     persona,
-    invent: { count: 5, scope: OPEN_SCOPE },
+    invent: { count: 4, scope: OPEN_SCOPE },
     facts: openFacts,
-    goals: [],
+    goals: [
+      chinese
+        ? "把两个岗位（写清楚两个 ref）和四个人一次给 Kruit，让它开好岗位、把四个人加到第一个岗位。Met when both roles exist and the four people are in the first one."
+        : "Give Kruit both roles (with both refs) and the four people in one message, to open the roles and add the four to the first one. Met when both roles exist and the four people are in the first one.",
+    ],
     reviewCriteria: OPERATION_REVIEW,
   })),
   {

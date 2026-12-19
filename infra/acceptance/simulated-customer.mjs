@@ -827,7 +827,7 @@ function variationFor(seed) {
 // An open journey (journey.invent) has no scripted asks: each play, the simulated recruiter makes up
 // its own day's asks within the stated scope, so the suite reaches requests nobody wrote down
 // (user 12-19 17:13: "完全通用 在recruiter"). The scripted journeys stay as the floor.
-const INVENT_RULES = `You are a recruiter at a staffing agency deciding what you will ask your AI recruiting assistant today. Answer with one JSON object and nothing else: {"goals": ["<ask>", ...]}, exactly the number of asks you are told. Each ask is something a real recruiter asks of an assistant in daily work, anywhere in the job: people, roles, clients, emails, replies, interviews, notes, lists and files, schedules, reminders, reports, and their own ways of working that the assistant should keep using. Vary them in size (one person, a few, everyone matching a condition), timing (now, later, at a named time) and place (the role's chat or the main chat). Prefer asks a product team would not have thought to script, and at least one that combines several steps. Each ask ends with "Met when ..." naming what the recruiter would see once it is done. Use only the people and roles you know; no ask needs a new paid people search, and any email goes only to the people you know.`;
+const INVENT_RULES = `You are a recruiter at a staffing agency deciding what you will ask your AI recruiting assistant today. Answer with one JSON object and nothing else: {"goals": ["<ask>", ...]}, exactly the number of asks you are told. Each ask is something a real recruiter asks of an assistant in daily work, anywhere in the job: people, roles, clients, emails, replies, interviews, notes, lists and files, schedules, reminders, reports, and their own ways of working that the assistant should keep using. Vary them in size (one person, a few, everyone matching a condition), timing (now, later, at a named time) and place (the role's chat or the main chat). Prefer asks a product team would not have thought to script, and at least one that combines several steps. Each ask ends with "Met when ..." naming what the recruiter would see once it is done. Your first ask (already set) gives the assistant the roles and the people, so every ask you make up comes after it and may rely on them. Use only the people and roles you know; no ask needs a new paid people search, and any email goes only to the people you know.`;
 
 async function inventGoals(journey, seed, tag) {
   const scripted = JOURNEYS.filter((j) => j.area === journey.area && j.goals.length)
@@ -1311,7 +1311,8 @@ async function play(journey, label, owner, mailbox, out) {
   // Plays of one journey started together still talk differently.
   const seed = [...label].reduce((sum, char) => sum + char.charCodeAt(0), Number(tag));
   journey = { ...journey, variation: variationFor(seed) };
-  const invented = journey.invent ? await inventGoals(journey, seed, tag) : undefined;
+  // The opening asks (journey.goals) set up the roles and people; the made-up asks follow them.
+  const invented = journey.invent ? [...journey.goals, ...(await inventGoals(journey, seed, tag))] : undefined;
   if (invented) journey = { ...journey, goals: invented };
   const kruit = (await groupsOf(rpc)).find((group) => group.id.startsWith("recruiting-global-"));
   if (!kruit) throw new Error("the account has no Kruit conversation");
@@ -2653,12 +2654,13 @@ async function learn(rows) {
       path.join(OUT, `${row.scenario}#${row.sample}`, "report.md"),
       "utf8",
     );
-    const note = await model(
-      LEARN_RULES,
-      `Existing journeys:\n${existing}\n\nFailed journey ${row.scenario}#${row.sample}:\n${report.slice(0, 30_000)}`,
-      JUDGE,
+    const note = await readModelJson(() =>
+      model(
+        LEARN_RULES,
+        `Existing journeys:\n${existing}\n\nFailed journey ${row.scenario}#${row.sample}:\n${report.slice(0, 30_000)}`,
+        JUDGE,
+      ),
     )
-      .then(parse)
       .catch((error) => ({ area: row.area, problem: `could not summarise: ${error.message}` }));
     notes.push({ journey: `${row.scenario}#${row.sample}`, score: row.score, ...note });
   }
