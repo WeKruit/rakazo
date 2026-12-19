@@ -241,9 +241,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expression: { kind: "atom" as const, id, statement }, sourceRefs: [ref], definitionQuestions: [],
     });
     await recruiting.reviseRecruitingRole(prisma, actor, {
-      roleId, expectedRevision: 1, title: f.role.role.title, sourceRefs: [ref], preferences: [],
+      roleId, expectedRevision: 1, title: f.role.role.title, sourceRefs: [ref], preferences: ["Ideally image generation"],
       definitionQuestions: [], criteria: [criterion("pytorch", "Strong PyTorch", "hard"), criterion("video", "Video generation", "preferred")],
     });
+    // Branch play 12-19: the role saved the nice-to-have as a preference line, not a criterion.
+    const preferred = await recruiting.rolePreferredCriteria(prisma, roleId);
+    expect(preferred.map((p) => p.statement)).toEqual(["Video generation", "Ideally image generation"]);
+    expect(preferred[1]!.id).toMatch(/^preference:/);
     const { revision } = await recruiting.roleHardRequirementsSnapshot(prisma, { roleId });
     const graded = `linkedin:/in/graded-${suffix}`;
     const ungraded = `linkedin:/in/ungraded-${suffix}`;
