@@ -26,6 +26,7 @@ import {
   roleSequenceKey,
   Prisma as Sql,
   saveRoleCampaign,
+  shortlistRolePeopleForEmail,
   splitByPlanRoom,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -3076,9 +3077,25 @@ async function addShortlistLeads(
     leads,
     ...(Object.keys(staged).length ? { staged } : {}),
   });
+  // Everyone now in or waiting for the role's email is on its shortlist, through the same write a
+  // recruiter's page action uses; its outcome is a fact and never blocks the add.
+  const inEmail = [...added, ...ready, ...already];
+  const shortlist =
+    inEmail.length && context.runId
+      ? await shortlistRolePeopleForEmail(
+          prisma,
+          { spaceId: context.spaceId, userId: context.userId, email: "", isDeploymentOwner: false },
+          { runId: context.runId, roleId: role.id, candidateKeys: inEmail },
+        ).catch((error: unknown) => ({
+          shortlisted: [] as string[],
+          notShortlisted: inEmail,
+          reason: error instanceof Error ? error.message : String(error),
+        }))
+      : undefined;
   return {
     campaignId: binding.campaignId,
     added,
+    ...(shortlist ? { shortlist } : {}),
     ...(ready.length
       ? {
           readyToSend: ready,

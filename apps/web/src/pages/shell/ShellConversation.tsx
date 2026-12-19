@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { ComponentProps, CSSProperties } from "react";
 import { useCallback, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { createDraftFeedback, DraftFeedbackContext } from "../../components/DraftSuggestion";
 import { MessageSkeleton } from "../../components/ai/primitives";
 import type { AskPanel } from "../../components/ask-panel";
@@ -240,7 +241,7 @@ export function ShellConversation({
     runErrorNeedsReconnect,
     runErrorComputerBotId,
     handleRunErrorPresented,
-    transcriptMessages,
+    transcriptMessages: kruitTranscript,
     transcriptArtifactTarget,
     resolveTranscriptBot,
     workingBots,
@@ -267,6 +268,20 @@ export function ShellConversation({
     dismissComposerError,
     userName,
   } = model;
+  // A role started from the New role form opens as its own fresh conversation: Kruit's earlier
+  // history is not shown, only the form's message and what follows it, until the role's own chat
+  // opens (Noah 12-19: "只展示新的 position 的东西").
+  const location = useLocation();
+  const newRoleVisit =
+    Boolean((location.state as { roleOpeningVisit?: string } | null)?.roleOpeningVisit) &&
+    Boolean(groupId?.startsWith("recruiting-global-"));
+  const transcriptMessages = useMemo(() => {
+    if (!newRoleVisit) return kruitTranscript;
+    const from = kruitTranscript.findLastIndex((message) =>
+      message.blocks.some((block) => block.kind === "text" && block.newRole === true),
+    );
+    return from < 0 ? NO_ITEMS : kruitTranscript.slice(from);
+  }, [kruitTranscript, newRoleVisit]);
   // The recruiter's own list goes to the role chat with a short ask, ready for them to send.
   const importCandidates = (files: FileList) => {
     openRoleChat(t`Import the candidates in this file into this role.`);
@@ -891,9 +906,11 @@ export function ShellConversation({
                       className="recruiting-heading min-w-0 truncate text-[20px] leading-none text-foreground sm:text-[27px]"
                       dir="auto"
                     >
-                      {inGroup
-                        ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Role conversation`)
-                        : t`Conversation`}
+                      {newRoleVisit
+                        ? t`New role`
+                        : inGroup
+                          ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Role conversation`)
+                          : t`Conversation`}
                     </h1>
                   )}
                 </div>
@@ -1024,6 +1041,7 @@ export function ShellConversation({
                 <MessageSkeleton label={t`Loading…`} />
               ) : !showToolActivity &&
                 groupId?.startsWith("recruiting-global-") &&
+                !newRoleVisit &&
                 !transcriptMessages.length &&
                 !transcriptRunning && !sendingHere &&
                 !activeSnapshot.olderCursor ? (
@@ -1047,7 +1065,7 @@ export function ShellConversation({
                       artifactTarget={transcriptArtifactTarget}
                       messages={emptyCrmChat ? NO_ITEMS : transcriptMessages}
                       showToolActivity={showToolActivity}
-                      olderCursor={emptyCrmChat ? null : (activeSnapshot?.olderCursor ?? null)}
+                      olderCursor={emptyCrmChat || newRoleVisit ? null : (activeSnapshot?.olderCursor ?? null)}
                       loadingOlder={loadingOlder}
                       answerableAskMessageIds={emptyCrmChat ? NO_ITEMS : transcriptAskIds}
                       running={!emptyCrmChat && transcriptRunning}
