@@ -3719,8 +3719,11 @@ async function roleDraft(
       campaignId: existing.binding.campaignId,
       observedAt,
     });
-  const campaign = existing ? await rest("GET", `/campaigns/${existing.binding.campaignId}`) : null;
-  const accounts = await rest("GET", "/accounts?limit=100");
+  // Both reads at once: the drafts page waited for one after the other (stage 12-18).
+  const [campaign, accounts] = await Promise.all([
+    existing ? rest("GET", `/campaigns/${existing.binding.campaignId}`) : null,
+    rest("GET", "/accounts?limit=100"),
+  ]);
   const mailboxes = (Array.isArray(accounts.items) ? accounts.items : []).flatMap((item) =>
     typeof item?.email === "string" ? [item.email as string] : [],
   );
