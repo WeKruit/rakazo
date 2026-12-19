@@ -43,6 +43,8 @@ it("applies the latest owner decision to the exact material and recipient", () =
   expect(
     sharingRefusal(draft, [item], [statement("allow", "2026-12-03T00:00:00.000Z"), requested]),
   ).toBeUndefined();
+  const undecided = { ...requested, material: { ...requested.material, sharing: undefined } };
+  expect(sharingRefusal(draft, [item], [undecided])).toBeUndefined();
   expect(
     sharingRefusal(
       draft,

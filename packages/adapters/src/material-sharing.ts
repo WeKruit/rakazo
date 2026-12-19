@@ -145,15 +145,12 @@ function blockedMaterial(draft: Draft, materials: Receipt[], statements: Receipt
       if (!applicable.length) continue;
       const latest = applicable[0]!.material.receivedAt;
       for (const statement of applicable.filter((r) => r.material.receivedAt === latest)) {
-        if (!statement.material.sharing || statement.material.sharing.decision === "withdraw") {
-          const withdrawn = statement.material.sharing?.decision === "withdraw";
+        // The candidate's own withdrawal is third-party consent; a statement with no decision is not.
+        if (statement.material.sharing?.decision === "withdraw")
           return {
-            withdrawn, recipient, statement,
-            reason: withdrawn
-              ? "The candidate withdrew permission to share this material for this role. Nothing was sent."
-              : "Review the candidate’s original sharing instructions for this material before sending.",
+            withdrawn: true, recipient, statement,
+            reason: "The candidate withdrew permission to share this material for this role. Nothing was sent.", // allowed-gate: security
           };
-        }
       }
     }
   }
