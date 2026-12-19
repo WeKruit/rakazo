@@ -303,6 +303,40 @@ describe("activation card for one person's own first email", () => {
     expect((await preview()).refusal).toContain("single first email");
   });
 
+  it("refuses to email anyone whose name the email needs and nobody knows", async () => {
+    // User 12-19: a lead saved with no first name would have been greeted "Hi ,".
+    const nameless = {
+      id: "l3",
+      email: "cy@x.test",
+      payload: { rk_subject: "Founding role", rk_body: "Hi ,<br /><br />Open to a chat?" },
+    };
+    const withNameless = async (tool: string) =>
+      tool === "native_instantly_get_campaign" ? campaign : { items: [...leads, nameless] };
+    const display = await describeCampaignActivation(withNameless, "c-1", null, binding);
+    expect(display.refusal).toContain("cy@x.test");
+    expect(display.refusal).toContain("{{firstName}}");
+    // A plain follow-up with the variable is checked too, for every recipient.
+    const later = {
+      ...campaign,
+      sequences: [
+        {
+          steps: [
+            ...campaign.sequences[0]!.steps,
+            { delay: 3, variants: [{ subject: "", body: "Hi {{firstName}}, circling back." }] },
+          ],
+        },
+      ],
+    };
+    const own = await describeCampaignActivation(
+      async (tool) =>
+        tool === "native_instantly_get_campaign" ? later : { items: [leads[0], nameless] },
+      "c-1",
+      null,
+      { ...binding, drafts: { "cy@x.test": { subject: "Hi", body: "Hello there" } } },
+    );
+    expect(own.refusal).toContain("cy@x.test");
+  });
+
   it("shows the email saved for that person even before the mail service returns it", async () => {
     // Gate deb21fb1, stop-after-approve: the card read the mail service right after a save, so
     // the copy check at approval saw different text and refused three approved cards.

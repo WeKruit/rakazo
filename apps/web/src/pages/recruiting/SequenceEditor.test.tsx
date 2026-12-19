@@ -80,7 +80,6 @@ it("reopens actual steps and save never activates; sending goes through the agen
     expectedRevision: "a".repeat(64),
     draft: {
       name: "Engineer",
-      eaccount: "team@example.test",
       timezone: "America/Chicago",
       send_hours: "any_time",
       steps: campaign.campaign!.steps,
