@@ -17,12 +17,35 @@ const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
  * conversation it came from, where the recruiter typed it, since a brief may paraphrase the
  * address away. Its mail can be read without a saved contact.
  */
-export async function addressTypedInConversation(
+export function addressTypedInConversation(
   prisma: Pick<PrismaClient, "message">,
   runId: string,
   email: string,
 ) {
   const wanted = fold(email);
+  return inConversation(prisma, runId, (text) =>
+    (text.match(TYPED_ADDRESS) ?? []).some((address) => fold(address) === wanted),
+  );
+}
+
+/**
+ * What people wrote in this run's conversation, read the same way as a typed address: the
+ * recruiter's own words that an email may state as fact (user 12-19).
+ */
+export async function wordsInConversation(prisma: Pick<PrismaClient, "message">, runId: string) {
+  const words: string[] = [];
+  await inConversation(prisma, runId, (text) => {
+    words.push(text);
+    return false;
+  });
+  return words;
+}
+
+async function inConversation(
+  prisma: Pick<PrismaClient, "message">,
+  runId: string,
+  found: (text: string) => boolean,
+) {
   const texts = (blocks: unknown) =>
     Array.isArray(blocks)
       ? blocks.filter(
@@ -58,8 +81,7 @@ export async function addressTypedInConversation(
       seen.add(row.threadId);
       owner ??= row.thread;
       for (const block of texts(row.blocks)) {
-        if ((block.text.match(TYPED_ADDRESS) ?? []).some((address) => fold(address) === wanted))
-          return true;
+        if (found(block.text)) return true;
         if (
           block.kind === "bot_message_received" &&
           typeof block.returnThreadId === "string" &&
@@ -89,9 +111,7 @@ export async function addressTypedInConversation(
   });
   return own.some((row) =>
     texts(row.blocks).some(
-      (block) =>
-        (block.kind === undefined || block.kind === "text") &&
-        (block.text.match(TYPED_ADDRESS) ?? []).some((address) => fold(address) === wanted),
+      (block) => (block.kind === undefined || block.kind === "text") && found(block.text),
     ),
   );
 }
