@@ -504,11 +504,17 @@ describe("run facts", () => {
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
   });
 
-  it("carries what the recruiter typed in this conversation into every run", async () => {
+  it("re-adds what the recruiter typed only after a compaction; the conversation holds it before", async () => {
+    // Stage 12-19: a copy in every run stayed in the history and grew Kruit's requests to 345k tokens.
     const deps = fakeDeps({ inputs: [person("a")], recentLocale: "en" });
-    const text = runFactsText(await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal));
-    expect(text).toContain("The recruiter's own messages in this conversation, oldest first:");
-    expect(text).toMatch(/- .*: "hi"/);
+    const plain = runFactsText(await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal));
+    expect(plain).not.toContain("The recruiter's own messages in this conversation");
+    const admitted = { id: "a", kind: "message", trigger: "user", messageId: "m", payload: {}, afterCompaction: true };
+    const compacted = runFactsText(
+      await loadRunFacts(fakeDeps({ inputs: [person("a")], recentLocale: "en" }), scope, prompt("a"), new AbortController().signal, admitted),
+    );
+    expect(compacted).toContain("The recruiter's own messages in this conversation, oldest first:");
+    expect(compacted).toMatch(/- .*: "hi"/);
   });
 
   it("names the account's own sending addresses by their sender name in the stored mail headers", async () => {
