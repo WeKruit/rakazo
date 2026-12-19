@@ -800,10 +800,6 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
     );
-  if (facts.awaitingCalibration)
-    throw new RecruitingDiscoveryDeferred(
-      `Awaiting the recruiter's acceptance of the calibration round (${counted} / ${target} verified in Results).`,
-    );
   if (facts.progress.unconfirmedSearch)
     throw new RecruitingDiscoveryDeferred(
       "The previous search has no confirmed provider receipt. Reconcile it before starting another.",
@@ -821,7 +817,7 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   const sampleOpen = facts.replacementCalibration
     ? RECRUITING_CALIBRATION_ROUND_SIZE
     : RECRUITING_CALIBRATION_ROUND_SIZE - facts.sampleShown;
-  if (!facts.calibrated && facts.availableForCalibration >= sampleOpen)
+  if (!facts.calibrated && sampleOpen > 0 && facts.availableForCalibration >= sampleOpen)
     throw new RecruitingDiscoveryDeferred(
       `Results contains ${facts.availableForCalibration} saved people not yet shown to the recruiter, enough to complete the first ${RECRUITING_CALIBRATION_ROUND_SIZE} (${facts.sampleShown} shown so far).`,
     );
@@ -831,9 +827,11 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
       `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
     );
   const calibrationPlaces = sampleOpen - facts.availableForCalibration;
-  // Until the recruiter has reviewed the first ten, a search asks only for the places left in them.
+  // Filling the first ten, a search asks only for the places left in them. Once they are shown, a
+  // search the agent starts before their review is its decision (user 12-19 18:14: the first-ten
+  // review is a default the agent may use, never a precondition) and asks for the outstanding places.
   const maxPeople =
-    facts.calibrated
+    facts.calibrated || facts.awaitingCalibration
       ? outstandingDiscoveryPlaces(facts)
       : Math.min(facts.replacementCalibration ? calibrationPlaces : remaining, calibrationPlaces);
   if (maxPeople <= 0)
@@ -1098,28 +1096,24 @@ export async function setRoleSearchTarget(
   } else {
     if (latest && latest.sourceSeq >= source.seq)
       throw new Error("A later recruiter request is already current.");
-    const lastRound = await tx.recruitingCalibrationRound.findFirst({
-      where: { roleId: scope.roleId },
-      orderBy: { round: "desc" },
-      select: { round: true },
-    });
+    // Every request is a role total, so the request, the role page, the chat and Results report one
+    // number: "get me to 25" is 25, and "N more" is everyone the role counts now plus N (prod walk
+    // 12-13: "get me to 25" after 19 dropped the 19; stage 12-19: "10 more" searches made the page
+    // say 14 counted while 40 were found).
+    const already = input.total || !latest ? 0 : verifiedRequestCount(await roleRequestProgress(tx, scope));
     await tx.recruitingSearchRequest.create({
       data: {
         roleId: scope.roleId,
         sourceMessageId: key,
         sourceSeq: source.seq,
-        target: input.asked,
-        // A total target counts everyone the role already counts, so the request, the role page
-        // and Results report one number (prod walk 12-13: "get me to 25" after 19 found dropped
-        // the 19 from the count and searched for 25 new people).
-        afterRound: input.total ? 0 : (lastRound?.round ?? 0),
+        target: already + input.asked,
+        afterRound: 0,
       },
     });
-    if (input.total)
-      await tx.recruitingCandidate.updateMany({
-        where: { roleId: scope.roleId, creditedRequestId: { not: null } },
-        data: { creditedRequestId: key },
-      });
+    await tx.recruitingCandidate.updateMany({
+      where: { roleId: scope.roleId, creditedRequestId: { not: null } },
+      data: { creditedRequestId: key },
+    });
   }
   await assignQualifiedRequestPeople(tx, scope, "discovery");
   return roleRequestProgress(tx, scope);

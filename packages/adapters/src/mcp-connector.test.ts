@@ -5776,7 +5776,7 @@ describe("local native Instantly campaign and lead tools", () => {
       ).toEqual([]);
     });
 
-    it("keeps everyone a paused campaign already emailed and sends nothing", async () => {
+    it("resumes a paused campaign for the named person with the emailed people's follow-ups on the card", async () => {
       const { f } = await roleWithSixteen();
       f.state.campaign.status = 2;
       // A follow-up is left for those it emailed, so resuming would email them again.
@@ -5790,10 +5790,10 @@ describe("local native Instantly campaign and lead tools", () => {
       ];
       for (const lead of f.state.campaignLeads.slice(1))
         Object.assign(lead, { timestamp_last_contact: "2026-11-14T05:55:34.180Z" });
-      const events = await f.run("activate_campaign", { recipients: ["abe@x.test"] });
-      expect((events[0] as { message: string }).message).toMatch(/would also email/);
+      const emailed = f.state.campaignLeads.slice(1).map((lead) => lead.email);
+      const out = f.result(await f.run("activate_campaign", { recipients: ["abe@x.test"] }));
+      expect(out).toMatchObject({ activated: true, recipients: ["abe@x.test", ...emailed] });
       expect(f.state.requests.some((r) => r.method === "DELETE")).toBe(false);
-      expect(sends(f)).toEqual([]);
     });
 
     it("takes never-emailed people nobody named out of a paused campaign, then resumes it", async () => {
@@ -5901,6 +5901,28 @@ describe("local native Instantly campaign and lead tools", () => {
         /Already waiting to be emailed from this role: .*Nothing failed\. .*send_now/,
       );
       expect(sends(f)).toEqual([]);
+    });
+
+    it("emails a person added after the role's emails went out, past people whose emails are done", async () => {
+      // Stage 12-19: the role added one test contact to a role whose campaign had finished, and
+      // every send to him was refused because others had been emailed.
+      const { f } = await roleWithSixteen();
+      f.state.campaign.status = 3;
+      f.state.campaign.sequences = [
+        {
+          steps: [
+            { delay: 0, variants: [{ subject: "Hi", body: "<p>Hello</p>" }] },
+            { delay: 4, variants: [{ subject: "", body: "<p>Following up</p>" }] },
+          ],
+        },
+      ];
+      for (const lead of f.state.campaignLeads)
+        Object.assign(lead, { timestamp_last_contact: "2026-12-18T15:00:00Z", status: 3 });
+      await f.run("add_shortlist_leads", {
+        candidates: [{ candidate_key: "adam", email: "adam@x.test", first_name: "Adam" }],
+      });
+      const out = f.result(await f.run("activate_campaign", { recipients: ["adam@x.test"] }));
+      expect(out).toMatchObject({ recipients: ["adam@x.test"] });
     });
 
     // Fri 2026-11-13 00:30 in Chicago: outside weekday 9-5, as when a recruiter confirms at night.

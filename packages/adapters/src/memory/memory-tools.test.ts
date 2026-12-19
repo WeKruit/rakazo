@@ -131,7 +131,7 @@ describe("runMemoryCommand", () => {
         await runMemoryCommand(
           s.memory,
           scope,
-          { command: "create", path, file_text: "fact", expectedRevision: 0 },
+          { command: "create", path, file_text: "fact", expectedRevision: 0, everyRoleQuote: "for all my roles" },
           context,
         ),
       ).toEqual({ ok: true, path, revision: 1 });
@@ -148,6 +148,30 @@ describe("runMemoryCommand", () => {
         sourceThreadId: "thread",
       })),
     );
+  });
+
+  it("keeps an addition to account memory with the role unless the recruiter said it applies to every role", async () => {
+    // Stage 12-19: a role's job post and "no one at Samsung" were saved to account memory.
+    const s = store();
+    const out = await runMemoryCommand(
+      s.memory,
+      scope,
+      { command: "create", path: "/memories/account/prefs.md", file_text: "No one at Samsung", expectedRevision: 0, everyRoleQuote: null },
+      context,
+    );
+    expect(out).toMatchObject({ ok: true, path: "/memories/conversation/preferences.md", savedFor: "this role" });
+    expect(s.docs).toEqual([
+      expect.objectContaining({ scope: "group", groupId: "group", path: "preferences.md", content: "No one at Samsung" }),
+    ]);
+    // In the main chat, which has no role memory, account memory takes it as before.
+    expect(
+      await runMemoryCommand(
+        s.memory,
+        { botId: "bot", runId: "run", threadId: "thread", writable: ["user"] },
+        { command: "create", path: "/memories/account/prefs.md", file_text: "Weekly summary on Fridays", expectedRevision: 0 },
+        context,
+      ),
+    ).toEqual({ ok: true, path: "/memories/account/prefs.md", revision: 1 });
   });
 
   it("writes only the folders the conversation may write, and still reads every folder", async () => {

@@ -11,6 +11,7 @@ import {
   type ModelUsage,
   query,
   type SDKUserMessage,
+  type HookInput,
   type StopHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -83,6 +84,7 @@ import {
   REPLY_CHOICE_SCHEMA,
   choiceInTextFact,
   replyAnswered,
+  replySuperseded,
   replyChoices,
   replyMessage,
 } from "./claude-reply-choice.js";
@@ -868,6 +870,34 @@ async function runClaudeQuery(
       return { decision: "block" as const, reason: reasons.join(" ") };
     };
     let recoveringReturn = false;
+    /** Reads the current run's opening facts again from the records. */
+    let readFactsAgain: (() => ReturnType<typeof config.runFacts>) | undefined;
+    // Each SessionStart hook's additionalContext is capped at 10,000 characters, measured per hook;
+    // a longer one becomes a file path and a 2,000-character preview the model is not asked to read
+    // (code.claude.com/docs/en/hooks, hook output). The facts go in parts, one per hook, read once.
+    let compactRead: { at: number; parts: Promise<string[]> } | undefined;
+    const factsAfterCompaction = () => {
+      if (!compactRead || Date.now() - compactRead.at > 30_000)
+        compactRead = {
+          at: Date.now(),
+          parts: (readFactsAgain?.() ?? Promise.resolve(undefined))
+            .catch(() => undefined)
+            .then((facts) =>
+              contextParts(
+                (facts === undefined ? [] : Array.isArray(facts) ? facts : [facts])
+                  .flatMap((m) =>
+                    m.role !== "user"
+                      ? []
+                      : typeof m.content === "string"
+                        ? [m.content]
+                        : m.content.flatMap((p) => (p.type === "text" ? [p.text] : [])),
+                  )
+                  .join("\n\n"),
+              ),
+            ),
+        };
+      return compactRead.parts;
+    };
     /** The instructions this process passes as the system prompt; set before the query starts. */
     let instructions: { text: string; hash: string } | undefined;
     const priorUsage = ((await getValue("usage")) ?? {}) as Record<string, ModelUsage>;
@@ -1359,14 +1389,15 @@ async function runClaudeQuery(
           seen: typeof seen === "number" ? seen : null,
           skip,
         })),
-        // The role's context goes into the session once per role revision, and again after a
-        // compaction, as Claude Code's SessionStart hook does (sources startup and compact).
-        config.runFacts(
-          [human],
-          allSignals,
-          async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
-          { ...i, messageId: i.messageId ?? null },
-        ),
+        // Every run opens with the current facts read from the records (role, count, cards, the
+        // recruiter's own words); a compaction inside the run reads them again (SessionStart hook).
+        (readFactsAgain = () =>
+          config.runFacts(
+            [human],
+            allSignals,
+            async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
+            { ...i, messageId: i.messageId ?? null },
+          ))(),
         instructions
           ? getValue(INSTRUCTIONS_VALUE).then((held) => held !== instructions?.hash)
           : false,
@@ -1715,6 +1746,22 @@ async function runClaudeQuery(
           return child;
         },
         hooks: {
+          // A compaction summarizes the run's opening facts away. Claude Code runs SessionStart
+          // hooks with source "compact" right after it, and their additionalContext goes back
+          // into the conversation (code.claude.com/docs/en/hooks#sessionstart): the same facts
+          // are read again from the records, so the rest of the run still has them.
+          SessionStart: Array.from({ length: COMPACT_CONTEXT_PARTS + 1 }, (_, part) => ({
+            matcher: "compact",
+            hooks: [
+              async (e: HookInput) => {
+                if (e.hook_event_name !== "SessionStart" || !readFactsAgain) return {};
+                const text = (await factsAfterCompaction())[part];
+                return text
+                  ? { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: text } }
+                  : {};
+              },
+            ],
+          })),
           Stop: [
             {
               hooks: [async (e) => (e.hook_event_name === "Stop" ? beforeRoleStops(e) : {})],
@@ -2006,8 +2053,8 @@ async function runClaudeQuery(
           } else if (!sameResponse || m.message.content.some((b) => b.type === "tool_use"))
             await showHeldLive();
         }
-        // A compaction summarizes the role context away; the next turn adds it again.
-        // and the SDK records the current instructions as the system prompt again.
+        // A compaction summarizes the role context away; the SessionStart hook above reads it
+        // again, and the SDK records the current instructions as the system prompt again.
         if (m.type === "system" && m.subtype === "compact_boundary") {
           await setValue(ROLE_CONTEXT_VALUE, null);
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
@@ -2320,10 +2367,13 @@ async function runClaudeQuery(
           .at(-1)?.messageId;
         const answered =
           !held && !error && m.subtype === "success" ? replyAnswered(m.structured_output) : [];
-        if (answered.length && answeredBy) {
+        const superseded =
+          !held && !error && m.subtype === "success" ? replySuperseded(m.structured_output) : [];
+        if ((answered.length || superseded.length) && answeredBy) {
           const seq = await answerHeldOpenQuestions(db, key, {
             cardIds: answered,
             messageId: answeredBy,
+            superseded,
           }).catch((error) => {
             getLogger().error("recruiting.held_open_answer", error, { runId: run?.id });
             return null;
@@ -2659,4 +2709,23 @@ async function runClaudeQuery(
     await peer?.closed();
     await releaseSessionLease(db, lease);
   }
+}
+
+/** SessionStart hooks registered for a compaction; each carries one part of the run's facts. */
+const COMPACT_CONTEXT_PARTS = 11;
+const COMPACT_PART_CHARS = 9_500;
+
+/** The run's facts cut into parts under the per-hook cap, at line ends where one falls near. */
+export function contextParts(text: string): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest && parts.length < COMPACT_CONTEXT_PARTS) {
+    const cut = rest.length <= COMPACT_PART_CHARS ? -1 : rest.lastIndexOf("\n", COMPACT_PART_CHARS);
+    const at =
+      rest.length <= COMPACT_PART_CHARS ? rest.length : cut > COMPACT_PART_CHARS / 2 ? cut + 1 : COMPACT_PART_CHARS;
+    parts.push(rest.slice(0, at));
+    rest = rest.slice(at);
+  }
+  if (rest) parts.push(`(${rest.length} more characters of these facts were not re-added after the compaction.)`);
+  return parts;
 }

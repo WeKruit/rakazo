@@ -5,11 +5,10 @@ import { getRecruitingRoleSnapshot } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { recruitingRoleContext } from "../recruiting/roles/context.js";
 
-// Plan step 4a: the role a conversation works on is added to its session once, as Claude Code's
-// SessionStart hook adds context at session start and again after a compaction (source
-// "compact"). A new role revision is added once more; the facts that move within a revision
-// come back in tool results. Pi `before_run` places it after the run's prompt, and the session
-// keeps it like any other message.
+// The role a conversation works on goes into every run's opening context, beside the run facts,
+// as an SDK UserPromptSubmit hook adds context to each prompt
+// (https://code.claude.com/docs/en/agent-sdk/hooks). Pi `before_run` places it after the run's
+// prompt; each copy replaces the earlier ones.
 
 /** The message field that names which role revision a context message carries. */
 export const ROLE_CONTEXT_KEY = "rakazoRoleContext";
@@ -28,14 +27,16 @@ export function roleContextFor(
     email: "",
     isDeploymentOwner: false,
   };
-  return async (seen: ContextSeen): Promise<AgentMessage | undefined> => {
+  return async (_seen: ContextSeen): Promise<AgentMessage | undefined> => {
     try {
       const workspace = await getRecruitingRoleSnapshot(prisma, actor, {
         threadId: scope.threadId,
       });
       if (!workspace) return undefined;
+      // Every run carries the role as it stands now, not once per revision: a compaction that
+      // landed while a turn's reads ran left later turns without it (stage 12-19 15:43), and the
+      // recruiter's decisions in it must be in each turn (user 12-19).
       const key = `${workspace.role.id}:${workspace.revision.id}`;
-      if (await seen(key)) return undefined;
       const { text } = await recruitingRoleContext(
         prisma,
         actor,

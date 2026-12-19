@@ -3,6 +3,7 @@ import type { RoleActivity } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RunFactsDeps, RunFactsScope } from "./run-facts.js";
 import { loadRunFacts, runFactsFor, runFactsText } from "./run-facts.js";
+import runContext from "./run-context.json" with { type: "json" };
 
 // Each fact the executor's run setup computed and the session path no longer gave the model
 // (LESSONS 11-29: the date was lost in the last runtime move) has one case here.
@@ -503,15 +504,32 @@ describe("run facts", () => {
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
   });
 
-  it("starts a notice run with the role's state read then, and a person's run without it", async () => {
+  it("carries what the recruiter typed in this conversation into every run", async () => {
+    const deps = fakeDeps({ inputs: [person("a")], recentLocale: "en" });
+    const text = runFactsText(await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal));
+    expect(text).toContain("The recruiter's own messages in this conversation, oldest first:");
+    expect(text).toMatch(/- .*: "hi"/);
+  });
+
+  it("names the account's own sending addresses by their sender name in the stored mail headers", async () => {
+    // Stage 12-19: every header the run facts listed was "from" the sending address.
+    const deps = fakeDeps({ inputs: [person("a")], mailboxes: 1 });
+    deps.readRoleMail = async () =>
+      ({ messages: [{ direction: "sent", from: "Sender0@outreach.test", to: ["c@x.test"] }] }) as never;
+    const text = runFactsText(await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal));
+    expect(text).toContain('"from":"Sender"');
+    expect(text.toLowerCase()).not.toContain("sender0@outreach.test");
+  });
+
+  it("starts every role run, a notice's or a person's, with the role's state read then", async () => {
     const reads: string[] = [];
     const roleState = async () => (reads.push("state"), { target: 40, counted: 15, remaining: 25 });
     const notice = { ...fakeDeps({ inputs: [{ ...person("a"), kind: "followUp" }] }), roleState };
     const facts = await loadRunFacts(notice, scope, prompt("a"), new AbortController().signal);
     expect(runFactsText(facts)).toContain('{"target":40,"counted":15,"remaining":25}');
     const typed = { ...fakeDeps({ inputs: [person("a")] }), roleState };
-    expect((await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal)).roleState).toBeUndefined();
-    expect(reads).toEqual(["state"]);
+    expect((await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal)).roleState).toMatchObject({ counted: 15 });
+    expect(reads).toEqual(["state", "state"]);
   });
 
   it("keeps a verified empty role directory distinct from a failed or unrequested read", async () => {
@@ -620,4 +638,32 @@ it("grounds a new-mail wake in recruiter terms and leaves the full roster to an 
   const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
   expect(facts.recruiterMailHistory).toEqual(history);
   expect(deps.readRoleMail).not.toHaveBeenCalled();
+});
+
+it("renders every item of the run-context list with the marker the stage check looks for", () => {
+  // The list in run-context.json is what each run must carry (AGENTS.md standard 13); the stage
+  // check finds each item by its marker, so a renamed heading here would hide a missing item.
+  const role = {
+    roleId: "r", threadId: "t", title: "Engineer", search: null, waitingOnRecruiter: false,
+    hasSavedCandidates: true,
+    progress: { requestId: null, counted: 0, target: null, remaining: null, stopped: false },
+  };
+  const text = runFactsText(
+    {
+      kinds: ["person"],
+      screen: "en",
+      waitingCards: ["Send 3 emails"],
+      openQuestions: [{ id: "q", text: "Which first?", postedAt: new Date(0) }],
+      roles: [role as unknown as RoleActivity],
+      roleState: { counted: 3 },
+      connections: { calendar: false } as never,
+      recruiterWords: [{ at: new Date(0), text: "find 15" }],
+      otherRoles: ["Staff Engineer"],
+      memory: "<memory>\nMemory files at the start of this run.\n</memory>",
+      unread: [],
+    },
+    new Date(0),
+  );
+  const fromRunFacts = runContext.items.filter((item) => item.id !== "role details");
+  expect(fromRunFacts.filter((item) => !text.includes(item.marker)).map((item) => item.id)).toEqual([]);
 });
