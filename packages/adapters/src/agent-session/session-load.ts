@@ -14,6 +14,7 @@ import {
   type accountSpend,
   currentRecruitingBotInstructions,
   parseComputerMode,
+  readOtherOpenRoleTitles,
   readRoleActivity,
   seesOperatorSpend,
 } from "@rakazo/db";
@@ -497,6 +498,7 @@ export async function loadSessionConfig(
         readRecruiterMailHistory: (scope) => readRoleRecruiterHistory(deps.prisma, scope),
         readRoleMail: (scope) => readRoleMailEvidence(deps.prisma, scope, { includeText: false }),
         roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
+        otherRoles: (scope) => readOtherOpenRoleTitles(deps.prisma, scope, scope.threadId),
         // The role chat's role, read when the run starts (a chat can switch roles mid-session).
         roleState: async (scope) => {
           const roleId = (

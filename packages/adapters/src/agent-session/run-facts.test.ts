@@ -503,15 +503,32 @@ describe("run facts", () => {
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
   });
 
-  it("starts a notice run with the role's state read then, and a person's run without it", async () => {
+  it("carries what the recruiter typed in this conversation into every run", async () => {
+    const deps = fakeDeps({ inputs: [person("a")], recentLocale: "en" });
+    const text = runFactsText(await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal));
+    expect(text).toContain("The recruiter's own messages in this conversation, oldest first:");
+    expect(text).toMatch(/- .*: "hi"/);
+  });
+
+  it("names the account's own sending addresses by their sender name in the stored mail headers", async () => {
+    // Stage 12-19: every header the run facts listed was "from" the sending address.
+    const deps = fakeDeps({ inputs: [person("a")], mailboxes: 1 });
+    deps.readRoleMail = async () =>
+      ({ messages: [{ direction: "sent", from: "Sender0@outreach.test", to: ["c@x.test"] }] }) as never;
+    const text = runFactsText(await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal));
+    expect(text).toContain('"from":"Sender"');
+    expect(text.toLowerCase()).not.toContain("sender0@outreach.test");
+  });
+
+  it("starts every role run, a notice's or a person's, with the role's state read then", async () => {
     const reads: string[] = [];
     const roleState = async () => (reads.push("state"), { target: 40, counted: 15, remaining: 25 });
     const notice = { ...fakeDeps({ inputs: [{ ...person("a"), kind: "followUp" }] }), roleState };
     const facts = await loadRunFacts(notice, scope, prompt("a"), new AbortController().signal);
     expect(runFactsText(facts)).toContain('{"target":40,"counted":15,"remaining":25}');
     const typed = { ...fakeDeps({ inputs: [person("a")] }), roleState };
-    expect((await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal)).roleState).toBeUndefined();
-    expect(reads).toEqual(["state"]);
+    expect((await loadRunFacts(typed, scope, prompt("a"), new AbortController().signal)).roleState).toMatchObject({ counted: 15 });
+    expect(reads).toEqual(["state", "state"]);
   });
 
   it("keeps a verified empty role directory distinct from a failed or unrequested read", async () => {

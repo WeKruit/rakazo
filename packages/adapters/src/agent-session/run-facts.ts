@@ -17,6 +17,7 @@ import { accountSendRoute } from "../instantly-senders.js";
 import { loadAgentMemoryContext } from "../memory/memory-context.js";
 import { recruiterScreenLanguage, recruiterTimeZone } from "../recruiter-language.js";
 import type { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
+import { senderNames } from "./tools/card-sender-names.js";
 
 // Facts each run starts with, placed by Pi's `before_run` hook as one message after the run's
 // prompt (Pi harness/runtime/drive/checkpoint.js `startRun`), as Claude Code's SessionStart and
@@ -62,6 +63,14 @@ export interface RunFacts {
   roleState?: unknown;
   /** The recruiter's own connections and how this account's emails go out, from its records. */
   connections?: RecruiterConnections;
+  /**
+   * Every message the recruiter typed in this conversation, oldest first, so their words and
+   * decisions reach each turn whole and survive a compaction (user 12-19: pass the full context).
+   */
+  recruiterWords?: { at: Date; text: string }[];
+  /** In a role chat, the titles of the account's other open roles (stage 12-19: a role said it
+   * could not see the account's other role while moving a person there). */
+  otherRoles?: string[];
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
   unread: string[];
 }
@@ -208,7 +217,7 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
     `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
     ...(connections.sendsFrom
       ? [
-          `The default candidate sender is ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}. A requested role PDF can go as a real attachment from the recruiter's Gmail, after connecting it if needed and showing its sender on the send approval.`,
+          `The default candidate sender is ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}.${connections.gmail === undefined ? "" : " A requested role PDF can go as a real attachment from the recruiter's Gmail, after connecting it if needed and showing its sender on the send approval."}`,
         ]
       : []),
   ];
@@ -256,6 +265,17 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       lines.push("Search progress describes only the search request. Saved people, selected recipients and confirmed sends are distinct.");
     } else lines.push("No open role conversations were found in this scope.");
   }
+  if (facts.otherRoles?.length)
+    lines.push(
+      `The account's other open roles, each in its own conversation: ${facts.otherRoles.map((title) => JSON.stringify(title).replace(/</g, "\\u003c")).join(", ")}.`,
+    );
+  if (facts.recruiterWords?.length)
+    lines.push(
+      "The recruiter's own messages in this conversation, oldest first:",
+      ...facts.recruiterWords.map(
+        (word) => `- ${formatPostedAt(word.at, facts.timeZone)}: ${JSON.stringify(word.text).replace(/</g, "\\u003c")}`,
+      ),
+    );
   if (facts.roleState !== undefined)
     lines.push(
       "This role's state when this run started (request_state reads it again later):",
@@ -293,6 +313,7 @@ export interface RunFactsDeps {
   readAccountSpend?: (userId: string) => ReturnType<typeof accountSpend>;
   prisma: Pick<
     PrismaClient,
+    | "recruitingSendingMailbox"
     | "sessionInput"
     | "message"
     | "chatGroup"
@@ -312,6 +333,8 @@ export interface RunFactsDeps {
   ) => Promise<RoleActivity[]>;
   /** This role chat's request state and people counts (request_state's reads); null outside a role. */
   roleState?: (scope: RunFactsScope) => Promise<unknown>;
+  /** Titles of the account's other open roles, read in a role chat (`readOtherOpenRoleTitles`). */
+  otherRoles?: (scope: RunFactsScope) => Promise<string[]>;
 }
 
 export interface RunFactsScope {
@@ -392,9 +415,11 @@ export async function loadRunFacts(
   connectionsRead.catch(() => undefined);
   const isMailWake = (input: RunInputFacts) =>
     input.trigger === "recruiting_checkin" && input.kind === "followUp";
-  // A notice (a job result or a server wake) carries the role's state as it is when the run starts.
+  // Every role-chat run carries the role's state (count, people, open request) as it is when the
+  // run starts, from the same read request_state returns: one source each turn (user 12-19: the
+  // day's failures came from a count, a card state or a decision missing from what the agent saw).
   const roleStateRead =
-    scope.recruiting && deps.roleState && kinds.some((kind) => kind === "job_result" || kind === "teammate_or_server")
+    scope.recruiting && deps.roleState
       ? attempt("this role's state", () => deps.roleState!(scope), null)
       : Promise.resolve(null);
   const mailWake = scope.recruiting && inputs.some(isMailWake);
@@ -519,6 +544,22 @@ export async function loadRunFacts(
   ]);
   const connections = await connectionsRead;
   const roleState = await roleStateRead;
+  const [recruiterWords, otherRoles] = await Promise.all([
+    scope.recruiting
+      ? attempt("the recruiter's messages here", () => readRecruiterWords(deps.prisma, scope.threadId), [])
+      : [],
+    scope.recruiting && deps.otherRoles
+      ? attempt("the account's other roles", () => deps.otherRoles!(scope), [])
+      : [],
+  ]);
+  // The account's own sending addresses read as their sender names, as on cards and tool results:
+  // the agent never sees which address sends (maintainer decision 2026-12-18; stage 12-19 run
+  // facts listed every stored message "from" the sending address).
+  const names =
+    scope.recruiting && (roleMail || recruiterMailHistory)
+      ? await senderNames(deps.prisma, scope).catch(() => undefined)
+      : undefined;
+  const named = <T,>(value: T): T => (names && value ? JSON.parse(names.shown(JSON.stringify(value))) : value);
   const typedLocale = personBlocks
     .flatMap((block) => (block.uiLocale ? [block.uiLocale] : []))
     .at(-1);
@@ -548,11 +589,44 @@ export async function loadRunFacts(
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles !== undefined ? { roles } : {}),
     ...(roleState != null ? { roleState } : {}),
-    ...(roleMail ? { roleMail } : {}),
-    ...(recruiterMailHistory ? { recruiterMailHistory } : {}),
+    ...(roleMail ? { roleMail: named(roleMail) } : {}),
+    ...(recruiterMailHistory ? { recruiterMailHistory: named(recruiterMailHistory) } : {}),
     ...(connections ? { connections } : {}),
+    ...(recruiterWords.length ? { recruiterWords } : {}),
+    ...(otherRoles.length ? { otherRoles } : {}),
     unread,
   };
+}
+
+/** Recruiter messages kept per run, newest kept when there are more (about 25k characters). */
+const RECRUITER_WORDS_CHARS = 25_000;
+
+/** What the recruiter typed in this conversation, oldest first; the newest are kept within the bound. */
+async function readRecruiterWords(prisma: RunFactsDeps["prisma"], threadId: string) {
+  const rows = await prisma.message.findMany({
+    where: { threadId, role: "user" },
+    orderBy: { seq: "desc" },
+    take: 500,
+    select: { blocks: true, createdAt: true },
+  });
+  const words: { at: Date; text: string }[] = [];
+  let size = 0;
+  for (const row of rows) {
+    const text = (Array.isArray(row.blocks) ? row.blocks : [])
+      .flatMap((block) =>
+        block && typeof block === "object" && (block as { kind?: unknown }).kind === "text" &&
+        typeof (block as { text?: unknown }).text === "string" && !(block as { internal?: unknown }).internal
+          ? [(block as { text: string }).text.trim()]
+          : [],
+      )
+      .filter(Boolean)
+      .join("\n\n");
+    if (!text) continue;
+    if (size + text.length > RECRUITER_WORDS_CHARS && words.length) break;
+    size += text.length;
+    words.push({ at: row.createdAt, text });
+  }
+  return words.reverse();
 }
 
 /** The account's own Gmail and Google Calendar rows (a stored credential is connected) and its send route. */
