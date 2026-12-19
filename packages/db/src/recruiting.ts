@@ -7968,17 +7968,6 @@ async function planCalibrationRound(
     throw new RecruitingCalibrationRoundError(
       `Candidates already published in round ${alreadyShown.round} cannot be shown in a new calibration round.`,
     );
-  if (facts.awaitingCalibration) {
-    // Read now, not from the run's start: the system may have filled the first ten meanwhile.
-    const shown = await tx.recruitingCalibrationRound.findMany({
-      where: { roleId: role.id },
-      select: { candidateKeys: true },
-    });
-    const inChat = new Set(shown.flatMap((row) => row.candidateKeys)).size;
-    throw new RecruitingCalibrationRoundError(
-      `Not shown: the chat already shows ${inChat} people, the first-ten sample awaiting the recruiter's review. People found beyond it stay in Results and are posted after that review.`,
-    );
-  }
   const previous = await tx.recruitingCalibrationRound.findFirst({
     where: { roleId: role.id },
     orderBy: { round: "desc" },
@@ -8243,15 +8232,8 @@ export async function approveRecruitingCalibrationRoundFromMessage(
     await requireRole(tx, actor, input.roleId, true);
     if (!isNativeHumanMessage(message))
       throw new IsolationError("Calibration requires the recruiter's own decision.");
-    const latest = await tx.recruitingCalibrationRound.findFirst({
-      where: { roleId: input.roleId },
-      orderBy: { round: "desc" },
-      select: { createdAt: true },
-    });
-    if (latest && message.createdAt < latest.createdAt)
-      throw new RecruitingCalibrationRoundError(
-        "Calibration requires a recruiter decision after the round was presented.",
-      );
+    // The recruiter may decide before the round is shown ("find 50, no need to review"): their
+    // own message is the decision whenever they wrote it (user 12-19 18:14).
     return approveLatestCalibrationRound(tx, actor, input.roleId, input.round ?? null, {
       kind: "message",
       messageId: message.id,
