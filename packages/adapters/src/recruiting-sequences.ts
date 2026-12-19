@@ -9,6 +9,7 @@ import {
   IsolationError,
   rememberRecruitingSequenceObservation,
 } from "@rakazo/db";
+import { senderNames } from "./agent-session/tools/card-sender-names.js";
 import { confirmedRecipients } from "./campaign-send-record.js";
 import { describeCampaignActivation, queuedEmailPreview } from "./instantly-native-writes.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";
@@ -77,9 +78,7 @@ export async function executeRecruitingSequence(
       throw new IsolationError();
   };
   const run =
-    input.operation === "create" ||
-    input.operation === "save" ||
-    input.operation === "send_now"
+    input.operation === "create" || input.operation === "save" || input.operation === "send_now"
       ? await deps.prisma.run.findFirst({
           where: {
             threadId: target.threadId,
@@ -91,6 +90,10 @@ export async function executeRecruitingSequence(
           select: { id: true },
         })
       : null;
+  let shownSenders = (shown: RecruitingSequenceOutput): Partial<RecruitingSequenceOutput> => ({
+    mailboxes: [],
+    ...(shown.campaign ? { campaign: { ...shown.campaign, eaccount: null } } : {}),
+  });
   let observedRead: { roleId: string; campaignId: string; observedAt: string } | undefined;
   const remember = (raw: unknown) => {
     const result = RecruitingSequenceOutputSchema.parse(raw);
@@ -115,6 +118,7 @@ export async function executeRecruitingSequence(
     }
     return {
       ...result,
+      ...shownSenders(result),
       sourceRevision: assignment.server.revision,
       ...(observedRead ? { observedAt: observedRead.observedAt } : {}),
     };
@@ -358,6 +362,17 @@ export async function executeRecruitingSequence(
       });
   }
   const result = await call("get_role_draft", { role_id: input.roleId });
+  // The page shows each sending address as its sender name, never the address (maintainer
+  // decision 2026-12-18), the same names the agent and the send cards see.
+  const names = await senderNames(deps.prisma, actor);
+  shownSenders = (shown) => ({
+    mailboxes: [...new Set(shown.mailboxes.flatMap((address) => names?.nameOf(address) ?? []))],
+    ...(shown.campaign
+      ? {
+          campaign: { ...shown.campaign, eaccount: names?.nameOf(shown.campaign.eaccount) ?? null },
+        }
+      : {}),
+  });
   return remember({
     ...(result as object),
     roleBrief: workspace.revision?.brief ?? null,
