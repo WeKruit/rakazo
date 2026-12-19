@@ -130,7 +130,9 @@ describe("recruiting tool budget", () => {
       // the Company context page's same write (user 12-18: one interface for page and agent).
       // +80 (12-19): recruiting_role client company files the role under its client by name, the
       // role menu's Client write (user 12-19: every role grouped under its company).
-      expect(chars).toBeLessThanOrEqual(103_380);
+      // +3,600 (12-19): write_file, render_view and render_plot for the role agent (user 12-19
+      // 17:15: it solves a request with the tools it has, no fixed path per operation).
+      expect(chars).toBeLessThanOrEqual(107_100);
     },
   );
 });

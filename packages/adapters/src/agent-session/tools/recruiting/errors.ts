@@ -69,9 +69,10 @@ export function recruitingToolError(
       tool === "recruiting_candidates"
         ? "These saved sources could not be read."
         : // A refusal that names its thing says it; the bare one says what a role reaches.
-          `Not done: ${
+          // Account isolation stays (security); the work itself goes on through the handover.
+          `Not done here: ${ // allowed-gate: security
             error.message === new IsolationError().message
-              ? "the role, message or file this call names is not one this conversation reaches; a role conversation reaches only its own role."
+              ? "the role, message or file this call names belongs to another conversation. Each role's own conversation makes its writes: a role chat hands that part to Kruit, and Kruit hands it to the role."
               : error.message
           } ${NOT_AN_OUTAGE}`,
     );

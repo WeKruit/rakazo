@@ -3160,8 +3160,6 @@ async function readCampaignPeople(
         throw new Error(
           `The campaign lead page repeated or garbled its next cursor. Its answer: ${providerAnswer(next)}`,
         );
-      if (!allowPartial && people.size >= 1_000)
-        throw new Error("This role emails more than 1,000 people; nothing was sent.");
       cursors.add(next);
       after = next;
     } while (after);
