@@ -57,6 +57,7 @@ export function createSessionRunner(
     effects,
     context: adapterContext,
     secrets: deps.secrets,
+    ...(deps.judge ? { judge: deps.judge } : {}),
   });
   const recruitingDeps = {
     readAccountSpend,

@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { editDistance } from "./edit-distance.js";
 
-export const fold = (text: string) =>
+const fold = (text: string) =>
   text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 // CJK punctuation (、。！？ and full-width forms) separates addresses as a comma does (branch play
@@ -29,16 +29,16 @@ export function addressTypedInConversation(
 }
 
 /**
- * Words a person wrote in this run's conversation, found the same way as a typed address: an
- * email's fact quoted as the recruiter's words must be in what they wrote (user 12-19).
+ * What people wrote in this run's conversation, read the same way as a typed address: the
+ * recruiter's own words that an email may state as fact (user 12-19).
  */
-export function quotedInConversation(
-  prisma: Pick<PrismaClient, "message">,
-  runId: string,
-  quote: string,
-) {
-  const wanted = fold(quote);
-  return inConversation(prisma, runId, (text) => Boolean(wanted) && fold(text).includes(wanted));
+export async function wordsInConversation(prisma: Pick<PrismaClient, "message">, runId: string) {
+  const words: string[] = [];
+  await inConversation(prisma, runId, (text) => {
+    words.push(text);
+    return false;
+  });
+  return words;
 }
 
 async function inConversation(

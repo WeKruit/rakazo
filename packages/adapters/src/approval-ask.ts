@@ -182,11 +182,9 @@ export function buildApprovalAskBlock(
           ]
         : undefined;
   const outbound = outboundTarget ? `${outboundAction} → ${outboundTarget}` : outboundAction;
-  const emailFacts = (test ?? change)?.facts;
   return {
     kind: "ask",
     approvalEffectId: effectId,
-    ...(emailFacts?.length ? { emailFacts } : {}),
     ...(reviewedEmails?.length && {
       reviewedEmails: reviewedEmails.map(({ to, subject, body, notice, from, step, daysAfter }, index) => ({
         to: to.map((address) => redactSecrets(address, secrets)),

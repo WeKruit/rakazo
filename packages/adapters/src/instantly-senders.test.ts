@@ -536,7 +536,6 @@ it("keeps a confirmed pending sender's zero-recipient draft editable while refus
       role_id: "role",
       eaccount: email,
       steps: [{ subject: "Hello", body: "Saved draft", delay_days: 0 }],
-      facts: [],
       timezone: "America/Chicago",
     },
     owned,

@@ -4356,11 +4356,7 @@ describe("local native Instantly campaign and lead tools", () => {
       network: TEST_NETWORK,
       deferSequenceObservation,
     });
-    const run = async (name: string, given: Record<string, unknown>) => {
-      // Written emails carry their facts' sources; these cases state none.
-      const written = ["ensure_role_campaign", "change_role_emails", "send_test_email"].includes(name);
-      const args =
-        written && (given.steps || given.drafts) && !("facts" in given) ? { ...given, facts: [] } : given;
+    const run = async (name: string, args: Record<string, unknown>) => {
       const events = [];
       for await (const event of connector.execute(
         { tool: `instantly__demo__${name}`, route: route(name), args, executionId: name },
