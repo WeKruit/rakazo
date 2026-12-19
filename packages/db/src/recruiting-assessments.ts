@@ -51,6 +51,8 @@ export type PersonAssessment = {
   locationTag: string | null;
   sourceUrls?: string[];
   historicalSummary?: string;
+  /** The judge's reading of the role's nice-to-haves, one line each; never part of the grade. */
+  niceToHaves?: string;
 };
 
 export function savedHardCriteria(raw: unknown): ExaRunBinding["hardCriteria"] {
@@ -572,6 +574,60 @@ export async function shownPeopleNeedingRecheck(db: Db, roleId: string): Promise
 }
 
 /**
+ * People in the role's Results graded under the current hard requirements whose saved findings do
+ * not yet cover every current nice-to-have: a preference the recruiter adds mid-search is read for
+ * the people already found too, so the result comes back as one list for the whole ask (user
+ * 12-19 00:00, card closed 00:28: "Re-check for preferences too"). Posted people come first.
+ */
+export async function shownPeopleMissingPreferences(
+  db: Db,
+  roleId: string,
+  preferredIds: readonly string[],
+): Promise<string[]> {
+  if (!preferredIds.length) return [];
+  const current = await roleHardRequirementsSnapshot(db, { roleId });
+  const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
+    SELECT p."candidateKey"
+    FROM recruiting_candidates p
+    JOIN recruiting_assessments a ON a."roleId"=p."roleId" AND a."candidateKey"=p."candidateKey"
+      AND a."requirementsRevision"=${current.revision}
+      AND jsonb_typeof(a."exaEvidence"->'hardCriteria')='array'
+    WHERE p."roleId"=${roleId}
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(${JSON.stringify(preferredIds)}::jsonb) id
+        WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(a."exaEvidence"->'preferredCriteria')='array'
+            THEN a."exaEvidence"->'preferredCriteria' ELSE '[]'::jsonb END) f
+          WHERE f->>'id'=id))
+    ORDER BY (SELECT min(c.round * 1000 + k.position) FROM recruiting_calibration_rounds c
+        CROSS JOIN LATERAL unnest(c."candidateKeys") WITH ORDINALITY AS k(key, position)
+        WHERE c."roleId"=${roleId} AND k.key=p."candidateKey") NULLS LAST,
+      p."sourcingFirstSeenAt" NULLS LAST, p."candidateKey"`);
+  return rows.map((row) => row.candidateKey);
+}
+
+/**
+ * Adds the judge's nice-to-have findings to each person's assessment under these requirements.
+ * Their hard findings and grade stay as they were (P2: one grade until a hard requirement changes).
+ */
+export async function savePreferenceFindings(
+  db: Db,
+  roleId: string,
+  revision: number,
+  people: readonly { candidateKey: string; findings: ExaAssessmentEvidence["hardCriteria"] }[],
+): Promise<number> {
+  if (!people.length) return 0;
+  const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
+    UPDATE recruiting_assessments a
+    SET "exaEvidence" = jsonb_set(a."exaEvidence", '{preferredCriteria}', f.findings),
+      "updatedAt" = CURRENT_TIMESTAMP
+    FROM jsonb_to_recordset(${JSON.stringify(people)}::jsonb) AS f("candidateKey" text, findings jsonb)
+    WHERE a."roleId"=${roleId} AND a."candidateKey"=f."candidateKey"
+      AND a."requirementsRevision"=${revision} AND a."exaEvidence" IS NOT NULL
+    RETURNING a."candidateKey"`);
+  return rows.length;
+}
+
+/**
  * The shown people needing a recheck whom no recheck under the current hard requirements has named
  * yet, whatever its outcome: the system starts each person's recheck once per requirements
  * revision (user card 12-11 12:52: after a hard requirement is added the system re-checks
@@ -844,9 +900,20 @@ export async function readRecruitingAssessmentPage(
           : evidence.sourceUrls.length
             ? "No explicit hard requirements"
             : "Not checked - no cited source";
+      const niceToHaves =
+        active && Array.isArray(evidence.preferredCriteria) && evidence.preferredCriteria.length
+          ? evidence.preferredCriteria
+              .map((f) =>
+                f.verificationIssue === "missing_evidence"
+                  ? `Not checked - ${f.statement}`
+                  : `${labels[f.status]} - ${f.statement}${f.evidence ? `: “${f.evidence}”` : ""}`,
+              )
+              .join("\n")
+          : undefined;
       assessments.set(candidateKey, {
         ...row,
         summary,
+        ...(niceToHaves ? { niceToHaves } : {}),
         criteria: active ? findings : null,
         sourceUrls: active ? evidence.sourceUrls : [],
         ...(row.summary || previous?.summary
@@ -932,6 +999,9 @@ export function recruitingAssessmentFields(assessment: PersonAssessment | undefi
             },
           },
         ]
+      : []),
+    ...(assessment.niceToHaves
+      ? [{ label: "Nice-to-haves", value: assessment.niceToHaves, sourceUrls: assessment.sourceUrls ?? [] }]
       : []),
     ...(assessment.historicalSummary
       ? [
