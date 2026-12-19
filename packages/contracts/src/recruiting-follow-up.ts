@@ -157,10 +157,12 @@ export type RecruitingRemindersToolInput = z.infer<typeof RecruitingRemindersToo
  * the current hard requirements with no sourced confirmation. Nothing internal (notes, contact
  * details, grades' sources) is included.
  */
-export const RecruitingClientHandoffInput = z.strictObject({
-  roleId: RecruitingId,
-  candidateKeys: z.array(RecruitingId).min(1).max(50),
-});
+/** The people of the file: these candidateKeys, or everyone counted toward the role's current request. */
+export const RecruitingClientHandoffInput = z.union([
+  z.strictObject({ roleId: RecruitingId, candidateKeys: z.array(RecruitingId).min(1).max(50) }),
+  z.strictObject({ roleId: RecruitingId, counted: z.literal(true) }),
+]);
+export type RecruitingClientHandoffInput = z.infer<typeof RecruitingClientHandoffInput>;
 export const RecruitingClientHandoffRowSchema = z.strictObject({
   candidateKey: RecruitingId,
   name: z.string().nullable(),
@@ -168,6 +170,8 @@ export const RecruitingClientHandoffRowSchema = z.strictObject({
   company: z.string().nullable(),
   location: z.string().nullable(),
   linkedinUrl: z.string().nullable(),
+  /** The search's grade for this role, in its own words (Strong, Promising, …). */
+  grade: z.string().nullable(),
   whyRecommended: z.string().nullable(),
   confirmed: z.array(z.string()),
   toConfirm: z.array(z.string()),

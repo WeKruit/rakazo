@@ -5,8 +5,10 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   continueRoleDiscovery,
   listRunToolResults,
+  rolePreferredCriteria,
   roleRequestFacts,
   roleSearchRequirementsSnapshot,
+  savePreferenceFindings,
   submitConversationWakeOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -14,7 +16,12 @@ import { recruiterRequestText, recruitingCompletionMessage } from "../../recruit
 import type { TextJudge } from "../judge/judge.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../search/people-search-runs.js";
 import type { JudgedPerson } from "../search/quick-search.js";
-import { QUICK_SEARCH_TOOL, recordSearchCost, saveJudgedPeople } from "../search/quick-search.js";
+import {
+  QUICK_SEARCH_TOOL,
+  quickFindings,
+  recordSearchCost,
+  saveJudgedPeople,
+} from "../search/quick-search.js";
 import { postPeopleBeyondTarget } from "./post-beyond-target.js";
 import { readProfileRows } from "./profile-contents.js";
 import { linkedinPersonKey, peopleFromSearch } from "./profiles.js";
@@ -138,6 +145,8 @@ export async function rejudgeSavedPeople(
   // Requirements changed again since this was queued: the next turn's re-check covers the newer ones.
   if (revision !== payload.requirementsRevision)
     return log.info("recruiting.rejudge.skipped", { ...payload, reason: "requirements changed" });
+  const preferred = await rolePreferredCriteria(deps.prisma, scope.roleId);
+  if (payload.preferencesOnly) return rejudgePreferences(deps, payload, run, scope, revision, preferred);
   // One key per re-check request (the tool call that asked for it): a replayed job finds its own
   // saved findings and reads nobody again, while a later request re-reads everyone it names, even
   // people already graded under these requirements (P3: a recruiter-asked re-check re-reads the
@@ -250,10 +259,12 @@ export async function rejudgeSavedPeople(
       args: { recheck: people.map((person) => person.url) },
       binding,
       idempotencyPrefix: creationKey,
+      preferred,
     },
     people,
     // A person the judge could not answer for keeps their findings and stays for the next re-check (P11).
-    (person) => judge.criteria!({ profile: String(person.item.text) }, questions).catch(() => undefined),
+    (person) =>
+      judge.criteria!({ profile: String(person.item.text) }, [...questions, ...preferred]).catch(() => undefined),
   );
   log.info("recruiting.rejudge.saved", {
     ...payload,
@@ -263,6 +274,71 @@ export async function rejudgeSavedPeople(
   });
   if (!saved?.judged) return;
   await tellRole(deps, run, scope, creationKey, binding.candidateKeys);
+}
+
+/**
+ * A nice-to-have the recruiter added is read for the people already found (user 12-19, card closed
+ * 00:28): the judge reads each saved full profile against the role's nice-to-haves only, and the
+ * findings join the person's saved assessment. The hard findings and grade stay (P2), so no search
+ * is paid for; a person without a saved profile stays unread and is listed as such.
+ */
+async function rejudgePreferences(
+  deps: Deps,
+  payload: BackgroundJobPayloads["recruiting_recheck.rejudge"],
+  run: { id: string; spaceId: string; userId: string; threadId: string; botId: string | null },
+  scope: { roleId: string; spaceId: string; userId: string },
+  revision: number,
+  preferred: readonly { id: string; statement: string }[],
+): Promise<void> {
+  const log = getLogger();
+  const judge = await deps.judge?.resolve().catch(() => undefined);
+  if (!judge?.criteria || !preferred.length)
+    return log.info("recruiting.rejudge.skipped", { ...payload, reason: preferred.length ? "no judge" : "no preferences" });
+  const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, payload.candidateKeys);
+  const findings = await Promise.all(
+    [...texts].map(async ([candidateKey, text]) => {
+      const url = `https://www.linkedin.com${candidateKey.slice("linkedin:".length)}`;
+      const answer = await judge.criteria!({ profile: text }, [...preferred]).catch(() => undefined);
+      return answer ? [{ candidateKey, findings: quickFindings([...preferred], answer, url) }] : [];
+    }),
+  );
+  const read = findings.flat();
+  // A person not read is saved as not read (P11), so the next turn end does not read them again.
+  const unread = payload.candidateKeys
+    .filter((candidateKey) => !read.some((person) => person.candidateKey === candidateKey))
+    .map((candidateKey) => ({
+      candidateKey,
+      findings: preferred.map(({ id, statement }) => ({
+        id,
+        statement,
+        status: "insufficient" as const,
+        verificationIssue: "missing_evidence" as const,
+        evidence: "",
+        sourceUrls: [],
+      })),
+    }));
+  const saved = await savePreferenceFindings(deps.prisma, scope.roleId, revision, [...read, ...unread]);
+  log.info("recruiting.rejudge.preferences_saved", { ...payload, people: payload.candidateKeys.length, saved });
+  if (!run.botId || !saved) return;
+  const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
+  const creationKey = `rejudge-preferences:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${[...payload.candidateKeys].sort().join(",")}|${preferred.map((p) => p.id).join(",")}`).digest("hex").slice(0, 24)}`;
+  const byKey = new Map(read.map((person) => [person.candidateKey, person.findings]));
+  // Facts only: each person's nice-to-have findings as saved in Results.
+  const text = `The check of ${payload.candidateKeys.length} people already found against the role's current nice-to-haves finished: the judge read the full profile saved for each; their grades are unchanged. Nice-to-have findings, as saved in Results: ${JSON.stringify(
+    payload.candidateKeys.map((candidateKey) => ({
+      candidateKey,
+      niceToHaves: byKey.get(candidateKey)?.map((f) => ({ requirement: f.statement, status: f.status, evidence: f.evidence })) ?? "not read: no saved profile or no judge answer",
+    })),
+  )}.`;
+  const sessions = await deps.prisma.$transaction(async (tx) => {
+    const notice = await submitConversationWakeOnce(tx, key, {
+      kind: "followUp",
+      trigger: "recruiting_research" satisfies RunTrigger,
+      payload: { text, internal: true, wakeKey: `recruiting-rejudge:${creationKey}` },
+    });
+    return notice?.sessionId ? [notice.sessionId] : [];
+  });
+  if (sessions.length) await deps.events.wakeSessions(sessions);
 }
 
 /** The role's facts after a re-check, delivered once per request, then its search continues. */

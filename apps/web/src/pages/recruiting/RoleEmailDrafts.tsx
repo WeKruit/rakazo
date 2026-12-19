@@ -4,6 +4,7 @@ import type {
   RecruitingSequenceInput,
   RecruitingSequenceOutput,
 } from "@rakazo/contracts";
+import { emailFieldsToMarkers, emailMarkersToFields, fillEmailFields } from "@rakazo/core";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,6 +21,7 @@ import {
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { rpc } from "../../lib/rpc";
 import { useUnsavedChangesWarning } from "../../lib/unsaved-changes";
+import { RoleEmailTabs } from "./RoleEmailTabs";
 import { sequenceDraftNonce } from "./sequenceDraftNonce";
 import { TabLoading, TabNotice, useKeyedRead } from "./shared";
 
@@ -51,26 +53,36 @@ export function RoleEmailDrafts(props: {
     [conversation],
   );
   const serverId = binding.data?.serverId;
-  if (binding.loading && !binding.data) return <TabLoading />;
-  if (binding.failed)
-    return (
+  const content =
+    binding.loading && !binding.data ? (
+      <TabLoading />
+    ) : binding.failed ? (
       <TabNotice alert>
         <Trans>Could not read these emails. Try refreshing.</Trans>
       </TabNotice>
-    );
-  if (!serverId)
-    return (
+    ) : !serverId ? (
       <TabNotice>
-        <Trans>Emails can be drafted once a sending address is set up.</Trans>
+        <Trans>No emails yet. Ask in the conversation to draft them.</Trans>
       </TabNotice>
+    ) : (
+      <RoleEmails
+        key={`${props.roleId}:${serverId}`}
+        roleId={props.roleId}
+        serverId={serverId}
+        execute={execute}
+      />
     );
+  // The Drafts tab of the role's Emails page (user 12-18: one Emails page, drafts as a tab).
   return (
-    <RoleEmails
-      key={`${props.roleId}:${serverId}`}
-      roleId={props.roleId}
-      serverId={serverId}
-      execute={execute}
-    />
+    <section className="recruiting-workspace-main min-w-0 flex-1 p-4 md:p-8">
+      <header className="mb-6">
+        <h1 className="text-xl font-semibold">
+          <Trans>Emails</Trans>
+        </h1>
+      </header>
+      <RoleEmailTabs current="drafts" />
+      {content}
+    </section>
   );
 }
 
@@ -84,10 +96,10 @@ function RoleEmails(props: {
   const formId = useId();
   const [data, setData] = useState<RecruitingSequenceOutput>();
   const [steps, setSteps] = useState<Step[]>();
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const epoch = useRef(0);
   const clientNonce = useMemo(
@@ -98,6 +110,7 @@ function RoleEmails(props: {
     setData(result);
     setSteps(result.campaign?.steps.length ? result.campaign.steps : (result.savedEmail ?? []));
     setDirty(false);
+    setEditing(false);
   };
   useEffect(() => {
     const current = ++epoch.current;
@@ -119,13 +132,20 @@ function RoleEmails(props: {
   const editable = !campaign || (campaign.editable && Boolean(campaign.revision));
   // Once sending has started, a change reaches people not yet emailed: the recruiter confirms it.
   const sending = Boolean(campaign && campaign.status !== 0);
+  const person = data?.example ?? {};
+  const personName = [person.first_name, person.last_name].filter(Boolean).join(" ");
   const change = (index: number, patch: Partial<Step>) => {
     setSteps((all) => all?.map((step, i) => (i === index ? { ...step, ...patch } : step)));
     setDirty(true);
-    setSaved(false);
+  };
+  const cancel = () => {
+    setSteps(campaign?.steps.length ? campaign.steps : (data?.savedEmail ?? []));
+    setDirty(false);
+    setEditing(false);
   };
   const save = async (confirmed = false) => {
     if (!steps?.length || busy || !editable || !data) return;
+    if (!dirty) return setEditing(false);
     if (sending && !confirmed) return setConfirm(true);
     const current = epoch.current;
     setBusy(true);
@@ -145,10 +165,7 @@ function RoleEmails(props: {
             }
           : { operation: "create", roleId, serverId, draft, clientNonce },
       );
-      if (current === epoch.current) {
-        accept(result);
-        setSaved(true);
-      }
+      if (current === epoch.current) accept(result);
     } catch {
       if (current === epoch.current) setFailed(true);
     } finally {
@@ -166,17 +183,38 @@ function RoleEmails(props: {
         <Trans>No emails yet. Ask in the conversation to draft them.</Trans>
       </TabNotice>
     );
+  // Filled in for the role's first named person; with nobody yet, each name shows where it goes.
+  const shownText = (text: string) =>
+    person.first_name ? fillEmailFields(text, person) : emailFieldsToMarkers(text);
+  const firstSubject = shownText(steps[0]?.subject ?? "");
+  // Follow-ups go out a number of days after the email before them; the page shows the day each
+  // one lands, counted from the first.
   return (
-    <section aria-label={t`Email drafts`} className="mx-auto w-full max-w-3xl space-y-4 p-4">
-      <header className="flex items-center justify-end gap-3">
-        <span role="status" className="text-xs text-muted-foreground">
-          {busy ? t`Saving…` : dirty ? t`Unsaved changes` : saved ? t`Saved` : ""}
-        </span>
-        {editable ? (
-          <Button type="submit" form={`${formId}-form`} disabled={busy || !dirty}>
-            <Trans>Save</Trans>
-          </Button>
-        ) : null}
+    <section aria-label={t`Drafts`} className="w-full max-w-3xl space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {editing || !personName ? (
+            <Trans>Names in brackets are filled in for each person.</Trans>
+          ) : (
+            <Trans>As {personName} will get them</Trans>
+          )}
+        </p>
+        <div className="flex items-center gap-2">
+          {editing ? (
+            <>
+              <Button variant="ghost" onClick={cancel} disabled={busy}>
+                <Trans>Cancel</Trans>
+              </Button>
+              <Button type="submit" form={`${formId}-form`} disabled={busy}>
+                {busy ? t`Saving…` : t`Save`}
+              </Button>
+            </>
+          ) : editable ? (
+            <Button variant="outline" onClick={() => setEditing(true)}>
+              <Trans>Edit</Trans>
+            </Button>
+          ) : null}
+        </div>
       </header>
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
@@ -191,47 +229,73 @@ function RoleEmails(props: {
           void save();
         }}
       >
-        <fieldset disabled={busy || !editable} className="space-y-4">
-          {steps.map((step, index) => (
-            <article key={index} className="space-y-3 rounded-xl border bg-background p-4">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold">
-                  {index === 0 ? t`First email` : t`Follow-up ${index}`}
-                </h3>
-                {index > 0 ? (
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        {steps.map((step, index) => {
+          const label = index === 0 ? t`First email` : t`Follow-up ${index}`;
+          const when =
+            index === 0
+              ? null
+              : step.delay_days === 1
+                ? t`1 day later`
+                : t`${step.delay_days} days later`;
+          return (
+            <article key={index} aria-label={label} className="rounded-xl border bg-card">
+              <div className="flex items-center gap-2 border-b px-5 py-3 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">{label}</span>
+                {when && !editing ? <span>· {when}</span> : null}
+                {index > 0 && editing ? (
+                  <span className="ml-auto flex items-center gap-2">
                     <Input
                       type="number"
-                      className="h-8 w-16"
                       min={0}
-                      max={366}
-                      required
+                      max={30}
+                      className="h-7 w-16"
                       aria-label={t`Days after the previous email`}
                       value={step.delay_days}
-                      onChange={(event) => change(index, { delay_days: Number(event.target.value) })}
+                      onChange={(event) =>
+                        change(index, { delay_days: Number(event.target.value) })
+                      }
                     />
                     <Trans>days later</Trans>
-                  </label>
+                  </span>
                 ) : null}
               </div>
-              <Input
-                aria-label={t`Subject`}
-                maxLength={500}
-                required={index === 0}
-                placeholder={index === 0 ? t`Subject` : t`Reply in the first email's thread`}
-                value={step.subject}
-                onChange={(event) => change(index, { subject: event.target.value })}
-              />
-              <Textarea
-                aria-label={t`Message`}
-                rows={8}
-                required
-                value={step.body}
-                onChange={(event) => change(index, { body: event.target.value })}
-              />
+              {editing ? (
+                <fieldset disabled={busy} className="space-y-3 p-5">
+                  <Input
+                    aria-label={t`Subject`}
+                    required={index === 0}
+                    value={emailFieldsToMarkers(step.subject)}
+                    placeholder={index === 0 ? t`Subject` : t`Reply in the first email's thread`}
+                    onChange={(event) =>
+                      change(index, { subject: emailMarkersToFields(event.target.value) })
+                    }
+                  />
+                  <Textarea
+                    aria-label={t`Message`}
+                    required
+                    rows={Math.max(8, step.body.split("\n").length + 1)}
+                    className="text-sm leading-relaxed"
+                    value={emailFieldsToMarkers(step.body)}
+                    onChange={(event) =>
+                      change(index, { body: emailMarkersToFields(event.target.value) })
+                    }
+                  />
+                </fieldset>
+              ) : (
+                <div className="space-y-3 px-5 py-4">
+                  <p className="font-medium">
+                    {shownText(step.subject).trim() || (
+                      <span className="text-muted-foreground">Re: {firstSubject}</span>
+                    )}
+                  </p>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                    {shownText(step.body)}
+                  </p>
+                </div>
+              )}
             </article>
-          ))}
-        </fieldset>
+          );
+        })}
       </form>
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>

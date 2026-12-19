@@ -653,11 +653,6 @@ export function AccountInbox({
                             ) : null}
                           </span>
                         ) : null}
-                        {latest.eaccount ? (
-                          <span className="min-w-24 flex-1 truncate" title={latest.eaccount}>
-                            {latest.eaccount}
-                          </span>
-                        ) : null}
                       </span>
                     </span>
                   </button>
@@ -789,7 +784,6 @@ export function AccountInbox({
             <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-3 text-xs text-muted-foreground">
               <span className="min-w-0 break-words">
                 {roleTitle(selected.roleId)}
-                {email.eaccount ? ` · ${email.eaccount}` : ""}
               </span>
               {ownRoles.find((role) => role.id === selected.roleId)?.groupId ? (
                 <span className="flex flex-wrap items-center gap-2">

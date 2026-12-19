@@ -51,10 +51,12 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
     await close();
   });
 
-  const keys = Array.from({ length: 17 }, (_, i) => `linkedin:/in/beyond-${i}`);
+  const personKeys = (people: number) => Array.from({ length: people }, (_, i) => `linkedin:/in/beyond-${i}`);
+  const keys = personKeys(17);
 
-  /** A role asked for `target`, with 17 confirmed people in Results and `shown` listed in chat. */
-  async function role(target: number, shown: number[]) {
+  /** A role asked for `target`, with `people` confirmed people in Results and `shown` listed in chat. */
+  async function role(target: number, shown: number[], people = 17) {
+    const keys = personKeys(people);
     const group = await prisma.chatGroup.create({
       data: { spaceId, userId, name: "Role search", members: { create: { botId } } },
     });
@@ -265,6 +267,33 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
     },
     30_000,
   );
+
+  // Prod Creatify 12-18: target 300 met, one list of 50 per save left 117 counted people out of
+  // the chat, and the role reading while later lists landed said 83 were posted when 183 were.
+  it("posts every counted person beyond the target in one call, list after list", async () => {
+    const f = await role(10, [10], 130);
+    await prisma.recruitingCalibrationRound.updateMany({
+      where: { roleId: f.roleId },
+      data: { approvedAt: new Date(), approvedByUserId: userId },
+    });
+    await postPeopleBeyondTarget({ prisma }, f.scope, 0);
+    const lists = await prisma.recruitingCalibrationRound.findMany({ where: { roleId: f.roleId } });
+    expect(lists.map((list) => list.candidateKeys.length).sort((a, b) => a - b)).toEqual([10, 20, 50, 50]);
+    expect(new Set(lists.flatMap((list) => list.candidateKeys)).size).toBe(130);
+    expect((await readRoleState(prisma, actor, f.roleId))!.qualifyingNotShownInChat).toHaveLength(0);
+  }, 60_000);
+
+  // Prod Creatify 12-18: asked for the 326 counted people, the only export wrote all 631 saved.
+  it("exports exactly the people the one count credits to the request", async () => {
+    const f = await role(10, [10], 25);
+    await prisma.recruitingCandidate.create({ data: { roleId: f.roleId, candidateKey: "linkedin:/in/saved-not-verified" } });
+    const counted = (await readRoleState(prisma, actor, f.roleId))!.counted;
+    expect(counted).toBe(25);
+    const file = await recruiting.recruitingClientHandoff(prisma, actor, { roleId: f.roleId, counted: true });
+    expect(file.items).toHaveLength(counted);
+    expect(file.items.map((row) => row.candidateKey)).not.toContain("linkedin:/in/saved-not-verified");
+    expect(file.items.every((row) => "grade" in row)).toBe(true);
+  }, 60_000);
 
   it("marks a refused post failed and posts on the retry under the same record", async () => {
     const f = await role(10, []);

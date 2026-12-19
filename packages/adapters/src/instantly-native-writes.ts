@@ -63,7 +63,7 @@ import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { RefusedBeforeSending } from "./send-outcome.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
-import { savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
+import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
@@ -276,13 +276,6 @@ const AddShortlistLeadsInput = z.strictObject({
           .enum(["work", "personal"])
           .optional()
           .describe("Which kind of address the lookup found; the send card shows it."),
-        personalization: z
-          .string()
-          .max(1000)
-          .optional()
-          .describe(
-            "This person's own opening line, sent where the email has {{personalization}}.",
-          ),
       }),
     )
     .min(1)
@@ -440,7 +433,7 @@ export const nativeInstantlyWrites = [
     "add_shortlist_leads",
     AddShortlistLeadsInput,
     false,
-    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the emails); a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice, unless the recruiter asked to email them for this role too: also_contacted_by_other_roles), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
+    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name and company_name; a person passed without an email gets the best one an earlier contact lookup saved (an address with a lookup notice is still used; the send card shows the notice). Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, already in another campaign of this account (alreadyInOtherCampaign, so no one gets the same outreach twice, unless the recruiter asked to email them for this role too: also_contacted_by_other_roles), or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
@@ -778,7 +771,7 @@ const emailVariables = (email: FirstEmail) => ({
 });
 const LEAD_VARIABLES: Record<
   string,
-  "first_name" | "last_name" | "company_name" | "personalization"
+  "first_name" | "last_name" | "company_name"
 > = {
   firstName: "first_name",
   first_name: "first_name",
@@ -786,7 +779,6 @@ const LEAD_VARIABLES: Record<
   last_name: "last_name",
   companyName: "company_name",
   company_name: "company_name",
-  personalization: "personalization",
 };
 const VARIABLE = /\{\{\s*([^{}]*?)\s*\}\}/g;
 /** Refuses copy already on the campaign whose variables cannot be filled in per person (new copy is checked by Step). */
@@ -796,7 +788,7 @@ function requireFillable(email: FirstEmail) {
     .filter((name) => !LEAD_VARIABLES[name]);
   if (unknown.length)
     throw new Error(
-      `The role's first email uses {{${unknown[0]}}}; use only {{firstName}}, {{lastName}}, {{companyName}} and {{personalization}} in it, then save again.`,
+      `The role's first email uses {{${unknown[0]}}}; use only {{firstName}}, {{lastName}} and {{companyName}} in it, then save again.`,
     );
 }
 export const fillFor = (email: FirstEmail, person: Person): FirstEmail => {
@@ -953,7 +945,6 @@ type StagedLead = {
   first_name?: string;
   last_name?: string;
   company_name?: string;
-  personalization?: string;
   emailType?: "work" | "personal";
 };
 const bindingKey = roleCampaignKey;
@@ -1048,7 +1039,6 @@ export type InstantlyActivationDisplay = {
     name: string | null;
     email: string;
     emailType?: "work" | "personal";
-    personalization?: string;
     /** The first email exactly as this person gets it, when it is not the one shown for all. */
     firstEmail?: FirstEmail;
     /** The follow-ups exactly as this person gets them, when they are not the ones shown for all. */
@@ -1607,7 +1597,7 @@ const label = (people: Person[]) =>
 
 export function asPerson(lead: Record<string, unknown>): Person[] {
   if (typeof lead.email !== "string") return [];
-  const fields = ["first_name", "last_name", "company_name", "personalization"] as const;
+  const fields = ["first_name", "last_name", "company_name"] as const;
   const payload = (lead.payload ?? {}) as Record<string, unknown>;
   const subject = payload[OWN_SUBJECT];
   const body = payload[OWN_BODY];
@@ -1784,7 +1774,6 @@ const newLead = (person: Person, copy: Copy | false) => ({
   ...(person.first_name ? { first_name: person.first_name } : {}),
   ...(person.last_name ? { last_name: person.last_name } : {}),
   ...(person.company_name ? { company_name: person.company_name } : {}),
-  ...(person.personalization ? { personalization: person.personalization } : {}),
   ...(copy === false ? {} : variablesFor(copy, person)),
 });
 const stagedPeople = (binding: Pick<RoleBinding, "staged"> | null | undefined): Person[] =>
@@ -1892,7 +1881,6 @@ function activationDisplay(
       name: fullName(person) || null,
       email: person.email,
       ...(emailType ? { emailType } : {}),
-      ...(person.personalization && !received ? { personalization: person.personalization } : {}),
       ...(received ? { firstEmail: received } : {}),
       ...(fillLater
         ? { followUps: later.map((step) => ({ ...step, ...fillFor(step, person) })) }
@@ -3729,6 +3717,11 @@ async function roleDraft(
   );
   for (const sender of await confirmedSendingMailboxes(prisma, context))
     if (!mailboxes.includes(sender.email)) mailboxes.push(sender.email);
+  // Who the page fills the emails in for.
+  // A side read: when it fails the page shows the emails as written, never an error.
+  const examplePerson = existing
+    ? rolePreviewPerson(rest, existing.binding.campaignId, existing.binding).catch(() => undefined)
+    : undefined;
   // The role's one set of emails (maintainer 12-18: one set per role, no picking among others).
   const campaigns =
     existing && campaign
@@ -3756,6 +3749,7 @@ async function roleDraft(
       ...(savedEmail?.length ? { savedEmail } : {}),
     };
   }
+  const example = await examplePerson;
   const { timezone, hours } = draftDelivery(campaign);
   const raw = Array.isArray(campaign.sequences) ? campaign.sequences : [];
   // The page reads the role's emails the way the agent reads them back (savedRoleEmails): a first
@@ -3784,6 +3778,7 @@ async function roleDraft(
     observedAt,
     mailboxes,
     campaigns,
+    ...(example ? { example } : {}),
     campaign: {
       id: existing!.binding.campaignId,
       ...(existing!.binding.drafts && {

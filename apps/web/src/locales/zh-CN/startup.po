@@ -6588,3 +6588,24 @@ msgstr "在第一封邮件的同一封往来里回复"
 #: src/pages/recruiting/RoleEmailDrafts.tsx
 msgid "Could not read these emails. Try refreshing."
 msgstr "读不到这些邮件。请刷新再试。"
+
+#: src/pages/recruiting/RoleEmailTabs.tsx
+msgid "Sent and replies"
+msgstr "已发和回复"
+
+#: src/pages/recruiting/RoleEmailTabs.tsx
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "Drafts"
+msgstr "草稿"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "Names in brackets are filled in for each person."
+msgstr "方括号里的名字会按每个人自动填好。"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "As {personName} will get them"
+msgstr "{personName} 收到的样子"
+
+#: src/pages/recruiting/RoleEmailDrafts.tsx
+msgid "1 day later"
+msgstr "1 天后"
