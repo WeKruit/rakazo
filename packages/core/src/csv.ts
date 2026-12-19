@@ -144,6 +144,7 @@ export interface ClientHandoffExportRow {
   company: string | null;
   location: string | null;
   linkedinUrl: string | null;
+  grade: string | null;
   whyRecommended: string | null;
   toConfirm: readonly string[];
   notMet: readonly string[];
@@ -166,6 +167,7 @@ export function clientHandoffCsv(
       person.company,
       person.location,
       person.linkedinUrl,
+      person.grade,
       person.whyRecommended,
       person.requirementsChecked ? person.toConfirm.join("; ") : notChecked,
       person.notMet.join("; "),
@@ -181,6 +183,7 @@ export const CLIENT_HANDOFF_CSV_HEADER = [
   "Company",
   "Location",
   "LinkedIn",
+  "Match grade",
   "Why recommended",
   "To confirm",
   "Not met",

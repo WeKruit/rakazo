@@ -4575,7 +4575,7 @@ describe("local native Instantly campaign and lead tools", () => {
               {
                 // A confirmed send goes out at once unless the recruiter asks for hours.
                 name: "Custom",
-                timing: { from: "09:00", to: "18:00" },
+                timing: { from: "08:00", to: "20:00" },
                 days: {
                   "0": false,
                   "1": true,
