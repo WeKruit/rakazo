@@ -569,6 +569,16 @@ export const AskBlockSchema = z
         }),
       )
       .optional(),
+    /** Each fact these emails state, with the record it comes from and the words there. */
+    emailFacts: z
+      .array(
+        z.object({
+          claim: z.string(),
+          source: z.enum(["role", "company", "recruiter"]),
+          quote: z.string(),
+        }),
+      )
+      .optional(),
     mailReply: MailReplySchema.optional(),
     /**
      * A recruiting email kind the recruiter may, on this card, let this role send without a card
@@ -1118,7 +1128,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 49;
+export const EVENT_FORMAT_VERSION = 50;
 
 export const ProductEventSchema = z
   .object({

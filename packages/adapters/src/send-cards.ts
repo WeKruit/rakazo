@@ -24,7 +24,12 @@ import {
   GOOGLE_CALENDAR_EVENT_WRITES,
   googleCalendarApprovalFacts,
 } from "./google-calendar-approval.js";
-import { readRoleCampaignBinding, SendTestEmailInput } from "./instantly-native-writes.js";
+import { requireFactSources } from "./email-fact-sources.js";
+import {
+  ChangeRoleEmailsInput,
+  readRoleCampaignBinding,
+  SendTestEmailInput,
+} from "./instantly-native-writes.js";
 import {
   InterviewGuestEmailInput,
   interviewGuestEmailDisplay,
@@ -229,6 +234,7 @@ async function testEmailCard(
   const args = SendTestEmailInput.parse(input.args);
   const roleId = args.role_id ?? input.roleId;
   if (!roleId) throw new Error("A test email is sent from a role's conversation. Nothing was sent.");
+  if (args.drafts) await requireFactSources(input.prisma, input.context, args.facts);
   const binding = await readRoleCampaignBinding(
     input.prisma,
     input.context.spaceId,
@@ -302,6 +308,7 @@ async function changeEmailsCard(
     throw new Error(
       "This role's emails have not started sending, so ensure_role_campaign steps saves changes to them with no card. Nothing was changed.",
     );
+  await requireFactSources(input.prisma, input.context, ChangeRoleEmailsInput.parse(input.args).facts);
   return { request: input.args, display: { instantlyEmailChange: roleEmailChangeDisplay(input.args) } };
 }
 
