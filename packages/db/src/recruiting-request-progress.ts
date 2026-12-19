@@ -800,10 +800,6 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
     );
-  if (facts.awaitingCalibration)
-    throw new RecruitingDiscoveryDeferred(
-      `Awaiting the recruiter's acceptance of the calibration round (${counted} / ${target} verified in Results).`,
-    );
   if (facts.progress.unconfirmedSearch)
     throw new RecruitingDiscoveryDeferred(
       "The previous search has no confirmed provider receipt. Reconcile it before starting another.",
@@ -821,7 +817,7 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   const sampleOpen = facts.replacementCalibration
     ? RECRUITING_CALIBRATION_ROUND_SIZE
     : RECRUITING_CALIBRATION_ROUND_SIZE - facts.sampleShown;
-  if (!facts.calibrated && facts.availableForCalibration >= sampleOpen)
+  if (!facts.calibrated && sampleOpen > 0 && facts.availableForCalibration >= sampleOpen)
     throw new RecruitingDiscoveryDeferred(
       `Results contains ${facts.availableForCalibration} saved people not yet shown to the recruiter, enough to complete the first ${RECRUITING_CALIBRATION_ROUND_SIZE} (${facts.sampleShown} shown so far).`,
     );
@@ -831,9 +827,11 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
       `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
     );
   const calibrationPlaces = sampleOpen - facts.availableForCalibration;
-  // Until the recruiter has reviewed the first ten, a search asks only for the places left in them.
+  // Filling the first ten, a search asks only for the places left in them. Once they are shown, a
+  // search the agent starts before their review is its decision (user 12-19 18:14: the first-ten
+  // review is a default the agent may use, never a precondition) and asks for the outstanding places.
   const maxPeople =
-    facts.calibrated
+    facts.calibrated || facts.awaitingCalibration
       ? outstandingDiscoveryPlaces(facts)
       : Math.min(facts.replacementCalibration ? calibrationPlaces : remaining, calibrationPlaces);
   if (maxPeople <= 0)
