@@ -16,6 +16,7 @@ import {
   requireOwnMailbox,
   SendTestEmailInput,
 } from "./instantly-native-writes.js";
+import type { EmailFact } from "./email-fact-sources.js";
 import { requireInternalRecipients } from "./stage-delivery.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
@@ -45,6 +46,8 @@ export type InstantlyTestDisplay = {
   to: string[];
   /** A test numbers its emails by the role's step; an interviewer email has none. */
   emails: { step?: number; subject: string; body: string }[];
+  /** Each fact the emails state, with its record and the words there. */
+  facts?: EmailFact[];
 };
 
 /**
@@ -201,6 +204,7 @@ export const testEmailDisplay = (request: TestRequest): InstantlyTestDisplay => 
     subject: email.subject,
     body: htmlToPlainText(email.html),
   })),
+  ...(request.facts?.length ? { facts: request.facts } : {}),
 });
 
 /** The confirmed request: the card's emails, checked again for the stage recipient rule. */
@@ -250,11 +254,12 @@ export function testEmailRequest(
 
 export type InstantlyEmailChangeDisplay = {
   emails: { step: number; daysAfter: number | null; subject: string; body: string }[];
+  facts?: EmailFact[];
 };
 
 /** The change_role_emails card: every one of the role's new emails, as it will be sent. */
 export function roleEmailChangeDisplay(args: Record<string, unknown>): InstantlyEmailChangeDisplay {
-  const { steps } = ChangeRoleEmailsInput.parse(args);
+  const { steps, facts } = ChangeRoleEmailsInput.parse(args);
   return {
     emails: steps.map((step, index) => ({
       step: index + 1,
@@ -262,5 +267,6 @@ export function roleEmailChangeDisplay(args: Record<string, unknown>): Instantly
       subject: step.subject,
       body: step.body,
     })),
+    ...(facts.length ? { facts } : {}),
   };
 }
