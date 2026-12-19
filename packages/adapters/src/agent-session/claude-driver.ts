@@ -11,6 +11,7 @@ import {
   type ModelUsage,
   query,
   type SDKUserMessage,
+  type HookInput,
   type StopHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -871,6 +872,32 @@ async function runClaudeQuery(
     let recoveringReturn = false;
     /** Reads the current run's opening facts again from the records. */
     let readFactsAgain: (() => ReturnType<typeof config.runFacts>) | undefined;
+    // Each SessionStart hook's additionalContext is capped at 10,000 characters, measured per hook;
+    // a longer one becomes a file path and a 2,000-character preview the model is not asked to read
+    // (code.claude.com/docs/en/hooks, hook output). The facts go in parts, one per hook, read once.
+    let compactRead: { at: number; parts: Promise<string[]> } | undefined;
+    const factsAfterCompaction = () => {
+      if (!compactRead || Date.now() - compactRead.at > 30_000)
+        compactRead = {
+          at: Date.now(),
+          parts: (readFactsAgain?.() ?? Promise.resolve(undefined))
+            .catch(() => undefined)
+            .then((facts) =>
+              contextParts(
+                (facts === undefined ? [] : Array.isArray(facts) ? facts : [facts])
+                  .flatMap((m) =>
+                    m.role !== "user"
+                      ? []
+                      : typeof m.content === "string"
+                        ? [m.content]
+                        : m.content.flatMap((p) => (p.type === "text" ? [p.text] : [])),
+                  )
+                  .join("\n\n"),
+              ),
+            ),
+        };
+      return compactRead.parts;
+    };
     /** The instructions this process passes as the system prompt; set before the query starts. */
     let instructions: { text: string; hash: string } | undefined;
     const priorUsage = ((await getValue("usage")) ?? {}) as Record<string, ModelUsage>;
@@ -1723,29 +1750,18 @@ async function runClaudeQuery(
           // hooks with source "compact" right after it, and their additionalContext goes back
           // into the conversation (code.claude.com/docs/en/hooks#sessionstart): the same facts
           // are read again from the records, so the rest of the run still has them.
-          SessionStart: [
-            {
-              matcher: "compact",
-              hooks: [
-                async (e) => {
-                  if (e.hook_event_name !== "SessionStart" || !readFactsAgain) return {};
-                  const facts = await readFactsAgain().catch(() => undefined);
-                  const text = (facts === undefined ? [] : Array.isArray(facts) ? facts : [facts])
-                    .flatMap((m) =>
-                      m.role !== "user"
-                        ? []
-                        : typeof m.content === "string"
-                          ? [m.content]
-                          : m.content.flatMap((p) => (p.type === "text" ? [p.text] : [])),
-                    )
-                    .join("\n\n");
-                  return text
-                    ? { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: text } }
-                    : {};
-                },
-              ],
-            },
-          ],
+          SessionStart: Array.from({ length: COMPACT_CONTEXT_PARTS + 1 }, (_, part) => ({
+            matcher: "compact",
+            hooks: [
+              async (e: HookInput) => {
+                if (e.hook_event_name !== "SessionStart" || !readFactsAgain) return {};
+                const text = (await factsAfterCompaction())[part];
+                return text
+                  ? { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: text } }
+                  : {};
+              },
+            ],
+          })),
           Stop: [
             {
               hooks: [async (e) => (e.hook_event_name === "Stop" ? beforeRoleStops(e) : {})],
@@ -2693,4 +2709,23 @@ async function runClaudeQuery(
     await peer?.closed();
     await releaseSessionLease(db, lease);
   }
+}
+
+/** SessionStart hooks registered for a compaction; each carries one part of the run's facts. */
+const COMPACT_CONTEXT_PARTS = 11;
+const COMPACT_PART_CHARS = 9_500;
+
+/** The run's facts cut into parts under the per-hook cap, at line ends where one falls near. */
+export function contextParts(text: string): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest && parts.length < COMPACT_CONTEXT_PARTS) {
+    const cut = rest.length <= COMPACT_PART_CHARS ? -1 : rest.lastIndexOf("\n", COMPACT_PART_CHARS);
+    const at =
+      rest.length <= COMPACT_PART_CHARS ? rest.length : cut > COMPACT_PART_CHARS / 2 ? cut + 1 : COMPACT_PART_CHARS;
+    parts.push(rest.slice(0, at));
+    rest = rest.slice(at);
+  }
+  if (rest) parts.push(`(${rest.length} more characters of these facts were not re-added after the compaction.)`);
+  return parts;
 }

@@ -351,6 +351,11 @@ export function strictJourneyBar(
         `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_LIMIT_MS / 1000} s`,
       );
   }
+  // Every run carries the items of the one list (AGENTS.md standard 13), and again after a compaction.
+  for (const { at, session, items } of result?.runContext?.missing ?? [])
+    checks.push(`the ${session} run at ${new Date(at).toISOString().slice(11, 19)} UTC went without: ${items.join(", ")}`);
+  for (const { at } of result?.runContext?.afterCompaction ?? [])
+    checks.push(`after the compaction at ${new Date(at).toISOString().slice(11, 19)} UTC the next step went without the run's facts`);
   for (const { call, calls, perMinute } of rpcCallRates(result?.rpcCalls, Infinity))
     if (perMinute > RPC_CALLS_PER_MINUTE)
       checks.push(`the page called ${call} ${calls} times, ${perMinute} a minute (budget ${RPC_CALLS_PER_MINUTE})`);

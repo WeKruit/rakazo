@@ -760,3 +760,32 @@ test("an integration is proven by its own steps, whatever the play's verdict", (
     "failed",
   );
 });
+
+const INTEGRATION_JOURNEYS = [
+  { name: "book", sends: true, calendar: true },
+  { name: "search", paid: true },
+  { name: "lookup", paid: true, foundEmail: true },
+  { name: "link", paid: true, integrations: ["page_reader"] },
+];
+
+test("run context: a run without a listed item, or a step after a compaction without the facts, is named", async () => {
+  const { checkEntries } = await import("./run-context-check.mjs");
+  // One flag per checked item, in run-context.json order; item 4 is the role's state and count.
+  const full = Array(8).fill(true);
+  const withoutState = full.map((_, i) => i !== 4);
+  const rows = [
+    { sid: "a", at: 1, role: true, facts: true, person: true, has: full },
+    { sid: "a", at: 2, role: true, compact: true, has: full },
+    { sid: "a", at: 3, role: true, facts: true, person: false, has: full },
+    { sid: "a", at: 4, role: true, assistant: true, has: full },
+    { sid: "a", at: 5, role: true, compact: true, has: full },
+    { sid: "a", at: 6, role: true, assistant: true, has: full },
+    { sid: "b", at: 7, role: true, facts: true, person: true, has: withoutState },
+  ];
+  const result = checkEntries(rows);
+  assert.equal(result.runs, 3);
+  assert.deepEqual(result.afterCompaction, [{ at: 5 }]);
+  assert.deepEqual(result.missing, [{ at: 7, session: "role", items: ["role state and count"] }]);
+  const gate = strictJourneyBar({ goals: [] }, null, { runContext: result }, null);
+  assert.ok(gate.checks.some((check) => check.includes("went without: role state and count")));
+});
