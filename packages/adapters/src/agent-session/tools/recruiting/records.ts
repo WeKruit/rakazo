@@ -177,18 +177,13 @@ export function recordTools(
       if (input.operation === "archive_material") {
         const roleId = turn.thread.activeRecruitingRoleId;
         if (!roleId)
-          throw new Error("Candidate materials are filed in their role's own conversation; Kruit hands the request to it.");
+          throw new Error("File candidate materials in their assigned role conversation.");
         return archiveMailMaterial(deps, turn, call, roleId, input);
       }
       const roleId = turn.thread.activeRecruitingRoleId;
       if (roleId && (input.operation === "create" || input.operation === "list")) {
-<<<<<<< HEAD
-        if (input.roleId && input.roleId !== roleId)
-          throw new Error("That role's notes are read and written in its own conversation; Kruit hands the request to it.");
-=======
         // A note for another of this account's roles is written there directly (the service checks
         // the role is the account's own); this conversation's role is the default.
->>>>>>> 5599da0c7efe3ee51cab8124f96d59db68b22715
         const result = await executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, {
           ...input,
           roleId: input.roleId ?? roleId,
