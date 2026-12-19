@@ -14,21 +14,29 @@ import { withEffect } from "./effects.js";
 import { recruitingToolError } from "./errors.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
 import { loadTurn } from "./turn.js";
+import { keepOnlyStressedMustHaves } from "../../../recruiting/roles/stressed-requirements.js";
 
-/** The role save's arguments as the executor completed them before the call (applyToolNow). */
+/**
+ * The role save's arguments as the executor completed them before the call (applyToolNow), and the
+ * must-haves saved as preferences because no citation is the recruiter's own words.
+ */
 export async function filledRoleArgs(
   deps: Pick<RecruitingToolDeps, "prisma">,
   turn: RecruitingTurn,
   given: Record<string, unknown>,
   now = new Date().toISOString(),
-): Promise<Record<string, unknown>> {
-  const args = normalizeRecruitingRoleArgs(
+): Promise<{ args: Record<string, unknown>; asPreference: string[] }> {
+  const normalized = normalizeRecruitingRoleArgs(
     given,
     now,
     await runMessageCitation(deps.prisma, turn.run.sourceMessageId, turn.turnMessage),
   );
-  if (args.operation === "read") return args;
-  return fillRecruitingRoleArgs(deps.prisma, turn.actor, { threadId: turn.thread.id }, args);
+  if (normalized.operation === "read") return { args: normalized, asPreference: [] };
+  const { args, asPreference } = keepOnlyStressedMustHaves(normalized);
+  return {
+    args: await fillRecruitingRoleArgs(deps.prisma, turn.actor, { threadId: turn.thread.id }, args),
+    asPreference,
+  };
 }
 
 /** recruiting_role: the executor's case (applyToolNow and `executeRole`), moved. */
@@ -101,7 +109,7 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
     async run(given, call) {
       if (!deps.artifacts) throw new Error("Recruiting context requires artifact storage");
       const turn = await loadTurn(deps, call);
-      const args = await filledRoleArgs(deps, turn, given);
+      const { args, asPreference } = await filledRoleArgs(deps, turn, given);
       // A read keeps no effect row: its result in the Pi session is its record (class D).
       if (args.operation === "read") {
         try {
@@ -137,7 +145,16 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
           throw recruitingToolError(name, call, args.operation, error);
         }
       }
-      return saved;
+      // A fact for the agent: which of its must-haves were saved as preferences, and why.
+      return asPreference.length
+        ? ({
+            ...(saved as Record<string, unknown>),
+            savedAsPreference: {
+              statements: asPreference,
+              reason: "No citation of these is the recruiter's own words (kind recruiter_verified).",
+            },
+          } as ToolOutput)
+        : saved;
     },
   };
 }

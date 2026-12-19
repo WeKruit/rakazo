@@ -20,6 +20,7 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   RUN_COST_LIMIT_USD,
+  RUN_STALL_MS,
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
   redactSecrets,
@@ -418,14 +419,17 @@ async function runClaudeQuery(
     observedMailInputs.clear();
     lastActivity = Date.now();
     clearTimeout(turnTimeout);
-    turnTimeout = setTimeout(() => {
-      r.stopKind = "time";
-      fail(
-        new Error(
-          `The recruiting run reached its ${RUN_WALL_CLOCK_LIMIT_MS / 60_000}-minute time limit.`,
-        ),
-      );
-    }, RUN_WALL_CLOCK_LIMIT_MS);
+    // Only a stalled run ends: no SDK message for RUN_STALL_MS is a deadlock (P9 allows deadlock
+    // timeouts only). A long find-N that keeps working is never cut at a fixed length (user 12-19:
+    // no blocks on the recruiter's request).
+    const watchStall = () => {
+      turnTimeout = setTimeout(() => {
+        if (Date.now() - lastActivity < RUN_STALL_MS) return watchStall();
+        r.stopKind = "time";
+        fail(new Error(`The recruiting run received nothing for ${RUN_STALL_MS / 60_000} minutes.`));
+      }, Math.max(1_000, RUN_STALL_MS - (Date.now() - lastActivity)));
+    };
+    watchStall();
     openingRun = projection.openRun(r.id, {
       ...(r.input
         ? runInputOf(r.input)
@@ -784,11 +788,8 @@ async function runClaudeQuery(
       const mailInputId = activeMailInput();
       if (mailInputId && !event.stop_hook_active) {
         const { error } = await checkMailDisposition(mailInputId);
-        if (error)
-          reasons.push(
-            error.message +
-              " Review each original and use resolve_mail_materials to record its disposition. For a clarification, use the exact question on the role's ask_user card or candidate reply approval. Reuse an existing question when it already covers this original. The recruiter has not seen the answer you just composed. For this incoming email, record the change for its sender in recruiterUpdate. In your final response include the actual wording of any draft or original the recruiter just asked to review. Earlier assistant working text is private until its final response or a review card is posted. A previously answered group question has finished.",
-          );
+        // A fact only (Development standard 7 and 12): the turn is never failed over it.
+        if (error) reasons.push(error.message);
       }
       if (owed && owed.runId === run?.id && !currentReturnReceipt(owed)) {
         for (const send of peerSends(owed).filter((send) => !send.receipt)) {
@@ -796,9 +797,7 @@ async function runClaudeQuery(
           if (receipt && owed) await confirmReturn(owed, send.callId, receipt);
         }
         if (owed && !currentReturnReceipt(owed))
-          reasons.push(
-            "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. Use the native receipt privately. In recruiter-visible chat give only the answer or decision still owed.",
-          );
+          reasons.push("This turn came from Kruit. No SendMessage to kruit is recorded for it.");
       }
       // People found after the target are posted by the system, not the role (user card 12-10
       // 17:09), under this run while it is still open: one read and one save, so it stays before
@@ -2237,7 +2236,9 @@ async function runClaudeQuery(
         const mailSettled =
           mailInputId && !held && !error && !awaitingBackground && !waitingForHumanEcho;
         const mailProgress = mailSettled ? await checkMailDisposition(mailInputId) : undefined;
-        error ??= mailProgress?.error;
+        // A missing filing is a fact the Stop hook already gave the role; the answer still goes out.
+        if (mailProgress?.error)
+          getLogger().warn("recruiting.mail.disposition_missing", { runId: id, error: mailProgress.error.message });
         if (incoming.length && !held && !error && m.subtype === "success" && m.result.trim()) {
           // Bind the true final SDK answer before exposing it. A worker that dies after
           // publication can acknowledge this exact message without asking the model again.
@@ -2351,9 +2352,8 @@ async function runClaudeQuery(
           settling = false;
           continue;
         }
-        if (!held && !error && owed?.runId === id && !currentReturnReceipt(owed)) {
-          error = new Error("The delegated result has no confirmed native delivery to Kruit.");
-        }
+        if (!held && !error && owed?.runId === id && !currentReturnReceipt(owed))
+          getLogger().warn("recruiting.peer_return.missing", { runId: id });
         getLogger().info("recruiting.sdk.result", {
           id,
           terminal: m.subtype === "success" ? m.terminal_reason : m.subtype,
@@ -2562,12 +2562,9 @@ async function runClaudeQuery(
         if (owed.callId) {
           // A submitted tool is never retried when its native receipt cannot be recovered.
           const settledReturn = owed;
-          const mailInputId = activeMailInput();
           await finish(
             currentReturnReceipt(owed)
-              ? mailInputId
-                ? (await checkMailDisposition(mailInputId)).error
-                : undefined
+              ? undefined
               : new Error(
                   "The previous worker submitted a result to Kruit, but its delivery is unconfirmed. It was not sent again.",
                 ),

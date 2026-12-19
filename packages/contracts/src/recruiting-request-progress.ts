@@ -114,9 +114,7 @@ export const RecruitingRequestProgressSchema = z.object({
   stopped: z.boolean(),
   searchBudget: RecruitingRequestBudgetSchema.optional(),
   providerRefusal: z.string().optional(),
-  /** low_yield: the last two collected rounds each added at most two counted people; paused once
-   * until the recruiter answers (maintainer card 2026-12-14). */
-  limit: z.enum(["account", "provider", "request_budget", "low_yield"]).optional(),
+  limit: z.enum(["account", "provider", "request_budget"]).optional(),
   /** The first ten are shown and wait for the recruiter's review (or Skip all); until then people
    * found beyond them stay in Results (maintainer 2026-12-14, 2026-12-16). */
   awaitingFirstTenReview: z.literal(true).optional(),

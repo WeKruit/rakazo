@@ -120,7 +120,12 @@ function repairSourceRef(
   const cites = anchor.kind === "message" || (!!messageId && !artifactId);
   // The model is not shown message ids: a message citation records the message the run acts for.
   // Without that message yet (the schema pass before the executor), its shape is kept for it.
-  if (cites && turnRef) return { ...turnRef, id };
+  // The model's kind is kept: it marks the recruiter's own words (recruiter_verified) apart from a
+  // job post pasted in the same message (original_material), which decides what stays a must-have.
+  if (cites && turnRef)
+    return SOURCE_KINDS.includes(String(value.kind))
+      ? { ...turnRef, id: text(value.id) ?? `message-${String(value.kind)}`, kind: value.kind }
+      : { ...turnRef, id };
   const fixedAnchor = cites
     ? { kind: "message", messageId: messageId ?? "current", locator: locator ?? "blocks[0].text" }
     : artifactId
