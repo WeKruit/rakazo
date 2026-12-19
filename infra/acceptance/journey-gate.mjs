@@ -777,39 +777,46 @@ export const INTEGRATIONS = Object.freeze([
   "page_reader",
 ]);
 
+// The integration a tool step reaches, from the step's label, which the product derives from the
+// tool's own name (`<source>__<operation>`, humanized; the platform sources are neutral names).
+const STEP_INTEGRATIONS = [
+  ["people_search", (label) => label.startsWith("people search ")],
+  ["contact_lookup", (label) => label.startsWith("contacts ")],
+  ["email", (label) => label.startsWith("mail ") || label.startsWith("instantly ")],
+  ["calendar", (label) => label.split(" ").some((word) => word.endsWith("calendar"))],
+  ["page_reader", (label) => label === "web fetch"],
+];
+
 /**
- * The integrations a journey reaches, from what it already declares: a paid search or required
- * search evidence reaches the people search and its judge, a found email the contact lookup, sends
- * the email service, a booking the calendar; `integrations` names any other (the page reader).
+ * What one play's tool steps show for each integration, from their structured outcome (the same
+ * steps as brokenTools): "proven" when a step reaching it worked at least once, "failed" when its
+ * steps only failed; an integration no step reached is absent. The judge grades inside the people
+ * search's results and has no step of its own, so it follows the people search.
  */
-export function journeyIntegrations(journey) {
-  return [
-    ...new Set([
-      // A paid journey searches, except one whose only paid step is the contact lookup.
-      ...((journey.paid && !journey.foundEmail) || journey.requiresSearchEvidence
-        ? ["people_search", "judge"]
-        : []),
-      ...(journey.foundEmail ? ["contact_lookup"] : []),
-      ...(journey.sends ? ["email"] : []),
-      ...(journey.calendar ? ["calendar"] : []),
-      ...(journey.integrations ?? []),
-    ]),
-  ];
+export function integrationOutcomes(chats) {
+  const seen = {};
+  for (const step of chats.flatMap((chat) => chat.messages ?? []).flatMap((m) => m.steps ?? [])) {
+    const label = String(step.label ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+    for (const [name, reaches] of STEP_INTEGRATIONS)
+      if (reaches(`${label} `) || reaches(label))
+        seen[name] = seen[name] === "proven" || !step.failed ? "proven" : "failed";
+  }
+  if (seen.people_search) seen.judge = seen.people_search;
+  return seen;
 }
 
 /**
- * Per integration, whether a play reached the real provider and passed: "proven", "failed", or
- * "not run" when no play that ran reached it on a real deployment. `rows` are the run's plays
- * (scenario, pass, infra); `real` is false on a loopback backend, where every service is emulated.
+ * Per integration over a run's plays: "proven" when it worked in some play against a real
+ * deployment, "failed" when its steps only ever failed, else "not run". A play's verdict does not
+ * decide it: a play that fails on wording still proves the provider answered (stage 12-17). `rows`
+ * carry each play's `integrations` (integrationOutcomes); `real` is false on a loopback backend,
+ * where every service is emulated.
  */
-export function integrationCoverage(journeys, rows, real) {
+export function integrationCoverage(rows, real) {
   const coverage = Object.fromEntries(INTEGRATIONS.map((name) => [name, "not run"]));
   if (!real) return coverage;
-  for (const row of rows.filter((item) => !item.infra)) {
-    const journey = journeys.find((item) => item.name === row.scenario);
-    for (const name of journey ? journeyIntegrations(journey) : [])
-      if (name in coverage && coverage[name] !== "failed")
-        coverage[name] = row.pass ? "proven" : "failed";
-  }
+  for (const row of rows.filter((item) => !item.infra))
+    for (const [name, state] of Object.entries(row.integrations ?? {}))
+      if (name in coverage && coverage[name] !== "proven") coverage[name] = state;
   return coverage;
 }
