@@ -19,6 +19,21 @@ import { recruitingRoundDelivery } from "../../turn-end-guard.js";
  * the role's turn ends, so a batch saved while the role's run was queued is posted at its end.
  */
 export async function postPeopleBeyondTarget(deps: PostDeps, scope: PostScope, wait = POST_RETRY_MS) {
+  // One list holds at most RECRUITING_ROUND_MAX_PEOPLE people, so every person waiting is posted
+  // now, list after list, before the caller wakes the role (prod Creatify 12-18: one list of 50 per
+  // save left 117 counted people out of the chat after the search ended, and the role, reading
+  // while the lists landed, said 83 were posted when 183 were). Each list re-reads the request, so
+  // it stops when nobody is left or the room before the review is full. Returns how many were posted.
+  let posted = 0;
+  for (let list = 0; list < MAX_LISTS_PER_CALL; list += 1) {
+    const people = await postWithRetry(deps, scope, wait);
+    if (!people) break;
+    posted += people;
+  }
+  return posted;
+}
+
+async function postWithRetry(deps: PostDeps, scope: PostScope, wait: number) {
   // A failed post never fails the save that called it. It is tried again at once: the role's run it
   // used can end between being read and the save (round AK 12-10: "Resource not found" on the last
   // save of a search, with no later save or turn end, left two verified people unposted).
@@ -28,7 +43,7 @@ export async function postPeopleBeyondTarget(deps: PostDeps, scope: PostScope, w
     } catch (error) {
       if (attempt >= POST_ATTEMPTS) {
         getLogger().warn("recruiting.beyond_target.skipped", { threadId: scope.threadId, attempt, error: String(error) });
-        return;
+        return 0;
       }
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
@@ -36,19 +51,21 @@ export async function postPeopleBeyondTarget(deps: PostDeps, scope: PostScope, w
 }
 
 const POST_ATTEMPTS = 3;
+/** A deadlock bound, not a cap on people: 40 lists of 50 is 2,000 people from one save. */
+const MAX_LISTS_PER_CALL = 40;
 const POST_RETRY_MS = 1_000;
 
 type PostDeps = { prisma: PrismaClient; notify?: ThreadEvents["notify"] };
 type PostScope = Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string };
 
-async function postOnce(deps: PostDeps, scope: PostScope) {
+async function postOnce(deps: PostDeps, scope: PostScope): Promise<number> {
   const { prisma } = deps;
   const thread = await prisma.thread.findFirst({
     where: { id: scope.threadId, spaceId: scope.spaceId, userId: scope.userId },
     select: { activeRecruitingRoleId: true },
   });
   const roleId = thread?.activeRecruitingRoleId;
-  if (!roleId) return;
+  if (!roleId) return 0;
   const [state, role] = await Promise.all([
     roleRequestState(prisma, scope, roleId),
     prisma.recruitingRole.findFirst({ where: { id: roleId }, select: { revision: true } }),
@@ -63,7 +80,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     !state.qualifyingNotShownInChat.length ||
     !role
   )
-    return;
+    return 0;
   const input = {
     operation: "calibration_round" as const,
     expectedRoleRevision: role.revision,
@@ -86,7 +103,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
     },
     select: { id: true, status: true, spaceId: true, threadId: true, botId: true },
   });
-  if (active && !["running", "waiting_input", "waiting_takeover"].includes(active.status)) return;
+  if (active && !["running", "waiting_input", "waiting_takeover"].includes(active.status)) return 0;
   const run =
     active ??
     (await prisma.run
@@ -103,10 +120,11 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
       })
       // The role's own run opened in between; its turn end posts them.
       .catch(() => null));
-  if (!run) return;
+  if (!run) return 0;
   const own = !active;
   let eventSeq: number | undefined;
   let effectId: string | undefined;
+  let posted = 0;
   try {
     const idempotencyKey = `recruiting-beyond-target:${run.id}:${createHash("sha256")
       .update(input.candidateKeys.join("\n"))
@@ -118,7 +136,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
       where: { idempotencyKey },
       select: { id: true, status: true },
     });
-    if (prior && prior.status !== "failed") return;
+    if (prior && prior.status !== "failed") return 0;
     const effect = prior
       ? await prisma.externalEffect.update({
           where: { id: prior.id },
@@ -180,6 +198,7 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
       },
     );
     getLogger().info("recruiting.beyond_target.posted", { roleId, people: input.candidateKeys.length });
+    posted = input.candidateKeys.length;
   } catch (error) {
     // Another list took these people first, or the role changed: they stay in Results and the
     // next save tries again.
@@ -197,4 +216,5 @@ async function postOnce(deps: PostDeps, scope: PostScope) {
   }
   if (eventSeq !== undefined)
     await deps.notify?.(scope.threadId, eventSeq).catch(() => undefined);
+  return posted;
 }
