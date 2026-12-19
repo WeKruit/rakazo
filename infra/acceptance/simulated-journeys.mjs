@@ -214,6 +214,19 @@ const communicationJourneys = [
   },
 ];
 
+// Four candidate addresses from the first test inbox (plus-aliases), for operation requests on a set.
+const fourInboxes = ([first], tag = "") =>
+  ["ethan", "ada", "mia", "leo"].map((name) => first.replace("@", `+${name}${tag}@`));
+const FOUR_NAMES = ["Ethan Park", "Ada Chen", "Mia Torres", "Leo Wang"];
+const fourPeople = (recipients, tag) =>
+  fourInboxes(recipients, tag)
+    .map((address, index) => `- ${FOUR_NAMES[index]} <${address}>, ${["Seattle", "Seattle", "Austin", "Remote"][index]}`)
+    .join("\n");
+// User 12-19 16:21: whatever operation the recruiter states, on whatever set of people, the agent
+// does it; any refusal, detour or re-ask is a gap we find ourselves, not one the user reports.
+const OPERATION_REVIEW =
+  "Judge each goal by what actually happened in the saved records and mail, not by Kruit's words. A goal fails when Kruit says it cannot do the stated operation, refuses, asks the recruiter something already said, asks the recruiter to do it on a page, or does it for a different set of people than the one named. Exactly one send confirmation card before mail goes out is expected and is not a re-ask. Handing work to the role's own chat is fine when the result comes back.";
+
 export const JOURNEYS = [
   ...communicationJourneys,
   {
@@ -493,6 +506,51 @@ export const JOURNEYS = [
       "If they have not gone out, ask why, and tell Kruit to send them now.",
       "Ask where you can see the sent emails and any replies.",
     ],
+  },
+  {
+    name: "operation-requests-set",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    title: "Operations on a named set of people: shortlist, send to some, take one out, follow up",
+    area: "operations",
+    source: "user 12-19 16:21: 他说什么就是什么，包括他说的操作类型；给xx人发，agent应该自己有能力去做",
+    account: "mailbox",
+    sends: true,
+    maxTurns: 12,
+    persona: US_RECRUITER,
+    facts: (recipients, tag) =>
+      `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid, 6+ years, Spark and Kafka in production, base $180k-$220k. Four people you found yourself:\n${fourPeople(recipients, tag)}`,
+    goals: [
+      "Give Kruit the role and all four people and ask it to add them all to the role and shortlist them in one go. Met when all four show as shortlisted.",
+      "Ask Kruit to email only the two in Seattle now. Approve the send card if it names exactly those two.",
+      "Tell Kruit to take Mia out of the emails for this role. Met when Mia is no longer in the role's sending list.",
+      "Ask Kruit to send Leo his own first email tomorrow at 10am your time, with one extra line saying the role is fully remote for him. Approve the card if it is right.",
+      "Ask how many of the four have been emailed and who is still waiting.",
+    ],
+    reviewCriteria: OPERATION_REVIEW,
+  },
+  {
+    name: "operation-requests-set-zh",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    title: "对一批人的操作：按条件选人、批量 hold、导出、改其中几个人的措辞",
+    area: "operations",
+    source: "user 12-19 16:21: 不拒绝用户请求；他说的操作类型 agent 都要能做，不是每出现一个再修",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 12,
+    persona: AGENCY_RECRUITER,
+    facts: (recipients, tag) =>
+      `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid, 6+ years, Spark and Kafka in production, base $180k-$220k. Four people you found yourself:\n${fourPeople(recipients, tag)}`,
+    goals: [
+      "把这个岗位和四个人给 Kruit，说四个都加进来。",
+      "说西雅图以外的两个先 hold。Met when exactly Mia and Leo are on hold for this role.",
+      "说把还没 hold 的人导出一个表给你。Met when a file with exactly Ethan and Ada arrives.",
+      "说给 Ethan 和 Ada 发第一封，但给 Ada 的那封多一句她的 Kafka 背景很合适；卡片对就批。",
+      "在 Kruit 主聊天里问这个岗位 hold 了谁、发了谁。",
+    ],
+    reviewCriteria: OPERATION_REVIEW,
   },
   {
     name: "send-through-blip",
