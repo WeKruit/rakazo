@@ -38,6 +38,15 @@ export type EmailConversationProps = {
   onDraftReply?: (email: EmailConversationItem) => void;
 };
 
+/**
+ * The recruiter's own sending address reads as "You": they never see which address or domain
+ * sends for them (user 12-18), only that it is theirs.
+ */
+function ownAddressShown(email: EmailConversationItem, address: string, you: string) {
+  const own = email.eaccount?.trim().toLowerCase();
+  return own && address.toLowerCase().includes(own) ? you : address;
+}
+
 function MessageTime({ date }: { date: string | null }) {
   return date && Number.isFinite(Date.parse(date)) ? (
     <time dateTime={date} className="text-xs text-muted-foreground">
@@ -58,18 +67,24 @@ function MessageBody({
   artifactTarget?: ArtifactTarget;
 }) {
   const { t } = useLingui();
+  const shown = (address: string) =>
+    ownAddressShown(email, address, t`You`);
   return (
     <div className="space-y-4 px-4 pb-4">
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted-foreground">
           <Trans>From</Trans>
         </dt>
-        <dd className="break-words">{email.sender || t`Sender unavailable`}</dd>
+        <dd className="break-words">
+          {email.sender ? shown(email.sender) : t`Sender unavailable`}
+        </dd>
         <dt className="text-muted-foreground">
           <Trans>To</Trans>
         </dt>
         <dd className="break-words">
-          {email.recipients.length ? email.recipients.join(", ") : t`Recipients unavailable`}
+          {email.recipients.length
+            ? email.recipients.map(shown).join(", ")
+            : t`Recipients unavailable`}
         </dd>
         {[
           { label: t`Cc`, addresses: email.cc },
@@ -79,7 +94,7 @@ function MessageBody({
           .map((header) => (
             <Fragment key={header.label}>
               <dt className="text-muted-foreground">{header.label}</dt>
-              <dd className="break-words">{header.addresses!.join(", ")}</dd>
+              <dd className="break-words">{header.addresses!.map(shown).join(", ")}</dd>
             </Fragment>
           ))}
       </dl>
@@ -111,15 +126,21 @@ function MessageBody({
 
 function MessageHeading({ email }: { email: EmailConversationItem }) {
   const { t } = useLingui();
+  const shown = (address: string) =>
+    ownAddressShown(email, address, t`You`);
   return (
     <span className="min-w-0 flex-1 space-y-1">
       <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="min-w-0 break-words text-sm font-medium">
-          {email.sender || t`Sender unavailable`}
+          {email.sender ? shown(email.sender) : t`Sender unavailable`}
         </span>
         <MessageTime date={email.date} />
       </span>
-      {email.recipients.length > 0 && <span className="block break-words text-xs text-muted-foreground">{t`To`} {email.recipients.join(", ")}</span>}
+      {email.recipients.length > 0 && (
+        <span className="block break-words text-xs text-muted-foreground">
+          {t`To`} {email.recipients.map(shown).join(", ")}
+        </span>
+      )}
       <span className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 break-words text-sm">{email.subject || t`No subject`}</span>
         {email.direction === "sent" ? (
@@ -192,7 +213,11 @@ export function EmailConversation({
     async () => {
       const page = await rpc.recruiting.globalInbox({
         spaceId: spaceId!,
-        thread: { roleId: roleId!, key: inboxThreadKey(chosenIdentity!), emailId: chosen!.providerMessageId! },
+        thread: {
+          roleId: roleId!,
+          key: inboxThreadKey(chosenIdentity!),
+          emailId: chosen!.providerMessageId!,
+        },
         limit: 1,
       });
       const email = page.items[0]?.email;
@@ -395,10 +420,7 @@ export function EmailConversation({
                   <div className="flex gap-3 p-4">
                     <MessageHeading email={email} />
                   </div>
-                  {linkToInbox &&
-                  selectedIdentity &&
-                  roleId &&
-                  email.providerMessageId ? (
+                  {linkToInbox && selectedIdentity && roleId && email.providerMessageId ? (
                     <a
                       className="mx-4 mb-3 inline-block text-sm underline underline-offset-2"
                       href={inboxMessagePath(
@@ -407,7 +429,16 @@ export function EmailConversation({
                         email.providerMessageId,
                       )}
                     >
-                      {[email.direction === "sent" ? t`Sent email` : t`Open original email`, email.subject, email.sender, email.recipients.join(", "), roleTitle, email.date && Number.isFinite(Date.parse(email.date)) && formatDate(email.date)].filter(Boolean).join(" · ")}
+                      {[
+                        email.direction === "sent" ? t`Sent email` : t`Open original email`,
+                        email.subject,
+                        roleTitle,
+                        email.date &&
+                          Number.isFinite(Date.parse(email.date)) &&
+                          formatDate(email.date),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </a>
                   ) : null}
                   {bodyStatus?.key === bodyKey ? (

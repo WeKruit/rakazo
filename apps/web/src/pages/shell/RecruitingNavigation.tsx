@@ -10,7 +10,6 @@ import {
   ListTodo,
   Mail,
   MessageSquare,
-  PenLine,
   MoreHorizontal,
   PanelLeft,
   PlusCircle,
@@ -367,19 +366,14 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
     { view: "inbox", label: t`Emails`, Icon: Mail },
     { view: "interview", label: t`Interview`, Icon: CalendarDays },
   ] as const;
-  // A role's own pages add its one set of emails to edit, after its mail (decided 2026-12-18).
-  const rolePages = [
-    destinations[0],
-    destinations[1],
-    { view: "drafts", label: t`Email drafts`, Icon: PenLine },
-    destinations[2],
-  ] as const;
+  // A role's emails to send are the Drafts tab of its Emails page (user 12-18), not a page of their own.
+  const rolePages = destinations;
   // A role is open: the top destinations still mean every role, so only its own links are current.
   const inRole = Boolean(groupId || crmSelection);
   const matches = (target: RecruitingWorkspaceView, current: RecruitingWorkspaceView) =>
     current === target ||
     (target === "contacts" && ["shortlist", "results"].includes(current)) ||
-    (target === "inbox" && ["sequence", "analytics"].includes(current));
+    (target === "inbox" && ["sequence", "analytics", "drafts"].includes(current));
   // Scope selectors expand a destination. Only its most specific link is the current page.
   const hasDestination = destinations.some(({ view: target }) => matches(target, view));
   const rolePage =

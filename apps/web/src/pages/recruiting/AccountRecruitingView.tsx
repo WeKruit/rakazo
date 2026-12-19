@@ -28,6 +28,7 @@ import { useInterviewOutcomes } from "./InterviewOutcome";
 import { InterviewSchedule } from "./InterviewSchedule";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
+import { RoleEmailTabs } from "./RoleEmailTabs";
 import { RoleFunnel } from "./RoleFunnel";
 import { formatDate, RecruitingReadCacheContext, TabLoading, useKeyedRead } from "./shared";
 
@@ -654,6 +655,7 @@ export function AccountRecruitingView({
           />
         </div>
       ) : null}
+      {roleId && view === "inbox" ? <RoleEmailTabs current="inbox" /> : null}
       {!adminView &&
       (candidateView || workView || ((role !== "all" || scopedGroupId) && !roleId)) ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
