@@ -718,7 +718,7 @@ export function useShellRecruiting({
     if (!candidateScopeCurrent(candidate)) return;
     const text =
       candidate.intent === "email_draft"
-        ? `${candidateReferenceText(candidate)}${t`Prepare a personalized first email and follow-ups for this person using our saved evidence and playbook. Keep unknown facts marked, do not invent an email address, and save the drafts here without sending.`}`
+        ? `${candidateReferenceText(candidate)}${t`Prepare the first email and follow-ups for this person. Keep unknown facts marked, do not invent an email address, and save the drafts here without sending.`}`
         : candidateReferenceText(candidate);
     if (!candidate.intent) {
       composerRef.current?.insertContext({ draftKey: composerDraftKey, text });

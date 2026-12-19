@@ -5460,7 +5460,6 @@ describe("local native Instantly campaign and lead tools", () => {
             email: "a@x.test",
             first_name: "A",
             email_type: "work",
-            personalization: "Your live shopping work at Acme stood out.",
           },
           { candidate_key: "b", email: "B@x.test" },
           { candidate_key: "c", email: null },
@@ -5487,7 +5486,6 @@ describe("local native Instantly campaign and lead tools", () => {
         {
           email: "a@x.test",
           first_name: "A",
-          personalization: "Your live shopping work at Acme stood out.",
         },
       ],
     });
@@ -5853,7 +5851,6 @@ describe("local native Instantly campaign and lead tools", () => {
               email: "abe.new@x.test",
               first_name: "Abe",
               company_name: "Acme",
-              personalization: "Your search work at Acme stood out.",
               email_type: "work",
             },
             { candidate_key: "zoe", email: "zoe@x.test", first_name: "Zoe" },
@@ -5876,7 +5873,6 @@ describe("local native Instantly campaign and lead tools", () => {
                 email: "abe.new@x.test",
                 first_name: "Abe",
                 company_name: "Acme",
-                personalization: "Your search work at Acme stood out.",
               },
             ],
           },
