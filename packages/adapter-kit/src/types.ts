@@ -754,15 +754,6 @@ export interface BackgroundJobPayloads {
   "thread.reply_check": { threadId: string };
   /** Ask the judge whether a person's own message is frustrated or a complaint; flag it if so. */
   "user_message.flag": { messageId: string };
-  "admin_flag.missing_company_info": {
-    spaceId: string;
-    userId: string;
-    threadId: string;
-    roleId: string;
-    roleTitle?: string;
-    company?: string | null;
-    missing: string[];
-  };
   /** Deliver a run notification whose first push failed; the queue retries with backoff. */
   "notification.retry": { runId: string; message: NotificationMessage };
   /** Close a poll card at its deadline (or early once everyone voted) and wake its asker. */

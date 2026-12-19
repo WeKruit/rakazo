@@ -18,7 +18,6 @@ import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { checkOperatorAlerts, OPERATOR_ALERT_INTERVAL_MS } from "./operations/operator-alerts.js";
-import { fillClientCompanies } from "./recruiting/roles/client-company-fill.js";
 import { askEndedInterviewOutcomes } from "./recruiting/scheduling/interview-ended.js";
 import { wakeUpcomingInterviews } from "./recruiting/scheduling/interview-upcoming.js";
 import { reconcileLongSearchEmails } from "./recruiting/search/long-search-notice.js";
@@ -42,8 +41,6 @@ const INTERVIEW_ENDED_CHECK_MS = 2 * 60_000;
 const REPLY_SAFETY_NET_CHECK_MS = 5 * 60_000;
 /** Test roles under WeKruit idle seven days are archived once a day (user card 12-19). */
 const TEST_ROLE_ARCHIVE_CHECK_MS = 24 * 60 * 60_000;
-/** How often client companies filed with nothing known are looked up (client-company-fill.ts). */
-const CLIENT_COMPANY_FILL_MS = 5 * 60_000;
 /** A child job's end is first left to its run's own hook; the sweep picks up one it missed. */
 const CHILD_JOB_HOOK_GRACE_MS = 2 * 60_000;
 // Two keys give Rakazo's lock a namespace without relying on a hash that might collide
@@ -184,7 +181,6 @@ export function createJobReconciler(
   let safetyNetCheckedAt = 0;
   let interviewsCheckedAt = 0;
   let testRolesCheckedAt = 0;
-  let clientCompaniesFilledAt = 0;
   // Alerts run on their own timer, beside the pass: a hung probe must not delay recovery work,
   // and a pass that never ends must still be reported.
   let alertTimer: ReturnType<typeof setInterval> | undefined;
@@ -301,15 +297,6 @@ export function createJobReconciler(
             getLogger().info("idle test roles archived", swept);
         } catch (error) {
           getLogger().error("idle test role archive", error);
-        }
-      }
-      if (stopped) return;
-      if (now.getTime() - clientCompaniesFilledAt >= CLIENT_COMPANY_FILL_MS) {
-        clientCompaniesFilledAt = now.getTime();
-        try {
-          await fillClientCompanies({ prisma: deps.prisma });
-        } catch (error) {
-          getLogger().error("client company fill", error);
         }
       }
       if (stopped) return;

@@ -137,8 +137,8 @@ describe("Exa qualification for the current hard requirements", () => {
       expect(exaQualification(item, []).state).toBe("pending");
   });
 
-  it("counts people the search graded Strong or Promising unless a must-have is contradicted or the recruiter ruled them out", () => {
-    // Recruiter's definition of "find N" (2026-11-26, confirmed 2026-12-08): Strong and Promising together.
+  it("counts every graded person unless a must-have is contradicted or the recruiter ruled them out", () => {
+    // Maintainer 2026-12-19: every person found counts, whatever the grade; only the recruiter's words hold one back.
     const actor = { spaceId: "space", userId: "user" };
     const unconfirmed = { ...evidence, hardCriteria: [{ ...finding, status: "insufficient" }] };
     const contradicted = { ...evidence, hardCriteria: [{ ...finding, status: "contradicted" }] };
@@ -146,7 +146,8 @@ describe("Exa qualification for the current hard requirements", () => {
       currentCandidateQualification(null, actor, verdict, raw, must, grade).state;
     expect(state(unconfirmed, "Promising")).toBe("verified");
     expect(state(unconfirmed, "Strong")).toBe("verified");
-    expect(state(unconfirmed, "Partial")).toBe("pending");
+    expect(state(unconfirmed, "Uncertain")).toBe("verified");
+    expect(state(unconfirmed, "Partial")).toBe("verified");
     expect(state(unconfirmed, null)).toBe("pending");
     expect(state(contradicted, "Strong")).toBe("ineligible");
     expect(state(unconfirmed, "Strong", "not_fit")).toBe("ineligible");

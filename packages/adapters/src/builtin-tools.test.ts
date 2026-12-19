@@ -130,9 +130,7 @@ describe("recruiting tool budget", () => {
       // the Company context page's same write (user 12-18: one interface for page and agent).
       // +80 (12-19): recruiting_role client company files the role under its client by name, the
       // role menu's Client write (user 12-19: every role grouped under its company).
-      // +220 (12-19): recruiting_role client missing tells the team what emails need about the
-      // company that no record or web search gave (user 12-18/12-19: search first, then flag).
-      expect(chars).toBeLessThanOrEqual(103_600);
+      expect(chars).toBeLessThanOrEqual(103_380);
     },
   );
 });

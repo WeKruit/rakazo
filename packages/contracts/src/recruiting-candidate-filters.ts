@@ -72,8 +72,8 @@ export const RolePeopleCountsSchema = z.strictObject({
   qualifyingOutsideRequest: z.number().int().nonnegative(),
   /**
    * Counted people with a current hard requirement the evidence leaves unconfirmed: they count
-   * because the search graded them Strong or Promising and nothing contradicts it (user decision
-   * 12-10 16:01: the count stays, the role says how many of it are unconfirmed).
+   * because the search graded them and nothing contradicts it (user decision 12-10 16:01: the
+   * count stays, the role says how many of it are unconfirmed; maintainer 12-19: any grade counts).
    */
   countedUnconfirmed: z.number().int().nonnegative(),
   /** Counted people with every current hard requirement confirmed and no check still running. */

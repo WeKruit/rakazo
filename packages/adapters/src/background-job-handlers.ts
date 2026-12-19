@@ -40,7 +40,6 @@ import type { LanguageService } from "./recruiting/judge/language-evidence.js";
 import { gradeSuppliedPeople } from "./recruiting/candidates/supplied-people.js";
 import { rejudgeSavedPeople } from "./recruiting/candidates/rejudge-saved.js";
 import { flagUserMessage } from "./user-message-flag.js";
-import { flagMissingCompanyInfo } from "./recruiting/roles/missing-company-info.js";
 import { runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
 import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
@@ -357,9 +356,6 @@ export function createBackgroundJobHandlers(deps: {
         { prisma: deps.prisma, judge: deps.judge, email: deps.email },
         payload.messageId,
       );
-    },
-    "admin_flag.missing_company_info": async (payload) => {
-      await flagMissingCompanyInfo({ prisma: deps.prisma, email: deps.email }, payload);
     },
     "recruiting_checkin.start": async (payload) => {
       await startRecruitingCheckin(
