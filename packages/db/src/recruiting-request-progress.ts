@@ -682,17 +682,16 @@ export async function roleRequestFacts(
   }
   for (const [roleId, role] of facts) {
     const { progress } = role;
-    // Only an open request with nothing running can be paused for low yield.
+    // What each round of an open request with nothing running added is a fact for the role.
     if (!progress.requestId || !role.calibrated || !progress.remaining || role.searching || progress.stopped || progress.limit)
       continue;
-    const { rounds, lowYield } = await requestRoundYield(
+    const { rounds } = await requestRoundYield(
       db,
       { roleId },
       progress.requestId,
       requestPeople(role).counted,
     );
     if (rounds.length) progress.roundsAdded = rounds.slice(-3).map((round) => round.added);
-    if (lowYield) progress.limit = "low_yield";
   }
   const open = [...facts.values()].filter(
     ({ progress, needsNewCalibrationSample }) =>
@@ -800,10 +799,6 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   if (facts.progress.limit === "request_budget")
     throw new RecruitingDiscoveryDeferred(
       "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
-    );
-  if (facts.progress.limit === "low_yield")
-    throw new RecruitingDiscoveryDeferred(
-      `Paused for low yield: the last collected rounds of this request added ${JSON.stringify(facts.progress.roundsAdded ?? [])} counted people (oldest first), and the recruiter has not written since this first happened (${counted} / ${target} counted).`,
     );
   if (facts.awaitingCalibration)
     throw new RecruitingDiscoveryDeferred(

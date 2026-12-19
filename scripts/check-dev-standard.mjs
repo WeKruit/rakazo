@@ -138,6 +138,19 @@ export function steeringText(line) {
   if (/^\s*(?:\/\/|\*|\/\*)/.test(line) || /\bdescri(?:ption|be)\b/.test(line)) return undefined;
   return line.match(STEERING)?.[0];
 }
+/**
+ * A gate on a recruiter request: a hook that denies or blocks, a tool refusal (AGENTS.md,
+ * Development standard 12; user 12-19 "不允许任何拦截"). Only the allowed kinds may add one, and the
+ * line names its kind: the one send confirmation, the account's monthly spend cap, the shared
+ * stage's delivery restriction, or security (isolation, secrets, unsafe addresses).
+ */
+const GATE =
+  /\b(?:permissionDecision|behavior)\s*:\s*["']deny["']|\bdecision\s*:\s*["']block["']|["'`](?:Not run|Nothing was (?:sent|saved|booked|changed)|Not (?:done|sent|saved))\b/;
+const ALLOWED_GATE = /\/\/\s*allowed-gate:\s*(?:send-confirmation|spend-cap|stage-delivery|security)\b/;
+export function newGate(line) {
+  if (/^\s*(?:\/\/|\*|\/\*)/.test(line) || ALLOWED_GATE.test(line)) return undefined;
+  return line.match(GATE)?.[0];
+}
 /** Where reusable test and ops entry points live; a new one must be wired in, not left orphaned. */
 export const ENTRY_POINT_DIRS = ["infra/acceptance/", "scripts/"];
 
@@ -300,6 +313,21 @@ export function evaluate({ files, body, isReferenced }) {
           "Code-written wakes, tool results and run facts state facts only; how to act lives in the " +
           "instructions, skills or tool description, where it cannot override them. If this is the " +
           "system prompt or a Stop-hook reason, say so in the exception.",
+      );
+    }
+  }
+
+  for (const file of files) {
+    if (!PRODUCT_CODE.test(file.path) || TEST_CODE.test(file.path)) continue;
+    const found = (file.addedLines ?? []).map(newGate).find(Boolean);
+    if (found) {
+      fail(
+        "no-new-gate",
+        `${file.path} adds a gate on a recruiter request (${found.slice(0, 60)}). The recruiter's word ` +
+          "is final: a check gives the agent its result as a fact and the work goes ahead (AGENTS.md, " +
+          "Development standard 12). Only the send confirmation, the monthly spend cap, the stage " +
+          "delivery restriction and security may refuse; mark such a line \"// allowed-gate: <kind>\". " +
+          "Anything else needs the maintainer's approval first, linked in a Standard-Exception line.",
       );
     }
   }

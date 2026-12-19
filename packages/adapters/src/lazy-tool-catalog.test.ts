@@ -4,6 +4,7 @@ import { recruitingToolText } from "./agent-session/tools/recruiting/definition.
 import { createToolSearch } from "./agent-session/tool-search.js";
 import {
   assertConnectorToolArgs,
+  parseConnectorToolArgs,
   catalogEntries,
   catalogGroupLabel,
   DIRECT_TOOL_LIMIT,
@@ -360,6 +361,21 @@ describe("lazy tool catalog", () => {
     expect(() => assertConnectorToolArgs(schema, { value: "ok" })).not.toThrow();
     expect(() => assertConnectorToolArgs(schema, { value: 1 })).toThrow(/invalid/i);
     expect(() => assertConnectorToolArgs(schema, {})).toThrow(/invalid/i);
+  });
+
+  it("drops a key the schema does not know instead of refusing the call", () => {
+    // Stage 12-19: one stray key refused change_role_emails, and the retry showed a second card.
+    const schema = {
+      type: "object",
+      properties: { value: { type: "string" }, nested: { type: "object", properties: { a: { type: "number" } }, additionalProperties: false } },
+      required: ["value"],
+      additionalProperties: false,
+    };
+    expect(parseConnectorToolArgs(schema, { value: "ok", note: "x", nested: { a: 1, b: 2 } })).toEqual({
+      value: "ok",
+      nested: { a: 1 },
+    });
+    expect(() => parseConnectorToolArgs(schema, { value: 1, note: "x" })).toThrow(/invalid/i);
   });
 
   it("rejects schemas that combine patternProperties with additionalProperties false", () => {

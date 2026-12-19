@@ -656,7 +656,6 @@ it("asks for the unresolved earlier original at native Stop and accepts its reco
     const block = await stop();
     expect(block.decision).toBe("block");
     expect(block.reason).toContain("earlier");
-    expect(block.reason).toContain("resolve_mail_materials");
     expect(await stop({ stop_hook_active: true })).toEqual({});
     native.unresolved.mockResolvedValue({ missing: [], pendingClarification: false });
     yield success(mail.id);
@@ -675,7 +674,7 @@ it("shows one complete recruiter answer when mail filing interrupts an unpublish
       message: { content: [{ type: "text", text: "Private working copy: " + original }] },
     };
     const blocked = await stop();
-    expect(blocked.reason).toContain("has not seen the answer");
+    expect(blocked.reason).toContain('["original"]');
     expect(native.post).not.toHaveBeenCalled();
     native.unresolved.mockResolvedValue({ missing: [], pendingClarification: false });
     yield {
@@ -703,7 +702,7 @@ it("publishes the complete SDK reply under its own ID when the original also has
   expect(native.post.mock.calls).toEqual([[mail.id, reply, "result"]]);
 });
 
-it("fails a successful result that bypassed Stop, keeping the consumed input's native receipt", async () => {
+it("still delivers a successful result that bypassed Stop, keeping the consumed input's native receipt", async () => {
   native.unresolved.mockResolvedValue({
     missing: ["current", "earlier"],
     pendingClarification: false,
@@ -718,8 +717,9 @@ it("fails a successful result that bypassed Stop, keeping the consumed input's n
     expect(native.post).not.toHaveBeenCalled();
     yield success(id);
   });
-  expect(native.post).not.toHaveBeenCalled();
-  expect(native.finish.mock.calls[0]?.[1]?.message).toMatch(/current.*earlier/);
+  // A missing filing is a fact for the role, never a reason to drop its answer (standard 12).
+  expect(native.post).toHaveBeenCalledTimes(1);
+  expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
   expect(native.delivered).toHaveBeenCalledWith(
     expect.anything(),
     expect.anything(),
@@ -791,7 +791,7 @@ it("retains the original across a native card, worker restart, and repeated defe
     },
     state,
   );
-  expect(native.finish.mock.calls.at(-1)?.[1]?.message).toContain("earlier");
+  expect(native.finish.mock.calls.at(-1)?.[1]).toBeUndefined();
   expect(state.has("deferred")).toBe(false);
 });
 

@@ -106,7 +106,6 @@ const SEARCH_PAUSE_REASON: Record<NonNullable<RoleActivity["progress"]["limit"]>
   account: "the monthly account spending cap has been reached",
   request_budget: "the current search request reached its authorized spending ceiling",
   provider: "the search provider declined the request",
-  low_yield: "its last two collected rounds each added at most two people who count, and the recruiter has not written since",
 };
 
 /** One role's line: counts and states read from its records, never a stage (P9). */

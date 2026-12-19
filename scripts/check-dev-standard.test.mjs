@@ -192,6 +192,26 @@ describe("development standard", () => {
     expect(at("packages/adapters/src/x.test.ts", '"Report only what changed."')).toEqual([]);
   });
 
+  it("refuses a new gate on a recruiter request outside the allowed list", () => {
+    const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
+    const at = (path, line) => rules({ files: [withLines(path, line)] });
+    expect(at("packages/adapters/src/x.ts", 'permissionDecision: "deny",')).toEqual(["no-new-gate"]);
+    expect(at("packages/adapters/src/x.ts", 'return { decision: "block" as const, reason };')).toEqual(["no-new-gate"]);
+    expect(at("packages/adapters/src/x.ts", 'behavior: "deny",')).toEqual(["no-new-gate"]);
+    expect(at("packages/db/src/x.ts", 'throw new Error("Nothing was sent: the emails use a blank.");')).toEqual([
+      "no-new-gate",
+    ]);
+    expect(at("packages/adapters/src/x.ts", 'return `Not run: this run reached its limit.`;')).toEqual(["no-new-gate"]);
+    // An allowed gate names its kind; facts, comments and tests pass.
+    expect(at("packages/adapters/src/x.ts", 'permissionDecision: "deny", // allowed-gate: security')).toEqual([]);
+    expect(at("packages/adapters/src/x.ts", '"Not run: the monthly spend cap is reached." // allowed-gate: spend-cap')).toEqual([]);
+    expect(at("packages/adapters/src/x.ts", '"Not run: x" // allowed-gate: because I said so')).toEqual(["no-new-gate"]);
+    expect(at("packages/adapters/src/x.ts", '"Sent to 3 people; 2 were already emailed."')).toEqual([]);
+    expect(at("packages/adapters/src/x.ts", "// Nothing was sent before this line."))
+      .toEqual([]);
+    expect(at("packages/adapters/src/x.test.ts", 'permissionDecision: "deny",')).toEqual([]);
+  });
+
   it("refuses a session-level SET that would stick to a pooled connection", () => {
     const withLines = (path, ...addedLines) => ({ ...modified(path, 400, 1, 0), addedLines });
     const at = (path, line) => rules({ files: [withLines(path, line)] });

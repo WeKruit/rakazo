@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { builtinAgentTools } from "./builtin-tools.js";
 import { parseConnectorToolArgs } from "./lazy-tool-catalog.js";
 import { normalizeRecruitingRoleArgs, repairedRoleSave } from "./recruiting-tools.js";
+import { keepOnlyStressedMustHaves } from "./recruiting/roles/stressed-requirements.js";
 
 const now = "2026-10-25T20:00:00.000Z";
 const messageRef = (readAt: string | null) => ({
@@ -342,6 +343,49 @@ describe("source reference repair", () => {
     expect(created.criteria).toEqual([
       { id: "c1", sourceRefs: [{ ...turnRef, id: "request_msg" }], definitionQuestions: [] },
     ]);
+  });
+
+  it("keeps only the must-haves the recruiter stressed (12-19: a pasted job post saved six)", () => {
+    const turnRef = {
+      id: "current-message-source",
+      kind: "original_material",
+      anchor: { kind: "message", messageId: "m1", locator: "blocks[0].text" },
+      readState: "read",
+      readAt: now,
+      quote: "Must be based in SF. JD: 5+ years Python, PhD preferred",
+    };
+    const args = normalizeRecruitingRoleArgs(
+      {
+        operation: "update",
+        roleId: "role",
+        expectedRevision: 1,
+        criteria: {
+          upsert: [
+            { id: "sf", priority: "hard", statement: "Based in SF", confirmationRequired: true,
+              sourceRefs: [{ kind: "recruiter_verified", anchor: { kind: "message" } }] },
+            { id: "python", priority: "hard", statement: "5+ years Python" },
+            { id: "phd", priority: "preferred", statement: "PhD" },
+          ],
+        },
+        brief: { rules: [{ criterionId: "python", origin: "jd", effect: "reject", sourceRefIds: [] }] },
+      },
+      now,
+      turnRef,
+    );
+    const upsert = (args.criteria as { upsert: Record<string, unknown>[] }).upsert;
+    expect(upsert[0]!.sourceRefs).toEqual([
+      { ...turnRef, id: "message-recruiter_verified", kind: "recruiter_verified" },
+    ]);
+    const kept = keepOnlyStressedMustHaves(args);
+    expect(kept.asPreference).toEqual(["5+ years Python"]);
+    const saved = (kept.args.criteria as { upsert: Record<string, unknown>[] }).upsert;
+    expect(saved.map((item) => [item.id, item.priority, item.confirmationRequired])).toEqual([
+      ["sf", "hard", true],
+      ["python", "preferred", undefined],
+      ["phd", "preferred", undefined],
+    ]);
+    expect((kept.args.brief as { rules: { effect: string }[] }).rules[0]!.effect).toBe("flag");
+    expect(keepOnlyStressedMustHaves({ operation: "read" }).asPreference).toEqual([]);
   });
 
   it("keeps a message citation and drops a quote on unread material", () => {

@@ -743,9 +743,8 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     ).toBe(1);
   });
 
-  it("pauses a request once when two collected rounds in a row each add at most two counted people", async () => {
-    // Maintainer card 12-14 (prod 115 / 200: rounds added 8, 2, 3, 1 and the role called the pool
-    // exhausted, then searched again, then stopped).
+  it("reports what each collected round added, and never pauses the request for it", async () => {
+    // Maintainer card 12-14 paused here; user 12-19: no blocks on the recruiter's request.
     const requestId = `yield-request-${suffix}`;
     const round = async (index: number, added: number) => {
       const search = await prisma.externalEffect.create({
@@ -770,21 +769,17 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       return keys;
     };
     const counted: string[] = [];
-    for (const [index, added] of [8, 2, 3, 1].entries()) counted.push(...(await round(index, added)));
-    expect(await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).toMatchObject({
-      rounds: [{ added: 8 }, { added: 2 }, { added: 3 }, { added: 1 }],
-      lowYield: false,
-    });
-    counted.push(...(await round(4, 2)));
-    expect((await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).lowYield).toBe(true);
+    for (const [index, added] of [8, 2, 1].entries()) counted.push(...(await round(index, added)));
     // A person saved but not counted is not a round's yield.
-    const uncounted = await round(5, 3);
-    expect((await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).lowYield).toBe(true);
-    counted.push(...uncounted.slice(0, 1));
-    await liveRun("Keep going with the same requirements.");
-    // The recruiter answered: asked once, so a later low round does not pause again.
-    await round(6, 0);
-    expect((await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).lowYield).toBe(false);
+    await round(3, 3);
+    expect(await recruiting.requestRoundYield(prisma, { roleId }, requestId, counted)).toEqual({
+      rounds: [
+        expect.objectContaining({ added: 8 }),
+        expect.objectContaining({ added: 2 }),
+        expect.objectContaining({ added: 1 }),
+        expect.objectContaining({ added: 0 }),
+      ],
+    });
   });
   // Stage 12-16: "open it and save the requirements" opened roles that saved and never searched.
   it("records the recruiter's find-N request as a role opens, so its turn keeps going until the first ten are shown", async () => {

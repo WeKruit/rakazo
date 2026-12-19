@@ -885,6 +885,8 @@ export const RecruitingRoleClientInputSchema = z.strictObject({
   /** Files the role under this client company by name, as the role menu's Client does. */
   company: z.string().trim().min(1).max(120).optional(),
   change: RecruitingClientCompanyChangeSchema.optional(),
+  /** What an email needs about the company that neither the record nor a web search gave. */
+  missing: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
   intent: RecruitingHumanIntentSchema,
 });
 export type RecruitingRoleClientInput = z.infer<typeof RecruitingRoleClientInputSchema>;
