@@ -871,16 +871,17 @@ async function runClaudeQuery(
     };
     let recoveringReturn = false;
     /** Reads the current run's opening facts again from the records. */
-    let readFactsAgain: (() => ReturnType<typeof config.runFacts>) | undefined;
-    // Each SessionStart hook's additionalContext is capped at 10,000 characters, measured per hook;
-    // a longer one becomes a file path and a 2,000-character preview the model is not asked to read
-    // (code.claude.com/docs/en/hooks, hook output). The facts go in parts, one per hook, read once.
+    let readFactsAgain: ((afterCompaction?: boolean) => ReturnType<typeof config.runFacts>) | undefined;
+    // After a compaction the facts come back in brief (state, decisions, the newest recruiter
+    // messages, open cards; details one tool read away), as Claude Code re-adds only its memory
+    // files and todos. Each SessionStart hook's additionalContext is capped at 10,000 characters
+    // (code.claude.com/docs/en/hooks, hook output); a brief that still runs longer goes in parts.
     let compactRead: { at: number; parts: Promise<string[]> } | undefined;
     const factsAfterCompaction = () => {
       if (!compactRead || Date.now() - compactRead.at > 30_000)
         compactRead = {
           at: Date.now(),
-          parts: (readFactsAgain?.() ?? Promise.resolve(undefined))
+          parts: (readFactsAgain?.(true) ?? Promise.resolve(undefined))
             .catch(() => undefined)
             .then((facts) =>
               contextParts(
@@ -1391,12 +1392,12 @@ async function runClaudeQuery(
         })),
         // Every run opens with the current facts read from the records (role, count, cards, the
         // recruiter's own words); a compaction inside the run reads them again (SessionStart hook).
-        (readFactsAgain = () =>
+        (readFactsAgain = (afterCompaction = false) =>
           config.runFacts(
             [human],
             allSignals,
             async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
-            { ...i, messageId: i.messageId ?? null },
+            { ...i, messageId: i.messageId ?? null, ...(afterCompaction ? { afterCompaction } : {}) },
           ))(),
         instructions
           ? getValue(INSTRUCTIONS_VALUE).then((held) => held !== instructions?.hash)

@@ -3,7 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { getRecruitingRoleSnapshot } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { recruitingRoleContext } from "../recruiting/roles/context.js";
+import { recruitingRoleBriefText, recruitingRoleContext } from "../recruiting/roles/context.js";
 
 // The role a conversation works on goes into every run's opening context, beside the run facts,
 // as an SDK UserPromptSubmit hook adds context to each prompt
@@ -27,7 +27,7 @@ export function roleContextFor(
     email: "",
     isDeploymentOwner: false,
   };
-  return async (_seen: ContextSeen): Promise<AgentMessage | undefined> => {
+  return async (_seen: ContextSeen, afterCompaction = false): Promise<AgentMessage | undefined> => {
     try {
       const workspace = await getRecruitingRoleSnapshot(prisma, actor, {
         threadId: scope.threadId,
@@ -37,12 +37,17 @@ export function roleContextFor(
       // landed while a turn's reads ran left later turns without it (stage 12-19 15:43), and the
       // recruiter's decisions in it must be in each turn (user 12-19).
       const key = `${workspace.role.id}:${workspace.revision.id}`;
-      const { text } = await recruitingRoleContext(
-        prisma,
-        actor,
-        { workspace, threadId: scope.threadId, userId: scope.userId, spaceId: scope.spaceId },
-        (value) => value,
-      );
+      // After a compaction the role goes back in brief; the rest stays one read away.
+      const text = afterCompaction
+        ? recruitingRoleBriefText(workspace)
+        : (
+            await recruitingRoleContext(
+              prisma,
+              actor,
+              { workspace, threadId: scope.threadId, userId: scope.userId, spaceId: scope.spaceId },
+              (value) => value,
+            )
+          ).text;
       return {
         role: "user",
         content: [{ type: "text", text }],

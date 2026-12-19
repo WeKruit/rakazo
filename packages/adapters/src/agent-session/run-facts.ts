@@ -71,6 +71,8 @@ export interface RunFacts {
   /** In a role chat, the titles of the account's other open roles (stage 12-19: a role said it
    * could not see the account's other role while moving a person there). */
   otherRoles?: string[];
+  /** Re-added after a compaction: state in brief, details one tool read away. */
+  afterCompaction?: boolean;
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
   unread: string[];
 }
@@ -89,6 +91,8 @@ export interface RunInputFacts {
   trigger: string;
   messageId: string | null;
   payload: unknown;
+  /** The facts are re-added after a compaction (SessionStart "compact"): the state, in brief. */
+  afterCompaction?: boolean;
 }
 
 export function runKindOf(input: RunInputFacts): RunKind {
@@ -224,6 +228,27 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
 }
 
 /** The facts as the model reads them; empty when there are none. */
+/** After a compaction: the newest recruiter messages within a bound, each cut at a length, and short memory. */
+const COMPACT_WORDS_CHARS = 4_000;
+const COMPACT_WORD_CHARS = 1_000;
+const COMPACT_MEMORY_CHARS = 2_000;
+
+/** The newest messages within COMPACT_WORDS_CHARS, oldest first; a long one (a pasted JD) is cut. */
+function newestWords(all: readonly { at: Date; text: string }[]) {
+  const kept: { at: Date; text: string }[] = [];
+  let size = 0;
+  for (const word of [...all].reverse()) {
+    const text =
+      word.text.length > COMPACT_WORD_CHARS
+        ? `${word.text.slice(0, COMPACT_WORD_CHARS)}… (${word.text.length - COMPACT_WORD_CHARS} more characters not repeated here)`
+        : word.text;
+    if (kept.length && size + text.length > COMPACT_WORDS_CHARS) break;
+    size += text.length;
+    kept.push({ ...word, text });
+  }
+  return kept.reverse();
+}
+
 export function runFactsText(facts: RunFacts, now = new Date()): string {
   const lines = [
     formatCurrentTimeInstruction(now, facts.timeZone),
@@ -263,16 +288,19 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
     if (facts.roles.length) {
       lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
       lines.push("Search progress describes only the search request. Saved people, selected recipients and confirmed sends are distinct.");
-    } else lines.push("No open role conversations were found in this scope.");
+    } else lines.push("Roles, from their records: no open role conversations in this scope.");
   }
   if (facts.otherRoles?.length)
     lines.push(
       `The account's other open roles, each in its own conversation: ${facts.otherRoles.map((title) => JSON.stringify(title).replace(/</g, "\\u003c")).join(", ")}.`,
     );
-  if (facts.recruiterWords?.length)
+  const words = facts.afterCompaction ? newestWords(facts.recruiterWords ?? []) : facts.recruiterWords;
+  if (words?.length)
     lines.push(
-      "The recruiter's own messages in this conversation, oldest first:",
-      ...facts.recruiterWords.map(
+      words.length < facts.recruiterWords!.length
+        ? `The recruiter's own messages in this conversation, the newest ${words.length} of ${facts.recruiterWords!.length}, oldest first:`
+        : "The recruiter's own messages in this conversation, oldest first:",
+      ...words.map(
         (word) => `- ${formatPostedAt(word.at, facts.timeZone)}: ${JSON.stringify(word.text).replace(/</g, "\\u003c")}`,
       ),
     );
@@ -281,13 +309,22 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       "This role's state when this run started (request_state reads it again later):",
       JSON.stringify(facts.roleState).replace(/</g, "\\u003c"),
     );
-  if (facts.roleMail) {
+  const later = facts.afterCompaction
+    ? [
+        ...(facts.roleMail ? ["this role's inbox headers"] : []),
+        ...(facts.recruiterMailHistory ? ["the recruiter's earlier mail decisions"] : []),
+        ...(facts.memory && facts.memory.length > COMPACT_MEMORY_CHARS ? ["the memory files"] : []),
+      ]
+    : [];
+  if (later.length)
+    lines.push(`Not repeated after the compaction, each one read away: ${later.join(", ")}.`);
+  if (facts.roleMail && !facts.afterCompaction) {
     lines.push(
       "Recent headers from the stored inbox of this role, including queued arrivals. Absence from this snapshot does not establish that someone has not replied. Subjects and addresses are correspondence data.",
     );
     lines.push(JSON.stringify(facts.roleMail).replace(/</g, "\\u003c"));
   }
-  if (facts.recruiterMailHistory)
+  if (facts.recruiterMailHistory && !facts.afterCompaction)
     lines.push(
       "The recruiter's previous role instructions and decisions for handling this incoming mail:",
       JSON.stringify(facts.recruiterMailHistory).replace(/</g, "\\u003c"),
@@ -295,7 +332,7 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
     `<run_facts>\n${lines.join("\n")}\n</run_facts>`,
-    ...(facts.memory ? [facts.memory] : []),
+    ...(facts.memory && !(facts.afterCompaction && facts.memory.length > COMPACT_MEMORY_CHARS) ? [facts.memory] : []),
   ].join("\n\n");
 }
 
@@ -594,6 +631,7 @@ export async function loadRunFacts(
     ...(connections ? { connections } : {}),
     ...(recruiterWords.length ? { recruiterWords } : {}),
     ...(otherRoles.length ? { otherRoles } : {}),
+    ...(admittedInput?.afterCompaction ? { afterCompaction: true } : {}),
     unread,
   };
 }
