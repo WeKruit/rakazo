@@ -1152,6 +1152,11 @@ describe("the send card's time", () => {
       // The send-now card lists only who is still waiting, and when they would have gone out.
       expect(now.recipients.map((r) => r.email)).toEqual(["ada@x.test"]);
       expect(now.schedule).toBe("Now, instead of Fri Nov 13 09:00 America/Chicago");
+      // A role not sending yet: send-now is its first send to the named people, at once.
+      const first = await describeCampaignActivation(read, "c-1", null, { leads: {} }, undefined, true);
+      expect(first.refusal).toBeUndefined();
+      expect(first.recipients.map((r) => r.email)).toEqual(["ada@x.test"]);
+      expect(first.schedule).toBe("Now, instead of Fri Nov 13 09:00 America/Chicago");
     } finally {
       vi.useRealTimers();
     }
