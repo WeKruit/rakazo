@@ -34,10 +34,16 @@ export function addressTypedInConversation(
  */
 export async function wordsInConversation(prisma: Pick<PrismaClient, "message">, runId: string) {
   const words: string[] = [];
-  await inConversation(prisma, runId, (text) => {
-    words.push(text);
-    return false;
-  });
+  // Every message the recruiter wrote in the role (and the conversations that handed it work).
+  await inConversation(
+    prisma,
+    runId,
+    (text) => {
+      words.push(text);
+      return false;
+    },
+    500,
+  );
   return words;
 }
 
@@ -45,6 +51,7 @@ async function inConversation(
   prisma: Pick<PrismaClient, "message">,
   runId: string,
   found: (text: string) => boolean,
+  take = 20,
 ) {
   const texts = (blocks: unknown) =>
     Array.isArray(blocks)
@@ -69,7 +76,7 @@ async function inConversation(
     const rows = await prisma.message.findMany({
       ...where,
       orderBy: { seq: "desc" },
-      take: 20,
+      take,
       select: {
         blocks: true,
         threadId: true,
