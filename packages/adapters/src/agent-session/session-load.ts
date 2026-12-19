@@ -63,7 +63,6 @@ import {
   runSystemPrompt,
   workspaceInstructionFor,
 } from "./system-prompt.js";
-import { recordRunLimit } from "./tool-gate.js";
 import { loadAssignedTools } from "./tools/catalog.js";
 import type { ToolCatalog, ToolScope, ToolServices } from "./tools/contract.js";
 import type { ToolFactoryOptions } from "./tools/factory.js";
@@ -594,7 +593,6 @@ export async function loadSessionConfig(
     guardrails: {
       checkTool: created.checkTool,
       cardTools: CARD_TOOL_NAMES,
-      onRunLimit: recordRunLimit(deps, key),
     },
   });
 }

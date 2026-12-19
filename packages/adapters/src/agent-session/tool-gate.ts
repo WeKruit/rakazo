@@ -1,19 +1,15 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
-import type { ActionApprovalRule, RunBudgetLimit } from "@rakazo/core";
+import type { ActionApprovalRule } from "@rakazo/core";
 import {
   BLOCKED_TOOL_REFUSAL,
   blockedToolEffect,
   connectorKindFromToolName,
-  RUN_LIMIT_ABORT_TEXT,
   toolReadsExternalText,
   unattendedMemoryWrite,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { builtinAgentTools } from "../builtin-tools.js";
-import type { RunLimitFact, ToolBlock, ToolCallFacts } from "./guardrails.js";
-import type { RunProjectionDeps } from "./run-projection.js";
-import { publishMessage } from "./run-projection.js";
+import type { ToolBlock, ToolCallFacts } from "./guardrails.js";
 import { runToolChecks, type ToolCheckCall } from "./tool-checks.js";
 
 const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
@@ -106,34 +102,5 @@ export function createToolGate(
       graphical: input.graphical,
     });
     return refusal ? { reason: refusal } : undefined;
-  };
-}
-
-/**
- * Records a run that crossed its cost or time limit on its run row. The model writes the run's
- * last answer itself; only a run aborted after that gets the plain stop reply in the conversation.
- */
-export function recordRunLimit(
-  deps: Pick<RunProjectionDeps, "prisma" | "events">,
-  key: { spaceId: string; threadId: string; botId: string },
-): (fact: RunLimitFact) => void {
-  return (fact) => {
-    void (async () => {
-      const run = await deps.prisma.run.findFirst({
-        where: { id: fact.runId, threadId: key.threadId, botId: key.botId },
-        select: { trigger: true },
-      });
-      if (!run) return;
-      await deps.prisma.run.updateMany({
-        where: { id: fact.runId, threadId: key.threadId, botId: key.botId },
-        data: { stopKind: fact.limit satisfies RunBudgetLimit },
-      });
-      if (!fact.aborted) return;
-      await publishMessage(deps, { ...key, id: fact.runId, trigger: run.trigger }, "bot", [
-        { kind: "text", text: RUN_LIMIT_ABORT_TEXT },
-      ]);
-    })().catch((error) =>
-      getLogger().warn("run limit not recorded", { runId: fact.runId, error: String(error) }),
-    );
   };
 }

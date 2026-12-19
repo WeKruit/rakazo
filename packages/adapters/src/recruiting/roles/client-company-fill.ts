@@ -34,15 +34,31 @@ function identity(name: string) {
     .trim();
 }
 
-/** The page is the named company's own, by the name it gives itself or its title's first part. */
+/** The first label of a site's host, without www: creatify for https://www.creatify.ai/. */
+function siteName(website: string | null | undefined) {
+  try {
+    return website ? new URL(website).hostname.replace(/^www\./, "").split(".")[0]! : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The page is the named company's own: the name it gives itself or its title's first part is the
+ * client's name, or its website is named for the client (hellyeah.ai for "Hellyeah AI").
+ */
 function samePage(
   name: string,
   page: Record<string, unknown> | undefined,
-  own: string | null | undefined,
+  facts: { name?: string | null; website?: string | null },
 ) {
-  const title = typeof page?.title === "string" ? page.title.split(/\s[|\-–—:]\s/)[0]! : "";
   const wanted = identity(name);
-  return Boolean(wanted) && [own ?? "", title].some((candidate) => identity(candidate) === wanted);
+  if (!page || !wanted) return false;
+  const title = typeof page.title === "string" ? page.title.split(/\s[|\-–—:]\s/)[0]! : "";
+  if ([facts.name ?? "", title].some((candidate) => identity(candidate) === wanted)) return true;
+  const site = siteName(facts.website);
+  const compact = wanted.replace(/ /g, "");
+  return site.length >= 3 && (compact.startsWith(site) || site.startsWith(compact));
 }
 
 /**
@@ -79,7 +95,7 @@ export async function fillClientCompanies(
     const result = found.results.get(section.name);
     // A page of another company with a similar name is not this one (stage 12-19: "Brindlewick
     // Labs" came back as Brindle Labs): it fills nothing.
-    const page = samePage(section.name, result, summary(result).name) ? result : undefined;
+    const page = samePage(section.name, result, summary(result)) ? result : undefined;
     const facts = summary(page);
     const url = typeof page?.url === "string" ? page.url : null;
     const linkedinUrl = url && /^https:\/\/(www\.)?linkedin\.com\/company\//.test(url) ? url : null;

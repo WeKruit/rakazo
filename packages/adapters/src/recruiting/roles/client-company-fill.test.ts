@@ -21,7 +21,7 @@ describe("client companies filed with nothing known", () => {
               {
                 url: "https://www.linkedin.com/company/hellyeah-ai",
                 summary: JSON.stringify({
-                  name: "Hellyeah AI",
+                  name: "HellYeah",
                   industry: "AI software",
                   website: "https://hellyeah.ai",
                   what_it_does: "Builds AI agents for operations teams.",

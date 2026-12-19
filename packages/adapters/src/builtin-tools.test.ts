@@ -132,7 +132,9 @@ describe("recruiting tool budget", () => {
       // role menu's Client write (user 12-19: every role grouped under its company).
       // +220 (12-19): recruiting_role client missing tells the team what emails need about the
       // company that no record or web search gave (user 12-18/12-19: search first, then flag).
-      expect(chars).toBeLessThanOrEqual(103_600);
+      // +140 (12-19): recruiting_role says how a must-have the recruiter stressed is cited; one
+      // without it is saved as preferred (user 12-19: only stressed requirements exclude people).
+      expect(chars).toBeLessThanOrEqual(103_740);
     },
   );
 });

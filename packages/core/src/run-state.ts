@@ -113,31 +113,13 @@ export function isConversationalRun(trigger: string | null | undefined): boolean
   return !NON_CONVERSATIONAL_RUN_TRIGGERS.has(trigger ?? "");
 }
 
-/**
- * Per-run guardrails. A run that crosses either starts no more tools and ends with its next
- * answer. Conservative constants until shared deployment settings carry them; no persisted
- * setting exists today without a migration.
- */
+/** The SDK's per-query budget the Claude driver passed before 12-19 (removed there with #2615). */
 export const RUN_COST_LIMIT_USD = 5;
+/** How old an interrupted turn the SDK may still resume after a restart. */
 export const RUN_WALL_CLOCK_LIMIT_MS = 120 * 60_000;
+/** A run that receives nothing from its agent for this long is stalled: the only time limit. */
+export const RUN_STALL_MS = 30 * 60_000;
 
 export type RunBudgetLimit = "cost" | "time";
 
-export function runBudgetExceeded(
-  spent: { costUsd: number; elapsedMs: number },
-  limits: { costUsd: number; wallClockMs: number } = {
-    costUsd: RUN_COST_LIMIT_USD,
-    wallClockMs: RUN_WALL_CLOCK_LIMIT_MS,
-  },
-): RunBudgetLimit | null {
-  if (spent.costUsd >= limits.costUsd) return "cost";
-  if (spent.elapsedMs >= limits.wallClockMs) return "time";
-  return null;
-}
 
-/**
- * The reply posted when a run past its limit kept calling tools and was aborted, so it wrote no
- * last answer of its own. Plain words only: no amounts, counts of calls or limit names (P13).
- */
-export const RUN_LIMIT_ABORT_TEXT =
-  "I paused here because this task reached its limit. Everything done so far stays done. Tell me to continue if you want me to keep going.";
