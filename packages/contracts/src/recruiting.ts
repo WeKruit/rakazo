@@ -882,7 +882,9 @@ export type RecruitingRoleToolInput = z.infer<typeof RecruitingRoleToolInputSche
 export const RecruitingRoleClientInputSchema = z.strictObject({
   operation: z.literal("client"),
   roleId: RecruitingId,
-  change: RecruitingClientCompanyChangeSchema,
+  /** Files the role under this client company by name, as the role menu's Client does. */
+  company: z.string().trim().min(1).max(120).optional(),
+  change: RecruitingClientCompanyChangeSchema.optional(),
   intent: RecruitingHumanIntentSchema,
 });
 export type RecruitingRoleClientInput = z.infer<typeof RecruitingRoleClientInputSchema>;
