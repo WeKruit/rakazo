@@ -48,12 +48,11 @@ export class RoleHandoffs {
     const uncertain = [...this.addresses].filter(([, item]) => item.callId && !item.receipt);
     if (!prepared.length && !uncertain.length) return undefined;
     return [
-      "Prepared role chats with an assignment still to review:",
+      "Prepared role chats with no assignment sent yet:",
       ...prepared.map(([address, { source }]) => JSON.stringify({
         address, recruiterMessageId: source.messageId, originalRequestId: source.originalRequestId,
       })),
-      ...(uncertain.length ? ["A native send was submitted without a verified delivery receipt for these addresses: " + uncertain.map(([address]) => address).join(", ") + ". Check its original receipt or destination before reporting delivery or retrying."] : []),
-      "Check what the recruiter actually authorized. For any work still requested, use native SendMessage to pass the original assignment to its role now, and read the delivery result. If opening the role alone satisfied the request, finish without assigning more work. Report progress only from a receipt.",
+      ...(uncertain.length ? ["A native send was submitted without a verified delivery receipt for these addresses: " + uncertain.map(([address]) => address).join(", ") + "."] : []),
     ].join(" ");
   }
 }

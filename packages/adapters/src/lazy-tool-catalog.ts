@@ -215,7 +215,20 @@ export function parseConnectorToolArgs(
     );
   }
   const schema = z.fromJSONSchema(inputSchema as never);
-  const parsed = schema.safeParse(args);
+  let parsed = schema.safeParse(args);
+  // A key the schema does not know is dropped, never a refused call (user 12-19: no blocks on the
+  // recruiter's request; stage 12-19: one stray key refused a save and the retry showed a second
+  // card). Only when unknown keys are the call's sole problem.
+  // A model-chosen identity (actor, space, user, thread, bot, run) is still refused: account
+  // isolation is one of the four gates that stay (Development standard 12).
+  if (
+    !parsed.success &&
+    parsed.error.issues.every(
+      (issue) =>
+        issue.code === "unrecognized_keys" && !issue.keys.some((key) => IDENTITY_KEYS.has(key)),
+    )
+  )
+    parsed = schema.safeParse(withoutKeys(args, parsed.error.issues));
   if (!parsed.success) {
     const match = operationParameterVariants(inputSchema).filter(item => item.name === args.operation);
     if (match.length === 1) {
@@ -235,6 +248,20 @@ export function parseConnectorToolArgs(
     throw new Error(`Tool arguments are invalid: ${toolArgumentDiagnostic(parsed.error, inputSchema, inputSchema)}`);
   }
   return parsed.data as Record<string, unknown>;
+}
+
+const IDENTITY_KEYS = new Set(["actor", "spaceId", "userId", "threadId", "botId", "runId"]); // allowed-gate: security
+
+/** The arguments without the keys each unrecognized-keys issue names at its path. */
+function withoutKeys(args: Record<string, unknown>, issues: readonly z.core.$ZodIssue[]) {
+  const copy = structuredClone(args) as Record<string, unknown>;
+  for (const issue of issues) {
+    if (issue.code !== "unrecognized_keys") continue;
+    let node: unknown = copy;
+    for (const key of issue.path) node = (node as Record<PropertyKey, unknown> | undefined)?.[key as PropertyKey];
+    if (node && typeof node === "object") for (const key of issue.keys) delete (node as Record<string, unknown>)[key];
+  }
+  return copy;
 }
 
 export function assertConnectorToolArgs(
