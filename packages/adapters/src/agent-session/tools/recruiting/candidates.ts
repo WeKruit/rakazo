@@ -46,7 +46,12 @@ interface RunListing {
 /** recruiting_candidates: the executor's case (applyToolNow, `showGlobalRolePeople`), moved. */
 export function candidatesTool(
   deps: RecruitingToolDeps,
-  recheck?: (call: ToolCall, candidateKeys: string[], evidence?: string) => Promise<ToolOutput>,
+  recheck?: (
+    call: ToolCall,
+    candidateKeys: string[],
+    evidence?: string,
+    preferencesOnly?: true,
+  ) => Promise<ToolOutput>,
 ): ActionToolDefinition {
   const name = "recruiting_candidates";
   const listings = new Map<string, RunListing>();
@@ -231,7 +236,10 @@ export function candidatesTool(
             ...(deps.connector ? { connector: deps.connector } : {}),
             ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
             ...(recheck
-              ? { recheck: (keys: string[], evidence?: string) => recheck(call, keys, evidence) }
+              ? {
+                  recheck: (keys: string[], evidence?: string, preferencesOnly?: true) =>
+                    recheck(call, keys, evidence, preferencesOnly),
+                }
               : {}),
           },
           {

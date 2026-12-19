@@ -69,7 +69,6 @@ export function formatCampaignApproval(
               r.emailType === "work" ? "（工作邮箱）" : "（个人邮箱）",
             )
           : ""),
-      ...(r.personalization ? ["  " + field("Opening", "个性化开头", r.personalization)] : []),
       ...(r.alreadyEmailedAt
         ? [
             "  " +

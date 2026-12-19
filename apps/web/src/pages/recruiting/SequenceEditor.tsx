@@ -41,7 +41,7 @@ export type SequenceEditorProps = {
   onDone?: () => void;
 };
 const emptyStep = () => ({ subject: "", body: "", delay_days: 0 });
-const tokens = ["first_name", "last_name", "company_name", "personalization"];
+const tokens = ["first_name", "last_name", "company_name"];
 
 /** Edits only the saved role-bound draft. Composer requests use the conversation's native agent. */
 export function SequenceEditor({

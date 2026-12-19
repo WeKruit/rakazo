@@ -81,4 +81,6 @@ export type ExaAssessmentEvidence = {
     sourceUrls: string[];
     sources?: { url: string; scope: "person" | "finding" }[];
   }[];
+  /** The judge's findings on the role's nice-to-haves; they never enter the grade (P2). */
+  preferredCriteria?: ExaAssessmentEvidence["hardCriteria"];
 };

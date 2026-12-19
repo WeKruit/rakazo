@@ -42,8 +42,14 @@ export const REPLY_CHOICE_SCHEMA = {
         additionalProperties: false,
       },
     },
+    answered: {
+      description:
+        "The ids of the open question cards listed in the run facts that the recruiter's message in this turn answers, including words passed on from the conversation across roles; empty when it answers none of them.",
+      type: "array",
+      items: { type: "string", minLength: 1 },
+    },
   },
-  required: ["message", "choices"],
+  required: ["message", "choices", "answered"],
   additionalProperties: false,
 } as const;
 
@@ -58,6 +64,15 @@ export function replyMessage(output: unknown): string | undefined {
   if (!output || typeof output !== "object") return undefined;
   const message = (output as { message?: unknown }).message;
   return typeof message === "string" ? message : undefined;
+}
+
+/** The open question cards a turn's structured output says the recruiter's message answered. */
+export function replyAnswered(output: unknown): string[] {
+  if (!output || typeof output !== "object") return [];
+  const answered = (output as { answered?: unknown }).answered;
+  return Array.isArray(answered)
+    ? [...new Set(answered.filter((id): id is string => typeof id === "string" && id.length > 0))]
+    : [];
 }
 
 /** The choices a turn's structured output states that a card can show, in order. */

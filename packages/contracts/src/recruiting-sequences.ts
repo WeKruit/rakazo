@@ -9,14 +9,16 @@ export const RecruitingSequenceStepSchema = z.strictObject({
 });
 export const RecruitingSequenceDraftSchema = z.strictObject({
   name: z.string().trim().min(1).max(200),
-  eaccount: z.email().max(254),
+  /** The role's own page edits only the emails; it leaves the mailbox and hours as saved. */
+  eaccount: z.email().max(254).optional(),
   steps: z.array(RecruitingSequenceStepSchema).min(1).max(10),
-  timezone: z.string().min(1).max(64),
-  send_hours: z.enum(["weekdays_9_to_5", "any_time"]),
+  timezone: z.string().min(1).max(64).optional(),
+  send_hours: z.enum(["weekdays_9_to_5", "any_time"]).optional(),
 });
 const Scope = z.strictObject({ roleId: z.string().min(1), serverId: z.string().min(1) });
 export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
-  Scope.extend({ operation: z.literal("read") }),
+  /** Without a server, the role's own mail server: the page reads it beside the campaign, not after. */
+  Scope.extend({ operation: z.literal("read"), serverId: z.string().min(1).optional() }),
   Scope.extend({
     operation: z.literal("create"),
     clientNonce: z.string().min(1).max(200),
@@ -82,6 +84,14 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
   campaigns: z.array(z.strictObject({ id: z.uuid(), name: z.string() })).optional(),
   /** The role's email saved before any sending mailbox existed; it becomes the campaign's. */
   savedEmail: z.array(RecruitingSequenceStepSchema).optional(),
+  /** The person the role's page fills its emails in for, so they read as that person gets them. */
+  example: z
+    .strictObject({
+      first_name: z.string().optional(),
+      last_name: z.string().optional(),
+      company_name: z.string().optional(),
+    })
+    .optional(),
   /** An unsent email this writer cannot edit in place, and that saving the whole email replaces it. */
   state: z.string().max(500).optional(),
   campaign: z

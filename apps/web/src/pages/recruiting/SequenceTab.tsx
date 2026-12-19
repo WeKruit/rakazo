@@ -350,14 +350,23 @@ export function SequenceTab(
     roleCampaign.data?.status === "unavailable" && !roleCampaign.data.selectionRequired
       ? undefined
       : roleCampaign.data?.serverId;
-  const nativeDrafts = useKeyedRead<RecruitingSequenceOutput>(
-    draftServerId && (groupId || botId)
-      ? JSON.stringify([campaignScope, draftServerId])
+  // The role's emails are read beside its campaign, not after it: without a chosen campaign the
+  // server reads the role's own mail server (stage 12-18: the page waited 1.2–1.5 s for the
+  // campaign before asking for its emails). They show once the campaign names that server.
+  const draftRead = useKeyedRead<RecruitingSequenceOutput>(
+    (groupId || botId) && !(roleCampaign.data && !draftServerId)
+      ? JSON.stringify([campaignScope, selection?.serverId ?? null])
       : null,
-    async () => executeDraft({ operation: "read", roleId: props.roleId, serverId: draftServerId! }),
+    async () =>
+      executeDraft({
+        operation: "read",
+        roleId: props.roleId,
+        ...(selection?.serverId ? { serverId: selection.serverId } : {}),
+      }),
     {},
     [props.refreshSignal, reload],
   );
+  const nativeDrafts = { data: draftServerId ? draftRead.data : undefined };
   // An action's answer still applies after a live refresh; only a scope change discards it.
   const runScope = JSON.stringify([campaignScope, selection]);
   const runScopeRef = useRef(runScope);

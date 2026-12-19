@@ -3721,7 +3721,7 @@ it("starts an unsent email draft from Contacts while preserving the current comp
   await view.click("Email draft");
   expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
     groupId: "group-1",
-    text: expect.stringContaining("Prepare a personalized first email and follow-ups"),
+    text: expect.stringContaining("Prepare the first email and follow-ups"),
     recruitingContext: {
       roleTitle: "Systems engineer",
       contact: {
@@ -6360,7 +6360,6 @@ it("opens the account Emails from the top link and the role's Emails at the role
     ).toEqual([
       "/app/g/group-1?view=results",
       "/app/g/group-1?view=inbox",
-      "/app/g/group-1?view=drafts",
       "/app/g/group-1?view=interview",
       "/app/g/group-1?view=results&brief=1",
     ]);

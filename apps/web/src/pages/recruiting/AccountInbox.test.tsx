@@ -114,10 +114,10 @@ it("switches one selected detail atomically while keeping role and mailbox attri
     const detail = rootHost.querySelector('[data-testid="email-conversation"]')!;
     expect(detail.textContent).toContain("second@example.test");
     expect(detail.textContent).not.toContain("Full message belonging to first");
-    expect(detail.parentElement?.parentElement?.textContent).toContain(
-      "Role two · team@example.test",
-    );
-    // Connection names can be supplier names; customers see only the mailbox.
+    // The role is named; the sending address never shows (user 12-18).
+    expect(detail.parentElement?.parentElement?.textContent).toContain("Role two");
+    expect(detail.parentElement?.parentElement?.textContent).not.toContain("team@example.test");
+    // Connection names can be supplier names; customers see neither them nor the mailbox.
     expect(rootHost.textContent).not.toContain("Team mail");
     expect(rootHost.textContent).not.toContain("Work mail");
     await act(async () =>
