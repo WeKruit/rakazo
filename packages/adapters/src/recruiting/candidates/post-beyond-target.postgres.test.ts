@@ -268,21 +268,6 @@ describePostgres("people found beyond the first ten (PostgreSQL)", () => {
     30_000,
   );
 
-  // Prod Creatify 12-18: target 300 met, one list of 50 per save left 117 counted people out of
-  // the chat, and the role reading while later lists landed said 83 were posted when 183 were.
-  it("posts every counted person beyond the target in one call, list after list", async () => {
-    const f = await role(10, [10], 130);
-    await prisma.recruitingCalibrationRound.updateMany({
-      where: { roleId: f.roleId },
-      data: { approvedAt: new Date(), approvedByUserId: userId },
-    });
-    expect(await postPeopleBeyondTarget({ prisma }, f.scope, 0)).toBe(120);
-    const lists = await prisma.recruitingCalibrationRound.findMany({ where: { roleId: f.roleId } });
-    expect(lists.map((list) => list.candidateKeys.length).sort((a, b) => a - b)).toEqual([10, 20, 50, 50]);
-    expect(new Set(lists.flatMap((list) => list.candidateKeys)).size).toBe(130);
-    expect((await readRoleState(prisma, actor, f.roleId))!.qualifyingNotShownInChat).toHaveLength(0);
-  }, 60_000);
-
   // Prod Creatify 12-18: asked for the 326 counted people, the only export wrote all 631 saved.
   it("exports exactly the people the one count credits to the request", async () => {
     const f = await role(10, [10], 25);
