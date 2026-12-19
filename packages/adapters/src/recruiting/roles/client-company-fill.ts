@@ -62,12 +62,14 @@ function samePage(
 }
 
 /**
- * Fills a client company's context once, when roles are filed under it and nobody has written
- * any of it yet (user 12-19: a company page showed "Not known yet" everywhere): the same company
+ * Fills the empty fields of a client company's context, when roles are filed under it and it has
+ * no website or industry yet (user 12-19: a company page showed "Not known yet" everywhere; a
+ * description the role had saved kept the rest empty): the same company
  * search by name the shared company table uses (findCompanyPages), its website, industry, what it
  * does and LinkedIn page written into the client record, where the page and the role agent read
- * them and the recruiter can change them. A company the search does not know gets an empty record,
- * so it is not paid for again; the role agent still looks it up when an email needs it.
+ * them and the recruiter can change them. A field someone wrote stays as written. A company the
+ * search does not know gets an empty record; `tried` keeps this process from asking about the same
+ * company again, so each is paid for at most once per worker start.
  */
 export async function fillClientCompanies(
   deps: {
@@ -76,16 +78,33 @@ export async function fillClientCompanies(
     apiKey?: string;
   },
   batch = BATCH,
+  tried: Set<string> = new Set(),
 ): Promise<{ filled: number; looked: number; costUsd: number }> {
   if (!(deps.apiKey ?? process.env.EXA_API_KEY?.trim()))
     return { filled: 0, looked: 0, costUsd: 0 };
   const sections = await deps.prisma.botSection.findMany({
-    where: { recruitingClientCompany: null, groups: { some: {} } },
-    select: { id: true, name: true, spaceId: true, userId: true },
+    where: {
+      groups: { some: {} },
+      id: { notIn: [...tried] },
+      OR: [
+        { recruitingClientCompany: null },
+        { recruitingClientCompany: { website: null, industry: null } },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+      spaceId: true,
+      userId: true,
+      recruitingClientCompany: {
+        select: { website: true, industry: true, description: true, linkedinUrl: true },
+      },
+    },
     orderBy: { createdAt: "asc" },
     take: batch,
   });
   if (!sections.length) return { filled: 0, looked: 0, costUsd: 0 };
+  for (const section of sections) tried.add(section.id);
   const found = await findCompanyPages(
     sections.map((section) => section.name),
     deps,
@@ -105,7 +124,19 @@ export async function fillClientCompanies(
       description: facts.description ?? null,
       linkedinUrl,
     };
-    if (data.website || data.industry || data.description) filled += 1;
+    const saved = section.recruitingClientCompany;
+    // Only the empty fields: what the recruiter or the role wrote stays.
+    const empty = Object.fromEntries(
+      Object.entries(data).filter(([key, value]) => value && !saved?.[key as keyof typeof data]),
+    );
+    if (empty.website || empty.industry || empty.description) filled += 1;
+    if (saved) {
+      if (Object.keys(empty).length)
+        await deps.prisma.recruitingClientCompany
+          .update({ where: { sectionId: section.id }, data: empty })
+          .catch(() => undefined);
+      continue;
+    }
     // A record written meanwhile (the page or the role agent) is the recruiter's and stays.
     await deps.prisma.recruitingClientCompany
       .create({
