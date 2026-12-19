@@ -9,6 +9,7 @@ import {
   runMessageCitation,
 } from "../../../recruiting-tools.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
+import { flagMissingCompanyInfo } from "../../../recruiting/roles/missing-company-info.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
 import { recruitingToolError } from "./errors.js";
@@ -86,6 +87,27 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       ...(clientNotSaved ? { clientNotSaved } : {}),
     } as ToolOutput;
   };
+  // A client save naming what the emails need and nobody found tells the team (missing).
+  const teamTold = async (
+    turn: RecruitingTurn,
+    args: Record<string, unknown>,
+    saved: Awaited<ReturnType<typeof execute>>,
+  ) => {
+    const missing = args.operation === "client" && Array.isArray(args.missing) ? args.missing : [];
+    if (!missing.length || typeof args.roleId !== "string") return {};
+    return flagMissingCompanyInfo(
+      { prisma: deps.prisma, ...(deps.email ? { email: deps.email } : {}) },
+      {
+        spaceId: turn.actor.spaceId,
+        userId: turn.actor.userId,
+        threadId: turn.thread.id,
+        roleId: args.roleId,
+        roleTitle: saved.workspace?.role.title,
+        company: saved.client?.name ?? null,
+        missing: missing.filter((item): item is string => typeof item === "string"),
+      },
+    );
+  };
   return {
     name,
     ...recruitingToolText(name),
@@ -115,7 +137,13 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
           call,
           name,
           asRequest(saveArgs),
-          async (effect) => result(await execute(call, turn, saveArgs, effect)),
+          async (effect) => {
+            const saved = await execute(call, turn, saveArgs, effect);
+            return {
+              ...(result(saved) as Record<string, unknown>),
+              ...(await teamTold(turn, saveArgs, saved)),
+            } as ToolOutput;
+          },
           { atomic: deps.prisma, ...(idempotencyKey ? { idempotencyKey } : {}) },
         );
       let saved: ToolOutput;
