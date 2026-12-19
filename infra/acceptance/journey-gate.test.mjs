@@ -750,9 +750,9 @@ const INTEGRATION_JOURNEYS = [
 
 test("run context: a run without a listed item, or a step after a compaction without the facts, is named", async () => {
   const { checkEntries } = await import("./run-context-check.mjs");
-  // One flag per checked item, in run-context.json order; item 4 is the role's state and count.
-  const full = Array(8).fill(true);
-  const withoutState = full.map((_, i) => i !== 4);
+  // One flag per checked item (every/person), in run-context.json order; item 3 is the role's state and count.
+  const full = Array(6).fill(true);
+  const withoutState = full.map((_, i) => i !== 3);
   const rows = [
     { sid: "a", at: 1, role: true, facts: true, person: true, has: full },
     { sid: "a", at: 2, role: true, compact: true, has: full },
