@@ -12,7 +12,7 @@ export function effortThinkingLevel(
 ): ThinkingLevel | null | undefined {
   if (mode === "deep") return "high";
   if (mode === "balanced") return level;
-  return "low";
+  return "medium";
 }
 
 /**

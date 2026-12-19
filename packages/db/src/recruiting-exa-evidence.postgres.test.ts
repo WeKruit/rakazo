@@ -439,7 +439,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     return run.id;
   }
 
-  it("waits for the recruiter's review of the first ten before a larger search continues", async () => {
+  it("continues on its own only after the first-ten review, while the agent's own search is never refused", async () => {
     const role = await roleRunFixture();
     const scope = paidScope(role);
     await prisma.$transaction((tx) =>
@@ -461,7 +461,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       payload: { path: ["wakeKey"], equals: `recruiting-request:${scope.roleId}:${role.message.id}:round:1` },
     } });
     expect(await wakes()).toBe(0);
-    await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow(/acceptance of the calibration round/);
+    // The agent may search on before the review (user 12-19 18:14): it asks for what is outstanding.
+    expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 25, maxPeople: 25 });
     await prisma.recruitingCalibrationRound.update({ where: { id: sample.id }, data: { approvedAt: new Date() } });
     await resume();
     await resume();

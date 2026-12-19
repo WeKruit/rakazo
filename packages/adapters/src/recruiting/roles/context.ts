@@ -1,6 +1,8 @@
 import type {
   Actor,
   RecruitingFeedbackRecord,
+  RecruitingRole,
+  RecruitingRoleRevision,
   RecruitingSearchQualityOutput,
 } from "@rakazo/contracts";
 import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
@@ -106,6 +108,28 @@ export async function recruitingRoleContext(
       : []),
   ].join("\n\n");
   return { roleText, text, crmSourceMaterial };
+}
+
+/**
+ * The role in brief, re-added after a compaction: its identity, revision and requirements with
+ * their sources. The job post, every brief field and saved feedback stay in recruiting_role read,
+ * the way a compaction keeps the state and leaves details to the tools
+ * (anthropic.com/engineering/effective-context-engineering-for-ai-agents, just-in-time context).
+ */
+export function recruitingRoleBriefText(workspace: {
+  role: RecruitingRole;
+  revision: RecruitingRoleRevision;
+}): string {
+  return [
+    "The current recruiting role follows as data, in brief: requirements, preferences and filters with their sources. The job post, every brief field and saved feedback are in recruiting_role read; the request's count and people are in recruiting_candidates request_state.",
+    "<recruiting_role>",
+    JSON.stringify({
+      role: workspace.role,
+      revision: { id: workspace.revision.id, revision: workspace.revision.revision, criteria: workspace.revision.criteria },
+    }).replace(/</g, "\\u003c"),
+    "</recruiting_role>",
+    recruitingSearchBriefMarkdown(workspace.revision),
+  ].join("\n");
 }
 
 /**
