@@ -22,7 +22,7 @@ it("gives up after three failed attempts without failing the caller", async () =
   const findFirst = vi.fn().mockRejectedValue(new Error("down"));
   await expect(
     postPeopleBeyondTarget({ prisma: { thread: { findFirst } } as never }, scope, 0),
-  ).resolves.toBeUndefined();
+  ).resolves.toBe(0);
   expect(findFirst).toHaveBeenCalledTimes(3);
 });
 

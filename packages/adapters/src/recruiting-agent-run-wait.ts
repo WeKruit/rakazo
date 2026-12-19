@@ -562,6 +562,10 @@ export async function waitForRecruitingAgentRun(
       if (
         bound &&
         (discovery || observed) &&
+        // An observed search was read as outstanding before the post above. That post is the
+        // system's list and settles the search as published (settlePublishedTerminal), so read
+        // after it the role was never told the target was met (stage 12-19: 116 of 100, silent).
+        !observed &&
         !(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length
       )
         return false;
