@@ -224,7 +224,13 @@ export async function sendTestEmails(rest: InstantlyRest, args: unknown) {
       body: { html: email.html },
     });
   return {
-    sent: request.test.emails.map(({ step, subject }) => ({ step, subject })),
+    // Each email's text exactly as delivered, names filled in: prod 12-19 a role told the
+    // recruiter its test greeted "{{firstName}}" from its draft while the mail read "Hi Adam".
+    sent: request.test.emails.map(({ step, subject, html }) => ({
+      step,
+      subject,
+      body: htmlToPlainText(html).trim(),
+    })),
     from: request.test.from,
     to: request.to,
     state: `Sent now as a test to ${request.to.join(", ")} from ${request.test.from}. Nobody in the role was emailed, and the role's emails and sending did not change.`,

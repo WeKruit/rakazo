@@ -5302,7 +5302,7 @@ describe("local native Instantly campaign and lead tools", () => {
       emails: [{ step: 1, subject: "[Test] Hi", html: "<p>Hello</p>" }],
     };
     const out = f.result(await f.run("send_test_email", { to: ["me@example.test"], test }));
-    expect(out).toMatchObject({ to: ["me@example.test"], sent: [{ step: 1, subject: "[Test] Hi" }] });
+    expect(out).toMatchObject({ to: ["me@example.test"], sent: [{ step: 1, subject: "[Test] Hi", body: "Hello" }] });
     const writes = f.state.requests.filter((r) => r.method !== "GET");
     expect(writes).toEqual([
       {
