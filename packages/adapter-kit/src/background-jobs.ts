@@ -28,6 +28,17 @@ const payloadSchemas = {
     threadId: z.string().min(1),
     campaignId: z.string().min(1),
     emailId: z.string().min(1),
+    email: z
+      .strictObject({
+        workspace: z.string().min(1),
+        eaccount: z.string().min(1),
+        to: z.string().min(1),
+        subject: z.string(),
+        text: z.string().optional(),
+        html: z.string().optional(),
+        sentAt: z.string().min(1),
+      })
+      .optional(),
   }),
   "recruiting_interviews.refresh": z.strictObject({ threadId: z.string().min(1) }),
   "recruiting_contacts.build": z.strictObject({
