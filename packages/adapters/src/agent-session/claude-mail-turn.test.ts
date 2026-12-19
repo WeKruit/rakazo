@@ -1250,3 +1250,25 @@ it("reads the run's facts again from the records when a compaction happens insid
     },
   });
 });
+
+it("re-adds long facts after a compaction in parts under the SDK's per-hook cap, nothing cut", async () => {
+  // Stage 12-19: one 21.9 KB additionalContext became a file path and a 2 KB preview, so the
+  // recruiter's words were gone after the compaction (hooks doc: 10,000 characters per hook).
+  const words = Array.from({ length: 400 }, (_, i) => `- recruiter line ${i}: ${"x".repeat(60)}`).join("\n");
+  native.runFacts.mockImplementation(async () => [{ role: "user", content: [{ type: "text", text: words }] }]);
+  let outputs: { hookSpecificOutput?: { additionalContext: string } }[] = [];
+  const typed = { ...human, messageId: "typed" };
+  await worker([typed], async function* (_stop, next) {
+    const id = await next();
+    const { options } = native.query.mock.lastCall![0];
+    const rules = options.hooks.SessionStart.filter((r: { matcher?: string }) => r.matcher === "compact");
+    const event = { hook_event_name: "SessionStart", source: "compact", session_id: "native" };
+    outputs = await Promise.all(rules.map((rule: { hooks: ((e: object) => Promise<never>)[] }) => rule.hooks[0](event)));
+    yield { ...success(id), total_cost_usd: 0.01 };
+  });
+  const parts = outputs.flatMap((o) => (o.hookSpecificOutput ? [o.hookSpecificOutput.additionalContext] : []));
+  expect(parts.length).toBeGreaterThan(2);
+  expect(parts.every((part) => part.length <= 10_000)).toBe(true);
+  expect(parts.join("")).toBe(words);
+  expect(native.runFacts).toHaveBeenCalledTimes(2);
+});

@@ -1,0 +1,17 @@
+{
+  "$comment": "What every recruiting run's opening context carries, by session kind, and its one source. AGENTS.md Development standard 13 names this list; run-facts.test.ts renders it for each kind, and infra/acceptance/run-context-check.mjs checks real stage sessions against it (also after a compaction). `when`: every = each run of that session; person = runs started by the recruiter's own message; present = only when the record has one (unit-tested, not checked live).",
+  "items": [
+    { "id": "time", "sessions": ["role", "kruit"], "when": "every", "marker": "Current date and time:", "source": "current-time.ts formatCurrentTimeInstruction, recruiter's device time zone" },
+    { "id": "run kind", "sessions": ["role", "kruit"], "when": "every", "marker": "This run started from:", "source": "the run's inputs (runKindOf)" },
+    { "id": "screen language", "sessions": ["role", "kruit"], "when": "every", "marker": "The recruiter's screen is in", "source": "the recruiter's UI locale" },
+    { "id": "role details", "sessions": ["role"], "when": "every", "marker": "<recruiting_role>", "source": "getRecruitingRoleSnapshot: brief, requirements, ideals, recruiter feedback (role-context.ts)" },
+    { "id": "role state and count", "sessions": ["role"], "when": "every", "marker": "This role's state when this run started", "source": "request_state's reads (the one count, P5)" },
+    { "id": "recruiter's own words", "sessions": ["role", "kruit"], "when": "every", "marker": "The recruiter's own messages in this conversation", "source": "messages the recruiter typed in this conversation (readRecruiterWords)" },
+    { "id": "connections and sending", "sessions": ["role", "kruit"], "when": "every", "marker": "Wording alone and proposed times can be prepared", "source": "the account's connections and sender (readConnections)" },
+    { "id": "roles activity", "sessions": ["role", "kruit"], "when": "person", "marker": "Roles, from their records:", "source": "readRoleActivity: this role in a role chat, every open role in Kruit" },
+    { "id": "memory", "sessions": ["role", "kruit"], "when": "present", "marker": "Memory files at the start of this run", "source": "loadAgentMemoryContext (account, agent, this conversation)" },
+    { "id": "open question cards", "sessions": ["role", "kruit"], "when": "present", "marker": "Open question cards the recruiter has not answered:", "source": "heldOpenQuestions" },
+    { "id": "waiting approval cards", "sessions": ["role", "kruit"], "when": "present", "marker": "Approval cards waiting for the person's press:", "source": "waitingCardBlocks" },
+    { "id": "other open roles", "sessions": ["role"], "when": "present", "marker": "The account's other open roles", "source": "readOtherOpenRoleTitles" }
+  ]
+}

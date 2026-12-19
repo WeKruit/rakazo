@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { stageRunContext } from "./run-context-check.mjs";
 import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // A simulated customer: a language model plays a recruiter from a persona and talks to Kruit on
 // the test environment through a whole journey, choosing each next message from what Kruit
@@ -2046,6 +2047,8 @@ async function play(journey, label, owner, mailbox, out) {
       })),
       ...(candidateCalendarEnabled ? {candidateCalendarDecisions, recruiterCalendarRSVP} : {}),
       roles: openedRoles,
+      // What each run actually carried, checked against the one list (AGENTS.md standard 13).
+      runContext: stageRunContext((await groupsOf(rpc).catch(() => [])).map((group) => group.id), startedAt),
       // A find-N play's people judged as a headhunter would (PM review 12-14); reported, not gated.
       ...(journey.findN
         ? { peopleQuality: await Promise.all(openedRoles.filter((role) => role.roleId).map((role) => peopleQuality({

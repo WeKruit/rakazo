@@ -3,6 +3,7 @@ import type { RoleActivity } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RunFactsDeps, RunFactsScope } from "./run-facts.js";
 import { loadRunFacts, runFactsFor, runFactsText } from "./run-facts.js";
+import runContext from "./run-context.json" with { type: "json" };
 
 // Each fact the executor's run setup computed and the session path no longer gave the model
 // (LESSONS 11-29: the date was lost in the last runtime move) has one case here.
@@ -637,4 +638,32 @@ it("grounds a new-mail wake in recruiter terms and leaves the full roster to an 
   const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
   expect(facts.recruiterMailHistory).toEqual(history);
   expect(deps.readRoleMail).not.toHaveBeenCalled();
+});
+
+it("renders every item of the run-context list with the marker the stage check looks for", () => {
+  // The list in run-context.json is what each run must carry (AGENTS.md standard 13); the stage
+  // check finds each item by its marker, so a renamed heading here would hide a missing item.
+  const role = {
+    roleId: "r", threadId: "t", title: "Engineer", search: null, waitingOnRecruiter: false,
+    hasSavedCandidates: true,
+    progress: { requestId: null, counted: 0, target: null, remaining: null, stopped: false },
+  };
+  const text = runFactsText(
+    {
+      kinds: ["person"],
+      screen: "en",
+      waitingCards: ["Send 3 emails"],
+      openQuestions: [{ id: "q", text: "Which first?", postedAt: new Date(0) }],
+      roles: [role as unknown as RoleActivity],
+      roleState: { counted: 3 },
+      connections: { calendar: false } as never,
+      recruiterWords: [{ at: new Date(0), text: "find 15" }],
+      otherRoles: ["Staff Engineer"],
+      memory: "<memory>\nMemory files at the start of this run.\n</memory>",
+      unread: [],
+    },
+    new Date(0),
+  );
+  const fromRunFacts = runContext.items.filter((item) => item.id !== "role details");
+  expect(fromRunFacts.filter((item) => !text.includes(item.marker)).map((item) => item.id)).toEqual([]);
 });
