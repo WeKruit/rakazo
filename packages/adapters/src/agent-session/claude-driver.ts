@@ -812,8 +812,12 @@ async function runClaudeQuery(
         turnEndFollowups = turnEndFollowups.then(async () => {
           // Shown people whose findings predate the current hard requirements are re-checked by
           // the system, not the role (user card 12-11 12:52), after any search the turn started.
-          await recheckShownPeople(db, key, (candidateKeys) =>
-            tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
+          await recheckShownPeople(
+            db,
+            key,
+            (candidateKeys) => tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
+            (candidateKeys) =>
+              tools.system("recruiting_candidates", { operation: "recheck", candidateKeys, preferencesOnly: true }),
           );
         }).catch((error: unknown) =>
           getLogger().warn("recruiting.turn_end_followups_failed", { error: String(error) }),

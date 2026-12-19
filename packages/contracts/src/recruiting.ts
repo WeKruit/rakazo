@@ -1739,6 +1739,10 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
       "Source or evidence the recruiter supplied for these people.",
     ),
     candidateKeys: z.array(RecruitingId).min(1).max(20),
+    preferencesOnly: z
+      .literal(true)
+      .optional()
+      .describe("Read these people's saved profiles against the role's nice-to-haves only; their grade stays."),
     roleId: RecruitingId.optional(),
   }),
   z.strictObject({

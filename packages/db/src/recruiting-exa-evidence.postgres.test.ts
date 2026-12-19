@@ -230,6 +230,44 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     };
   }
 
+  it("lists graded people whose findings miss a current nice-to-have and saves them without touching the grade", async () => {
+    // Prod 12-15 / user 12-19: a nice-to-have added mid-search was kept "for the next round" while
+    // the people already found were never read against it.
+    const f = await roleRunFixture();
+    const roleId = f.role.role.id;
+    const ref = source(f.message.id);
+    const criterion = (id: string, statement: string, priority: "hard" | "preferred") => ({
+      id, priority, verificationMethod: "profile" as const,
+      expression: { kind: "atom" as const, id, statement }, sourceRefs: [ref], definitionQuestions: [],
+    });
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: 1, title: f.role.role.title, sourceRefs: [ref], preferences: [],
+      definitionQuestions: [], criteria: [criterion("pytorch", "Strong PyTorch", "hard"), criterion("video", "Video generation", "preferred")],
+    });
+    const { revision } = await recruiting.roleHardRequirementsSnapshot(prisma, { roleId });
+    const graded = `linkedin:/in/graded-${suffix}`;
+    const ungraded = `linkedin:/in/ungraded-${suffix}`;
+    await prisma.recruitingCandidate.createMany({ data: [{ roleId, candidateKey: graded }, { roleId, candidateKey: ungraded }] });
+    const confirmed = { id: "pytorch", statement: "Strong PyTorch", status: "confirmed" as const, evidence: "PyTorch",
+      sourceUrls: ["https://example.test/profile"] };
+    await recruiting.saveExaAssessment(prisma, roleId, graded, revision, {
+      creationKey: `pref-${suffix}`, runId: "agent_run_pref", sourceEffectId: "effect-pref",
+      createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
+      hardCriteria: [confirmed],
+    });
+    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, ["video"])).toEqual([graded]);
+    const video = { id: "video", statement: "Video generation", status: "confirmed" as const, evidence: "Sora team",
+      sourceUrls: ["https://example.test/profile"] };
+    expect(await recruiting.savePreferenceFindings(prisma, roleId, revision, [{ candidateKey: graded, findings: [video] }])).toBe(1);
+    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, ["video"])).toEqual([]);
+    const saved = await prisma.recruitingAssessment.findUniqueOrThrow({
+      where: { roleId_candidateKey_requirementsRevision: { roleId, candidateKey: graded, requirementsRevision: revision } },
+    });
+    const evidence = saved.exaEvidence as { hardCriteria: unknown[]; preferredCriteria: unknown[] };
+    expect(evidence.hardCriteria).toEqual([confirmed]);
+    expect(evidence.preferredCriteria).toEqual([video]);
+  });
+
   it("keeps sourced findings for unchanged hard requirements when the hard set changes", async () => {
     // Branch play 12-07 (user card: ask once about an unprovable requirement): the recruiter made
     // the license a preference and every person went back to pending, though their confirmed
