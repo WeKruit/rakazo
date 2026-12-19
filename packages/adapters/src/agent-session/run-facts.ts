@@ -68,6 +68,9 @@ export interface RunFacts {
    * decisions reach each turn whole and survive a compaction (user 12-19: pass the full context).
    */
   recruiterWords?: { at: Date; text: string }[];
+  /** In a role chat, the titles of the account's other open roles (stage 12-19: a role said it
+   * could not see the account's other role while moving a person there). */
+  otherRoles?: string[];
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
   unread: string[];
 }
@@ -262,6 +265,10 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       lines.push("Search progress describes only the search request. Saved people, selected recipients and confirmed sends are distinct.");
     } else lines.push("No open role conversations were found in this scope.");
   }
+  if (facts.otherRoles?.length)
+    lines.push(
+      `The account's other open roles, each in its own conversation: ${facts.otherRoles.map((title) => JSON.stringify(title).replace(/</g, "\\u003c")).join(", ")}.`,
+    );
   if (facts.recruiterWords?.length)
     lines.push(
       "The recruiter's own messages in this conversation, oldest first:",
@@ -326,6 +333,8 @@ export interface RunFactsDeps {
   ) => Promise<RoleActivity[]>;
   /** This role chat's request state and people counts (request_state's reads); null outside a role. */
   roleState?: (scope: RunFactsScope) => Promise<unknown>;
+  /** Titles of the account's other open roles, read in a role chat (`readOtherOpenRoleTitles`). */
+  otherRoles?: (scope: RunFactsScope) => Promise<string[]>;
 }
 
 export interface RunFactsScope {
@@ -535,9 +544,14 @@ export async function loadRunFacts(
   ]);
   const connections = await connectionsRead;
   const roleState = await roleStateRead;
-  const recruiterWords = scope.recruiting
-    ? await attempt("the recruiter's messages here", () => readRecruiterWords(deps.prisma, scope.threadId), [])
-    : [];
+  const [recruiterWords, otherRoles] = await Promise.all([
+    scope.recruiting
+      ? attempt("the recruiter's messages here", () => readRecruiterWords(deps.prisma, scope.threadId), [])
+      : [],
+    scope.recruiting && deps.otherRoles
+      ? attempt("the account's other roles", () => deps.otherRoles!(scope), [])
+      : [],
+  ]);
   // The account's own sending addresses read as their sender names, as on cards and tool results:
   // the agent never sees which address sends (maintainer decision 2026-12-18; stage 12-19 run
   // facts listed every stored message "from" the sending address).
@@ -579,6 +593,7 @@ export async function loadRunFacts(
     ...(recruiterMailHistory ? { recruiterMailHistory: named(recruiterMailHistory) } : {}),
     ...(connections ? { connections } : {}),
     ...(recruiterWords.length ? { recruiterWords } : {}),
+    ...(otherRoles.length ? { otherRoles } : {}),
     unread,
   };
 }

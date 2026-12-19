@@ -1234,7 +1234,8 @@ it("reads the run's facts again from the records when a compaction happens insid
     { role: "user", content: [{ type: "text", text: `Recruiter's words: find 15. Counted: ${counted}.` }] },
   ]);
   let afterCompaction: unknown;
-  await worker([{ ...human, messageId: "typed" }], async function* (_stop, next) {
+  const typed = { ...human, messageId: "typed" };
+  await worker([typed], async function* (_stop, next) {
     const id = await next();
     counted = 12;
     const { options } = native.query.mock.lastCall![0];
