@@ -7,7 +7,7 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@rakazo/db", () => db);
 
-const { reviewEmailFacts } = await import("./email-fact-review.js");
+const { emailFactFindings } = await import("./email-fact-review.js");
 
 const call = {
   operationId: "run",
@@ -29,24 +29,10 @@ const prisma = {
   },
 } as never;
 // Stage 12-19: a role-wide email told every recipient their background stood out.
-const display = {
-  instantlyTest: {
-    from: "Maya Chen",
-    to: ["me@x.test"],
-    emails: [
-      {
-        step: 1,
-        subject: "[Test] Front Desk Supervisor | Atlanta",
-        body: "Hi Ada,\n\nYour background stood out.",
-      },
-      {
-        step: 2,
-        subject: "[Test] Re: Front Desk Supervisor | Atlanta",
-        body: "Hi Ada,\n\nCircling back.",
-      },
-    ],
-  },
-};
+const steps = [
+  { subject: "Front Desk Supervisor | Atlanta", body: "Hi Ada,\n\nYour background stood out." },
+  { subject: "", body: "Hi Ada,\n\nCircling back." },
+];
 
 describe("a candidate email's facts before its card", () => {
   beforeEach(() => {
@@ -57,7 +43,7 @@ describe("a candidate email's facts before its card", () => {
     db.recruitingRoleClientSection.mockResolvedValue(null);
   });
 
-  it("are read by the judge beside the role's records, and the unsupported sentences are named", async () => {
+  it("names the sentences no record states, as a fact for the role", async () => {
     // Email 1 is doubted; of its sentences only the invented one is unsupported.
     const yesAll = vi.fn(
       async (questions: Record<string, string>, state: Record<string, unknown>) =>
@@ -77,27 +63,16 @@ describe("a candidate email's facts before its card", () => {
             ),
     );
     const judge = { resolve: async () => ({ yes: vi.fn(), yesAll }) };
-    const refusal = await reviewEmailFacts(
-      { prisma, judge },
-      call,
-      "native_instantly_send_test_email",
-      display,
-    );
-    expect(refusal).toContain('"Your background stood out."');
-    expect(refusal).not.toContain("Circling back");
+    expect(await emailFactFindings({ prisma, judge }, call, steps)).toEqual({
+      noRecordFor: ["Your background stood out."],
+    });
     const [, state] = yesAll.mock.calls[0] as unknown as [
       unknown,
       { records: Record<string, string> },
     ];
     expect(state.records.role).toContain("Atlanta");
     expect(state.records.recruiterWords).toContain("Pay is negotiable");
-    // The recruiter keeps the sentence as written: the card shows.
-    expect(
-      await reviewEmailFacts({ prisma, judge }, call, "native_instantly_send_test_email", display, {
-        recruiter_kept: ["Your background  stood out."],
-      }),
-    ).toBeUndefined();
-    // Nothing doubted: no sentence is asked about.
+    // Nothing doubted: no sentence is asked about, nothing reported.
     yesAll.mockClear();
     yesAll.mockResolvedValueOnce(
       new Map([
@@ -105,29 +80,14 @@ describe("a candidate email's facts before its card", () => {
         ["1", 0.1],
       ]),
     );
-    expect(
-      await reviewEmailFacts({ prisma, judge }, call, "native_instantly_send_test_email", display),
-    ).toBeUndefined();
+    expect(await emailFactFindings({ prisma, judge }, call, steps)).toBeUndefined();
     expect(yesAll).toHaveBeenCalledTimes(1);
   });
 
-  it("stop the card when the check cannot answer, and leave other sends alone", async () => {
+  it("says so when the judge cannot answer", async () => {
     const silent = { resolve: async () => undefined };
-    expect(
-      await reviewEmailFacts(
-        { prisma, judge: silent },
-        call,
-        "native_instantly_send_test_email",
-        display,
-      ),
-    ).toContain("could not run");
-    expect(
-      await reviewEmailFacts(
-        { prisma, judge: silent },
-        call,
-        "native_instantly_reply_to_email",
-        display,
-      ),
-    ).toBeUndefined();
+    expect(await emailFactFindings({ prisma, judge: silent }, call, steps)).toEqual({
+      factCheck: "not run",
+    });
   });
 });

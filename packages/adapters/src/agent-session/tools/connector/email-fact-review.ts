@@ -5,19 +5,12 @@ import {
   readRecruitingClientCompany,
   recruitingRoleClientSection,
 } from "@rakazo/db";
-import type { SendCardDisplay } from "../../../approval-ask.js";
 import { artifactReadFromTool } from "../../../artifact-read.js";
 import { wordsInConversation } from "../../../named-address.js";
 import type { TextJudge } from "../../../recruiting/judge/judge.js";
 import { htmlToPlainText } from "../../../web/keyless-http-web.js";
 import type { ToolCall } from "../contract.js";
 
-/** The sends whose emails a candidate reads, checked against the role's records before their card. */
-const CANDIDATE_EMAILS = new Set([
-  "native_instantly_activate_campaign",
-  "native_instantly_send_test_email",
-  "native_instantly_change_role_emails",
-]);
 /** One request holds this many questions; more are asked in batches. */
 const PER_REQUEST = 10;
 /** The job post and other files the role was built from, as much as the judge reads of them. */
@@ -39,34 +32,6 @@ function textOf(value: unknown): string {
   return "";
 }
 
-/** The distinct emails a card would send, as the candidate reads them. */
-function cardEmails(display: SendCardDisplay | undefined) {
-  const emails: { subject: string; body: string }[] = [];
-  const add = (email: { subject?: string; body: string } | null | undefined) => {
-    if (!email?.body) return;
-    const body = /<[a-z][^>]*>/i.test(email.body) ? htmlToPlainText(email.body) : email.body;
-    emails.push({ subject: email.subject ?? "", body });
-  };
-  const activation = display?.instantlyActivation;
-  if (activation) {
-    add(activation.firstEmail);
-    for (const email of activation.followUps ?? []) add(email);
-    for (const person of activation.recipients) {
-      add(person.firstEmail);
-      for (const email of person.followUps ?? []) add(email);
-    }
-  }
-  for (const email of display?.instantlyTest?.emails ?? []) add(email);
-  for (const email of display?.instantlyEmailChange?.emails ?? []) add(email);
-  const seen = new Set<string>();
-  return emails.filter((email) => {
-    const key = `${email.subject}\n${email.body}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 const STATES =
   'state any fact that "records" do not state: anything about the role, its pay, place, schedule or work, the company, the recipient or their background, or anything else that could be untrue? A greeting with the recipient\'s first name, the request to reply, the sign-off with the sender\'s name, courtesy phrases and a "[Test]" mark state no fact. Wording that says the same as a record counts as stated.';
 const EMAIL_QUESTION = (n: number) => `Does email ${n} in "emails" ${STATES}`;
@@ -81,8 +46,6 @@ function sentencesOf(email: { subject: string; body: string }) {
     line.split(/(?<=[.!?])\s+(?=[A-Z0-9"“(])/).map((part) => part.trim()),
   );
 }
-
-const normal = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** The texts of the files and pages the role's saved definition cites (its job post above all). */
 async function roleMaterial(
@@ -116,25 +79,28 @@ async function roleMaterial(
 }
 
 /**
- * Before a candidate email's card, a judge other than the agent that wrote it reads each email
- * beside the role's records (its brief, the client company's context and the recruiter's own
- * words) and says whether it states anything they do not (user 12-18 "发之前跟我们对比", 12-19 card:
- * independent check). The judge reads the words; code reads only its probabilities (P9). Returns
- * why the card is refused, or undefined when every email states only what the records say.
+ * After a role saves its emails, a judge other than the agent that wrote them reads each one beside
+ * the role's records (its brief, its job post, the client company's context and the recruiter's own
+ * words); for an email it doubts, each sentence on its own (user 12-18 "发之前跟我们对比", 12-19
+ * card: independent check). What it finds is a fact in the save's result for the role to act on:
+ * it never stops the save, a card or a send (user 12-19 "为什么有拦截"). Code reads only the
+ * judge's probabilities (P9). Undefined when there is nothing to report.
  */
-export async function reviewEmailFacts(
+export async function emailFactFindings(
   deps: {
     prisma: PrismaClient;
     artifacts?: ArtifactStore;
     judge?: { resolve(): Promise<TextJudge | undefined> };
   },
   call: ToolCall,
-  toolName: string | undefined,
-  display: SendCardDisplay | undefined,
-  args: Record<string, unknown> = {},
-): Promise<string | undefined> {
-  if (!deps.judge || !toolName || !CANDIDATE_EMAILS.has(toolName)) return undefined;
-  const emails = cardEmails(display);
+  steps: readonly { subject?: unknown; body?: unknown }[],
+): Promise<{ noRecordFor: string[] } | { factCheck: "not run" } | undefined> {
+  if (!deps.judge) return undefined;
+  const emails = steps.flatMap((step) => {
+    if (typeof step.body !== "string" || !step.body.trim()) return [];
+    const body = /<[a-z][^>]*>/i.test(step.body) ? htmlToPlainText(step.body) : step.body;
+    return [{ subject: typeof step.subject === "string" ? step.subject : "", body }];
+  });
   if (!emails.length) return undefined;
   const { scope } = call;
   const actor = { spaceId: scope.spaceId, userId: scope.userId } as Parameters<
@@ -159,10 +125,8 @@ export async function reviewEmailFacts(
     recruiterWords: (await wordsInConversation(deps.prisma, call.operationId)).join("\n\n"),
   };
   const judge = await deps.judge.resolve().catch(() => undefined);
-  const unchecked =
-    "Nothing was sent: the check of these emails against the role's records could not run, so they were not shown.";
   const yesAll = judge?.yesAll?.bind(judge);
-  if (!yesAll) return unchecked;
+  if (!yesAll) return { factCheck: "not run" };
   // Asks each question about the items in batches; the indexes it says yes to, or undefined.
   const ask = async (
     items: readonly unknown[],
@@ -174,10 +138,7 @@ export async function reviewEmailFacts(
       const batch = items.slice(start, start + PER_REQUEST);
       const answers = await yesAll(
         Object.fromEntries(batch.map((_, index) => [String(index), question(index + 1)])),
-        {
-          [key]: batch,
-          records,
-        },
+        { [key]: batch, records },
       ).catch(() => undefined);
       if (!answers || answers.size !== batch.length) return undefined;
       for (const [id, p] of answers) if (p >= 0.5) yes.push(start + Number(id));
@@ -189,25 +150,16 @@ export async function reviewEmailFacts(
     "emails",
     EMAIL_QUESTION,
   );
-  if (!stating) return unchecked;
+  if (!stating) return { factCheck: "not run" };
   if (!stating.length) return undefined;
-  // The sentences of the emails the judge doubted, each read on its own, so the answer names them.
-  const kept = new Set(
-    (Array.isArray(args.recruiter_kept) ? args.recruiter_kept : [])
-      .filter((item): item is string => typeof item === "string")
-      .map(normal),
-  );
-  const sentences = [...new Set(stating.flatMap((index) => sentencesOf(emails[index]!)))].filter(
-    (sentence) => !kept.has(normal(sentence)),
-  );
+  const sentences = [...new Set(stating.flatMap((index) => sentencesOf(emails[index]!)))];
   const unsupported = await ask(
     sentences.map((text, index) => ({ n: index + 1, text })),
     "sentences",
     SENTENCE_QUESTION,
   );
-  if (!unsupported) return unchecked;
-  if (!unsupported.length) return undefined;
-  return `Nothing was sent: checked against the role's brief, its job post, the client company's context and the recruiter's own words, these sentences state something none of them says: ${unsupported
-    .map((index) => JSON.stringify(sentences[index]))
-    .join("; ")}.`;
+  if (!unsupported) return { factCheck: "not run" };
+  return unsupported.length
+    ? { noRecordFor: unsupported.map((index) => sentences[index]!) }
+    : undefined;
 }
