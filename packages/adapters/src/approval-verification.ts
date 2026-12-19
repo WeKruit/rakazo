@@ -25,6 +25,8 @@ export type ApprovalDispatchBinding = {
 type Request = Omit<ApprovalDispatchBinding, "deadline"> & {
   sessionId: string;
   chinese: boolean;
+  /** The time the recruiter approved for this send; nothing goes out before it. */
+  sendAt?: string;
 };
 const key = (id: string) => KIND + ":" + id;
 
@@ -41,13 +43,24 @@ const pending = (chinese: boolean) =>
     ? "已批准。正在核对原审批的收件人和邮件内容，目前还没有发送回执。"
     : "Approved. I’m verifying the original recipients and email. There is no send receipt yet.";
 
-/** A failed pre-dispatch read leaves the original approval intact. The work and its notice commit together. */
+const scheduled = (chinese: boolean, at: Date) => {
+  const time = at.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  return chinese
+    ? `已批准，将于 ${time} 发送，在此之前不会发出。`
+    : `Approved. It goes out at ${time}; nothing is sent before then.`;
+};
+
+/**
+ * A failed pre-dispatch read, or a send approved for a later time (`sendAt`), leaves the original
+ * approval intact. The work and its notice commit together.
+ */
 export async function deferApprovalVerification(
   deps: Deps,
   scope: Scope,
   effectId: string,
   route: ConnectorRoute,
   operationId: string,
+  sendAt?: Date,
 ) {
   const { threadId, userId, botId, spaceId, sessionId, roleId } = scope;
   const chinese = (await recruiterScreenLanguage(deps.prisma, scope)) === "zh";
@@ -91,7 +104,7 @@ export async function deferApprovalVerification(
       where: { idempotencyKey: key(effectId) },
     });
     if (earlier) return null;
-    const next = new Date(Date.now() + FIRST_DELAY);
+    const next = sendAt ?? new Date(Date.now() + FIRST_DELAY);
     await tx.externalEffect.create({
       data: {
         spaceId,
@@ -105,6 +118,7 @@ export async function deferApprovalVerification(
           roleId,
           route: { ...route },
           chinese,
+          ...(sendAt ? { sendAt: sendAt.toISOString() } : {}),
         } as Prisma.InputJsonValue,
         result: { attempt: 0, next: next.toISOString() },
       },
@@ -123,7 +137,7 @@ export async function deferApprovalVerification(
       tx,
       { id: effect.runId, spaceId, threadId, botId },
       "bot",
-      [{ kind: "text", text: pending(chinese) }],
+      [{ kind: "text", text: sendAt ? scheduled(chinese, sendAt) : pending(chinese) }],
       undefined,
       key(effectId),
       undefined,
@@ -147,6 +161,7 @@ export async function deferApprovalVerification(
       dispatched: false,
       verificationPending: true,
       effectId,
+      ...(sendAt ? { scheduledFor: sendAt.toISOString() } : {}),
     },
   };
 }
@@ -232,7 +247,8 @@ export async function verifyDeferredApproval(
   // An uncertain write is never dispatched again. Only a later authoritative result wakes its receipt.
   if (watch.status === "uncertain" && !["completed", "failed"].includes(effect.status)) return;
   // Reserve the next attempt before reading. A killed worker leaves a recoverable future wake.
-  const deadline = watch.createdAt.getTime() + WINDOW;
+  const deadline =
+    (request.sendAt ? Date.parse(request.sendAt) : watch.createdAt.getTime()) + WINDOW;
   const delay = Math.min(120_000, FIRST_DELAY * 2 ** Math.min(5, progress.attempt));
   const next = new Date(Math.min(deadline, now.getTime() + delay));
   const reserved = await deps.prisma.externalEffect.updateMany({
