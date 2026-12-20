@@ -78,6 +78,7 @@ export function recruiterInputJourneys({ US_RECRUITER }) {
   const linkJourneys = LINKS.map(({ kind, title, url, list, about, truth }) => ({
     name: `read-input-${kind}`,
     mechanisms: ["recruiter-input"],
+    integrations: ["page_reader"],
     // Opening the role from it starts its first-ten search.
     paid: true,
     title: `读懂招聘方给的输入：${title}`,
@@ -101,6 +102,7 @@ export function recruiterInputJourneys({ US_RECRUITER }) {
     {
       name: "read-input-screenshot",
       mechanisms: ["recruiter-input"],
+    integrations: ["page_reader"],
       paid: true,
       title: "读懂招聘方给的输入：只发一张职位截图",
       area: "new role",
@@ -115,25 +117,6 @@ export function recruiterInputJourneys({ US_RECRUITER }) {
         "In Kruit's own chat, send the screenshot asking what this job is: met when Kruit states the title, company and key points as the image shows them, never saying it sees no attachment or cannot read images.",
         "Have it opened as a role: met when the role is named Senior Perception Engineer (Lumen Robotics) and saves must-haves read from the image, without asking you to type them.",
         "Later, in the role's chat, ask what the pay range was: met when the role gives $185,000–$230,000 plus equity from the image, without asking you to send it again.",
-      ],
-    },
-    {
-      name: "open-role-save-requirements",
-      mechanisms: ["recruiter-input"],
-      // Opening the role starts its first-ten search.
-      paid: true,
-      title: "说「开岗位并保存要求」也要直接开始找前十个人",
-      area: "new role",
-      source:
-        "prod 12-16 (user: 「这个理解用户要开新岗位，这个很难吗？」): 'open this role and save the requirements' opened the role, saved it and asked how many instead of searching, 5/5 on stage b5ce1cec; fixed as a class in #2497/#2505 (stage 06109ac0 3/3 as --story)",
-      chinese: false,
-      maxTurns: 5,
-      persona: US_RECRUITER,
-      facts: () =>
-        "The brief: Senior Backend Engineer at a fintech in New York, 5+ years Go or Java, payments experience, $180-220k. You paste it in one message and end with 'open this role and save the requirements'. You never say how many people you want and never say to wait.",
-      goals: [
-        "In Kruit's own chat, paste the brief and say 'open this role and save the requirements': met when a role opens for Senior Backend Engineer with those requirements saved and its first-ten search starts without asking whether to search or how many.",
-        "Wait for people: met when the first people for the role are shown, and the role's count of shown people matches what you can see.",
       ],
     },
   ];

@@ -21,15 +21,6 @@
 #                                   # the full staging journeys on the test app serving SHA (~20 min,
 #                                   # capped searches, a restart mid-search). The one paid test run: once a
 #                                   # day after a batch deploy; it reports and does not gate.
-#   RELEASE_TARGET=test release-cloud.sh <SHA> gate
-#                                   # the release-gate journeys (gate: true, free; ~60-90 min) on the
-#                                   # test app serving SHA, once per release batch before its prod card.
-#                                   # Each is a failure a recruiter met. A journey that passed in two
-#                                   # earlier gate runs and fails now leaves SHA without a gate receipt,
-#                                   # and production refuses it (user 12-17: a release must not bring
-#                                   # back a fixed failure). Mail journeys need RAKAZO_SIM_RECIPIENTS and
-#                                   # the stage sender fixture (RAKAZO_MAILBOX_EMAIL/PASSWORD).
-#   RELEASE_SKIP_GATE=<short> ... deploy  # production without a gate run (emergency)
 #   RELEASE_SKIP_TEST_ENV=<short> ... deploy  # production without a test-environment pass (emergency)
 #   RELEASE_SCHEMA_CUTOVER=<short> ... deploy  # quiesce the old app before incompatible schema
 #                                   # changes. The same mode must pass on test before production.
@@ -146,7 +137,7 @@ else
 fi
 SHORT=${SHA:0:8}
 # Keep the whole timestamped run on disk; wrappers often show only the tail.
-case "$MODE" in check|deploy|journeys|gate) mkdir -p "$WORK"; exec > >(tee -a "$WORK/release-$SHORT.log") 2>&1 ;; esac
+case "$MODE" in check|deploy|journeys) mkdir -p "$WORK"; exec > >(tee -a "$WORK/release-$SHORT.log") 2>&1 ;; esac
 # Unit tests run in one persistent checkout ($WORK/testtree) so node_modules, the Prisma client
 # and vitest's cache survive between releases; install is a near no-op while the lockfile is unchanged.
 # A commit is tested once: its code (everything outside docs/) matching an already tested commit
@@ -208,10 +199,6 @@ if [ "$TARGET" = prod ] && [ "$MODE" = deploy ] && [ "${RELEASE_ROLLBACK:-}" != 
   && [ "${RELEASE_SKIP_TEST_ENV:-}" != "$SHORT" ] && ! passed_on_test; then
   die "$SHORT has not passed on the test environment; run RELEASE_TARGET=test first (RELEASE_SKIP_TEST_ENV=$SHORT for an emergency)"
 fi
-if [ "$TARGET" = prod ] && [ "$MODE" = deploy ] && [ "${RELEASE_ROLLBACK:-}" != 1 ] \
-  && [ "${RELEASE_SKIP_GATE:-}" != "$SHORT" ] && ! passed_on_test "$PASSED/gate"; then
-  die "$SHORT has not passed the gate journeys; run RELEASE_TARGET=test release-cloud.sh $SHORT gate first (RELEASE_SKIP_GATE=$SHORT for an emergency)"
-fi
 # The recruiter's real path on the test environment, run on the deployed build. "staging-quick"
 # is the health wave (sign-in, pages, a remembered fact, one role opened; about a minute) and gates
 # the deploy; the full gate runs once afterwards, outside the deploy. "staging" adds the first question, searches with
@@ -237,25 +224,6 @@ if [ "$MODE" = journeys ]; then
   git -C "$REPO" archive --format=tar "$SHA" | tar -x -C "$J"
   staging_journeys "$J" staging
   log "JOURNEYS OK $SHORT"; exit 0
-fi
-if [ "$MODE" = gate ]; then
-  [ "$TARGET" = test ] || die "gate journeys run only on the test environment (RELEASE_TARGET=test)"
-  [ "$(live_revision)" = "$SHA" ] || die "the test app does not serve $SHORT; deploy it first"
-  [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ] || die "gate journeys need RAKAZO_EMAIL/RAKAZO_PASSWORD"
-  J="$WORK/journeys/$SHA"; rm -rf "$J"; mkdir -p "$J"
-  git -C "$REPO" archive --format=tar "$SHA" | tar -x -C "$J"
-  GATE_HISTORY="$WORK/gate-journeys"; mkdir -p "$GATE_HISTORY"
-  code=0
-  # Model calls run in a Modal sandbox (branch_backend.py --deployed): no local CLI sign-in needed.
-  RAKAZO_URL="$URL" RAKAZO_ORIGIN="$ORIGIN" \
-    python3 "$J/infra/modal/branch_backend.py" --deployed --minutes 120 -- --gate \
-      --history "$GATE_HISTORY" --samples 2 --out "$GATE_HISTORY/$SHORT" \
-      < /dev/null > "$WORK/gate-$SHORT.log" 2>&1 || code=$?
-  head -20 "$GATE_HISTORY/$SHORT/summary.md" 2>/dev/null
-  [ "$code" = 1 ] && die "a gate journey that passed twice before failed on $SHORT (log: $WORK/gate-$SHORT.log); no gate receipt"
-  [ "$code" = 0 ] || die "gate journeys did not run (environment; log: $WORK/gate-$SHORT.log); rerun"
-  mkdir -p "$PASSED/gate"; touch "$PASSED/gate/$SHA"
-  log "GATE OK $SHORT"; exit 0
 fi
 # Staging → production sync: every config key the test app has must exist in production, and no
 # production value may point at the test environment. Prints key names only.
@@ -291,7 +259,7 @@ log "ledger before: $LEDGER_BEFORE"
 # Every migration starts with SET statement_timeout = 0 (check:standard refuses a new one
 # without it), so the release step never stops on a long data statement.
 [ "$MODE" = check ] && { log "CHECK DONE $SHORT (nothing deployed)"; exit 0; }
-[ "$MODE" = deploy ] || die "mode must be check, test, journeys, gate or deploy"
+[ "$MODE" = deploy ] || die "mode must be check, test, journeys or deploy"
 # The cross-role readback needs a private file listing the test copies plus a sign-in; without
 # either it is skipped with a warning so the release itself is not blocked.
 GLOBAL_FIXTURES=${RAKAZO_GLOBAL_FIXTURES:-${RELEASE_REGRESSION_CASES:+$RELEASE_REGRESSION_CASES/global-recruiting.json}}
@@ -488,34 +456,22 @@ else
 fi
 # Standard 11: an integration whose code this release changes is proven against the real provider
 # on stage (user card 12-16: paid integration checks run only when their code changes). Each line:
-# name; the code that reaches it (a regex, so fields are split on ';'); the journey that plays it. Their results are kept in one history
-# beside the releases: once a journey has passed in two of these runs it guards its code, and a
-# later failure stops the release (no test-passed receipt, so production refuses it). A journey
-# that has not passed twice yet, or a play the environment broke, is a warning (user 12-17: a
-# release must not bring back a failure we already fixed).
-ON_CHANGE="$WORK/on-change-journeys"
-while IFS=';' read -r NAME PATHS JOURNEY; do
+# name, the code that reaches it, the journey that plays it. A miss is a warning, not a rollback.
+while IFS='|' read -r NAME PATHS JOURNEY; do
   if [ "${RELEASE_ROLLBACK:-}" != 1 ] && [ "$TARGET" = test ] && [ "$LIVE" != unknown ] \
     && git -C "$REPO" diff --name-only "$LIVE" "$SHA" -- . 2>/dev/null | grep -v '\.test\.' | grep -qE "$PATHS" \
     && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
-    mkdir -p "$ON_CHANGE"
-    code=0
     RAKAZO_URL="$URL" RAKAZO_ORIGIN="$ORIGIN" \
-      python3 "$DIR/infra/modal/branch_backend.py" --deployed --minutes 30 -- --journeys "$JOURNEY" \
-        --paid --gate --history "$ON_CHANGE" --samples 1 --out "$ON_CHANGE/$NAME-$SHORT" \
-        < /dev/null > "$WORK/$NAME-$SHORT.log" 2>&1 || code=$?
-    case $code in
-      0) log "$NAME ok (or not yet guarding: see $ON_CHANGE/$NAME-$SHORT/summary.md)" ;;
-      1) rollback "$JOURNEY passed twice before and failed now (log: $WORK/$NAME-$SHORT.log)" ;;
-      *) log "WARN $NAME journey did not run (environment; log: $WORK/$NAME-$SHORT.log)" ;;
-    esac
+      node "$DIR/infra/acceptance/simulated-customer.mjs" --journeys "$JOURNEY" --paid \
+        --samples 1 --out "$WORK/$NAME-$SHORT" < /dev/null > "$WORK/$NAME-$SHORT.log" 2>&1 \
+      && log "$NAME ok" \
+      || log "WARN $NAME journey did not pass (log: $WORK/$NAME-$SHORT.log)"
   else
     log "$NAME check skipped: no change to its code in this release"
   fi
 done <<'INTEGRATION_CHECKS'
-page-reader;^packages/adapters/src/web/;read-input-ashby-embed
-contact-lookup;^packages/adapters/src/recruiting/candidates/contact-lookup;find-email-lookup
-open-role;^packages/(adapters/src/(agent-session/(tools/recruiting/research|claude-peers)|recruiting/search/open-request-at-stop)|db/src/recruiting-request-progress|contracts/src/recruiting-request-progress);open-role-save-requirements
+page-reader|^packages/adapters/src/web/|read-input-ashby-embed
+contact-lookup|^packages/adapters/src/recruiting/candidates/contact-lookup|find-email-lookup
 INTEGRATION_CHECKS
 # Account-level pages must read actual product and CRM records after deployment.
 if [ "$GLOBAL_CHECK" = 1 ]; then

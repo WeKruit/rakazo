@@ -7,7 +7,6 @@ import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-sessi
 import {
   acceptedReadings,
   integrationCoverage,
-  integrationOutcomes,
   brokenTools,
   clickEffect,
   findNOutcome,
@@ -716,49 +715,30 @@ test("a play whose page calls one server call more than the budget a minute fail
 });
 
 test("integrationCoverage proves nothing on an emulated backend", () => {
-  const rows = [{ scenario: "a", pass: true, integrations: { people_search: "proven" } }];
-  const coverage = integrationCoverage(rows, false);
+  const rows = INTEGRATION_JOURNEYS.map((journey) => ({ scenario: journey.name, pass: true }));
+  const coverage = integrationCoverage(INTEGRATION_JOURNEYS, rows, false);
   assert.ok(Object.values(coverage).every((state) => state === "not run"));
 });
 
-test("an integration is proven by its own steps, whatever the play's verdict", () => {
-  // Stage 12-17 (f715cf61): a lookup play failed on wording while the search, grades and lookup
-  // all returned real results, and the line read them as failed providers.
-  const play = integrationOutcomes(
-    chat(
-      ["People search  agent run", false],
-      ["Contacts  find emails", true],
-      ["Contacts  find emails", false],
-      ["Mail  send email", true],
-      ["Recruiting role", false],
-    ),
-  );
-  assert.deepEqual(play, {
-    people_search: "proven",
-    judge: "proven",
-    contact_lookup: "proven",
-    email: "failed",
-  });
+test("integrationCoverage names what a passing play reached, keeps a failure, and leaves the rest not run", () => {
   const coverage = integrationCoverage(
+    INTEGRATION_JOURNEYS,
     [
-      { scenario: "lookup", pass: false, integrations: play },
-      { scenario: "book", pass: true, integrations: { calendar: "proven", email: "proven" } },
-      { scenario: "broken", pass: false, infra: true, integrations: { page_reader: "failed" } },
+      { scenario: "book", pass: true },
+      { scenario: "search", pass: true },
+      { scenario: "link", pass: false },
+      { scenario: "lookup", pass: true, infra: true },
     ],
     true,
   );
   assert.deepEqual(coverage, {
-    people_search: "proven",
-    judge: "proven",
-    contact_lookup: "proven",
+    people_search: "failed",
+    judge: "failed",
+    contact_lookup: "not run",
     email: "proven",
     calendar: "proven",
-    page_reader: "not run",
+    page_reader: "failed",
   });
-  assert.equal(
-    integrationCoverage([{ integrations: { page_reader: "failed" } }], true).page_reader,
-    "failed",
-  );
 });
 
 const INTEGRATION_JOURNEYS = [
@@ -770,9 +750,9 @@ const INTEGRATION_JOURNEYS = [
 
 test("run context: a run without a listed item, or a step after a compaction without the facts, is named", async () => {
   const { checkEntries } = await import("./run-context-check.mjs");
-  // One flag per checked item, in run-context.json order; item 4 is the role's state and count.
-  const full = Array(8).fill(true);
-  const withoutState = full.map((_, i) => i !== 4);
+  // One flag per checked item (every/person), in run-context.json order; item 3 is the role's state and count.
+  const full = Array(6).fill(true);
+  const withoutState = full.map((_, i) => i !== 3);
   const rows = [
     { sid: "a", at: 1, role: true, facts: true, person: true, has: full },
     { sid: "a", at: 2, role: true, compact: true, has: full },

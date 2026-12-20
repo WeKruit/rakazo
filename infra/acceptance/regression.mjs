@@ -701,9 +701,8 @@ async function cleanUp() {
 }
 
 // Standard 11: the outside services this gate proved against the real providers. The simulated
-// journeys record theirs from their tool steps; a passing paid search case proves the people
-// search and its judge, and the contacts case the contact lookup. A failing case proves nothing
-// either way (it may fail on wording), so it leaves the state as the journeys recorded it.
+// journeys record theirs; a passing paid search case proves the people search and its judge, and
+// the contacts case the contact lookup. Anything unproven is listed as not run, never as a pass.
 const CASE_INTEGRATIONS = {
   progress: ["people_search", "judge"],
   midwork: ["people_search", "judge"],
@@ -719,7 +718,7 @@ function integrationLines() {
   );
   for (const result of results)
     for (const name of CASE_INTEGRATIONS[result.name] ?? [])
-      if (result.pass) coverage[name] = "proven";
+      if (coverage[name] !== "failed") coverage[name] = result.pass ? "proven" : "failed";
   return ["", `Real integrations: ${INTEGRATIONS.map((name) => `${name} ${coverage[name]}`).join(" · ")}`];
 }
 const defined = new Map();
