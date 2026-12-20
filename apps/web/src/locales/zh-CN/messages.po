@@ -7399,20 +7399,6 @@ msgstr "签证担保"
 msgid "What the company does"
 msgstr "公司做什么"
 
-msgid "Initial email · Draft"
-msgstr "第一封邮件 · 草稿"
-
-msgid "Follow-up email {stepIndex} · Draft"
-msgstr "跟进邮件 {stepIndex} · 草稿"
-
-msgid "Follow-up email {index}"
-msgstr "跟进邮件 {index}"
-
-msgid "Select times"
-msgstr "选择时间"
-
-msgid "Customize invite"
-msgstr "编辑邀请"
 #: src/pages/shell/KruitWelcome.tsx
 msgid "Paste a job description to start"
 msgstr "贴入职位描述即可开始"
@@ -7448,3 +7434,17 @@ msgstr "还没有面试。"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "No roles yet. Paste a job description in Kruit to start one."
 msgstr "还没有岗位。在 Kruit 里贴一个职位描述就能开始。"
+msgid "Initial email · Draft"
+msgstr "第一封邮件 · 草稿"
+
+msgid "Follow-up email {stepIndex} · Draft"
+msgstr "跟进邮件 {stepIndex} · 草稿"
+
+msgid "Follow-up email {index}"
+msgstr "跟进邮件 {index}"
+
+msgid "Select times"
+msgstr "选择时间"
+
+msgid "Customize invite"
+msgstr "编辑邀请"
