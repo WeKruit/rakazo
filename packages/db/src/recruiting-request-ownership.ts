@@ -157,10 +157,8 @@ export function requestPresentationPeople(
   candidateKeys: readonly string[],
 ) {
   const calibrating = !facts.calibrated || facts.replacementCalibration;
-  if (candidateKeys.some((key) => facts.usedByAnotherRequest.has(key)))
-    throw new RecruitingCalibrationRoundError(
-      "A candidate already credited to an earlier request cannot fill this request.",
-    );
+  // A person counted for an earlier request may be shown again for this one; the count stays
+  // with the request that first had them (no-blocks audit 12-20: this used to refuse the list).
   // The list the agent chose is shown whole: the room before the first-ten review (listRoom) sizes
   // only the system's own posts (user 12-19 18:14: the review is a default, never a precondition).
   return { keys: [...candidateKeys], calibrating };

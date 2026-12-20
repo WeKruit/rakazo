@@ -14,6 +14,7 @@ import {
   type ClaudeCardAnswer,
   claudeRecruitingSpecialists,
   createClaudeToolServer,
+  namedNotFound,
 } from "./claude-tool-server.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
 import { parametersFor } from "./tools/parameters.js";
@@ -841,5 +842,20 @@ describe("listenClaudeTools reconnects", () => {
     } finally {
       await endpoint.close();
     }
+  });
+});
+
+describe("namedNotFound", () => {
+  it("names the tool, operation and ids of a bare not-found refusal, and leaves others as they are", async () => {
+    const bare = namedNotFound("recruiting_notes", { operation: "list", candidateKey: "linkedin:/in/x", text: "hi" }, async () => {
+      throw new Error("Resource not found This is not an outage.");
+    });
+    await expect(bare).rejects.toThrow(
+      'Not found: recruiting_notes list named candidateKey "linkedin:/in/x"',
+    );
+    const named = namedNotFound("send_email", {}, async () => {
+      throw new Error("Nothing was sent: no recipients.");
+    });
+    await expect(named).rejects.toThrow("Nothing was sent: no recipients.");
   });
 });

@@ -2053,7 +2053,6 @@ export async function readRecruitingFeedbackContext(
     expectedRoleRevision?: number;
     sourceRefs: readonly RecruitingSourceRef[];
     candidateKeys?: readonly string[];
-    verifyRoundDirection?: boolean;
   },
 ): Promise<{
   source: RecruitingSourceRef;
@@ -2063,12 +2062,9 @@ export async function readRecruitingFeedbackContext(
   choice?: RecruitingCandidateFeedbackSelection["choice"];
 }> {
   return prisma.$transaction(async (tx) => {
-    const { message, ...result } = await feedbackContextInTransaction(tx, actor, input);
-    if (input.verifyRoundDirection &&
-        (!isNativeHumanMessage(message) || !MessageBlockSchema.array().parse(message.blocks)
-          .some(block => block.kind === "text" && block.text.includes(input.intent.quote)))) {
-      throw new RecruitingSourceCheckError(result.source.id, "Quote the recruiter's actual next-round instruction from this message.");
-    }
+    // The agent's reading of the recruiter's next-round instruction is taken as given: a quote that
+    // is not verbatim no longer refuses the round (no-blocks audit 12-20).
+    const { message: _message, ...result } = await feedbackContextInTransaction(tx, actor, input);
     return result;
   });
 }
@@ -2280,6 +2276,7 @@ export async function executeNativeRecruitingCandidateDecision(
       context.message,
       input.intent.quote,
       true,
+      "removeFromRole" in input && input.removeFromRole === true,
     );
     const result = {
       feedback: input,
@@ -7565,6 +7562,17 @@ type CalibrationRoundInput = Extract<
   { operation: "calibration_round" }
 >;
 
+const NAMED_PERSON_PREFIX = "person:";
+const slug = (text: string) =>
+  text.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+/** The key of a person known only by name (and company). */
+function namedPersonKey(name?: string, company?: string) {
+  const who = name && slug(name);
+  if (!who) return undefined;
+  const where = company && slug(company);
+  return `${NAMED_PERSON_PREFIX}${who}${where ? `@${where}` : ""}`;
+}
+
 export async function saveRecruiterSuppliedContact(
   prisma: PrismaClient,
   actor: Actor,
@@ -7607,7 +7615,10 @@ export async function saveRecruiterSuppliedContact(
     // The LinkedIn profile is the person's identity across roles (P7), so a link alone saves them.
     const linkedin = input.linkedinUrl === undefined ? undefined : recruitingLinkedinPersonKey(input.linkedinUrl);
     if (linkedin === null) throw new Error("linkedinUrl must be a LinkedIn profile link (linkedin.com/in/...).");
-    if (!email && !linkedin) throw new Error("Give the person's email, LinkedIn profile link, or both.");
+    // A person can be saved from only their name (a screenshot, a file, the recruiter's words):
+    // the key names them until a LinkedIn link or email is saved for them (user 12-20).
+    const byName = !email && !linkedin ? namedPersonKey(input.name, input.company) : undefined;
+    if (!email && !linkedin && !byName) throw new Error("Give the person's name, email or LinkedIn profile link.");
     const named =
       input.candidateKey &&
       (await tx.recruitingCandidate.findUnique({
@@ -7631,7 +7642,16 @@ export async function saveRecruiterSuppliedContact(
     let candidateKey = named
       ? named.candidateKey
       : (matches.find((match) => match.candidateKey === linkedin) ?? matches[0])?.candidateKey ??
-        linkedin ?? `contact:${email}`;
+        linkedin ?? (email ? `contact:${email}` : byName!);
+    // A person saved by name takes the identity found for them later, when no one holds it yet.
+    const found = linkedin ?? (email ? `contact:${email}` : undefined);
+    if (named && candidateKey.startsWith(NAMED_PERSON_PREFIX) && found && !matches.length) {
+      await tx.recruitingCandidate.update({
+        where: { roleId_candidateKey: { roleId: role.id, candidateKey } },
+        data: { candidateKey: found },
+      });
+      candidateKey = found;
+    }
     if (named) {
       // An address already filed under someone else in this role is an identity question.
       if (matches.some((match) => match.candidateKey !== named.candidateKey))
@@ -7654,10 +7674,11 @@ export async function saveRecruiterSuppliedContact(
     await tx.recruitingCandidate.upsert({
       where: { roleId_candidateKey: { roleId: role.id, candidateKey } },
       create: { roleId: role.id, candidateKey, contactName: input.name, contactEmail: email },
-      update: { ...(input.name ? { contactName: input.name } : {}), ...(email ? { contactEmail: email } : {}) },
+      update: { removedAt: null, ...(input.name ? { contactName: input.name } : {}), ...(email ? { contactEmail: email } : {}) },
     });
     const result = {
       roleId: role.id, candidateKey, ...(email ? { email } : {}), sourceMessageId: source.id,
+      ...(byName ? { savedByNameOnly: true } : {}),
       ...(linkedin ? { linkedinUrl: `https://www.linkedin.com${linkedin.slice("linkedin:".length)}` } : {}),
     };
     await tx.externalEffect.update({
