@@ -587,3 +587,51 @@ describe("a reply's send through the runner", () => {
     expect(reads).toEqual([]);
   });
 });
+
+describe("the one email send", () => {
+  it("adds its people only when the recruiter confirms the card", async () => {
+    // Stage f2551dea: a cancelled card's eleven people stayed in the role's sending and shortlist.
+    const { sendEmailDefinition } = await import("./send-email.js");
+    const ran: string[] = [];
+    const prepared: Record<string, unknown>[] = [];
+    const dispatched: unknown[] = [];
+    const activate = {
+      name: "send_email",
+      description: "",
+      parameters: {},
+      effect: "send",
+      prepareSend: async (args: Record<string, unknown>) => {
+        prepared.push(args);
+        return { request: args, card: { title: "", recipients: [], content: "" } };
+      },
+      dispatch: async (request: unknown) => {
+        dispatched.push(request);
+        return { result: { sent: true } };
+      },
+    } as never;
+    const people = tool("native_instantly_add_shortlist_leads", {
+      inputSchema: { type: "object", properties: { candidates: { type: "array" } } },
+    });
+    const definition = sendEmailDefinition(
+      { prisma: { recruitingCandidate: { findMany: async () => [] } } } as never,
+      activate,
+      { activate: tool("native_instantly_activate_campaign"), addPeople: people },
+      async (_step, args, call) => {
+        ran.push(`${call.invocationId}:${JSON.stringify(args)}`);
+        return {};
+      },
+      async (_step, args) => (args.dry_run ? { wouldAdd: [{ email: "cy@x.test", first_name: "Cy" }] } : undefined),
+    );
+    const call = { invocationId: "inv", scope: { roleId: "role-1" } } as never;
+    const candidate = { candidate_key: "cy", email: "cy@x.test", first_name: "Cy" };
+    await definition.prepareSend({ people: [candidate] }, call);
+    expect(ran).toEqual([]);
+    expect(prepared[0]).toMatchObject({
+      recipients: ["cy@x.test"],
+      adding: [{ email: "cy@x.test", first_name: "Cy" }],
+    });
+    await definition.dispatch(prepared[0] as never, call, "effect-1");
+    expect(ran).toEqual([`inv:people:${JSON.stringify({ candidates: [candidate] })}`]);
+    expect(dispatched).toEqual([{ recipients: ["cy@x.test"] }]);
+  });
+});

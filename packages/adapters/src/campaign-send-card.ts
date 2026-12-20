@@ -4,6 +4,7 @@ import {
   describeCampaignActivation,
   EMPTY_ACTIVATION_DISPLAY,
   type InstantlyActivationDisplay,
+  type Person,
   readRoleCampaignBinding,
 } from "./instantly-native-writes.js";
 
@@ -74,6 +75,13 @@ export async function describeSend(input: {
           ? args.recipients.filter((entry): entry is string => typeof entry === "string")
           : undefined,
         args.send_now === true,
+        // People this card adds once confirmed (send_email): shown as recipients, not yet added.
+        Array.isArray(args.adding)
+          ? args.adding.filter(
+              (entry): entry is Person =>
+                typeof object(entry)?.email === "string",
+            )
+          : [],
       )
     : { ...EMPTY_ACTIVATION_DISPLAY, mailbox: eaccount };
   // A time the recruiter named for this send is its send time (P17: recipient, content and time).
