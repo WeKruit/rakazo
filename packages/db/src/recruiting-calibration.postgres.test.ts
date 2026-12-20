@@ -6,7 +6,8 @@ import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import * as recruiting from "./index.js";
 import { calibrationRoundView } from "./recruiting.js";
-import { createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce } from "./messages.js";
+import { setCandidateDecisionInTransaction } from "./recruiting-role-decisions.js";
+import { createThreadMessageInTransaction, humanMessageInclude, nativeRecruiterDeliveryKey, roleSourceNonce } from "./messages.js";
 
 /** Contacts reads the account's read model; in production the job queue rebuilds it. */
 async function listBuilt(
@@ -257,6 +258,41 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     });
     const people = await recruiting.readRolePeople(prisma, actor, roleId);
     expect(people.get(linked.candidateKey)?.kind).toBe("contact");
+    await prisma.recruitingCandidate.deleteMany({ where: { roleId, candidateKey: linked.candidateKey } });
+  });
+
+  // User 12-20: a person read from a screenshot ("Priya Raman, Runway") had no link or email and
+  // could not be saved; a person also could not be taken off a role.
+  it("saves a person by name alone, keeps them when their link is found, and takes them off the role and back", async () => {
+    const sourceMessageId = await liveRun("Add the person in this screenshot to the role.");
+    const save = async (input: { name?: string; company?: string; linkedinUrl?: string; candidateKey?: string }) => {
+      const request = { operation: "save_contact" as const, sourceMessageId, ...input };
+      const effect = await prisma.externalEffect.create({
+        data: { spaceId, runId, kind: "recruiting_research", idempotencyKey: crypto.randomUUID(), status: "executing", request },
+      });
+      return recruiting.saveRecruiterSuppliedContact(prisma, actor, runId, effect.id, request) as Promise<{ candidateKey: string }>;
+    };
+    const byName = await save({ name: "Priya Raman", company: "Runway" });
+    expect(byName).toMatchObject({ candidateKey: "person:priya-raman@runway", savedByNameOnly: true });
+    const listed = async () => (await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 50 })).items;
+    expect((await listed()).find((row) => row.name === "Priya Raman")).toBeTruthy();
+    const linked = await save({ candidateKey: byName.candidateKey, linkedinUrl: "https://www.linkedin.com/in/priya-raman-ml" });
+    expect(linked).toMatchObject({ candidateKey: "linkedin:/in/priya-raman-ml" });
+    expect(await prisma.recruitingCandidate.count({ where: { roleId, contactName: "Priya Raman" } })).toBe(1);
+    // Taken off the role on the recruiter's word: off its lists, kept as a decision.
+    const human = await prisma.message.findUniqueOrThrow({ where: { id: sourceMessageId }, include: humanMessageInclude });
+    await prisma.$transaction((tx) => setCandidateDecisionInTransaction(
+      tx, actor, roleId, [linked.candidateKey], [{ candidateKey: linked.candidateKey, expectedRevision: 0 }],
+      "pass", human, "take her off this role", false, true));
+    expect((await listed()).some((row) => row.candidateKey === linked.candidateKey)).toBe(false);
+    const written = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId, role: "user", blocks: [{ kind: "text", text: "Put her back." }],
+    }));
+    const later = await prisma.message.findUniqueOrThrow({ where: { id: written.id }, include: humanMessageInclude });
+    await prisma.$transaction((tx) => setCandidateDecisionInTransaction(
+      tx, actor, roleId, [linked.candidateKey], [{ candidateKey: linked.candidateKey, expectedRevision: 1 }],
+      "resume", later, "put her back", false));
+    expect((await listed()).some((row) => row.candidateKey === linked.candidateKey)).toBe(true);
     await prisma.recruitingCandidate.deleteMany({ where: { roleId, candidateKey: linked.candidateKey } });
   });
 
