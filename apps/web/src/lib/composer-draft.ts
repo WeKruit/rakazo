@@ -25,7 +25,7 @@ export function settleComposerDraftSubmission(
 ): void {
   if (pendingSubmissions.get(threadKey) !== submission) return;
   pendingSubmissions.delete(threadKey);
-  if (!accepted || readComposerDraft(threadKey) !== submission.text) return;
+  if (!accepted || storedDraft(threadKey) !== submission.text) return;
   writeComposerDraft(threadKey, "");
   for (const listener of acceptedListeners.get(threadKey) ?? []) listener(submission.text);
 }
@@ -60,10 +60,21 @@ export function composerDraftStorageKey(threadKey: string): string {
   return `${COMPOSER_DRAFT_STORAGE_PREFIX}${threadKey}`;
 }
 
+/**
+ * The draft a composer opens with. A message still being sent is not a draft: another view of the
+ * same conversation that opens meanwhile starts empty (Noah 12-19: the side chat showed the
+ * message again, he added to it and sent it twice). A refused send stays stored for the
+ * composer that sent it and the next one to open.
+ */
 export function readComposerDraft(
   threadKey: string,
   storage: DraftStorage | null = getLocalStorage(),
 ): string {
+  const stored = storedDraft(threadKey, storage);
+  return pendingSubmissions.get(threadKey)?.text === stored ? "" : stored;
+}
+
+function storedDraft(threadKey: string, storage: DraftStorage | null = getLocalStorage()): string {
   if (!storage || !threadKey) return "";
   try {
     return storage.getItem(composerDraftStorageKey(threadKey)) ?? "";
@@ -279,12 +290,14 @@ export function listStartedDrafts(
     if (key.startsWith("review:")) {
       const parts = after(key, "review:");
       const marks = record?.marks && typeof record.marks === "object" ? record.marks : {};
-      const marked = Object.values(marks).filter((mark) => mark && (mark as { mark?: unknown }).mark)
-        .length;
+      const marked = Object.values(marks).filter(
+        (mark) => mark && (mark as { mark?: unknown }).mark,
+      ).length;
       if (parts && marked) drafts.push({ kind: "review", roleId: parts.roleId, marked });
     } else if (key.startsWith("note:new:")) {
       const parts = after(key, "note:new:");
-      if (parts && typeof value === "string" && value.trim()) drafts.push({ kind: "note", ...parts });
+      if (parts && typeof value === "string" && value.trim())
+        drafts.push({ kind: "note", ...parts });
     } else if (key.startsWith("reminder:new:")) {
       const parts = after(key, "reminder:new:");
       if (parts && typeof record?.title === "string" && record.title.trim())

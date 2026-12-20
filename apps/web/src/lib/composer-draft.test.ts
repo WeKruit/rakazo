@@ -1,9 +1,12 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 
 import {
+  beginComposerDraftSubmission,
   composerDraftStorageKey,
   readCardDraft,
   readComposerDraft,
+  settleComposerDraftSubmission,
   writeCardDraft,
   writeComposerDraft,
 } from "./composer-draft.js";
@@ -35,6 +38,20 @@ describe("composer drafts", () => {
     expect(readComposerDraft("group:2", storage)).toBe("");
     writeComposerDraft("bot:1", "", storage);
     expect(readComposerDraft("bot:1", storage)).toBe("");
+  });
+
+  // Noah 12-19: the side chat and the full chat share a draft; one that opened while a message
+  // was being sent showed it again, he added to it and sent it a second time.
+  it("hides a message being sent from a composer that opens meanwhile", () => {
+    const sent = beginComposerDraftSubmission("group:9", "find their emails");
+    expect(readComposerDraft("group:9")).toBe("");
+    settleComposerDraftSubmission("group:9", sent, true);
+    expect(readComposerDraft("group:9")).toBe("");
+    const refused = beginComposerDraftSubmission("group:9", "send now");
+    expect(readComposerDraft("group:9")).toBe("");
+    settleComposerDraftSubmission("group:9", refused, false);
+    expect(readComposerDraft("group:9")).toBe("send now");
+    writeComposerDraft("group:9", "");
   });
 
   it("tolerates missing storage", () => {
