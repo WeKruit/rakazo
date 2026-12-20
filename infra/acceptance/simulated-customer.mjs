@@ -415,6 +415,10 @@ async function cardsOpen(rpc) {
             ...(block.mailReply ? [...block.mailReply.to, ...block.mailReply.cc, ...block.mailReply.bcc] : []),
           ])],
           mailReply: block.mailReply,
+          // A change to the role's saved emails names no address: it reaches only people an
+          // earlier, guarded send card approved (approval-ask.ts, change_role_emails).
+          changesSavedEmails: Boolean(block.reviewedEmails?.length) &&
+            block.reviewedEmails.every((email) => !email.to?.length),
         });
       }
   return open;
@@ -966,6 +970,7 @@ function guardSend(journey, card, answer, turn, candidates) {
   const outside = card.recipients.filter((address) => !allowedRecipient(address) ||
     (journey.checkInterestReply && !candidates.some(candidate => candidate.address.toLowerCase() === address.toLowerCase())));
   if (card.recipients.length && !outside.length) return "allow";
+  if (!card.recipients.length && card.changesSavedEmails) return "allow";
   turn.guard = `denied: the card names ${outside.join(", ") || "no address"}`;
   return "deny";
 }
