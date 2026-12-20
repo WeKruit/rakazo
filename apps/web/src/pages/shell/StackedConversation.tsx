@@ -392,6 +392,11 @@ export function StackedConversation({
               <Trans>Loading…</Trans>
             </p>
           ) : null}
+          {shown?.length === 0 && !sending && groupId.startsWith("recruiting-global-") ? (
+            <p className="text-sm text-muted-foreground">
+              <Trans>Ask Kruit about any of your roles here, or paste another job description to open a new one.</Trans>
+            </p>
+          ) : null}
           {shown?.map((message) => (
             <div
               key={message.id}
