@@ -209,13 +209,13 @@ async function sinceFacts(
  * The open roles' activity for this user: the role of one conversation when `threadId` is a
  * role's conversation, else every open role (at most `limit`, newest first).
  */
-/** Titles of the account's other open roles, each in its own conversation (role run facts). */
-export async function readOtherOpenRoleTitles(
+/** The account's other open roles, each in its own conversation (role run facts). */
+export async function readOtherOpenRoles(
   prisma: Pick<PrismaClient, "thread">,
   actor: Pick<Actor, "spaceId" | "userId">,
   threadId: string,
   limit = 30,
-): Promise<string[]> {
+): Promise<{ id: string; title: string }[]> {
   const own = await prisma.thread.findFirst({
     where: { id: threadId, spaceId: actor.spaceId, userId: actor.userId },
     select: { activeRecruitingRoleId: true },
@@ -231,9 +231,9 @@ export async function readOtherOpenRoleTitles(
     orderBy: { createdAt: "desc" },
     distinct: ["activeRecruitingRoleId"],
     take: limit,
-    select: { activeRecruitingRole: { select: { title: true } } },
+    select: { activeRecruitingRole: { select: { id: true, title: true } } },
   });
-  return threads.flatMap((thread) => (thread.activeRecruitingRole ? [thread.activeRecruitingRole.title] : []));
+  return threads.flatMap((thread) => (thread.activeRecruitingRole ? [thread.activeRecruitingRole] : []));
 }
 
 export async function readRoleActivity(
