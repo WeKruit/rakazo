@@ -36,7 +36,7 @@ import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-ow
 import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
 import { instantlyThreadCorrespondent, receivedInstantlyAnchor } from "./instantly-reply.js";
-import { spreadOverAccountSenders } from "./instantly-sender-rotation.js";
+import { addSendersForToday, spreadOverAccountSenders } from "./instantly-sender-rotation.js";
 import type { SendingToday } from "./instantly-senders.js";
 import {
   adoptAssignedSenders,
@@ -3434,6 +3434,8 @@ async function sendCampaign(
     input.send_now === true,
   );
   if ("refusal" in plan) throw new Error(plan.refusal);
+  if (confirmedSenderRequired)
+    campaign = await addSendersForToday(prisma, rest, context, serverId, campaign, plan.recipients.length);
   // Nobody stopped, on hold or passed is emailed, whatever the card said when it was shown.
   const stops = await outreachStops(
     prisma,
