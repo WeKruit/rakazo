@@ -66,8 +66,9 @@ export async function withEffect(
     });
     throw error;
   }
-  // An atomic write's service wrote its receipt with its records.
-  if (!options.atomic)
-    await call.services.effects.complete(effect.effectId, "succeeded", result as JsonValue);
+  // An atomic write's service wrote its receipt with its records; one whose service settles no
+  // receipt (a client save, a search save) is completed here too, since `complete` only moves a
+  // row still open (prod 12-19/20: 25 such rows stayed "executing" after their runs ended).
+  await call.services.effects.complete(effect.effectId, "succeeded", result as JsonValue);
   return result;
 }

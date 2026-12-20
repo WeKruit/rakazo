@@ -111,7 +111,9 @@ describe("withEffect", () => {
     });
     await withEffect(callWith(effects), "recruiting_role", {}, work, { atomic: rows.store });
     expect(work).toHaveBeenCalled();
-    expect(effects.complete).not.toHaveBeenCalled();
+    // A service that settled its own row leaves nothing open; one that did not (a client save,
+    // prod 12-19) would leave its row "executing" forever. The ledger only moves an open row.
+    expect(effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { saved: true });
   });
 
   it("records a new write under the call's invocation id and completes it with its result", async () => {
@@ -139,14 +141,14 @@ describe("withEffect", () => {
     expect(work).not.toHaveBeenCalled();
   });
 
-  it("runs an atomic write again over a row a crash left executing, and leaves completion to it", async () => {
+  it("runs an atomic write again over a row a crash left executing, and closes it", async () => {
     const effects = ledger({ status: "executing", result: null });
     const work = vi.fn(async () => ({ saved: true }));
     const rows = effectRows();
     await withEffect(callWith(effects), "recruiting_role", {}, work, { atomic: rows.store });
     expect(rows.taken).toEqual([]);
     expect(work).toHaveBeenCalledWith({ effectId: "effect-1", request: {} });
-    expect(effects.complete).not.toHaveBeenCalled();
+    expect(effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { saved: true });
   });
 
   it("marks a refused atomic write failed, since its records rolled back with it", async () => {
