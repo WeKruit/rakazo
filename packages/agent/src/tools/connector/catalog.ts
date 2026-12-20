@@ -27,6 +27,7 @@ import {
 } from "@rakazo/db";
 import { deferApprovalVerification } from "@rakazo/adapters/modules/approval-verification";
 import { calendarEvidenceHash } from "@rakazo/adapters/modules/calendar-approval";
+import { connectorRead } from "@rakazo/adapters/modules/campaign-send-card";
 import { collectLogIds } from "@rakazo/adapters/modules/composio-connector";
 import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
 import { GMAIL_SENT_RECEIPT } from "@rakazo/adapters/modules/gmail-reply-approval";
@@ -762,6 +763,13 @@ export function connectorDefinitions(
             addPeople: sibling("native_instantly_add_shortlist_leads"),
           },
           (step, args, call) => runInternal(deps, step, args, call),
+          async (step, args, call) =>
+            step.route?.toolName
+              ? connectorRead(deps.connector, step.route, effectKey(call.invocationId), {
+                  ...(await deps.context(call.scope, call)),
+                  signal: call.signal,
+                })(step.route.toolName, args)
+              : undefined,
         ),
       );
     }

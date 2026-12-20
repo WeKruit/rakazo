@@ -177,7 +177,6 @@ describe("recruiting feedback", () => {
       runId: trusted.runId,
       sourceMessageId: trusted.sourceMessageId,
       intent: roundIntent,
-      verifyRoundDirection: true,
       sourceRefs: [],
       roleId: "role",
       expectedRoleRevision: 1,

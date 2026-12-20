@@ -788,8 +788,9 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       `This search was stopped by the recruiter (${counted} / ${target} verified in Results).`,
     );
-  if (!remaining && !facts.replacementCalibration)
-    throw new RecruitingDiscoveryDeferred(`Request complete (${counted} / ${target} verified in Results).`);
+  // A search the agent starts goes ahead whatever the count says (no-blocks audit 12-20: a met
+  // target, saved people not yet shown or pending language checks used to refuse it); what
+  // Results already holds comes back as facts beside it.
   if (facts.progress.providerRefusal)
     throw new RecruitingSearchProviderRefusal(facts.progress.providerRefusal, facts.progress);
   if (facts.progress.limit === "account")
@@ -800,9 +801,10 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
     );
+  // allowed-gate: spend-cap — a paid start the provider never confirmed may already be charging.
   if (facts.progress.unconfirmedSearch)
     throw new RecruitingDiscoveryDeferred(
-      "The previous search has no confirmed provider receipt. Reconcile it before starting another.",
+      "The previous paid search's start was never confirmed by the search service, so it may already be running and charging. Its receipt is checked automatically; a new search can start once that check settles it.",
     );
   // A search started before the hard requirements changed no longer serves the request: the
   // search for the new requirements starts now and takes the slot, while the earlier one runs to
@@ -815,28 +817,23 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   const sampleOpen = facts.replacementCalibration
     ? RECRUITING_CALIBRATION_ROUND_SIZE
     : RECRUITING_CALIBRATION_ROUND_SIZE - facts.sampleShown;
-  if (!facts.calibrated && sampleOpen > 0 && facts.availableForCalibration >= sampleOpen)
-    throw new RecruitingDiscoveryDeferred(
-      `Results contains ${facts.availableForCalibration} saved people not yet shown to the recruiter, enough to complete the first ${RECRUITING_CALIBRATION_ROUND_SIZE} (${facts.sampleShown} shown so far).`,
-    );
   const otherSaved = facts.readyToShow - (facts.progress.verifiedAwaitingPresentation ?? 0);
-  if (facts.calibrated && otherSaved >= remaining)
-    throw new RecruitingDiscoveryDeferred(
-      `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
-    );
   const calibrationPlaces = sampleOpen - facts.availableForCalibration;
   // Filling the first ten, a search asks only for the places left in them. Once they are shown, a
   // search the agent starts before their review is its decision (user 12-19 18:14: the first-ten
   // review is a default the agent may use, never a precondition) and asks for the outstanding places.
-  const maxPeople =
+  const places =
     facts.calibrated || facts.awaitingCalibration
       ? outstandingDiscoveryPlaces(facts)
       : Math.min(facts.replacementCalibration ? calibrationPlaces : remaining, calibrationPlaces);
-  if (maxPeople <= 0)
-    throw new RecruitingDiscoveryDeferred(
-      "Saved people have pending language checks that cover the current shortage. Wait for their results before paying for another search.",
-    );
-  return { requestId, target, counted, remaining, stopped, maxPeople, ...(supersedes ? { supersedes } : {}) };
+  // With no open place by the count, the search still runs, for a first round's size unless the
+  // call asks for another number (requestedPeople).
+  const maxPeople = places > 0 ? places : RECRUITING_CALIBRATION_ROUND_SIZE;
+  const savedFacts = {
+    savedNotYetShown: Math.max(0, otherSaved),
+    awaitingLanguageChecks: facts.awaitingLanguageChecks,
+  };
+  return { requestId, target, counted, remaining, stopped, maxPeople, savedFacts, ...(supersedes ? { supersedes } : {}) };
 }
 
 /** The in-flight search's slot key when it was started for older hard requirements. */
@@ -1032,9 +1029,9 @@ export async function setRoleSearchTarget(
   });
   if ("resume" in input) {
     if (!latest) throw new Error("This role has no saved search request.");
+    // The search service's refusal is not the recruiter's decision: the agent may retry it at any
+    // time (no-blocks audit 12-20).
     if (latest.providerRefusedThroughSeq != null) {
-      if (source.seq <= latest.providerRefusedThroughSeq)
-        throw new Error("Resuming after a provider refusal requires a new recruiter instruction.");
       await tx.recruitingSearchRequest.update({
         where: {
           roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: latest.sourceMessageId },
@@ -1073,12 +1070,9 @@ export async function setRoleSearchTarget(
   } else if (latest?.sourceMessageId === key) {
     if (latest.target !== input.asked) {
       // The target recorded as the role opened (recordOpeningRequest) is Kruit's reading of the
-      // same message; the role's own reading replaces it until a list has been shown.
-      const shown = await tx.recruitingCalibrationRound.findFirst({
-        where: { roleId: scope.roleId },
-        select: { round: true },
-      });
-      if (shown) throw new Error("This recruiter message already has a different saved target.");
+      // same message; the role's own reading replaces it.
+      // Also after a list was shown: the agent's newer reading of the same words wins (no-blocks
+      // audit 12-20; this used to refuse).
       await tx.recruitingSearchRequest.update({
         where: { roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: key } },
         data: { target: input.asked },
@@ -1086,7 +1080,9 @@ export async function setRoleSearchTarget(
     }
   } else {
     if (latest && latest.sourceSeq >= source.seq)
-      throw new Error("A later recruiter request is already current.");
+      throw new Error(
+        `This message is older than the role's current request (message ${latest.sourceMessageId}); cite that request or a newer recruiter message as the source.`,
+      );
     // Every request is a role total, so the request, the role page, the chat and Results report one
     // number: "get me to 25" is 25, and "N more" is everyone the role counts now plus N (prod walk
     // 12-13: "get me to 25" after 19 dropped the 19; stage 12-19: "10 more" searches made the page

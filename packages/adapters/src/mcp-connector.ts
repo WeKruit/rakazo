@@ -54,6 +54,7 @@ import { calendarEvidenceHash } from "./calendar-approval.js";
 import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { readBoundedText } from "./connector-http.js";
 import {
+  describeArgumentError,
   providerRefusesConnection,
   providerSignedOut,
   redactConnectorPayload,
@@ -2457,7 +2458,7 @@ export class McpConnector implements ConnectorProvider {
         error instanceof InstantlyRestError
           ? ` ${sanitizeConnectorError(error, redactions)}`
           : error instanceof z.ZodError
-            ? ` Invalid arguments: ${z.prettifyError(error)}`
+            ? ` Invalid arguments: ${describeArgumentError(error)}`
             : error instanceof IsolationError
               ? ` ${scopeRefusal(error)}`
               : error instanceof Error
@@ -2631,7 +2632,7 @@ export class McpConnector implements ConnectorProvider {
     } catch (error) {
       const detail =
         error instanceof z.ZodError
-          ? ` Invalid arguments: ${z.prettifyError(error)}`
+          ? ` Invalid arguments: ${describeArgumentError(error)}`
           : error instanceof IsolationError
             ? ` ${scopeRefusal(error)}`
             : error instanceof Error

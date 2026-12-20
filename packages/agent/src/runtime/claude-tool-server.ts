@@ -150,6 +150,30 @@ export interface ClaudeToolRun {
   ended(name: string, id: string, output: AgentToolResult<unknown>, error: boolean): Promise<void>;
 }
 
+/**
+ * A bare "Resource not found" names nothing the agent can act on (no-blocks audit 12-20: 157 call
+ * sites throw it). The same refusal, with the tool, operation and the ids the call gave.
+ */
+export async function namedNotFound<T>(
+  name: string,
+  args: Record<string, unknown>,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Resource not found")) {
+      const ids = Object.entries(args)
+        .filter(([key, value]) => /(Id|Key|_id|_uuid)s?$/.test(key) && value != null)
+        .map(([key, value]) => `${key} ${JSON.stringify(value)}`)
+        .join(", ");
+      const operation = typeof args.operation === "string" ? ` ${args.operation}` : "";
+      error.message = `Not found: ${name}${operation} named ${ids || "no id"}, and this account has no such record in this conversation's reach (an id that does not exist, was removed, or belongs to another account). Nothing was changed.`;
+    }
+    throw error;
+  }
+}
+
 /** Facts only: why a second card in one step was refused. */
 const ONE_CARD_PER_STEP =
   "Not sent and no card opened: an approval card pauses a step only when it is that step's single tool call, and this step also made another card call.";
@@ -384,7 +408,7 @@ export function createClaudeToolServer(
     const executeAt = Date.now();
     // The tool's database work is named by its tool in db.tx.held.
     const operation = typeof args.operation === "string" ? `:${args.operation}` : "";
-    const result = await runWithLogContext({ "tool.name": `${name}${operation}` }, () => t.execute(
+    const result = await runWithLogContext({ "tool.name": `${name}${operation}` }, () => namedNotFound(name, args, () => t.execute(
       toolId,
       t.prepareArguments ? t.prepareArguments(args) : args,
       () => {},
@@ -417,7 +441,7 @@ export function createClaudeToolServer(
         },
       },
       context,
-    ));
+    )));
     const isError = toolResultError(result) !== undefined;
     // A call the system makes under the turn is no step of the model's: nothing is shown for it.
     if (system) {

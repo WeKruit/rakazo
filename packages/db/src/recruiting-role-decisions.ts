@@ -183,6 +183,7 @@ export async function setCandidateDecisionInTransaction(
   human: SourceMessage,
   quote: string,
   allowRecorded = false,
+  removeFromRole = false,
 ) {
   const { candidates, recorded } = await candidateDecisionTarget(
     tx,
@@ -210,7 +211,13 @@ export async function setCandidateDecisionInTransaction(
   for (const candidate of candidates) {
     const changed = await tx.recruitingCandidate.updateMany({
       where: { roleId, candidateKey: candidate.stateKey, revision: candidate.revision },
-      data: { revision: { increment: 1 }, consideration },
+      data: {
+        revision: { increment: 1 },
+        consideration,
+        // Off the role on the recruiter's word; a resume puts them back (user 12-20).
+        ...(operation === "pass" && removeFromRole ? { removedAt: new Date(), shortlisted: false, shortlistedAt: null } : {}),
+        ...(operation === "resume" ? { removedAt: null } : {}),
+      },
     });
     if (changed.count !== 1) throw new RecruitingConflictError();
   }

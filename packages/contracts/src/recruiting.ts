@@ -749,6 +749,12 @@ export const RecruitingFeedbackInputSchema = z.discriminatedUnion("target", [
       ...ScopedFeedback,
       target: z.literal("candidate"),
       operation: z.enum(["review", "hold", "pass", "resume"]),
+      removeFromRole: z
+        .boolean()
+        .optional()
+        .describe(
+          "With pass: also take these people off the role (its lists, counts and sends); they stay excluded from its searches. resume puts them back.",
+        ),
       fit: z
         .enum(["good_example", "not_fit", "withdrawn"])
         .optional()
@@ -1091,11 +1097,12 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
     operation: z
       .literal("save_contact")
       .describe(
-        "Save one recruiter-supplied email and/or LinkedIn link in this role, new or on a person already saved; a CSV goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey. A LinkedIn link's public profile is then read and graded against this role in the background, as for a person the search found. Does not send or shortlist.",
+        "Save one person in this role from whatever the recruiter gave: an email, a LinkedIn link, or only a name (with their company when known), such as a person read from a screenshot or file; new or on a person already saved; a CSV goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey. A link or email saved later with a by-name person's candidateKey becomes that same person's identity. A LinkedIn link's public profile is then read and graded against this role in the background, as for a person the search found. Does not send or shortlist.",
       ),
     email: z.email().max(320).optional(),
     linkedinUrl: z.string().trim().min(1).max(500).optional(),
     name: z.string().trim().min(1).max(300).optional(),
+    company: z.string().trim().min(1).max(300).optional().describe("Their current company, for a person saved by name."),
     candidateKey: RecruitingId.optional().describe(
       "The saved person in this role the recruiter gave this address for. Omit for a new contact.",
     ),

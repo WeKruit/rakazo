@@ -12,7 +12,7 @@ import type { McpServer, PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
 import { z } from "zod";
 import { readBoundedText } from "./connector-http.js";
-import { sanitizeConnectorError, scopeRefusal } from "./connector-safety.js";
+import { describeArgumentError, sanitizeConnectorError, scopeRefusal } from "./connector-safety.js";
 import { GmailAnswerError, gmailDispatchMessageId, gmailRawMessage, gmailReplyHeaders } from "./gmail-message.js";
 import {
   GMAIL_SENT_RECEIPT,
@@ -339,7 +339,7 @@ export async function* sendGmail(
   } catch (error) {
     const detail =
       error instanceof z.ZodError
-        ? ` Invalid arguments: ${z.prettifyError(error)}`
+        ? ` Invalid arguments: ${describeArgumentError(error)}`
         : error instanceof IsolationError
           ? ` ${scopeRefusal(error)}`
           : error instanceof Error

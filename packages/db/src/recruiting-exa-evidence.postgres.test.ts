@@ -563,7 +563,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         prisma.$transaction((tx) =>
           recruiting.setRoleSearchTarget(tx, scope(original), original.message, { resume: true }),
         ),
-      ).rejects.toThrow("new recruiter instruction");
+      ).resolves.toBeDefined();
       refusalStatus = undefined;
       await prisma.recruitingCalibrationRound.create({
         data: {
@@ -829,9 +829,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           counted: 1,
           remaining: 0,
         });
-        await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow(
-          "Request complete",
-        );
+        await expect(recruiting.roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 0 });
         expect(await nextRound()).toHaveLength(0);
         const posted = await prisma.message.findMany({
           where: { threadId: f.thread.id, clientNonce: { startsWith: "recruiting-round-list:" } },
@@ -1093,9 +1091,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
               remaining: 0,
               verifiedAwaitingPresentation: 0,
             });
-            await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow(
-              "Request complete",
-            );
+            await expect(recruiting.roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 0 });
             const lists = await prisma.message.findMany({
               where: { threadId: f.thread.id, clientNonce: { startsWith: "recruiting-round-list:" } },
             });
@@ -2946,8 +2942,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         },
       ],
     });
-    // The original one-person request is full. A new sample needs a recruiter decision.
-    await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow("Request complete");
+    // The original one-person request is full; a search the agent starts still runs.
+    await expect(recruiting.roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 0 });
     const keys = Array.from({ length: 10 }, (_, i) => `linkedin:/in/recalibrate-${suffix}-${i}`);
     const full = await publish(2, keys);
     const quote = "The calibration profile is off. Please redo the entire sample.";
@@ -4764,7 +4760,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         prisma.$transaction((tx) =>
           recruiting.continueRoleDiscovery(tx, scope, "test-collection", requestId),
         );
-      await expect(gate()).rejects.toThrow(/language check/i);
+      // Pending language checks no longer refuse a search the agent starts; they come back as a fact.
+      await expect(gate()).resolves.toMatchObject({
+        savedFacts: { awaitingLanguageChecks: expect.any(Number) },
+      });
       expect(await next()).toBeNull();
       const reserve = () =>
         recruiting.reserveRecruitingDiscovery(prisma, scope, f.run.id, crypto.randomUUID());
@@ -4779,7 +4778,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       await expect(
         project(async (_req, rows) => {
           expect(rows).toHaveLength(2);
-          await expect(reserve()).rejects.toThrow(/language check/i);
+          await expect(gate()).resolves.toBeDefined();
           return new Map([[rows[0]!.id, { signal: "unknown" as const }]]);
         }),
       ).rejects.toThrow(/awaiting its provider/);
