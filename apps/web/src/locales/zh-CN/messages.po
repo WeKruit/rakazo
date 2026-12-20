@@ -7398,3 +7398,18 @@ msgstr "签证担保"
 #: src/pages/recruiting/CompanyContext.tsx
 msgid "What the company does"
 msgstr "公司做什么"
+
+msgid "Initial email · Draft"
+msgstr "第一封邮件 · 草稿"
+
+msgid "Follow-up email {stepIndex} · Draft"
+msgstr "跟进邮件 {stepIndex} · 草稿"
+
+msgid "Follow-up email {index}"
+msgstr "跟进邮件 {index}"
+
+msgid "Select times"
+msgstr "选择时间"
+
+msgid "Customize invite"
+msgstr "编辑邀请"

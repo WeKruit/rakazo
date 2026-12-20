@@ -595,9 +595,9 @@ export function SchedulingPlanForm({
                       {reviewing ? (
                         <Trans>Review</Trans>
                       ) : customizing ? (
-                        <Trans>Step 2 · Customize invite</Trans>
+                        <Trans>Customize invite</Trans>
                       ) : (
-                        <Trans>Step 1 · Select times</Trans>
+                        <Trans>Select times</Trans>
                       )}
                     </p>
                     <fieldset disabled={reviewing || pending} className="space-y-3">
