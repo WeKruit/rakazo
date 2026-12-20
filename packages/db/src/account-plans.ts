@@ -125,17 +125,9 @@ export async function claimPoolMailbox(
   userId: string,
   limit: number | null,
 ): Promise<{ email: string; poolLeft: number } | null> {
-  const claim = async () =>
-    (await prisma.$queryRaw<Array<{ email: string; poolLeft: number }>>`
-      SELECT * FROM public.rakazo_claim_pool_mailbox(${userId}, ${limit}::int)`)[0];
-  return (await claim()) ?? ((await returnIdlePoolMailbox(prisma)) ? ((await claim()) ?? null) : null);
-}
-
-/** With no free address, the one held longest by an account unused for 7 days goes back to the pool. */
-async function returnIdlePoolMailbox(prisma: Pick<PrismaClient, "$queryRaw">): Promise<boolean> {
-  const [row] = await prisma.$queryRaw<Array<{ returned: boolean }>>`
-    SELECT public.rakazo_return_idle_pool_mailbox() AS "returned"`;
-  return row?.returned ?? false;
+  const [row] = await prisma.$queryRaw<Array<{ email: string; poolLeft: number }>>`
+    SELECT * FROM public.rakazo_claim_pool_mailbox(${userId}, ${limit}::int)`;
+  return row ?? null;
 }
 
 /**
@@ -146,10 +138,9 @@ export async function claimPoolMailboxForSend(
   prisma: Pick<PrismaClient, "$queryRaw">,
   userId: string,
 ): Promise<{ email: string; poolLeft: number } | null> {
-  const claim = async () =>
-    (await prisma.$queryRaw<Array<{ email: string; poolLeft: number }>>`
-      SELECT * FROM public.rakazo_claim_pool_mailbox_for_send(${userId})`)[0];
-  return (await claim()) ?? ((await returnIdlePoolMailbox(prisma)) ? ((await claim()) ?? null) : null);
+  const [row] = await prisma.$queryRaw<Array<{ email: string; poolLeft: number }>>`
+    SELECT * FROM public.rakazo_claim_pool_mailbox_for_send(${userId})`;
+  return row ?? null;
 }
 
 /** A claimed pool mailbox the mail service cannot use leaves the account and the pool. */
