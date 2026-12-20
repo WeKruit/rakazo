@@ -1085,7 +1085,7 @@ export const EffectApprovalAnsweredPayloadSchema = z.strictObject({
   answerMessageId: Id.optional(),
   askIndex: z.number().int().nonnegative(),
   answeredByUserId: Id,
-  answer: z.enum(["allow", "allow_now", "always", "deny"]),
+  answer: z.enum(["allow", "always", "deny"]),
   requestHash: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export type EffectApprovalAnsweredPayload = z.infer<typeof EffectApprovalAnsweredPayloadSchema>;
@@ -1118,7 +1118,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 50;
+export const EVENT_FORMAT_VERSION = 49;
 
 export const ProductEventSchema = z
   .object({

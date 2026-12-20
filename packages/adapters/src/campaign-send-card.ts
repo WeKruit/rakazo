@@ -77,10 +77,7 @@ export async function describeSend(input: {
       )
     : { ...EMPTY_ACTIVATION_DISPLAY, mailbox: eaccount };
   // A time the recruiter named for this send is its send time (P17: recipient, content and time).
-  if (typeof args.send_at === "string") {
-    display.schedule = sendAtLabel(args.send_at);
-    delete display.laterWindow;
-  }
+  if (typeof args.send_at === "string") display.schedule = sendAtLabel(args.send_at);
   return { campaignId, display };
 }
 
