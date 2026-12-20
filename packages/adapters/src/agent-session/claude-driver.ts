@@ -34,7 +34,6 @@ import {
   type Prisma,
   pendingSessionInputs,
   answerHeldOpenQuestions,
-  heldOpenQuestions,
   recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
@@ -79,10 +78,7 @@ import {
   listenClaudeTools,
 } from "./claude-tool-server.js";
 import {
-  CHOICE_IN_TEXT_QUESTION,
-  CHOICE_IN_TEXT_THRESHOLD,
   REPLY_CHOICE_SCHEMA,
-  choiceInTextFact,
   replyAnswered,
   replySuperseded,
   replyChoices,
@@ -334,8 +330,6 @@ async function runClaudeQuery(
   let closingText: { uuid: string; text: string } | undefined;
   // The turn's latest structured reply, whether it asked on a card itself, the live-shown texts,
   // and whether the Stop hook sent a choice left in the reply's words back to the agent.
-  let replyOutput: unknown;
-  let askedThisTurn = false;
   const shownLive = new Set<string>();
   // A tool ran in this turn: later text is the agent's working notes (user decision 2026-12-18).
   let workedThisTurn = false;
@@ -350,7 +344,6 @@ async function runClaudeQuery(
     await projection.postText(held.runId, held.text, held.uuid);
     shownLive.add(held.uuid);
   };
-  let choiceSentBack: number | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
   const postedAtStop = new Set<string>();
@@ -765,27 +758,6 @@ async function runClaudeQuery(
     };
     let awaitingBackground = false;
     let turnEndFollowups: Promise<void> = Promise.resolve();
-    const choiceLeftInText = async (): Promise<string | undefined> => {
-      // Every turn that ends with a reply is checked, an incoming email's turn too (stage 12-16:
-      // a booking from a candidate's reply ended with "say if you want one" and no card).
-      if (replyOutput === undefined || replyChoices(replyOutput).length || askedThisTurn) return undefined;
-      const reply = replyMessage(replyOutput);
-      if (!reply?.trim() || isExactNoResponse(reply)) return undefined;
-      const judge = await deps.load.judge?.resolve().catch(() => undefined);
-      if (judge) await endpoint.stageGateway?.reserveReplyCheck?.(key.spaceId);
-      // The questions already on cards the recruiter sees: a reply that points back to them leaves
-      // no new choice (prod 12-19: "four questions are still open above" re-posted each as a card).
-      const openCards = (await heldOpenQuestions(db, key.threadId).catch(() => [])).map(
-        (question) => question.text,
-      );
-      const p = await judge
-        ?.yes(CHOICE_IN_TEXT_QUESTION, { reply, openCards })
-        .catch(() => undefined);
-      getLogger().info("recruiting.reply_choice.checked", { runId: run?.id, p });
-      if (p === undefined || p < CHOICE_IN_TEXT_THRESHOLD) return undefined;
-      choiceSentBack = p;
-      return choiceInTextFact(Boolean(closingText?.text === reply && shownLive.has(closingText.uuid)));
-    };
     const beforeRoleStops = async (event: StopHookInput) => {
       await admittingPeer;
       if (event.agent_id || event.session_id !== endpoint.nativeSessionId) return {};
@@ -858,12 +830,6 @@ async function runClaudeQuery(
             await projection.postText(run.id, answer.text, answer.uuid);
           }
         }
-      }
-      // A reply whose words leave the recruiter a choice while its choices are empty goes back to the
-      // agent once, as the Stop hook's fact (agent-sdk/hooks); the judge reads the words (P9).
-      if (endpoint.recruiting && !event.stop_hook_active && run) {
-        const fact = await choiceLeftInText();
-        if (fact) reasons.push(fact);
       }
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
       if (event.stop_hook_active || !reasons.length) return {};
@@ -2135,11 +2101,6 @@ async function runClaudeQuery(
           }
         }
         if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
-          for (const block of m.message.content) {
-            if (block.type !== "tool_use") continue;
-            if (block.name === "StructuredOutput") replyOutput = block.input;
-            else if (block.name.endsWith("ask_user")) askedThisTurn = true;
-          }
           if (resumeInput?.kind === "message" && humanDecisionSent && !humanDecisionConsumed) {
             humanDecisionConsumed =
               m.user_message_uuid === resumeInput.id ||
@@ -2195,16 +2156,7 @@ async function runClaudeQuery(
           if (closingText?.text === structured) lastAnswer = closingText;
           m.result = structured;
         }
-        if (choiceSentBack !== undefined)
-          getLogger().info("recruiting.reply_choice.sent_back", {
-            runId: run.id,
-            p: choiceSentBack,
-            choiceAdded: m.subtype === "success" && replyChoices(m.structured_output).length > 0,
-          });
         closingText = undefined;
-        replyOutput = undefined;
-        askedThisTurn = false;
-        choiceSentBack = undefined;
         shownLive.clear();
         workedThisTurn = false;
         settling = true;

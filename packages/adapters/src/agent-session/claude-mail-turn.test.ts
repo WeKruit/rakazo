@@ -452,24 +452,6 @@ it("reuses the streamed template identity when the structured answer repeats it"
   ]);
 });
 
-it("checks the final structured question without claiming an earlier acknowledgement showed it", async () => {
-  native.title = "kruit";
-  native.judgeYes.mockResolvedValueOnce(0.9);
-  const input = { ...human, messageId: "typed" };
-  const reply = { message: "Which version should I keep?", choices: [] };
-  let blocked: Record<string, unknown> = {};
-  await worker([input], async function* (stop, next) {
-    const id = await next();
-    yield { type: "assistant", uuid: "summary", message: { id: "r1", content: [{ type: "text", text: "I prepared two versions." }] } };
-    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
-    blocked = await stop();
-    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
-  });
-  expect(native.judgeYes).toHaveBeenCalledWith(expect.any(String), { reply: reply.message, openCards: [] });
-  expect(blocked).toMatchObject({ decision: "block" });
-  expect(blocked.reason).not.toContain("already shown");
-});
-
 it("starts a new run for an input whose earlier run already ended", async () => {
   // Stage round O 12-09: a worker failed mid-turn, its input stayed pending, and the next worker
   // reopened the failed run under the input's id; every later write was refused.
