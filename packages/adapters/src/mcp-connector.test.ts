@@ -6083,6 +6083,30 @@ describe("local native Instantly campaign and lead tools", () => {
       }
     });
 
+    it("a send-now keeps the role's hours for afterwards, with no new hours asked", async () => {
+      // op-set 12-20: after a send-now the schedule stayed open to any time, so the role's
+      // weekday hours no longer held its follow-ups.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NIGHT);
+      try {
+        const { f } = await roleWithSixteen();
+        await f.run("ensure_role_campaign", { send_hours: "weekdays_9_to_5" });
+        const weekdays = structuredClone(f.state.campaign.campaign_schedule);
+        f.state.campaign.status = 1;
+        for (const lead of f.state.campaignLeads.slice(1))
+          lead.timestamp_last_contact = "2026-11-12T15:00:00Z";
+        await f.run("activate_campaign", { send_now: true });
+        expect(f.state.campaign.campaign_schedule).not.toEqual(weekdays);
+        const read = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
+        expect(read).toHaveProperty("sendScheduleOnceSentNowHaveGone");
+        f.state.campaignLeads[0]!.timestamp_last_contact = "2026-11-13T07:00:00Z";
+        await f.run("ensure_role_campaign", {});
+        expect(f.state.campaign.campaign_schedule).toEqual(weekdays);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("sends the people queued for later hours now when the recruiter asks", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(NIGHT);
@@ -6587,6 +6611,10 @@ describe("local native Instantly campaign and lead tools", () => {
         // The agent reads the step for what it is, never the variable.
         const read = f.result(await f.run("get_campaign", { campaign_id: f.state.campaign.id }));
         expect(JSON.stringify(read.sequences)).not.toContain("{{rk_body_2}}");
+        // It reads the role's own text, which a role-wide save may copy back (op-set 12-20: a
+        // label read there was saved as an email body), and who has their own.
+        expect(JSON.stringify(read.sequences)).toContain("Checking in");
+        expect(read.ownFollowUps).toEqual([{ email: "abe@x.test", emails: [2] }]);
       });
 
       it("adds a person waiting for a sending campaign with exactly their own email", async () => {

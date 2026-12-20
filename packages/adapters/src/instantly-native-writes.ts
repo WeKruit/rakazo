@@ -3553,9 +3553,15 @@ async function sendCampaign(
       sendingToday: campaign.sendingToday,
     };
     if (widen && bound) {
+      // The role's hours come back once these emails have gone out, so follow-ups keep them
+      // (maintainer 12-20 01:16: the hours hold what nobody timed; op-set 12-20: they stayed open).
+      const hours = bound.binding.sendHours ?? CANDIDATE_WEEKDAYS;
       bound.binding = {
         ...bound.binding,
         sentNow: withSentNow(bound.binding.sentNow ?? [], plan.recipients.map((person) => person.email)),
+        ...(!bound.binding.heldHours && hours !== "any_time"
+          ? { heldHours: { hours, ...(typeof zone === "string" ? { timezone: zone } : {}) } }
+          : {}),
       };
       await saveBinding(prisma, bound.row.id, bound.binding);
     }
@@ -4101,6 +4107,7 @@ export async function runInstantlyWrite(
           ? await bindingOfCampaign(prisma, context, serverId, String(campaign.id))
           : null;
       const mailbox = typeof senders[0] === "string" ? senders[0] : binding?.binding.eaccount;
+      const copy = (binding ?? (await bindingOfCampaign(prisma, context, serverId, String(campaign.id))))?.binding;
       const senderState =
         owned && mailbox ? await sendingMailboxState(accountRest, mailbox) : undefined;
       const approved = owned ? await confirmedRecipients(prisma, context, String(campaign.id)) : [];
@@ -4123,8 +4130,19 @@ export async function runInstantlyWrite(
         ...(await sentFromAnotherCampaign(prisma, rest, context, serverId, campaign, delivery)),
         campaign_schedule: campaign.campaign_schedule,
         sendSchedule: describeSchedule(campaign),
-        sequences: namedFollowUpSteps(
+        ...(copy?.heldHours
+          ? {
+              sendScheduleOnceSentNowHaveGone: describeSchedule({
+                campaign_schedule: campaignSchedule(
+                  copy.heldHours.hours,
+                  copy.heldHours.timezone ?? "America/Chicago",
+                ),
+              }),
+            }
+          : {}),
+        ...namedFollowUpSteps(
           isTemplated(campaign) ? ownEmailSequences(campaign.sequences) : campaign.sequences,
+          copy,
         ),
       };
     }

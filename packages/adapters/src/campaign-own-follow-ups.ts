@@ -245,10 +245,21 @@ export async function saveOwnFollowUp(
   };
 }
 
-/** The provider sequence as agents read it: a templated follow-up named for what it is. */
-export function namedFollowUpSteps(sequences: unknown): unknown {
-  if (!Array.isArray(sequences)) return sequences;
-  return sequences.map((sequence) => {
+/**
+ * The provider sequence as agents read it: a templated follow-up shows the role's text, which an
+ * agent may copy into a role-wide save (op-set 12-20: a read label was saved as an email body),
+ * and ownFollowUps names who has their own version of which email.
+ */
+export function namedFollowUpSteps(
+  sequences: unknown,
+  copy: Copy,
+): { sequences: unknown; ownFollowUps?: { email: string; emails: number[] }[] } {
+  const own = Object.entries(copy?.ownSteps ?? {}).map(([email, steps]) => ({
+    email,
+    emails: Object.keys(steps).map(Number).sort((a, b) => a - b),
+  }));
+  if (!Array.isArray(sequences)) return { sequences, ...(own.length ? { ownFollowUps: own } : {}) };
+  const named = sequences.map((sequence) => {
     const steps = (sequence as { steps?: unknown[] } | null)?.steps;
     if (!Array.isArray(steps)) return sequence;
     return {
@@ -262,15 +273,18 @@ export function namedFollowUpSteps(sequences: unknown): unknown {
             const body = (variant as { body?: unknown } | null)?.body;
             const position =
               typeof body === "string" ? TEMPLATED.exec(body)?.[1] : undefined;
-            return position
-              ? {
-                  ...(variant as object),
-                  body: `Each person's own email ${position}: some people have their own version; everyone else gets the role's.`,
-                }
-              : variant;
+            if (!position) return variant;
+            const role = copy?.roleSteps?.[position];
+            return {
+              ...(variant as object),
+              body: role
+                ? bodyHtml(role.body)
+                : `Each person's own email ${position}: the role's text for it is not saved here.`,
+            };
           }),
         };
       }),
     };
   });
+  return { sequences: named, ...(own.length ? { ownFollowUps: own } : {}) };
 }
