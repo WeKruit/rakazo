@@ -840,7 +840,7 @@ export async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
-    if (answerText === "allow" || answerText === "allow_now" || answerText === "always") {
+    if (answerText === "allow" || answerText === "always") {
       // A message typed after the card is the card's answer: it returns the paused call with
       // the recruiter's words, so a later press on the same card is refused.
       const [unread] = await tx.$queryRaw<{ id: string }[]>`
@@ -986,17 +986,6 @@ export async function commitAnswerRunInput(
     }
 
     if (RETIRED_APPROVAL_KINDS.has(approvalEffect.kind) && answerText !== "deny") return null;
-    // A send card offering a later sending time also offers "Send now": the press records that
-    // choice beside the unchanged request, so the card's own hash still proves what was shown.
-    if (answerText === "allow_now")
-      editedApprovalResult = {
-        ...(approvalEffect.result &&
-        typeof approvalEffect.result === "object" &&
-        !Array.isArray(approvalEffect.result)
-          ? approvalEffect.result
-          : {}),
-        sendNowChosen: true,
-      };
     if (answerText === "always") {
       if (run.userId !== input.answeredByUserId) return null;
       approvalUserId = input.answeredByUserId;
@@ -1083,7 +1072,7 @@ export async function commitAnswerRunInput(
       if (rebound.length !== 1)
         throw new IsolationError("The bound scheduling confirmation changed");
     }
-    const allowed = answerText === "allow" || answerText === "allow_now" || answerText === "always";
+    const allowed = answerText === "allow" || answerText === "always";
     await tx.externalEffect.update({
       where: { id: approvalEffect!.id },
       data: {
@@ -1145,7 +1134,7 @@ export async function commitAnswerRunInput(
   const cardResult: CardAnswerResult = approvalAsk
     ? {
         effectId: approvalEffect!.id,
-        approved: answerText === "allow" || answerText === "allow_now" || answerText === "always",
+        approved: answerText === "allow" || answerText === "always",
       }
     : {
         result: secretAsk

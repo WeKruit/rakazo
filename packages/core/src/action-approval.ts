@@ -561,9 +561,7 @@ export function isApprovalAskBlock(block: {
   return (
     actionIds.has("allow") &&
     actionIds.has("deny") &&
-    [...actionIds].every(
-      (id) => id === "allow" || id === "allow_now" || id === "always" || id === "deny",
-    )
+    [...actionIds].every((id) => id === "allow" || id === "always" || id === "deny")
   );
 }
 

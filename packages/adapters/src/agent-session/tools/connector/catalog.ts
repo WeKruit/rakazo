@@ -605,13 +605,8 @@ async function dispatchOnce(
       refusal = "The approval verification expired before dispatch. Nothing was sent.";
     if (!(await begin())) return { previous: true };
     if (refusal) return { result: { error: refusal } };
-    // "Send now" pressed on a card that offered a later sending time: the card was checked with
-    // the arguments it was shown with, and the send goes out now (approval-ask "allow_now").
-    const sendNow =
-      tool.route?.toolName === "native_instantly_activate_campaign" &&
-      (approval?.result as { sendNowChosen?: unknown } | null)?.sendNowChosen === true;
     try {
-      return await execute(deps, tool, sendNow ? { ...args, send_now: true } : args, call, key, extra);
+      return await execute(deps, tool, args, call, key, extra);
     } catch (error) {
       return { unknown: { error } };
     }

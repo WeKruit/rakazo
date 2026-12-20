@@ -213,7 +213,7 @@ const ActivateCampaignInput = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Send now instead of waiting for the sending hours: on a role already sending, everyone queued goes now (recipients are ignored) and its card lists who is queued; on a role not sending yet, its first email goes to the recipients at once. Use when the recruiter asks to send now.",
+      "Send now instead of waiting for the sending hours: on a role already sending, everyone queued goes now (recipients are ignored) and its card lists who is queued; on a role not sending yet, its first email goes to the recipients at once. Set it whenever the recruiter asks to send without naming a time (such as send it, or go ahead): their send goes now, whatever the day; the sending hours hold only emails nobody timed.",
     ),
   resend: z
     .boolean()
@@ -1064,9 +1064,6 @@ export type InstantlyActivationDisplay = {
   recipientCount: number | null;
   stopOnReply: boolean | null;
   schedule: string | null;
-  /** The saved sending hours' next opening when they hold this send until later; the card then
-   * also offers sending now. */
-  laterWindow?: string;
   /**
    * The first email everyone shown gets; null when the campaign has none, omitted when it could
    * not be read or each person gets their own (then each recipient carries it).
@@ -1201,14 +1198,6 @@ function nextOpening(first: Record<string, unknown>, now: Date): SendWindow | nu
     }
   }
   return null;
-}
-/** The next opening of the saved sending hours when they hold this send until later. */
-function laterWindow(campaign: Record<string, unknown> | undefined, sendNow: boolean) {
-  if (!campaign || sendNow) return undefined;
-  const today = campaign.sendingToday as SendingToday | undefined;
-  if (today && !today.left) return undefined;
-  const window = nextSendWindow(campaign);
-  return window && !window.now ? window.local : undefined;
 }
 /** The card and dispatch both follow the saved schedule unless the recruiter chose Send now. */
 function sendTime(campaign: Record<string, unknown> | undefined, sendNow = false) {
@@ -1970,7 +1959,6 @@ function activationDisplay(
     recipientCount: leads ? recipients.length : null,
     stopOnReply: typeof campaign?.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
     schedule: sendTime(campaign, sendNow),
-    ...(laterWindow(campaign, sendNow) ? { laterWindow: laterWindow(campaign, sendNow) } : {}),
     ...shownEmail,
     ...(later.length && !(fillLater && recipients.length) ? { followUps: later } : {}),
     ...("remove" in plan && plan.remove.length && campaign?.status !== DRAFT
