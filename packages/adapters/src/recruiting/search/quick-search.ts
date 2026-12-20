@@ -20,7 +20,6 @@ import {
   recruiterRequestText,
   recruitingCompletionMessage,
 } from "../../recruiting-agent-run-wait.js";
-import { postPeopleBeyondTarget } from "../candidates/post-beyond-target.js";
 import { isPeopleSearchEndpoint, linkedinPersonKey } from "../candidates/profiles.js";
 import type { CriterionVerdict, TextJudge } from "../judge/judge.js";
 import type { PoolPerson } from "./account-pool.js";
@@ -381,8 +380,6 @@ export async function runQuickPeopleSearch(
   if (!rows.some((row) => !row.alreadyInPool)) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
   const requestId = binding.requestId;
-  // Posted before the role's notice is queued, so a running role reads the chat as it stands.
-  await postPeopleBeyondTarget({ prisma: deps.prisma }, key);
   const sessionId = await deps.prisma.$transaction(async (tx) => {
     const facts = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId);
     if (!facts || facts.progress.requestId !== requestId || facts.progress.stopped) return null;

@@ -26,7 +26,6 @@ const native = vi.hoisted(() => ({
   runFacts: vi.fn(async (): Promise<unknown> => []),
 }));
 vi.mock("../recruiting/search/open-request-at-stop.js", () => ({ openRequestAtStop: native.openRequest }));
-vi.mock("../recruiting/candidates/post-beyond-target.js", () => ({ postPeopleBeyondTarget: vi.fn() }));
 vi.mock("../recruiting/candidates/recheck-shown.js", () => ({ recheckShownPeople: vi.fn() }));
 vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
 vi.mock("@rakazo/db", async (load) => ({

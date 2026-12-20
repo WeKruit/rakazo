@@ -168,8 +168,8 @@ export function requestPresentationPeople(
 
 /**
  * How many people a list may show now. Before the recruiter reviews the first ten (or skips the
- * review), only what fills that sample; afterwards a round's maximum. The role's own lists and the
- * system's post beyond the target follow this one rule (12-16: the same 17 people reached the chat
+ * review), only what fills that sample; afterwards a round's maximum. The role's lists follow this one
+ * rule (12-16: the same 17 people reached the chat
  * as 17, 10 or 8 + 2 depending on timing).
  */
 export function listRoom(
