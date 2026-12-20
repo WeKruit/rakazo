@@ -115,7 +115,7 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
                 evidence: {
                   type: ["string", "null"],
                   description:
-                    "Quote the passage that establishes this exact requirement for this person, with its attributable source. Keep the original scope. Location does not establish willingness to work on site, and offered compensation does not establish the person's expectations. Return insufficient when only a related fact is established or the source is silent.",
+                    "Judge this exact requirement for this person from their profile and other public pages about them. Confirm it when a source states it or when it is a reasonable inference from concrete facts there (titles, employers, products built, responsibilities, results, education); quote those facts with their attributable source and say what you inferred. A requirement marked confirmationRequired is confirmed only by a passage that states it. Location does not establish willingness to work on site, and offered compensation does not establish the person's expectations. Return contradicted when the sources show the requirement is not met, and insufficient only when they give nothing to infer from.",
                 },
               },
             },
@@ -130,7 +130,7 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
             type: "string",
             enum: PEOPLE_MATCH_TIERS,
             description:
-              "Strong: every requirement is shown on the profile. Promising: most are shown and none is contradicted. Uncertain: the profile does not show enough to tell. Partial: a requirement is clearly not met, or the person is someone the request says to leave out.",
+              "Strong: every requirement is confirmed. Promising: most are confirmed and none is contradicted. Uncertain: the sources give too little to judge most requirements. Partial: a requirement is contradicted, or the person is someone the request says to leave out.",
           },
           fit_reasons: {
             type: "string",
@@ -167,7 +167,7 @@ export function findingsSchema(hardCriteria: readonly GradeCriterion[]) {
 
 /** The grading part of a people-search query: the saved hard requirements and the current brief. */
 export function gradeQuery(query: unknown, hardCriteria: readonly GradeCriterion[], searchBrief?: string | null) {
-  let text = `${query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria.map(({ confirmationRequired: _count, ...criterion }) => criterion))}`;
+  let text = `${query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria)}`;
   if (searchBrief) text += `\nUse this current role brief when earlier search wording conflicts. Preferences guide discovery only.\n${searchBrief}`;
   return text;
 }

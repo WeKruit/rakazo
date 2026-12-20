@@ -1,18 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, ComputerMode, Group, Me } from "@rakazo/contracts";
-import { attachmentsForThread } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useRef, useState } from "react";
 import type { NavigateFunction } from "react-router-dom";
+import { writeComposerDraft } from "../../lib/composer-draft";
 import { scheduleFocusPrompt } from "../../lib/focus-prompt";
-import { revokePendingAttachmentPreviews } from "../../lib/pending-attachments";
 import type { Panel } from "../../lib/right-panel-state";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
 import { announceRosterChange } from "../../lib/saved-shell";
 import { errorText } from "../../lib/user-error";
-import type { PendingAttachment } from "../shell/Composer";
-import type { useShellMessages } from "./useShellMessages";
-import { attachmentUploadKey } from "./useShellMessages";
 import type { useShellRecruiting } from "./useShellRecruiting";
 
 type GroupCreationAttempt = {
@@ -21,17 +17,7 @@ type GroupCreationAttempt = {
   created?: Group;
 };
 
-type RoleCreationAttempt = {
-  key: string;
-  clientNonce: string;
-  uploads: Map<string, { clientNonce: string; artifactId?: string }>;
-};
-
 export function useShellCreation({
-  followRoleOpening,
-  refreshRoleChat,
-  pendingAttachments,
-  newRoleAttachmentKey,
   botsRefreshUser,
   bootstrapMe,
   activeGroupId,
@@ -40,11 +26,8 @@ export function useShellCreation({
   userId,
   setCreatingGroup,
   setGroups,
-  attachmentUploads,
   navigate,
   setPanel,
-  setNewRoleSourceId,
-  setNewRoleDescription,
   refreshBots,
   canCreateRoleFrom,
   setMobileSidebarOpen,
@@ -55,14 +38,11 @@ export function useShellCreation({
   focusPromptAbortRef,
   focusPromptBotIdRef,
   sendingRef,
-  newRoleSourceId,
   kruitGroupId,
+  groups,
   pendingGroupCreations,
   reopenRoleCreation,
-  setPendingAttachments,
 }: {
-  pendingAttachments: PendingAttachment[];
-  newRoleAttachmentKey: string;
   botsRefreshUser: RefObject<{ id: string | undefined }>;
   bootstrapMe: Me | null | undefined;
   activeGroupId: RefObject<string | undefined>;
@@ -71,13 +51,8 @@ export function useShellCreation({
   userId: string | undefined;
   setCreatingGroup: Dispatch<SetStateAction<boolean>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
-  attachmentUploads: ReturnType<typeof useShellMessages>["attachmentUploads"];
-  refreshRoleChat: (groupId: string) => Promise<unknown>;
-  followRoleOpening: (groupId: string, nonce: string, visit: string) => void;
   navigate: NavigateFunction;
   setPanel: (next: Panel | ((current: Panel) => Panel)) => void;
-  setNewRoleSourceId: Dispatch<SetStateAction<string | null>>;
-  setNewRoleDescription: Dispatch<SetStateAction<string>>;
   refreshBots: (includeArchived?: boolean, replaceBotOrder?: boolean) => Promise<void>;
   canCreateRoleFrom: (id: string) => boolean;
   setMobileSidebarOpen: Dispatch<SetStateAction<boolean>>;
@@ -88,128 +63,31 @@ export function useShellCreation({
   focusPromptAbortRef: RefObject<AbortController | null>;
   focusPromptBotIdRef: RefObject<string | null>;
   sendingRef: RefObject<boolean>;
-  newRoleSourceId: string | null;
-  /** The main Kruit chat, where the New role form posts its description. */
+  /** The main Kruit chat; a new role gets its recruiting team. */
   kruitGroupId: string | undefined;
+  groups: Group[];
   /** Roles opened before the server created them; thread reads wait on these. */
   pendingGroupCreations: RefObject<Map<string, Promise<Group>>>;
   /** Show the new-role form again, even if the route is still changing. */
   reopenRoleCreation: () => void;
-  setPendingAttachments: Dispatch<SetStateAction<PendingAttachment[]>>;
 }) {
   const { t } = useLingui();
-  const [submittingRoleGroup, setSubmittingRoleGroup] = useState<string | null>(null);
+  // The role form's submission state; New role no longer submits a form (it opens a conversation).
+  const submittingRoleGroup: string | null = null;
   const [roleCreationError, setRoleCreationError] = useState<string | null>(null);
-  // One attempt per submitted role; a retry of the same submission reuses its ids so the
-  // server returns the same role and accepts the description once.
-  const pendingRoleCreation = useRef<RoleCreationAttempt | null>(null);
   const pendingGroupCreation = useRef<GroupCreationAttempt | null>(null);
-  // The New role form's description goes to the main Kruit chat as the recruiter's message,
-  // marked as sent with the form; Kruit opens the role from it (delegate_work's new_role).
-  async function postNewRole(description: string) {
-    const attachments = attachmentsForThread(pendingAttachments, newRoleAttachmentKey);
-    const submittedUser = botsRefreshUser.current;
-    const submittedSpace = bootstrapMe?.spaceId;
-    const sourceId = newRoleSourceId;
-    const sameAccount = () =>
-      submittedUser.id === userId &&
-      botsRefreshUser.current === submittedUser &&
-      (selectedSpaceId() ?? submittedSpace) === submittedSpace;
-    if (!kruitGroupId || !discussionScope.current.active || !sameAccount())
-      throw new Error(t`The workspace changed. Open the role again.`);
-    const groupId = kruitGroupId;
-    const key = JSON.stringify([
-      userId,
-      submittedSpace,
-      description,
-      attachments.map((item) => item.id),
-    ]);
-    // A retry of the same submission reuses its ids, so the message is accepted once.
-    const attempt: RoleCreationAttempt =
-      pendingRoleCreation.current?.key === key
-        ? pendingRoleCreation.current
-        : {
-            key,
-            clientNonce: crypto.randomUUID(),
-            uploads: new Map(
-              attachments.map((pending) => [
-                attachmentUploadKey(pending),
-                { clientNonce: crypto.randomUUID() },
-              ]),
-            ),
-          };
-    pendingRoleCreation.current = attempt;
-    setCreatingGroup(true);
-    setRoleCreationError(null);
-    setSubmittingRoleGroup(groupId);
-    followRoleOpening(groupId, attempt.clientNonce, attempt.clientNonce);
-    navigate(`/app/g/${groupId}?view=conversation`, { state: { roleOpeningVisit: attempt.clientNonce } });
-    setPanel(null);
-    setNewRoleSourceId(null);
-    setNewRoleDescription("");
-    try {
-      const settled = await Promise.allSettled(
-        attachments.map(async (pending) => {
-          const id = attachmentUploadKey(pending);
-          const upload = attempt.uploads.get(id);
-          if (!upload) throw new Error(t`The workspace changed. Open the role again.`);
-          if (upload.artifactId) return;
-          upload.artifactId = await attachmentUploads.current.resolveOne(
-            { id, file: pending.file },
-            { groupId },
-            { clientNonce: upload.clientNonce },
-          );
-          attachmentUploads.current.discard(id);
-        }),
-      );
-      const failed = settled.find(
-        (result): result is PromiseRejectedResult => result.status === "rejected",
-      );
-      if (failed) throw failed.reason;
-      const artifactIds = attachments.map((pending) => {
-        const artifactId = attempt.uploads.get(attachmentUploadKey(pending))?.artifactId;
-        if (!artifactId) throw new Error(t`Could not upload file`);
-        return artifactId;
-      });
-      if (!sameAccount()) return;
-      await rpc.threads.followUp({
-        groupId,
-        text: description,
-        ...(artifactIds.length ? { artifactIds } : {}),
-        newRole: true,
-        clientNonce: attempt.clientNonce,
-      });
-      // Keep the submission visible until this read has the accepted message and its session state.
-      if (sameAccount() && activeGroupId.current === groupId) await refreshRoleChat(groupId).catch(() => undefined);
-      if (pendingRoleCreation.current === attempt) pendingRoleCreation.current = null;
-      revokePendingAttachmentPreviews(attachments);
-      setPendingAttachments((current) =>
-        current.filter((item) => !attachments.some((sent) => sent.id === item.id)),
-      );
-    } catch (error) {
-      if (!sameAccount()) return;
-      // Bring the submission back so nothing typed is lost; Continue retries with the same ids.
-      if (sourceId) setNewRoleSourceId(sourceId);
-      setNewRoleDescription(description);
-      setRoleCreationError(errorText(error, t`Could not create role`));
-      reopenRoleCreation();
-    } finally {
-      setSubmittingRoleGroup(null);
-      setCreatingGroup(false);
-    }
+  async function createGroup(input: { name: string; botIds: string[] }) {
+    return openGroupAtOnce(input, (groupId) =>
+      rpc.groups.create({ id: groupId, name: input.name, botIds: input.botIds }),
+    );
   }
 
-  async function createGroup(input: { name: string; botIds: string[]; description?: string }) {
-    // GroupPanel sends a description only from the New role form.
-    if (input.description !== undefined) {
-      const attachments = attachmentsForThread(pendingAttachments, newRoleAttachmentKey);
-      return postNewRole(
-        input.description ||
-          (attachments.length
-            ? t`Use the attached files to define this role and start the search.`
-            : ""),
-      );
-    }
+  // The group shows and opens at once under an id picked here; the server catches up behind it.
+  async function openGroupAtOnce(
+    input: { name: string; botIds: string[] },
+    create: (groupId: string) => Promise<Group>,
+    path = (groupId: string) => `/app/g/${groupId}`,
+  ) {
     const submittedUser = botsRefreshUser.current;
     const submittedSpace = bootstrapMe?.spaceId;
     const sameAccount = () =>
@@ -250,11 +128,9 @@ export function useShellCreation({
     setGroups((current) =>
       current.some((item) => item.id === groupId) ? current : [proxy, ...current],
     );
-    navigate(`/app/g/${groupId}`);
+    navigate(path(groupId));
     setPanel(null);
-    const creation = attempt.created
-      ? Promise.resolve(attempt.created)
-      : rpc.groups.create({ id: groupId, name: input.name, botIds: input.botIds });
+    const creation = attempt.created ? Promise.resolve(attempt.created) : create(groupId);
     pendingGroupCreations.current.set(groupId, creation);
     void (async () => {
       const group = await creation;
@@ -289,13 +165,22 @@ export function useShellCreation({
       });
   }
 
+  // New role opens the role's own new conversation at once, with the account's recruiting team;
+  // the recruiter writes the job there (users 12-19/12-20: not through Kruit's chat).
   function startNewRole(sourceId: string, description = "") {
     if (!canCreateRoleFrom(sourceId)) return;
+    const team = groups.find((group) => group.id === kruitGroupId)?.members ?? [];
+    if (!team.length) return;
     setRoleCreationError(null);
-    setNewRoleSourceId(sourceId);
-    setNewRoleDescription(description);
-    setPanel("create-group");
     setMobileSidebarOpen(false);
+    void openGroupAtOnce(
+      { name: t`New role`, botIds: team.map((member) => member.botId) },
+      async (groupId) => {
+        if (description) writeComposerDraft(`group:${groupId}`, description);
+        return rpc.recruiting.newRole({ groupId });
+      },
+      (groupId) => `/app/g/${groupId}?view=conversation`,
+    );
   }
 
   function restoreGroup(groupId: string) {
@@ -361,5 +246,12 @@ export function useShellCreation({
     await refreshBots().catch(() => undefined);
   }
 
-  return { createGroup, startNewRole, restoreGroup, createBot, roleCreationError, submittingRoleGroup };
+  return {
+    createGroup,
+    startNewRole,
+    restoreGroup,
+    createBot,
+    roleCreationError,
+    submittingRoleGroup,
+  };
 }
