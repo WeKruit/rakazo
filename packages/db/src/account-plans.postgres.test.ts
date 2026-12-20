@@ -280,6 +280,11 @@ describePostgres("account plans (PostgreSQL)", () => {
       if (claim) taken.push(claim.email);
     }
     expect(taken).toHaveLength(free);
+    // A send short of room today takes more, one at a time, past the free plan's number.
+    expect((await db.claimPoolMailboxForSend(prisma, bigId))?.email).toMatch(/^big\d+-/);
+    expect(
+      await prisma.sendingMailboxAssignment.count({ where: { userId: bigId } }),
+    ).toBe(free + 1);
     await prisma.user.delete({ where: { id: bigId } });
   });
 

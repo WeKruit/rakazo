@@ -351,6 +351,41 @@ it("posts the answer a role wrote before its Stop hook continued the turn", asyn
   expect(native.post.mock.calls).toEqual([[input.id, draft, "draft"]]);
 });
 
+// set-zh 12-20: a note written after a tool result ("Verify.") went out at the Stop hook as the
+// turn's answer, beside the structured reply the role had just given.
+it("posts the structured reply, not a working note, when the Stop hook continues the turn", async () => {
+  native.openRequest.mockResolvedValueOnce("The recruiter authorized sourcing on request req and it is not complete.");
+  const reply = { message: "Mia 和 Leo 已经设成暂缓。", choices: [] };
+  const input = { ...human, messageId: "hold", payload: { text: "Mia 和 Leo 先 hold" } };
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "open", message: { id: "r0", content: [{ type: "text", text: "好的，我先标记。" }, { type: "tool_use", id: "t0", name: "recruiting_candidates", input: {} }] } };
+    yield { type: "assistant", uuid: "note", message: { id: "r1", content: [{ type: "text", text: "Verify." }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r1", content: [{ type: "tool_use", id: "t1", name: "StructuredOutput", input: reply }] } };
+    await stop();
+    yield { type: "assistant", uuid: "silent", message: { content: [{ type: "text", text: "NO_RESPONSE" }] } };
+    yield { ...success(id), result: "NO_RESPONSE" };
+  });
+  const posted = native.post.mock.calls.map((call) => call[1]);
+  expect(posted).not.toContain("Verify.");
+  expect(posted).toContain(reply.message);
+});
+
+// open-zh 12-20: the continuation wrote no new reply, so the result carried the same structured
+// reply, and the recruiter saw it twice.
+it("posts a reply given before a Stop-hook continuation once, when the result repeats it", async () => {
+  native.openRequest.mockResolvedValueOnce("The recruiter authorized sourcing on request req and it is not complete.");
+  const reply = { message: "只凭姓名没法确定，请给我邮箱。", choices: [] };
+  const input = { ...human, messageId: "add", payload: { text: "把这四个人加进去" } };
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "call", message: { id: "r1", content: [{ type: "tool_use", id: "t1", name: "StructuredOutput", input: reply }] } };
+    await stop();
+    yield { ...success(id), result: "", structured_output: reply };
+  });
+  expect(native.post.mock.calls.filter((call) => call[1] === reply.message)).toHaveLength(1);
+});
+
 // Stage 12-13 (prod test, fresh account): on a message the recruiter typed in the role, the draft
 // was shown as the role wrote it, the Stop hook continued the turn, and its silent reply was
 // posted as a chat message reading "NO_RESPONSE".

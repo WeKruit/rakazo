@@ -408,7 +408,7 @@ it("reviews multiple proposed times with exact notes without saving or booking",
 it("persists single-plan guest and note requests and warns before losing edits", async () => {
   await render();
   await complete();
-  expect(document.body.textContent).toContain("Step 2 · Customize invite");
+  expect(document.body.textContent).toContain("Customize invite");
   expect(document.body.querySelector('input[aria-label="Requested location"]')).toBeNull();
   await fill("Requested guests", "panel@example.test");
   const textarea = document.body.querySelector<HTMLTextAreaElement>(

@@ -328,6 +328,9 @@ async function runClaudeQuery(
   let lastAnswer: { uuid: string; text: string } | undefined;
   // The text written after the turn's last tool call: the reply a structured turn already wrote.
   let closingText: { uuid: string; text: string } | undefined;
+  // The reply the turn's StructuredOutput call gave, before its result arrives (a Stop hook may
+  // post it first; set-zh 12-20: the note before that call went out instead).
+  let structuredAnswer: { uuid: string; text: string } | undefined;
   // The turn's latest structured reply, whether it asked on a card itself, the live-shown texts,
   // and whether the Stop hook sent a choice left in the reply's words back to the agent.
   const shownLive = new Set<string>();
@@ -347,6 +350,8 @@ async function runClaudeQuery(
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
   const postedAtStop = new Set<string>();
+  // Their texts this turn: a continuation that writes no new reply ends with the same one.
+  const postedAtStopText = new Set<string>();
   const seenWhenConsumed = new Map<string, number>();
   let resumeInput: Input | undefined;
   let humanDecisionSent = false;
@@ -823,9 +828,10 @@ async function runClaudeQuery(
           reasons.push(open);
           // The text the role stopped with is its answer to this turn; the continuation follows it
           // and may end with the silent reply (round DC 12-13: a draft and two questions erased).
-          const answer = lastAnswer;
+          const answer = structuredAnswer ?? lastAnswer;
           if (answer && run && !activeMailInput() && !isExactNoResponse(answer.text) && !postedAtStop.has(answer.uuid)) {
             postedAtStop.add(answer.uuid);
+            postedAtStopText.add(answer.text);
             withheld = withheld.filter((frame) => frame.uuid !== answer.uuid);
             await projection.postText(run.id, answer.text, answer.uuid);
           }
@@ -2105,6 +2111,10 @@ async function runClaudeQuery(
             (b) => b.type === "tool_use" && b.name !== "StructuredOutput",
           );
           if (toolStep) closingText = undefined;
+          for (const block of m.message.content) {
+            const given = block.type === "tool_use" && block.name === "StructuredOutput" ? replyMessage(block.input) : undefined;
+            if (given !== undefined) structuredAnswer = { uuid: m.uuid, text: given };
+          }
           if (resumeInput?.kind === "cardAnswer" && run.answer?.approved && !humanDecisionSent)
             continue;
           if (text.trim()) {
@@ -2148,6 +2158,7 @@ async function runClaudeQuery(
           m.result = structured;
         }
         closingText = undefined;
+        structuredAnswer = undefined;
         shownLive.clear();
         workedThisTurn = false;
         settling = true;
@@ -2282,7 +2293,7 @@ async function runClaudeQuery(
           const silentReply = m.subtype === "success" && isExactNoResponse(m.result);
           const publicAnswer = !cardOnlyCancellation && !silentReply && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
-          if (publicAnswer && m.subtype === "success" && m.result.trim() &&
+          if (publicAnswer && m.subtype === "success" && m.result.trim() && !postedAtStopText.has(m.result) &&
             !postedAtStop.has(lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid)) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
             // An approved card's send result is the paused tool call's result; the agent reports
@@ -2295,6 +2306,7 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
+        postedAtStopText.clear();
         // Each choice the reply states goes under it as a held-open question card (ask_user
         // keepWorking), the same card and answer path as a question the agent asks mid-turn;
         // several page as one stack (core stackQuestions).

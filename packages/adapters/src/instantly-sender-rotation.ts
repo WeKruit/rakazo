@@ -1,7 +1,13 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
+import { claimPoolMailboxForSend } from "@rakazo/db";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import { confirmedSendingMailboxes, sendingMailboxState } from "./instantly-senders.js";
+import {
+  adoptAssignedSenders,
+  confirmedSendingMailboxes,
+  sendingMailboxState,
+  sendingToday,
+} from "./instantly-senders.js";
 
 /**
  * Every address this account may send from right now: confirmed for the account, active at the
@@ -46,4 +52,39 @@ export async function spreadOverAccountSenders(
   const id = String(campaign.id);
   await rest("PATCH", `/campaigns/${id}`, { email_list: ready });
   return rest("GET", `/campaigns/${id}`);
+}
+
+/** Pool addresses one send may take at most, so a runaway request cannot empty the pool. */
+const MOST_ADDED_PER_SEND = 10;
+
+/**
+ * When the account's addresses have less room left today than this send's people, the account
+ * takes more of the product's ready addresses, one at a time, under its sender name, and the send
+ * spreads over them: one address at its daily limit never holds a recruiter's send back
+ * (maintainer 2026-12-20 07:50). With no room known or the pool empty, the send goes as it is and
+ * the provider sends the rest when the limit resets. Returns the campaign with its sendingToday.
+ */
+export async function addSendersForToday(
+  prisma: PrismaClient,
+  rest: InstantlyRest,
+  context: AdapterContext,
+  serverId: string,
+  campaign: Record<string, unknown> & { sendingToday?: Awaited<ReturnType<typeof sendingToday>> },
+  people: number,
+) {
+  const name = (await confirmedSendingMailboxes(prisma, context))[0]?.displayName;
+  for (let added = 0; added < MOST_ADDED_PER_SEND; added++) {
+    const today = campaign.sendingToday;
+    if (!name || !today || today.left >= people) return campaign;
+    const claimed = await claimPoolMailboxForSend(prisma, context.userId);
+    if (!claimed) return campaign;
+    await prisma.sendingMailboxAssignment.updateMany({
+      where: { email: claimed.email, userId: context.userId },
+      data: { displayName: name },
+    });
+    await adoptAssignedSenders(prisma, rest, context, serverId);
+    const spread = await spreadOverAccountSenders(prisma, rest, context, campaign);
+    campaign = { ...spread, sendingToday: await sendingToday(rest, spread.email_list) };
+  }
+  return campaign;
 }

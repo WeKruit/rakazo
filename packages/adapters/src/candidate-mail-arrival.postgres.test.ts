@@ -1427,10 +1427,16 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       },
     };
     const jobs = { enqueue: async () => undefined } as never;
+    // The recruiter approved this send; the mail service sends it later.
+    const run = await prisma.run.create({ data: { ...scope, threadId: platform, botId: bot, trigger: "user", status: "completed" } });
+    const approval = await prisma.externalEffect.create({ data: { spaceId: id, runId: run.id, idempotencyKey: randomUUID(),
+      kind: "instantly__instantly__activate_campaign", status: "completed", request: { recipients: [to] },
+      result: { structuredContent: { result: { campaignId, recipients: [to], activated: true } } } } });
+    notify.mockClear();
     vi.stubEnv("INSTANTLY_API_KEY", "local-only");
     try {
-      await storeSentRecruitingEmail(
-        { prisma, jobs, connector },
+      for (const _ of [1, 2]) await storeSentRecruitingEmail(
+        { prisma, jobs, connector, events: { wakeSessions: notify } },
         {
           threadId: platform,
           campaignId,
@@ -1455,6 +1461,47 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     expect(saved).toHaveLength(1);
     expect(saved[0]!.email).toMatchObject({ subject: "Intro", body: "Hello from the notice", recipients: [to] });
+    // The first email of the approved send to leave tells the role's conversation, once.
+    const told = await prisma.sessionInput.findMany({ where: { session: { threadId: platform }, payload: { path: ["wakeKey"], equals: "sent-mail:" + approval.id } }, select: { payload: true } });
+    expect(told).toHaveLength(1);
+    expect((told[0]!.payload as { text: string }).text).toContain(to);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+  it("tells the role's conversation once when every recipient of an approved send has been sent", async () => {
+    const campaignId = randomUUID();
+    const people = ["a", "b"].map((p) => ({ to: `all-${p}-${id}@candidate.example.test`, key: `linkedin:/in/all-${p}-${id}` }));
+    await createRoleCampaign(
+      prisma,
+      { ...scope, key: `${roleCampaignKey(source, platform)}:campaign:${campaignId}`, roleId: platform, mcpServerId: source, link: "sequence" },
+      { campaignId, leads: Object.fromEntries(people.map((p, i) => [p.key, { email: p.to, leadId: `all-lead-${i}` }])) },
+    );
+    const run = await prisma.run.create({ data: { ...scope, threadId: platform, botId: bot, trigger: "user", status: "completed" } });
+    const recipients = people.map((p) => p.to);
+    const approval = await prisma.externalEffect.create({ data: { spaceId: id, runId: run.id, idempotencyKey: randomUUID(),
+      kind: "instantly__instantly__activate_campaign", status: "completed", request: { recipients },
+      result: { structuredContent: { result: { campaignId, recipients, activated: true } } } } });
+    const connector: Pick<ConnectorProvider, "execute"> = {
+      // biome-ignore lint/correctness/useYield: the notice carries each email.
+      async *execute() { throw new Error("no read expected"); },
+    };
+    const jobs = { enqueue: async () => undefined } as never;
+    const allKey = { session: { threadId: platform }, payload: { path: ["wakeKey"], equals: `sent-mail:${approval.id}:all` } };
+    vi.stubEnv("INSTANTLY_API_KEY", "local-only");
+    try {
+      for (const [i, person] of [people[0]!, people[1]!, people[1]!].entries()) {
+        await storeSentRecruitingEmail({ prisma, jobs, connector, events: { wakeSessions: notify } }, {
+          threadId: platform, campaignId, emailId: `all-${id}-${Math.min(i, 1)}`,
+          email: { workspace: id, eaccount: sender, to: person.to, subject: "Intro", html: "<p>Hi</p>", sentAt: new Date().toISOString() },
+        });
+        // One of the two has left: nothing yet says every email went.
+        if (i === 0) expect(await prisma.sessionInput.count({ where: allKey })).toBe(0);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const told = await prisma.sessionInput.findMany({ where: allKey, select: { payload: true } });
+    expect(told).toHaveLength(1);
+    expect((told[0]!.payload as { text: string }).text).toContain("2 of 2");
   });
   it("recognizes only unique identities in the role's attached CRM and keeps different people sharing an address separate", async () => {
     const address = "crm-" + id + "@candidate.example.test",

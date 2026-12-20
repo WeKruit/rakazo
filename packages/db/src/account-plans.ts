@@ -130,6 +130,19 @@ export async function claimPoolMailbox(
   return row ?? null;
 }
 
+/**
+ * One more of the product's ready addresses for an approved send that needs more room today than
+ * the account's addresses have left; not capped at the free plan's number of pool addresses.
+ */
+export async function claimPoolMailboxForSend(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  userId: string,
+): Promise<{ email: string; poolLeft: number } | null> {
+  const [row] = await prisma.$queryRaw<Array<{ email: string; poolLeft: number }>>`
+    SELECT * FROM public.rakazo_claim_pool_mailbox_for_send(${userId})`;
+  return row ?? null;
+}
+
 /** A claimed pool mailbox the mail service cannot use leaves the account and the pool. */
 export async function releasePoolMailbox(
   prisma: Pick<PrismaClient, "$queryRaw">,

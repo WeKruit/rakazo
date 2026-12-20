@@ -180,10 +180,9 @@ function SequenceEditor({
               type="button"
               className={stepIndex === index ? "active" : undefined}
               aria-pressed={stepIndex === index}
-              aria-label={t`Step ${index + 1}`}
+              aria-label={index === 0 ? t`Initial email` : t`Follow-up email ${index}`}
               onClick={() => setStepIndex(index)}
             >
-              <span className="hire-step-number">{index + 1}</span>
               <span>
                 <strong>
                   {index === 0 ? <Trans>Initial email</Trans> : <Trans>Follow-up email</Trans>}
@@ -226,7 +225,11 @@ function SequenceEditor({
         >
           <div className="hire-subheading">
             <strong>
-              <Trans>Step {stepIndex + 1} · Email draft</Trans>
+              {stepIndex === 0 ? (
+                <Trans>Initial email · Draft</Trans>
+              ) : (
+                <Trans>Follow-up email {stepIndex} · Draft</Trans>
+              )}
             </strong>
             <span>{recipient.name}</span>
           </div>
@@ -976,11 +979,6 @@ function SavedCorrespondenceView({
                   {selected.unread === true ? (
                     <p>
                       <Trans>Unread</Trans>
-                    </p>
-                  ) : null}
-                  {selected.step != null ? (
-                    <p>
-                      <Trans>Step</Trans> · {selected.step}
                     </p>
                   ) : null}
                   {selected.observedAt ? (

@@ -253,15 +253,19 @@ export function testEmailRequest(
 
 export type InstantlyEmailChangeDisplay = {
   emails: { step: number; daysAfter: number | null; subject: string; body: string }[];
+  /** Only these people's own email changes; everyone else keeps the role's. */
+  for?: string[];
 };
 
 /** The change_role_emails card: every one of the role's new emails, as it will be sent. */
 export function roleEmailChangeDisplay(args: Record<string, unknown>): InstantlyEmailChangeDisplay {
-  const { steps } = ChangeRoleEmailsInput.parse(args);
+  const { steps, recipients, step_number } = ChangeRoleEmailsInput.parse(args);
+  const own = recipients && step_number;
   return {
+    ...(own ? { for: recipients } : {}),
     emails: steps.map((step, index) => ({
-      step: index + 1,
-      daysAfter: index ? step.delay_days : null,
+      step: own ? step_number : index + 1,
+      daysAfter: own ? null : index ? step.delay_days : null,
       subject: step.subject,
       body: step.body,
     })),

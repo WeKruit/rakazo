@@ -1350,6 +1350,14 @@ msgstr "Confirm sending email"
 msgid "Confirm sending the first email"
 msgstr "Confirm sending the first email"
 
+#: src/components/AskCard.tsx
+msgid "Change the role's emails?"
+msgstr "Change the role's emails?"
+
+#: src/components/AskCard.tsx
+msgid "Save these emails"
+msgstr "Save these emails"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Confirmation"
 msgstr "Confirmation"
