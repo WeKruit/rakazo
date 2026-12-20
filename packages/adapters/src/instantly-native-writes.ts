@@ -66,6 +66,8 @@ import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted
 import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
 import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
+import type { HeldHours } from "./send-now-hours.js";
+import { stillWaiting, withSentNow } from "./send-now-hours.js";
 
 /**
  * Local REST-backed Instantly campaign/lead tools (official v2 API, https://developer.instantly.ai).
@@ -949,6 +951,10 @@ export type RoleBinding = {
   drafts?: Record<string, FirstEmail>;
   /** Hours the recruiter asked for; without them a confirmed send goes out at once. */
   sendHours?: SendHours;
+  /** Addresses a send-now opened the schedule for (send-now-hours.ts). */
+  sentNow?: string[];
+  /** Hours saved while those still waited: applied once they have gone out. */
+  heldHours?: HeldHours<SendHours>;
 };
 type StagedLead = {
   email: string;
@@ -2209,6 +2215,7 @@ async function saveCampaignHours(
   hours: SendHours,
   timezone?: string,
   changes: Record<string, unknown> = {},
+  sentNow?: string[],
 ) {
   const first = (
     campaign.campaign_schedule as { schedules?: { name?: string; timezone?: string }[] } | undefined
@@ -2222,6 +2229,17 @@ async function saveCampaignHours(
     (typeof hours === "string" ? "America/Chicago" : undefined);
   if (!zone) throw new Error("Specify the timezone for the sending hours.");
   const requested = { campaign_schedule: campaignSchedule(hours, zone) };
+  // First emails the recruiter sent now keep the open schedule until they have gone out.
+  const waiting = stillWaiting(sentNow, sentNow?.length ? await allLeads(rest, String(campaign.id)) : []);
+  if (waiting.length) {
+    if (Object.keys(changes).length) await rest("PATCH", `/campaigns/${String(campaign.id)}`, changes);
+    return {
+      sendHours: hours,
+      schedule: describeSchedule(requested),
+      hoursStartAfterSentNow: waiting,
+      held: { hours, timezone: zone } as HeldHours<SendHours>,
+    };
+  }
   const changed = !isDeepStrictEqual(campaign.campaign_schedule, requested.campaign_schedule);
   const active = campaign.status === ACTIVE;
   if (changed || Object.keys(changes).length) {
@@ -2237,6 +2255,23 @@ async function saveCampaignHours(
     schedule: describeSchedule(requested),
     ...(active ? { resumed: "Still sending in the requested hours" } : {}),
   };
+}
+
+/** Hours held behind a send-now, applied once its first emails have gone out. True if applied. */
+async function applyHeldHours(
+  prisma: PrismaClient,
+  rest: InstantlyRest,
+  bound: { row: { id: string }; binding: RoleBinding },
+  campaign: Record<string, unknown>,
+) {
+  const held = bound.binding.heldHours;
+  if (!held) return false;
+  const saved = await saveCampaignHours(rest, campaign, held.hours, held.timezone, {}, bound.binding.sentNow);
+  if ("held" in saved) return false;
+  const { heldHours: _held, sentNow: _sentNow, ...rest_ } = bound.binding;
+  bound.binding = rest_;
+  await saveBinding(prisma, bound.row.id, bound.binding);
+  return true;
 }
 
 async function ensureRoleCampaign(
@@ -2276,6 +2311,8 @@ async function ensureRoleCampaign(
         : (await sameTitleCampaigns(prisma, context, rest, role)).find(
             (entry) => entry.campaign.id !== mappedId && (!campaign || entry.leads),
           );
+    if (campaign && !better && (await applyHeldHours(prisma, rest, existing, campaign)))
+      campaign = await rest("GET", `/campaigns/${mappedId}`);
     if (campaign && !better) {
       // One step per named person is each one's own email, saved in turn (gate 426d09b9: the
       // pair was refused, only Noah's was saved and the card left Ada out).
@@ -2307,15 +2344,17 @@ async function ensureRoleCampaign(
           : each[0]!;
         const hours =
           input.send_hours &&
-          (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone));
+          (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone, {}, existing.binding.sentNow));
         if (hours) {
           // saveOwnEmail has just updated these people's drafts. Preserve that saved binding.
           const current = await readBinding(prisma, context, key);
           if (!current || current.binding.campaignId !== mappedId)
             throw new Error("The role's campaign changed while saving the draft.");
+          const { heldHours: _held, ...binding } = current.binding;
           await saveBinding(prisma, current.row.id, {
-            ...current.binding,
+            ...binding,
             sendHours: hours.sendHours,
+            ...("held" in hours ? { heldHours: hours.held } : {}),
           });
         }
         return { ...result, ...hours, ...(added?.length ? { addedToCampaign: added } : {}) };
@@ -2348,13 +2387,15 @@ async function ensureRoleCampaign(
       };
       const hours =
         input.send_hours &&
-        (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone, changes));
+        (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone, changes, existing.binding.sentNow));
       if (!hours && (patched || writeSteps)) await rest("PATCH", `/campaigns/${mappedId}`, changes);
       if (writeSteps) await requireSavedEmail(rest, mappedId);
       if (input.send_hours || (writeSteps && templated)) {
+        const { heldHours: _held, ...binding } = existing.binding;
         existing.binding = {
-          ...existing.binding,
+          ...(input.send_hours ? binding : existing.binding),
           ...(input.send_hours ? { sendHours: input.send_hours } : {}),
+          ...(hours && "held" in hours ? { heldHours: hours.held } : {}),
           ...(writeSteps && templated
             ? { roleEmail: { subject: input.steps![0]!.subject, body: input.steps![0]!.body } }
             : {}),
@@ -3283,6 +3324,8 @@ async function sendCampaign(
       .campaignId!;
   let campaign = await rest("GET", `/campaigns/${campaignId}`);
   const bound = await bindingOfCampaign(prisma, context, serverId, campaignId);
+  if (bound && (await applyHeldHours(prisma, rest, bound, campaign)))
+    campaign = await rest("GET", `/campaigns/${campaignId}`);
   if (confirmedSenderRequired) {
     let senders = Array.isArray(campaign.email_list) ? campaign.email_list : [];
     if (!senders.length && bound?.binding.eaccount) {
@@ -3401,6 +3444,13 @@ async function sendCampaign(
       ...(await rest("GET", `/campaigns/${campaignId}`)),
       sendingToday: campaign.sendingToday,
     };
+    if (widen && bound) {
+      bound.binding = {
+        ...bound.binding,
+        sentNow: withSentNow(bound.binding.sentNow ?? [], plan.recipients.map((person) => person.email)),
+      };
+      await saveBinding(prisma, bound.row.id, bound.binding);
+    }
   }
   const sendingMailbox = Array.isArray(campaign.email_list) ? campaign.email_list : [];
   const delivery = async (recipients: string[]) => {
