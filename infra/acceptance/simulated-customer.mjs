@@ -645,6 +645,15 @@ async function records(rpc, since, before) {
   const standing = await rpc("standingChoices/list", {}).catch(() => null);
   if (standing && (standing.approvals.length || standing.schedules.length || standing.preferences.length))
     roles.push({ chat: "Settings: standing choices", standingChoices: standing });
+  // The skills Kruit saved for this recruiter as Settings lists them, so "save that as my usual
+  // screen" is checked against the record (round 6 12-20: saved, but the judge saw no record).
+  const skills = await rpc("agentSkills/list", {}).catch(() => []);
+  const saved = (Array.isArray(skills) ? skills : []).filter((skill) => skill.source === "user");
+  if (saved.length)
+    roles.push({
+      chat: "Settings: skills Kruit saved for this recruiter",
+      skills: saved.map(({ name, description, enabled, roleScope, revision }) => ({ name, description, enabled, roleScope, revision })),
+    });
   return roles;
 }
 /**
