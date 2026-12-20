@@ -179,6 +179,34 @@ function keyedVariants(schema: Record<string, unknown>, args: Record<string, unk
   }) as Record<string, unknown>[];
 }
 
+type Variant = { properties?: Record<string, { const?: unknown; enum?: unknown[] }> } | null;
+const fixedValues = (variant: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries((variant as Variant)?.properties ?? {})
+      .filter(([, field]) => field && "const" in field)
+      .map(([key, field]) => [key, field.const]),
+  );
+/** Variants whose fixed keys the call either matches or leaves out, and whose operation fits it. */
+function variantsAcceptingCall(schema: Record<string, unknown>, args: Record<string, unknown>) {
+  const variants = schema.oneOf ?? schema.anyOf;
+  if (!Array.isArray(variants)) return [];
+  return variants.filter((variant: Variant) => {
+    const properties = variant?.properties ?? {};
+    const fixed = Object.entries(properties).filter(([, field]) => field && "const" in field);
+    const operation = properties.operation;
+    const operationFits =
+      args.operation === undefined ||
+      (operation !== undefined &&
+        ("const" in operation ? operation.const === args.operation : operation.enum?.includes(args.operation) === true));
+    return (
+      fixed.length > 0 &&
+      operationFits &&
+      fixed.some(([key]) => !(key in args)) &&
+      fixed.every(([key, field]) => !(key in args) || args[key] === field.const)
+    );
+  }) as Record<string, unknown>[];
+}
+
 // Zod summarizes failed union branches as "Invalid input". Return the declared field shape
 // at that path so an agent can correct the call without guessing its nested argument names.
 function toolArgumentDiagnostic(error: z.ZodError, schema: Record<string, unknown>, root: Record<string, unknown>) {
@@ -239,7 +267,19 @@ export function parseConnectorToolArgs(
     }
     // A union keyed by another field (a const such as target): the variant the call names says
     // which of its fields failed, where the union alone only reports "Invalid input".
-    const keyed = keyedVariants(inputSchema, args);
+    let keyed = keyedVariants(inputSchema, args);
+    // A union key the call left out that only one variant can have (its operation names the
+    // variant) is filled in, never a refused call (prod 12-19: "Drop those four" came back
+    // "Invalid input" for a missing target:"candidate" and the recruiter's drop was never saved).
+    if (!keyed.length) {
+      const fitting = variantsAcceptingCall(inputSchema, args);
+      if (fitting.length === 1) {
+        const filled = { ...fixedValues(fitting[0]!), ...args };
+        const retried = z.fromJSONSchema({ ...fitting[0], $defs: inputSchema.$defs } as never).safeParse(filled);
+        if (retried.success) return retried.data as Record<string, unknown>;
+        keyed = fitting;
+      }
+    }
     if (keyed.length === 1) {
       const selected = z.fromJSONSchema({ ...keyed[0], $defs: inputSchema.$defs } as never).safeParse(args);
       if (!selected.success)

@@ -708,7 +708,11 @@ export function pdf(lines) {
   return Buffer.from(body, "latin1");
 }
 
-const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+// Files the recruiter attaches as their own bytes: images, archives and Word documents.
+const IMAGE_TYPES = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif",
+  zip: "application/zip", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
 
 /** The image type a file name says, if it names one. */
 export function recruiterImageType(name) {

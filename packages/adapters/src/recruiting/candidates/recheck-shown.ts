@@ -10,8 +10,8 @@ const RECHECK_BATCH = 20;
  * Starts the recheck of the people already shown in the role's Results whose findings predate
  * the current hard requirements. User card 12-11 12:52: after a hard requirement is added the system
  * re-checks already-shown people itself; the role neither starts it nor asks (rounds AT–AY: roles
- * asked "start now?" or rechecked only the first twenty). It runs as the role's turn ends, the same
- * place the system posts people found beyond the target, so a change saved in chat, a role page
+ * asked "start now?" or rechecked only the first twenty). It runs as the role's turn ends,
+ * so a change saved in chat, a role page
  * edit and people a search for earlier requirements saves later are all covered, and a search the
  * role starts in that turn for the new requirements is never held behind the recheck. `dispatch`
  * is the role's own recheck through its assigned people-search connection, under its running turn.

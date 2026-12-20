@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   armStaleRoleCampaigns,
   outreachPersonFromLead,
+  restoreHoursAfterSentNow,
   stopFollowUpsAfterFirst,
   syncOutreachPeople,
 } from "./outreach-people-sync.js";
@@ -133,6 +134,30 @@ describe("stopFollowUpsAfterFirst", () => {
     expect((prisma.botMcpServer.findFirst.mock.calls as unknown[][])[0]![0]).toMatchObject({
       where: { OR: [{ allowAllTools: true }, { allowedTools: { array_contains: ["pause_campaign"] } }] },
     });
+  });
+});
+
+describe("restoreHoursAfterSentNow", () => {
+  it("puts the role's hours back once everyone sent now has been emailed", async () => {
+    // op-set 12-20: after a send-now the schedule stayed open to any time, so follow-ups went out
+    // on weekends and the role's "follow-ups go on weekdays" was false.
+    const prisma = {
+      botMcpServer: { findFirst: vi.fn(async () => ({ botId: "b1", server: { id: "m1", revision: 1 } })) },
+    };
+    const write = vi.fn(async (_tool: string, _args: Record<string, unknown>) => ({}));
+    const row = (sentNow: string[]) => ({
+      mcpServerId: "m1",
+      roleId: "r1",
+      state: { heldHours: { hours: "weekdays_9_to_5" }, sentNow },
+    });
+    const people = [
+      { email: "Ada@x.test", lastSentAt: new Date("2026-12-20T03:00:00Z") },
+      { email: "leo@x.test", lastSentAt: null },
+    ] as never;
+    await restoreHoursAfterSentNow(prisma as never, { userId: "u1", spaceId: "s1" }, row(["ada@x.test", "leo@x.test"]), people, write);
+    expect(write).not.toHaveBeenCalled();
+    await restoreHoursAfterSentNow(prisma as never, { userId: "u1", spaceId: "s1" }, row(["ada@x.test"]), people, write);
+    expect(write.mock.calls).toEqual([["ensure_role_campaign", { role_id: "r1" }, expect.anything()]]);
   });
 });
 

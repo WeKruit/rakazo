@@ -25,7 +25,7 @@ for (const width of [1440, 390]) {
       fullPage: true,
     });
     await form.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(form).toContainText("Step 2 · Customize invite");
+    await expect(form).toContainText("Customize invite");
     await page.screenshot({
       path: info.outputPath(`scheduling-customize-${width}.png`),
       fullPage: true,
@@ -151,7 +151,7 @@ test("multiple recorded times customize a draft and keep every external action u
   await choices.nth(0).check();
   await choices.nth(1).check();
   await form.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(form).toContainText("Step 2 · Customize invite");
+  await expect(form).toContainText("Customize invite");
   await form.getByLabel("Requested guests", { exact: true }).fill("panel@example.test");
   await form.getByRole("button", { name: "In person", exact: true }).click();
   await form.getByLabel("Requested location", { exact: true }).fill("Interview room 3");

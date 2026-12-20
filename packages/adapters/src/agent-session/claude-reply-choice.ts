@@ -15,7 +15,7 @@ export const REPLY_CHOICE_SCHEMA = {
     },
     choices: {
       description:
-        "Each question your reply leaves for the recruiter to choose or confirm, in the order to ask them, shown under your reply as numbered cards they page through; empty when no next step waits on them or ask_user already asked it. Their questions and options stay out of the reply text.",
+        "Each question your reply leaves for the recruiter to choose or confirm, in the order to ask them, shown under your reply as numbered cards they page through; empty when no next step waits on them or ask_user already asked it. Only a question without whose answer the work they asked for cannot go on: never an offer of a next step they did not ask for, such as whom to email or how many more to find. Their questions and options stay out of the reply text.",
       type: "array",
       maxItems: 4,
       items: {

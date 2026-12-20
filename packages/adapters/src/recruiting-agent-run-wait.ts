@@ -24,7 +24,6 @@ import {
   wakeUnsubmittedRecruitingSearches,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { postPeopleBeyondTarget } from "./recruiting/candidates/post-beyond-target.js";
 import { ExaRunBinding } from "./recruiting/search/exa-evidence.js";
 import { observeRecruitingTerminal } from "./recruiting/search/observed-terminal.js";
 import {
@@ -542,10 +541,6 @@ export async function waitForRecruitingAgentRun(
     ? `The original estimate for your people search ${payload.agentRunId} expired at ${overdue.deadline}. At ${new Date(now).toISOString()} the provider still reported ${status}. No new ETA was supplied. This is a progress observation about your work; a later completion supersedes it.`
     : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
   let skipReason = "already woken";
-  // People found beyond the chat's room are posted before the role's notice is queued: a role
-  // already running takes the notice at once, and its facts then showed the chat without them
-  // (stage 12-17: "the first 5 are above" with 10 on screen).
-  if (observed) await postPeopleBeyondTarget({ prisma: deps.prisma, ...(deps.notify ? { notify: deps.notify } : {}) }, key);
   const sessionId = await deps.prisma.$transaction(async (tx) => {
     // Stop can commit while the provider's GET is in flight. The thread row lock serializes this
     // notice with it, and with the recruiter's own messages, so it is taken only for the short

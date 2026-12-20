@@ -371,6 +371,7 @@ describe("run facts", () => {
           since: {
             at: "2026-11-29T22:10:00Z",
             emailsSent: 3,
+            emailsApprovedToSend: 2,
             repliesReceived: 1,
           },
         },
@@ -409,6 +410,7 @@ describe("run facts", () => {
           since: {
             at: "2026-11-29T22:10:00Z",
             emailsSent: 0,
+            emailsApprovedToSend: 0,
             repliesReceived: 0,
           },
         },
@@ -427,10 +429,10 @@ describe("run facts", () => {
       '- "Analyst": asked for 5 on its current request; no active people-search run is recorded.',
     );
     expect(text).toContain(
-      '- "Staff Engineer": asked for 20 on its current request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 3 emails sent, 1 candidate reply received.',
+      '- "Staff Engineer": asked for 20 on its current request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 3 emails sent, 2 approved emails queued with the mail service (which went out is in the role\'s sending records), 1 candidate reply received.',
     );
     expect(text).toContain(
-      '- "Designer": asked for 5 on its current request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no emails sent and no candidate replies received.',
+      '- "Designer": asked for 5 on its current request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no emails sent or approved and no candidate replies received.',
     );
   });
 
@@ -640,7 +642,7 @@ it("renders every item of the run-context list with the marker the stage check l
       roleState: { counted: 3 },
       connections: { calendar: false } as never,
       recruiterWords: [{ at: new Date(0), text: "find 15" }],
-      otherRoles: ["Staff Engineer"],
+      otherRoles: [{ id: "r2", title: "Staff Engineer" }],
       memory: "<memory>\nMemory files at the start of this run.\n</memory>",
       unread: [],
     },
@@ -672,7 +674,7 @@ it("re-adds the state in brief after a compaction: every list item, the newest w
       roleState: { counted: 3 },
       connections: { calendar: false } as never,
       recruiterWords,
-      otherRoles: ["Staff Engineer"],
+      otherRoles: [{ id: "r2", title: "Staff Engineer" }],
       memory: `<memory>\nMemory files at the start of this run.\n${"m".repeat(5_000)}\n</memory>`,
       roleMail: { headers: [] } as never,
       afterCompaction: true,

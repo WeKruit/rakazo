@@ -628,14 +628,16 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expect(
         await prisma.message.count({ where: { threadId: original.thread.id, role: "user" } }),
       ).toBe(2);
-      await expect(call(original, "while-running-" + suffix, nextRun)).rejects.toThrow();
-      expect(calls).toHaveLength(3);
+      // A second search of the same request runs beside the first (maintainer 12-20: no limit on
+      // searches at once).
+      await call(original, "while-running-" + suffix, nextRun);
+      expect(calls).toHaveLength(4);
       refusalStatus = 422;
       await expect(call(unrelated, "other-transport-" + suffix)).rejects.toThrow("HTTP 422");
       expect(await roleRequestProgress(prisma, scope(unrelated))).not.toHaveProperty(
         "providerRefusal",
       );
-      expect(calls).toHaveLength(4);
+      expect(calls).toHaveLength(5);
     } finally {
       await connector.close();
       vi.unstubAllGlobals();
@@ -908,9 +910,6 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             await rearmRecruitingAgentRunWaits(deps, new Date(clock + 1000), 50);
             await check(retry - 1);
             expect(methods).toHaveLength(reads);
-            await expect(
-              paidSearchCaller(connector, route)(f, `duplicate-${clock}`),
-            ).rejects.toThrow();
             await expect(
               paidSearchCaller(connector, route)(f, `manual-read-${clock}`, f.run.id, undefined, {
                 runId: providerId,
@@ -3642,7 +3641,6 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     await resume();
     await wait();
     expect(jobs.enqueue).toHaveBeenCalledOnce();
-    await expect(prepare(`repeat-running-${suffix}`, args)).rejects.toThrow(/in flight/);
     status = "cancelled";
     stopDuringRead = true;
     await wait();
@@ -3651,7 +3649,6 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     await resume();
     await wait();
     expect(events.wakeSessions).toHaveBeenCalledOnce();
-    await expect(gate()).rejects.toThrow(/in flight/);
     const read = await native(`resume-read-${suffix}`, { runId: providerId });
     const terminal = {
       ...(await request(await prepare(`resume-read-${suffix}`, { runId: providerId }))),
@@ -4186,7 +4183,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       create(`create-a-${suffix}`),
       create(`create-b-${suffix}`),
     ]);
-    expect(started.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    // Both run: a search already running never blocks another (maintainer 12-20).
+    expect(started.filter((r) => r.status === "fulfilled")).toHaveLength(2);
     const admitted = started.find((result) => result.status === "fulfilled")!;
     const transport = vi
       .fn<typeof fetch>()
@@ -4437,10 +4435,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         ],
       },
     });
-    expect(
-      (await prisma.recruitingSearchRequest.findFirstOrThrow({ where: { roleId } }))
-        .activeSearchKey,
-    ).toBeNull();
+    // The collected search frees the slot; the other search started beside it may still hold it.
+    expect([null, `create-a-${suffix}`, `create-b-${suffix}`].filter((k) => k !== binding.creationKey)).toContain(
+      (await prisma.recruitingSearchRequest.findFirstOrThrow({ where: { roleId } })).activeSearchKey,
+    );
     expect((await roleRequestProgress(prisma, scope)).counted).toBe(0);
     const candidateKey = assessments[0]!.candidateKey;
     const before = await prisma.recruitingCandidate.findFirstOrThrow({
