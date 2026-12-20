@@ -28,11 +28,11 @@ import { gmailReplyHeaders } from "@rakazo/adapters/modules/gmail-message";
 import { withEffect } from "./effects.js";
 import { BOUND_REQUEST_MARKER } from "./sends.js";
 
-vi.mock("../../../recruiting-tools.js", async (importOriginal) => ({
+vi.mock("@rakazo/adapters/modules/recruiting-tools", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/adapters/modules/recruiting-tools")>()),
   executeRecruitingRoleTool: vi.fn(),
 }));
-vi.mock("../../../recruiting-scheduling.js", async (importOriginal) => ({
+vi.mock("@rakazo/adapters/modules/recruiting-scheduling", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/adapters/modules/recruiting-scheduling")>()),
   schedulingPlanHash: () => "a".repeat(64),
   assertSchedulingCall: vi.fn(),

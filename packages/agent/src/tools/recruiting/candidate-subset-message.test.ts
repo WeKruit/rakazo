@@ -5,11 +5,11 @@ import { candidatesTool } from "./candidates.js";
 import type { RecruitingToolDeps } from "./turn.js";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), turn: vi.fn(), publish: vi.fn() }));
-vi.mock("../../../recruiting/candidates/candidates-tool.js", () => ({
+vi.mock("@rakazo/adapters/modules/recruiting/candidates/candidates-tool", () => ({
   executeRecruitingCandidatesTool: mocks.read,
 }));
 vi.mock("./turn.js", () => ({ loadTurn: mocks.turn }));
-vi.mock("../../run-projection.js", () => ({ publishMessage: mocks.publish }));
+vi.mock("../../runtime/run-projection.js", () => ({ publishMessage: mocks.publish }));
 
 const result: RecruitingCandidateSubsetResult = {
   operation: "subset",

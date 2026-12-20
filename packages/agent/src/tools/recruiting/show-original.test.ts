@@ -6,7 +6,7 @@ import { showGmailOriginal } from "./show-original.js";
 
 const mocks = vi.hoisted(() => ({ turn: vi.fn(), publish: vi.fn() }));
 vi.mock("./turn.js", () => ({ loadTurn: mocks.turn, turnLanguage: async () => "en" }));
-vi.mock("../../run-projection.js", () => ({ publishMessage: mocks.publish }));
+vi.mock("../../runtime/run-projection.js", () => ({ publishMessage: mocks.publish }));
 const deps = {
   prisma: { message: { findFirst: async () => ({ id: "shown" }) } },
 } as unknown as RecruitingToolDeps;

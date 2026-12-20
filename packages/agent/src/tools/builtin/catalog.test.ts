@@ -14,7 +14,7 @@ import { builtinCatalogs, builtinDefinitions } from "./catalog.js";
 import { orThrow } from "./define.js";
 import type { BuiltinOperation, BuiltinServices } from "./services.js";
 
-vi.mock("../../run-projection.js", async (importOriginal) => ({
+vi.mock("../../runtime/run-projection.js", async (importOriginal) => ({
   ...(await importOriginal<typeof RunProjection>()),
   publishMessage: vi.fn(async () => ({ id: "message" })),
   notifyRun: vi.fn(async () => undefined),

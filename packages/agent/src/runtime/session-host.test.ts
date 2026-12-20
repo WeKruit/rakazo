@@ -34,7 +34,7 @@ const catalog = vi.hoisted(() => ({ models: undefined as unknown }));
 vi.mock("@earendil-works/pi-ai/providers/all", () => ({
   builtinModels: () => catalog.models,
 }));
-vi.mock("../pi-current-models.js", () => ({ supplementPiModels: (models: unknown) => models }));
+vi.mock("../../../adapters/src/pi-current-models.js", () => ({ supplementPiModels: (models: unknown) => models }));
 
 import type { AccountModelRequest, AccountModels } from "./harness-models.js";
 import { createAccountModels } from "./harness-models.js";

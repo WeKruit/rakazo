@@ -5,7 +5,7 @@ import { showSavedRoleEmails } from "./show-role-emails.js";
 
 const mocks = vi.hoisted(() => ({ turn: vi.fn(), publish: vi.fn() }));
 vi.mock("./turn.js", () => ({ loadTurn: mocks.turn }));
-vi.mock("../../run-projection.js", () => ({ publishMessage: mocks.publish }));
+vi.mock("../../runtime/run-projection.js", () => ({ publishMessage: mocks.publish }));
 const findSender = vi.fn();
 const deps = {
   prisma: { recruitingSendingMailbox: { findFirst: findSender } },

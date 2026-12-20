@@ -25,8 +25,8 @@ const native = vi.hoisted(() => ({
   judgeYes: vi.fn(async (): Promise<number | undefined> => undefined),
   runFacts: vi.fn(async (): Promise<unknown> => []),
 }));
-vi.mock("../recruiting/search/open-request-at-stop.js", () => ({ openRequestAtStop: native.openRequest }));
-vi.mock("../recruiting/candidates/recheck-shown.js", () => ({ recheckShownPeople: vi.fn() }));
+vi.mock("@rakazo/adapters/modules/recruiting/search/open-request-at-stop", () => ({ openRequestAtStop: native.openRequest }));
+vi.mock("@rakazo/adapters/modules/recruiting/candidates/recheck-shown", () => ({ recheckShownPeople: vi.fn() }));
 vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
 vi.mock("@rakazo/db", async (load) => ({
   ...(await load<typeof import("@rakazo/db")>()),
@@ -40,11 +40,11 @@ vi.mock("./role-mail-evidence.js", async (load) => ({
   ...(await load<typeof import("./role-mail-evidence.js")>()),
   readRoleMailEvidence: native.approvalMailbox,
 }));
-vi.mock("../recruiter-language.js", () => ({ recruiterScreenLanguage: async () => "zh" }));
-vi.mock("../candidate-mail-disposition.js", () => ({
+vi.mock("@rakazo/adapters/modules/recruiter-language", () => ({ recruiterScreenLanguage: async () => "zh" }));
+vi.mock("@rakazo/adapters/modules/candidate-mail-disposition", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
-vi.mock("../send-confirmation.js", () => ({ closeUnusedCardConfirmations: vi.fn() }));
+vi.mock("@rakazo/adapters/modules/send-confirmation", () => ({ closeUnusedCardConfirmations: vi.fn() }));
 vi.mock("./session-load.js", () => ({
   RECRUITING_CLAUDE_MODEL: "fake",
   recruitingClaudeEffort: vi.fn(),
