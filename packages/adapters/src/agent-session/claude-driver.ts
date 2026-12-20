@@ -1,3 +1,5 @@
+import type { AttachmentContentBlock } from "./message-attachments.js";
+import { messageAttachmentContent } from "./message-attachments.js";
 import { clockToolName, recruitingClockServer } from "./claude-clock.js";
 import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
@@ -42,7 +44,6 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
-import { postPeopleBeyondTarget } from "../recruiting/candidates/post-beyond-target.js";
 import { recheckShownPeople } from "../recruiting/candidates/recheck-shown.js";
 import { openRequestAtStop } from "../recruiting/search/open-request-at-stop.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
@@ -158,6 +159,7 @@ export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
   nativeSessionId: string,
   context: { type: "text"; text: string }[],
+  attachments: AttachmentContentBlock[] = [],
 ): SDKUserMessage {
   return {
     type: "user",
@@ -186,6 +188,7 @@ export function claudeUserInput(
             ]
           : []),
         { type: "text", text: input.payload.text ?? "" },
+        ...attachments,
       ],
     },
   };
@@ -371,6 +374,7 @@ async function runClaudeQuery(
   let clockEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
+  let backgroundTasks = new Set<string>();
   let releaseResident: (() => void) | undefined;
   let run: Run | undefined;
   /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
@@ -786,22 +790,6 @@ async function runClaudeQuery(
         if (owed && !currentReturnReceipt(owed))
           reasons.push("This turn came from Kruit. No SendMessage to kruit is recorded for it.");
       }
-      // People found after the target are posted by the system, not the role (user card 12-10
-      // 17:09), under this run while it is still open: one read and one save, so it stays before
-      // the turn ends (round CD 12-12: run beside the run's settling, it posted none of 42).
-      const listedAtStop = roleAgent
-        ? await postPeopleBeyondTarget(
-            { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
-            key,
-          )
-        : 0;
-      // Lists posted here land after the reply the role just wrote, whose counts came from earlier
-      // reads (stage 12-19: "only 23 shown in chat" under 551 people just posted). The fact goes
-      // back once as the Stop hook's reason, so the reply the recruiter sees is written after them.
-      if (listedAtStop && !event.stop_hook_active)
-        reasons.push(
-          `After your reply was written, ${listedAtStop} people found beyond the request's target were posted in this chat as lists; request_state has the current counts.`,
-        );
       // The paid follow-ups run beside the turn's end, not before it: the role's answer is
       // published when this hook returns (round BW 12-12: a card answer's reply, written at once,
       // waited 5.5 s here behind two re-check dispatches).
@@ -1356,6 +1344,14 @@ async function runClaudeQuery(
       // The run's opening and the input's context reads do not depend on each other: run them
       // together so the model starts after the slower of the two, not after both in turn.
       const human = inputMessage(i);
+      // What the person attached goes to the model whole, as the message's own content blocks.
+      const attached = messageAttachmentContent(
+        { prisma: db, ...(deps.load.artifacts ? { artifacts: deps.load.artifacts } : {}) },
+        key,
+        { threadId: key.threadId, messageId: i.messageId },
+      ).catch((): AttachmentContentBlock[] => [
+        { type: "text", text: "The files attached to this message could not be read from storage." },
+      ]);
       const reads = Promise.all([
         getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
           messageId: i.messageId,
@@ -1451,7 +1447,7 @@ async function runClaudeQuery(
           text: `This conversation's instructions changed after its system prompt was recorded. Current instructions, superseding the recorded system prompt:\n\n${delivered.text}`,
         });
       submitted.set(i.id, i);
-      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context));
+      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context, await attached));
       if (roleContextKey) await setValue(ROLE_CONTEXT_VALUE, roleContextKey);
       if (delivered) await setValue(INSTRUCTIONS_VALUE, delivered.hash);
       seenWhenConsumed.set(i.id, caught.seenThrough);
@@ -1520,7 +1516,10 @@ async function runClaudeQuery(
         });
     };
     const idleMs = endpoint.recruiting ? RECRUITING_IDLE_MS : SESSION_HOST_TIMING.idleEvictMs;
-    const idle = () => !run && !submitted.size && Date.now() - lastActivity >= idleMs;
+    // A tool call the CLI moved to the background still owes its result: the session stays open
+    // until it lands (headless docs: keep the input open until the task ends).
+    const idle = () =>
+      !run && !submitted.size && !backgroundTasks.size && Date.now() - lastActivity >= idleMs;
     afterRenew = async () => {
       // A pending input this owner has not handed to the model by now is held by one of these
       // states; the log names which (stage 12-09: a role session kept its lease for an hour
@@ -1608,6 +1607,9 @@ async function runClaudeQuery(
         promptSuggestions: draftGrant !== null,
         env: {
           ...modelEnvironment(peer),
+          // A tool call past two minutes moves to a background task and its result arrives when it
+          // ends, instead of holding the turn (code.claude.com/docs/en/mcp#automatic-backgrounding-of-long-tool-calls).
+          CLAUDE_AUTO_BACKGROUND_TASKS: "1",
           ...(interrupted
             ? {
                 CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
@@ -2024,6 +2026,15 @@ async function runClaudeQuery(
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
           await setValue(TOOLS_VALUE, tools.catalogDigest);
         }
+        // Long tool calls move to background tasks (automatic backgrounding, CLAUDE_AUTO_BACKGROUND_TASKS);
+        // the level signal replaces the live set on every change.
+        if (m.type === "system" && m.subtype === "background_tasks_changed")
+          backgroundTasks = new Set(m.tasks.map((task) => task.task_id));
+        // A background task that settles after the turn ended starts the SDK's own next turn with
+        // its result (headless docs: a task notification can follow a result and start another
+        // turn); that turn is a run of its own, so its answer reaches the recruiter like any other.
+        if (m.type === "system" && m.subtype === "task_notification" && !run && !closing)
+          await start({ id: randomUUID() });
         if (m.type === "system" && m.subtype === "init") {
           turnStarted = true;
           getLogger().info("recruiting.sdk.ready", {

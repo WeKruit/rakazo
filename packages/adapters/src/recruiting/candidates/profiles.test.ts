@@ -11,7 +11,6 @@ vi.mock("@rakazo/db", async (original) => ({
   mergeRecruitingProfileFacts: (await original<typeof import("@rakazo/db")>()).mergeRecruitingProfileFacts,
 }));
 // Posting people beyond the target is covered by quick-search.postgres.test.ts.
-vi.mock("./post-beyond-target.js", () => ({ postPeopleBeyondTarget: vi.fn() }));
 
 import {
   executeRecruitingProfilesTool,

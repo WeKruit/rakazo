@@ -1,3 +1,5 @@
+import { getLogger } from "@rakazo/logging";
+import { openAddressWhenPoolEmpty } from "./open-sending-address.js";
 import { createHash } from "node:crypto";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
@@ -487,6 +489,11 @@ export async function claimPlanPoolMailboxes(
     if (!claimed) break;
     taken.push(claimed.email);
   }
+  // Opening an address is side bookkeeping: it never holds up the call that needed one.
+  if (!taken.length)
+    await openAddressWhenPoolEmpty(prisma, context.userId).catch((error: unknown) =>
+      getLogger().warn("sending address not requested", { error: String(error) }),
+    );
   return taken;
 }
 

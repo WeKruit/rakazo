@@ -267,7 +267,7 @@ function savedStory(journey) {
 function storyFile(file) {
   const image = recruiterImageType(file);
   if (!image) return fs.readFileSync(file, "utf8").trim().split("\n");
-  return Object.assign([`a ${image} image`], { image: fs.readFileSync(file) });
+  return Object.assign([`a ${image} file`], { image: fs.readFileSync(file) });
 }
 const JOURNEYS = [
   ...WRITTEN,
