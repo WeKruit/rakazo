@@ -1977,7 +1977,8 @@ async function play(journey, label, owner, mailbox, out) {
     // An approved first email the provider has queued goes out within about 15 minutes; a goal that
     // asks for actual delivery is judged on the mail that went out, so wait for it (stage 12-19:
     // the Noah story's mail reached the inbox 3 minutes after the play ended).
-    for (const end = Date.now() + 15 * 60_000; Date.now() < end && queuedUnsent(await records(rpc, startedAt, before)); )
+    // Stage 12-20: an approved pair went out 14 and 16 minutes after approval, past a 15-minute wait.
+    for (const end = Date.now() + 25 * 60_000; Date.now() < end && queuedUnsent(await records(rpc, startedAt, before)); )
       await sleep(30_000);
     // Keep the recruiter's departure and any later worker effect as separate observations.
     const leftAt = new Date().toISOString();
