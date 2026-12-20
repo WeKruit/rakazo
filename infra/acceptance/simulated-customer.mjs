@@ -608,7 +608,11 @@ async function routinesOf(rpc, group) {
 function queuedUnsent(value) {
   if (!value || typeof value !== "object") return false;
   if (Array.isArray(value)) return value.some(queuedUnsent);
-  if (value.queuedFirstEmail && !value.sent) return true;
+  // Stage 12-20: two approved send-now emails went out 8 and 11 minutes later; the play read the
+  // records after the first and judged the second unsent. Wait while anyone in the campaign waits.
+  if (value.queuedFirstEmail && (!value.sent ||
+    (Array.isArray(value.people) && value.people.some((person) => person.status === 1 && !person.contactedAt))))
+    return true;
   return Object.values(value).some(queuedUnsent);
 }
 async function records(rpc, since, before) {

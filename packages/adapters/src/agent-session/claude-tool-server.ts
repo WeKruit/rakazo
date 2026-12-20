@@ -265,7 +265,7 @@ export function createClaudeToolServer(
             {
               name: "open_recruiting_chat",
               description:
-                "Open the selected existing recruiting conversation and deliver the selected recruiter message to it (assignmentDispatched); when that is false, send it to the address with native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>. A change the recruiter asks for to a role or its people goes to a role: archiving goes to that role, and a person's Contacts tags or notes to a role the person is in (recruiting_candidates contacts lists their roles).",
+                "Open the selected existing recruiting conversation and deliver the selected recruiter message to it (assignmentDispatched); when that is false, send it to the address with native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>. A change the recruiter asks for to a role or its people goes to a role: archiving goes to that role, and a person's Contacts tags or notes to a role the person is in (recruiting_candidates contacts lists their roles). A request that changes several roles, such as moving a person from one role to another, goes to each of them: one call per role address, with the same recruiterMessageId.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
