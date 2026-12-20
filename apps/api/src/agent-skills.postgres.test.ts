@@ -192,9 +192,6 @@ suite("personal skill publication in the recruiter's role conversations", () => 
     );
     expect(tool?.effect).toBe("internal");
     if (tool?.effect !== "internal") throw new Error("Missing role skill manager.");
-    expect(
-      (await catalog.load({ ...scope, threadId: home.id }, [])).map((entry) => entry.name),
-    ).not.toContain(tool.name);
     const procedure = "List evidence first. Close with open questions.";
     const sourceQuote = "Publish this for this role: " + procedure;
     const blocks = [{ kind: "text", text: sourceQuote }];
@@ -309,5 +306,33 @@ suite("personal skill publication in the recruiter's role conversations", () => 
     expect(
       await skillFileFromTool(prisma, { ...owner, threadId }, "skills/Chat intake/SKILL.md"),
     ).toBeUndefined();
+    // Kruit's account-wide conversation saves a skill for every role (stage 12-20 open journey).
+    const kruitScope = { ...scope, threadId: home.id, roleId: undefined };
+    const kruit = (await catalog.load(kruitScope, [])).find((entry) => entry.name === tool.name);
+    if (kruit?.effect !== "internal") throw new Error("Missing Kruit skill manager.");
+    const ask = await prisma.message.create({
+      data: {
+        threadId: home.id,
+        seq: 2,
+        role: "user",
+        blocks: [{ kind: "text", text: "Save this as a skill." }],
+      },
+    });
+    const kruitRun = await prisma.run.create({
+      data: {
+        spaceId,
+        userId: owner.userId,
+        threadId: home.id,
+        botId: bot.id,
+        trigger: "user",
+        status: "running",
+        sourceMessageId: ask.id,
+      },
+    });
+    const saved = (await kruit.run(
+      { ...authored, name: "Screening order", sourceQuote: "Save this as a skill." },
+      { ...call, scope: kruitScope, operationId: kruitRun.id },
+    )) as { roleScope: unknown };
+    expect(saved.roleScope).toEqual({ kind: "all" });
   });
 });

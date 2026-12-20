@@ -345,7 +345,8 @@ export function recruitingBotKey(bot: {
  * It reads what the recruiter gives it, an attachment (artifact_read) or a link (web_fetch), to
  * tell which role the work belongs to (staging 12-15: a careers-page link listing many jobs got
  * "I can't open web pages" here). Personal correspondence uses the connected mailbox's approval flow. Recruiting
- * skills belong to the role and its specialists; Kruit shares the product map with them and writes a
+ * skills belong to the role and its specialists, and Kruit saves the recruiter's own skills for
+ * every role; Kruit shares the product map with them and writes a
  * standalone email or template itself with the writing skill (stage 12-18: handing that to a helper
  * put the helper's name in its live chat line).
  * Kruit has its own system instructions.
@@ -359,6 +360,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "schedule_update",
     "schedule_cancel",
     "recruiting_candidates",
+    "recruiting_personal_skills",
     "artifact_read",
     "web_fetch",
     "memory",
@@ -376,14 +378,15 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   connectorTools: "correspondence",
 };
 
-/** Recruiter-directed skill management belongs to the lead of an active role. */
+/** Recruiter-directed skill management belongs to the lead of an active role and to Kruit in the
+ * account-wide conversation, where a skill is saved for every role (stage 12-20: a recruiter asked
+ * Kruit to save a screening order as a skill and Kruit had no way to). */
 export function roleLeadManagesSkills(
   bot: Parameters<typeof recruitingBotKey>[0],
   thread: { groupId: string | null; activeRecruitingRoleId: string | null },
 ): boolean {
   return Boolean(
-    thread.activeRecruitingRoleId &&
-      !thread.groupId?.startsWith("recruiting-global-") &&
+    (thread.activeRecruitingRoleId || thread.groupId?.startsWith("recruiting-global-")) &&
       recruitingBotKey(bot) === "main",
   );
 }
