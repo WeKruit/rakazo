@@ -27,16 +27,17 @@ export function roleContextFor(
     email: "",
     isDeploymentOwner: false,
   };
-  return async (_seen: ContextSeen, afterCompaction = false): Promise<AgentMessage | undefined> => {
+  return async (seen: ContextSeen, afterCompaction = false): Promise<AgentMessage | undefined> => {
     try {
       const workspace = await getRecruitingRoleSnapshot(prisma, actor, {
         threadId: scope.threadId,
       });
       if (!workspace) return undefined;
-      // Every run carries the role as it stands now, not once per revision: a compaction that
-      // landed while a turn's reads ran left later turns without it (stage 12-19 15:43), and the
-      // recruiter's decisions in it must be in each turn (user 12-19).
+      // Once per revision: the session keeps it until a compaction, which clears the mark, and
+      // the compaction hook re-adds it in brief at once (a compaction mid-turn used to leave
+      // later turns without it, stage 12-19 15:43). A copy each run piled up in the history.
       const key = `${workspace.role.id}:${workspace.revision.id}`;
+      if (!afterCompaction && (await seen(key))) return undefined;
       // After a compaction the role goes back in brief; the rest stays one read away.
       const text = afterCompaction
         ? recruitingRoleBriefText(workspace)

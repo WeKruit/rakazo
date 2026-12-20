@@ -582,7 +582,10 @@ export async function loadRunFacts(
   const connections = await connectionsRead;
   const roleState = await roleStateRead;
   const [recruiterWords, otherRoles] = await Promise.all([
-    scope.recruiting
+    // The conversation itself holds the recruiter's messages; they are re-added only after a
+    // compaction summarizes them away (stage 12-19: repeating them each run grew Kruit's
+    // requests to 180k-345k tokens, each run's copy staying in the history).
+    scope.recruiting && admittedInput?.afterCompaction
       ? attempt("the recruiter's messages here", () => readRecruiterWords(deps.prisma, scope.threadId), [])
       : [],
     scope.recruiting && deps.otherRoles

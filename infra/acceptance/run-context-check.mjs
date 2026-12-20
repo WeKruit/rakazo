@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 const LIST = JSON.parse(
   readFileSync(new URL("../../packages/adapters/src/agent-session/run-context.json", import.meta.url), "utf8"),
 );
-const CHECKED = LIST.items.filter((item) => item.when !== "present");
+const CHECKED = LIST.items.filter((item) => item.when === "every" || item.when === "person");
 const STAGE_APP = "wekruit-recruiting-test";
 
 /** Which items a run of this session kind must carry ("person": the run came from the recruiter). */
