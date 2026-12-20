@@ -47,6 +47,23 @@ it("names the missing field of the variant a call chose, when the union is keyed
   expect(() => assertConnectorToolArgs(schema, hold)).toThrow(/sourceRefs/);
 });
 
+it("accepts a call that left out a union key only one variant can have", () => {
+  // Prod 12-19: "Drop those four" sent pass on four people without target:"candidate"; the call
+  // came back "✖ Invalid input", the drop was never saved and one of them was posted again.
+  const schema = JSON.parse(JSON.stringify(recruitingToolText("recruiting_feedback").parameters));
+  const pass = {
+    intent: { basis: "direct", quote: "Drop those four" },
+    roleId: "role-1",
+    summary: "Dropped",
+    operation: "pass",
+    sourceRefs: [],
+    candidateKeys: ["linkedin:/in/a"],
+    candidateRevisions: [{ candidateKey: "linkedin:/in/a", expectedRevision: 0 }],
+    expectedRoleRevision: 1,
+  };
+  expect(parseConnectorToolArgs(schema, pass)).toMatchObject({ target: "candidate", operation: "pass" });
+});
+
 function tools(count: number, group = "source"): ConnectorTool[] {
   return Array.from({ length: count }, (_, index) => ({
     name: `tool_${String(index).padStart(2, "0")}`,
