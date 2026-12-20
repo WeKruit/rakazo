@@ -33,6 +33,15 @@ import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-own-emails.js";
+import {
+  followUpPositions,
+  followUpsAs,
+  followUpVariables,
+  namedFollowUpSteps,
+  roleStepsFrom,
+  saveOwnFollowUp,
+  withFollowUpTemplates,
+} from "./campaign-own-follow-ups.js";
 import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
 import { instantlyThreadCorrespondent, receivedInstantlyAnchor } from "./instantly-reply.js";
@@ -258,9 +267,12 @@ export const SendTestEmailInput = z.strictObject({
     "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omitted, the fields are filled in for the first person in the list with a first name, else for the recruiter.",
   ),
 });
+const StepNumber = z.number().int().min(2).max(20).optional();
 export const ChangeRoleEmailsInput = z.strictObject({
   role_id: RoleId,
-  steps: Steps.describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is."),
+  steps: Steps.describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is. With recipients and step_number: one step, their own email of that number."),
+  recipients: Recipients.describe("Only these people's own email step_number changes (each one's email, full name or 'Full Name <email>'); everyone else keeps the role's."),
+  step_number: StepNumber.describe("With recipients: which of the role's emails (2 is the first follow-up) becomes theirs."),
 });
 const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
@@ -274,6 +286,9 @@ const EnsureRoleCampaignInput = z.strictObject({
   ),
   recipients: Recipients.describe(
     "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
+  ),
+  step_number: StepNumber.describe(
+    "With recipients and one step: save its body as their own email of this number (2 is the first follow-up) instead of their first email; that email keeps the role's subject, so it stays a reply in the same thread.",
   ),
 });
 const AddShortlistLeadsInput = z.strictObject({
@@ -773,7 +788,7 @@ const hasVariables = (emails: readonly FirstEmail[]) =>
  * own email its first step reads the lead's custom variables (POST /leads/add and PATCH
  * /leads/{id} `custom_variables`, kept in the lead's `payload`; {{name}} works in a subject and a
  * body). Each lead then holds its own first email, or the role's with its lead variables filled
- * in here, so no variable value relies on another variable. Follow-ups stay the role's.
+ * in here, so no variable value relies on another variable. A person's own follow-ups work the same way (campaign-own-follow-ups.ts).
  */
 const OWN_SUBJECT = "rk_subject";
 const OWN_BODY = "rk_body";
@@ -785,7 +800,7 @@ export const isTemplated = (campaign: Record<string, unknown> | undefined) => {
   return subject === TEMPLATE_VARIANT.subject || subject === OWN_EMAIL_STEP;
 };
 /** The body as one paragraph's content: the template keeps the value inside its paragraph. */
-const inlineHtml = (body: string) =>
+export const inlineHtml = (body: string) =>
   bodyHtml(body)
     .replace(/^<p>|<\/p>$/g, "")
     .replaceAll("</p><p>", "<br /><br />");
@@ -824,14 +839,14 @@ export const fillFor = (email: FirstEmail, person: Person): FirstEmail => {
   return { subject: fill(email.subject), body: fill(email.body) };
 };
 /** The variables an email uses that this person has no value for. */
-const missingFields = (email: FirstEmail, person: Person) =>
+export const missingFields = (email: FirstEmail, person: Person) =>
   [...`${email.subject} ${email.body}`.matchAll(VARIABLE)]
     .map((match) => match[1]!)
     .filter((name) => {
       const field = LEAD_VARIABLES[name];
       return !field || !text(person[field]);
     });
-export type Copy = Pick<RoleBinding, "roleEmail" | "drafts"> | null | undefined;
+export type Copy = Pick<RoleBinding, "roleEmail" | "drafts" | "roleSteps" | "ownSteps"> | null | undefined;
 /** The first email a person in a templated campaign gets: their own, else the role's. */
 export function emailFor(binding: Copy, person: Person): FirstEmail | undefined {
   const own = binding?.drafts?.[person.email.toLowerCase()];
@@ -845,11 +860,12 @@ export function emailFor(binding: Copy, person: Person): FirstEmail | undefined 
  */
 const savedVariables = (binding: Copy, person: Person) => {
   const own = binding?.drafts?.[person.email.toLowerCase()];
-  return own ? emailVariables(own) : undefined;
+  return own ? { ...followUpVariables(binding, person), ...emailVariables(own) } : undefined;
 };
-const variablesOf = (binding: Copy, person: Person) => {
+export const variablesOf = (binding: Copy, person: Person) => {
   const email = emailFor(binding, person);
-  return email ? emailVariables(email) : undefined;
+  const later = followUpVariables(binding, person);
+  return email || Object.keys(later).length ? { ...(email && emailVariables(email)), ...later } : undefined;
 };
 const variablesFor = (binding: Copy, person: Person) => {
   const variables = variablesOf(binding, person);
@@ -961,6 +977,10 @@ export type RoleBinding = {
   roleEmail?: FirstEmail;
   /** Each person's own first email, by lowercased address. */
   drafts?: Record<string, FirstEmail>;
+  /** The role's text of each follow-up that reads lead variables, by position (campaign-own-follow-ups.ts). */
+  roleSteps?: Record<string, FirstEmail>;
+  /** Each person's own follow-ups, by lowercased address, then position. */
+  ownSteps?: Record<string, Record<string, FirstEmail>>;
   /** Hours the recruiter asked for; without them a confirmed send goes out at once. */
   sendHours?: SendHours;
   /** Addresses a send-now opened the schedule for (send-now-hours.ts). */
@@ -1635,7 +1655,7 @@ const text = (value: unknown) =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 const fullName = (person: Person) =>
   [person.first_name, person.last_name].filter((part) => text(part)).join(" ");
-const label = (people: Person[]) =>
+export const label = (people: Person[]) =>
   people.map((person) => fullName(person) || person.email).join(", ");
 
 export function asPerson(lead: Record<string, unknown>): Person[] {
@@ -1673,13 +1693,13 @@ function firstQueued(people: Person[]): Date | undefined {
 
 /** One requested recipient: an exact email, else the one person with that full or first name. */
 /** A name written beside a person's address fills the names their lead does not have yet. */
-function nameFrom(person: Person, name: string | undefined) {
+export function nameFrom(person: Person, name: string | undefined) {
   const [first, ...last] = (name ?? "").split(/\s+/).filter(Boolean);
   if (first && !text(person.first_name)) person.first_name = first;
   if (last.length && !text(person.last_name)) person.last_name = last.join(" ");
 }
 
-function matchRecipient(people: Person[], wanted: string) {
+export function matchRecipient(people: Person[], wanted: string) {
   const value = recipientParts(wanted).value;
   for (const pick of [
     (person: Person) => person.email.toLowerCase() === value,
@@ -1730,7 +1750,9 @@ function planSend(
   const missing = plan.recipients.flatMap((person) => {
     const own = templated && copy?.drafts?.[person.email.toLowerCase()];
     const role = templated ? (own ? undefined : copy?.roleEmail) : first;
-    const used = [role, ...later].flatMap((email) => (email ? missingFields(email, person) : []));
+    const used = [role, ...followUpsAs(later, copy, person)].flatMap((email) =>
+      email ? missingFields(email, person) : [],
+    );
     const fields = [...new Set(used)];
     return fields.length ? [{ person, fields }] : [];
   });
@@ -1841,7 +1863,7 @@ const newLead = (person: Person, copy: Copy | false) => ({
   ...(person.company_name ? { company_name: person.company_name } : {}),
   ...(copy === false ? {} : variablesFor(copy, person)),
 });
-const stagedPeople = (binding: Pick<RoleBinding, "staged"> | null | undefined): Person[] =>
+export const stagedPeople = (binding: Pick<RoleBinding, "staged"> | null | undefined): Person[] =>
   Object.values(binding?.staged ?? {});
 
 /**
@@ -1858,7 +1880,7 @@ export async function describeCampaignActivation(
   fallbackMailbox: string | null = null,
   binding: Pick<
     RoleBinding,
-    "leads" | "staged" | "roleEmail" | "drafts" | "sendHours"
+    "leads" | "staged" | "roleEmail" | "drafts" | "sendHours" | "roleSteps" | "ownSteps"
   > | null = null,
   wanted?: string[],
   sendNow = false,
@@ -1876,7 +1898,7 @@ function activationDisplay(
   campaign: Record<string, unknown> | undefined,
   leads: Person[] | undefined,
   fallbackMailbox: string | null,
-  binding: Pick<RoleBinding, "leads" | "staged" | "roleEmail" | "drafts" | "sendHours"> | null,
+  binding: Pick<RoleBinding, "leads" | "staged" | "roleEmail" | "drafts" | "sendHours" | "roleSteps" | "ownSteps"> | null,
   wanted: string[] | undefined,
   sendNow: boolean,
 ): InstantlyActivationDisplay {
@@ -1923,9 +1945,11 @@ function activationDisplay(
       : binding?.roleEmail
         ? { subject: binding.roleEmail.subject, body: bodyHtml(binding.roleEmail.body) }
         : undefined;
-  const later = campaign ? followUps(campaign) : [];
+  const raw = campaign ? followUps(campaign) : [];
+  const later = followUpsAs(raw, binding);
   const fillEach = roleEmail ? hasVariables([roleEmail]) : false;
-  const fillLater = hasVariables(later);
+  // Someone with their own follow-ups is shown theirs (campaign-own-follow-ups.ts).
+  const fillLater = hasVariables(later) || Object.keys(binding?.ownSteps ?? {}).length > 0;
   let roleCopyShown = false;
   const recipients = ("refusal" in plan ? [] : plan.recipients).map((person) => {
     const emailType = types.get(person.email.toLowerCase());
@@ -1937,7 +1961,9 @@ function activationDisplay(
         : variablesOf(binding, person);
     const role = binding?.roleEmail && emailVariables(fillFor(binding.roleEmail, person));
     const theirs =
-      own && (!role || own[OWN_SUBJECT] !== role[OWN_SUBJECT] || own[OWN_BODY] !== role[OWN_BODY])
+      own?.[OWN_SUBJECT] !== undefined &&
+      own[OWN_BODY] !== undefined &&
+      (!role || own[OWN_SUBJECT] !== role[OWN_SUBJECT] || own[OWN_BODY] !== role[OWN_BODY])
         ? { subject: own[OWN_SUBJECT], body: own[OWN_BODY] }
         : undefined;
     if (!theirs) roleCopyShown = true;
@@ -1948,7 +1974,12 @@ function activationDisplay(
       ...(emailType ? { emailType } : {}),
       ...(received ? { firstEmail: received } : {}),
       ...(fillLater
-        ? { followUps: later.map((step) => ({ ...step, ...fillFor(step, person) })) }
+        ? {
+            followUps: followUpsAs(raw, binding, person).map((step) => ({
+              ...step,
+              ...fillFor(step, person),
+            })),
+          }
         : {}),
     };
   });
@@ -2229,7 +2260,7 @@ async function readBinding(prisma: PrismaClient, context: AdapterContext, key: s
   if (found.row.spaceId !== context.spaceId) throw new IsolationError();
   return { row: found.row, binding: found.binding as unknown as RoleBinding };
 }
-const saveBinding = (prisma: PrismaClient, id: string, binding: RoleBinding) =>
+export const saveBinding = (prisma: PrismaClient, id: string, binding: RoleBinding) =>
   saveRoleCampaign(prisma, id, binding);
 
 /** Apply a requested schedule to the bound campaign, read it back, and restore its active state. */
@@ -2383,6 +2414,10 @@ async function ensureRoleCampaign(
       // One step per named person is each one's own email, saved in turn (gate 426d09b9: the
       // pair was refused, only Noah's was saved and the card left Ada out).
       const steps = input.steps ?? [];
+      if (input.recipients && input.step_number) {
+        const saved = await saveOwnFollowUp(prisma, rest, existing, campaign, { ...input, recipients: input.recipients, step_number: input.step_number }, live);
+        return saved.unmatched ? addThenSave(saved.unmatched) : saved;
+      }
       if (input.recipients) {
         const each = [];
         const separate = input.recipients.length > 1 && steps.length === input.recipients.length;
@@ -2441,13 +2476,18 @@ async function ensureRoleCampaign(
         (live ||
           campaign.status === DRAFT ||
           (ENROLLABLE.has(campaign.status as number) && current === null));
+      // Follow-ups some people have their own of keep reading their lead variables.
+      const ownLater = writeSteps && followUpPositions(existing.binding).length > 0;
+      if (ownLater)
+        existing.binding = { ...existing.binding, roleSteps: roleStepsFrom(existing.binding, input.steps!) };
       const changes = {
         ...(patched ? { stop_on_reply: true } : {}),
         ...(writeSteps
           ? {
-              sequences: templated
-                ? withTemplate(sequences(input.steps!)[0]!.steps)
-                : sequences(input.steps!),
+              sequences: withFollowUpTemplates(
+                templated ? withTemplate(sequences(input.steps!)[0]!.steps) : sequences(input.steps!),
+                existing.binding,
+              ),
             }
           : {}),
       };
@@ -2456,7 +2496,7 @@ async function ensureRoleCampaign(
         (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone, changes, existing.binding.sentNow));
       if (!hours && (patched || writeSteps)) await rest("PATCH", `/campaigns/${mappedId}`, changes);
       if (writeSteps) await requireSavedEmail(rest, mappedId);
-      if (input.send_hours || (writeSteps && templated)) {
+      if (input.send_hours || (writeSteps && (templated || ownLater))) {
         const { heldHours: _held, ...binding } = existing.binding;
         existing.binding = {
           ...(input.send_hours ? binding : existing.binding),
@@ -2468,9 +2508,9 @@ async function ensureRoleCampaign(
         };
         await saveBinding(prisma, existing.row.id, existing.binding);
       }
-      if (writeSteps && templated) {
+      if (writeSteps && (templated || ownLater)) {
         for (const lead of await allLeads(rest, mappedId))
-          if (lead.id && !existing.binding.drafts?.[lead.email.toLowerCase()])
+          if (lead.id && (ownLater || !existing.binding.drafts?.[lead.email.toLowerCase()]))
             await rest("PATCH", `/leads/${lead.id}`, {
               custom_variables: variablesOf(existing.binding, lead),
             });
@@ -2763,7 +2803,7 @@ async function addSavedRecipients(
   return candidates.map((c) => c.email!);
 }
 
-const askAbout = (who: string, why: string) =>
+export const askAbout = (who: string, why: string) =>
   `${who}'s own email was not saved and nothing was sent: ${why}.`;
 
 /**
@@ -3185,7 +3225,7 @@ async function addShortlistLeads(
     report = await rest("POST", "/leads/add", {
       campaign_id: binding.campaignId,
       skip_if_in_workspace: false,
-      leads: pending.map((candidate) => newLead(candidate, templated && binding)),
+      leads: pending.map((candidate) => newLead(candidate, (templated || followUpPositions(binding).length > 0) && binding)),
     });
     for (const created of (report.created_leads ?? []) as { index: number; id: string }[]) {
       const candidate = pending[created.index];
@@ -3303,7 +3343,7 @@ function campaignPeople(rest: InstantlyRest, campaignId: string, allowPartial = 
 }
 
 /** A write needs the whole campaign before deciding whom it affects. */
-async function allLeads(rest: InstantlyRest, campaignId: string) {
+export async function allLeads(rest: InstantlyRest, campaignId: string) {
   return (await campaignPeople(rest, campaignId)).people;
 }
 
@@ -3580,7 +3620,9 @@ async function sendCampaign(
       report = await rest("POST", "/leads/add", {
         campaign_id: campaignId,
         skip_if_in_workspace: false,
-        leads: plan.recipients.map((person) => newLead(person, templated && bound?.binding)),
+        leads: plan.recipients.map((person) =>
+          newLead(person, (templated || followUpPositions(bound?.binding).length > 0) && bound?.binding),
+        ),
       });
     } finally {
       if (resume) await rest("POST", `/campaigns/${campaignId}/activate`);
@@ -4081,9 +4123,9 @@ export async function runInstantlyWrite(
         ...(await sentFromAnotherCampaign(prisma, rest, context, serverId, campaign, delivery)),
         campaign_schedule: campaign.campaign_schedule,
         sendSchedule: describeSchedule(campaign),
-        sequences: isTemplated(campaign)
-          ? ownEmailSequences(campaign.sequences)
-          : campaign.sequences,
+        sequences: namedFollowUpSteps(
+          isTemplated(campaign) ? ownEmailSequences(campaign.sequences) : campaign.sequences,
+        ),
       };
     }
     case "native_instantly_update_lead_interest":
@@ -4201,7 +4243,11 @@ export async function runInstantlyWrite(
           rest,
           context,
           serverId,
-          EnsureRoleCampaignInput.parse({ role_id: input.role_id, steps: input.steps }),
+          EnsureRoleCampaignInput.parse({
+            role_id: input.role_id,
+            steps: input.steps,
+            ...(input.recipients ? { recipients: input.recipients, step_number: input.step_number } : {}),
+          }),
           undefined,
           true,
         ),
