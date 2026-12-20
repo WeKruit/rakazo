@@ -445,18 +445,23 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
               // says what a search is still waiting on (simulated 2026-12-05: a "five more" turn
               // spent a refused run before recording the round's acceptance).
               let discoveryWaitsOn: string | undefined;
+              let savedFacts: Record<string, unknown> | undefined;
               const roleId = turn.thread.activeRecruitingRoleId;
               if (roleId)
                 await roleDiscoveryGate(deps.prisma, {
                   userId: turn.run.userId,
                   spaceId: turn.run.spaceId,
                   roleId,
-                }).catch((error: unknown) => {
-                  if (error instanceof RecruitingDiscoveryDeferred) discoveryWaitsOn = error.message;
-                });
+                }).then(
+                  (gate) => (savedFacts = gate.savedFacts),
+                  (error: unknown) => {
+                    if (error instanceof RecruitingDiscoveryDeferred) discoveryWaitsOn = error.message;
+                  },
+                );
               return {
                 ...facts,
                 budgetStatus: recruitingSearchBudgetStatus(searchBudget),
+                ...(savedFacts ? { inResults: savedFacts } : {}),
                 ...(discoveryWaitsOn ? { discoveryWaitsOn } : {}),
               };
             }

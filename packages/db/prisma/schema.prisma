@@ -2074,6 +2074,9 @@ model RecruitingCandidate {
   creditedRequest RecruitingSearchRequest? @relation(fields: [roleId, creditedRequestId], references: [roleId, sourceMessageId], onDelete: NoAction)
   shortlisted Boolean @default(false)
   shortlistedAt DateTime?
+  /// The recruiter took this person off the role: off its lists and counts, still excluded from
+  /// its searches; a resume or a new save puts them back.
+  removedAt DateTime?
   consideration Json?
   /// The recruiter's latest word on this person: {fit: "good_example"|"not_fit", messageId, at}.
   verdict Json?

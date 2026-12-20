@@ -64,18 +64,11 @@ export function recruitingToolError(
   logRefusal(tool, call, operation, error);
   if (error instanceof RecruitingSourceCheckError)
     return new Error(`${error.message} ${NOT_AN_OUTAGE}`);
-  if (error instanceof IsolationError)
-    return new Error(
-      tool === "recruiting_candidates"
-        ? "These saved sources could not be read."
-        : // A refusal that names its thing says it; the bare one says what a role reaches.
-          // Account isolation stays (security); the work itself goes on through the handover.
-          `Not done here: ${ // allowed-gate: security
-            error.message === new IsolationError().message
-              ? "the role, message or file this call names belongs to another conversation. Each role's own conversation makes its writes: a role chat hands that part to Kruit, and Kruit hands it to the role."
-              : error.message
-          } ${NOT_AN_OUTAGE}`,
-    );
+  // A refusal keeps its own reason for every tool (no-blocks audit 12-20: recruiting_candidates
+  // replaced each one with "These saved sources could not be read", and the bare one was said to
+  // belong to another conversation whatever the cause). A bare one keeps its text here; the tool
+  // server names the call's ids (namedNotFound). Account isolation stays (security).
+  if (error instanceof IsolationError) return new Error(`${error.message} ${NOT_AN_OUTAGE}`); // allowed-gate: security
   if (error instanceof RecruitingConflictError)
     return new RecruitingToolConflict(error.message, error.currentRevision);
   if (error instanceof RecruitingPlaybookValidationError || error.name === "ZodError")

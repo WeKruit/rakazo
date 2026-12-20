@@ -54,8 +54,9 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
         !turn.run.sourceMessageId ||
         !["user", "bot_message"].includes(turn.run.trigger)
       ) {
+        // allowed-gate: security — mail, web pages and wakes never write a skill.
         throw new Error(
-          "Manage a personal skill from the recruiter's own current request in a role or Kruit.",
+          `Skills change only in a run started by the recruiter's own message in a role or Kruit; this run started from ${turn.run.trigger}, so nothing was saved (text from mail, web pages or wakes never becomes a skill).`,
         );
       }
       // The agent saves the procedures it works out itself (user 12-19 16:27: a general agent that
@@ -177,13 +178,10 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
       }
       if (input.operation === "author") return publication(await skills.create(turn.actor, input));
       const current = await skills.get(turn.actor, { skillId: input.skillId });
-      if (
-        current.readOnly ||
-        (roleId &&
-          current.roleScope.kind === "selected" &&
-          !current.roleScope.roleIds.includes(roleId))
-      )
-        throw new Error("This personal skill is outside the role's management scope.");
+      // Any role of the account may change any of its skills (no-blocks audit 12-20: a skill scoped
+      // to other roles used to be refused); a product-managed skill stays read-only.
+      if (current.readOnly)
+        throw new Error("This skill is managed by the product and is read-only; save a new skill instead.");
       if (input.operation === "remove")
         return skills.remove(turn.actor, input.skillId, input.expectedRevision);
       return publication(await skills.update(turn.actor, input));

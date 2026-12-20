@@ -40,10 +40,8 @@ export async function approveLatestCalibrationRound(
       `Round ${round} was ${asked ? "not approved" : "never recorded"}; round ${latest.round} is the latest round${latest.approvedAt ? `, approved at ${latest.approvedAt.toISOString()}` : ", not approved yet"}.`,
     );
   }
-  if (await readCalibrationRejection(tx, latest.effectId))
-    throw new RecruitingConflictError(
-      "The recruiter rejected this calibration round. Only its replacement may be approved.",
-    );
+  // An approval after a rejection of the same round is the recruiter's newer word and stands
+  // (no-blocks audit 12-20: this used to refuse it).
   if (latest.approvedAt)
     return { round: latest.round, approvedAt: latest.approvedAt.toISOString(), already: true };
   const approvedAt = new Date();
