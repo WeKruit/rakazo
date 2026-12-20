@@ -56,6 +56,8 @@ import { readRecruitingRoleRepliesSince } from "./recruiting-tools.js";
  * on it, so a reply that lands while the conversation is busy is never held back for a retry.
  */
 export const RECRUITING_CHECKIN_NONCE_PREFIX = "recruiting-checkin:";
+/** A role conversation told that the first email of an approved send left (recruiting-sent-mail.ts). */
+export const SENT_MAIL_WAKE_PREFIX = "sent-mail:";
 /** The safety-net interval when the deployment has no settings row (the column's default). */
 export const REPLY_SAFETY_NET_MINUTES = 360;
 /** Roles nobody has worked on for this long are not checked. */
@@ -443,6 +445,7 @@ export async function startRecruitingCheckin(
       where: {
         session: { threadId: thread.id },
         trigger: "recruiting_checkin" satisfies RunTrigger,
+        NOT: { payload: { path: ["wakeKey"], string_starts_with: SENT_MAIL_WAKE_PREFIX } },
       },
       orderBy: { createdAt: "desc" },
       take: REPORTED_CHECKINS,

@@ -1427,10 +1427,16 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       },
     };
     const jobs = { enqueue: async () => undefined } as never;
+    // The recruiter approved this send; the mail service sends it later.
+    const run = await prisma.run.create({ data: { ...scope, threadId: platform, botId: bot, trigger: "user", status: "completed" } });
+    const approval = await prisma.externalEffect.create({ data: { spaceId: id, runId: run.id, idempotencyKey: randomUUID(),
+      kind: "instantly__instantly__activate_campaign", status: "completed", request: { recipients: [to] },
+      result: { structuredContent: { result: { campaignId, recipients: [to], activated: true } } } } });
+    notify.mockClear();
     vi.stubEnv("INSTANTLY_API_KEY", "local-only");
     try {
-      await storeSentRecruitingEmail(
-        { prisma, jobs, connector },
+      for (const _ of [1, 2]) await storeSentRecruitingEmail(
+        { prisma, jobs, connector, events: { wakeSessions: notify } },
         {
           threadId: platform,
           campaignId,
@@ -1455,6 +1461,11 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     expect(saved).toHaveLength(1);
     expect(saved[0]!.email).toMatchObject({ subject: "Intro", body: "Hello from the notice", recipients: [to] });
+    // The first email of the approved send to leave tells the role's conversation, once.
+    const told = await prisma.sessionInput.findMany({ where: { session: { threadId: platform }, payload: { path: ["wakeKey"], equals: "sent-mail:" + approval.id } }, select: { payload: true } });
+    expect(told).toHaveLength(1);
+    expect((told[0]!.payload as { text: string }).text).toContain(to);
+    expect(notify).toHaveBeenCalledTimes(1);
   });
   it("recognizes only unique identities in the role's attached CRM and keeps different people sharing an address separate", async () => {
     const address = "crm-" + id + "@candidate.example.test",
