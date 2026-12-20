@@ -64,6 +64,8 @@ export const AGENT_PARITY: Record<string, AgentParity> = {
   "recruiting.listCandidateSources": "read",
   "recruiting.setCandidateShortlist": { tool: "recruiting_shortlist" },
   "recruiting.createRole": { tool: "new_role" },
+  // New role button: an empty role chat; Kruit opens the same kind of role with new_role.
+  "recruiting.newRole": { tool: "new_role" },
   "recruiting.bindRole": { tool: "recruiting_role", operation: "bind" },
   "recruiting.getWorkspace": "read",
   "recruiting.reviseRole": { tool: "recruiting_role", operation: "revise" },

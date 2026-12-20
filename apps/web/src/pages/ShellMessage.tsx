@@ -16,7 +16,11 @@ import {
 import { BotAvatar, Button, buttonVariants, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Copy, Forward, MoreHorizontal, Reply, Smile } from "lucide-react";
 import { memo, useContext, useMemo, useState } from "react";
-import { AskPanelContext, AskSuggestionContext, RoleFeedbackContext } from "../components/ask-panel";
+import {
+  AskPanelContext,
+  AskSuggestionContext,
+  RoleFeedbackContext,
+} from "../components/ask-panel";
 import { DeferredMenu, DeferredPopover } from "../components/DeferredPopover";
 import { lazyPanel } from "../components/ErrorBoundary";
 import { newClientId } from "../lib/client-id";
@@ -26,7 +30,9 @@ const ArtifactFileCard = lazyPanel(() =>
   import("../components/ArtifactFileCard").then((m) => m.ArtifactFileCard),
 );
 const PublishedRound = lazyPanel(() =>
-  withFeatureMessages(() => import("./recruiting/CalibrationRound")).then(m => m.CalibrationRoundCard),
+  withFeatureMessages(() => import("./recruiting/CalibrationRound")).then(
+    (m) => m.CalibrationRoundCard,
+  ),
 );
 const AskCard = lazyPanel(() =>
   withFeatureMessages(() => import("../components/AskCard")).then((m) => m.AskCard),
@@ -35,10 +41,10 @@ const EmailPreview = lazyPanel(() =>
   withFeatureMessages(() => import("../components/EmailPreview")).then((m) => m.EmailPreview),
 );
 
+import { CollaborationMarker } from "../components/ai/CollaborationMarker";
 import { CandidateSubsetReport } from "./recruiting/CandidateSubsetReport";
 import { InterviewOutcomeCard } from "./recruiting/InterviewOutcome";
 import { ReplyFeedbackForm } from "./shell/ReplyFeedbackForm";
-import { CollaborationMarker } from "../components/ai/CollaborationMarker";
 
 const CloudAgentCard = lazyPanel(() =>
   import("../components/CloudAgentCard").then((m) => m.CloudAgentCard),
@@ -297,7 +303,10 @@ export const MessageView = memo(function MessageView({
     message.role === "bot" &&
     message.blocks.length > 0 &&
     message.blocks.every(
-      (block) => (block.kind === "text" && !block.recruitingRoundList?.roundId) || block.kind === "progress" || block.kind === "steps",
+      (block) =>
+        (block.kind === "text" && !block.recruitingRoundList?.roundId) ||
+        block.kind === "progress" ||
+        block.kind === "steps",
     );
   const isLive = message.id.startsWith("progress:");
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
@@ -689,11 +698,14 @@ export const MessageView = memo(function MessageView({
           );
         }
         if (block.kind === "file") {
-          if (isPendingUserMessage(message)) return (
-            <div key={i} className="flex justify-end">
-              <span className="min-w-0 max-w-full truncate rounded-2xl border border-border px-4 py-3 text-sm">{block.name}</span>
-            </div>
-          );
+          if (isPendingUserMessage(message))
+            return (
+              <div key={i} className="flex justify-end">
+                <span className="min-w-0 max-w-full truncate rounded-2xl border border-border px-4 py-3 text-sm">
+                  {block.name}
+                </span>
+              </div>
+            );
           return (
             <div
               key={i}
@@ -715,7 +727,11 @@ export const MessageView = memo(function MessageView({
           // and email addresses are links, so a sent address is tappable without
           // formatting bold or headings.
           return (
-            <div key={i} className="flex w-fit max-w-full justify-end [@media(hover:none)]:w-full">
+            // ms-auto: a wider frame (a reply quote above it) keeps a short bubble on the right.
+            <div
+              key={i}
+              className="ms-auto flex w-fit max-w-full justify-end [@media(hover:none)]:w-full"
+            >
               <div
                 data-testid="message-user-bubble"
                 className="max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] bg-chat-user px-[18px] py-3 text-base leading-relaxed text-chat-user-foreground"
@@ -750,8 +766,30 @@ export const MessageView = memo(function MessageView({
             </div>
           );
         }
-        if (block.kind === "text" && block.recruitingRoundList?.roundId && message.role === "bot" && "groupId" in artifactTarget && sendRoleFeedback)
-          return <PublishedRound key={i} conversation={artifactTarget} roundId={block.recruitingRoundList.roundId} onSend={sendRoleFeedback.send} refreshSignal={block.recruitingRoundList.roundId === sendRoleFeedback.latestRoundId ? sendRoleFeedback.refreshSignal : 0} roleCalibrated={sendRoleFeedback.roleCalibrated} readCache={sendRoleFeedback.readCache} readCacheScope={sendRoleFeedback.readCacheScope} original={<ChatMarkdown>{block.text}</ChatMarkdown>} />;
+        if (
+          block.kind === "text" &&
+          block.recruitingRoundList?.roundId &&
+          message.role === "bot" &&
+          "groupId" in artifactTarget &&
+          sendRoleFeedback
+        )
+          return (
+            <PublishedRound
+              key={i}
+              conversation={artifactTarget}
+              roundId={block.recruitingRoundList.roundId}
+              onSend={sendRoleFeedback.send}
+              refreshSignal={
+                block.recruitingRoundList.roundId === sendRoleFeedback.latestRoundId
+                  ? sendRoleFeedback.refreshSignal
+                  : 0
+              }
+              roleCalibrated={sendRoleFeedback.roleCalibrated}
+              readCache={sendRoleFeedback.readCache}
+              readCacheScope={sendRoleFeedback.readCacheScope}
+              original={<ChatMarkdown>{block.text}</ChatMarkdown>}
+            />
+          );
         if (block.kind === "text") {
           return (
             <div
@@ -794,7 +832,8 @@ export const MessageView = memo(function MessageView({
               view={block.view}
               // A role team's card copied here opens the role's conversation at that card.
               messageId={
-                block.messageId ?? message.blocks.flatMap((other) =>
+                block.messageId ??
+                message.blocks.flatMap((other) =>
                   other.kind === "ask" && other.answerTarget ? [other.answerTarget.messageId] : [],
                 )[0]
               }
@@ -826,7 +865,9 @@ export const MessageView = memo(function MessageView({
                     <span className="text-success">✓</span>
                     <span className="font-semibold text-foreground">{line.k}</span>
                     <span className="text-muted-foreground">→</span>
-                    <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{line.v}</span>
+                    <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {line.v}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -929,7 +970,12 @@ function RoleLinkCard({
 }) {
   const { t } = useLingui();
   const page = view
-    ? { results: t`Candidates`, brief: t`Job Brief`, sequence: t`Sent emails`, interview: t`Interview` }[view]
+    ? {
+        results: t`Candidates`,
+        brief: t`Job Brief`,
+        sequence: t`Sent emails`,
+        interview: t`Interview`,
+      }[view]
     : undefined;
   // The role's cards are shown only in its own conversation; here the link says one waits.
   const attention = useRoleAttention()(groupId);

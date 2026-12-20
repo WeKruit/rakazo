@@ -112,10 +112,6 @@ import {
 } from "./events.js";
 import { Id, IsoDate } from "./ids.js";
 import {
-  EditRecruitingClientCompanyInput,
-  RecruitingClientCompanySchema,
-} from "./recruiting-client-company.js";
-import {
   IntegrationProviderConfigSchema,
   IntegrationSetupStateSchema,
   SaveJudgeInputSchema,
@@ -138,8 +134,6 @@ import {
   EditRecruitingRoleIdealsInput,
   ListCandidateMaterialsInput,
   ListCandidateMaterialsOutput,
-  ListRoleResumeHoldersInput,
-  ListRoleResumeHoldersOutput,
   ListRecruitingCandidateNotesInput,
   ListRecruitingCandidateNotesOutput,
   ListRecruitingCandidateSourcesInput,
@@ -150,6 +144,8 @@ import {
   ListRecruitingFeedbackOutput,
   ListRecruitingRemindersInput,
   ListRecruitingRemindersOutput,
+  ListRoleResumeHoldersInput,
+  ListRoleResumeHoldersOutput,
   ReadRecruitingSourceInput,
   ReadRecruitingViewInput,
   RecordRecruitingProfileViewInput,
@@ -166,7 +162,6 @@ import {
   RecruitingCrmSyncInputFields,
   RecruitingCrmSyncOutputSchema,
   RecruitingId,
-  RecruitingSavedProfileSchema,
   RecruitingOverviewEventSchema,
   RecruitingProfileActivityInput,
   RecruitingProfileActivityOutput,
@@ -178,6 +173,7 @@ import {
   RecruitingRoleCandidatesOutputSchema,
   RecruitingRoleRevisionSchema,
   RecruitingRoleSchema,
+  RecruitingSavedProfileSchema,
   RestorePreviousRecruitingCriteriaInput,
   ReviseRecruitingRoleInput,
   SetRecruitingCandidateShortlistInput,
@@ -185,6 +181,32 @@ import {
   UpdateRecruitingCandidateNoteInput,
   UpdateRecruitingReminderInput,
 } from "./recruiting.js";
+import {
+  RecruitingAccountViewInputSchema,
+  RecruitingAccountViewOutputSchema,
+} from "./recruiting-account.js";
+import {
+  RecruitingAnalyticsInputSchema,
+  RecruitingAnalyticsOutputSchema,
+  RecruitingAnalyticsPeopleInputSchema,
+  RecruitingAnalyticsPeopleOutputSchema,
+  RecruitingSearchQualityInputSchema,
+  RecruitingSearchQualityOutputSchema,
+} from "./recruiting-analytics.js";
+import {
+  EditRecruitingClientCompanyInput,
+  RecruitingClientCompanySchema,
+} from "./recruiting-client-company.js";
+import {
+  ListRecruitingContactsInput,
+  ListRecruitingContactsOutput,
+  RecruitingContactFacetsOutput,
+  UpdateRecruitingContactTagsInput,
+} from "./recruiting-contacts.js";
+import {
+  RecruitingCrmRoleReferenceSchema,
+  RecruitingCrmSyncedRolesSchema,
+} from "./recruiting-crm.js";
 import {
   ListRecruitingCandidateFocusInput,
   ListRecruitingCandidateFocusOutput,
@@ -200,37 +222,10 @@ import {
   SetRecruitingCandidateFocusInput,
 } from "./recruiting-follow-up.js";
 import {
-  RecruitingAccountViewInputSchema,
-  RecruitingAccountViewOutputSchema,
-} from "./recruiting-account.js";
-import {
-  RecruitingAnalyticsInputSchema,
-  RecruitingAnalyticsOutputSchema,
-  RecruitingAnalyticsPeopleInputSchema,
-  RecruitingAnalyticsPeopleOutputSchema,
-  RecruitingSearchQualityInputSchema,
-  RecruitingSearchQualityOutputSchema,
-} from "./recruiting-analytics.js";
-import {
-  ListRecruitingContactsInput,
-  ListRecruitingContactsOutput,
-  RecruitingContactFacetsOutput,
-  UpdateRecruitingContactTagsInput,
-} from "./recruiting-contacts.js";
-import {
-  RecruitingCrmRoleReferenceSchema,
-  RecruitingCrmSyncedRolesSchema,
-} from "./recruiting-crm.js";
-import {
   GlobalRecruitingInboxInputSchema,
   GlobalRecruitingInboxOutputSchema,
   GlobalRecruitingInboxSummaryOutputSchema,
 } from "./recruiting-global-inbox.js";
-import {
-  ClearRecruitingFailedSendInput,
-  MarkRecruitingThreadHandledInput,
-  RecruitingTodayOutputSchema,
-} from "./recruiting-today.js";
 import {
   ListRecruitingInboxInputSchema,
   MarkRecruitingInboxInputSchema,
@@ -255,6 +250,11 @@ import {
   RecruitingSequenceInputSchema,
   RecruitingSequenceOutputSchema,
 } from "./recruiting-sequences.js";
+import {
+  ClearRecruitingFailedSendInput,
+  MarkRecruitingThreadHandledInput,
+  RecruitingTodayOutputSchema,
+} from "./recruiting-today.js";
 import {
   RoutineHistorySchema,
   RoutineRunCursorSchema,
@@ -543,7 +543,12 @@ export const appContract = {
     removeIdleTestAccounts: oc
       .input(
         z.object({
-          idleHours: z.number().int().min(24).max(24 * 365).default(24),
+          idleHours: z
+            .number()
+            .int()
+            .min(24)
+            .max(24 * 365)
+            .default(24),
           keepPrefixes: z.array(z.string().trim().min(3).max(100)).max(50).default([]),
           dryRun: z.boolean().default(false),
         }),
@@ -590,7 +595,13 @@ export const appContract = {
         z.object({
           live: z.boolean().optional(),
           ownDomains: z
-            .array(z.string().trim().toLowerCase().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/))
+            .array(
+              z
+                .string()
+                .trim()
+                .toLowerCase()
+                .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/),
+            )
             .max(100)
             .optional(),
         }),
@@ -870,8 +881,6 @@ export const appContract = {
           recruitingFeedback: RecruitingCandidateFeedbackSelectionSchema.optional(),
           crmRoleReference: RecruitingCrmRoleReferenceSchema.optional(),
           recruitingContext: RecruitingChatContextSchema.optional(),
-          /** Sent with the New role form: the recruiter asked to open this as a new role. */
-          newRole: z.literal(true).optional(),
           mentions: z.array(Id).max(64).optional(),
           /** Carries the call id, so a turn taken mid-run stays in the call's card. */
           clientNonce: z.string().min(1).max(200).optional(),
@@ -1239,6 +1248,8 @@ export const appContract = {
         ),
       }),
     ),
+    /** The New role button: a new role conversation under the client-chosen id (idempotent). */
+    newRole: oc.input(z.strictObject({ groupId: Id })).output(GroupSchema),
     clientCompany: oc
       .input(z.strictObject({ sectionId: Id }))
       .output(RecruitingClientCompanySchema),
@@ -1637,20 +1648,18 @@ export const appContract = {
           nextCursor: z.string().nullable(),
         }),
       ),
-    folders: oc
-      .input(z.object({ includeDiagnostics: z.boolean().optional() }))
-      .output(
-        z.array(
-          z.object({
-            groupId: Id.nullable(),
-            name: z.string().nullable(),
-            /** The role is archived; its files stay reachable in their own section. */
-            archived: z.boolean(),
-            fileCount: z.number().int(),
-            lastAt: z.string(),
-          }),
-        ),
+    folders: oc.input(z.object({ includeDiagnostics: z.boolean().optional() })).output(
+      z.array(
+        z.object({
+          groupId: Id.nullable(),
+          name: z.string().nullable(),
+          /** The role is archived; its files stay reachable in their own section. */
+          archived: z.boolean(),
+          fileCount: z.number().int(),
+          lastAt: z.string(),
+        }),
       ),
+    ),
     listVersions: oc
       .input(
         z

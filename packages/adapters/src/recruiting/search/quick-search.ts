@@ -70,7 +70,8 @@ export const quickCreationKey = (deep: string) => `${deep}:quick`;
 
 /**
  * One finding per hard requirement from the judge's verdict on the full profile. A requirement
- * counts as confirmed only when the judge rates it strong and points at the passage that shows it;
+ * counts as confirmed when the judge rates it strong, or partial (inferred) unless the recruiter
+ * asked for confirmation, and points at the passage it rests on;
  * a language requirement stays open for the language check, which reads the same profile.
  */
 export function quickFindings(
@@ -79,7 +80,7 @@ export function quickFindings(
   profileUrl: string,
 ): Finding[] {
   const sources = [{ url: profileUrl, scope: "person" as const }];
-  return hardCriteria.map(({ id, statement, verificationMethod }) => {
+  return hardCriteria.map(({ id, statement, verificationMethod, confirmationRequired }) => {
     const base = { id, statement, sourceUrls: [profileUrl], sources };
     if (verificationMethod === "spoken_language")
       return { ...base, verificationMethod, status: "insufficient", evidence: "" };
@@ -92,7 +93,10 @@ export function quickFindings(
       ...(verdict ? { judgeLevel: verdict.level } : {}),
       evidence,
       status:
-        evidence && verdict?.level === "strong"
+        // A partial level is the judge's indirect hint: the maintainer counts a reasonable
+        // inference as met (12-19 "可以infer"), except where the recruiter asked for confirmation.
+        evidence &&
+        (verdict?.level === "strong" || (verdict?.level === "partial" && !confirmationRequired))
           ? "confirmed"
           : evidence && verdict?.level === "opposite"
             ? "contradicted"

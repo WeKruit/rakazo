@@ -91,7 +91,6 @@ import type { SavedShell } from "../lib/saved-shell";
 import { savedShell } from "../lib/saved-shell";
 import { savedThreads } from "../lib/saved-threads";
 import { setToolActivityPreference } from "../lib/tool-activity-preference";
-import * as RecruitingCorrespondenceModule from "./RecruitingCorrespondence";
 import * as RecruitingPanelModule from "./RecruitingPanel";
 import type { ComposerHandle } from "./Shell";
 import { Composer, candidateReferenceText, eventChangesRecruitingPanel, ShellPage } from "./Shell";
@@ -1931,53 +1930,6 @@ it("uses the native current coordinator and exact managed member keys for ordina
     memberBotIds: ["bot-1", "bot-2", "legacy-scheduling"],
     developerView: false,
   });
-  await view.click("New role");
-  expect(shellApi.plugins.mock.calls.at(-1)?.[0]).toMatchObject({
-    coordinatorBotId: undefined,
-    memberBotIds: [],
-  });
-});
-
-it("connects personal apps from New Role using only this user's installed native recruiting defaults", async () => {
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-  });
-  Object.assign(view.bots[0]!, { name: "Renamed lead", spawnKey: "recruiting:user-1:main" });
-  view.bots.push({
-    ...view.bots[1]!,
-    id: "managed-outreach",
-    name: "Private helper",
-    spawnKey: "recruiting:user-1:outreach",
-  } as never);
-  view.bots.push({
-    ...view.bots[1]!,
-    id: "managed-scheduling",
-    name: "Other helper",
-    spawnKey: "recruiting:user-1:scheduling",
-  } as never);
-  view.bots.unshift({
-    ...view.bots[1]!,
-    id: "foreign",
-    spaceId: "other-space",
-    spawnKey: "recruiting:user-1:main",
-  } as never);
-  await view.render();
-  await view.click("New role");
-  await act(async () =>
-    container!.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger"]')!.click(),
-  );
-  await act(async () => vi.dynamicImportSettled());
-  await view.click("Integrations");
-  await act(async () => {
-    await vi.dynamicImportSettled();
-  });
-  expect(shellApi.plugins.mock.calls.at(-1)?.[0]).toMatchObject({
-    coordinatorBotId: "bot-1",
-    recruitingBotIds: { outreach: "managed-outreach", scheduling: "managed-scheduling" },
-    memberBotIds: ["bot-1", "managed-outreach", "managed-scheduling"],
-    developerView: false,
-  });
 });
 
 it.each([
@@ -2787,100 +2739,6 @@ it("lists only role conversations on Home and in navigation, and keeps an unboun
   }
 });
 
-it("posts a New role description to Kruit as the recruiter's message", async () => {
-  setToolActivityPreference("off");
-  const view = await renderFeedbackShell("bot", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    kruitChat: true,
-  });
-  const original = JSON.stringify({ messages: view.thread.messages, bots: view.bots });
-  await view.click("New role");
-  await act(async () => vi.dynamicImportSettled());
-  type(
-    container!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Job description"]')!,
-    "Fresh systems role",
-  );
-  await view.click("Cancel new role");
-  expect(shellApi.createGroup).not.toHaveBeenCalled();
-  expect(shellApi.followUp).not.toHaveBeenCalled();
-  expect(shellApi.send).not.toHaveBeenCalled();
-  await view.click("New role");
-  const fresh = container!.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Job description"]',
-  )!;
-  expect(fresh.value).toBe("");
-  type(fresh, "Fresh systems role");
-  await view.click("Continue");
-  // Kruit opens the role from the message (new_role); the form opens no conversation itself.
-  expect(shellApi.createGroup).not.toHaveBeenCalled();
-  expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
-    groupId: "recruiting-global-test",
-    text: "Fresh systems role",
-    newRole: true,
-    clientNonce: expect.any(String),
-  });
-  expect(new URL(view.getPath(), "http://localhost").pathname).toBe(
-    "/app/g/recruiting-global-test",
-  );
-  expect(container?.querySelector('textarea[aria-label="Job description"]')).toBeNull();
-  expect(shellApi.send).not.toHaveBeenCalled();
-  expect(JSON.stringify({ messages: view.thread.messages, bots: view.bots })).toBe(original);
-});
-
-it("resets an archived source's draft and error, and keeps sources disabled while posting", async () => {
-  setToolActivityPreference("off");
-  const view = await renderFeedbackShell("bot", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    allGroupsArchived: true,
-    kruitChat: true,
-  });
-  const second = {
-    ...view.archivedGroup,
-    id: "group-second",
-    name: "Second archived role",
-    members: [...view.members].reverse(),
-  };
-  view.archivedGroups.push(second);
-  await view.render();
-  await view.click("Archived");
-  const sourceButton = (name: string) =>
-    [...container!.querySelectorAll<HTMLFieldSetElement>("fieldset")]
-      .find((item) => item.getAttribute("aria-label") === name)!
-      .querySelector<HTMLButtonElement>("button")!;
-  const roleName = () =>
-    container!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Job description"]')!;
-  const nameRole = (name: string) => type(roleName(), name);
-  await act(async () => sourceButton(view.group.name).click());
-  nameRole("First draft");
-  shellApi.followUp.mockRejectedValueOnce(new Error("First creation failed"));
-  await view.click("Continue");
-  await vi.waitFor(() => expect(container?.textContent).toContain("First creation failed"));
-  expect(roleName().value).toBe("First draft");
-  await act(async () => sourceButton(second.name).click());
-  expect(roleName().value).toBe("");
-  expect(container?.textContent).not.toContain("First creation failed");
-  nameRole("Fresh second role");
-  let finish!: (value: { ok: true }) => void;
-  shellApi.followUp.mockClear();
-  shellApi.followUp.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  await view.click("Continue");
-  // The form closes at once and the main chat shows while the message is accepted.
-  expect(roleName()).toBeNull();
-  expect(sourceButton(view.group.name).disabled).toBe(true);
-  expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ groupId: "recruiting-global-test", text: "Fresh second role" }),
-  );
-  await act(async () => finish({ ok: true }));
-  expect(shellApi.createGroup).not.toHaveBeenCalled();
-  expect(container?.querySelector('textarea[aria-label="Job description"]')).toBeNull();
-});
-
 it("defers hidden conversation icons until revealed without remounting the draft or pending question", async () => {
   const load = vi.fn<LinkFavicons["load"]>().mockResolvedValue({
     icon: "data:image/png;base64,AAAA",
@@ -3164,12 +3022,31 @@ it("keeps the same role chat widget, draft and native card across direct role pa
   expect(chat.hidden).toBe(true);
   await view.openRoleChat();
   expect(chat.hidden).toBe(false);
-  await view.click("New role");
-  expect(chat.hidden).toBe(true);
-  expect(container?.querySelector('button[aria-label="Open role chat"]')).toBeNull();
-  expect(container?.querySelector("main")?.classList.contains("hire-role-chat-open")).toBe(false);
   expect(shellApi.followUp).not.toHaveBeenCalled();
   expect(shellApi.answer).not.toHaveBeenCalled();
+});
+
+// Users 12-19/12-20: New role opens a new conversation of its own, not Kruit's chat.
+it("opens New role as the role's own new conversation, without posting to Kruit", async () => {
+  setToolActivityPreference("off");
+  const view = await renderFeedbackShell("bot", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    kruitChat: true,
+  });
+  shellApi.recruiting.newRole.mockImplementation(async ({ groupId }: { groupId: string }) => ({
+    ...view.group,
+    id: groupId,
+    name: "New role",
+  }));
+  await view.click("New role");
+  await vi.waitFor(() => expect(shellApi.recruiting.newRole).toHaveBeenCalledOnce());
+  const { groupId } = shellApi.recruiting.newRole.mock.calls[0]![0] as { groupId: string };
+  const opened = new URL(view.getPath(), "http://localhost");
+  expect(opened.pathname).toBe(`/app/g/${groupId}`);
+  expect(opened.searchParams.get("view")).toBe("conversation");
+  expect(shellApi.followUp).not.toHaveBeenCalled();
+  expect(shellApi.send).not.toHaveBeenCalled();
 });
 
 it("does not report a missing CRM binding as a failure", async () => {
@@ -3917,166 +3794,6 @@ it("shows each skipped attachment with its reason and lets it be removed", async
   expect(shellApi.createArtifact).not.toHaveBeenCalled();
 });
 
-it("keeps the original chat attachment when the same file is removed with a cancelled new role", async () => {
-  setToolActivityPreference("off");
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-  });
-  const file = new File(["same content"], "same-role.txt", {
-    type: "text/plain",
-    lastModified: 123,
-  });
-  const original = container!.querySelector<HTMLInputElement>('input[type="file"]')!;
-  Object.defineProperty(original, "files", { configurable: true, value: [file] });
-  await act(async () => original.dispatchEvent(new Event("change", { bubbles: true })));
-  expect(container?.textContent).toContain("same-role.txt");
-  await view.click("New role");
-  await act(async () => vi.dynamicImportSettled());
-  const roleInput = container!.querySelector<HTMLInputElement>(
-    'input[aria-label="Attach role files"]',
-  )!;
-  Object.defineProperty(roleInput, "files", { configurable: true, value: [file] });
-  await act(async () => roleInput.dispatchEvent(new Event("change", { bubbles: true })));
-  expect(container!.querySelector(".hire-composer")?.textContent).toContain("same-role.txt");
-  await view.click("Cancel new role");
-  expect(container?.querySelector(".hire-new")).toBeNull();
-  expect(container?.textContent).toContain("same-role.txt");
-  expect(container?.querySelector('button[aria-label="Remove same-role.txt"]')).not.toBeNull();
-  expect(shellApi.createGroup).not.toHaveBeenCalled();
-  expect(shellApi.createArtifact).not.toHaveBeenCalled();
-  expect(shellApi.followUp).not.toHaveBeenCalled();
-});
-
-it("retries a New role request to Kruit with the same message and upload nonces", async () => {
-  setToolActivityPreference("off");
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    kruitChat: true,
-  });
-  const description =
-    "Find robotics data engineers in the Bay Area.\nUse this JD: https://example.test/jobs/data-infra";
-  shellApi.followUp.mockRejectedValueOnce(new Error("Connection lost after dispatch"));
-  await view.click("New role");
-  await act(async () => vi.dynamicImportSettled());
-  const input = container!.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Job description"]',
-  )!;
-  type(input, description);
-  const file = new File(["actual JD"], "role.pdf", { type: "application/pdf" });
-  const upload = container!.querySelector<HTMLInputElement>(
-    'input[aria-label="Attach role files"]',
-  )!;
-  expect(upload).not.toBeNull();
-  Object.defineProperty(upload, "files", { configurable: true, value: [file] });
-  shellApi.createArtifact.mockResolvedValue({ id: "jd-artifact" });
-  await act(async () => upload.dispatchEvent(new Event("change", { bubbles: true })));
-  expect(container?.textContent).toContain("role.pdf");
-  await act(async () => {
-    await view.click("Continue");
-    await vi.waitFor(() => expect(shellApi.followUp).toHaveBeenCalledOnce());
-  });
-  await vi.waitFor(() =>
-    expect(container?.querySelector('.hire-new [role="alert"]')?.textContent).toBe(
-      "Connection lost after dispatch",
-    ),
-  );
-  const retry = container!.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Job description"]',
-  )!;
-  expect(retry.value).toBe(description);
-  expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
-    groupId: "recruiting-global-test",
-    text: description,
-    artifactIds: ["jd-artifact"],
-    newRole: true,
-    clientNonce: expect.any(String),
-  });
-  await view.click("Continue");
-  expect(shellApi.createArtifact).toHaveBeenCalledExactlyOnceWith({
-    groupId: "recruiting-global-test",
-    name: "role.pdf",
-    mimeType: "application/pdf",
-    contentBase64: expect.any(String),
-    clientNonce: expect.any(String),
-  });
-  expect(shellApi.followUp).toHaveBeenCalledTimes(2);
-  expect(shellApi.followUp.mock.calls[1]).toEqual(shellApi.followUp.mock.calls[0]);
-  expect(shellApi.createGroup).not.toHaveBeenCalled();
-  expect(shellApi.answer).not.toHaveBeenCalled();
-  expect(shellApi.send).not.toHaveBeenCalled();
-  expect(container?.querySelector('textarea[aria-label="Job description"]')).toBeNull();
-});
-
-it("uploads New Role files concurrently and retries only a failed file with its stable nonce", async () => {
-  setToolActivityPreference("off");
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    kruitChat: true,
-  });
-  await view.click("New role");
-  await act(async () => vi.dynamicImportSettled());
-  type(
-    container!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Job description"]')!,
-    "Test parallel JD uploads.",
-  );
-  const first = new File(["first JD"], "first.pdf", { type: "application/pdf" });
-  const second = new File(["second JD"], "second.pdf", { type: "application/pdf" });
-  const upload = container!.querySelector<HTMLInputElement>(
-    'input[aria-label="Attach role files"]',
-  )!;
-  Object.defineProperty(upload, "files", { configurable: true, value: [first, second] });
-  await act(async () => upload.dispatchEvent(new Event("change", { bubbles: true })));
-
-  let failFirst!: (error: Error) => void;
-  let finishSecond!: (value: { id: string }) => void;
-  shellApi.createArtifact.mockImplementation(({ name }: { name: string }) => {
-    if (name === "first.pdf")
-      return new Promise((_resolve, reject) => {
-        failFirst = reject;
-      });
-    return new Promise((resolve) => {
-      finishSecond = resolve;
-    });
-  });
-  void view.click("Continue");
-  await vi.waitFor(() => expect(shellApi.createArtifact).toHaveBeenCalledTimes(2));
-  const firstNonce = shellApi.createArtifact.mock.calls[0]![0].clientNonce;
-  const secondNonce = shellApi.createArtifact.mock.calls[1]![0].clientNonce;
-  expect(firstNonce).toEqual(expect.any(String));
-  expect(secondNonce).toEqual(expect.any(String));
-  expect(firstNonce).not.toBe(secondNonce);
-  await act(async () => {
-    finishSecond({ id: "second-artifact" });
-    failFirst(new Error("first upload failed"));
-  });
-  await vi.waitFor(() =>
-    expect(container?.querySelector('.hire-new [role="alert"]')?.textContent).toBe("first upload failed"),
-  );
-  expect(shellApi.followUp).not.toHaveBeenCalled();
-
-  shellApi.createArtifact.mockImplementation(async ({ name }: { name: string }) => ({
-    id: `${name}-artifact`,
-  }));
-  shellApi.followUp.mockResolvedValue(undefined);
-  await view.click("Continue");
-
-  expect(shellApi.createGroup).not.toHaveBeenCalled();
-  expect(shellApi.createArtifact).toHaveBeenCalledTimes(3);
-  expect(shellApi.createArtifact.mock.calls[2]![0]).toEqual(
-    expect.objectContaining({ name: "first.pdf", clientNonce: firstNonce }),
-  );
-  expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      groupId: "recruiting-global-test",
-      artifactIds: ["first.pdf-artifact", "second-artifact"],
-      newRole: true,
-    }),
-  );
-});
-
 it.each([false, true])(
   "shows the recruiter workspace to owner=%s without explicit diagnostics and sends plain text in the same native role",
   async (owner) => {
@@ -4148,29 +3865,6 @@ it.each([
     expect(document.body.querySelector('[data-message-id="pending-main"]')).toBe(card);
   },
 );
-
-it("refuses a partial crew when membership changes while New role stays open", async () => {
-  setToolActivityPreference("off");
-  const view = await renderFeedbackShell("group", undefined, { isDeploymentOwner: false });
-  await view.click("Close");
-  await view.click("Close panel");
-  await view.click("New role");
-  const input = container!.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Job description"]',
-  )!;
-  type(input, "Systems engineer");
-  view.members.push({
-    botId: "not-in-current-bots",
-    name: "Scheduler",
-    color: "ink",
-    status: "idle",
-  });
-  await view.render();
-  await view.click("Continue");
-  expect(shellApi.createGroup).not.toHaveBeenCalled();
-  expect(container?.textContent).toContain("The recruiting team changed. Open the role again.");
-  expect(document.body.querySelector('[data-message-id="pending-main"]')).not.toBeNull();
-});
 
 it("switches the owner presentation while retaining the same native thread, pending specialist card, draft and attachment", async () => {
   vi.spyOn(ComputerUpdateProgressModule, "ComputerUpdateProgress").mockImplementation(() => (
@@ -5572,9 +5266,10 @@ it.each([true, false])(
     act(() => root?.unmount());
     container?.remove();
     const returned = renderComposer(vi.fn(), { draftKey });
-    expect(returned.value).toBe("submitted text");
+    // A message still being sent is not shown again (Noah 12-19: it was, and he sent it twice).
+    expect(returned.value).toBe("");
     await act(async () => finishSend(accepted));
-    expect(returned.value).toBe(accepted ? "" : "submitted text");
+    expect(returned.value).toBe("");
     expect(localStorage.getItem(`rakazo.composerDraft.${draftKey}`)).toBe(
       accepted ? null : "submitted text",
     );
@@ -6212,25 +5907,6 @@ it("retries a failed reply without sending or clearing the recruiter's new draft
 
 shellApi.recruiting.readView.mockImplementation(recruitingReadViewFixture(shellApi.recruiting));
 
-it.each(["brief", "interview", "contacts"])(
-  "opens the same native New Role form from the %s account page",
-  async (page) => {
-    setToolActivityPreference("off");
-    const view = await renderFeedbackShell("group", undefined, {
-      isDeploymentOwner: false,
-      openFeedback: false,
-      initialPath: `/app/g/group-1?view=${page}&role=all`,
-    });
-    expect(container?.querySelector('[data-testid="account-recruiting-view"]')).not.toBeNull();
-    await view.click("New role");
-    await act(async () => vi.dynamicImportSettled());
-    expect(container?.querySelector('textarea[aria-label="Job description"]')).not.toBeNull();
-    expect(container?.querySelector('[data-testid="account-recruiting-view"]')).toBeNull();
-    await view.click("Cancel new role");
-    expect(container?.querySelector('[data-testid="account-recruiting-view"]')).not.toBeNull();
-  },
-);
-
 it("uses the canonical global crew when creating a role from an account page without an open role", async () => {
   setToolActivityPreference("off");
   const view = await renderFeedbackShell("group", undefined, {
@@ -6245,9 +5921,9 @@ it("uses the canonical global crew when creating a role from an account page wit
   )!;
   expect(create.disabled).toBe(false);
   await act(async () => create.click());
-  await act(async () => vi.dynamicImportSettled());
-  expect(container?.querySelector('textarea[aria-label="Job description"]')).not.toBeNull();
-  expect(container?.querySelector('[data-testid="account-recruiting-view"]')).toBeNull();
+  await vi.waitFor(() =>
+    expect(shellApi.recruiting.newRole).toHaveBeenCalledWith({ groupId: expect.any(String) }),
+  );
 });
 
 it("opens no role on Home even when the last role stays in the address", async () => {
