@@ -62,6 +62,12 @@ describe("development standard", () => {
     expect(rules({ files: [modified("apps/api/src/app.ts", 20314, 85, 20)] })).toEqual([]);
   });
 
+  it("lets the layer baseline only shrink", () => {
+    const baseline = ".dependency-cruiser-known-violations.json";
+    expect(rules({ files: [modified(baseline, 6000, 12, 4)] })).toEqual(["layer-baseline"]);
+    expect(rules({ files: [modified(baseline, 6000, 0, 4000)] })).toEqual([]);
+  });
+
   it("flags a whole-file rewrite or reformat of a shared file", () => {
     expect(rules({ files: [modified("apps/web/src/lib/thread.ts", 900, 905, 880)] })).toEqual([
       "rewrite",

@@ -1,0 +1,7687 @@
+[
+  {
+    "type": "cycle",
+    "from": "apps/api/src/ai-consent.ts",
+    "to": "apps/api/src/router.ts",
+    "unresolvedTo": "./router.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/api/src/router.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/api/src/ai-consent.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/api/src/conversation-prepare.ts",
+    "to": "apps/api/src/router.ts",
+    "unresolvedTo": "./router.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/api/src/router.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/api/src/conversation-prepare.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/api/src/prewarm.ts",
+    "to": "apps/api/src/router.ts",
+    "unresolvedTo": "./router.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/api/src/router.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/api/src/prewarm.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/mobile/lib/api.ts",
+    "to": "apps/mobile/lib/session.ts",
+    "unresolvedTo": "./session",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/mobile/lib/session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/mobile/lib/thread-feedback.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/mobile/lib/api.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/mobile/lib/api.ts",
+    "to": "apps/mobile/lib/thread-feedback.ts",
+    "unresolvedTo": "./thread-feedback",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/mobile/lib/thread-feedback.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/mobile/lib/api.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/components/DeferredMenuSurface.tsx",
+    "to": "apps/web/src/components/DeferredPopover.tsx",
+    "unresolvedTo": "./DeferredPopover",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/components/DeferredPopover.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/components/DeferredMenuSurface.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/components/DeferredPopover.tsx",
+    "to": "apps/web/src/components/DeferredPopoverSurface.tsx",
+    "unresolvedTo": "./DeferredPopoverSurface",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/components/DeferredPopoverSurface.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/components/DeferredPopover.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/AccountInbox.tsx",
+    "to": "apps/web/src/pages/recruiting/AccountRecruitingView.tsx",
+    "unresolvedTo": "./AccountRecruitingView",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/AccountRecruitingView.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/AccountInbox.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+    "to": "apps/web/src/pages/recruiting/CandidateFeedback.tsx",
+    "unresolvedTo": "./CandidateFeedback",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateFeedback.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+    "to": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+    "unresolvedTo": "./CandidatePresentation",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+    "to": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+    "unresolvedTo": "./SourceDocuments",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+    "to": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+    "unresolvedTo": "./useRecruitingWorkspace",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+    "to": "apps/web/src/pages/shell/preload-detail.ts",
+    "unresolvedTo": "../shell/preload-detail",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CandidateWindow.tsx",
+    "to": "apps/web/src/pages/recruiting/VirtualCandidateWindow.tsx",
+    "unresolvedTo": "./VirtualCandidateWindow",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/VirtualCandidateWindow.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateWindow.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CrmHistory.tsx",
+    "to": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+    "unresolvedTo": "./CrmWorkbench",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmHistory.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CrmHistory.tsx",
+    "to": "apps/web/src/pages/RecruitingCorrespondence.tsx",
+    "unresolvedTo": "../RecruitingCorrespondence",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/RecruitingCorrespondence.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmHistory.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+    "to": "apps/web/src/pages/recruiting/InboxTab.tsx",
+    "unresolvedTo": "./InboxTab",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+    "to": "apps/web/src/pages/recruiting/index.ts",
+    "unresolvedTo": "../recruiting",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+    "to": "apps/web/src/pages/recruiting/workspace-types.ts",
+    "unresolvedTo": "../recruiting/workspace-types",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+    "to": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+    "unresolvedTo": "../shell/RecruitingNavigation",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+    "to": "apps/web/src/pages/recruiting/LazyViews.tsx",
+    "unresolvedTo": "./LazyViews",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingCorrespondence.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+    "to": "apps/web/src/pages/recruiting/InboxTab.tsx",
+    "unresolvedTo": "./InboxTab",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+    "to": "apps/web/src/pages/recruiting/useInboxReadState.ts",
+    "unresolvedTo": "./useInboxReadState",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useInboxReadState.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/InboxTab.tsx",
+    "to": "apps/web/src/pages/recruiting/useInboxReadState.ts",
+    "unresolvedTo": "./useInboxReadState",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useInboxReadState.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/index.ts",
+    "to": "apps/web/src/pages/recruiting/InboxTab.tsx",
+    "unresolvedTo": "./InboxTab",
+    "dependencyTypes": [
+      "local",
+      "export"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/index.ts",
+    "to": "apps/web/src/pages/recruiting/LazyViews.tsx",
+    "unresolvedTo": "./LazyViews",
+    "dependencyTypes": [
+      "local",
+      "export"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingCorrespondence.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/LazyViews.tsx",
+    "to": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+    "unresolvedTo": "./ContactsTab",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+    "to": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+    "unresolvedTo": "../recruiting/ContactsTab",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+    "to": "apps/web/src/pages/recruiting/RecruitingLegacyResults.tsx",
+    "unresolvedTo": "./RecruitingLegacyResults",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingLegacyResults.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+    "to": "apps/web/src/pages/recruiting/ShortlistDirectory.tsx",
+    "unresolvedTo": "./ShortlistDirectory",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/ShortlistDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+    "to": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+    "unresolvedTo": "../recruiting/useRecruitingWorkspace",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingLegacyResults.tsx",
+    "to": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+    "unresolvedTo": "../recruiting/useRecruitingWorkspace",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingLegacyResults.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingRoleTab.tsx",
+    "to": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+    "unresolvedTo": "../recruiting/CandidatePresentation",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingRoleTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingRoleTab.tsx",
+    "to": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+    "unresolvedTo": "../recruiting/SourceDocuments",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingRoleTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingRoleTab.tsx",
+    "to": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+    "unresolvedTo": "../recruiting/useRecruitingWorkspace",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingRoleTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingSummary.tsx",
+    "to": "apps/web/src/pages/recruiting/CandidateFeedback.tsx",
+    "unresolvedTo": "./CandidateFeedback",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateFeedback.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingSummary.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingSummary.tsx",
+    "to": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+    "unresolvedTo": "./SourceDocuments",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingSummary.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingSummary.tsx",
+    "to": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+    "unresolvedTo": "./useRecruitingWorkspace",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingSummary.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx",
+    "to": "apps/web/src/pages/recruiting/CandidateFeedback.tsx",
+    "unresolvedTo": "./CandidateFeedback",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateFeedback.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx",
+    "to": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+    "unresolvedTo": "./CandidatePresentation",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx",
+    "to": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+    "unresolvedTo": "./SourceDocuments",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidatePresentation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx",
+    "to": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+    "unresolvedTo": "./useRecruitingWorkspace",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/ShortlistDirectory.tsx",
+    "to": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+    "unresolvedTo": "./useRecruitingWorkspace",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ShortlistDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+    "to": "apps/web/src/pages/recruiting/workspace-types.ts",
+    "unresolvedTo": "../recruiting/workspace-types",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDetailDialog.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/SourceDocuments.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+    "to": "apps/web/src/pages/recruiting/workspace-types.ts",
+    "unresolvedTo": "../recruiting/workspace-types",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/useRecruitingWorkspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/recruiting/workspace-types.ts",
+    "to": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+    "unresolvedTo": "../shell/RecruitingNavigation",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/workspace-types.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/RecruitingCorrespondence.tsx",
+    "to": "apps/web/src/pages/recruiting/useInboxReadState.ts",
+    "unresolvedTo": "./recruiting/useInboxReadState",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/recruiting/useInboxReadState.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingCorrespondence.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/shell/preload-detail.ts",
+    "to": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+    "unresolvedTo": "./ShellPanelContent",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+    "to": "apps/web/src/pages/shell/useShellController.tsx",
+    "unresolvedTo": "./useShellController",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/useShellController.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/Composer.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/shell/TranscriptWindow.tsx",
+    "to": "apps/web/src/pages/shell/VirtualTranscriptWindow.tsx",
+    "unresolvedTo": "./VirtualTranscriptWindow",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/VirtualTranscriptWindow.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/TranscriptWindow.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/shell/useShellController.tsx",
+    "to": "apps/web/src/pages/shell/useShellCreation.ts",
+    "unresolvedTo": "./useShellCreation",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/useShellCreation.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/useShellRecruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingCorrespondence.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/useShellController.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/shell/useShellController.tsx",
+    "to": "apps/web/src/pages/shell/useShellMessages.ts",
+    "unresolvedTo": "./useShellMessages",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/useShellMessages.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/Composer.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/useShellController.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/shell/useShellController.tsx",
+    "to": "apps/web/src/pages/shell/useShellRecruiting.ts",
+    "unresolvedTo": "./useShellRecruiting",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/useShellRecruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingCorrespondence.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/EmailConversation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/InboxTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/useShellController.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/shell/useShellRecruiting.ts",
+    "to": "apps/web/src/pages/shell/Composer.tsx",
+    "unresolvedTo": "../shell/Composer",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/Composer.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/useShellController.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/useShellRecruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/shell/useShellRecruiting.ts",
+    "to": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+    "unresolvedTo": "../shell/RecruitingNavigation",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/shell/RecruitingNavigation.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/RecruitingPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CrmWorkbench.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/DetailPanel.tsx",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/LazyViews.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/ContactsTab.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/preload-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/ShellPanelContent.tsx",
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/useShellController.tsx",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/shell/useShellRecruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/claude-driver.ts",
+    "to": "packages/adapters/src/agent-session/claude-tool-server.ts",
+    "unresolvedTo": "./claude-tool-server.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/agent-session/claude-tool-server.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/session-driver.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/claude-driver.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/claude-driver.ts",
+    "to": "packages/adapters/src/agent-session/recruiter-reply.ts",
+    "unresolvedTo": "./recruiter-reply.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/agent-session/recruiter-reply.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/session-driver.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/claude-driver.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/claude-driver.ts",
+    "to": "packages/adapters/src/agent-session/session-driver.ts",
+    "unresolvedTo": "./session-driver.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/agent-session/session-driver.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/claude-driver.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/session-models.ts",
+    "to": "packages/adapters/src/executor.ts",
+    "unresolvedTo": "../executor.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/executor.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/session-models.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+    "to": "packages/adapters/src/agent-session/tools/connector/gmail-batch.ts",
+    "unresolvedTo": "./gmail-batch.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/gmail-batch.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+    "to": "packages/adapters/src/agent-session/tools/connector/instantly-reply-batch.ts",
+    "unresolvedTo": "./instantly-reply-batch.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/instantly-reply-batch.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+    "to": "packages/adapters/src/agent-session/tools/connector/send-email.ts",
+    "unresolvedTo": "./send-email.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/send-email.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/tools/connector/instantly-reply-batch.ts",
+    "to": "packages/adapters/src/agent-session/tools/connector/gmail-batch.ts",
+    "unresolvedTo": "./gmail-batch.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/gmail-batch.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/connector/instantly-reply-batch.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/tools/contract.ts",
+    "to": "packages/adapters/src/approval-ask.ts",
+    "unresolvedTo": "../../approval-ask.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/approval-ask.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/campaign-approval-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/outreach-stops.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/research.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/source-exclusions.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/recruiting/turn.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/contract.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/agent-session/tools/contract.ts",
+    "to": "packages/adapters/src/approval-verification.ts",
+    "unresolvedTo": "../../approval-verification.js",
+    "dependencyTypes": [
+      "local",
+      "type-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/approval-verification.ts",
+        "dependencyTypes": [
+          "local",
+          "type-import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/contract.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/approval-ask.ts",
+    "to": "packages/adapters/src/instantly-test-email.ts",
+    "unresolvedTo": "./instantly-test-email.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/instantly-test-email.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/outreach-stops.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/research.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/source-exclusions.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/recruiting/turn.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/contract.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/approval-ask.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/campaign-own-follow-ups.ts",
+    "to": "packages/adapters/src/instantly-native-writes.ts",
+    "unresolvedTo": "./instantly-native-writes.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/campaign-own-follow-ups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/candidate-mail-scan.ts",
+    "to": "packages/adapters/src/recruiting-checkin-mail.ts",
+    "unresolvedTo": "./recruiting-checkin-mail.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting-checkin-mail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-live-correspondence.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mail-push.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/candidate-mail-scan.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/candidate-mail-scan.ts",
+    "to": "packages/adapters/src/recruiting-live-correspondence.ts",
+    "unresolvedTo": "./recruiting-live-correspondence.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting-live-correspondence.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mail-push.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/candidate-mail-scan.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/computer-control.ts",
+    "to": "packages/adapters/src/e2b-sandbox.ts",
+    "unresolvedTo": "./e2b-sandbox.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/e2b-sandbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-idle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-control.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/computer-idle.ts",
+    "to": "packages/adapters/src/computer-lifecycle.ts",
+    "unresolvedTo": "./computer-lifecycle.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/computer-lifecycle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-control.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/e2b-sandbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-idle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/computer-idle.ts",
+    "to": "packages/adapters/src/computer-workspace.ts",
+    "unresolvedTo": "./computer-workspace.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/computer-workspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/e2b-sandbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-idle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/computer-lifecycle.ts",
+    "to": "packages/adapters/src/computer-workspace.ts",
+    "unresolvedTo": "./computer-workspace.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/computer-workspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/e2b-sandbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-idle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-lifecycle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/computer-lifecycle.ts",
+    "to": "packages/adapters/src/e2b-sandbox.ts",
+    "unresolvedTo": "./e2b-sandbox.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/e2b-sandbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-idle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-lifecycle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/computer-lifecycle.ts",
+    "to": "packages/adapters/src/home-authority.ts",
+    "unresolvedTo": "./home-authority.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/home-authority.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/home-replicated.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-workspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/e2b-sandbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-idle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-lifecycle.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/computer-workspace.ts",
+    "to": "packages/adapters/src/e2b-sandbox.ts",
+    "unresolvedTo": "./e2b-sandbox.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/e2b-sandbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-workspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/computer-workspace.ts",
+    "to": "packages/adapters/src/home-authority.ts",
+    "unresolvedTo": "./home-authority.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/home-authority.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/home-replicated.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/computer-workspace.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/home-authoritative-store.ts",
+    "to": "packages/adapters/src/home-authority.ts",
+    "unresolvedTo": "./home-authority.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/home-authority.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/home-replicated.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/home-authoritative-store.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/home-authoritative-store.ts",
+    "to": "packages/adapters/src/home-replicated.ts",
+    "unresolvedTo": "./home-replicated.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/home-replicated.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/home-authoritative-store.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-guest-email.ts",
+    "to": "packages/adapters/src/instantly-native-writes.ts",
+    "unresolvedTo": "./instantly-native-writes.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-guest-email.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-guest-email.ts",
+    "to": "packages/adapters/src/instantly-test-email.ts",
+    "unresolvedTo": "./instantly-test-email.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/instantly-test-email.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-guest-email.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-native-writes.ts",
+    "to": "packages/adapters/src/instantly-sender-rotation.ts",
+    "unresolvedTo": "./instantly-sender-rotation.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/instantly-sender-rotation.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-native-writes.ts",
+    "to": "packages/adapters/src/instantly-senders.ts",
+    "unresolvedTo": "./instantly-senders.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/instantly-senders.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-native-writes.ts",
+    "to": "packages/adapters/src/instantly-test-email.ts",
+    "unresolvedTo": "./instantly-test-email.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/instantly-test-email.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-native-writes.ts",
+    "to": "packages/adapters/src/outreach-stops.ts",
+    "unresolvedTo": "./outreach-stops.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/outreach-stops.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/research.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/source-exclusions.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/recruiting/turn.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/contract.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/approval-ask.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-native-writes.ts",
+    "to": "packages/adapters/src/recruiting/search/research.ts",
+    "unresolvedTo": "./recruiting/search/research.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting/search/research.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/source-exclusions.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/recruiting/turn.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/contract.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/approval-ask.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-sender-rotation.ts",
+    "to": "packages/adapters/src/instantly-senders.ts",
+    "unresolvedTo": "./instantly-senders.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/instantly-senders.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-sender-rotation.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-senders.ts",
+    "to": "packages/adapters/src/mailbox-orders.ts",
+    "unresolvedTo": "./mailbox-orders.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/mailbox-orders.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-senders.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/instantly-senders.ts",
+    "to": "packages/adapters/src/open-sending-address.ts",
+    "unresolvedTo": "./open-sending-address.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/open-sending-address.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mailbox-orders.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-senders.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/mail-push.ts",
+    "to": "packages/adapters/src/recruiting-checkin-mail.ts",
+    "unresolvedTo": "./recruiting-checkin-mail.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting-checkin-mail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-live-correspondence.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mail-push.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/mail-push.ts",
+    "to": "packages/adapters/src/recruiting-checkin.ts",
+    "unresolvedTo": "./recruiting-checkin.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting-checkin.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/candidate-mail-scan.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-checkin-mail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-live-correspondence.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mail-push.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/mcp-connector.ts",
+    "to": "packages/adapters/src/recruiting/scheduling/calendar-holds.ts",
+    "unresolvedTo": "./recruiting/scheduling/calendar-holds.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting/scheduling/calendar-holds.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/open-sending-address.ts",
+    "to": "packages/adapters/src/mailbox-orders.ts",
+    "unresolvedTo": "./mailbox-orders.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/mailbox-orders.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-sender-rotation.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-senders.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/open-sending-address.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting-agent-run-wait.ts",
+    "to": "packages/adapters/src/recruiting/search/observed-terminal.ts",
+    "unresolvedTo": "./recruiting/search/observed-terminal.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting/search/observed-terminal.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-tools.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/quick-search.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-agent-run-wait.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting-agent-run-wait.ts",
+    "to": "packages/adapters/src/recruiting/search/terminal-collection.ts",
+    "unresolvedTo": "./recruiting/search/terminal-collection.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting/search/terminal-collection.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-tools.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/quick-search.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-agent-run-wait.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting-checkin-sources.ts",
+    "to": "packages/adapters/src/recruiting-checkin-mail.ts",
+    "unresolvedTo": "./recruiting-checkin-mail.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting-checkin-mail.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-live-correspondence.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mail-push.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-checkin.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-checkin-sources.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting-checkin.ts",
+    "to": "packages/adapters/src/recruiting-checkin-mail.ts",
+    "unresolvedTo": "./recruiting-checkin-mail.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting-checkin-mail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-live-correspondence.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mail-push.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-checkin.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting-checkin.ts",
+    "to": "packages/adapters/src/recruiting-reads.ts",
+    "unresolvedTo": "./recruiting-reads.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting-reads.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mail-push.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-checkin.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting-reads.ts",
+    "to": "packages/adapters/src/recruiting-live-correspondence.ts",
+    "unresolvedTo": "./recruiting-live-correspondence.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting-live-correspondence.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mcp-connector.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/mail-push.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-checkin.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-reads.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting/candidates/profile-contents.ts",
+    "to": "packages/adapters/src/recruiting/candidates/profiles.ts",
+    "unresolvedTo": "./profiles.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting/candidates/profiles.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/candidates/profile-contents.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting/search/observed-terminal.ts",
+    "to": "packages/adapters/src/recruiting/search/terminal-collection.ts",
+    "unresolvedTo": "./terminal-collection.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting/search/terminal-collection.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-tools.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/quick-search.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-agent-run-wait.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/observed-terminal.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting/search/quick-search.ts",
+    "to": "packages/adapters/src/recruiting/search/terminal-collection.ts",
+    "unresolvedTo": "./terminal-collection.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting/search/terminal-collection.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting-tools.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/quick-search.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/adapters/src/recruiting/search/research.ts",
+    "to": "packages/adapters/src/recruiting/search/source-exclusions.ts",
+    "unresolvedTo": "./source-exclusions.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/adapters/src/recruiting/search/source-exclusions.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/recruiting/turn.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/agent-session/tools/contract.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/approval-ask.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/campaign-approval-detail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/instantly-native-writes.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/adapters/src/recruiting/search/research.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/auth/src/account-security.ts",
+    "to": "packages/auth/src/oidc.ts",
+    "unresolvedTo": "./oidc.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/auth/src/oidc.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/auth/src/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/auth/src/account-security.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/auth/src/first-party-session.ts",
+    "to": "packages/auth/src/index.ts",
+    "unresolvedTo": "./index.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/auth/src/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/auth/src/first-party-session.ts",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/auth/src/first-party-session.ts",
+    "to": "packages/auth/src/oidc.ts",
+    "unresolvedTo": "./oidc.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/auth/src/oidc.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/auth/src/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/auth/src/first-party-session.ts",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/auth/src/index.ts",
+    "to": "packages/auth/src/oidc.ts",
+    "unresolvedTo": "./oidc.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/auth/src/oidc.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/auth/src/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/auth/src/index.ts",
+    "to": "packages/auth/src/owner-account.ts",
+    "unresolvedTo": "./owner-account.js",
+    "dependencyTypes": [
+      "local",
+      "export"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/auth/src/owner-account.ts",
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
+      },
+      {
+        "name": "packages/auth/src/index.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/contracts/src/events.ts",
+    "to": "packages/contracts/src/thread-message-metadata.ts",
+    "unresolvedTo": "./thread-message-metadata.js",
+    "dependencyTypes": [
+      "local",
+      "export",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/contracts/src/thread-message-metadata.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/contracts/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/account-plans.ts",
+    "to": "packages/db/src/recruiting-bootstrap.ts",
+    "unresolvedTo": "./recruiting-bootstrap.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/cancel-runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/mail-replies.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-global-inbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/account-plans.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/cancel-runs.ts",
+    "to": "packages/db/src/conversation-session.ts",
+    "unresolvedTo": "./conversation-session.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/cancel-runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/cancel-runs.ts",
+    "to": "packages/db/src/recruiting-request-progress.ts",
+    "unresolvedTo": "./recruiting-request-progress.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/usage.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/cancel-runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/candidate-mail-approval.ts",
+    "to": "packages/db/src/events.ts",
+    "unresolvedTo": "./events.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/candidate-mail-approval.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/candidate-mail-approval.ts",
+    "to": "packages/db/src/session-inputs.ts",
+    "unresolvedTo": "./session-inputs.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/session-inputs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/candidate-mail-approval.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/events.ts",
+    "to": "packages/db/src/mail-replies.ts",
+    "unresolvedTo": "./mail-replies.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/mail-replies.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/events.ts",
+    "to": "packages/db/src/recruiting.ts",
+    "unresolvedTo": "./recruiting.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/events.ts",
+    "to": "packages/db/src/session-inputs.ts",
+    "unresolvedTo": "./session-inputs.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/session-inputs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/groups.ts",
+    "to": "packages/db/src/events.ts",
+    "unresolvedTo": "./events.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/mail-replies.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-global-inbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/groups.ts",
+    "to": "packages/db/src/recruiting.ts",
+    "unresolvedTo": "./recruiting.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/mail-replies.ts",
+    "to": "packages/db/src/recruiting-bootstrap.ts",
+    "unresolvedTo": "./recruiting-bootstrap.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/cancel-runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/mail-replies.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/mail-replies.ts",
+    "to": "packages/db/src/recruiting-gmail-original.ts",
+    "unresolvedTo": "./recruiting-gmail-original.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-gmail-original.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-global-inbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/account-plans.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/cancel-runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/mail-replies.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-assessments.ts",
+    "to": "packages/db/src/recruiting-request-progress.ts",
+    "unresolvedTo": "./recruiting-request-progress.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-assessments.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-assessments.ts",
+    "to": "packages/db/src/recruiting-search-budget.ts",
+    "unresolvedTo": "./recruiting-search-budget.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-search-budget.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-assessments.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-bootstrap.ts",
+    "to": "packages/db/src/recruiting-kruit-watch.ts",
+    "unresolvedTo": "./recruiting-kruit-watch.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-kruit-watch.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-budget-grant.ts",
+    "to": "packages/db/src/events.ts",
+    "unresolvedTo": "./events.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-budget-grant.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-calibration-feedback.ts",
+    "to": "packages/db/src/events.ts",
+    "unresolvedTo": "./events.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-calibration-feedback.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-calibration-feedback.ts",
+    "to": "packages/db/src/recruiting.ts",
+    "unresolvedTo": "./recruiting.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-calibration-feedback.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-candidate-identities.ts",
+    "to": "packages/db/src/recruiting-role-mail-contacts.ts",
+    "unresolvedTo": "./recruiting-role-mail-contacts.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-role-mail-contacts.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-candidate-identities.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-candidate-identities.ts",
+    "to": "packages/db/src/recruiting.ts",
+    "unresolvedTo": "./recruiting.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-candidate-identities.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-request-count.ts",
+    "to": "packages/db/src/recruiting-request-progress.ts",
+    "unresolvedTo": "./recruiting-request-progress.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-request-count.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-request-ownership.ts",
+    "to": "packages/db/src/recruiting-request-progress.ts",
+    "unresolvedTo": "./recruiting-request-progress.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-request-ownership.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-request-progress.ts",
+    "to": "packages/db/src/session-inputs.ts",
+    "unresolvedTo": "./session-inputs.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/session-inputs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/cancel-runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-request-progress.ts",
+    "to": "packages/db/src/usage.ts",
+    "unresolvedTo": "./usage.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/usage.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-role-decisions.ts",
+    "to": "packages/db/src/recruiting-candidate-identities.ts",
+    "unresolvedTo": "./recruiting-candidate-identities.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-candidate-identities.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-role-decisions.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-role-decisions.ts",
+    "to": "packages/db/src/recruiting-role-mail-contacts.ts",
+    "unresolvedTo": "./recruiting-role-mail-contacts.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-role-mail-contacts.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-candidate-identities.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-role-decisions.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting-search-budget.ts",
+    "to": "packages/db/src/usage.ts",
+    "unresolvedTo": "./usage.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/usage.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/cancel-runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/mail-replies.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-global-inbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-assessments.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-search-budget.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting.ts",
+    "to": "packages/db/src/account-plans.ts",
+    "unresolvedTo": "./account-plans.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/account-plans.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting.ts",
+    "to": "packages/db/src/recruiting-request-count.ts",
+    "unresolvedTo": "./recruiting-request-count.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-request-count.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-assessments.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-search-budget.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/usage.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting.ts",
+    "to": "packages/db/src/recruiting-request-ownership.ts",
+    "unresolvedTo": "./recruiting-request-ownership.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-request-ownership.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-assessments.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-search-budget.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/usage.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting.ts",
+    "to": "packages/db/src/recruiting-request-progress.ts",
+    "unresolvedTo": "./recruiting-request-progress.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/usage.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/recruiting.ts",
+    "to": "packages/db/src/recruiting-role-mail-contacts.ts",
+    "unresolvedTo": "./recruiting-role-mail-contacts.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-role-mail-contacts.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-candidate-identities.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/db/src/usage.ts",
+    "to": "packages/db/src/recruiting-bootstrap.ts",
+    "unresolvedTo": "./recruiting-bootstrap.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/db/src/recruiting-bootstrap.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/groups.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/cancel-runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/conversation-session.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/events.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/mail-replies.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-global-inbox.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-assessments.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/recruiting-request-progress.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/db/src/usage.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/testkit/src/evals/cases.ts",
+    "to": "packages/testkit/src/evals/history-fixtures.ts",
+    "unresolvedTo": "./history-fixtures.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "packages/testkit/src/evals/history-fixtures.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/testkit/src/evals/cases.ts",
+        "dependencyTypes": [
+          "local",
+          "import",
+          "type-only"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "dependency",
+    "from": "packages/testkit/src/cli/account-isolation.ts",
+    "to": "apps/api/src/app.ts",
+    "unresolvedTo": "../../../../apps/api/src/app.ts",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "server-packages-import-apps"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/testkit/src/cli/desktop-performance.ts",
+    "to": "apps/api/src/app.ts",
+    "unresolvedTo": "../../../../apps/api/src/app.ts",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "server-packages-import-apps"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/testkit/src/cli/evals.ts",
+    "to": "apps/api/src/app.ts",
+    "unresolvedTo": "../../../../apps/api/src/app.ts",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "server-packages-import-apps"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/testkit/src/cli/harness.ts",
+    "to": "apps/api/src/app.ts",
+    "unresolvedTo": "../../../../apps/api/src/app.ts",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "server-packages-import-apps"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/testkit/src/cli/journey-worker.ts",
+    "to": "apps/worker/src/index.ts",
+    "unresolvedTo": "../../../../apps/worker/src/index.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "server-packages-import-apps"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/testkit/src/cli/mobile-screenshots.ts",
+    "to": "apps/api/src/app.ts",
+    "unresolvedTo": "../../../../apps/api/src/app.ts",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "server-packages-import-apps"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/testkit/src/cli/rls-benchmark.ts",
+    "to": "apps/api/src/app.ts",
+    "unresolvedTo": "../../../../apps/api/src/app.js",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "server-packages-import-apps"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/builtin/memory.ts",
+    "to": "packages/adapters/src/mcp-connector.ts",
+    "unresolvedTo": "../../../mcp-connector.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector-reply.ts",
+    "to": "packages/adapters/src/instantly-native-writes.ts",
+    "unresolvedTo": "../../instantly-native-writes.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector-reply.ts",
+    "to": "packages/adapters/src/instantly-reply.ts",
+    "unresolvedTo": "../../instantly-reply.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+    "to": "packages/adapters/src/composio-connector.ts",
+    "unresolvedTo": "../../../composio-connector.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+    "to": "packages/adapters/src/gmail-reply-approval.ts",
+    "unresolvedTo": "../../../gmail-reply-approval.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+    "to": "packages/adapters/src/gmail-send.ts",
+    "unresolvedTo": "../../../gmail-send.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/gmail-batch.ts",
+    "to": "packages/adapters/src/gmail-message.ts",
+    "unresolvedTo": "../../../gmail-message.js",
+    "dependencyTypes": [
+      "local",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/gmail-batch.ts",
+    "to": "packages/adapters/src/gmail-reply-approval.ts",
+    "unresolvedTo": "../../../gmail-reply-approval.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/gmail-batch.ts",
+    "to": "packages/adapters/src/gmail-role-attachment.ts",
+    "unresolvedTo": "../../../gmail-role-attachment.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/scheduling.ts",
+    "to": "packages/adapters/src/gmail-reply-approval.ts",
+    "unresolvedTo": "../../../gmail-reply-approval.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/scheduling.ts",
+    "to": "packages/adapters/src/google-calendar-approval.ts",
+    "unresolvedTo": "../../../google-calendar-approval.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/scheduling.ts",
+    "to": "packages/adapters/src/mcp-connector.ts",
+    "unresolvedTo": "../../../mcp-connector.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-providers"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/adapter-context.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/builtin/bot-admin.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/builtin/files.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/builtin/memory.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/builtin/standing-choices.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/builtin/views.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/builtin/workspace.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/card-sender-names.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/confirmation.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector-reply.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector-steps.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/catalog.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/email-fact-review.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/gmail-batch.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/connector/material-review.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/coordination/index.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/effects.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/operation.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/catalog.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/crm-import.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/errors.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/feedback.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/personal-skills.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/records.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/research.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/role.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/scheduling.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/sends.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/recruiting/turn.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/adapters/src/agent-session/tools/standing-send-approval.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/web/scripts/benchmark-public-web.ts",
+    "to": "apps/api/src/public-web.ts",
+    "unresolvedTo": "../../api/src/public-web.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "ui-imports-server"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/web/scripts/measure-public-page.ts",
+    "to": "apps/api/src/public-web.ts",
+    "unresolvedTo": "../../api/src/public-web.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "ui-imports-server"
+    }
+  }
+]

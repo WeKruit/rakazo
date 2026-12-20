@@ -18,6 +18,8 @@ export const LARGE_FILE_MAX_GROWTH = 150;
 /** A diff that deletes this share of an existing file's lines is a rewrite or a reformat. */
 export const REWRITE_SHARE = 0.5;
 export const REWRITE_MIN_LINES = 200;
+/** Today's layer violations (dependency-cruiser); the list may only shrink. */
+export const LAYER_BASELINE = ".dependency-cruiser-known-violations.json";
 /** Where agent instructions live; a change here is a behaviour fix and needs an eval. */
 export const AGENT_TEXT_FILES = [
   "packages/core/src/recruiting-defaults.ts",
@@ -207,6 +209,15 @@ export function evaluate({ files, body, isReferenced }) {
         `${file.path} already has ${file.baseLines} lines and this adds ${file.added - file.deleted} ` +
           "more. Put the new code in a focused module and call it from here.",
       );
+    }
+    if (file.path === LAYER_BASELINE) {
+      if (file.added > file.deleted)
+        fail(
+          "layer-baseline",
+          `${LAYER_BASELINE} grew. A new import that breaks a layer rule is fixed in the code ` +
+            "(pnpm check:layers names the rule and the fix), not added to the known violations.",
+        );
+      continue;
     }
     if (file.baseLines >= REWRITE_MIN_LINES && file.deleted >= file.baseLines * REWRITE_SHARE) {
       fail(
