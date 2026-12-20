@@ -15,6 +15,13 @@ const modified = (path, baseLines, added, deleted) => ({
 const added = (path) => ({ path, status: "A", baseLines: 0, added: 40, deleted: 0 });
 
 describe("development standard", () => {
+  it("keeps a new source file within 800 lines", () => {
+    expect(rules({ files: [{ ...added("packages/domain/src/roles/open.ts"), added: 801 }] })).toEqual([
+      "new-file-size",
+    ]);
+    expect(rules({ files: [added("packages/domain/src/roles/open.ts")] })).toEqual([]);
+  });
+
   it("passes a small, tested change", () => {
     expect(rules({ files: [modified("packages/core/src/ask.ts", 400, 12, 3)] })).toEqual([]);
   });

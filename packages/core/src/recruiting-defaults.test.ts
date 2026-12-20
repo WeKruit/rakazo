@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseSkillMd } from "./agent-skill.js";
+import { buildSkillMd, parseSkillMd } from "./agent-skill.js";
 import {
   creditEstimateNote,
   KRUIT_WATCH_SKILL_NAME,
@@ -83,6 +84,25 @@ describe("maintained recruiting defaults", () => {
   // Agent Skills' description limit, which Pi's loader enforces (pi-agent-core harness/skills.js).
   it.each(RECRUITING_DEFAULT_SKILLS)("$name description fits the skill listing", (skill) => {
     expect(skill.description.length).toBeLessThanOrEqual(1024);
+  });
+
+  it("seeds each recruiting skill as a SKILL.md with the same text", () => {
+    const root = join(import.meta.dirname, "../../agent/skills");
+    const slugs = readdirSync(root);
+    expect(slugs).toHaveLength(RECRUITING_DEFAULT_SKILLS.length);
+    for (const skill of RECRUITING_DEFAULT_SKILLS) {
+      const slug = skill.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      const parsed = parseSkillMd(readFileSync(join(root, slug, "SKILL.md"), "utf8"));
+      expect(parsed).toMatchObject({
+        name: skill.name,
+        description: skill.description,
+        body: skill.body.replace(/^\n/, ""),
+      });
+      expect(readFileSync(join(root, slug, "SKILL.md"), "utf8")).toBe(buildSkillMd(skill));
+    }
   });
 
   it("keeps supplier names out of the public agent and skill descriptions", () => {

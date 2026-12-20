@@ -768,54 +768,15 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.332
         version: 0.3.332(@anthropic-ai/sdk@0.124.0(zod@4.6.2))(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(zod@4.6.2)
-      '@asciidev/box-sdk':
-        specifier: 0.0.34
-        version: 0.0.34
-      '@chat-adapter/slack':
-        specifier: 4.40.0
-        version: 4.40.0(zod@4.6.2)
-      '@chat-adapter/state-memory':
-        specifier: 4.40.0
-        version: 4.40.0(zod@4.6.2)
-      '@chat-adapter/telegram':
-        specifier: 4.40.0
-        version: 4.40.0(zod@4.6.2)
-      '@chat-adapter/whatsapp':
-        specifier: 4.40.0
-        version: 4.40.0(zod@4.6.2)
-      '@composio/core':
-        specifier: 0.18.1
-        version: 0.18.1(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.3)(ws@8.21.3)(zod@4.6.2)
-      '@daytona/sdk':
-        specifier: 0.211.2
-        version: 0.211.2
-      '@e2b/desktop':
-        specifier: 2.4.0
-        version: 2.4.0
       '@earendil-works/pi-agent-core':
         specifier: 0.87.1
         version: 0.87.1(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(ws@8.21.3)(zod@4.6.2)
       '@earendil-works/pi-ai':
         specifier: 0.87.1
         version: 0.87.1(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(ws@8.21.3)(zod@4.6.2)
-      '@modelcontextprotocol/client':
-        specifier: 2.3.0
-        version: 2.3.0
-      '@modelcontextprotocol/core':
-        specifier: 2.3.0
-        version: 2.3.0
       '@modelcontextprotocol/sdk':
         specifier: 1.30.0
         version: 1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2)
-      '@mozilla/readability':
-        specifier: 0.6.0
-        version: 0.6.0
-      '@observablehq/plot':
-        specifier: 0.6.17
-        version: 0.6.17
-      '@orpc/server':
-        specifier: 1.15.0
-        version: 1.15.0(@opentelemetry/api@1.9.1)(crossws@0.3.5)(ws@8.21.3)
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
@@ -834,67 +795,19 @@ importers:
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../logging
-      chat:
-        specifier: 4.40.0
-        version: 4.40.0(zod@4.6.2)
-      chat-adapter-lark:
-        specifier: 0.3.1
-        version: 0.3.1(chat@4.40.0(zod@4.6.2))(zod@4.6.2)
-      chat-adapter-sendblue:
-        specifier: 0.2.0
-        version: 0.2.0(chat@4.40.0(zod@4.6.2))
-      d3-dsv:
-        specifier: 3.0.1
-        version: 3.0.1
-      eventsource-parser:
-        specifier: 3.1.1
-        version: 3.1.1
-      graphile-worker:
-        specifier: 0.17.3
-        version: 0.17.3(typescript@7.0.2)
       jsdom:
         specifier: 30.0.1
         version: 30.0.1(@noble/hashes@2.3.0)
-      jsonc-parser:
-        specifier: 3.3.1
-        version: 3.3.1
-      koffi:
-        specifier: 3.2.1
-        version: 3.2.1
       nodemailer:
         specifier: 10.0.3
         version: 10.0.3
       pg:
         specifier: 8.23.0
         version: 8.23.0
-      railway:
-        specifier: 3.13.1
-        version: 3.13.1
-      sendblue:
-        specifier: 3.16.1
-        version: 3.16.1
-      sharp:
-        specifier: 0.35.4
-        version: 0.35.4(@types/node@26.5.0)
-      shell-quote:
-        specifier: 1.10.0
-        version: 1.10.0
-      undici:
-        specifier: 8.10.2
-        version: 8.10.2
-      ws:
-        specifier: 8.21.3
-        version: 8.21.3
       zod:
         specifier: 4.6.2
         version: 4.6.2
     devDependencies:
-      '@chat-adapter/tests':
-        specifier: 4.40.0
-        version: 4.40.0(chat@4.40.0(zod@4.6.2))(vitest@4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0)))
-      '@types/d3-dsv':
-        specifier: 3.0.7
-        version: 3.0.7
       '@types/jsdom':
         specifier: 30.0.0
         version: 30.0.0
@@ -904,9 +817,6 @@ importers:
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
-      '@types/ws':
-        specifier: 8.18.1
-        version: 8.18.1
       typescript:
         specifier: 7.0.2
         version: 7.0.2
