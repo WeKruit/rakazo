@@ -5426,6 +5426,23 @@ describe("local native Instantly campaign and lead tools", () => {
     });
   });
 
+  it("add_shortlist_leads dry_run changes nothing and lists people as the card reads them after", async () => {
+    // Stage 0b1271c9: the card showed "Admin1@…" from the dry run; the added lead read back
+    // lowercased, so the confirmed send was refused as changed.
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    f.state.requests.length = 0;
+    const out = f.result(
+      await f.run("add_shortlist_leads", {
+        role_id: "role-1",
+        dry_run: true,
+        candidates: [{ candidate_key: "Admin1@Example.test", email: "Admin1@Example.test", first_name: "Admin1" }],
+      }),
+    );
+    expect(out).toMatchObject({ dryRun: true, wouldAdd: [{ email: "admin1@example.test", first_name: "Admin1" }] });
+    expect(f.state.requests.some((r) => r.path === "/api/v2/leads/add")).toBe(false);
+  });
+
   it("add_shortlist_leads skips people this account already has in another campaign", async () => {
     const f = fixture();
     await f.run("ensure_role_campaign", { role_id: "role-1" });
