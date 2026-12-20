@@ -78,6 +78,37 @@ export function recordTools(
   disabled: ReadonlySet<string>,
 ): ActionToolDefinition[] {
   const actorOf = async (call: ToolCall) => (await loadTurn(deps, call)).actor;
+  async function shortlistOne(args: Record<string, unknown>, call: ToolCall): Promise<ToolOutput> {
+      const { actor, thread, context } = await loadTurn(deps, call);
+      if (
+        typeof args.roleId === "string" &&
+        args.roleId === thread.activeRecruitingRoleId &&
+        typeof args.candidateKey === "string"
+      ) {
+        await verifyRoleCrmDecisionKeys(deps, actor, args.roleId, [args.candidateKey], context);
+      }
+      const request = asRequest(args);
+      return withEffect(
+        call,
+        "recruiting_shortlist",
+        request,
+        async (effect) =>
+          (await executeNativeRecruitingShortlist(
+            deps.prisma,
+            actor,
+            {
+              runId: call.operationId,
+              threadId: call.scope.threadId,
+              botId: call.scope.botId,
+              effectId: effect.effectId,
+              effectRequest: effect.request,
+            },
+            args,
+          )) as ToolOutput,
+        { atomic: deps.prisma },
+      );
+    }
+
   return [
     {
       name: "recruiting_account_spending",
@@ -244,36 +275,42 @@ export function recordTools(
     }),
     // Page, rows and effect commit together in the service's transaction.
     internal("recruiting_shortlist", async (args, call) => {
-      const { actor, thread, context } = await loadTurn(deps, call);
-      if (
-        typeof args.roleId === "string" &&
-        args.roleId === thread.activeRecruitingRoleId &&
-        typeof args.candidateKey === "string"
-      ) {
-        await verifyRoleCrmDecisionKeys(deps, actor, args.roleId, [args.candidateKey], context);
+      // Any set at once (plan 12-20 "名单 shortlist"): each person is the one-person write under
+      // its own effect key, with their current state read here, so a repeat changes nobody twice
+      // and one person's failure is a fact beside the others' results.
+      if (Array.isArray(args.candidateKeys)) {
+        const { candidateKeys, candidateKey: _one, expectedRevision: _rev, ...rest } = args;
+        const keys = [...new Set(candidateKeys.filter((key): key is string => typeof key === "string"))];
+        const roleId = typeof rest.roleId === "string" ? rest.roleId : "";
+        const rows = await deps.prisma.recruitingCandidate.findMany({
+          where: { roleId, candidateKey: { in: keys } },
+          select: { candidateKey: true, revision: true },
+        });
+        const revisions = new Map(rows.map((row) => [row.candidateKey, row.revision]));
+        const results: unknown[] = [];
+        const notChanged: { candidateKey: string; error: string }[] = [];
+        for (const key of keys) {
+          const revision = revisions.get(key);
+          if (revision === undefined) {
+            notChanged.push({ candidateKey: key, error: "No saved person with this candidateKey in the role." });
+            continue;
+          }
+          try {
+            results.push(
+              await shortlistOne(
+                { ...rest, candidateKey: key, expectedRevision: revision },
+                { ...call, invocationId: `${call.invocationId}:${key}` },
+              ),
+            );
+          } catch (error) {
+            notChanged.push({ candidateKey: key, error: error instanceof Error ? error.message : String(error) });
+          }
+        }
+        return { kind: "saved", results, notChanged } as unknown as ToolOutput;
       }
-      const request = asRequest(args);
-      return withEffect(
-        call,
-        "recruiting_shortlist",
-        request,
-        async (effect) =>
-          (await executeNativeRecruitingShortlist(
-            deps.prisma,
-            actor,
-            {
-              runId: call.operationId,
-              threadId: call.scope.threadId,
-              botId: call.scope.botId,
-              effectId: effect.effectId,
-              effectRequest: effect.request,
-            },
-            args,
-          )) as ToolOutput,
-        { atomic: deps.prisma },
-      );
+      return shortlistOne(args, call);
     }),
-    internal("recruiting_crm_target", async (args, call) => {
+        internal("recruiting_crm_target", async (args, call) => {
       const actor = await actorOf(call);
       const input = RecruitingCrmTargetToolInputSchema.parse(args);
       if (input.operation === "read")

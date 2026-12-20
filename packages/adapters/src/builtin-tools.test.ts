@@ -5,7 +5,7 @@ import {
   RecruitingCandidatesToolInputSchema,
   RecruitingCrmImportInputSchema,
   RecruitingCrmTargetToolInputSchema,
-  RecruitingShortlistToolInputSchema,
+  RecruitingShortlistAgentInputSchema,
 } from "@rakazo/contracts";
 import {
   RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
@@ -48,7 +48,7 @@ describe("native recruiting approval tool", () => {
     const contracts = [
       ["recruiting_crm_target", RecruitingCrmTargetToolInputSchema],
       ["recruiting_crm_import", RecruitingCrmImportInputSchema],
-      ["recruiting_shortlist", RecruitingShortlistToolInputSchema],
+      ["recruiting_shortlist", RecruitingShortlistAgentInputSchema],
     ] as const;
     const names = contracts.map(([name]) => name);
     expect(DisabledBuiltinToolsSchema.parse(names)).toEqual(names);
