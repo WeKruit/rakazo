@@ -5572,9 +5572,10 @@ it.each([true, false])(
     act(() => root?.unmount());
     container?.remove();
     const returned = renderComposer(vi.fn(), { draftKey });
-    expect(returned.value).toBe("submitted text");
+    // A message still being sent is not shown again (Noah 12-19: it was, and he sent it twice).
+    expect(returned.value).toBe("");
     await act(async () => finishSend(accepted));
-    expect(returned.value).toBe(accepted ? "" : "submitted text");
+    expect(returned.value).toBe("");
     expect(localStorage.getItem(`rakazo.composerDraft.${draftKey}`)).toBe(
       accepted ? null : "submitted text",
     );

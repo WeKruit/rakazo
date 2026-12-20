@@ -600,7 +600,7 @@ function pageFiles(actor: Actor) {
             AND e."spaceId"=${actor.spaceId} AND e."threadId"=card."threadId" AND e."runId"=card."runId"
             AND e.payload->>'effectId'=d.effect_id AND e.payload->>'messageId'=card.id ORDER BY e.seq DESC LIMIT 1) decision ON true
           WHERE card."threadId"=d."sourceThreadId" AND card.role='bot'
-            AND decision.payload->>'answeredByUserId'=${actor.userId} AND decision.payload->>'answer' IN ('allow','always')
+            AND decision.payload->>'answeredByUserId'=${actor.userId} AND decision.payload->>'answer' IN ('allow','allow_now','always')
             AND card.blocks @> jsonb_build_array(
               jsonb_build_object('kind','ask','approvalEffectId',d.effect_id,'status','answered','answer',decision.payload->>'answer'),
               jsonb_build_object('kind','file','artifactId',a.id,'name',a.name,'mimeType',a."mimeType",'size',a.size)))

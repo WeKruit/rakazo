@@ -2545,6 +2545,8 @@ model RecruitingClientCompany {
   /// Outreach keeps the company's name hidden; the descriptor stands in for it.
   hideName    Boolean     @default(false)
   descriptor  String?
+  /// When the company search was last asked about this company (found or not); null: not yet.
+  lookedUpAt  DateTime?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @default(now()) @updatedAt
 

@@ -847,6 +847,73 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(execute.mock.calls.filter(([c]) => c.tool === activate.name)).toHaveLength(1);
     expect((await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).status).toBe("completed");
   });
+  it("offers Send now beside a later sending time and sends now when that is pressed", async () => {
+    // Stage 12-20 Noah story: "send it" on a Saturday showed Monday 08:00, the recruiter approved
+    // it and had to ask again for now. Maintainer 12-20 card: the card offers both times.
+    const recipient = "nina-weekend@example.test";
+    const campaignId = randomUUID();
+    const activate: ConnectorTool = {
+      name: "native_instantly_activate_campaign",
+      description: "Sends the campaign's first email.",
+      inputSchema: { type: "object", properties: { campaign_id: { type: "string" } } },
+      route: { connectorId: "mcp", toolName: "native_instantly_activate_campaign", resourceId: "s" },
+    };
+    const read = (data: unknown): ConnectorEvent[] => [
+      { type: "result", data: { structuredContent: { result: data } } },
+    ];
+    const later = (new Date().getUTCDay() + 2) % 7;
+    const { set, execute, services, definitions } = harness(
+      (connectorCall) =>
+        connectorCall.tool === "native_instantly_get_campaign"
+          ? read({
+              id: campaignId,
+              name: "Backend role",
+              status: 0,
+              email_list: ["sender@send.example.test"],
+              campaign_schedule: {
+                schedules: [
+                  { name: "Custom", timing: { from: "09:00", to: "10:00" }, days: { [later]: true }, timezone: "Etc/UTC" },
+                ],
+              },
+              sequences: [{ steps: [{ variants: [{ subject: "Backend role", body: "<p>Hi Nina</p>" }] }] }],
+            })
+          : connectorCall.tool === "native_instantly_list_leads"
+            ? read({ items: [{ id: randomUUID(), email: recipient, first_name: "Nina" }] })
+            : read({ emailed: [recipient], notEmailedYet: [], unconfirmed: [] }),
+      activate,
+    );
+    const current = await run();
+    await set.tools[0]!.execute(
+      "call",
+      { campaign_id: campaignId, recipients: [recipient] },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    const actions = (card.blocks as { actions: { id: string; label: string }[] }[])[0]!.actions;
+    expect(actions.map((action) => action.id)).toEqual(["allow", "allow_now", "always", "deny"]);
+    expect(actions[0]!.label).toMatch(/^Send \w{3} \w{3} \d+ 09:00 Etc\/UTC$/);
+    expect(
+      await answerRunInput(p, {
+        spaceId: scope.spaceId,
+        threadId: scope.threadId,
+        runId: current.id,
+        messageId: card.id,
+        answeredByUserId: scope.userId,
+        answer: "allow_now",
+      }),
+    ).toBe(true);
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    expect(effect).toMatchObject({ status: "approved", result: { sendNowChosen: true } });
+    await (definitions[0] as SendToolDefinition).dispatch(effect.request as never, call(services, current.id), effect.id);
+    const sent = execute.mock.calls.filter(([c]) => c.tool === activate.name);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]![0].args).toMatchObject({ recipients: [recipient], send_now: true });
+  });
   it("a Gmail reply's card preserves its approved thread and rechecks an opt-out before dispatch", async () => {
     const gmail: ConnectorTool = {
       name: "mcp__gmail__send_message",
