@@ -2152,15 +2152,16 @@ async function play(journey, label, owner, mailbox, out) {
     await states.stop();
     unfollowAll(rpc);
     // A reused account keeps every role a play opens, so the next play would start among them:
-    // delete the roles this play made, so plays stay independent. Only roles named with this
-    // play's tag: another play on the same account may be running at the same time. An account
-    // made for this play is deleted with everything in it.
+    // delete the roles this play made, so plays stay independent. Fixture accounts run one play
+    // at a time, so that is every role made since it started, whatever Kruit named it (round 6
+    // 12-20: a role named without the play's tag stayed, and the next play emailed its people's
+    // old addresses). An account made for this play is deleted with everything in it.
     // The deletion waits until the judge has run and journey.json is written when the caller
     // asked for that (round AE: the rows behind a veto were gone before anyone could check them).
     let cleanup;
     if (journey.account && !credentials.fresh) {
       const made = (await groupsOf(rpc).catch(() => []))
-        .filter((group) => !groupsBefore.has(group.id) && group.name?.includes(tag))
+        .filter((group) => !groupsBefore.has(group.id))
         .map((group) => group.id);
       cleanup = async () => { if (made.length) await removeRoles(credentials, made, label); };
     } else
