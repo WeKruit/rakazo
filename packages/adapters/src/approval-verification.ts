@@ -3,8 +3,8 @@ import { approvalVerificationJob } from "@rakazo/adapter-kit";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { Prisma, type PrismaClient, type ThreadEvents } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { persistMessageInTransaction } from "./agent-session/run-projection.js";
-import type { ToolScope } from "./agent-session/tools/contract.js";
+import { persistMessageInTransaction } from "@rakazo/agent/runtime/run-projection";
+import type { ToolScope } from "@rakazo/agent/tools/contract";
 import { recruiterScreenLanguage } from "./recruiter-language.js";
 
 const KIND = "approved_send_verification";

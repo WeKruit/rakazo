@@ -34,11 +34,11 @@ import { z } from "zod";
 import {
   readRoleMailEvidence,
   readRoleReplyApprovalEvidence,
-} from "./agent-session/role-mail-evidence.js";
-import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
-import { createEffectLedger } from "./agent-session/tools/effects.js";
-import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
-import { recordTools } from "./agent-session/tools/recruiting/records.js";
+} from "@rakazo/agent/runtime/role-mail-evidence";
+import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
+import { createEffectLedger } from "@rakazo/agent/tools/effects";
+import { feedbackTool } from "@rakazo/agent/tools/recruiting/feedback";
+import { recordTools } from "@rakazo/agent/tools/recruiting/records";
 import { readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
 import {

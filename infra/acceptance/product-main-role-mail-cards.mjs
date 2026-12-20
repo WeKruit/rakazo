@@ -11,14 +11,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import "./fixtures/handoff-loopback-only.mjs";
 import { createApp } from "../../apps/api/src/app.ts";
-import { createSendConfirmation } from "../../packages/adapters/src/agent-session/tools/confirmation.ts";
-import { connectorDefinitions } from "../../packages/adapters/src/agent-session/tools/connector/catalog.ts";
-import { coordinationTools } from "../../packages/adapters/src/agent-session/tools/coordination/index.ts";
+import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
+import { connectorDefinitions } from "@rakazo/agent/tools/connector/catalog";
+import { coordinationTools } from "@rakazo/agent/tools/coordination/index";
 import {
   createEffectLedger,
   effectKey,
-} from "../../packages/adapters/src/agent-session/tools/effects.ts";
-import { buildToolSet } from "../../packages/adapters/src/agent-session/tools/factory.ts";
+} from "@rakazo/agent/tools/effects";
+import { buildToolSet } from "@rakazo/agent/tools/factory";
 import {
   ComposioEmulator,
   createArtifactStore,

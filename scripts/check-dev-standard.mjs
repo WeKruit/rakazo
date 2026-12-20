@@ -101,19 +101,17 @@ export function wordPatterns(line) {
  * The agent runtime: code that drives the agent SDK (AGENTS.md, Development standard 10). A change
  * here uses the SDK's documented mechanism and links its page; business tools (./tools) do not.
  */
-const RUNTIME_DIR = "packages/adapters/src/agent-session/";
+const RUNTIME_DIR = "packages/agent/src/runtime/";
 const isRuntime = (path) =>
-  path.startsWith(RUNTIME_DIR) &&
-  !path.startsWith(`${RUNTIME_DIR}tools/`) &&
+  (path.startsWith(RUNTIME_DIR) || path.startsWith("packages/agent/src/hooks/")) &&
   !TEST_CODE.test(path) &&
   /\.[cm]?[jt]sx?$/.test(path);
 /** The fixed list of operations product code may ask of the agent SDK. */
-export const RUNTIME_CONTRACT = `${RUNTIME_DIR}runtime/contract.ts`;
+export const RUNTIME_CONTRACT = `${RUNTIME_DIR}contract.ts`;
 /** The only code that imports an agent SDK: its implementation behind the contract. */
 const SDK_IMPLEMENTATION = [
-  `${RUNTIME_DIR}runtime/claude/`,
-  `${RUNTIME_DIR}runtime/openai/`,
-  // The Claude implementation before it moves under runtime/claude/.
+  `${RUNTIME_DIR}claude/`,
+  `${RUNTIME_DIR}openai/`,
   `${RUNTIME_DIR}claude-`,
   // The 11-30 bake-off prototype.
   "apps/sdk-proto/",

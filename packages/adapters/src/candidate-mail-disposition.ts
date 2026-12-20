@@ -9,7 +9,7 @@ import {
 } from "@rakazo/contracts";
 import { IsolationError, type Prisma, type PrismaClient } from "@rakazo/db";
 import * as z from "zod";
-import type { RecruitingTurn } from "./agent-session/tools/recruiting/turn.js";
+import type { RecruitingTurn } from "@rakazo/agent/tools/recruiting/turn";
 import { mailClarificationMessage } from "./candidate-mail-clarification.js";
 import {
   MATERIAL_EFFECT,

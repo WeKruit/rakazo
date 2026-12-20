@@ -22,8 +22,8 @@ import {
   stableJsonValue,
 } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient, TextEmbedder, ThreadEvents } from "@rakazo/db";
-import { submitRoutineInput } from "./agent-session/routine-input.js";
-import { resolveBotModel, resolveConnectedModelFor } from "./agent-session/session-models.js";
+import { submitRoutineInput } from "@rakazo/agent/input/routine-input";
+import { resolveBotModel, resolveConnectedModelFor } from "@rakazo/agent/runtime/session-models";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
 import type { FileLinks } from "./file-link.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";

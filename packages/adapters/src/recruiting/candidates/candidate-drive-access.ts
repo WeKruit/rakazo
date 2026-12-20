@@ -5,7 +5,7 @@ import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type {
   RecruitingToolDeps,
   RecruitingTurn,
-} from "../../agent-session/tools/recruiting/turn.js";
+} from "@rakazo/agent/tools/recruiting/turn";
 import { bytesMatch, SAVED_TYPES, safeName } from "../../email-attachments.js";
 import { receivedPart, storeReceivedMailFile } from "../../received-mail-file.js";
 import { driveFileReference, readPublicGoogleFile } from "../../web/google-public-file.js";

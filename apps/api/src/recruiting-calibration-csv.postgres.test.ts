@@ -12,10 +12,10 @@ import {
   saveExaAssessment,
 } from "@rakazo/db";
 import { expect, it } from "vitest";
-import { createSendConfirmation } from "../../../packages/adapters/src/agent-session/tools/confirmation.js";
-import type { ToolCall } from "../../../packages/adapters/src/agent-session/tools/contract.js";
-import { createEffectLedger } from "../../../packages/adapters/src/agent-session/tools/effects.js";
-import { researchTool } from "../../../packages/adapters/src/agent-session/tools/recruiting/research.js";
+import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
+import type { ToolCall } from "@rakazo/agent/tools/contract";
+import { createEffectLedger } from "@rakazo/agent/tools/effects";
+import { researchTool } from "@rakazo/agent/tools/recruiting/research";
 import { recruitingRoundCsv } from "../../../packages/adapters/src/turn-end-guard.js";
 import { LocalArtifactStore } from "../../../packages/adapters/src/artifacts.js";
 

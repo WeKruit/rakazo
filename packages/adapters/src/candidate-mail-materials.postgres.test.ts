@@ -13,13 +13,13 @@ import {
   submitConversationWakeOnce
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { adapterContextFor } from "./agent-session/tools/adapter-context.js";
-import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
-import { gmailBatchDefinition } from "./agent-session/tools/connector/gmail-batch.js";
-import type { ToolCall } from "./agent-session/tools/contract.js";
-import { createEffectLedger } from "./agent-session/tools/effects.js";
-import { recordTools } from "./agent-session/tools/recruiting/records.js";
-import type { RecruitingToolDeps } from "./agent-session/tools/recruiting/turn.js";
+import { adapterContextFor } from "@rakazo/agent/tools/adapter-context";
+import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
+import { gmailBatchDefinition } from "@rakazo/agent/tools/connector/gmail-batch";
+import type { ToolCall } from "@rakazo/agent/tools/contract";
+import { createEffectLedger } from "@rakazo/agent/tools/effects";
+import { recordTools } from "@rakazo/agent/tools/recruiting/records";
+import type { RecruitingToolDeps } from "@rakazo/agent/tools/recruiting/turn";
 import { readActorArtifact } from "./artifact-read.js";
 import {
   readCandidateMailDisposition,

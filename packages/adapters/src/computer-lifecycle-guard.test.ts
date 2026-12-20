@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runToolChecks } from "./agent-session/tool-checks.js";
+import { runToolChecks } from "@rakazo/agent/runtime/tool-checks";
 import {
   desktopProtectionGuardMessage,
   isProtectedComputerLifecycleCommand,

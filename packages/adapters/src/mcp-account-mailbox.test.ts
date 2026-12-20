@@ -2,7 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { recruitingGlobalGroupId } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assembleRunTools } from "./agent-session/session-tools.js";
+import { assembleRunTools } from "@rakazo/agent/runtime/session-tools";
 import { rememberResolvedContactEmails } from "./recruiting-tools.js";
 import {
   threadHistoryAnchor as anchor,

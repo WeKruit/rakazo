@@ -8,7 +8,7 @@ import {
   submitConversationInput,
 } from "@rakazo/db";
 import { expect, it } from "vitest";
-import { earlierRoleMaterial } from "../../agent-session/claude-role-opening.js";
+import { earlierRoleMaterial } from "@rakazo/agent/runtime/claude-role-opening";
 import { roleArtifactAccess } from "../../artifact-read.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
 

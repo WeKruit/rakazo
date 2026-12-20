@@ -5,7 +5,7 @@ import {
   feedbackSaveRefused,
   filledRecruitingFeedbackArgs as fillFeedback,
   recruitingFeedbackRole,
-} from "./agent-session/tools/recruiting/feedback.js";
+} from "@rakazo/agent/tools/recruiting/feedback";
 import { recruitingFeedbackInputError } from "./recruiting-feedback.js";
 
 const people = [

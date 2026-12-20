@@ -10,14 +10,14 @@ import type {
 import { recruitingSearchBriefMarkdown, verifiedRequestCount } from "@rakazo/contracts";
 import { boundDirectApprovalRequest, catalogApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createSendConfirmation } from "../../adapters/src/agent-session/tools/confirmation.js";
-import { connectorDefinitions } from "../../adapters/src/agent-session/tools/connector/catalog.js";
-import { createEffectLedger, effectKey } from "../../adapters/src/agent-session/tools/effects.js";
-import { feedbackTool } from "../../adapters/src/agent-session/tools/recruiting/feedback.js";
+import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
+import { connectorDefinitions } from "@rakazo/agent/tools/connector/catalog";
+import { createEffectLedger, effectKey } from "@rakazo/agent/tools/effects";
+import { feedbackTool } from "@rakazo/agent/tools/recruiting/feedback";
 import {
   peopleSearchReturned,
   researchTool,
-} from "../../adapters/src/agent-session/tools/recruiting/research.js";
+} from "@rakazo/agent/tools/recruiting/research";
 import { LocalArtifactStore } from "../../adapters/src/artifacts.js";
 import { McpConnector } from "../../adapters/src/mcp-connector.js";
 import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting/candidates/profiles.js";

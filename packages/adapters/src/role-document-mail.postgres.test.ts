@@ -6,17 +6,17 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-co
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { answerRunInput, createDb, createThreadMessageInTransaction } from "@rakazo/db";
 import { expect, it } from "vitest";
-import { fileTools } from "./agent-session/tools/builtin/files.js";
-import { memoryTools } from "./agent-session/tools/builtin/memory.js";
-import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
-import { connectorDefinitions } from "./agent-session/tools/connector/catalog.js";
+import { fileTools } from "@rakazo/agent/tools/builtin/files";
+import { memoryTools } from "@rakazo/agent/tools/builtin/memory";
+import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
+import { connectorDefinitions } from "@rakazo/agent/tools/connector/catalog";
 import type {
   ActionToolDefinition,
   SendToolDefinition,
   ToolCall,
-} from "./agent-session/tools/contract.js";
-import { createEffectLedger, effectKey } from "./agent-session/tools/effects.js";
-import { buildToolSet } from "./agent-session/tools/factory.js";
+} from "@rakazo/agent/tools/contract";
+import { createEffectLedger, effectKey } from "@rakazo/agent/tools/effects";
+import { buildToolSet } from "@rakazo/agent/tools/factory";
 import { LocalArtifactStore } from "./artifacts.js";
 import { McpConnector } from "./mcp-connector.js";
 import { renderRoleDocumentPdf } from "./recruiting/roles/role-document-pdf.js";

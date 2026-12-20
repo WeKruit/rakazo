@@ -12,7 +12,7 @@ import {
 import type { PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
 import { IsolationError, lockOwnedGroup } from "@rakazo/db";
 import type { z } from "zod";
-import { submitRoutineInput } from "./agent-session/routine-input.js";
+import { submitRoutineInput } from "@rakazo/agent/input/routine-input";
 
 // Routine writes. The routine editor (`routines.*`) and the agent's schedule tools
 // (schedule-tools.ts) both create, update, remove and run routines now through these, so a reminder set in

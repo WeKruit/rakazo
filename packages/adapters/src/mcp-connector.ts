@@ -49,7 +49,7 @@ import {
 import { getLogger, noteProviderCall } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
-import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
+import { appendToolCompletionAudit } from "@rakazo/agent/runtime/run-projection";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { readBoundedText } from "./connector-http.js";

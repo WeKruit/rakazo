@@ -8,15 +8,15 @@ import {
   runNotificationsEnabled,
   toolCompletionAuditPayload,
   toolCompletionFromResult,
-} from "./agent-session/run-projection.js";
-import { selectBuiltinToolsForRun } from "./agent-session/session-tools.js";
+} from "@rakazo/agent/runtime/run-projection";
+import { selectBuiltinToolsForRun } from "@rakazo/agent/runtime/session-tools";
 import {
   dockerComputerToolInstruction,
   persistentComputerInstruction,
   userTurnInstructions,
-} from "./agent-session/system-prompt.js";
-import { parseUpdateBotPatch } from "./agent-session/tools/builtin/bot-admin.js";
-import { createRunWorkspaceCheckpoint } from "./agent-session/tools/operation.js";
+} from "@rakazo/agent/prompts/system-prompt";
+import { parseUpdateBotPatch } from "@rakazo/agent/tools/builtin/bot-admin";
+import { createRunWorkspaceCheckpoint } from "@rakazo/agent/tools/operation";
 import { createRunExecutor } from "./executor.js";
 import { RetiredModelCredentialError, serializeModelSecret } from "./pi-oauth.js";
 

@@ -8,7 +8,7 @@ import {
   isNativeHumanMessage,
   type PrismaClient,
 } from "@rakazo/db";
-import type { RecruitingTurn } from "../../agent-session/tools/recruiting/turn.js";
+import type { RecruitingTurn } from "@rakazo/agent/tools/recruiting/turn";
 import { readActorArtifact, roleArtifactAccess } from "../../artifact-read.js";
 import { linkedinPersonKey } from "../candidates/profiles.js";
 

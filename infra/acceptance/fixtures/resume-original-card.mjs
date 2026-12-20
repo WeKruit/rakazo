@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { createDb } from "../../../packages/db/src/client.ts";
 import { createArtifactStore, McpConnector } from "../../../packages/adapters/src/index.ts";
 import { GMAIL_MCP_ENDPOINT } from "../../../packages/core/src/index.ts";
-import { createEffectLedger } from "../../../packages/adapters/src/agent-session/tools/effects.ts";
-import { createSendConfirmation } from "../../../packages/adapters/src/agent-session/tools/confirmation.ts";
+import { createEffectLedger } from "@rakazo/agent/tools/effects";
+import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
 import {
   buildToolSet,
   dispatchApproved,
-} from "../../../packages/adapters/src/agent-session/tools/factory.ts";
-import { connectorDefinitions } from "../../../packages/adapters/src/agent-session/tools/connector/catalog.ts";
+} from "@rakazo/agent/tools/factory";
+import { connectorDefinitions } from "@rakazo/agent/tools/connector/catalog";
 
 const [directory, mailbox, effectId] = process.argv.slice(2);
 const db = new URL(process.env.DATABASE_URL);

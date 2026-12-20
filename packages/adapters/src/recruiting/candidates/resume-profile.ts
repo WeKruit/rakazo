@@ -1,6 +1,6 @@
 import type { ArchivedMailMaterial, ArchiveMailMaterial } from "@rakazo/contracts";
 import { IsolationError, roleMaterialCandidateIdentities } from "@rakazo/db";
-import type { RecruitingToolDeps, RecruitingTurn } from "../../agent-session/tools/recruiting/turn.js";
+import type { RecruitingToolDeps, RecruitingTurn } from "@rakazo/agent/tools/recruiting/turn";
 import { artifactReadFromTool, roleArtifactAccess } from "../../artifact-read.js";
 
 const normalized = (value: string) => value.normalize("NFKC").replace(/\s+/gu, " ").trim();

@@ -9,7 +9,7 @@ import {
   IsolationError,
   rememberRecruitingSequenceObservation,
 } from "@rakazo/db";
-import { senderNames } from "./agent-session/tools/card-sender-names.js";
+import { senderNames } from "@rakazo/agent/tools/card-sender-names";
 import { confirmedRecipients } from "./campaign-send-record.js";
 import { describeCampaignActivation, queuedEmailPreview } from "./instantly-native-writes.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";

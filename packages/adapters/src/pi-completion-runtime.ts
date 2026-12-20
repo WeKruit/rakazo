@@ -4,7 +4,7 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
-import { createAccountModels } from "./agent-session/harness-models.js";
+import { createAccountModels } from "@rakazo/agent/runtime/harness-models";
 import { normalizePiUsage, PI_PRICING_VERSION } from "./pi-usage.js";
 
 const running = new Map<string, AbortController>();

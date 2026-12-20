@@ -3,8 +3,8 @@ import { listAgentSkillRecords, skillFileFromTool } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { createDb, createRecruitingRole, type PrismaClient } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ToolCall } from "../../../packages/adapters/src/agent-session/tools/contract.js";
-import { recruitingCatalog } from "../../../packages/adapters/src/agent-session/tools/recruiting/catalog.js";
+import type { ToolCall } from "@rakazo/agent/tools/contract";
+import { recruitingCatalog } from "@rakazo/agent/tools/recruiting/catalog";
 import { createAgentSkillsService } from "./agent-skills.js";
 
 const url = process.env.DATABASE_URL;

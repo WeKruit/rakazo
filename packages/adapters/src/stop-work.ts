@@ -9,7 +9,7 @@ import {
   threadStopRunWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
+import { SESSION_HOST_TIMING } from "@rakazo/agent/runtime/session-host";
 import {
   cancelPeopleSearchRuns,
   type PeopleSearchCancelOutcome,

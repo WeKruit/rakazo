@@ -1,11 +1,11 @@
 export * from "./agent-environment.js";
-export { submitRoutineInput } from "./agent-session/routine-input.js";
-export * from "./agent-session/session-cutover.js";
-export * from "./agent-session/session-driver.js";
-export { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
+export { submitRoutineInput } from "@rakazo/agent/input/routine-input";
+export * from "@rakazo/agent/runtime/session-cutover";
+export * from "@rakazo/agent/runtime/session-driver";
+export { SESSION_HOST_TIMING } from "@rakazo/agent/runtime/session-host";
 export * from "./agent-skills.js";
 export * from "./ai-consent.js";
-export { draftFeedbackId } from "./agent-session/claude-prompt-suggestion.js";
+export { draftFeedbackId } from "@rakazo/agent/runtime/claude-prompt-suggestion";
 export * from "./approval-args.js";
 export { buildApprovalAskBlock } from "./approval-ask.js";
 export * from "./artifact-read.js";
