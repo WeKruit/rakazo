@@ -318,6 +318,10 @@ const AddShortlistLeadsInput = z.strictObject({
     .describe(
       "candidate_keys of people another of this account's roles already has in its email, whom the recruiter asked to email for this role too. Leave out otherwise: such people are skipped (alreadyInOtherCampaign). The send card names the role that emailed them before.",
     ),
+  dry_run: z
+    .boolean()
+    .optional()
+    .describe("Only report who would be added (wouldAdd) and who would be skipped; nothing changes."),
 });
 
 const EmailIdInput = z.strictObject({
@@ -1726,12 +1730,13 @@ function planSend(
   templated = false,
   copy: Copy = null,
   sendNow = false,
+  adding: Person[] = [],
 ): SendPlan {
   // A send-now on a role not sending yet is its first send, at once instead of at the hours.
   const plan =
     sendNow && campaign?.status === ACTIVE
       ? planSendNow(campaign, leads)
-      : planRecipients(campaign, leads, staged, wanted);
+      : planRecipients(campaign, leads, staged, wanted, adding);
   if ("refusal" in plan) return plan;
   // A templated first email is in each person's variables: nobody goes out without one.
   const blank = templated
@@ -1794,16 +1799,19 @@ function planRecipients(
   leads: Person[],
   staged: Person[],
   wanted?: string[],
+  /** People this send's card adds once it is confirmed (send_email), whatever the campaign's state. */
+  adding: Person[] = [],
 ): SendPlan {
   const status = campaign?.status;
-  const pending =
-    status === ACTIVE
-      ? staged.filter((s) => !leads.some((l) => sameAddress(l.email, s.email)))
-      : [];
+  const pending = [...(status === ACTIVE ? staged : []), ...adding].filter(
+    (s, index, all) =>
+      !leads.some((l) => sameAddress(l.email, s.email)) &&
+      all.findIndex((other) => sameAddress(other.email, s.email)) === index,
+  );
   if (!wanted)
-    return pending.length
+    return pending.length && status === ACTIVE
       ? { send: "enroll", recipients: pending }
-      : { send: "activate", recipients: leads, remove: [] };
+      : { send: "activate", recipients: [...leads, ...pending], remove: [] };
   const chosen: Person[] = [];
   const unmatched: string[] = [];
   for (const entry of wanted) {
@@ -1884,6 +1892,7 @@ export async function describeCampaignActivation(
   > | null = null,
   wanted?: string[],
   sendNow = false,
+  adding: Person[] = [],
 ): Promise<InstantlyActivationDisplay> {
   const [campaign, leads] = await Promise.all([
     read("native_instantly_get_campaign", { campaign_id: campaignId }).catch(() => undefined),
@@ -1891,7 +1900,7 @@ export async function describeCampaignActivation(
       read("native_instantly_list_leads", { campaign_id: campaignId, ...paging }),
     ).catch(() => undefined),
   ]);
-  return activationDisplay(campaign, leads?.people, fallbackMailbox, binding, wanted, sendNow);
+  return activationDisplay(campaign, leads?.people, fallbackMailbox, binding, wanted, sendNow, adding);
 }
 
 function activationDisplay(
@@ -1901,6 +1910,7 @@ function activationDisplay(
   binding: Pick<RoleBinding, "leads" | "staged" | "roleEmail" | "drafts" | "sendHours" | "roleSteps" | "ownSteps"> | null,
   wanted: string[] | undefined,
   sendNow: boolean,
+  adding: Person[],
 ): InstantlyActivationDisplay {
   if (sendNow && Array.isArray(campaign?.sequences)) {
     const [first, ...rest] = liveSteps(campaign);
@@ -1917,7 +1927,7 @@ function activationDisplay(
       };
   }
   const types = new Map(
-    [...Object.values(binding?.leads ?? {}), ...stagedPeople(binding)].flatMap((lead) =>
+    [...Object.values(binding?.leads ?? {}), ...stagedPeople(binding), ...adding].flatMap((lead) =>
       lead.emailType ? [[lead.email.toLowerCase(), lead.emailType] as const] : [],
     ),
   );
@@ -1931,7 +1941,7 @@ function activationDisplay(
   const people = leads ?? [];
   const plan =
     campaign && leads
-      ? planSend(campaign, people, stagedPeople(binding), wanted, templated, binding, sendNow)
+      ? planSend(campaign, people, stagedPeople(binding), wanted, templated, binding, sendNow, adding)
       : {
           refusal:
             "This campaign's complete recipient list could not be read, so nothing was sent.",
@@ -3041,11 +3051,13 @@ async function addShortlistLeads(
 ) {
   const role = await requireRole(prisma, context, input.role_id);
   // Out of the box: a role without a campaign gets one here instead of failing.
-  if (!(await readBinding(prisma, context, bindingKey(serverId, role.id))))
+  if (!(await readBinding(prisma, context, bindingKey(serverId, role.id)))) {
+    if (input.dry_run) return { dryRun: true, wouldAdd: [], noCampaign: true, onHoldOrPassed: [] as string[] };
     await ensureRoleCampaign(prisma, rest, context, serverId, {
       role_id: role.id,
       timezone: "America/Chicago",
     });
+  }
   const existing = await readBinding(prisma, context, bindingKey(serverId, role.id));
   if (!existing) throw new IsolationError("Role campaign binding missing after ensure");
   const { binding } = existing;
@@ -3203,6 +3215,23 @@ async function addShortlistLeads(
     counted,
   );
   pending = kept;
+  // A dry run (a send card before its confirmation) reports the same decisions and writes nothing.
+  if (input.dry_run)
+    return {
+      dryRun: true,
+      wouldAdd: pending.map(({ candidate_key: _key, email, email_type, ...fields }) => ({
+        email,
+        ...Object.fromEntries(Object.entries(fields).filter(([, value]) => text(value))),
+        ...(email_type ? { emailType: email_type } : {}),
+      })),
+      alreadyInCampaign: already,
+      ...(inOtherCampaign.length ? { alreadyInOtherCampaign: inOtherCampaign.map((c) => c.candidate_key) } : {}),
+      ...(earlierCampaign.length ? { inImportedCampaign: earlierCampaign } : {}),
+      ...(overPlan.length ? { notAddedPlanLimit: overPlan.map((c) => c.candidate_key) } : {}),
+      skippedMissingEmail: missingEmail.map((c) => c.candidate_key),
+      notInRole: notInRole.map((c) => c.candidate_key),
+      onHoldOrPassed: onHoldOrPassed.map((c) => c.candidate_key),
+    };
   const added: string[] = [];
   const staged = { ...binding.staged };
   const ready: string[] = [];
@@ -3464,7 +3493,7 @@ async function sendCampaign(
   campaign = { ...campaign, sendingToday: await sendingToday(rest, campaign.email_list) };
   if (context.sendNowRevision) {
     // A change made while the dialog was open cannot pass the same lock as a sequence edit.
-    const display = activationDisplay(campaign, leads, null, null, undefined, true);
+    const display = activationDisplay(campaign, leads, null, null, undefined, true, []);
     if (queuedEmailPreview(campaignId, display).revision !== context.sendNowRevision)
       throw new Error("The queued emails changed. Review them again before sending.");
   }
@@ -4305,7 +4334,7 @@ export async function runInstantlyWrite(
       ).catch(async (error: unknown) => {
         // No mailbox yet: the people still go on the role's shortlist, which needs none (Noah
         // story 12-20, empty stage pool: "nobody can be added" left the shortlist empty).
-        if (!(error instanceof NoMailboxError) || !context.runId) throw error;
+        if (!(error instanceof NoMailboxError) || !context.runId || input.dry_run) throw error;
         const role = await requireRole(prisma, context, input.role_id);
         const keys = input.candidates.map((candidate) => candidate.candidate_key);
         const shortlist = await shortlistRolePeopleForEmail(
