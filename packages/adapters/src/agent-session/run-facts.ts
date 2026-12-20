@@ -36,8 +36,6 @@ export interface RunFacts {
   screen?: ReplyLanguage;
   /** The recruiter's device time zone, from their newest message that carries one. */
   timeZone?: string;
-  /** The person's message was sent with the New role form (its text block's `newRole`). */
-  newRoleForm?: boolean;
   /** First lines of each approval card still waiting for the person's press. */
   waitingCards: string[];
   /** Questions this conversation posted with ask_user keepWorking that nobody answered yet. */
@@ -222,10 +220,6 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       ? [`This run started from: ${facts.kinds.map((kind) => KIND_TEXT[kind]).join("; ")}.`]
       : []),
   ];
-  if (facts.newRoleForm)
-    lines.push(
-      "The person sent their message with the New role form: they asked to open it as a new role.",
-    );
   if (facts.screen)
     lines.push(
       `The recruiter's screen is in ${facts.screen === "zh" ? "Chinese" : "English"}. ${screenNote(facts.screen)}`,
@@ -525,7 +519,6 @@ export async function loadRunFacts(
   const timeZone =
     personBlocks.flatMap((block) => (block.timeZone ? [block.timeZone] : [])).at(-1) ??
     (await recruiterTimeZone(deps.prisma, scope).catch(() => undefined));
-  const newRoleForm = personBlocks.some((block) => block.newRole === true);
   const previousRunLimit =
     previousRun?.stopKind === "cost" || previousRun?.stopKind === "time"
       ? previousRun.stopKind
@@ -539,7 +532,6 @@ export async function loadRunFacts(
     kinds,
     ...(screen ? { screen } : {}),
     ...(timeZone ? { timeZone } : {}),
-    ...(newRoleForm ? { newRoleForm } : {}),
     waitingCards,
     ...(openQuestions.length ? { openQuestions } : {}),
     ...(memory ? { memory } : {}),

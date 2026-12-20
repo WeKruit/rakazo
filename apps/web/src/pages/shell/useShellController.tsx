@@ -1155,7 +1155,7 @@ export function useShellController(visit: string | null) {
     terminalRunReceipts,
     refreshBots,
   });
-  const { attachmentUploads, sendMessage } = shellMessages;
+  const { sendMessage } = shellMessages;
   const shellAgentActions = useShellAgentActions({
     showToolActivity,
     skillThreadId: knownThreadId,
@@ -1190,10 +1190,7 @@ export function useShellController(visit: string | null) {
     roleSourceGroup?.id,
   ]);
   const shellCreation = useShellCreation({
-    refreshRoleChat: (id) => refreshGroupThreadRef.current(id),
-    followRoleOpening,
-    pendingAttachments,
-    newRoleAttachmentKey,
+    groups,
     botsRefreshUser,
     bootstrapMe,
     activeGroupId,
@@ -1202,11 +1199,8 @@ export function useShellController(visit: string | null) {
     userId,
     setCreatingGroup,
     setGroups,
-    attachmentUploads,
     navigate,
     setPanel,
-    setNewRoleSourceId,
-    setNewRoleDescription,
     refreshBots,
     canCreateRoleFrom,
     setMobileSidebarOpen,
@@ -1217,7 +1211,6 @@ export function useShellController(visit: string | null) {
     focusPromptAbortRef,
     focusPromptBotIdRef,
     sendingRef,
-    newRoleSourceId,
     kruitGroupId: groups.find((group) => group.id.startsWith("recruiting-global-"))?.id,
     pendingGroupCreations,
     reopenRoleCreation: () => {
@@ -1225,7 +1218,6 @@ export function useShellController(visit: string | null) {
       // The route may still be moving to the role; keep the form open through that change.
       pendingExplicitPanel.current = true;
     },
-    setPendingAttachments,
   });
   function cancelFocusPrompt() {
     focusPromptAbortRef.current?.abort();

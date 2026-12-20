@@ -35,6 +35,7 @@ export const shellApi = {
   /** Frames a test sends down the open account stream. */
   accountFeed: new Set<(frame: unknown) => void>(),
   recruiting: {
+    newRole: rpcMock(),
     workEstimate: rpcMock().mockResolvedValue(null),
     accountView: rpcMock().mockResolvedValue({ roles: [], items: [], nextCursor: null }),
     candidateContact: rpcMock().mockResolvedValue({

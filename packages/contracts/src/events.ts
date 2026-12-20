@@ -685,7 +685,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     uiLocale: UiLocaleTag.optional(),
     /** The sender's device time zone when they wrote this. */
     timeZone: ClientTimeZone.optional(),
-    /** Sent with the New role form: the recruiter asked to open this as a new role. */
+    /** Sent with the former New role form (messages before 12-20); nothing sets it now. */
     newRole: z.literal(true).optional(),
   }),
   z.object({
