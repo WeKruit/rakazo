@@ -111,7 +111,11 @@ export async function reserveRecruitingDiscovery(
       await tx.$executeRaw`UPDATE recruiting_search_requests SET "activeSearchKey"=${creationKey}
       WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId} AND "stoppedAt" IS NULL
         AND ("activeSearchKey" IS NULL ${gate.supersedes ? Prisma.sql`OR "activeSearchKey"=${gate.supersedes}` : Prisma.empty})`;
-    if (changed !== 1) throw new RecruitingDiscoveryDeferred("The search changed or is already in flight.");
+    // With the slot held by another search of this request, this one runs beside it (the slot
+    // names the lead search only; its results are saved the same way, canSaveTerminalResult).
+    // Only a stopped request takes no new search, as before.
+    if (changed !== 1 && gate.stopped)
+      throw new RecruitingDiscoveryDeferred("The search changed or is already in flight.");
     const snapshot = await roleSearchRequirementsSnapshot(tx, scope);
     const roundDirections = await pendingRoundDirections(tx, scope);
     const reservedUsd = dispatch
