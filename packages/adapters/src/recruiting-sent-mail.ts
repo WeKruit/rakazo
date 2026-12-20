@@ -102,7 +102,7 @@ export async function storeSentRecruitingEmail(
     emails: sent,
     observedAt: new Date(read.checkedAt ?? Date.now()),
   });
-  await wakeOnFirstApprovedSend(deps, thread, members.speaker, payload);
+  await wakeOnFirstApprovedSend(deps, thread, role.id, members.speaker, payload);
 }
 
 /**
@@ -116,6 +116,7 @@ export async function storeSentRecruitingEmail(
 async function wakeOnFirstApprovedSend(
   deps: { prisma: PrismaClient; events?: Pick<ThreadEvents, "wakeSessions"> },
   thread: { id: string; spaceId: string; userId: string },
+  roleId: string,
   botId: string,
   payload: BackgroundJobPayloads["recruiting_inbox.sent"],
 ): Promise<void> {
@@ -135,21 +136,54 @@ async function wakeOnFirstApprovedSend(
   if (to && receipt.recipients.length && !receipt.recipients.some((r) => r.toLowerCase() === to))
     return;
   const sentAt = payload.email?.sentAt ?? new Date().toISOString();
-  const text = [
-    `The mail service sent the first email of the send the recruiter approved at ${approved.updatedAt.toISOString()}:`,
-    `to ${payload.email?.to ?? "one of its recipients"}${payload.email?.subject ? `, subject "${payload.email.subject}"` : ""}, at ${sentAt}.`,
-    `That send has ${receipt.recipients.length} recipient(s); the role's sending records show which have left.`,
-  ].join(" ");
-  const wake = await deps.prisma.$transaction((tx) =>
-    submitConversationWakeOnce(
-      tx,
-      { spaceId: thread.spaceId, userId: thread.userId, threadId: thread.id, botId },
-      {
+  const recipients = [...new Set(receipt.recipients.map((r) => r.trim().toLowerCase()))];
+  const target = { spaceId: thread.spaceId, userId: thread.userId, threadId: thread.id, botId };
+  const wakes = [
+    {
+      key: `${SENT_MAIL_WAKE_PREFIX}${approved.id}`,
+      text: [
+        `The mail service sent the first email of the send the recruiter approved at ${approved.updatedAt.toISOString()}:`,
+        `to ${payload.email?.to ?? "one of its recipients"}${payload.email?.subject ? `, subject "${payload.email.subject}"` : ""}, at ${sentAt}.`,
+        `That send has ${recipients.length} recipient(s); the role's sending records show which have left.`,
+      ].join(" "),
+    },
+  ];
+  // The last first email of the same approval leaving is its own fact, also given once (stage
+  // 12-20: the role said it would say when every email had gone and nothing told it they had).
+  if (recipients.length > 1) {
+    const sent = await sentRecipientsSince(deps.prisma, thread, roleId, recipients, approved.updatedAt);
+    if (sent === recipients.length)
+      wakes.push({
+        key: `${SENT_MAIL_WAKE_PREFIX}${approved.id}:all`,
+        text: `Every recipient of the send the recruiter approved at ${approved.updatedAt.toISOString()} has now been sent an email: ${recipients.length} of ${recipients.length}, the last at ${sentAt}.`,
+      });
+  }
+  const sessions: string[] = [];
+  for (const wake of wakes) {
+    const submitted = await deps.prisma.$transaction((tx) =>
+      submitConversationWakeOnce(tx, target, {
         kind: "followUp",
         trigger: "recruiting_checkin" satisfies RunTrigger,
-        payload: { text, internal: true, wakeKey: `${SENT_MAIL_WAKE_PREFIX}${approved.id}` },
-      },
-    ),
-  );
-  if (wake) await deps.events?.wakeSessions([wake.sessionId]);
+        payload: { text: wake.text, internal: true, wakeKey: wake.key },
+      }),
+    );
+    if (submitted) sessions.push(submitted.sessionId);
+  }
+  if (sessions.length) await deps.events?.wakeSessions([...new Set(sessions)]);
+}
+
+/** How many of these addresses the role's stored sent mail reached at or after `since`. */
+async function sentRecipientsSince(
+  prisma: PrismaClient,
+  thread: { spaceId: string; userId: string },
+  roleId: string,
+  recipients: string[],
+  since: Date,
+): Promise<number> {
+  const rows = await prisma.$queryRaw<{ reached: number }[]>`
+    SELECT count(DISTINCT a)::int AS reached
+    FROM recruiting_inbox_messages m, unnest(m.addresses) a
+    WHERE m.user_id = ${thread.userId} AND m.space_id = ${thread.spaceId} AND m.role_id = ${roleId}
+      AND m.direction = 'sent' AND m.message_at >= ${since} AND a = ANY(${recipients}::text[])`;
+  return rows[0]?.reached ?? 0;
 }
