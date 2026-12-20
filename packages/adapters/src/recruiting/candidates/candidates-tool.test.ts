@@ -1361,7 +1361,7 @@ describe("native cross-role recruiting reads", () => {
     expect(result.nextCursor).toBe("a");
   });
 
-  it("lists a named role's people where no role is linked, never overriding a linked role", async () => {
+  it("lists a named role's people from any conversation, else the linked role", async () => {
     const f = fixture();
     db.candidates.mockResolvedValue({ roleId: "selected", items: [], total: 0, nextCursor: null });
     await executeRecruitingCandidatesTool(
@@ -1374,6 +1374,8 @@ describe("native cross-role recruiting reads", () => {
       roleId: "selected",
       limit: 3,
     });
+    // open-zh 12-20: asked to compare people across two roles, the senior role could only read its
+    // own and handed the question to Kruit; the answer never came back to the recruiter.
     db.roleId.mockResolvedValue("current");
     await executeRecruitingCandidatesTool(
       f.deps,
@@ -1381,6 +1383,8 @@ describe("native cross-role recruiting reads", () => {
       { operation: "list", roleId: "selected" },
       context,
     );
+    expect(db.candidates).toHaveBeenLastCalledWith(f.deps.prisma, actor, { roleId: "selected", limit: 6 });
+    await executeRecruitingCandidatesTool(f.deps, trusted, { operation: "list" }, context);
     expect(db.candidates).toHaveBeenLastCalledWith(f.deps.prisma, actor, { roleId: "current", limit: 6 });
   });
 
