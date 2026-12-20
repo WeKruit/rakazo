@@ -1553,20 +1553,11 @@ async function runClaudeQuery(
     const instructionText = [
       config.systemPrompt,
       ...(endpoint.recruiting
-        ? ["Search costs, model costs, fees, reservations and spending ceilings are private accounting. Never display their monetary amounts in recruiting messages, cards or progress. Describe any required credit decision without money figures. A new role owns its assignment: Kruit finishes with one short sentence naming the role and confirming transfer; the link is already displayed. Leave criteria, routing rationale, search plans, progress and all questions to the role chat; the role acknowledges a newly transferred assignment in its opening turn. Role questions, progress and calibration results belong in that chat."]
-        : []),
-      ...(screen
-        ? [
-            `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}) unless they explicitly ask for another, including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
-          ]
-        : []),
-      ...(endpoint.recruiting
         ? [
             `When a message the recruiter typed starts the turn, in a role's conversation or in Kruit's main chat, what you write before your first tool call appears in their chat at once, exactly as written; text you write after a tool result stays in your working notes, which the recruiter does not see; your final answer is shown when you finish. On other turns only your final answer shows; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Write what the recruiter sees in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. Put everything the recruiter needs from the work (people found, a count reached, a step that failed and what you did instead) in the final answer. Do not repeat facts or questions the recruiter already has.`,
           ]
         : []),
       ...(endpoint.recruiting ? [
-        "An explicit mailbox refresh requires a new Gmail read in this turn for the requested scope. The successful Gmail result's checkedAt timestamps that read. Message dates timestamp the original correspondence. Report the scopes actually checked and leave outstanding checks open.",
         ...(!roleAgent ? [
           "When opening a role, read both the position and hiring company from the recruiter's brief, including attachments and earlier material. Pass the hiring company as new_role.client even if it has no existing client entry or does not appear in the role title. Use null only when the employer is unknown or ambiguous. The returned client is the saved filing.",
         ] : []),
