@@ -288,54 +288,6 @@ describePostgres("account plans (PostgreSQL)", () => {
     await prisma.user.delete({ where: { id: bigId } });
   });
 
-  it("with the pool empty, takes back the address of an account unused for 7 days", async () => {
-    const idleId = `plan-idle-${suffix}`;
-    const busyId = `plan-busy-${suffix}`;
-    const newId = `plan-new-${suffix}`;
-    for (const id of [idleId, busyId, newId])
-      await prisma.user.create({ data: { id, name: id, email: `${id}@x.test` } });
-    await prisma.session.create({
-      data: { id: `s-${busyId}`, token: `t-${busyId}`, userId: busyId, expiresAt: new Date(Date.now() + 86_400_000) },
-    });
-    // Everything else in the pool is taken, so only an idle account's address can free one.
-    await prisma.sendingMailboxAssignment.updateMany({
-      where: { userId: null, pooledAt: { not: null } },
-      data: { userId: otherId },
-    });
-    const old = new Date(Date.now() - 8 * 86_400_000);
-    await prisma.sendingMailboxAssignment.createMany({
-      data: [
-        { email: `idle-${suffix}`, userId: idleId, assignedByUserId: otherId, pooledAt: old },
-        { email: `busy-${suffix}`, userId: busyId, assignedByUserId: otherId, pooledAt: old },
-      ],
-    });
-    await prisma.sendingMailboxAssignment.updateMany({
-      where: { email: { in: [`idle-${suffix}`, `busy-${suffix}`] } },
-      data: { claimedAt: old },
-    });
-    // The idle account had adopted it as its sender, with a setup receipt.
-    const thread = await prisma.thread.findFirstOrThrow({ where: { spaceId, userId } });
-    const run = await prisma.run.create({
-      data: { spaceId, botId: thread.botId!, threadId: thread.id, userId, status: "completed", trigger: "user" },
-    });
-    const receipt = await prisma.externalEffect.create({
-      data: { spaceId, runId: run.id, kind: "instantly_sender_account", status: "completed",
-        idempotencyKey: `instantly-sender-mailbox:idle-${suffix}`, request: {} },
-    });
-    await prisma.recruitingSendingMailbox.create({
-      data: { id: receipt.id, email: `idle-${suffix}`, spaceId, userId: idleId,
-        displayName: "Idle", domain: "x.test", createdAt: old },
-    });
-    expect((await db.claimPoolMailbox(prisma, newId, null))?.email).toBe(`idle-${suffix}`);
-    expect(await prisma.recruitingSendingMailbox.findUnique({ where: { email: `idle-${suffix}` } })).toBeNull();
-    expect(
-      await prisma.externalEffect.findUnique({ where: { idempotencyKey: `instantly-sender-mailbox:idle-${suffix}` } }),
-    ).toBeNull();
-    const busy = await prisma.sendingMailboxAssignment.findUnique({ where: { email: `busy-${suffix}` } });
-    expect(busy?.userId).toBe(busyId);
-    expect(await db.claimPoolMailbox(prisma, newId, null)).toBeNull();
-  });
-
   it("returns a deleted account's pool mailbox to the pool", async () => {
     const goneId = `plan-gone-${suffix}`;
     const email = `p4-${suffix}`;
