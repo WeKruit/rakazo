@@ -230,7 +230,7 @@ const OPERATION_REVIEW =
 // Open journeys (simulated-customer.mjs `invent`): no scripted asks. Each play picks a role from a
 // varied pool (white-collar and frontier AI, North America) and the recruiter makes up its own asks.
 const OPEN_SCOPE =
-  "anything a recruiter asks an assistant within recruiting work, on any set of these people, at any time, from either chat, including asks no product feature was built for; the operations other tests script are only the floor. Booking on a calendar is left out: this test account has no calendar connected, and the real-calendar journeys test booking";
+  "anything a recruiter asks an assistant within recruiting work, on any set of these people, at any time, from either chat, including asks no product feature was built for; the operations other tests script are only the floor. Spread each play across different kinds of recruiting asks (user 12-20 02:00: 只要是招聘流程的都应该随便提), such as: find N more people, shortlist some, drop or exclude some, email exactly these people now or at a time, change one person's wording only, pause or stop someone, move a person to the other role, add a note, ask who replied or where things stand, export a list, compare two people, change a requirement mid-search. Booking on a calendar is left out: this test account has no calendar connected, and the real-calendar journeys test booking";
 const OPEN_ROLES = [
   ["Senior Data Engineer", "Seattle, hybrid", "6+ years, Spark and Kafka in production, base $180k-$220k"],
   ["LLM Inference Engineer", "San Francisco, onsite", "serving large models with vLLM or TensorRT-LLM, GPU kernels a plus, base $220k-$300k plus equity"],
@@ -654,9 +654,9 @@ export const JOURNEYS = [
     account: "mailbox",
     sends: true,
     ...(chinese ? { chinese: true } : {}),
-    maxTurns: 14,
+    maxTurns: 22,
     persona,
-    invent: { count: 4, scope: OPEN_SCOPE },
+    invent: { count: 8, scope: OPEN_SCOPE },
     facts: openFacts,
     goals: [
       chinese
