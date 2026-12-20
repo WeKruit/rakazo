@@ -68,6 +68,7 @@ import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 import type { HeldHours } from "./send-now-hours.js";
 import { stillWaiting, withSentNow } from "./send-now-hours.js";
+import { daysBeforeSteps, providerDelays } from "./instantly-step-delays.js";
 
 /**
  * Local REST-backed Instantly campaign/lead tools (official v2 API, https://developer.instantly.ai).
@@ -709,11 +710,12 @@ export function bodyHtml(body: string) {
 }
 
 function sequences(steps: z.output<typeof Step>[]) {
+  const delays = providerDelays(steps.map((step) => step.delay_days));
   return [
     {
-      steps: steps.map((step) => ({
+      steps: steps.map((step, index) => ({
         type: "email",
-        delay: step.delay_days,
+        delay: delays[index],
         delay_unit: "days",
         variants: [{ subject: step.subject.replace(/&/g, "＆"), body: bodyHtml(step.body) }],
       })),
@@ -745,10 +747,12 @@ type FollowUp = { after: string; subject: string; body: string };
 function followUps(campaign: Record<string, unknown> | undefined): FollowUp[] {
   const list = Array.isArray(campaign?.sequences) ? campaign.sequences : [];
   const steps = (list[0] as { steps?: unknown } | undefined)?.steps;
-  return (Array.isArray(steps) ? steps.slice(1) : []).flatMap((raw) => {
-    const step = raw as { delay?: unknown; delay_unit?: unknown; variants?: unknown };
-    const delay = typeof step.delay === "number" ? step.delay : 0;
-    const unit = typeof step.delay_unit === "string" ? step.delay_unit : "days";
+  const all = (Array.isArray(steps) ? steps : []) as { delay?: unknown; delay_unit?: unknown; variants?: unknown }[];
+  const waits = daysBeforeSteps(all);
+  return all.slice(1).flatMap((step, index) => {
+    const delay = waits[index + 1]!;
+    const before = all[index]!;
+    const unit = typeof before.delay_unit === "string" ? before.delay_unit : "days";
     const after = `${delay} ${delay === 1 ? unit.replace(/s$/, "") : unit} after the email before`;
     return (Array.isArray(step.variants) ? step.variants : []).flatMap((variant) => {
       const v = variant as { subject?: unknown; body?: unknown };
@@ -3907,13 +3911,13 @@ async function roleDraft(
   // step that reads each person's own email shows the role's saved one (stage 12-18: the page was
   // read-only and showed the provider's fields instead).
   const templated = isTemplated(campaign);
+  const rawSteps = (raw[0]?.steps ?? []) as { variants: { subject: string; body: string }[]; delay: number }[];
+  const waits = daysBeforeSteps(rawSteps);
   const steps = editableDraft(campaign)
-    ? (
-        (raw[0]?.steps ?? []) as { variants: { subject: string; body: string }[]; delay: number }[]
-      ).map((step) => ({
+    ? rawSteps.map((step, index) => ({
         subject: step.variants[0]!.subject,
         body: htmlToPlainText(step.variants[0]!.body),
-        delay_days: step.delay as number,
+        delay_days: waits[index]!,
       }))
     : templated
       ? savedRoleEmails(campaign, existing!.binding).map((email) => ({
