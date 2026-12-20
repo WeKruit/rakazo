@@ -6816,7 +6816,7 @@ describe("local native Instantly campaign and lead tools", () => {
           lookups: [],
         }));
 
-      it("adds a saved candidate of the role who is not in the campaign yet, then saves", async () => {
+      it("keeps a saved candidate not in the campaign yet for the send card, then saves", async () => {
         const { f, binding } = await roleWithSixteen();
         f.state.addToCampaign = true;
         f.state.candidates = [savedCandidate(ZOE_PROFILE, "Zoe Quinn")];
@@ -6827,8 +6827,17 @@ describe("local native Instantly campaign and lead tools", () => {
         );
         expect(out).toMatchObject({
           ownEmailSavedFor: ["zoe@x.test"],
-          addedToCampaign: ["zoe@x.test"],
+          keptForSendCard: ["zoe@x.test"],
         });
+        // Stage 12-20: saving their email added them to the sending, and a cancelled card left
+        // them there. Only the confirmed send that names them adds them.
+        expect(f.state.requests.filter((r) => r.path === "/api/v2/leads/add")).toEqual([]);
+        expect(binding.state).toMatchObject({
+          staged: { [ZOE_PROFILE]: { email: "zoe@x.test", first_name: "Zoe", last_name: "Quinn" } },
+          drafts: { "zoe@x.test": zoe },
+        });
+        expect((binding.state as { leads: object }).leads).not.toHaveProperty(ZOE_PROFILE);
+        f.result(await f.run("activate_campaign", { recipients: ["Zoe Quinn"] }));
         expect(f.state.requests.filter((r) => r.path === "/api/v2/leads/add")).toEqual([
           expect.objectContaining({
             body: expect.objectContaining({
@@ -6843,10 +6852,7 @@ describe("local native Instantly campaign and lead tools", () => {
             }),
           }),
         ]);
-        expect(binding.state).toMatchObject({
-          leads: { [ZOE_PROFILE]: { email: "zoe@x.test" } },
-          drafts: { "zoe@x.test": zoe },
-        });
+        expect(binding.state).toMatchObject({ leads: { [ZOE_PROFILE]: { email: "zoe@x.test" } } });
         // A sending campaign keeps the person ready instead of emailing them on add.
         const sending = await roleWithSixteen();
         sending.f.state.campaign.status = 1;
@@ -6871,17 +6877,11 @@ describe("local native Instantly campaign and lead tools", () => {
         );
         expect(out).toMatchObject({
           ownEmailSavedFor: ["noah@x.test"],
-          addedToCampaign: ["noah@x.test"],
+          keptForSendCard: ["noah@x.test"],
         });
-        expect(f.state.requests.filter((r) => r.path === "/api/v2/leads/add")).toEqual([
-          expect.objectContaining({
-            body: expect.objectContaining({
-              leads: [expect.objectContaining({ email: "noah@x.test" })],
-            }),
-          }),
-        ]);
+        expect(f.state.requests.filter((r) => r.path === "/api/v2/leads/add")).toEqual([]);
         expect(binding.state).toMatchObject({
-          leads: { "email:noah@x.test": { email: "noah@x.test" } },
+          staged: { "email:noah@x.test": { email: "noah@x.test" } },
           drafts: { "noah@x.test": note },
         });
         // Nothing goes out until the send card is confirmed.
