@@ -288,6 +288,37 @@ describePostgres("account plans (PostgreSQL)", () => {
     await prisma.user.delete({ where: { id: bigId } });
   });
 
+  it("with the pool empty, takes back the address of an account unused for 7 days", async () => {
+    const idleId = `plan-idle-${suffix}`;
+    const busyId = `plan-busy-${suffix}`;
+    const newId = `plan-new-${suffix}`;
+    for (const id of [idleId, busyId, newId])
+      await prisma.user.create({ data: { id, name: id, email: `${id}@x.test` } });
+    await prisma.session.create({
+      data: { id: `s-${busyId}`, token: `t-${busyId}`, userId: busyId, expiresAt: new Date(Date.now() + 86_400_000) },
+    });
+    // Everything else in the pool is taken, so only an idle account's address can free one.
+    await prisma.sendingMailboxAssignment.updateMany({
+      where: { userId: null, pooledAt: { not: null } },
+      data: { userId: otherId },
+    });
+    const old = new Date(Date.now() - 8 * 86_400_000);
+    await prisma.sendingMailboxAssignment.createMany({
+      data: [
+        { email: `idle-${suffix}`, userId: idleId, assignedByUserId: otherId, pooledAt: old },
+        { email: `busy-${suffix}`, userId: busyId, assignedByUserId: otherId, pooledAt: old },
+      ],
+    });
+    await prisma.sendingMailboxAssignment.updateMany({
+      where: { email: { in: [`idle-${suffix}`, `busy-${suffix}`] } },
+      data: { claimedAt: old },
+    });
+    expect((await db.claimPoolMailbox(prisma, newId, null))?.email).toBe(`idle-${suffix}`);
+    const busy = await prisma.sendingMailboxAssignment.findUnique({ where: { email: `busy-${suffix}` } });
+    expect(busy?.userId).toBe(busyId);
+    expect(await db.claimPoolMailbox(prisma, newId, null)).toBeNull();
+  });
+
   it("returns a deleted account's pool mailbox to the pool", async () => {
     const goneId = `plan-gone-${suffix}`;
     const email = `p4-${suffix}`;
