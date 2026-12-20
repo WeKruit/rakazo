@@ -2990,7 +2990,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(IsolationError);
   });
 
-<<<<<<< /tmp/sm_o
   // The company search's state: a client with roles and nothing known is being looked up until
   // the search has been asked (lookedUpAt) or someone wrote its website or industry.
   it("shows a client company as being looked up until the search answered", async () => {
@@ -3013,7 +3012,8 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       data: { lookedUpAt: new Date() },
     });
     expect((await read()).lookingUp).toBe(false);
-=======
+  });
+
   it("opens New role as its own role conversation with the account's recruiting team", async () => {
     await prisma.member.upsert({
       where: { id: `media-member-${suffix}` },
@@ -3054,7 +3054,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const roles = await prisma.recruitingRole.findMany({ where: { sourceThreadId: group.thread!.id } });
     expect(roles.map((role) => role.title)).toEqual([recruiting.NEW_ROLE_TITLE]);
     expect(group.thread!.activeRecruitingRoleId).toBe(roles[0]!.id);
->>>>>>> /tmp/sm_t
   });
 
   it("files a role under a client by name, reusing the client the account already has", async () => {
