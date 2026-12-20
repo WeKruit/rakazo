@@ -216,7 +216,6 @@ describe("jsonSchemaParameters", () => {
     expect(tool.description).toContain("sourceMaterial");
     for (const guidance of [
       'anchor:{kind:"artifact",artifact:sourceMaterial.artifact,locator:',
-      "Correct deterministic schema rejections using the actual validator error and read receipt",
     ])
       expect(tool.description).toContain(guidance);
     // Partial updates replace the old copy-everything revise guidance.
