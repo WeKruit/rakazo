@@ -22,6 +22,11 @@ function renderedControlNames(nodes) {
   return nodes.map(node => (node.getAttribute("aria-label") || node.innerText || "").trim().replace(/\s+/g, " "));
 }
 // A modal owns the interaction until the recruiter chooses one of its controls.
+/** The recruiter's device clock zone; the web composer sends it with every message. */
+export function deviceTimeZone(chinese) {
+  return process.env.RAKAZO_SIM_TIME_ZONE || (chinese ? "Asia/Shanghai" : "America/New_York");
+}
+
 export function dialogMoveProblem(screen, move) {
   if (screen?.dialogOpen && !screen.chatComposerVisible && move.action === "say")
     return "This dialog has no chat composer. Choose your next action from the visible controls, or end the session.";
@@ -80,7 +85,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     ...(loopbackMail ? { serviceWorkers: "block" } : {}),
     locale: chinese ? "zh-CN" : "en-US",
     // A real recruiter's browser is on their local clock, not the test machine's UTC.
-    timezoneId: process.env.RAKAZO_SIM_TIME_ZONE || (chinese ? "Asia/Shanghai" : "America/New_York"),
+    timezoneId: deviceTimeZone(chinese),
   });
   if (loopbackMail) {
     await context.route("**/*", route => loopbackBrowserRequest(route.request().url(), origin)

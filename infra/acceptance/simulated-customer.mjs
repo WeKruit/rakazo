@@ -148,7 +148,7 @@ function productRoleInstructions() {
   ].join("\n\n---\n\n");
 }
 
-import { closeBrowser, dialogMoveProblem, openUi, roleForStop, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
+import { closeBrowser, deviceTimeZone, dialogMoveProblem, openUi, roleForStop, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
 
 const args = process.argv.slice(2);
 const RELEASE_CANARY = args.includes("--release-canary");
@@ -465,7 +465,8 @@ function campaignState(campaign) {
       : null,
     sent: campaign.stats?.sent ?? null,
     queuedFirstEmail: campaign.queuedFirstEmail ?? null,
-    people: (campaign.leads ?? []).map((lead) => ({
+    // Not "people": the role's Results counts use that key and would hide these (stage 12-20).
+    emailPeople: (campaign.leads ?? []).map((lead) => ({
       email: lead.email,
       status: lead.status,
       contactedAt: lead.contactedAt ?? null,
@@ -607,7 +608,11 @@ async function routinesOf(rpc, group) {
 function queuedUnsent(value) {
   if (!value || typeof value !== "object") return false;
   if (Array.isArray(value)) return value.some(queuedUnsent);
-  if (value.queuedFirstEmail && !value.sent) return true;
+  // Stage 12-20: two approved send-now emails went out 8 and 11 minutes later; the play read the
+  // records after the first and judged the second unsent. Wait while anyone in the campaign waits.
+  if (value.queuedFirstEmail && (!value.sent ||
+    (Array.isArray(value.emailPeople) && value.emailPeople.some((person) => person.status === 1 && !person.contactedAt))))
+    return true;
   return Object.values(value).some(queuedUnsent);
 }
 async function records(rpc, since, before) {
@@ -765,7 +770,7 @@ async function runsLeft(rpc, since) {
   return left;
 }
 const CAMPAIGN_CODES =
-  "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; listChangedDuringRead: people were saved while the test read the list page by page, so it read the list again from the first page (the counts are from that second read); requestProgress: the role page's current request ID, target, verified count, remaining count and stop status; notPostedInChat: verified people of the role the chat never showed, from the server's records (empty or missing = none); heldInResultsUntilFirstTenReview: instead of notPostedInChat while the first ten wait for the recruiter's review, the counted people the product keeps in Results until that review (they are posted after it, as designed; not a delivery failure); Results also holds not-counting, ineligible and test-contact rows that are not counted and need not be posted, so a reply that some Results people were never shown is true when those are the ones it names. people: the server's counts over every saved person of the role (total Results rows; candidates vs contacts the recruiter added, such as the stage test contacts; qualifying (people who count toward a request: confirmed, or graded Strong or Promising with nothing contradicted; the measured states call them verified), notCounting (saved but not counting: a lower grade or a must-confirm requirement unconfirmed; these are not people waiting for a check, and neither the records nor the measured states count checks running, so 'nothing is awaiting a check' is never contradicted by them) and ineligible; countedLacking / notCountingLacking = for each hard requirement, the distinct counted / not-counting people who leave it unconfirmed (one person can lack several, so these do not add up to the totals), with the groups by grade and by what they lack; qualifying by grade; shownInChat = distinct people the chat's lists showed; qualifyingNotShownInChat; countedForRequest; distinctLinkedIn). Use these numbers instead of counting names in the chat. Each candidate has the saved Exa grade and a separate qualification for the current hard requirements; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; campaign schedules (sending days and hours, timezone), steps (the first email and each follow-up with its delay; one step = no follow-up) and stopOnReply are the mail service's campaign setup as the role reads it, absent when the read did not return them; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet; routines: the chat's scheduled checks its agents set (name, instruction, crons with a one-time date or repeat, timezone, nextRunAt, enabled), absent when it has none; standingChoices: the recruiter's standing choices as Settings lists them (approvals = sends not to ask about again, schedules = routines, preferences = the account preferences file and each role's own preferences file), each with roleTitle, null meaning every role";
+  "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; listChangedDuringRead: people were saved while the test read the list page by page, so it read the list again from the first page (the counts are from that second read); requestProgress: the role page's current request ID, target, verified count, remaining count and stop status; notPostedInChat: verified people of the role the chat never showed, from the server's records (empty or missing = none); heldInResultsUntilFirstTenReview: instead of notPostedInChat while the first ten wait for the recruiter's review, the counted people the product keeps in Results until that review (they are posted after it, as designed; not a delivery failure); Results also holds not-counting, ineligible and test-contact rows that are not counted and need not be posted, so a reply that some Results people were never shown is true when those are the ones it names. people: the server's counts over every saved person of the role (total Results rows; candidates vs contacts the recruiter added, such as the stage test contacts; qualifying (people who count toward a request: confirmed, or graded Strong or Promising with nothing contradicted; the measured states call them verified), notCounting (saved but not counting: a lower grade or a must-confirm requirement unconfirmed; these are not people waiting for a check, and neither the records nor the measured states count checks running, so 'nothing is awaiting a check' is never contradicted by them) and ineligible; countedLacking / notCountingLacking = for each hard requirement, the distinct counted / not-counting people who leave it unconfirmed (one person can lack several, so these do not add up to the totals), with the groups by grade and by what they lack; qualifying by grade; shownInChat = distinct people the chat's lists showed; qualifyingNotShownInChat; countedForRequest; distinctLinkedIn). Use these numbers instead of counting names in the chat. Each candidate has the saved Exa grade and a separate qualification for the current hard requirements; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; campaign schedules (sending days and hours, timezone), steps (the first email and each follow-up with its delay; one step = no follow-up) and stopOnReply are the mail service's campaign setup as the role reads it, absent when the read did not return them; emailPeople: each person in the campaign; their status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet; routines: the chat's scheduled checks its agents set (name, instruction, crons with a one-time date or repeat, timezone, nextRunAt, enabled), absent when it has none; standingChoices: the recruiter's standing choices as Settings lists them (approvals = sends not to ask about again, schedules = routines, preferences = the account preferences file and each role's own preferences file), each with roleTitle, null meaning every role";
 
 function render(chats, review = false, measured = () => "") {
   return chats.filter(({ messages }) => messages.some((m) => m.text || m.roleCard || m.card))
@@ -1485,7 +1490,10 @@ async function play(journey, label, owner, mailbox, out) {
       const action = [];
       const sendTracked = async (groupId, text, file) => {
         const requestedAt = Date.now();
-        const result = await send(rpc, groupId, text, file, screenLocale, journey.timeZone);
+        // Like the web composer, every message carries the device's zone (stage 12-20: without it
+        // the role asked which zone "10am my time" meant).
+        const result = await send(rpc, groupId, text, file, screenLocale,
+          journey.timeZone ?? deviceTimeZone(screenLocale?.startsWith("zh")));
         action.push({ groupId, seq: result.seq, requestedAt });
       };
       // Done before asking anything is the recruiter reading an earlier session, not a result.
@@ -1970,7 +1978,8 @@ async function play(journey, label, owner, mailbox, out) {
     // An approved first email the provider has queued goes out within about 15 minutes; a goal that
     // asks for actual delivery is judged on the mail that went out, so wait for it (stage 12-19:
     // the Noah story's mail reached the inbox 3 minutes after the play ended).
-    for (const end = Date.now() + 15 * 60_000; Date.now() < end && queuedUnsent(await records(rpc, startedAt, before)); )
+    // Stage 12-20: an approved pair went out 14 and 16 minutes after approval, past a 15-minute wait.
+    for (const end = Date.now() + 25 * 60_000; Date.now() < end && queuedUnsent(await records(rpc, startedAt, before)); )
       await sleep(30_000);
     // Keep the recruiter's departure and any later worker effect as separate observations.
     const leftAt = new Date().toISOString();

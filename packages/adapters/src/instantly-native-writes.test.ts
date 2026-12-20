@@ -1,4 +1,5 @@
 import { boundDirectApprovalRequest } from "@rakazo/core";
+import { daysBeforeSteps, providerDelays } from "./instantly-step-delays.js";
 import { mailReplyState, type Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { OWN_EMAIL_STEP, ownEmailSequences } from "./campaign-own-emails.js";
@@ -397,14 +398,15 @@ describe("activation card for one person's own first email", () => {
       sequences: [
         {
           steps: [
-            { variants: [{ subject: "Founding role", body: "<p>Hi there</p>" }] },
+            // The mail service keeps each wait on the step before it (instantly-step-delays.ts).
+            { delay: 3, delay_unit: "days", variants: [{ subject: "Founding role", body: "<p>Hi there</p>" }] },
             {
-              delay: 3,
+              delay: 1,
               delay_unit: "days",
               variants: [{ subject: "", body: "<p>Bumping this</p>" }],
             },
             {
-              delay: 1,
+              delay: 0,
               delay_unit: "days",
               variants: [{ subject: "Last note", body: "<p>{{firstName}}, closing the loop</p>" }],
             },
@@ -1401,8 +1403,8 @@ describe("test emails from the role's saved emails", () => {
     sequences: [
       {
         steps: [
-          { delay: 0, variants: [{ subject: "Hi {{firstName}}", body: "<p>Hi {{firstName}}, a role</p>" }] },
-          { delay: 3, variants: [{ subject: "", body: "<p>Following up, {{firstName}}</p>" }] },
+          { delay: 3, variants: [{ subject: "Hi {{firstName}}", body: "<p>Hi {{firstName}}, a role</p>" }] },
+          { delay: 0, variants: [{ subject: "", body: "<p>Following up, {{firstName}}</p>" }] },
         ],
       },
     ],
@@ -1437,6 +1439,13 @@ describe("test emails from the role's saved emails", () => {
     expect(sampleTestPerson([], undefined, { email: "me@x.test", name: null })).toEqual({
       email: "me@x.test",
     });
+  });
+
+  it("keeps each follow-up's wait on the step before it, as the mail service reads it", () => {
+    // Stage 12-20: steps saved as delays [0, 3, 4] sent the second email 1.5 minutes after the
+    // first; the provider's step delay is the wait before the NEXT email.
+    expect(providerDelays([0, 3, 4])).toEqual([3, 4, 0]);
+    expect(daysBeforeSteps([{ delay: 3 }, { delay: 4 }, { delay: 0 }])).toEqual([0, 3, 4]);
   });
 
   it("reads the saved emails back as text, in order, with each follow-up's wait", () => {
