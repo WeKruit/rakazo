@@ -42,8 +42,11 @@ const INTERVIEW_ENDED_CHECK_MS = 2 * 60_000;
 const REPLY_SAFETY_NET_CHECK_MS = 5 * 60_000;
 /** Test roles under WeKruit idle seven days are archived once a day (user card 12-19). */
 const TEST_ROLE_ARCHIVE_CHECK_MS = 24 * 60 * 60_000;
-/** How often client companies filed with nothing known are looked up (client-company-fill.ts). */
-const CLIENT_COMPANY_FILL_MS = 5 * 60_000;
+/**
+ * How often client companies due a lookup are looked up (client-company-fill.ts); their page shows
+ * them as being looked up meanwhile.
+ */
+const CLIENT_COMPANY_FILL_MS = 60_000;
 /** A child job's end is first left to its run's own hook; the sweep picks up one it missed. */
 const CHILD_JOB_HOOK_GRACE_MS = 2 * 60_000;
 // Two keys give Rakazo's lock a namespace without relying on a hash that might collide
@@ -185,7 +188,6 @@ export function createJobReconciler(
   let interviewsCheckedAt = 0;
   let testRolesCheckedAt = 0;
   let clientCompaniesFilledAt = 0;
-  const clientCompaniesTried = new Set<string>();
   // Alerts run on their own timer, beside the pass: a hung probe must not delay recovery work,
   // and a pass that never ends must still be reported.
   let alertTimer: ReturnType<typeof setInterval> | undefined;
@@ -308,7 +310,7 @@ export function createJobReconciler(
       if (now.getTime() - clientCompaniesFilledAt >= CLIENT_COMPANY_FILL_MS) {
         clientCompaniesFilledAt = now.getTime();
         try {
-          await fillClientCompanies({ prisma: deps.prisma }, undefined, clientCompaniesTried);
+          await fillClientCompanies({ prisma: deps.prisma }, undefined, now);
         } catch (error) {
           getLogger().error("client company fill", error);
         }

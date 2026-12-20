@@ -38,6 +38,8 @@ export type EditRecruitingClientCompanyInput = z.infer<typeof EditRecruitingClie
 export const RecruitingClientCompanySchema = RecruitingClientCompanyFieldsSchema.extend({
   sectionId: RecruitingId,
   name: z.string(),
+  /** The company search is still due for this company: its facts are being looked up. */
+  lookingUp: z.boolean(),
   /** The shared company record with the same LinkedIn page or website, when one is known. */
   known: z
     .strictObject({

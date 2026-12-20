@@ -2990,6 +2990,72 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(IsolationError);
   });
 
+  // The company search's state: a client with roles and nothing known is being looked up until
+  // the search has been asked (lookedUpAt) or someone wrote its website or industry.
+  it("shows a client company as being looked up until the search answered", async () => {
+    const section = await prisma.botSection.create({
+      data: { userId, spaceId, name: `Lookup ${Date.now()}` },
+    });
+    const read = () => recruiting.readRecruitingClientCompany(prisma, actor, section.id);
+    expect((await read()).lookingUp).toBe(false);
+    await prisma.chatGroup.create({
+      data: { userId, spaceId, name: "Role", sectionId: section.id },
+    });
+    expect((await read()).lookingUp).toBe(true);
+    await recruiting.editRecruitingClientCompany(prisma, actor, {
+      sectionId: section.id,
+      change: { description: "Builds robots." },
+    });
+    expect((await read()).lookingUp).toBe(true);
+    await prisma.recruitingClientCompany.update({
+      where: { sectionId: section.id },
+      data: { lookedUpAt: new Date() },
+    });
+    expect((await read()).lookingUp).toBe(false);
+  });
+
+  it("opens New role as its own role conversation with the account's recruiting team", async () => {
+    await prisma.member.upsert({
+      where: { id: `media-member-${suffix}` },
+      create: { id: `media-member-${suffix}`, organizationId, userId, role: "member", createdAt: new Date() },
+      update: {},
+    });
+    await prisma.spaceMember.upsert({
+      where: { spaceId_userId: { spaceId, userId } },
+      create: { id: `media-space-member-${suffix}`, organizationId, spaceId, userId, createdAt: new Date() },
+      update: {},
+    });
+    const kruitId = recruiting.recruitingGlobalGroupId(actor);
+    await prisma.chatGroupMember.deleteMany({ where: { groupId: kruitId } });
+    await prisma.chatGroup.deleteMany({ where: { id: kruitId } });
+    const bots = await Promise.all(
+      ["Kruit", "Researcher"].map((name) =>
+        prisma.bot.create({ data: { spaceId, userId, name, color: "blue" } }),
+      ),
+    );
+    await prisma.chatGroup.create({
+      data: {
+        spaceId,
+        userId,
+        id: kruitId,
+        name: "Kruit",
+        members: { create: bots.map((bot) => ({ botId: bot.id })) },
+      },
+    });
+    const groupId = `new-role-${Date.now()}`;
+    await recruiting.openNewRecruitingRole(prisma, actor, { groupId });
+    await recruiting.openNewRecruitingRole(prisma, actor, { groupId });
+    const group = await prisma.chatGroup.findUniqueOrThrow({
+      where: { id: groupId },
+      include: { members: true, thread: true },
+    });
+    expect(group.name).toBe(recruiting.NEW_ROLE_TITLE);
+    expect(group.members.map((m) => m.botId).sort()).toEqual(bots.map((bot) => bot.id).sort());
+    const roles = await prisma.recruitingRole.findMany({ where: { sourceThreadId: group.thread!.id } });
+    expect(roles.map((role) => role.title)).toEqual([recruiting.NEW_ROLE_TITLE]);
+    expect(group.thread!.activeRecruitingRoleId).toBe(roles[0]!.id);
+  });
+
   it("files a role under a client by name, reusing the client the account already has", async () => {
     const f = await researchFixture();
     const group = await prisma.chatGroup.create({ data: { userId, spaceId, name: "Role" } });

@@ -38,11 +38,12 @@ import type {
   TicketChangeNotifier,
 } from "@rakazo/adapters";
 import {
-  recruitingRoundCsv,
   acquireComputerExecutionLease,
+  announceInterviewOutcome,
   applyCodexLiveCatalog,
   applyTeachingDesktopInput,
   archiveBot,
+  armStaleRoleCampaigns,
   assertSafeRemoteUrl,
   bindImportedCampaigns,
   blockNewConnections,
@@ -53,6 +54,7 @@ import {
   ComputerBusyError,
   cancelComputerRunWork,
   checkpointAndStopComputerWorkspace,
+  chooseLongSearch,
   claimComputerWorkspaceMaintenance,
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
@@ -64,13 +66,13 @@ import {
   createCompanySiteResolver,
   createFaviconResolver,
   createPrismaOrganizationLogoStore,
+  createRoutine,
   createVoiceProvider,
-  chooseLongSearch,
-  workEstimateForRecruiter,
   defaultCatalogModelId,
   deletePushToken,
   destroyBot,
   displayBotWorkspacePath,
+  draftFeedbackId,
   EGRESS_ALL_SITES,
   egressHost,
   enqueueTakeoverContinuation,
@@ -115,7 +117,9 @@ import {
   queueComputerUpdate,
   RoutineUpdateError,
   readRecruitingAccountView,
+  recruitingRoundCsv,
   releaseComputerExecutionLease,
+  removeRoutine,
   replaceComputer,
   requirementsEdit,
   resolveBotUploadPath,
@@ -123,6 +127,7 @@ import {
   resolveBotWorkspacePath,
   revokeScreenControl,
   roleInterviews,
+  runRoutineNow,
   sanitizeComposioError,
   savePushToken,
   scheduleComputerControlExpiry,
@@ -138,18 +143,13 @@ import {
   touchRunningComputer,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
   updateRoutine,
-  createRoutine,
-  removeRoutine,
-  runRoutineNow,
   validateConnectedModelChoice,
   validateModelAuthAvailability,
   validateStoredModelAuth,
   verifyMcpInstall,
-  wakeRoleOnPageEdit,
-  announceInterviewOutcome,
   WorkspacePathError,
-  armStaleRoleCampaigns,
-  draftFeedbackId,
+  wakeRoleOnPageEdit,
+  workEstimateForRecruiter,
 } from "@rakazo/adapters";
 import type { CrmMembershipReads, CrmRoleListReads } from "@rakazo/adapters/recruiting-reads";
 import type { Auth, FirstPartySessionConfig, OidcConfig } from "@rakazo/auth";
@@ -199,7 +199,10 @@ import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   accountPlan,
   accountPlansOverview,
+  adminLabelOverview,
+  adminLabelSet,
   appendEventInTransaction,
+  approveSignupWaitlist,
   authorizeRecruitingCrmRoleReference,
   authorizeRecruitingFeedbackMessage,
   BotSectionNameConflictError,
@@ -210,12 +213,9 @@ import {
   CannotRenameSpaceAsNonOwnerError,
   ComputerLimitError,
   changeCanvas,
-  editRecruitingClientCompany,
-  editRecruitingRoleFacts,
-  readRecruitingClientCompany,
-  readRecruitingRoleIdealProfiles,
   claimConversationNotification,
   claimEmptySpaceDeletionForMember,
+  clearRecruitingFailedSend,
   createExternalConversationRepos,
   createGroupRepos,
   createRepos,
@@ -224,57 +224,57 @@ import {
   defaultModelCredentialCandidates,
   deleteEmptySpaceForMember,
   deleteUnreferencedCredentialSecret,
+  editRecruitingClientCompany,
+  editRecruitingRoleFacts,
   ensureKruitWatch,
   ensurePlatformServices,
   ensureRecruitingWorkspace,
   findDefaultModelCredential,
   findDefaultVoiceCredential,
   findModelCredential,
+  freezeAdminLabelSet,
   getRecruitingGroupLinks,
   getRecruitingWorkspaceRoleId,
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
   IsolationError,
-  adminLabelOverview,
-  adminLabelSet,
-  freezeAdminLabelSet,
-  approveSignupWaitlist,
   listAdminOrganizations,
   listAdminPoolPeople,
-  listSignupWaitlist,
-  saveAdminLabel,
   listApprovalRules,
   listRecruitingInbox,
-  readSyncedCrmRoles,
-  recruitingOverviewRoster,
   listRoutinesDto,
+  listSignupWaitlist,
   listStandingChoices,
   lockOwnedGroup,
-  mapRoutine,
   MAILBOXES_PER_PACK,
+  mapRoutine,
   markRecruitingInbox,
   markRecruitingThreadHandled,
-  readRecruitingToday,
-  clearRecruitingFailedSend,
   newestModelCredentialOrder,
   newestVoiceCredentialOrder,
+  openNewRecruitingRole,
   openVerifiedRecruitingCrmWorkspace,
   Prisma,
   parseComputerMode,
+  queueUserMessageFlag,
   RECRUITING_PRESET_SOURCE,
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
-  readRecruitingRoleOutreach,
-  readSavedInterviews,
+  readRecruitingClientCompany,
   readRecruitingInterviewOutcomes,
-  recordRecruitingInterviewOutcome,
+  readRecruitingRoleIdealProfiles,
+  readRecruitingRoleOutreach,
+  readRecruitingSearchQuality,
+  readRecruitingToday,
+  readSavedInterviews,
   readSavedRoleInterest,
   readSentPeople,
-  readRecruitingSearchQuality,
-  queueUserMessageFlag,
+  readSyncedCrmRoles,
   recordDesktopActivity,
+  recordRecruitingInterviewOutcome,
   recruitingContactFacets,
   recruitingCrmConversationId,
+  recruitingOverviewRoster,
   recruitingPresetId,
   releaseSpaceDeletionClaim,
   removeApprovalRule,
@@ -287,14 +287,15 @@ import {
   SpaceLimitError,
   SpaceNotEmptyError,
   SpaceNotFoundError,
+  saveAdminLabel,
   seesOperatorSpend,
   selectSpaceModelPreference,
   selectSpaceVoicePreference,
   submitConversationInput,
   submitConversationWakeOnce,
   summarizeInternalUsageCosts,
-  summarizeUsageCosts,
   summarizeMessageFeedback,
+  summarizeUsageCosts,
   summarizeWorkMetrics,
   touchGroupUpdatedAt,
   updateRecruitingContactTags,
@@ -303,11 +304,9 @@ import {
   withDatabaseActor,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { logClientError } from "./client-errors.js";
-import { createAgentSkillsService } from "./agent-skills.js";
 import type { createPoolQuery } from "./admin-pool-query.js";
+import { createAgentSkillsService } from "./agent-skills.js";
 import { aiConsentStatus, allowAiConsent } from "./ai-consent.js";
-import { answerClosedAsks } from "./closed-ask-answers.js";
 import {
   ArtifactListCursorError,
   buildUserMessageBlocks,
@@ -316,22 +315,24 @@ import {
   getOwnedArtifact,
   getSpaceArtifact,
   getSpaceArtifactById,
+  listArtifactFolders,
   listArtifactVersions,
   listOwnedArtifacts,
-  listArtifactFolders,
   listSpaceArtifacts,
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "./artifacts.js";
 import type { BillingService } from "./billing.js";
-import type { MailboxBillingService } from "./mailbox-billing.js";
 import { botProfileLabelsChanged, commitBotUpdate } from "./bot-update.js";
-import { removeIdleTestAccounts } from "./deployment-test-accounts.js";
+import { logClientError } from "./client-errors.js";
+import { answerClosedAsks } from "./closed-ask-answers.js";
 import {
   executionBlocksUserTakeover,
   resolveBusyBotName,
   toComputerStatus,
 } from "./computer-status.js";
+import { prepareConversation } from "./conversation-prepare.js";
+import { removeIdleTestAccounts } from "./deployment-test-accounts.js";
 import {
   assertRecruiterBotUpdate,
   assertUserConnection,
@@ -339,6 +340,7 @@ import {
 } from "./developer-access.js";
 import { searchIntegrationCatalog } from "./integration-catalog.js";
 import { paginateListOutput } from "./list-pagination.js";
+import type { MailboxBillingService } from "./mailbox-billing.js";
 import {
   dismissMcpServerApprovals,
   resolveMcpApprovalCards,
@@ -364,48 +366,47 @@ import {
   startOnboarding,
 } from "./onboarding.js";
 import { prewarmTeamComputer } from "./prewarm.js";
-import { prepareConversation } from "./conversation-prepare.js";
 import {
-  approveRecruitingCalibrationRound,
   accountCorrespondenceReads,
+  approveRecruitingCalibrationRound,
   archiveRecruitingRole,
+  authorizeResumeReview,
   bindRecruitingRole,
   createRecruitingCandidateNote,
-  listRecruitingCandidateFocus,
-  listRecruitingContactTouches,
-  logRecruitingContactTouch,
-  recruitingClientHandoff,
-  recruitingContactSummary,
-  setRecruitingCandidateFocus,
   createRecruitingReminder,
   createRecruitingRole,
   deleteRecruitingCandidateNote,
   deleteRecruitingReminder,
   editRecruitingCriteria,
   editRecruitingRequirements,
-  authenticated as recruitingAuthenticated,
   editRecruitingRoleIdeals,
   getRecruitingCorrespondence,
   getRecruitingCrmData,
   getRecruitingRoleCampaign,
   getRecruitingRoleCandidates,
   getRecruitingWorkspace,
-  authorizeResumeReview,
-  readCandidateMailMaterials,
-  readRoleResumeHolders,
+  listRecruitingCandidateFocus,
   listRecruitingCandidateNotes,
   listRecruitingCandidateSources,
   listRecruitingCandidates,
+  listRecruitingContactTouches,
   listRecruitingFeedback,
   listRecruitingProfileActivity,
   listRecruitingReminders,
   listRecruitingResearch,
+  logRecruitingContactTouch,
   notifyRecruitingChange,
+  readCandidateMailMaterials,
   readRecruitingCalibrationRound,
   readRecruitingSource,
+  readRoleResumeHolders,
   recordRecruitingProfileView,
+  authenticated as recruitingAuthenticated,
+  recruitingClientHandoff,
+  recruitingContactSummary,
   restorePreviousRecruitingCriteria,
   reviseRecruitingRole,
+  setRecruitingCandidateFocus,
   setRecruitingCandidateShortlist,
   updateRecruitingCandidateNote,
   updateRecruitingReminder,
@@ -444,9 +445,9 @@ import {
 import { withReplySources } from "./thread-reply-sources.js";
 import {
   canReadReplyPrediction,
+  isRecruitingThreadTarget,
   listThreadBackgroundTasks,
   reactToThreadMessage,
-  isRecruitingThreadTarget,
   resolveGroupTargets,
   resolveThreadTarget,
   sendThreadMessage,
@@ -1531,7 +1532,14 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
       const [me, navigation, archivedBots, archivedGroups, groupThread, active, isAdmin] =
         await Promise.all([
           meDto(deps, actor, ownProfile),
-          spaceNavigationDto(deps, actor, repos, groupRepos, input.offset ?? 0, input.deferRoleProgress),
+          spaceNavigationDto(
+            deps,
+            actor,
+            repos,
+            groupRepos,
+            input.offset ?? 0,
+            input.deferRoleProgress,
+          ),
           input.activeOnly
             ? []
             : repos.listBots(actor, { archived: true, limit: 200, offset: input.offset ?? 0 }),
@@ -1756,7 +1764,9 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
       }),
       setMailboxOrders: authed.deployment.setMailboxOrders.handler(async ({ context, input }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
-        const settings = await (deps.deploymentOwnerPrisma ?? deps.prisma).deploymentSettings.update({
+        const settings = await (
+          deps.deploymentOwnerPrisma ?? deps.prisma
+        ).deploymentSettings.update({
           where: { id: "default" },
           data: {
             ...(input.live === undefined ? {} : { mailboxOrdersLive: input.live }),
@@ -3003,7 +3013,11 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             if (
               event.type === "thread.suggestion" &&
               event.payload.card !== true &&
-              !(await canReadReplyPrediction(deps.prisma, context.actor, Date.parse(event.createdAt)))
+              !(await canReadReplyPrediction(
+                deps.prisma,
+                context.actor,
+                Date.parse(event.createdAt),
+              ))
             )
               continue;
             // Tool receipts and read artifacts belong to the audit, never the conversation.
@@ -3154,7 +3168,10 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         if (target.kind === "bot") {
           if (input.crmRoleReference) throw new IsolationError();
           const review = input.recruitingContext?.materialReview;
-          if (review) await deps.prisma.$transaction(tx => authorizeResumeReview(tx, context.actor, target.threadId, review));
+          if (review)
+            await deps.prisma.$transaction((tx) =>
+              authorizeResumeReview(tx, context.actor, target.threadId, review),
+            );
           if (input.mentions?.length) {
             throw new ORPCError("BAD_REQUEST", { message: "Recipients require a group chat." });
           }
@@ -3165,7 +3182,12 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             target.botId,
             input.artifactIds,
           );
-          const blocks = buildUserMessageBlocks(input.text, attachmentBlocks, undefined, input.recruitingContext).map((block) =>
+          const blocks = buildUserMessageBlocks(
+            input.text,
+            attachmentBlocks,
+            undefined,
+            input.recruitingContext,
+          ).map((block) =>
             block.kind === "text" && input.recruitingFeedback
               ? { ...block, recruitingFeedback: input.recruitingFeedback }
               : block,
@@ -3176,7 +3198,13 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             botId: target.botId,
             userId: context.actor.userId,
             blocks,
-            prompt: promptTextForAttachments(input.text, artifacts, undefined, undefined, input.recruitingContext),
+            prompt: promptTextForAttachments(
+              input.text,
+              artifacts,
+              undefined,
+              undefined,
+              input.recruitingContext,
+            ),
             trigger: "follow_up",
             clientNonce: input.clientNonce,
           });
@@ -3185,7 +3213,12 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         const committed = await deps.prisma.$transaction(async (tx) => {
           await lockOwnedGroup(tx, context.actor, target.groupId);
           if (input.recruitingContext?.materialReview)
-            await authorizeResumeReview(tx, context.actor, target.threadId, input.recruitingContext.materialReview);
+            await authorizeResumeReview(
+              tx,
+              context.actor,
+              target.threadId,
+              input.recruitingContext.materialReview,
+            );
           if (input.crmRoleReference)
             await authorizeRecruitingCrmRoleReference(
               tx,
@@ -3250,7 +3283,6 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
                   ...(input.recruitingContext
                     ? { recruitingContext: input.recruitingContext }
                     : {}),
-                  ...(input.newRole ? { newRole: true as const } : {}),
                 }
               : block,
           );
@@ -3301,7 +3333,13 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             threadId: target.threadId,
             botId: botIds[0]!,
             type: "thread.message.created",
-            payload: { messageId: message.id, role: "user", blocks, queued: true, clientNonce: input.clientNonce },
+            payload: {
+              messageId: message.id,
+              role: "user",
+              blocks,
+              queued: true,
+              clientNonce: input.clientNonce,
+            },
           });
           await touchGroupUpdatedAt(tx, target.groupId);
           return { sessionIds, eventSeq: event.seq, messageId: message.id };
@@ -3394,20 +3432,22 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
         const together = input.together ?? [];
         const answered =
           together.length === 0 &&
-          (await deps.events.answerRunInput({
-            spaceId: context.actor.spaceId,
-            threadId: target.threadId,
-            runId: input.runId,
-            messageId: input.messageId,
-            answeredByUserId: context.actor.userId,
-            answer: input.answer,
-            clientNonce: input.clientNonce,
-            username: input.username,
-          }).catch((error: unknown) => {
-            if (error instanceof CandidateMailReviewPending)
-              throw new ORPCError("CONFLICT", { message: error.message });
-            throw error;
-          }));
+          (await deps.events
+            .answerRunInput({
+              spaceId: context.actor.spaceId,
+              threadId: target.threadId,
+              runId: input.runId,
+              messageId: input.messageId,
+              answeredByUserId: context.actor.userId,
+              answer: input.answer,
+              clientNonce: input.clientNonce,
+              username: input.username,
+            })
+            .catch((error: unknown) => {
+              if (error instanceof CandidateMailReviewPending)
+                throw new ORPCError("CONFLICT", { message: error.message });
+              throw error;
+            }));
         if (!answered) {
           const groupId = target.kind === "group" ? target.groupId : null;
           const seqs = await answerClosedAsks(
@@ -4623,6 +4663,15 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           readRecruitingRoleIdealProfiles(deps.prisma, context.actor, input),
         ),
       ),
+      newRole: authed.recruiting.newRole.handler(({ context, input }) =>
+        recruitingAuthenticated(async () => {
+          const opened = await openNewRecruitingRole(deps.prisma, context.actor, input);
+          return groupRepos.mapGroup(
+            context.actor,
+            await groupRepos.getGroup(context.actor, opened.groupId),
+          );
+        }),
+      ),
       clientCompany: authed.recruiting.clientCompany.handler(({ context, input }) =>
         recruitingAuthenticated(() =>
           readRecruitingClientCompany(deps.prisma, context.actor, input.sectionId),
@@ -4630,7 +4679,9 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
       ),
       // The row trigger refreshes open pages; the role agent reads the context on its next read.
       editClientCompany: authed.recruiting.editClientCompany.handler(({ context, input }) =>
-        recruitingAuthenticated(() => editRecruitingClientCompany(deps.prisma, context.actor, input)),
+        recruitingAuthenticated(() =>
+          editRecruitingClientCompany(deps.prisma, context.actor, input),
+        ),
       ),
       restorePreviousCriteria: authed.recruiting.restorePreviousCriteria.handler(
         async ({ context, input }) => {
@@ -7277,7 +7328,11 @@ async function spaceNavigationDto(
     contentGroups,
   ] = await Promise.all([
     repos.listBots(actor, { limit: 200, offset }),
-    groupRepos.listGroups(actor, { limit: 200, offset, ...(deferRoleProgress ? { deferRoleProgress } : {}) }),
+    groupRepos.listGroups(actor, {
+      limit: 200,
+      offset,
+      ...(deferRoleProgress ? { deferRoleProgress } : {}),
+    }),
     repos.listSpaceBotsForSpaces(actor, inactiveSpaceIds, { offset }),
     groupRepos.listSpaceGroupsForSpaces(actor, inactiveSpaceIds, { offset }),
     repos.listBotSectionsForSpaces(actor, spaceIds, { offset }),

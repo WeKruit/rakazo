@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fillClientCompanies } from "./client-company-fill.js";
 
 describe("client companies with no website or industry yet", () => {
-  it("get their empty fields from the company's own page, once per worker start", async () => {
+  it("get their empty fields from the company's own page, and the lookup's time either way", async () => {
     const create = vi.fn(async () => ({}));
     const update = vi.fn(async () => ({}));
     const prisma = {
@@ -60,11 +60,11 @@ describe("client companies with no website or industry yet", () => {
             ];
       return new Response(JSON.stringify({ results, costDollars: { total: 0.008 } }));
     });
-    const tried = new Set<string>();
+    const now = new Date("2026-12-20T00:00:00Z");
     const result = await fillClientCompanies(
       { prisma: prisma as never, fetch: fetch as never, apiKey: "k" },
       20,
-      tried,
+      now,
     );
     expect(result).toEqual({ filled: 1, looked: 2, costUsd: 0.016 });
     // Only the empty fields; the saved description stays.
@@ -74,6 +74,7 @@ describe("client companies with no website or industry yet", () => {
         website: "https://hellyeah.ai",
         industry: "AI software",
         linkedinUrl: "https://www.linkedin.com/company/hellyeah-ai",
+        lookedUpAt: now,
       },
     });
     expect(create).toHaveBeenCalledWith({
@@ -85,16 +86,8 @@ describe("client companies with no website or industry yet", () => {
         industry: null,
         description: null,
         linkedinUrl: null,
+        lookedUpAt: now,
       },
     });
-    expect([...tried]).toEqual(["a", "b"]);
-    await fillClientCompanies(
-      { prisma: prisma as never, fetch: fetch as never, apiKey: "k" },
-      20,
-      tried,
-    );
-    expect(prisma.botSection.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ id: { notIn: ["a", "b"] } }) }),
-    );
   });
 });
