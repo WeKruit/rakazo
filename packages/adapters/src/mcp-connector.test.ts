@@ -6544,6 +6544,51 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(f.state.campaignLeads[0]!.payload).toEqual(OWN_VARIABLES);
       });
 
+      it("saves a follow-up as only one person's own and keeps it through a role-wide change", async () => {
+        // Stage 12-20: "add a line to Ethan's and Ada's follow-up, nobody else's" could not be done.
+        const { f } = await roleWithSixteen();
+        f.state.campaign.sequences = [
+          {
+            steps: [
+              { delay: 3, variants: [{ subject: "Hi", body: "<p>Hi {{firstName}}</p>" }] },
+              { delay: 0, variants: [{ subject: "", body: "<p>Following up</p>" }] },
+            ],
+          },
+        ];
+        const events = await f.run("ensure_role_campaign", {
+          steps: [{ subject: "Re: Hi", body: "Following up, {{firstName}}. Two remote days a week." }],
+          recipients: ["Abe Stone"],
+          step_number: 2,
+        });
+        const out = f.result(events);
+        expect(out).toMatchObject({ ownEmailSavedFor: ["abe@x.test"], step: 2 });
+        const leadWrites = patches(f).filter((r) => r.path.startsWith("/api/v2/leads/"));
+        expect(leadWrites[0]!.body).toEqual({
+          custom_variables: { rk_body_2: "Following up, Abe. Two remote days a week." },
+        });
+        expect(leadWrites[1]!.body).toEqual({ custom_variables: { rk_body_2: "Following up" } });
+        expect(JSON.stringify(f.state.campaign.sequences)).toContain("{{rk_body_2}}");
+        // A role-wide change keeps Abe's own follow-up and gives everyone else the new one.
+        f.state.requests.length = 0;
+        await f.run("ensure_role_campaign", {
+          steps: [
+            { subject: "Hi", body: "Hi {{firstName}}" },
+            { subject: "", body: "Checking in", delay_days: 3 },
+          ],
+        });
+        expect(JSON.stringify(f.state.campaign.sequences)).toContain("{{rk_body_2}}");
+        const after = patches(f).filter((r) => r.path.startsWith("/api/v2/leads/"));
+        expect(after.find((r) => r.path === "/api/v2/leads/lead-abe")!.body).toEqual({
+          custom_variables: { rk_body_2: "Following up, Abe. Two remote days a week." },
+        });
+        expect(after.find((r) => r.path === "/api/v2/leads/lead-0")!.body).toEqual({
+          custom_variables: { rk_body_2: "Checking in" },
+        });
+        // The agent reads the step for what it is, never the variable.
+        const read = f.result(await f.run("get_campaign", { campaign_id: f.state.campaign.id }));
+        expect(JSON.stringify(read.sequences)).not.toContain("{{rk_body_2}}");
+      });
+
       it("adds a person waiting for a sending campaign with exactly their own email", async () => {
         const { f } = await roleWithSixteen();
         await saveForAbe(f);
