@@ -2748,8 +2748,8 @@ it("bounds legacy workspace candidate rows without discarding the loaded result 
 
 it("shows one tab per search, the newest listed first, and switches between them", async () => {
   const searches = [
-    { id: "ask-1", startedAt: "2026-12-15T16:00:00.000Z" },
-    { id: "ask-2", startedAt: "2026-12-15T17:00:00.000Z" },
+    { id: "ask-1", startedAt: "2026-12-15T16:00:00.000Z", people: 1 },
+    { id: "ask-2", startedAt: "2026-12-15T17:00:00.000Z", people: 1 },
   ];
   api.listCandidates.mockImplementation(async ({ search }) => ({
     ...candidatePage([{ ...candidateFixture(search ?? "none"), name: `Person ${search}` }]),
@@ -2770,6 +2770,17 @@ it("shows one tab per search, the newest listed first, and switches between them
   await view.click("All searches");
   expect(api.listCandidates.mock.lastCall?.[0]).toMatchObject({ search: "all" });
   expect(pressed()).toBe("All searches");
+  // Prod 12-20: clicking the search already open cleared its rows and its tabs for good.
+  await view.click("Search 1");
+  await view.click("Table");
+  // The list waits for the shared read to land.
+  const settled = () => act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+  await settled();
+  expect(view.container.querySelector("tbody")?.textContent).toContain("Person ask-1");
+  await view.click("Search 1");
+  await settled();
+  expect(pressed()).toBe("Search 1");
+  expect(view.container.querySelector("tbody")?.textContent).toContain("Person ask-1");
 });
 
 it("defaults to a table with authoritative match ordering and leaves unknown scores last", async () => {

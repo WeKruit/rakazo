@@ -1129,8 +1129,9 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     const role = await openRole("Bounded spend");
     const scope = { ...actor, roleId: role.roleId };
     const request = await target(role, 1, 2);
+    // The saved person counts from Results before any chat list shows them (user 12-19).
     await qualify(scope.roleId, "saved");
-    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 2, maxPeople: 2 });
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 1, maxPeople: 1 });
     for (let i = 1; i < 10; i++) await qualify(scope.roleId, `calibration-${i}`);
     // Saved people not yet shown no longer refuse a search the agent starts; they come back as a fact.
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({
@@ -1145,7 +1146,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
         effectId: `spend-${role.roleId}`,
       },
     });
-    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 1 });
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 0 });
     await prisma.externalEffect.create({
       data: {
         spaceId,

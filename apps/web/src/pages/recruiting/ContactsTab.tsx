@@ -330,6 +330,12 @@ export function ContactsTab(
           data-count-scope={filter || !(sourced?.includeCrm ?? true) || sourced?.unscoredThreadId ? "filtered" : "role"}
         >
           <Plural value={total} _1="# person listed" other="# people listed" />
+          {sourced?.counted !== undefined ? (
+            <span data-count="search-counted" data-count-value={sourced.counted}>
+              {" · "}
+              <Trans>{sourced.counted} counted</Trans>
+            </span>
+          ) : null}
         </p>
       ) : null}
       {props.onAddCandidate ? (

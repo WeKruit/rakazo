@@ -102,9 +102,13 @@ export async function readSavedRecruitingSequences(
           (SELECT count(*)::int FROM jsonb_each(b.result->'leads') lead WHERE jsonb_typeof(lead.value->'email')='string' AND jsonb_typeof(lead.value->'leadId')='string') END total,NULL::int contacted,NULL::int active,i.interested,NULL::int bounced,
         b.result membership,NULL::text organization_id,a."updatedAt" observed_at,b.revision source_revision,COALESCE(c."updatedAt",b."updatedAt") campaign_observed_at,i."observedAt" interest_observed_at
       FROM bindings b
-      LEFT JOIN recruiting_campaign_interest i ON i."roleId"=b.role_id AND i."mcpServerId"=b.server_id
-        AND i."campaignId"=b.result->>'campaignId' AND i."sourceRevision"=b.revision
-        AND i."userId"=${actor.userId} AND i."spaceId"=${actor.spaceId}
+      -- Interested people from the same per-person record the Emails page lists (prod 12-20: the
+      -- role funnel said 1 interested from a campaign total while that list held nobody).
+      LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE o.interest IN (1,2,3,4))::int interested,
+        min(o."observedAt") "observedAt"
+        FROM recruiting_outreach_people o WHERE o."userId"=${actor.userId} AND o."spaceId"=${actor.spaceId}
+          AND o."mcpServerId"=b.server_id AND o."campaignId"=b.result->>'campaignId'
+        HAVING count(*)>0) i ON true
       LEFT JOIN LATERAL (SELECT * FROM saved_reads s WHERE s.role_id=b.role_id AND s.server_id=b.server_id AND s.campaign_id=b.result->>'campaignId'
         AND s.tool IN ('native_instantly_get_campaign','get_campaign','native_instantly_get_role_draft','native_instantly_create_role_draft','native_instantly_clone_role_draft','native_instantly_update_role_draft') AND s.body->>'id'=b.result->>'campaignId' ORDER BY s."updatedAt" DESC,s.id DESC LIMIT 1) c ON true
       LEFT JOIN LATERAL (SELECT * FROM saved_reads s WHERE s.role_id=b.role_id AND s.server_id=b.server_id AND s.campaign_id=b.result->>'campaignId'

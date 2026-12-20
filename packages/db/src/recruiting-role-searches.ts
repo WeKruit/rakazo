@@ -65,3 +65,34 @@ export function roleSearchClause(window: NonNullable<ReturnType<typeof selectRol
       ${window.from ? Prisma.sql`AND s."sourcingFirstSeenAt">=${window.from}` : Prisma.empty}
       ${window.until ? Prisma.sql`AND s."sourcingFirstSeenAt"<${window.until}` : Prisma.empty})`;
 }
+
+/**
+ * How many of `keys` (the people a find-N request counts) were first found in each search, over
+ * the same windows the tabs list, so the tabs and the page header count from one set of people.
+ */
+export async function countBySearch(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  roleId: string,
+  searches: readonly { id: string; startedAt: string; people: number }[],
+  keys: readonly string[],
+): Promise<Map<string, number>> {
+  const counts = new Map(searches.map((search) => [search.id, 0]));
+  if (!keys.length || searches.length < 2) return counts;
+  const rows = await tx.$queryRaw<{ seen: Date }[]>(Prisma.sql`
+    SELECT c."sourcingFirstSeenAt" AS seen FROM recruiting_candidates c
+    WHERE c."roleId"=${roleId} AND c."sourcingFirstSeenAt" IS NOT NULL
+      AND c."candidateKey" IN (${Prisma.join([...keys])})`);
+  const windows = searches.map((search) => ({
+    ...selectRoleSearch(
+      searches.map((entry) => ({ ...entry, startedAt: new Date(entry.startedAt) })),
+      search.id,
+    )!,
+  }));
+  for (const { seen } of rows) {
+    const window = windows.find(
+      (entry) => (!entry.from || seen >= entry.from) && (!entry.until || seen < entry.until),
+    );
+    if (window) counts.set(window.id, (counts.get(window.id) ?? 0) + 1);
+  }
+  return counts;
+}
