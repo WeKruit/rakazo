@@ -534,9 +534,12 @@ it("says queued people wait for the mailbox's daily limit once it is used up tod
             ],
           },
         };
-      if (path === "/accounts?limit=100")
-        return { items: [{ email: "sender@example.test", daily_limit: 30 }] };
-      if (path.startsWith("/accounts/analytics/daily"))
+      if (path === "/accounts/sender%40example.test")
+        return { email: "sender@example.test", daily_limit: 30 };
+      if (
+        path ===
+        "/accounts/analytics/daily?start_date=2030-01-01&end_date=2030-01-01&emails=sender%40example.test"
+      )
         return { items: [{ date: "2030-01-01", email_account: "sender@example.test", sent: 30 }] };
       return {
         items: [
