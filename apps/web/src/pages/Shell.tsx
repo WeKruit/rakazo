@@ -275,11 +275,13 @@ export function ShellPage() {
   useEffect(() => {
     if (adminView) setStacked(null);
   }, [adminView]);
-  // A role's chat shows Kruit beside it, so both conversations stay in reach and labelled.
+  // A role's chat shows Kruit beside it, so both conversations stay in reach and labelled. A new
+  // role's empty chat shows only the new role until its first message.
   const kruitBesideRole =
     !showToolActivity &&
     model.recruitingWorkspaceView === "conversation" &&
-    isRoleConversation(activeGroup)
+    isRoleConversation(activeGroup) &&
+    !(activeSnapshot && !transcriptMessages.length && !activeSnapshot.olderCursor)
       ? groups.find((group) => group.id.startsWith("recruiting-global-"))
       : undefined;
   const handoffSource = useCallback(
