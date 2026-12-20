@@ -3500,9 +3500,10 @@ async function sendCampaign(
     campaignId,
     emails: plan.recipients.map((person) => person.email),
   });
+  // allowed-gate: send-confirmation — the send card lists them and its confirmation sets resend.
   if (elsewhere.size && input.resend !== true)
     throw new Error(
-      `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's roles, which is sending or has sent. resend: true sends this role's email to them too.`,
+      `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's roles, which is sending or has sent.`,
     );
   for (const [email, name] of elsewhere) repeats.set(email, name);
   // The approved card showed each lead's saved email: the mail service holds exactly that first.
