@@ -4709,7 +4709,7 @@ describe("local native Instantly campaign and lead tools", () => {
         body: { campaign: CAMPAIGN, limit: 100 },
       },
       // How much of today's sending the campaign's mailbox has left.
-      { method: "GET", path: "/api/v2/accounts?limit=100" },
+      { method: "GET", path: "/api/v2/accounts/sender%40x.test" },
       { method: "GET", path: expect.stringMatching(/^\/api\/v2\/accounts\/analytics\/daily\?/) },
       // A send to a few people goes out a minute apart, not ten.
       {
