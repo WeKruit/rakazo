@@ -115,7 +115,7 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
                 evidence: {
                   type: ["string", "null"],
                   description:
-                    "Judge this exact requirement for this person from their profile and other public pages about them. Confirm it when a source states it or when it is a reasonable inference from concrete facts there (titles, employers, products built, responsibilities, results, education); quote those facts with their attributable source and say what you inferred. A requirement marked confirmationRequired is confirmed only by a passage that states it. Location does not establish willingness to work on site, and offered compensation does not establish the person's expectations. Return contradicted when the sources show the requirement is not met, and insufficient only when they give nothing to infer from.",
+                    "Judge this exact requirement for this person from their profile and other public pages about them. Confirm it when a source states it or when it is a reasonable inference from concrete facts there (titles, employers, products built, responsibilities, results, education); quote those facts with their attributable source and say what you inferred. A requirement marked confirmationRequired is confirmed only by a passage that states it. Location does not establish willingness to work on site, and offered compensation does not establish the person's expectations. Always give your best inference: confirmed when the facts make it likely met, contradicted when they make it likely not met. Return insufficient only for a requirement marked confirmationRequired that no passage states.",
                 },
               },
             },
@@ -128,9 +128,9 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
           },
           match_tier: {
             type: "string",
-            enum: PEOPLE_MATCH_TIERS,
+            enum: PEOPLE_MATCH_TIERS.filter((tier) => tier !== "Uncertain"),
             description:
-              "Strong: every requirement is confirmed. Promising: most are confirmed and none is contradicted. Uncertain: the sources give too little to judge most requirements. Partial: a requirement is contradicted, or the person is someone the request says to leave out.",
+              "Strong: every requirement is confirmed. Promising: none is contradicted but not every one is confirmed. Partial: a requirement is contradicted, or the person is someone the request says to leave out. Always give one of these grades from your best inference.",
           },
           fit_reasons: {
             type: "string",

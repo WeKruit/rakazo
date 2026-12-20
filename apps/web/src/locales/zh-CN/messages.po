@@ -1350,6 +1350,14 @@ msgstr "确认发送邮件"
 msgid "Confirm sending the first email"
 msgstr "确认发送首封邮件"
 
+#: src/components/AskCard.tsx
+msgid "Change the role's emails?"
+msgstr "修改这个岗位的邮件？"
+
+#: src/components/AskCard.tsx
+msgid "Save these emails"
+msgstr "保存这些邮件"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Confirmation"
 msgstr "确认"
@@ -7434,3 +7442,17 @@ msgstr "还没有面试。"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "No roles yet. Paste a job description in Kruit to start one."
 msgstr "还没有岗位。在 Kruit 里贴一个职位描述就能开始。"
+msgid "Initial email · Draft"
+msgstr "第一封邮件 · 草稿"
+
+msgid "Follow-up email {stepIndex} · Draft"
+msgstr "跟进邮件 {stepIndex} · 草稿"
+
+msgid "Follow-up email {index}"
+msgstr "跟进邮件 {index}"
+
+msgid "Select times"
+msgstr "选择时间"
+
+msgid "Customize invite"
+msgstr "编辑邀请"

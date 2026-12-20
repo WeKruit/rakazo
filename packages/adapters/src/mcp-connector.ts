@@ -2328,6 +2328,15 @@ export class McpConnector implements ConnectorProvider {
                       context.userId,
                     )
                   ).campaigns,
+                mailboxesNow: async () =>
+                  (
+                    await ownedInstantly(
+                      this.prisma,
+                      context.spaceId,
+                      credential.server.id,
+                      context.userId,
+                    )
+                  ).mailboxes,
               }))
           : undefined,
         () => {

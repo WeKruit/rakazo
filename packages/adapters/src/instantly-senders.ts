@@ -1,3 +1,5 @@
+import { getLogger } from "@rakazo/logging";
+import { openAddressWhenPoolEmpty } from "./open-sending-address.js";
 import { createHash } from "node:crypto";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
@@ -487,6 +489,11 @@ export async function claimPlanPoolMailboxes(
     if (!claimed) break;
     taken.push(claimed.email);
   }
+  // Opening an address is side bookkeeping: it never holds up the call that needed one.
+  if (!taken.length)
+    await openAddressWhenPoolEmpty(prisma, context.userId).catch((error: unknown) =>
+      getLogger().warn("sending address not requested", { error: String(error) }),
+    );
   return taken;
 }
 
@@ -1033,20 +1040,21 @@ export async function sendingToday(
   const listed = (value: Record<string, unknown>) =>
     Array.isArray(value.items) ? (value.items as Record<string, unknown>[]) : [];
   try {
+    // Each mailbox is read on its own and the day's analytics are filtered to these mailboxes: a
+    // list page can leave one out, and the whole workspace's analytics answer 413 (stage 12-20).
+    const emails = [...wanted];
+    const filter = emails.map((email) => `emails=${encodeURIComponent(email)}`).join("&");
     const [accounts, daily] = await Promise.all([
-      rest("GET", "/accounts?limit=100"),
-      rest("GET", `/accounts/analytics/daily?start_date=${day}&end_date=${day}`),
+      Promise.all(emails.map((email) => rest("GET", `/accounts/${encodeURIComponent(email)}`))),
+      rest("GET", `/accounts/analytics/daily?start_date=${day}&end_date=${day}&${filter}`),
     ]);
     let limit = 0;
-    const found = new Set<string>();
-    for (const account of listed(accounts)) {
+    for (const [index, account] of accounts.entries()) {
       const email = typeof account.email === "string" ? account.email.toLowerCase() : "";
-      if (!wanted.has(email)) continue;
+      if (email !== emails[index]) return null;
       if (typeof account.daily_limit !== "number" || account.daily_limit <= 0) return null;
       limit += account.daily_limit;
-      found.add(email);
     }
-    if (found.size !== wanted.size) return null;
     let sent = 0;
     for (const row of listed(daily))
       if (

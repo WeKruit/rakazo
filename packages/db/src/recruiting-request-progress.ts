@@ -808,12 +808,10 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   // search for the new requirements starts now and takes the slot, while the earlier one runs to
   // its end and its people are saved and re-checked (recruiter 12-10: no waiting on a change;
   // cancelling would return none of its people and still be charged).
-  // Only the search holding the request's slot blocks a new one. With the slot empty, what still
-  // runs is a search the change already superseded (round BL change-mid: the search for the new
-  // requirements took the slot, was refused and freed it, and the retry was told "in flight").
+  // A search already running never blocks another: the agent may run several at once (Exa's
+  // guide suggests parallel narrower runs for larger lists; maintainer 12-20: no fixed limits).
+  // The request's slot names its lead search (progress preview, stop); others run beside it.
   const supersedes = facts.searching ? await supersededSearch(db, scope, requestId) : undefined;
-  if (facts.searching && supersedes === undefined && (await searchSlotHeld(db, scope, requestId)))
-    throw new RecruitingDiscoveryDeferred("A search is already in flight. Collect its result before starting another.");
   const sampleOpen = facts.replacementCalibration
     ? RECRUITING_CALIBRATION_ROUND_SIZE
     : RECRUITING_CALIBRATION_ROUND_SIZE - facts.sampleShown;
@@ -839,13 +837,6 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
       "Saved people have pending language checks that cover the current shortage. Wait for their results before paying for another search.",
     );
   return { requestId, target, counted, remaining, stopped, maxPeople, ...(supersedes ? { supersedes } : {}) };
-}
-
-async function searchSlotHeld(db: ReadDb, scope: Scope, requestId: string) {
-  const [held] = await db.$queryRaw<{ held: boolean }[]>(Prisma.sql`
-    SELECT "activeSearchKey" IS NOT NULL AS held FROM recruiting_search_requests
-    WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId}`);
-  return held?.held ?? false;
 }
 
 /** The in-flight search's slot key when it was started for older hard requirements. */

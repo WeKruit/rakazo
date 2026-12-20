@@ -329,14 +329,18 @@ function formatTestEmails(display: InstantlyTestDisplay) {
 
 /** The role email change card body: each of the role's new emails, in order, in full. */
 function formatEmailChange(display: InstantlyEmailChangeDisplay) {
-  return display.emails
-    .flatMap((email) => [
+  return (display.for?.length ? [`For: ${display.for.join(", ")} only`, ""] : [])
+    .concat(display.emails.flatMap((email) => [
       `Email ${email.step}${email.daysAfter === null ? "" : ` (${email.daysAfter} day${email.daysAfter === 1 ? "" : "s"} after the email before)`}`,
       `Subject: ${email.subject || "(a reply in the first email's thread)"}`,
       email.body,
       "",
-    ])
-    .concat("Each email goes out in this form to everyone it has not reached yet.")
+    ]))
+    .concat(
+      display.for?.length
+        ? "Their email goes out in this form if it has not reached them yet; everyone else keeps the role's."
+        : "Each email goes out in this form to everyone it has not reached yet.",
+    )
     .join("\n");
 }
 

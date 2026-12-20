@@ -95,7 +95,7 @@ export async function syncOutreachPeople(
     signal: AbortSignal.timeout(60_000),
   };
   const read = async (
-    tool: "get_campaign" | "list_leads" | "pause_campaign",
+    tool: "get_campaign" | "list_leads" | "pause_campaign" | "ensure_role_campaign",
     args: Record<string, unknown>,
     on: MailAssignment = assignment,
   ) => {
@@ -166,6 +166,7 @@ export async function syncOutreachPeople(
     now,
   );
   await stopFollowUpsAfterFirst(deps.prisma, payload, row, people, read);
+  await restoreHoursAfterSentNow(deps.prisma, payload, row, people, read);
   const sending = people.some((person) => person.status === "waiting" || person.status === "sent");
   if (campaign.status === ACTIVE && sending)
     await deps.jobs.enqueue(outreachSyncJob(payload, new Date(now.getTime() + OUTREACH_SYNC_MS)));
@@ -182,11 +183,7 @@ export async function stopFollowUpsAfterFirst(
   actor: { userId: string; spaceId: string },
   row: { mcpServerId: string; roleId: string | null; state: unknown },
   people: readonly OutreachPersonObservation[],
-  write: (
-    tool: "pause_campaign",
-    args: Record<string, unknown>,
-    on: MailAssignment,
-  ) => Promise<Record<string, unknown>>,
+  write: MailWrite,
 ) {
   const pending = (row.state as { stopAfterFirst?: unknown } | null)?.stopAfterFirst;
   if (!row.roleId || !Array.isArray(pending) || !pending.length) return;
@@ -203,6 +200,43 @@ export async function stopFollowUpsAfterFirst(
     } catch (error) {
       getLogger().warn("recruiting_outreach.stop_after_first.failed", { roleId: row.roleId, error: String(error) });
     }
+}
+
+type MailWrite = (
+  tool: "pause_campaign" | "ensure_role_campaign",
+  args: Record<string, unknown>,
+  on: MailAssignment,
+) => Promise<Record<string, unknown>>;
+
+/**
+ * The role's sending hours held while emails the recruiter sent now were waiting (heldHours and
+ * sentNow on the role campaign, instantly-native-writes.ts) go back on once this read sees all of
+ * them sent, through ensure_role_campaign, which applies held hours. Follow-ups then keep the
+ * role's hours (op-set 12-20: after a send-now they stayed open to any time).
+ */
+export async function restoreHoursAfterSentNow(
+  prisma: Pick<PrismaClient, "botMcpServer">,
+  actor: { userId: string; spaceId: string },
+  row: { mcpServerId: string; roleId: string | null; state: unknown },
+  people: readonly OutreachPersonObservation[],
+  write: MailWrite,
+) {
+  const state = row.state as { heldHours?: unknown; sentNow?: unknown } | null;
+  if (!row.roleId || !state?.heldHours) return;
+  const sent = new Set(
+    people.filter((person) => person.lastSentAt).map((person) => person.email.trim().toLowerCase()),
+  );
+  const waiting = Array.isArray(state.sentNow)
+    ? state.sentNow.filter((email) => typeof email !== "string" || !sent.has(email.trim().toLowerCase()))
+    : [];
+  if (waiting.length) return;
+  const writer = await mailReadAssignment(prisma, actor, row.mcpServerId, ["ensure_role_campaign"]);
+  if (!writer) return void getLogger().warn("recruiting_outreach.held_hours.no_writer", { roleId: row.roleId });
+  try {
+    await write("ensure_role_campaign", { role_id: row.roleId }, writer);
+  } catch (error) {
+    getLogger().warn("recruiting_outreach.held_hours.failed", { roleId: row.roleId, error: String(error) });
+  }
 }
 
 /**

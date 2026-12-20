@@ -19,6 +19,7 @@ import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { checkOperatorAlerts, OPERATOR_ALERT_INTERVAL_MS } from "./operations/operator-alerts.js";
 import { fillClientCompanies } from "./recruiting/roles/client-company-fill.js";
+import { queueOpeningAddresses } from "./open-sending-address.js";
 import { askEndedInterviewOutcomes } from "./recruiting/scheduling/interview-ended.js";
 import { wakeUpcomingInterviews } from "./recruiting/scheduling/interview-upcoming.js";
 import { reconcileLongSearchEmails } from "./recruiting/search/long-search-notice.js";
@@ -313,6 +314,11 @@ export function createJobReconciler(
           await fillClientCompanies({ prisma: deps.prisma }, undefined, now);
         } catch (error) {
           getLogger().error("client company fill", error);
+        }
+        try {
+          await queueOpeningAddresses(deps.prisma, deps.jobs);
+        } catch (error) {
+          getLogger().error("opening sending addresses", error);
         }
       }
       if (stopped) return;

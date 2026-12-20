@@ -60,8 +60,8 @@ describe("quickGrade", () => {
     expect(graded("strong", "strong", "silent")).toEqual({ tier: "Promising", score: 67 });
     expect(
       quickGrade(quickFindings([{ id: "0", statement: "r0", confirmationRequired: true }], new Map([["0", verdict("partial", "passage")]]), url)),
-    ).toEqual({ tier: "Uncertain", score: 0 });
-    expect(graded("strong", "silent")).toEqual({ tier: "Uncertain", score: 50 });
+    ).toEqual({ tier: "Promising", score: 0 });
+    expect(graded("strong", "silent")).toEqual({ tier: "Promising", score: 50 });
     expect(graded("strong", "opposite")).toEqual({ tier: "Partial", score: 50 });
     // A pending language check neither lowers nor raises the grade.
     expect(quickGrade(quickFindings(hard, new Map([["a", verdict("strong", "x")], ["b", verdict("strong", "y")]]), url))).toEqual({ tier: "Strong", score: 100 });

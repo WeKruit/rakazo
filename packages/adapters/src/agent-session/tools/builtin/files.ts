@@ -281,9 +281,9 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
         if (
           !thread.groupId ||
           !thread.activeRecruitingRoleId ||
-          !/^[^/\\]+\.(?:md|txt|pdf)$/i.test(filePath)
+          !/^[^/\\]+\.(?:md|txt|csv|tsv|json|pdf)$/i.test(filePath)
         )
-          throw new Error("Saving message text requires a role and a .md, .txt or .pdf filename.");
+          throw new Error("Saving message text requires a role and a .md, .txt, .csv, .tsv, .json or .pdf filename.");
         if (typeof args.sourceMessageId !== "string" || !args.sourceMessageId)
           throw new Error("A saved message ID is required.");
         const { firstLine, lastLine } = args;

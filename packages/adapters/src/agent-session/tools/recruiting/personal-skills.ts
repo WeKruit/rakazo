@@ -44,14 +44,18 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
     async run(args, call) {
       const input = PersonalSkillsToolInput.parse(args);
       const turn = await loadTurn(deps, call);
-      const { roleId } = await readSkillConversation(deps.prisma, turn.actor, turn.thread.id);
+      const { roleId, accountWide } = await readSkillConversation(
+        deps.prisma,
+        turn.actor,
+        turn.thread.id,
+      );
       if (
-        !roleId ||
+        (!roleId && !accountWide) ||
         !turn.run.sourceMessageId ||
         !["user", "bot_message"].includes(turn.run.trigger)
       ) {
         throw new Error(
-          "Manage a personal skill from the recruiter's own current request in a role.",
+          "Manage a personal skill from the recruiter's own current request in a role or Kruit.",
         );
       }
       // The agent saves the procedures it works out itself (user 12-19 16:27: a general agent that
@@ -105,7 +109,7 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
             spaceId: turn.actor.spaceId,
             userId: turn.actor.userId,
             source: "user",
-            OR: [{ roleIds: { isEmpty: true } }, { roleIds: { has: roleId } }],
+            ...(roleId ? { OR: [{ roleIds: { isEmpty: true } }, { roleIds: { has: roleId } }] } : {}),
           },
           select: {
             id: true,
@@ -175,7 +179,9 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
       const current = await skills.get(turn.actor, { skillId: input.skillId });
       if (
         current.readOnly ||
-        (current.roleScope.kind === "selected" && !current.roleScope.roleIds.includes(roleId))
+        (roleId &&
+          current.roleScope.kind === "selected" &&
+          !current.roleScope.roleIds.includes(roleId))
       )
         throw new Error("This personal skill is outside the role's management scope.");
       if (input.operation === "remove")

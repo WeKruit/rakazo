@@ -4709,7 +4709,7 @@ describe("local native Instantly campaign and lead tools", () => {
         body: { campaign: CAMPAIGN, limit: 100 },
       },
       // How much of today's sending the campaign's mailbox has left.
-      { method: "GET", path: "/api/v2/accounts?limit=100" },
+      { method: "GET", path: "/api/v2/accounts/sender%40x.test" },
       { method: "GET", path: expect.stringMatching(/^\/api\/v2\/accounts\/analytics\/daily\?/) },
       // A send to a few people goes out a minute apart, not ten.
       {
@@ -5256,6 +5256,24 @@ describe("local native Instantly campaign and lead tools", () => {
     expect((await f.run("ensure_role_campaign", { role_id: "role-3" }))[0]).toMatchObject({
       type: "error",
       message: expect.stringContaining("No sending mailbox is set up for this account yet"),
+    });
+  });
+
+  it("still shortlists people with no sending mailbox, and says why none was added to an email", async () => {
+    // Noah story 12-20 (empty stage pool): "nobody can be added" left the shortlist empty too.
+    const f = fixture();
+    f.state.accounts = [];
+    const out = f.result(
+      await f.run("add_shortlist_leads", {
+        role_id: "role-1",
+        candidates: [{ candidate_key: "abe", email: "abe@x.test", first_name: "Abe" }],
+      }),
+    );
+    expect(out).toMatchObject({
+      campaignId: null,
+      added: [],
+      shortlist: expect.anything(),
+      sending: expect.stringContaining("No sending mailbox is set up for this account yet"),
     });
   });
 
@@ -6083,6 +6101,30 @@ describe("local native Instantly campaign and lead tools", () => {
       }
     });
 
+    it("a send-now keeps the role's hours for afterwards, with no new hours asked", async () => {
+      // op-set 12-20: after a send-now the schedule stayed open to any time, so the role's
+      // weekday hours no longer held its follow-ups.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NIGHT);
+      try {
+        const { f } = await roleWithSixteen();
+        await f.run("ensure_role_campaign", { send_hours: "weekdays_9_to_5" });
+        const weekdays = structuredClone(f.state.campaign.campaign_schedule);
+        f.state.campaign.status = 1;
+        for (const lead of f.state.campaignLeads.slice(1))
+          lead.timestamp_last_contact = "2026-11-12T15:00:00Z";
+        await f.run("activate_campaign", { send_now: true });
+        expect(f.state.campaign.campaign_schedule).not.toEqual(weekdays);
+        const read = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
+        expect(read).toHaveProperty("sendScheduleOnceSentNowHaveGone");
+        f.state.campaignLeads[0]!.timestamp_last_contact = "2026-11-13T07:00:00Z";
+        await f.run("ensure_role_campaign", {});
+        expect(f.state.campaign.campaign_schedule).toEqual(weekdays);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("sends the people queued for later hours now when the recruiter asks", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(NIGHT);
@@ -6542,6 +6584,84 @@ describe("local native Instantly campaign and lead tools", () => {
           },
         });
         expect(f.state.campaignLeads[0]!.payload).toEqual(OWN_VARIABLES);
+      });
+
+      it("saves a follow-up as only one person's own and keeps it through a role-wide change", async () => {
+        // Stage 12-20: "add a line to Ethan's and Ada's follow-up, nobody else's" could not be done.
+        const { f } = await roleWithSixteen();
+        f.state.campaign.sequences = [
+          {
+            steps: [
+              { delay: 3, variants: [{ subject: "Hi", body: "<p>Hi {{firstName}}</p>" }] },
+              { delay: 0, variants: [{ subject: "", body: "<p>Following up</p>" }] },
+            ],
+          },
+        ];
+        const events = await f.run("ensure_role_campaign", {
+          steps: [{ subject: "Re: Hi", body: "Following up, {{firstName}}. Two remote days a week." }],
+          recipients: ["Abe Stone"],
+          step_number: 2,
+        });
+        const out = f.result(events);
+        expect(out).toMatchObject({ ownEmailSavedFor: ["abe@x.test"], step: 2 });
+        const leadWrites = patches(f).filter((r) => r.path.startsWith("/api/v2/leads/"));
+        expect(leadWrites[0]!.body).toEqual({
+          custom_variables: { rk_body_2: "Following up, Abe. Two remote days a week." },
+        });
+        expect(leadWrites[1]!.body).toEqual({ custom_variables: { rk_body_2: "Following up" } });
+        expect(JSON.stringify(f.state.campaign.sequences)).toContain("{{rk_body_2}}");
+        // A role-wide change keeps Abe's own follow-up and gives everyone else the new one.
+        f.state.requests.length = 0;
+        await f.run("ensure_role_campaign", {
+          steps: [
+            { subject: "Hi", body: "Hi {{firstName}}" },
+            { subject: "", body: "Checking in", delay_days: 3 },
+          ],
+        });
+        expect(JSON.stringify(f.state.campaign.sequences)).toContain("{{rk_body_2}}");
+        const after = patches(f).filter((r) => r.path.startsWith("/api/v2/leads/"));
+        expect(after.find((r) => r.path === "/api/v2/leads/lead-abe")!.body).toEqual({
+          custom_variables: { rk_body_2: "Following up, Abe. Two remote days a week." },
+        });
+        expect(after.find((r) => r.path === "/api/v2/leads/lead-0")!.body).toEqual({
+          custom_variables: { rk_body_2: "Checking in" },
+        });
+        // The agent reads the step for what it is, never the variable.
+        const read = f.result(await f.run("get_campaign", { campaign_id: f.state.campaign.id }));
+        expect(JSON.stringify(read.sequences)).not.toContain("{{rk_body_2}}");
+        // It reads the role's own text, which a role-wide save may copy back (op-set 12-20: a
+        // label read there was saved as an email body), and who has their own.
+        expect(JSON.stringify(read.sequences)).toContain("Checking in");
+        expect(read.ownFollowUps).toEqual([{ email: "abe@x.test", emails: [2] }]);
+      });
+
+      it("gives a person their own follow-up subject where the role's follow-up has one", async () => {
+        // op-set 12-20: Leo's own first email said remote, his follow-ups kept "Seattle (hybrid)".
+        const { f } = await roleWithSixteen();
+        f.state.campaign.sequences = [
+          {
+            steps: [
+              { delay: 3, variants: [{ subject: "Hi", body: "<p>Hi {{firstName}}</p>" }] },
+              { delay: 0, variants: [{ subject: "Last call: Hi", body: "<p>Last note</p>" }] },
+            ],
+          },
+        ];
+        f.result(await f.run("ensure_role_campaign", {
+          steps: [{ subject: "Last call: Remote", body: "Last note, {{firstName}}. Fully remote." }],
+          recipients: ["Abe Stone"],
+          step_number: 2,
+        }));
+        const leadWrites = patches(f).filter((r) => r.path.startsWith("/api/v2/leads/"));
+        expect(leadWrites[0]!.body).toEqual({
+          custom_variables: { rk_body_2: "Last note, Abe. Fully remote.", rk_subject_2: "Last call: Remote" },
+        });
+        expect(leadWrites[1]!.body).toEqual({
+          custom_variables: { rk_body_2: "Last note", rk_subject_2: "Last call: Hi" },
+        });
+        expect(JSON.stringify(f.state.campaign.sequences)).toContain("{{rk_subject_2}}");
+        const read = f.result(await f.run("get_campaign", { campaign_id: f.state.campaign.id }));
+        expect(JSON.stringify(read.sequences)).toContain("Last call: Hi");
+        expect(JSON.stringify(read.sequences)).not.toContain("{{rk_subject_2}}");
       });
 
       it("adds a person waiting for a sending campaign with exactly their own email", async () => {

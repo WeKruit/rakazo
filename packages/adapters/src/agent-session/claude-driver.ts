@@ -1,3 +1,5 @@
+import type { AttachmentContentBlock } from "./message-attachments.js";
+import { messageAttachmentContent } from "./message-attachments.js";
 import { clockToolName, recruitingClockServer } from "./claude-clock.js";
 import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
@@ -42,7 +44,6 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
-import { postPeopleBeyondTarget } from "../recruiting/candidates/post-beyond-target.js";
 import { recheckShownPeople } from "../recruiting/candidates/recheck-shown.js";
 import { openRequestAtStop } from "../recruiting/search/open-request-at-stop.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
@@ -158,6 +159,7 @@ export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
   nativeSessionId: string,
   context: { type: "text"; text: string }[],
+  attachments: AttachmentContentBlock[] = [],
 ): SDKUserMessage {
   return {
     type: "user",
@@ -186,6 +188,7 @@ export function claudeUserInput(
             ]
           : []),
         { type: "text", text: input.payload.text ?? "" },
+        ...attachments,
       ],
     },
   };
@@ -328,6 +331,9 @@ async function runClaudeQuery(
   let lastAnswer: { uuid: string; text: string } | undefined;
   // The text written after the turn's last tool call: the reply a structured turn already wrote.
   let closingText: { uuid: string; text: string } | undefined;
+  // The reply the turn's StructuredOutput call gave, before its result arrives (a Stop hook may
+  // post it first; set-zh 12-20: the note before that call went out instead).
+  let structuredAnswer: { uuid: string; text: string } | undefined;
   // The turn's latest structured reply, whether it asked on a card itself, the live-shown texts,
   // and whether the Stop hook sent a choice left in the reply's words back to the agent.
   const shownLive = new Set<string>();
@@ -347,6 +353,8 @@ async function runClaudeQuery(
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
   const postedAtStop = new Set<string>();
+  // Their texts this turn: a continuation that writes no new reply ends with the same one.
+  const postedAtStopText = new Set<string>();
   const seenWhenConsumed = new Map<string, number>();
   let resumeInput: Input | undefined;
   let humanDecisionSent = false;
@@ -366,6 +374,7 @@ async function runClaudeQuery(
   let clockEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
+  let backgroundTasks = new Set<string>();
   let releaseResident: (() => void) | undefined;
   let run: Run | undefined;
   /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
@@ -781,22 +790,6 @@ async function runClaudeQuery(
         if (owed && !currentReturnReceipt(owed))
           reasons.push("This turn came from Kruit. No SendMessage to kruit is recorded for it.");
       }
-      // People found after the target are posted by the system, not the role (user card 12-10
-      // 17:09), under this run while it is still open: one read and one save, so it stays before
-      // the turn ends (round CD 12-12: run beside the run's settling, it posted none of 42).
-      const listedAtStop = roleAgent
-        ? await postPeopleBeyondTarget(
-            { prisma: db, notify: (threadId, seq) => deps.projection.events.notify(threadId, seq) },
-            key,
-          )
-        : 0;
-      // Lists posted here land after the reply the role just wrote, whose counts came from earlier
-      // reads (stage 12-19: "only 23 shown in chat" under 551 people just posted). The fact goes
-      // back once as the Stop hook's reason, so the reply the recruiter sees is written after them.
-      if (listedAtStop && !event.stop_hook_active)
-        reasons.push(
-          `After your reply was written, ${listedAtStop} people found beyond the request's target were posted in this chat as lists; request_state has the current counts.`,
-        );
       // The paid follow-ups run beside the turn's end, not before it: the role's answer is
       // published when this hook returns (round BW 12-12: a card answer's reply, written at once,
       // waited 5.5 s here behind two re-check dispatches).
@@ -823,9 +816,10 @@ async function runClaudeQuery(
           reasons.push(open);
           // The text the role stopped with is its answer to this turn; the continuation follows it
           // and may end with the silent reply (round DC 12-13: a draft and two questions erased).
-          const answer = lastAnswer;
+          const answer = structuredAnswer ?? lastAnswer;
           if (answer && run && !activeMailInput() && !isExactNoResponse(answer.text) && !postedAtStop.has(answer.uuid)) {
             postedAtStop.add(answer.uuid);
+            postedAtStopText.add(answer.text);
             withheld = withheld.filter((frame) => frame.uuid !== answer.uuid);
             await projection.postText(run.id, answer.text, answer.uuid);
           }
@@ -1350,6 +1344,14 @@ async function runClaudeQuery(
       // The run's opening and the input's context reads do not depend on each other: run them
       // together so the model starts after the slower of the two, not after both in turn.
       const human = inputMessage(i);
+      // What the person attached goes to the model whole, as the message's own content blocks.
+      const attached = messageAttachmentContent(
+        { prisma: db, ...(deps.load.artifacts ? { artifacts: deps.load.artifacts } : {}) },
+        key,
+        { threadId: key.threadId, messageId: i.messageId },
+      ).catch((): AttachmentContentBlock[] => [
+        { type: "text", text: "The files attached to this message could not be read from storage." },
+      ]);
       const reads = Promise.all([
         getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
           messageId: i.messageId,
@@ -1445,7 +1447,7 @@ async function runClaudeQuery(
           text: `This conversation's instructions changed after its system prompt was recorded. Current instructions, superseding the recorded system prompt:\n\n${delivered.text}`,
         });
       submitted.set(i.id, i);
-      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context));
+      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context, await attached));
       if (roleContextKey) await setValue(ROLE_CONTEXT_VALUE, roleContextKey);
       if (delivered) await setValue(INSTRUCTIONS_VALUE, delivered.hash);
       seenWhenConsumed.set(i.id, caught.seenThrough);
@@ -1514,7 +1516,10 @@ async function runClaudeQuery(
         });
     };
     const idleMs = endpoint.recruiting ? RECRUITING_IDLE_MS : SESSION_HOST_TIMING.idleEvictMs;
-    const idle = () => !run && !submitted.size && Date.now() - lastActivity >= idleMs;
+    // A tool call the CLI moved to the background still owes its result: the session stays open
+    // until it lands (headless docs: keep the input open until the task ends).
+    const idle = () =>
+      !run && !submitted.size && !backgroundTasks.size && Date.now() - lastActivity >= idleMs;
     afterRenew = async () => {
       // A pending input this owner has not handed to the model by now is held by one of these
       // states; the log names which (stage 12-09: a role session kept its lease for an hour
@@ -1553,20 +1558,11 @@ async function runClaudeQuery(
     const instructionText = [
       config.systemPrompt,
       ...(endpoint.recruiting
-        ? ["Search costs, model costs, fees, reservations and spending ceilings are private accounting. Never display their monetary amounts in recruiting messages, cards or progress. Describe any required credit decision without money figures. A new role owns its assignment: Kruit finishes with one short sentence naming the role and confirming transfer; the link is already displayed. Leave criteria, routing rationale, search plans, progress and all questions to the role chat; the role acknowledges a newly transferred assignment in its opening turn. Role questions, progress and calibration results belong in that chat."]
-        : []),
-      ...(screen
-        ? [
-            `Address the recruiter in their screen language (${screen === "zh" ? "Chinese" : "English"}) unless they explicitly ask for another, including when a background update resumes it. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
-          ]
-        : []),
-      ...(endpoint.recruiting
         ? [
             `When a message the recruiter typed starts the turn, in a role's conversation or in Kruit's main chat, what you write before your first tool call appears in their chat at once, exactly as written; text you write after a tool result stays in your working notes, which the recruiter does not see; your final answer is shown when you finish. On other turns only your final answer shows; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Write what the recruiter sees in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. Put everything the recruiter needs from the work (people found, a count reached, a step that failed and what you did instead) in the final answer. Do not repeat facts or questions the recruiter already has.`,
           ]
         : []),
       ...(endpoint.recruiting ? [
-        "An explicit mailbox refresh requires a new Gmail read in this turn for the requested scope. The successful Gmail result's checkedAt timestamps that read. Message dates timestamp the original correspondence. Report the scopes actually checked and leave outstanding checks open.",
         ...(!roleAgent ? [
           "When opening a role, read both the position and hiring company from the recruiter's brief, including attachments and earlier material. Pass the hiring company as new_role.client even if it has no existing client entry or does not appear in the role title. Use null only when the employer is unknown or ambiguous. The returned client is the saved filing.",
         ] : []),
@@ -1611,6 +1607,9 @@ async function runClaudeQuery(
         promptSuggestions: draftGrant !== null,
         env: {
           ...modelEnvironment(peer),
+          // A tool call past two minutes moves to a background task and its result arrives when it
+          // ends, instead of holding the turn (code.claude.com/docs/en/mcp#automatic-backgrounding-of-long-tool-calls).
+          CLAUDE_AUTO_BACKGROUND_TASKS: "1",
           ...(interrupted
             ? {
                 CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
@@ -2027,6 +2026,15 @@ async function runClaudeQuery(
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
           await setValue(TOOLS_VALUE, tools.catalogDigest);
         }
+        // Long tool calls move to background tasks (automatic backgrounding, CLAUDE_AUTO_BACKGROUND_TASKS);
+        // the level signal replaces the live set on every change.
+        if (m.type === "system" && m.subtype === "background_tasks_changed")
+          backgroundTasks = new Set(m.tasks.map((task) => task.task_id));
+        // A background task that settles after the turn ended starts the SDK's own next turn with
+        // its result (headless docs: a task notification can follow a result and start another
+        // turn); that turn is a run of its own, so its answer reaches the recruiter like any other.
+        if (m.type === "system" && m.subtype === "task_notification" && !run && !closing)
+          await start({ id: randomUUID() });
         if (m.type === "system" && m.subtype === "init") {
           turnStarted = true;
           getLogger().info("recruiting.sdk.ready", {
@@ -2114,6 +2122,10 @@ async function runClaudeQuery(
             (b) => b.type === "tool_use" && b.name !== "StructuredOutput",
           );
           if (toolStep) closingText = undefined;
+          for (const block of m.message.content) {
+            const given = block.type === "tool_use" && block.name === "StructuredOutput" ? replyMessage(block.input) : undefined;
+            if (given !== undefined) structuredAnswer = { uuid: m.uuid, text: given };
+          }
           if (resumeInput?.kind === "cardAnswer" && run.answer?.approved && !humanDecisionSent)
             continue;
           if (text.trim()) {
@@ -2157,6 +2169,7 @@ async function runClaudeQuery(
           m.result = structured;
         }
         closingText = undefined;
+        structuredAnswer = undefined;
         shownLive.clear();
         workedThisTurn = false;
         settling = true;
@@ -2291,7 +2304,7 @@ async function runClaudeQuery(
           const silentReply = m.subtype === "success" && isExactNoResponse(m.result);
           const publicAnswer = !cardOnlyCancellation && !silentReply && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
-          if (publicAnswer && m.subtype === "success" && m.result.trim() &&
+          if (publicAnswer && m.subtype === "success" && m.result.trim() && !postedAtStopText.has(m.result) &&
             !postedAtStop.has(lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid)) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
             // An approved card's send result is the paused tool call's result; the agent reports
@@ -2304,6 +2317,7 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
+        postedAtStopText.clear();
         // Each choice the reply states goes under it as a held-open question card (ask_user
         // keepWorking), the same card and answer path as a question the agent asks mid-turn;
         // several page as one stack (core stackQuestions).

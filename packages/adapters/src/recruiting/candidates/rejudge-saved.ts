@@ -22,7 +22,6 @@ import {
   recordSearchCost,
   saveJudgedPeople,
 } from "../search/quick-search.js";
-import { postPeopleBeyondTarget } from "./post-beyond-target.js";
 import { readProfileRows } from "./profile-contents.js";
 import { linkedinPersonKey, peopleFromSearch } from "./profiles.js";
 
@@ -353,8 +352,6 @@ async function tellRole(
   const requestId =
     (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
-  // Posted before the role's notice is queued, so a running role reads the chat as it stands.
-  await postPeopleBeyondTarget({ prisma: deps.prisma }, key);
   const sessions = await deps.prisma.$transaction(async (tx) => {
     const facts = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId);
     if (!facts) return [];

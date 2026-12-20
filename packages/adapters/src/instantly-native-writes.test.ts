@@ -534,9 +534,12 @@ it("says queued people wait for the mailbox's daily limit once it is used up tod
             ],
           },
         };
-      if (path === "/accounts?limit=100")
-        return { items: [{ email: "sender@example.test", daily_limit: 30 }] };
-      if (path.startsWith("/accounts/analytics/daily"))
+      if (path === "/accounts/sender%40example.test")
+        return { email: "sender@example.test", daily_limit: 30 };
+      if (
+        path ===
+        "/accounts/analytics/daily?start_date=2030-01-01&end_date=2030-01-01&emails=sender%40example.test"
+      )
         return { items: [{ date: "2030-01-01", email_account: "sender@example.test", sent: 30 }] };
       return {
         items: [
@@ -680,6 +683,24 @@ describe("shared mail account isolation", () => {
     await expect(
       own("GET", "/accounts/analytics/daily?start_date=2030-01-01&end_date=2030-01-01"),
     ).resolves.toEqual({ items: [{ email_account: "mine@example.test", sent: 3 }] });
+  });
+
+  it("uses a mailbox the account took during this call, and still refuses another account's", async () => {
+    const rest = account();
+    const held = ["mine@example.test"];
+    const own = ownedInstantlyRest(rest as never, {
+      campaigns: new Set([MINE]),
+      mailboxes: new Set(held),
+      mailboxesNow: async () => held,
+    });
+    held.push("pool@example.test");
+    await expect(
+      own("PATCH", `/campaigns/${MINE}`, { email_list: ["mine@example.test", "pool@example.test"] }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(own("GET", "/accounts/pool%40example.test")).resolves.toBeDefined();
+    await expect(
+      own("PATCH", `/campaigns/${MINE}`, { email_list: ["theirs@example.test"] }),
+    ).rejects.toThrow("mailbox");
   });
 
   it("reads and changes only this account's own campaigns", async () => {
@@ -1483,6 +1504,28 @@ describe("test emails from the role's saved emails", () => {
     expect(composeTestEmails({ campaign: templated, binding, person: abe })[0]?.subject).toBe(
       "[Test] Abe's own",
     );
+  });
+
+  it("lets the shared stage put an outside person on a draft send, and refuses only its activation", async () => {
+    vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "true");
+    try {
+      const mail = new InstantlyEmulator([{ email: "me@mail.test" }], () => new Date("2026-11-20T15:00:00Z"));
+      const rest = instantlyRest((url, init) => mail.fetch(url, init), "k", new AbortController().signal);
+      const campaign = await rest("POST", "/campaigns", {
+        name: "Role",
+        email_list: ["me@mail.test"],
+        sequences: [{ steps: [{ variants: [{ subject: "Hi", body: "Hello" }] }] }],
+      });
+      const added = await rest("POST", "/leads/add", {
+        campaign_id: campaign.id,
+        leads: [{ email: "ada@gmail.com" }],
+      });
+      expect(added.created_leads).toHaveLength(1);
+      await expect(rest("POST", `/campaigns/${campaign.id}/activate`)).rejects.toThrow("@wekruit.com");
+      expect(mail.outbox()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("refuses a test to an outside address on the shared stage", () => {
