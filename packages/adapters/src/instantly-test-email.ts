@@ -18,6 +18,7 @@ import {
 } from "./instantly-native-writes.js";
 import { requireInternalRecipients } from "./stage-delivery.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
+import { daysBeforeSteps } from "./instantly-step-delays.js";
 
 /**
  * A test of the role's saved emails, sent to the recruiter from the role's own sending mailbox
@@ -61,7 +62,9 @@ export function savedRoleEmails(
   campaign: Record<string, unknown>,
   binding: Copy,
 ): { subject: string; body: string; daysAfter?: number }[] {
-  return liveSteps(campaign).flatMap((step, index) => {
+  const steps = liveSteps(campaign);
+  const waits = daysBeforeSteps(steps);
+  return steps.flatMap((step, index) => {
     if (index === 0 && isTemplated(campaign))
       return binding?.roleEmail ? [{ subject: binding.roleEmail.subject, body: binding.roleEmail.body }] : [];
     const variants = (step.variants ?? []) as { subject?: unknown; body?: unknown; v_disabled?: boolean }[];
@@ -72,7 +75,7 @@ export function savedRoleEmails(
       {
         subject: typeof found?.subject === "string" ? found.subject : "",
         body,
-        ...(index ? { daysAfter: step.delay } : {}),
+        ...(index ? { daysAfter: waits[index]! } : {}),
       },
     ];
   });
