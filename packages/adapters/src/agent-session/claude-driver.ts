@@ -1,3 +1,5 @@
+import type { AttachmentContentBlock } from "./message-attachments.js";
+import { messageAttachmentContent } from "./message-attachments.js";
 import { clockToolName, recruitingClockServer } from "./claude-clock.js";
 import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
@@ -157,6 +159,7 @@ export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
   nativeSessionId: string,
   context: { type: "text"; text: string }[],
+  attachments: AttachmentContentBlock[] = [],
 ): SDKUserMessage {
   return {
     type: "user",
@@ -185,6 +188,7 @@ export function claudeUserInput(
             ]
           : []),
         { type: "text", text: input.payload.text ?? "" },
+        ...attachments,
       ],
     },
   };
@@ -1339,6 +1343,14 @@ async function runClaudeQuery(
       // The run's opening and the input's context reads do not depend on each other: run them
       // together so the model starts after the slower of the two, not after both in turn.
       const human = inputMessage(i);
+      // What the person attached goes to the model whole, as the message's own content blocks.
+      const attached = messageAttachmentContent(
+        { prisma: db, ...(deps.load.artifacts ? { artifacts: deps.load.artifacts } : {}) },
+        key,
+        { threadId: key.threadId, messageId: i.messageId },
+      ).catch((): AttachmentContentBlock[] => [
+        { type: "text", text: "The files attached to this message could not be read from storage." },
+      ]);
       const reads = Promise.all([
         getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
           messageId: i.messageId,
@@ -1434,7 +1446,7 @@ async function runClaudeQuery(
           text: `This conversation's instructions changed after its system prompt was recorded. Current instructions, superseding the recorded system prompt:\n\n${delivered.text}`,
         });
       submitted.set(i.id, i);
-      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context));
+      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context, await attached));
       if (roleContextKey) await setValue(ROLE_CONTEXT_VALUE, roleContextKey);
       if (delivered) await setValue(INSTRUCTIONS_VALUE, delivered.hash);
       seenWhenConsumed.set(i.id, caught.seenThrough);
