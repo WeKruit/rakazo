@@ -249,7 +249,9 @@ const story = STORY && {
   goals: [STORY],
   // A story can play on a shared fixture account (--account batch), e.g. one holding a mailbox;
   // with RAKAZO_SIM_RECIPIENTS set, its sends are held to those internal inboxes.
-  ...(option("--account") ? { account: option("--account") } : {}),
+  // Where the backend serves emulated mail (a branch backend), a story plays on a new account
+  // holding an emulated sending mailbox, so its sends can go out like a recruiter's.
+  ...(option("--account") || FRESH_SENDER ? { account: option("--account") ?? "mailbox" } : {}),
   ...(RECIPIENTS.length ? { sends: true } : {}),
   // --story-file <path>: a document the recruiter can attach, named as the file (.pdf is sent as a PDF).
   // An image (.png, .jpg, .webp, .gif) is sent as its own bytes; the recruiter knows it by name.
