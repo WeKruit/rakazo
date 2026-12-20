@@ -300,7 +300,7 @@ async function changeEmailsCard(
     : undefined;
   if (!campaign || campaign.status === 0)
     throw new Error(
-      "This role's emails have not started sending, so ensure_role_campaign steps saves changes to them with no card. Nothing was changed.",
+      "This role's emails have not started sending, so ensure_role_campaign steps (with recipients and step_number for some people's own email) saves changes to them with no card. Nothing was changed.",
     );
   return { request: input.args, display: { instantlyEmailChange: roleEmailChangeDisplay(input.args) } };
 }
