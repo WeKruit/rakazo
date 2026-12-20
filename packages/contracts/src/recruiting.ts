@@ -1612,6 +1612,15 @@ export type SetRecruitingCandidateShortlistOutput = z.infer<
 export const RecruitingShortlistToolInputSchema = SetRecruitingCandidateShortlistInput.omit({
   threadId: true,
 }).extend({ expectedRoleRevision: Revision });
+/** The agent's shortlist call: one person (candidateKey with its expectedRevision) or any set (candidateKeys). */
+export const RecruitingShortlistAgentInputSchema = z.strictObject({
+  roleId: RecruitingId,
+  expectedRoleRevision: Revision,
+  shortlisted: z.boolean(),
+  candidateKey: RecruitingId.optional(),
+  expectedRevision: z.number().int().nonnegative().optional(),
+  candidateKeys: z.array(RecruitingId).min(1).max(500).optional(),
+});
 export const RecruitingShortlistToolResultSchema = SetRecruitingCandidateShortlistOutput.extend({
   kind: z.literal("saved"),
 });
