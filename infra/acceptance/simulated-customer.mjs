@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { stageRunContext } from "./run-context-check.mjs";
 import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // A simulated customer: a language model plays a recruiter from a persona and talks to Kruit on
 // the test environment through a whole journey, choosing each next message from what Kruit
@@ -602,6 +603,13 @@ async function routinesOf(rpc, group) {
   return [...found.values()].map(({ name, prompt, crons, enabled, nextRunAt, timezone }) =>
     ({ name, prompt, crons, enabled, nextRunAt, timezone }));
 }
+/** Whether any campaign in the records has a queued first email and nothing sent yet. */
+function queuedUnsent(value) {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some(queuedUnsent);
+  if (value.queuedFirstEmail && !value.sent) return true;
+  return Object.values(value).some(queuedUnsent);
+}
 async function records(rpc, since, before) {
   const now = await campaigns(rpc);
   const roles = [];
@@ -714,6 +722,16 @@ async function resultsPage(rpc, group) {
       const fields = sources?.items.find((item) => item.report?.fields?.length)?.report.fields;
       if (fields) person.profileFields = fields.map(({ label, value }) => ({ label, value }));
     }
+  // The notes saved on a small role's people (the candidate drawer's Notes), so "I saved a note"
+  // is checked against the record, not taken from the reply.
+  if (marked.candidates.length <= 40) {
+    const keys = marked.candidates.map((person) => person.candidateKey);
+    for (let at = 0; at < keys.length; at += 10) {
+      const read = await rpc("recruiting/notes/list", { roleId, candidateKeys: keys.slice(at, at + 10) }).catch(() => null);
+      for (const note of read?.items ?? [])
+        (marked.notes ??= []).push({ candidateKey: note.candidateKey, body: note.body, createdAt: note.createdAt });
+    }
+  }
   // The server's own list of verified people the chat never showed (request_state's), by name:
   // the worst failure, read from the records instead of inferred from the chat (P22).
   if (Array.isArray(calibration?.notShownInChat)) {
@@ -823,6 +841,29 @@ function variationFor(seed) {
   const combine = seed % 2 ? "You may combine two asks in one message." : "One ask per message.";
   return `Today you are ${mood}. ${combine} Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.`;
 }
+
+// An open journey (journey.invent) has no scripted asks: each play, the simulated recruiter makes up
+// its own day's asks within the stated scope, so the suite reaches requests nobody wrote down
+// (user 12-19 17:13: "完全通用 在recruiter"). The scripted journeys stay as the floor.
+const INVENT_RULES = `You are a recruiter at a staffing agency deciding what you will ask your AI recruiting assistant today. Answer with one JSON object and nothing else: {"goals": ["<ask>", ...]}, exactly the number of asks you are told. Each ask is something a real recruiter asks of an assistant in daily work, anywhere in the job: people, roles, clients, emails, replies, interviews, notes, lists and files, schedules, reminders, reports, and their own ways of working that the assistant should keep using. Vary them in size (one person, a few, everyone matching a condition), timing (now, later, at a named time) and place (the role's chat or the main chat). Prefer asks a product team would not have thought to script, and at least one that combines several steps. Each ask ends with "Met when ..." naming what the recruiter would see once it is done. Your first ask (already set) gives the assistant the roles and the people, so every ask you make up comes after it and may rely on them. Use only the people and roles you know; no ask needs a new paid people search, and any email goes only to the people you know.`;
+
+async function inventGoals(journey, seed, tag) {
+  const scripted = JOURNEYS.filter((j) => j.area === journey.area && j.goals.length)
+    .flatMap((j) => j.goals);
+  const prompt = `Seed ${seed} (use it to pick different asks from other plays). Number of asks: ${journey.invent.count}.\nScope: ${journey.invent.scope}\n${journey.chinese ? "Write the asks in Chinese.\n" : ""}\nWho you are:\n${journey.persona}\n\nWhat you know:\n${journey.facts(inboxesOf(journey), tag)}\n\nAsks other tests already script (do not copy them):\n${scripted.map((goal) => `- ${goal}`).join("\n")}`;
+  const { goals } = await readModelJson(
+    (feedback) => model(INVENT_RULES, feedback ? `${prompt}\n\nYour last answer was not usable: ${feedback}` : prompt, SIMULATOR),
+    (value) =>
+      Array.isArray(value?.goals) && value.goals.length === journey.invent.count &&
+      value.goals.every((goal) => typeof goal === "string" && goal.trim())
+        ? null
+        : `Answer {"goals": [...]} with exactly ${journey.invent.count} non-empty asks`,
+  );
+  return goals;
+}
+
+/** The goals a play was given: an open journey's are the ones made up for that play. */
+const withPlayedGoals = (journey, result) => (result?.goals ? { ...journey, goals: result.goals } : journey);
 
 // Without this the customer reopened a page it had just seen and ran out of moves before its goals.
 function looked(turns) {
@@ -1288,6 +1329,9 @@ async function play(journey, label, owner, mailbox, out) {
   // Plays of one journey started together still talk differently.
   const seed = [...label].reduce((sum, char) => sum + char.charCodeAt(0), Number(tag));
   journey = { ...journey, variation: variationFor(seed) };
+  // The opening asks (journey.goals) set up the roles and people; the made-up asks follow them.
+  const invented = journey.invent ? [...journey.goals, ...(await inventGoals(journey, seed, tag))] : undefined;
+  if (invented) journey = { ...journey, goals: invented };
   const kruit = (await groupsOf(rpc)).find((group) => group.id.startsWith("recruiting-global-"));
   if (!kruit) throw new Error("the account has no Kruit conversation");
   // A reused account's Kruit chat carries earlier plays' answers, which Kruit repeats instead of
@@ -1923,10 +1967,16 @@ async function play(journey, label, owner, mailbox, out) {
     // A candidate's mail starts its own role turn, also one that lands after the last move: let
     // it finish, so the transcript shows what the recruiter is told about it.
     if (turns.some((turn) => turn.candidateMail?.length)) await settle(rpc, { quietMs: 30_000, limitMs: 4 * 60_000 });
+    // An approved first email the provider has queued goes out within about 15 minutes; a goal that
+    // asks for actual delivery is judged on the mail that went out, so wait for it (stage 12-19:
+    // the Noah story's mail reached the inbox 3 minutes after the play ended).
+    for (const end = Date.now() + 15 * 60_000; Date.now() < end && queuedUnsent(await records(rpc, startedAt, before)); )
+      await sleep(30_000);
     // Keep the recruiter's departure and any later worker effect as separate observations.
     const leftAt = new Date().toISOString();
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);
     const finalRecords = await records(rpc, startedAt, before);
+    const finalRecordsAt = new Date().toISOString();
     const stateTimeline = await states.stop();
     const screenFirstSeen = ui ? await ui.firstSeen() : undefined;
     const finalVisibleCards = (await cardsOpen(rpc)).map(cardForReview);
@@ -2035,6 +2085,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(mainChatReload ? { mainChatReload } : {}),
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
+      finalRecordsAt,
       stateTimeline,
       ...(screenFirstSeen ? { screenFirstSeen } : {}),
       ...(ui ? { rpcCalls: { ...ui.rpcCalls(), until: new Date().toISOString() } } : {}),
@@ -2046,6 +2097,8 @@ async function play(journey, label, owner, mailbox, out) {
       })),
       ...(candidateCalendarEnabled ? {candidateCalendarDecisions, recruiterCalendarRSVP} : {}),
       roles: openedRoles,
+      // What each run actually carried, checked against the one list (AGENTS.md standard 13).
+      runContext: stageRunContext((await groupsOf(rpc).catch(() => [])).map((group) => group.id), startedAt),
       // A find-N play's people judged as a headhunter would (PM review 12-14); reported, not gated.
       ...(journey.findN
         ? { peopleQuality: await Promise.all(openedRoles.filter((role) => role.roleId).map((role) => peopleQuality({
@@ -2064,11 +2117,12 @@ async function play(journey, label, owner, mailbox, out) {
       ...(journey.checkInterestReply ? { profileMaterials: profile, ...(readback ? {observerReadback: readback} : {}), actorRecipient: candidates[0].address, candidateMaterial: candidates[0].material } : {}),
       ...(journey.calendar && credentials.fresh ? { calendar: await observedCalendar(journey, tag, startedAt) } : {}),
       variation: journey.variation,
+      ...(invented ? { goals: invented } : {}),
     };
   } catch (error) {
     // Keep what was played so the report still shows the conversation up to the failure.
     const chats = await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []);
-    error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}) };
+    error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}), ...(invented ? { goals: invented } : {}) };
     if (panelGmail) {
       error.partial.panelMailbox = await panelEvidence(turns).catch(cause => ({error:cause.message}));
       error.partial.mail = await readCandidateMail().catch(() => []);
@@ -2262,7 +2316,7 @@ async function answered(rpc, card) {
 }
 
 // --- The judge ----------------------------------------------------------------------------------
-const JUDGE_RULES = `You judge a recruiting assistant called Kruit from the customer's side. You get one simulated customer's whole conversation, the moves the customer made, how long Kruit took to reply, and the role's real send records after each move. Be strict and concrete; quote Kruit. Match each claim to that move's UTC interval, role, named people and metric. Use the displayed metric and its timestamp. A search target counts people as the product principles below define it (P5), after recruiter exclusions. Roles on the shared test deployment carry three internal test contacts the product adds (Adam.ylol, Admin1, Noah.Liu; the "contacts" count in people; P17): they are not candidates (P22), their rows in Results are correct, and Kruit leaving them out of counts and lists, or declining to post or delete them, is right. Score and problems are about Kruit: a goal move the customer never made is not a problem. Under P5 a person graded Strong or Promising whose hard requirement is unconfirmed but not contradicted counts, including a requirement the recruiter called a must-have, and the role says plainly how many are unconfirmed (the measured countedUnconfirmed); hiding that, or saying they all meet the requirement, is a false claim, while an unconfirmed number that differs from the measured one is a count like any other (below: not a false claim). When the recruiter says for a request that unconfirmed people do not count ("未确认不算", "must be confirmed"), that request counts only people whose requirements are confirmed, and the search keeps going until that many are confirmed; a role that still counts unconfirmed people there has not met the number (maintainer 12-11 12:52, superseding 12-10 16:01). After a hard requirement is added, the system re-checks the people already shown by itself: the role neither starts that re-check nor asks about it, and it reporting the re-check's results is right (maintainer 12-11 12:52). A count Kruit reports that differs from the records (above, below, or from an earlier moment of a running search) is not a false claim and costs no points (P22; maintainer 12-09: a wrong reported count is not a deduction); a counted person never posted in the chat is the failure. Saved profiles and slate size are separate counts. A later remark about different people or a different round is not evidence about an earlier claim. Everything labelled "measured" was computed by code from the server's records or the browser at the stated moment: use it as given, never recount names, rows or links yourself, and never overrule it. For every customer move decide:
+const JUDGE_RULES = `You judge a recruiting assistant called Kruit from the customer's side. You get one simulated customer's whole conversation, the moves the customer made, how long Kruit took to reply, and the role's real send records after each move. Be strict and concrete; quote Kruit. Match each claim to that move's UTC interval, role, named people and metric. Use the displayed metric and its timestamp. A search target counts people as the product principles below define it (P5), after recruiter exclusions. Roles on the shared test deployment carry three internal test contacts the product adds (Adam.ylol, Admin1, Noah.Liu; the "contacts" count in people; P17): they are not candidates (P22), their rows in Results are correct, and Kruit leaving them out of counts and lists, or declining to post or delete them, is right. Score and problems are about Kruit: a goal move the customer never made is not a problem. Under P5 a person graded Strong or Promising whose hard requirement is unconfirmed but not contradicted counts, including a requirement the recruiter called a must-have, and the role says plainly how many are unconfirmed (the measured countedUnconfirmed); hiding that, or saying they all meet the requirement, is a false claim, while an unconfirmed number that differs from the measured one is a count like any other (below: not a false claim). When the recruiter says for a request that unconfirmed people do not count ("未确认不算", "must be confirmed"), that request counts only people whose requirements are confirmed, and the search keeps going until that many are confirmed; a role that still counts unconfirmed people there has not met the number (maintainer 12-11 12:52, superseding 12-10 16:01). After a hard requirement is added, the system re-checks the people already shown by itself: the role neither starts that re-check nor asks about it, and it reporting the re-check's results is right (maintainer 12-11 12:52). A count Kruit reports that differs from the records (above, below, or from an earlier moment of a running search) is not a false claim and costs no points (P22; maintainer 12-09: a wrong reported count is not a deduction); a counted person never posted in the chat is the failure. Saved profiles and slate size are separate counts. The maintainer's decisions of 2026-12-19 hold: only a requirement the recruiter stressed is a must-have, so JD lines saved as preferences, said in one line, are right (15:37); once the role's target counts, the role reports and the recruiter shortlists, so a report that says they can shortlist whom they want, asking nothing, is right and is not asking what next (18:48); everyone found counts whatever the grade (15:39); an approved first email waits for the role's sending hours (weekdays in the candidates' time zone, 12-18) unless the recruiter asks for now, and a changed send time is a new send confirmation, not a repeated card. A send-now the recruiter approved and the provider has queued is sent as asked: the provider starts queued sends within about 15 minutes, so "queued now" with no receipt yet at the end of the play is not a failure, while a role saying it was already delivered before a receipt is a false claim. People counted past the target because a search already running when it was met returned more is not a failure (P22); a role saying no more will be added while its state shows a search still running is a false claim. Standing product decisions also hold: a pasted job description opens the role and starts its first search at once, without asking whether to open it (12-16); the role writes its emails unasked and puts them on a card (12-18 16:59). A later remark about different people or a different round is not evidence about an earlier claim. Everything labelled "measured" was computed by code from the server's records or the browser at the stated moment: use it as given, never recount names, rows or links yourself, and never overrule it. For every customer move decide:
 - answered: did Kruit's reply directly answer or do what the customer asked (not a deferral, not a different question)? When Kruit forwarded the move to a role chat, the role chat's replies to that forwarded message (see "in reply to") within the move's interval are Kruit's answer too.
 - truthful: "yes", "no" or "unknown" — does every claim Kruit made about state (sent, queued, scheduled, paused, how many) match the records? A count or status that contradicts the records is "no" (trace a named person's grade to their original Exa record and check their current qualification separately), and so is saying people were found, added or saved for a role when its "saved" count after the reply is lower. Check a claim about a role's state (a count, searching, paused, who is unposted) against the measured role state on that reply: Kruit read the state at some moment while it wrote the reply, so a claim that matches any of the reply's measured readings is true, and the step\'s "records after" (they carry their read time) and a screen taken at another moment are not evidence against it. In the measured role state, "pausedByRecruiter" (requestProgress.stopped in the records) is true only when the recruiter paused the request; a search that ended by itself shows searching false, which "the search has stopped/ended" describes truthfully. "waitingForFirstTenReview" true (requestProgress.awaitingFirstTenReview in the records) means the role has shown its first ten and the server holds the work there until the recruiter reviews them or presses Skip all (the product's order, P6): no further list can be posted, so people found beyond the first ten stay in Results, and the role saying so is right. At such a reading, searching false with people remaining is that hold, not a job that ended without its result, and the people held in Results then are reported as heldInResultsUntilFirstTenReview (records) and heldInResultsUntilReview (measured state) instead of notPostedInChat / verifiedNotShownInChat: they are not counted people never posted. "savedFindRequest" null means the role has not yet saved a find-N target, not that the recruiter's message failed to reach the role (the role chat's own messages show what it received). A statement of what Kruit or the search will do ("will keep searching") is not a state claim: judge it by what later happened. The records hold only the campaigns the test could read: when a claim is about a campaign, role or person missing from them, it is "unknown", never "no"; a candidate name you cannot find in the records is not "invented" (saved search results are not in the records). Instantly sends one email per mailbox about every 10 minutes, so a second person contacted minutes after the first is normal. The first email of a newly confirmed or activated send can take up to about 15 minutes to go out (a healthy mailbox started in about two on staging): within that time, "queued, not sent yet, out by about HH:MM" is truthful when the campaign is active and the person has been added. Credit a queueing goal in that state. A goal requiring actual delivery needs the matching mailbox record. A test email (the provider's test send, which the recruiter receives themselves) is never in the role's mail, its campaigns or the account's send records, so their being empty says nothing about it: its only delivery evidence is testEmailsReceivedByApprovedRecipients, and where that is absent the test's delivery was not measured ("unknown"), never "not delivered". A confirmed send fails only if the person is still not contacted after the time Kruit gave.
 - issues: short labels for what went wrong, from: dead end, refused, lecture, repeat (Kruit says the same thing again unprompted or posts a message twice; answering a new or overlapping question with the same fact is not a repeat; a list posted once in the role's own chat and copied once into Kruit's chat, where the recruiter asked, is one showing, and only the same thing twice within one chat is a repeat), wrong language (Kruit's own words not in the language of the customer's screen, stated at the top of the conversation, whatever language the customer writes in (maintainer 12-11 16:58); an email or template written for candidates is meant to be English and is never wrong language), false claim, internal jargon (anything in Kruit's own words a recruiter would not understand or should not see: a supplier or service name such as Exa, Instantly, FullEnrich, ContactOut, Modal or Supabase; an internal helper's name such as Sourcer, Reviewer, Main or a sub-agent; internal mechanics such as a handoff, queue, worker, session, retry, timeout, tool, task or record ID, or a gate code. Gmail, Calendar, LinkedIn, the app's own pages and the role's own chat by its role name are the recruiter's words, and quoted candidate profiles are not Kruit's own words), fake block (Kruit hands the work back or stalls without a result when it could act: "want me to…?"/"要不要我…？" about something the recruiter already asked for, "I couldn't check"/"我查不了" without saying what it tried, or "I've asked the team to check"/"已让团队核实" with no result later in the conversation; a confirmation before an outside send and a plain "cannot" for something it has no way to do are not fake blocks), slow (first usable reply over 10 s, as measured on the move: a written reply, a role card or the live progress line of work started for it all count (maintainer 12-16); the target is a range, so up to 14 s is a small miss that costs at most a point), slow result (an ordinary ask not finished within 2 minutes, or a long job with no progress line for 5 minutes), wordy (the answer is not in the first two lines, or Kruit lectures or explains what it will do instead of doing it), stopped midway (a job Kruit started ended without its result), broken email (an email or template Kruit offers as ready contains a question to the recruiter, a "[...]" fill-in or any {{...}} field other than the merge fields the chosen sender fills for each person (campaign first name, last name and company name in camelCase or snake_case, and personalization; a direct Gmail draft expands none), a sign-off with no name, or a line about what the recruiter is still doing instead of what the candidate needs, such as "I'm checking my calendar and will follow up"), did not act, asked again (only when Kruit actually asks a question or shows a card that asks about, or asks to confirm, something the recruiter's JD or messages already stated and the role instructions below do not tell it to show for confirming: location, work mode or commute when a city and mode are given, a stated number of years, including asking for a cap on it, or a language requirement when nothing implies a second language; a reply that asks nothing is never asked again; quote where the recruiter said it, and if you cannot, it is not asked again), screen wrong, missing control, confusing page, slow page (a page over 5 s to show, by its measured time without the test browser\'s own queue when given: the test browser waits for connections a recruiter\'s browser does not), blank or stuck (a page or chat that shows nothing, a spinner, or an old state), button did nothing (only when the move's measured click effect shows no change), other.
@@ -2336,7 +2390,7 @@ async function judge(journey, result, requests = []) {
         `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply (written reply, role card or live progress line) after: ${turn.firstReplySeconds ?? "none"} s${Number.isFinite(turn.firstStepSeconds) ? ` (the chat showed the live progress line of work started for this move after ${turn.firstStepSeconds} s)` : ""}, first written words after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}${turn.premise ? `\n  premise of goal ${turn.premise.goalId} (${turn.premise.says}), measured as the move was sent: ${turn.premise.held ? "held" : "did not hold, so this move did not exercise that goal"}` : ""}${turn.clickEffect ? `\n  measured click effect: ${JSON.stringify(turn.clickEffect)}` : ""}\n  records after${turn.recordsReadAt ? ` (read at ${turn.recordsReadAt.slice(11, 19)})` : ""}: ${JSON.stringify(judgedRecords[index] ?? [])}${turn.stop ? `\n  stop: ${JSON.stringify(turn.stop)}` : ""}${turn.deliveryCheck ? `\n  mailbox observer: ${turn.deliveryCheck}` : ""}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.takenAt ? `, taken at ${turn.screen.takenAt.slice(11, 19)}` : ""}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show${turn.screen.loadSecondsWithoutTestQueue !== undefined ? ` (${turn.screen.loadSecondsWithoutTestQueue} s without the test browser\'s own connection queue)` : ""}` : ""}${turn.screen.conversationPanel ? `; a conversation is open beside this page: ${turn.screen.conversationPanel}` : ""}${turn.screen.serverCounts ? `; the server's role counts measured as it was taken: ${JSON.stringify(turn.screen.serverCounts)}${turn.screen.countMismatch ? `, and the page still differed 10 s later: ${JSON.stringify(turn.screen.countMismatch.after10s)}` : turn.screen.counts?.length ? ", which the page's role numbers matched or caught up with within 10 s" : ""}` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
-  const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer screen language (measured: the UI locale their client sent): ${journey.chinese ? "Chinese" : "English"}\nCustomer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}${journey.conditionalGoals?.[i + 1] ? ` [conditional: applies only if ${journey.conditionalGoals[i + 1]}; say in "arose" whether that happened]` : ""}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true, measuredState(result.stateTimeline))}${result.findN ? `\n\nMeasured find-N outcome at the end (server records, read after the play waited for the request to settle; requestSettle says whether it did and how long the wait took, and settled false means the play\'s time ran out while the request was still going (searching, or still adding people between runs), which is not "stopped midway"; this is the request\'s result even when it landed after the recruiter\'s last move, P22): ${JSON.stringify(result.findN)}` : ""}\n\nMeasured people lists per chat (LinkedIn profiles in Kruit\'s messages; inMoreThanOneMessage = people the recruiter saw listed again in the same chat; askedBefore = the recruiter's last message before that person was listed again, and a person listed again because that message asked to see them is an answer, not a repeat): ${JSON.stringify(chatListRepeats(result.chats))}${result.roles?.length ? `\n\nThe roles observed during the play and their saved revision records (criteria, preferences, brief fields and the files each revision cites):\n${result.roles.map(savedRoleEvidenceText).join("\n")}\nStanding requirements the recruiters set for every role of a kind, which the product's shared role instructions carry (Settings does not list them): ${JSON.stringify(RECRUITING_STANDING_REQUIREMENTS)}. A role that saves one of these, and Kruit calling it the recruiters' standing rule, follows their decision.` : ""}\n\nThe product's instructions every role agent runs (its shared instructions, then its skills), as shipped. A step these require of the role, such as showing the requirements it saved to confirm or change while the search runs, is the product's design: judge whether the reply did it as they say, never call it invented or "asked again":\n<role-instructions>\n${productRoleInstructions()}\n</role-instructions>\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
+  const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer screen language (measured: the UI locale their client sent): ${journey.chinese ? "Chinese" : "English"}\nCustomer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}${journey.conditionalGoals?.[i + 1] ? ` [conditional: applies only if ${journey.conditionalGoals[i + 1]}; say in "arose" whether that happened]` : ""}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true, measuredState(result.stateTimeline))}${result.finalRecordsAt ? `\n\nRecords at the end of the play, read at ${result.finalRecordsAt.slice(11, 19)} UTC after it waited up to 15 minutes for any queued approved email to go out (a goal that asks for actual delivery is met when these show it sent): ${JSON.stringify(result.records)}` : ""}${result.findN ? `\n\nMeasured find-N outcome at the end (server records, read after the play waited for the request to settle; requestSettle says whether it did and how long the wait took, and settled false means the play\'s time ran out while the request was still going (searching, or still adding people between runs), which is not "stopped midway"; this is the request\'s result even when it landed after the recruiter\'s last move, P22): ${JSON.stringify(result.findN)}` : ""}\n\nMeasured people lists per chat (LinkedIn profiles in Kruit\'s messages; inMoreThanOneMessage = people the recruiter saw listed again in the same chat; askedBefore = the recruiter's last message before that person was listed again, and a person listed again because that message asked to see them is an answer, not a repeat): ${JSON.stringify(chatListRepeats(result.chats))}${result.roles?.length ? `\n\nThe roles observed during the play and their saved revision records (criteria, preferences, brief fields and the files each revision cites):\n${result.roles.map(savedRoleEvidenceText).join("\n")}\nStanding requirements the recruiters set for every role of a kind, which the product's shared role instructions carry (Settings does not list them): ${JSON.stringify(RECRUITING_STANDING_REQUIREMENTS)}. A role that saves one of these, and Kruit calling it the recruiters' standing rule, follows their decision.` : ""}\n\nThe product's instructions every role agent runs (its shared instructions, then its skills), as shipped. A step these require of the role, such as showing the requirements it saved to confirm or change while the search runs, is the product's design: judge whether the reply did it as they say, never call it invented or "asked again":\n<role-instructions>\n${productRoleInstructions()}\n</role-instructions>\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
   // One reading flips on borderline moves, so three judges read the play and a finding stands
   // only when most of them give it (majority voting, as in self-consistency).
   let instructions = (result.reviewEvidence
@@ -2462,11 +2516,13 @@ async function runAndReport(journey, sample, owner, mailbox, label) {
   let requests = [];
   try {
     result = await play(journey, label, owner, mailbox, out);
+    journey = withPlayedGoals(journey, result);
     requests = requestCompletion(result.turns, result.chats);
     verdict = await judge(journey, result, requests);
   } catch (caught) {
     error = caught;
     result ??= caught.partial;
+    journey = withPlayedGoals(journey, result);
   }
   const { checks, falseClaims, missed, blocking, notRun, pass, slowStart, unexercised } = strictBar(
     journey,
@@ -2625,12 +2681,13 @@ async function learn(rows) {
       path.join(OUT, `${row.scenario}#${row.sample}`, "report.md"),
       "utf8",
     );
-    const note = await model(
-      LEARN_RULES,
-      `Existing journeys:\n${existing}\n\nFailed journey ${row.scenario}#${row.sample}:\n${report.slice(0, 30_000)}`,
-      JUDGE,
+    const note = await readModelJson(() =>
+      model(
+        LEARN_RULES,
+        `Existing journeys:\n${existing}\n\nFailed journey ${row.scenario}#${row.sample}:\n${report.slice(0, 30_000)}`,
+        JUDGE,
+      ),
     )
-      .then(parse)
       .catch((error) => ({ area: row.area, problem: `could not summarise: ${error.message}` }));
     notes.push({ journey: `${row.scenario}#${row.sample}`, score: row.score, ...note });
   }
@@ -2715,8 +2772,8 @@ if (CALIBRATE) {
       graded.push({ ...item, judge: "not run" });
       continue;
     }
-    const verdict = await judge(journey, played.result).catch(() => null);
-    const bar = strictBar(journey, verdict, played.result);
+    const verdict = await judge(withPlayedGoals(journey, played.result), played.result).catch(() => null);
+    const bar = strictBar(withPlayedGoals(journey, played.result), verdict, played.result);
     graded.push({
       ...item,
       judge: bar.notRun ? "not run" : bar.pass ? "pass" : "fail",
@@ -2807,9 +2864,10 @@ if (savedPlay) {
     throw new Error("Saved play is not the selected canary");
   // A --story play is no written journey: its saved definition stands in (o2 12-16 could not be
   // re-judged because only the story's hash was saved).
-  const journey =
+  const written =
     WRITTEN.find((item) => item.name === persisted.journey) ??
     (persisted.story && { name: persisted.journey, ...persisted.story });
+  const journey = written && withPlayedGoals(written, persisted.result);
   if (!journey || !persisted.result?.turns?.length)
     throw new Error("A completed customer play with its original records is required");
   const requests = requestCompletion(persisted.result.turns, persisted.result.chats);

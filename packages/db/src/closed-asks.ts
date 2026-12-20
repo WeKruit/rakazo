@@ -80,9 +80,15 @@ function waitedOn(block: MessageBlock): boolean {
 export async function answerHeldOpenQuestions(
   prisma: Pick<PrismaClient, "$transaction">,
   key: { spaceId: string; threadId: string },
-  input: { cardIds: readonly string[]; messageId: string },
+  input: {
+    cardIds: readonly string[];
+    messageId: string;
+    /** Cards the agent says the recruiter moved past or settled otherwise: they close as expired. */
+    superseded?: readonly string[];
+  },
 ): Promise<number | null> {
-  if (!input.cardIds.length) return null;
+  const superseded = new Set((input.superseded ?? []).filter((id) => !input.cardIds.includes(id)));
+  if (!input.cardIds.length && !superseded.size) return null;
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR NO KEY UPDATE`;
     const typed = await tx.message.findFirst({
@@ -95,10 +101,10 @@ export async function answerHeldOpenQuestions(
           .flatMap((block) => (block.kind === "text" && block.text.trim() ? [block.text.trim()] : []))
           .join("\n\n")
       : "";
-    if (!text) return null;
+    if (!text && !superseded.size) return null;
     const cards = await tx.message.findMany({
       where: {
-        id: { in: [...input.cardIds] },
+        id: { in: [...input.cardIds, ...superseded] },
         threadId: key.threadId,
         role: "bot",
         blocks: { array_contains: [{ kind: "ask", heldOpen: true, status: "pending" }] },
@@ -112,6 +118,11 @@ export async function answerHeldOpenQuestions(
       let changed = false;
       const blocks: MessageBlock[] = parsed.data.map((block) => {
         if (block.kind !== "ask" || !block.heldOpen || !isOpenAskBlock(block)) return block;
+        if (superseded.has(card.id)) {
+          changed = true;
+          return { ...block, status: "expired" as const };
+        }
+        if (!text) return block;
         const answer = closedAskAnswer(block, text);
         if (!answer) return block;
         changed = true;
