@@ -313,7 +313,24 @@ describePostgres("account plans (PostgreSQL)", () => {
       where: { email: { in: [`idle-${suffix}`, `busy-${suffix}`] } },
       data: { claimedAt: old },
     });
+    // The idle account had adopted it as its sender, with a setup receipt.
+    const thread = await prisma.thread.findFirstOrThrow({ where: { spaceId, userId } });
+    const run = await prisma.run.create({
+      data: { spaceId, botId: thread.botId!, threadId: thread.id, userId, status: "completed", trigger: "user" },
+    });
+    const receipt = await prisma.externalEffect.create({
+      data: { spaceId, runId: run.id, kind: "instantly_sender_account", status: "completed",
+        idempotencyKey: `instantly-sender-mailbox:idle-${suffix}`, request: {} },
+    });
+    await prisma.recruitingSendingMailbox.create({
+      data: { id: receipt.id, email: `idle-${suffix}`, spaceId, userId: idleId,
+        displayName: "Idle", domain: "x.test", createdAt: old },
+    });
     expect((await db.claimPoolMailbox(prisma, newId, null))?.email).toBe(`idle-${suffix}`);
+    expect(await prisma.recruitingSendingMailbox.findUnique({ where: { email: `idle-${suffix}` } })).toBeNull();
+    expect(
+      await prisma.externalEffect.findUnique({ where: { idempotencyKey: `instantly-sender-mailbox:idle-${suffix}` } }),
+    ).toBeNull();
     const busy = await prisma.sendingMailboxAssignment.findUnique({ where: { email: `busy-${suffix}` } });
     expect(busy?.userId).toBe(busyId);
     expect(await db.claimPoolMailbox(prisma, newId, null)).toBeNull();
