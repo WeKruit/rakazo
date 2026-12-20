@@ -6617,6 +6617,35 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(read.ownFollowUps).toEqual([{ email: "abe@x.test", emails: [2] }]);
       });
 
+      it("gives a person their own follow-up subject where the role's follow-up has one", async () => {
+        // op-set 12-20: Leo's own first email said remote, his follow-ups kept "Seattle (hybrid)".
+        const { f } = await roleWithSixteen();
+        f.state.campaign.sequences = [
+          {
+            steps: [
+              { delay: 3, variants: [{ subject: "Hi", body: "<p>Hi {{firstName}}</p>" }] },
+              { delay: 0, variants: [{ subject: "Last call: Hi", body: "<p>Last note</p>" }] },
+            ],
+          },
+        ];
+        f.result(await f.run("ensure_role_campaign", {
+          steps: [{ subject: "Last call: Remote", body: "Last note, {{firstName}}. Fully remote." }],
+          recipients: ["Abe Stone"],
+          step_number: 2,
+        }));
+        const leadWrites = patches(f).filter((r) => r.path.startsWith("/api/v2/leads/"));
+        expect(leadWrites[0]!.body).toEqual({
+          custom_variables: { rk_body_2: "Last note, Abe. Fully remote.", rk_subject_2: "Last call: Remote" },
+        });
+        expect(leadWrites[1]!.body).toEqual({
+          custom_variables: { rk_body_2: "Last note", rk_subject_2: "Last call: Hi" },
+        });
+        expect(JSON.stringify(f.state.campaign.sequences)).toContain("{{rk_subject_2}}");
+        const read = f.result(await f.run("get_campaign", { campaign_id: f.state.campaign.id }));
+        expect(JSON.stringify(read.sequences)).toContain("Last call: Hi");
+        expect(JSON.stringify(read.sequences)).not.toContain("{{rk_subject_2}}");
+      });
+
       it("adds a person waiting for a sending campaign with exactly their own email", async () => {
         const { f } = await roleWithSixteen();
         await saveForAbe(f);
