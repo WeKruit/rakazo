@@ -54,17 +54,19 @@ async function assertPageFacts(page: Page, view: string) {
 }
 
 async function newRole(page: Page, title: string) {
+  const from = page.url();
   await page
     .getByTestId("recruiting-navigation")
     .getByRole("button", { name: "New role", exact: true })
     .click();
-  await expect(page.getByRole("textbox", { name: "Job description", exact: true })).toBeVisible();
-  await page
-    .getByRole("textbox", { name: "Job description", exact: true })
-    .fill(
-      `We are hiring a ${title} in Chicago. Five years of experience. English required. Client approved the interview shortlist.`,
-    );
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  // New role opens the role's own empty conversation; the first message there is the job.
+  await expect.poll(() => page.url()).not.toBe(from);
+  await expect(page).toHaveURL(/\/app\/g\/[^/?]+\?view=conversation$/);
+  const composer = page.locator("main").getByRole("combobox", { name: /^Message/ });
+  await composer.fill(
+    `We are hiring a ${title} in Chicago. Five years of experience. English required. Client approved the interview shortlist.`,
+  );
+  await page.locator("main").getByRole("button", { name: "Send", exact: true }).click();
   await expect
     .poll(async () => (await overview(page)).roles.some((role) => role.title === title), {
       timeout: 45000,

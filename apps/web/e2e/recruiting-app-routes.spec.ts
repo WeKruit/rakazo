@@ -576,7 +576,7 @@ for (const inRole of [false, true]) {
   });
 }
 
-for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
+for (const entry of ["drawer", "sidebar", "leave"] as const) {
   test(`opens only this phone's new role in its full conversation (${entry})`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const deliveredRole: { current?: { id: string; name: string } } = {};
@@ -598,9 +598,9 @@ for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
     let release!: () => void;
     const deliver = new Promise<void>(resolve => { release = resolve; });
     let sent: { groupId: string; clientNonce: string } | undefined;
-    await page.route(entry === "new-role form" ? "**/rpc/threads/followUp" : "**/rpc/threads/send", route => {
+    await page.route("**/rpc/threads/send", route => {
       sent = route.request().postDataJSON().json;
-      return route.fulfill({ json: { json: entry === "new-role form" ? { ok: true } : { seq: 2, runId: null } } });
+      return route.fulfill({ json: { json: { seq: 2, runId: null } } });
     });
     await page.route("**/rpc/threads/subscribe", async route => {
       const query = route.request().postDataJSON().json;
@@ -621,28 +621,22 @@ for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
     });
     await page.goto(`/app/g/${appGroupId}?view=contacts`);
     let chat: Locator;
-    if (entry === "sidebar" || entry === "new-role form") {
+    if (entry === "sidebar") {
       await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
       const kruitLink = page.getByRole("link", { name: "Kruit", exact: true });
       await expect(kruitLink).toHaveAttribute("href", `/app/g/${home}?view=conversation`);
-      if (entry === "new-role form") {
-        await page.getByRole("button", { name: "New role", exact: true }).first().click();
-        await page.getByRole("textbox", { name: "Job description" }).fill("Open a new synthetic role.");
-        await page.getByRole("button", { name: "Continue", exact: true }).click();
-      } else await kruitLink.click();
+      await kruitLink.click();
       chat = page.locator("main");
     } else {
       await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
       chat = page.locator("[data-stacked-conversation-panel]");
     }
     await expect(chat.getByText(title, { exact: true }).first()).toBeVisible();
-    if (entry !== "new-role form") {
-      const input = entry === "sidebar"
-        ? chat.getByRole("combobox", { name: "Message Kruit", exact: true })
-        : chat.getByRole("textbox", { name: "Message", exact: true });
-      await input.fill("Open a new synthetic role.");
-      await chat.getByRole("button", { name: "Send", exact: true }).click();
-    }
+    const input = entry === "sidebar"
+      ? chat.getByRole("combobox", { name: "Message Kruit", exact: true })
+      : chat.getByRole("textbox", { name: "Message", exact: true });
+    await input.fill("Open a new synthetic role.");
+    await chat.getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => sent?.groupId).toBe(home);
     if (entry === "leave") {
       await chat.getByRole("button", { name: "Back", exact: true }).click();
@@ -665,7 +659,7 @@ for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
   });
 }
 
-for (const surface of ["role", "drawer", "new-role form"] as const) {
+for (const surface of ["role", "drawer"] as const) {
   test(`keeps the mobile conversation visible throughout a delayed PDF send (${surface})`, async ({
     page,
   }) => {
@@ -723,16 +717,11 @@ for (const surface of ["role", "drawer", "new-role form"] as const) {
       await gates[0]!.wait;
       await route.fulfill({ json: { json: { id: "persisted-pdf" } } });
     });
-    await page.route(
-      surface === "new-role form" ? "**/rpc/threads/followUp" : "**/rpc/threads/send",
-      async (route) => {
-        nonce = route.request().postDataJSON().json.clientNonce;
-        await gates[1]!.wait;
-        await route.fulfill({
-          json: { json: surface === "new-role form" ? { ok: true } : { seq: 1, runId: null } },
-        });
-      },
-    );
+    await page.route("**/rpc/threads/send", async (route) => {
+      nonce = route.request().postDataJSON().json.clientNonce;
+      await gates[1]!.wait;
+      await route.fulfill({ json: { json: { seq: 1, runId: null } } });
+    });
     await page.route("**/rpc/threads/subscribe", async (route) => {
       const query = route.request().postDataJSON().json;
       if (query.groupId !== groupId || query.cursor >= 14) return route.fallback();
@@ -791,34 +780,17 @@ for (const surface of ["role", "drawer", "new-role form"] as const) {
       await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
       chat = page.locator("[data-stacked-conversation-panel]");
     }
-    if (surface === "new-role form") {
-      await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
-      await page.getByRole("button", { name: "New role", exact: true }).first().click();
-      await page.getByRole("textbox", { name: "Job description" }).fill("Open the attached role.");
-    }
-    const form = surface === "new-role form" ? page : chat;
     const chooser = page.waitForEvent("filechooser");
-    await form
-      .getByRole("button", {
-        name: surface === "new-role form" ? "Attach file or screenshot" : "Attach file",
-        exact: true,
-      })
-      .last()
-      .click();
+    await chat.getByRole("button", { name: "Attach file", exact: true }).last().click();
     await (await chooser).setFiles(filePath);
-    await form
-      .getByRole("button", { name: surface === "new-role form" ? "Continue" : "Send", exact: true })
-      .last()
-      .click();
+    await chat.getByRole("button", { name: "Send", exact: true }).last().click();
     const status = chat.getByText(/^(Thinking…|Queued)$/).last();
     await expect(status).toBeVisible();
-    if (surface !== "new-role form")
-      await expect(chat.locator('[data-message-id^="pending:"]').getByText(name)).toBeVisible();
+    await expect(chat.locator('[data-message-id^="pending:"]').getByText(name)).toBeVisible();
     gates[0]!.release();
     await expect.poll(() => Boolean(nonce)).toBe(true);
     await expect(status).toBeVisible();
     // A committed input is already in threads.get even when realtime notification is delayed.
-    if (surface === "new-role form") cursor = 11;
     gates[1]!.release();
     await expect(status).toBeVisible();
     gates[2]!.release();
