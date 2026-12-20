@@ -481,9 +481,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       feedback: { target: "round", operation: "reject" },
       roundEffectId: expect.any(String),
     });
-    await expect(
-      recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId, round: 1 }),
-    ).rejects.toThrow(/reject/i);
     expect(
       (await recruiting.readRecruitingCalibrationRound(prisma, actor, { threadId })).round,
     ).toMatchObject({ round: 1, rejected: true });

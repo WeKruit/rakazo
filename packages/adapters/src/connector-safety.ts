@@ -107,6 +107,9 @@ export const PATH_REFUSAL_NOTE =
 
 /** What the agent reads when a call is refused for its scope: the server's reason, then the way on. */
 export function scopeRefusal(error: Error): string {
-  const reason = error.message && error.message !== "Resource not found" ? error.message : "";
+  const reason =
+    error.message && error.message !== "Resource not found"
+      ? error.message
+      : "Not found: an id in this call does not exist in this account's reach, was removed, or belongs to another account";
   return `${reason ? `${reason.replace(/[.\s]+$/, "")}. ` : ""}${PATH_REFUSAL_NOTE}`;
 }

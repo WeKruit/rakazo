@@ -330,6 +330,7 @@ describe("native recruiting feedback records", () => {
           operation: "resume",
           source: expect.objectContaining({ messageId: newer.id }),
         }),
+        removedAt: null,
       },
     });
     f.tx.recruitingCandidate.findMany.mockResolvedValue([

@@ -2808,7 +2808,7 @@ async function addSavedRecipients(
   const stopped = candidates.filter((c) => out.onHoldOrPassed.includes(c.candidate_key));
   if (stopped.length)
     throw new Error(
-      `Nothing was saved: ${stopped.map((c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email).join(", ")} is on hold or passed for this role, or the recruiter asked that they not be contacted again.`,
+      `${stopped.map((c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email).join(", ")} was not added: on hold or passed for this role, or the recruiter asked that they not be contacted again (recruiting_feedback resume puts a held or passed person back). ${candidates.length > stopped.length ? "The others named were added to the sending list; " : ""}no own email was saved and nothing was sent.`,
     );
   return candidates.map((c) => c.email!);
 }
@@ -3529,6 +3529,7 @@ async function sendCampaign(
     campaignId,
     emails: plan.recipients.map((person) => person.email),
   });
+  // allowed-gate: send-confirmation — the send card lists them and its confirmation sets resend.
   if (elsewhere.size && input.resend !== true)
     throw new Error(
       `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's roles, which is sending or has sent.`,

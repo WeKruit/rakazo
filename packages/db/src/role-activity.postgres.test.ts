@@ -551,7 +551,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       progress: { unconfirmedSearch: true, counted: 0, target: 10 },
     });
     await expect(roleDiscoveryGate(prisma, { ...actor, roleId: role.roleId })).rejects.toThrow(
-      "no confirmed provider receipt",
+      "never confirmed by the search service",
     );
     const groups = await createGroupRepos(prisma).listGroups({
       ...actor,
@@ -693,7 +693,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     await approved();
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 1, maxPeople: 1 });
     await qualify(scope.roleId, "b");
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("complete");
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 0 });
     const second = await target(role, 2, 2);
     expect(second).toMatchObject({ counted: 0, target: 2 });
     expect(second.requestId).not.toBe(req.requestId);
@@ -1125,14 +1125,17 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     expect(await prisma.message.count({ where: { threadId: key.threadId, role: "user" } })).toBe(2);
   });
 
-  it("uses unshown verified inventory first and respects the account limit but not a model run's own limit", async () => {
+  it("runs the agent's search beside saved people, and respects the account limit but not a model run's own limit", async () => {
     const role = await openRole("Bounded spend");
     const scope = { ...actor, roleId: role.roleId };
     const request = await target(role, 1, 2);
     await qualify(scope.roleId, "saved");
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 2, maxPeople: 2 });
     for (let i = 1; i < 10; i++) await qualify(scope.roleId, `calibration-${i}`);
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("enough to complete the first 10");
+    // Saved people not yet shown no longer refuse a search the agent starts; they come back as a fact.
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({
+      savedFacts: { savedNotYetShown: expect.any(Number) },
+    });
     await prisma.recruitingCalibrationRound.create({
       data: {
         roleId: scope.roleId,
@@ -1142,7 +1145,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
         effectId: `spend-${role.roleId}`,
       },
     });
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("Use the saved people");
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 1 });
     await prisma.externalEffect.create({
       data: {
         spaceId,
