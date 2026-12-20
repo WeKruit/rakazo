@@ -7426,3 +7426,11 @@ msgstr "上传文件"
 #: src/pages/shell/StackedConversation.tsx
 msgid "Ask Kruit about any of your roles here, or paste another job description to open a new one."
 msgstr "可以在这里问 Kruit 任何岗位的情况，或贴入另一份职位描述来开新岗位。"
+
+#: src/pages/recruiting/InterviewTab.tsx
+msgid "No interviews yet."
+msgstr "还没有面试。"
+
+#: src/pages/recruiting/HomeDashboard.tsx
+msgid "No roles yet. Paste a job description in Kruit to start one."
+msgstr "还没有岗位。在 Kruit 里贴一个职位描述就能开始。"
