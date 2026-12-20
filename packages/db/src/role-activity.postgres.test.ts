@@ -577,7 +577,8 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     });
     const [activity] = await readRoleActivity(prisma, actor, { threadId: role.threadId });
     expect(activity).toMatchObject({ search: null, progress: { activeSearchRunId: null } });
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("in flight");
+    // A running search never blocks another (maintainer 12-20).
+    await expect(roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 10 });
   });
 
   it("lets a search for changed hard requirements start while the earlier one runs on", async () => {
@@ -611,7 +612,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       },
       data: { activeSearchKey: key },
     });
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("in flight");
+    await expect(roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 10 });
     const revision = await prisma.recruitingRoleRevision.create({
       data: {
         id: `rev-change-${role.roleId}`,
@@ -999,9 +1000,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     });
     await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, resume, { resume: true }));
     expect(await recoverable()).toEqual([{ threadId: role.threadId, botId, agentRunId: runId }]);
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow(
-      /in flight|already running|already.*search|in progress/i,
-    );
+    await expect(roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 10 });
     // The collector closes this same countdown when it reads the terminal provider response.
     expect(
       (

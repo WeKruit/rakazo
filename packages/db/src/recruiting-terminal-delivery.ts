@@ -124,12 +124,11 @@ export async function canSaveTerminalResult(
   const current = await tx.recruitingSearchRequest.findFirst({
     where: { roleId: role.id },
     orderBy: { sourceSeq: "desc" },
-    select: { sourceMessageId: true, stoppedAt: true, activeSearchKey: true },
+    select: { sourceMessageId: true, stoppedAt: true },
   });
   return (
     current?.sourceMessageId === observed.requestId &&
-    !current.stoppedAt &&
-    (observed.recheck || current.activeSearchKey === observed.creationKey)
+    !current.stoppedAt
   );
 }
 
