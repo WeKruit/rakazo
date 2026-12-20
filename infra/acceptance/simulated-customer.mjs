@@ -34,6 +34,7 @@ import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // its strict review on this run, including when no graduation history was supplied.
 
 import { spawn } from "node:child_process";
+import os from "node:os";
 import { isolatedStage } from "./account-isolation-checks.mjs";
 import { releaseAccountCleanup, releaseFixtureLabel, releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
@@ -45,12 +46,14 @@ import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailbo
 import { independentQuestions } from "./independent-questions.mjs";
 import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { peopleQuality } from "./people-quality.mjs";
-import { createHash, randomInt } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { recruiterActionRules, recruiterObservation, reopenSubmittedMailProfile } from "./fixtures/mail-observation.mjs";
 import { readModelJson } from "./model-json.mjs";
 import path from "node:path";
 import { newRoleGroups, prepareTemplateRole, verifyPreparedRole } from "./fixtures/template-role.mjs";
+import { cleanupOwned, createOwned, rememberCreated } from "./owned-cleanup.mjs";
+import { resourceKey, samplePlan, schedulePlays } from "./play-scheduler.mjs";
 import {
   initialRoleProblem,
   brokenTools,
@@ -99,7 +102,6 @@ import {
   send,
   settle,
   sleep,
-  stopAll,
   transcripts,
   unfollowAll,
   watchFrom,
@@ -1138,6 +1140,14 @@ async function play(journey, label, owner, mailbox, out) {
   }
   if (journey.checkInterestReply) await outreachMail();
   const user = client();
+  const owned = createOwned(label);
+  let ownedMark = 0;
+  const rawRpc = user.rpc.bind(user);
+  user.rpc = async (route, input) => {
+    const result = await rawRpc(route, input);
+    rememberCreated(owned, route, result);
+    return result;
+  };
   let credentials = mailbox;
   let verifyModel;
   if (SHARED[journey.account]) credentials = SHARED[journey.account];
@@ -1152,9 +1162,7 @@ async function play(journey, label, owner, mailbox, out) {
     if (journey.account !== "realCalendar") {
       // Waiting for a reused account to go quiet watches only its working chats, not every role.
       watchFrom(user.rpc, Date.now());
-      await stopAll(user.rpc);
       await settle(user.rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
-      await closeStaleCards(user.rpc, label);
     }
     // Roles earlier plays of this journey left behind (idle an hour, so not a play running now).
     // Journeys whose candidate is the one stage test mailbox share that address, so a role any of
@@ -1214,6 +1222,7 @@ async function play(journey, label, owner, mailbox, out) {
   const groupsBefore = new Set(initialGroups.map((group) => group.id));
   // Archived roles the account already had are not roles this play opened.
   if (initialRole) for (const id of await newRoleGroups(rpc, groupsBefore)) groupsBefore.add(id);
+  ownedMark = owned.ids.groups.length;
   const restored = journey.account === "restored" ? initialGroups.find(group =>
     group.id === process.env.RAKAZO_RESTORED_GROUP && group.id.startsWith("role-")) : undefined;
   if (journey.account === "restored" && !restored) throw new Error("The authenticated recruiter cannot open the restored role");
@@ -2163,7 +2172,19 @@ async function play(journey, label, owner, mailbox, out) {
   } finally {
     if (reporting) await reporting.finish();
     await ui?.close();
-    if (!restored) await stopAll(rpc).catch((error) => log(`${label}: stop failed: ${error.message}`));
+    if (!restored) {
+      const made = owned.ids.groups.slice(ownedMark);
+      await cleanupOwned(
+        {
+          owner: label,
+          ids: { users: [], workspaces: [], roles: [], threads: [], runs: [], outbound: [], groups: made, cards: [] },
+        },
+        {
+          holder: label,
+          stopGroup: (id) => rpc("threads/stop", { groupId: id, scope: "all" }).catch(() => undefined),
+        },
+      ).catch((error) => log(`${label}: stop failed: ${error.message}`));
+    }
     await states.stop();
     unfollowAll(rpc);
     // A reused account keeps every role a play opens, so the next play would start among them:
@@ -2175,9 +2196,7 @@ async function play(journey, label, owner, mailbox, out) {
     // asked for that (round AE: the rows behind a veto were gone before anyone could check them).
     let cleanup;
     if (journey.account && !credentials.fresh) {
-      const made = (await groupsOf(rpc).catch(() => []))
-        .filter((group) => !groupsBefore.has(group.id))
-        .map((group) => group.id);
+      const made = owned.ids.groups.slice(ownedMark);
       cleanup = async () => { if (made.length) await removeRoles(credentials, made, label); };
     } else
       cleanup = () => user.deleteAccount(...credentials).catch((error) =>
@@ -2859,14 +2878,18 @@ for (const journey of JOURNEYS.filter(
   log(`skipping ${journey.name}: set ${missing(journey).join(", ")}`);
 const SAMPLES = Number(option("--samples", "2"));
 const CONCURRENCY = Number(option("--concurrency", "6"));
-// Mailbox samples take turns on the fixture; a shared fixture account (the batch copy, the
-// onboarded account) plays once, since its plays cannot run side by side.
-const plays = selected.flatMap((journey) =>
-  Array.from({ length: SHARED[journey.account] ? 1 : SAMPLES }, (_, index) => ({
+const LOCAL = args.includes("--local") || process.env.RAKAZO_LOCAL === "1";
+// A shared fixture account cannot host independent samples. Say so. Every other journey keeps
+// the requested sample count.
+const plays = selected.flatMap((journey) => {
+  const plan = samplePlan({ requested: SAMPLES, sharedFixture: Boolean(SHARED[journey.account]) });
+  if (plan.note) log(`${journey.name}: ${plan.note}`);
+  return Array.from({ length: plan.count }, (_, index) => ({
     journey,
     sample: index + 1,
-  })),
-);
+    required: plan.count,
+  }));
+});
 if (ISOLATED_STAGE) {
   const { requireIsolatedStagePlay } = await import("./fixtures/stage-model-enrollment.mjs");
   requireIsolatedStagePlay({ plays, ui: UI, keepData: KEEP_DATA, paid: PAID, gate: GATE });
@@ -2927,7 +2950,7 @@ await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
 if (!isolatedStage(process.env)) await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
-if (!MAILBOXES.length && !FRESH_SENDER) {
+if ((LOCAL || !MAILBOXES.length) && !FRESH_SENDER) {
   const emulated = await fetch(`${BASE}/__e2e/outreach`).then(
     (response) => response.ok,
     () => false,
@@ -2990,8 +3013,6 @@ if (privateMailObservation) {
   await closeBrowser();
   process.exit(checks.length ? 1 : 0);
 }
-// A shared fixture account has one main chat, so its journeys play one after another.
-const turnOf = {};
 const rows = [];
 let next = 0;
 // The gate first plays one journey that opens a role through the hand-off, after smoke (regression
@@ -3006,22 +3027,27 @@ if (canary) {
   if (failure) gateStopped = `the first journey (${canary.journey.name}) ${failure}`;
   if (gateStopped) log(`gate stopped: ${gateStopped}`);
 }
-await Promise.all(
-  Array.from({ length: Math.min(CONCURRENCY, plays.length) }, async () => {
-    while (next < plays.length && !gateStopped) {
-      const { journey, sample } = plays[next++];
-      if (SHARED[journey.account]) {
-        const play = (turnOf[journey.account] ?? Promise.resolve()).then(() =>
-          runOne(journey, sample, owner),
-        );
-        turnOf[journey.account] = play.catch(() => undefined);
-        rows.push(await play);
-        continue;
-      }
-      if (journey.account !== "mailbox") {
-        rows.push(await runOne(journey, sample, owner));
-        continue;
-      }
+if (!gateStopped && plays.length) {
+  const host = new URL(BASE).host;
+  const leaseDir = process.env.RAKAZO_LEASE_DIR ?? path.join(os.tmpdir(), "rakazo-resource-leases");
+  const runOwner = process.env.RAKAZO_RUN_OWNER ?? randomUUID();
+  const scheduled = plays.map((play) => {
+    const shared = SHARED[play.journey.account];
+    const fixedMailbox = play.journey.account === "mailbox" && !FRESH_SENDER;
+    return {
+      id: `${play.journey.name}#${play.sample}`,
+      play,
+      resources: shared ? [resourceKey(host, "account", shared[0])] : [],
+      anyOf: fixedMailbox ? MAILBOXES.map((pair) => resourceKey(host, "mailbox", pair[0])) : [],
+    };
+  });
+  const ran = await schedulePlays(scheduled, {
+    workers: Math.min(CONCURRENCY, plays.length),
+    leaseDir,
+    owner: runOwner,
+    run: async (task) => {
+      const { journey, sample } = task.play;
+      if (journey.account !== "mailbox") return runOne(journey, sample, owner);
       const personalGmail = journey.isolatedPersonalGmail ||
         (journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1");
       if (journey.isolatedPersonalGmail) {
@@ -3032,15 +3058,17 @@ await Promise.all(
             (await proof.json()).transport !== "in-process mail emulator")
           throw new Error("The isolated personal Gmail journey requires a confirmed emulated mailbox.");
       }
-      const mailbox = personalGmail ? await freshMailbox("own_gmail") : await takeMailbox();
-      try {
-        rows.push(await runOne(journey, sample, owner, mailbox));
-      } finally {
-        if (!personalGmail) giveBack(mailbox);
-      }
-    }
-  }),
-);
+      const mailbox = personalGmail
+        ? await freshMailbox("own_gmail")
+        : FRESH_SENDER
+          ? await freshMailbox()
+          : MAILBOXES.find((pair) => resourceKey(host, "mailbox", pair[0]) === task.assigned);
+      return runOne(journey, sample, owner, mailbox);
+    },
+  });
+  for (const result of ran) if (result.value) rows.push(result.value);
+  next = plays.length;
+}
 rows.sort(
   (a, b) =>
     a.scenario.localeCompare(b.scenario) || String(a.sample).localeCompare(String(b.sample)),

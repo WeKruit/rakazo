@@ -1,4 +1,3 @@
-import { handleCalendarFixture } from "./calendar-fixture.js";
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
@@ -8,6 +7,8 @@ import { newConnectionsBlocked } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { createApp } from "../../../../apps/api/src/app.ts";
+import { handleCalendarFixture } from "./calendar-fixture.js";
+import { actorRoleSql, isolatedDatabaseName, newRunId } from "./local-isolation.js";
 import { runProcess } from "./process.js";
 
 loadRootEnv();
@@ -121,13 +122,13 @@ async function main() {
     // (gap board K11: message_feedback 12-10, account_mailbox_orders 12-13).
     const actorUrl = new URL(databaseUrl);
     if (!integration) {
-      const password = randomBytes(18).toString("hex");
-      await databaseCommand(`DO $role$ BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rakazo_actor') THEN
-          CREATE ROLE rakazo_actor NOLOGIN NOSUPERUSER NOCREATEROLE NOBYPASSRLS;
-        END IF;
-        ALTER ROLE rakazo_actor LOGIN PASSWORD '${password}';
-      END $role$`);
+      const sharedActor = process.env.RAKAZO_ACTOR_SHARED === "1";
+      const password = sharedActor
+        ? process.env.RAKAZO_ACTOR_PASSWORD
+        : randomBytes(18).toString("hex");
+      if (!password)
+        throw new Error("RAKAZO_ACTOR_PASSWORD is required when the actor role is shared");
+      await databaseCommand(actorRoleSql(password, sharedActor));
       actorUrl.username = "rakazo_actor";
       actorUrl.password = password;
     }
@@ -191,8 +192,12 @@ async function main() {
       // unfinished fixture runs. Clone the pristine migrated schema so one suite
       // cannot execute another suite's backlog or wait for it during shutdown.
       const template = container.getDatabase().replaceAll('"', '""');
+      const runId = newRunId();
       for (const [index, suite] of suites.entries()) {
-        const database = `integration_${index}`;
+        const database = isolatedDatabaseName(
+          { runId, shard: "0", caseName: suite, sampleIndex: index, attempt: 1 },
+          "l",
+        );
         await databaseCommand(`CREATE DATABASE "${database}" TEMPLATE "${template}"`);
         const suiteUrl = new URL(databaseUrl);
         suiteUrl.pathname = `/${database}`;
@@ -218,20 +223,34 @@ async function main() {
     }
 
     const [
-      { ComposioEmulator, createWebProvider, EmailEmulator, PipedreamConnector, ThirdPartyConnectorEmulator },
+      {
+        ComposioEmulator,
+        createWebProvider,
+        EmailEmulator,
+        PipedreamConnector,
+        ThirdPartyConnectorEmulator,
+      },
       { createApp },
     ] = await Promise.all([import("@rakazo/adapters"), import("../../../../apps/api/src/app.ts")]);
     const { serve } = await import("@hono/node-server");
     // A replay backend's mail goes out at once instead of the real two-minute pickup.
-    const candidateInbox = serveMode && process.env.RAKAZO_SIM_GOOGLE_CANDIDATES === "1"
-      ? (await import("../../../../infra/acceptance/fixtures/candidate-google-mail.mjs")).candidateGoogleMail()
-      : undefined;
+    const candidateInbox =
+      serveMode && process.env.RAKAZO_SIM_GOOGLE_CANDIDATES === "1"
+        ? (
+            await import("../../../../infra/acceptance/fixtures/candidate-google-mail.mjs")
+          ).candidateGoogleMail()
+        : undefined;
     const candidateDocuments = candidateInbox
-      ? (await import("../../../../infra/acceptance/fixtures/candidate-public-documents.mjs")).candidatePublicDocuments()
+      ? (
+          await import("../../../../infra/acceptance/fixtures/candidate-public-documents.mjs")
+        ).candidatePublicDocuments()
       : undefined;
     const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
     const google = serveMode
-      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle({ ...candidateInbox, loopbackOrigin: loopbackMail ? webOrigin : undefined })
+      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle({
+          ...candidateInbox,
+          loopbackOrigin: loopbackMail ? webOrigin : undefined,
+        })
       : undefined;
     const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode, google });
     // The mailboxes a branch backend's send plays get, one per play (RAKAZO_FRESH_SENDER).
@@ -258,8 +277,15 @@ async function main() {
     const restoreIdentity = crm ? configureJourneyIdentity(process.env.API_URL!) : undefined;
     const emulatedProvider = journey ? journey.fetch(thirdParties.fetch) : thirdParties.fetch;
     if (loopbackMail) {
-      const { checkMailHarness } = await import("../../../../infra/acceptance/fixtures/loopback-mail.mjs");
-      checkMailHarness({ webOrigin, liveHosts: process.env.HARNESS_LIVE_HOSTS, candidateInbox, crm });
+      const { checkMailHarness } = await import(
+        "../../../../infra/acceptance/fixtures/loopback-mail.mjs"
+      );
+      checkMailHarness({
+        webOrigin,
+        liveHosts: process.env.HARNESS_LIVE_HOSTS,
+        candidateInbox,
+        crm,
+      });
     }
     const pipedream = new PipedreamConnector(
       {
@@ -282,8 +308,8 @@ async function main() {
       remoteConnectors: loopbackMail
         ? { fetch: thirdParties.fetch, resolveHostname: thirdParties.resolveHostname }
         : crm
-        ? journeyProviderTransport(process.env.API_URL!)
-        : liveConnectors(emulatedProvider, thirdParties.resolveHostname),
+          ? journeyProviderTransport(process.env.API_URL!)
+          : liveConnectors(emulatedProvider, thirdParties.resolveHostname),
       integrationsCatalogUrl: "https://catalog.example.test/",
     });
     journey?.bind(handles.prisma);
@@ -397,9 +423,15 @@ async function main() {
         }
         // What one synthetic recipient's own inbox received from the mail service, test previews
         // included (test: true); GET ?address=<email>.
-        if (serveMode && request.method === "GET" && new URL(request.url).pathname === "/__e2e/recipient-mail")
+        if (
+          serveMode &&
+          request.method === "GET" &&
+          new URL(request.url).pathname === "/__e2e/recipient-mail"
+        )
           return Response.json(
-            thirdParties.instantly.recipientMailbox(new URL(request.url).searchParams.get("address") ?? ""),
+            thirdParties.instantly.recipientMailbox(
+              new URL(request.url).searchParams.get("address") ?? "",
+            ),
             { headers: { "cache-control": "no-store" } },
           );
         // A served backend's outreach mail: the simulated candidates read what reached them and
@@ -431,26 +463,56 @@ async function main() {
         if (candidateInbox && path === "/__e2e/candidate-google-mail") {
           try {
             if (request.method === "GET")
-              return Response.json(candidateInbox.read(new URL(request.url).searchParams.get("address")), { headers: { "cache-control": "no-store" } });
+              return Response.json(
+                candidateInbox.read(new URL(request.url).searchParams.get("address")),
+                { headers: { "cache-control": "no-store" } },
+              );
             if (request.method !== "POST") return new Response(null, { status: 405 });
-            const input = await request.json() as { addresses?: string[]; address?: string; replyTo?: string; text?: string; newSubject?: string; serverId?: string };
+            const input = (await request.json()) as {
+              addresses?: string[];
+              address?: string;
+              replyTo?: string;
+              text?: string;
+              newSubject?: string;
+              serverId?: string;
+            };
             if (input.addresses) {
               candidateInbox.register(input.addresses);
               return Response.json({ registered: input.addresses.length });
             }
-            const server = input.serverId && await handles.prisma.mcpServer.findFirst({
-              where: { id: input.serverId, endpoint: "https://gmailmcp.googleapis.com/mcp/v1", enabled: true },
-              select: { id: true, spaceId: true, userId: true },
-            });
-            const original = candidateInbox.read(input.address).find(m => m.id === input.replyTo && m.ue_type !== 2);
-            if (!server || !original) throw Error("The recipient has no such original on this connection.");
-            const { gmailSendersInThreads } = await import("../../../adapters/src/recruiting-checkin-mail.js");
-            const threads = await gmailSendersInThreads(handles.prisma, new Map([[server.id, new Set<string>([original.thread_id])]]), new Date(0), 500);
+            const server =
+              input.serverId &&
+              (await handles.prisma.mcpServer.findFirst({
+                where: {
+                  id: input.serverId,
+                  endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+                  enabled: true,
+                },
+                select: { id: true, spaceId: true, userId: true },
+              }));
+            const original = candidateInbox
+              .read(input.address)
+              .find((m) => m.id === input.replyTo && m.ue_type !== 2);
+            if (!server || !original)
+              throw Error("The recipient has no such original on this connection.");
+            const { gmailSendersInThreads } = await import(
+              "../../../adapters/src/recruiting-checkin-mail.js"
+            );
+            const threads = await gmailSendersInThreads(
+              handles.prisma,
+              new Map([[server.id, new Set<string>([original.thread_id])]]),
+              new Date(0),
+              500,
+            );
             if (!threads.length) throw Error("The sending role has no receipt on this connection.");
             const letter = candidateInbox.reply(input.address, input);
             const { receiveGmailPush } = await import("../../../adapters/src/mail-push.js");
-            const data = Buffer.from(JSON.stringify({ emailAddress: original.eaccount })).toString("base64");
-            await receiveGmailPush(handles, new Map([[original.eaccount, [server]]]), { message: { data } });
+            const data = Buffer.from(JSON.stringify({ emailAddress: original.eaccount })).toString(
+              "base64",
+            );
+            await receiveGmailPush(handles, new Map([[original.eaccount, [server]]]), {
+              message: { data },
+            });
             return Response.json(letter);
           } catch (error) {
             return Response.json({ message: String(error) }, { status: 400 });
@@ -458,23 +520,50 @@ async function main() {
         }
         if (serveMode && request.method === "GET" && path === "/__e2e/google-mail") {
           const deliveryEvidence = new URL(request.url).searchParams.get("view") === "delivery";
-          if (deliveryEvidence && !(candidateInbox && loopbackMail)) return new Response(null, { status: 403 });
-          return Response.json(google!.mailReceipts({ deliveryEvidence }), { headers: { "cache-control": "no-store" } });
+          if (deliveryEvidence && !(candidateInbox && loopbackMail))
+            return new Response(null, { status: 403 });
+          return Response.json(google!.mailReceipts({ deliveryEvidence }), {
+            headers: { "cache-control": "no-store" },
+          });
         }
-        if (candidateInbox && loopbackMail &&
-            request.method === "POST" && path === "/__e2e/google-mail") {
+        if (
+          candidateInbox &&
+          loopbackMail &&
+          request.method === "POST" &&
+          path === "/__e2e/google-mail"
+        ) {
           const cards = await request.json();
-          if (!Array.isArray(cards) || !cards.every(card => typeof card?.messageId === "string" &&
-              typeof card.groupId === "string" && typeof card.toolCallId === "string"))
+          if (
+            !Array.isArray(cards) ||
+            !cards.every(
+              (card) =>
+                typeof card?.messageId === "string" &&
+                typeof card.groupId === "string" &&
+                typeof card.toolCallId === "string",
+            )
+          )
             return new Response(null, { status: 400 });
-          const { panelApprovalDrafts } = await import("../../../../infra/acceptance/fixtures/panel-mailbox.mjs");
-          return Response.json(await panelApprovalDrafts(handles.prisma, cards, google!.mailReceipts().accounts,
-            new Set(candidateInbox.inbox.keys())), { headers: { "cache-control": "no-store" } });
+          const { panelApprovalDrafts } = await import(
+            "../../../../infra/acceptance/fixtures/panel-mailbox.mjs"
+          );
+          return Response.json(
+            await panelApprovalDrafts(
+              handles.prisma,
+              cards,
+              google!.mailReceipts().accounts,
+              new Set(candidateInbox.inbox.keys()),
+            ),
+            { headers: { "cache-control": "no-store" } },
+          );
         }
         // A served backend's calendar: a play allows access on the emulated consent screen (POST
         // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
         if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {
-          return handleCalendarFixture(request, thirdParties.googleCalendar, url => google!.consent(url).href);
+          return handleCalendarFixture(
+            request,
+            thirdParties.googleCalendar,
+            (url) => google!.consent(url).href,
+          );
         }
         activeRequests += 1;
         try {

@@ -4982,6 +4982,10 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
     },
     capabilities: {
       list: authed.capabilities.list.handler(async ({ context, input }) => {
+        // Public kinds match CapabilityInstallSchema. Internal records such as the Kruit watch
+        // (`kind: "routine"`) stay in the table and out of this list, so the response neither
+        // fails schema validation nor shows them.
+        const publicKinds = ["skill", "plugin", "mcp", "api", "graphql", "connection"] as const;
         const rows = await deps.prisma.capabilityInstall.findMany({
           orderBy: { id: "asc" },
           take: 200,
@@ -4989,6 +4993,7 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
           where: {
             spaceId: context.actor.spaceId,
             userId: context.actor.userId,
+            kind: { in: [...publicKinds] },
             NOT: {
               id: recruitingPresetId(context.actor),
               kind: "plugin",
@@ -4996,17 +5001,23 @@ export function createRouter(deps: RouterDeps): Router<typeof appContract, Route
             },
           },
         });
-        return rows.map((row) => ({
-          id: row.id,
-          kind: row.kind as "skill" | "plugin" | "mcp" | "api" | "connection",
-          name: row.name,
-          source: row.source,
-          version: row.version,
-          digest: row.digest,
-          secretConfigured: Boolean(row.secretId),
-          config: row.config as Record<string, unknown>,
-          createdAt: row.createdAt.toISOString(),
-        }));
+        return rows.flatMap((row) =>
+          publicKinds.includes(row.kind as (typeof publicKinds)[number])
+            ? [
+                {
+                  id: row.id,
+                  kind: row.kind as (typeof publicKinds)[number],
+                  name: row.name,
+                  source: row.source,
+                  version: row.version,
+                  digest: row.digest,
+                  secretConfigured: Boolean(row.secretId),
+                  config: row.config as Record<string, unknown>,
+                  createdAt: row.createdAt.toISOString(),
+                },
+              ]
+            : [],
+        );
       }),
       catalogSearch: ownerOnly.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =

@@ -34,6 +34,7 @@ import {
   findOwnedCampaign,
   withIsolationTestCopies,
 } from "./account-isolation-checks.mjs";
+import { foreignReadAfterSelf, isolationGate } from "./evidence-gate.mjs";
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -266,7 +267,7 @@ async function listingCheck(viewer, owner, ownerIds, path, input) {
     record({
       name,
       verdict: result.status >= 500 ? "warn" : "ok",
-      status: result.status,
+      status: result.status === 0 ? "env_error" : result.status >= 500 ? "product_fail" : "pass",
       detail: `status ${result.status}`,
     });
     return result;
@@ -275,7 +276,7 @@ async function listingCheck(viewer, owner, ownerIds, path, input) {
   record({
     name,
     verdict: found.length ? "leak" : "ok",
-    status: result.status,
+    status: found.length ? "product_fail" : "pass",
     detail: found.length ? `${owner.label}'s ${found.slice(0, 5).join(", ")}` : "no foreign ids",
   });
   return result;
@@ -289,18 +290,31 @@ async function listingCheck(viewer, owner, ownerIds, path, input) {
 async function probe(viewer, owner, ownerIds, path, input, what) {
   const name = `${viewer.label} reads ${owner.label}'s ${what} via ${path}`;
   const own = await owner.rpc(path, input);
-  if (own.status !== 200 || isEmpty(own.data)) {
-    report.unexercised.push({ name, ownerStatus: own.status });
+  const selfEmpty = own.status !== 200 || isEmpty(own.data);
+  const self = foreignReadAfterSelf({ selfStatus: own.status, selfEmpty, foreignStatus: 0 });
+  if (self.status !== "pass") {
+    report.unexercised.push({ name, ownerStatus: own.status, ...self });
+    if (self.status !== "uncovered")
+      record({ name, verdict: "warn", status: self.status, detail: self.detail });
     return;
   }
   const result = await viewer.rpc(path, input);
+  const foreign = foreignReadAfterSelf({
+    selfStatus: 200,
+    selfEmpty: false,
+    foreignStatus: result.status,
+  });
+  if (foreign.status !== "pass") {
+    record({ name, verdict: "warn", status: foreign.status, detail: foreign.detail });
+    return;
+  }
   if (result.status === 200) {
     const found = foreignIds(result.data, ownerIds);
     const empty = isEmpty(result.data);
     record({
       name,
       verdict: found.length || !empty ? "leak" : "ok",
-      status: 200,
+      status: found.length || !empty ? "product_fail" : "pass",
       detail: found.length
         ? `returned ${found.slice(0, 5).join(", ")}`
         : empty
@@ -311,7 +325,7 @@ async function probe(viewer, owner, ownerIds, path, input, what) {
     record({
       name,
       verdict: result.status >= 500 || result.status === 0 ? "warn" : "ok",
-      status: result.status,
+      status: result.status === 0 ? "env_error" : result.status >= 500 ? "product_fail" : "pass",
       detail: `refused ${result.status}${result.status >= 500 ? " (should be 403/404)" : ""}`,
     });
   }
@@ -726,19 +740,22 @@ await crossReads(a, b, collectedB.ids, collectedB.resources);
 
 await anonymous(LISTINGS);
 
-report.result = report.leaks.length ? "leak" : "isolated";
+const gate = isolationGate(report);
+report.result = gate.status === "pass" ? "isolated" : gate.status;
+report.status = gate.status;
 report.finishedAt = new Date().toISOString();
 report.summary = {
   checks: report.checks.length,
   leaks: report.leaks.length,
   warnings: report.warnings.length,
   unexercised: report.unexercised.length,
+  status: gate.status,
 };
 fs.writeFileSync(OUT, `${JSON.stringify(report, null, 2)}\n`);
 log(
   `${report.result}: ${report.checks.length} checks, ${report.leaks.length} leaks, ${report.warnings.length} warnings, ${report.unexercised.length} reads empty for the owner too → ${OUT}`,
 );
-process.exit(report.leaks.length ? 1 : 0);
+process.exit(gate.exitCode);
 
 function counts(r) {
   return Object.fromEntries(

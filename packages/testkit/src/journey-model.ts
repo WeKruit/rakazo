@@ -3,4 +3,5 @@ export {
   type JourneyBlock,
   type JourneyFrame,
   journeyModelResponse,
+  structuredReply,
 } from "@rakazo/adapters/testing/journey-model";

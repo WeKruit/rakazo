@@ -21,8 +21,8 @@ import type { Actor, Bot, ProductEvent } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { openScreenCapability } from "@rakazo/core/node/screen-capability";
 import type { PrismaClient } from "@rakazo/db";
-import { recruitingPresetId } from "@rakazo/domain/roles";
 import { withLatestThreadRows } from "@rakazo/db/test-support";
+import { recruitingPresetId } from "@rakazo/domain/roles";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPoolQuery } from "./admin-pool-query.js";
@@ -423,9 +423,31 @@ describe("account preferences", () => {
       where: {
         spaceId: actor.spaceId,
         userId: actor.userId,
+        kind: { in: ["skill", "plugin", "mcp", "api", "graphql", "connection"] },
         NOT: { id: recruitingPresetId(actor), kind: "plugin", source: "builtin:recruiting" },
       },
     });
+  });
+
+  it("drops an internal routine install instead of failing the list or returning it", async () => {
+    const { actor, deps } = preferencesDeps("robot");
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "watch",
+        kind: "routine",
+        name: "Weekday watch",
+        source: "recruiting:kruit-watch",
+        version: "1",
+        digest: null,
+        secretId: null,
+        config: { routineId: "routine-1" },
+        createdAt: new Date("2026-12-16T00:00:00.000Z"),
+      },
+    ]);
+    Object.assign(deps.prisma, { capabilityInstall: { findMany } });
+    const client = createRouterClient(createRouter(deps), { context: { actor } });
+    await expect(client.capabilities.list()).resolves.toEqual([]);
+    expect(findMany.mock.calls[0]?.[0].where.kind.in).not.toContain("routine");
   });
 
   it("does not remove the recruiting management baseline through plugin uninstall", async () => {
@@ -696,13 +718,18 @@ describe("admin view", () => {
       email: "user@rakazo.test",
       isDeploymentOwner: false,
     } satisfies Actor;
-    return { poolQuery, queryRaw, client: createRouterClient(createRouter(deps), { context: { actor } }) };
+    return {
+      poolQuery,
+      queryRaw,
+      client: createRouterClient(createRouter(deps), { context: { actor } }),
+    };
   }
 
   it("refuses the internal pools and labels to anyone outside WeKruit staff", async () => {
     const { client, queryRaw, poolQuery } = adminClient(false);
-    await expect(client.admin.createPoolQuery({ message: "Find engineers", filters: {} }))
-      .rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      client.admin.createPoolQuery({ message: "Find engineers", filters: {} }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(poolQuery).not.toHaveBeenCalled();
     await expect(client.admin.poolPeople({})).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(client.admin.organizations({ kind: "company" })).rejects.toMatchObject({
@@ -727,9 +754,12 @@ describe("admin view", () => {
     await expect(client.admin.createPoolQuery(input)).resolves.toMatchObject({ kind: "search" });
     expect(poolQuery.mock.calls[0]?.[0]).toEqual(input);
     expect(queryRaw).toHaveBeenCalledOnce();
-    await expect(client.admin.createPoolQuery({
-      ...input, filters: { ...input.filters, ...{ roleIds: ["private"] } },
-    })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      client.admin.createPoolQuery({
+        ...input,
+        filters: { ...input.filters, ...{ roleIds: ["private"] } },
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(poolQuery).toHaveBeenCalledOnce();
   });
 

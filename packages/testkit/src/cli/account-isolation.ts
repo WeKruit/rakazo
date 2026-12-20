@@ -4,6 +4,7 @@
 // Offline: scripted runtime, fake sandbox, no provider keys. Needs Docker for Postgres.
 
 import { execSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -110,7 +111,7 @@ async function seedAccount(email: string, password: string, prisma: PrismaClient
   const rpc = (procedure: string, input: unknown = {}) =>
     post(`/rpc/${procedure}`, { json: input }) as Promise<Record<string, unknown>>;
   await post("/api/auth/sign-up/email", { email, password, name: "Isolation A" });
-  const crew = (await rpc("onboarding/ensureRecruiting")) as { groupId: string };
+  await rpc("onboarding/ensureRecruiting");
   const bot = (await rpc("bots/create", {
     name: "A helper",
     title: "",
@@ -134,15 +135,11 @@ async function seedAccount(email: string, password: string, prisma: PrismaClient
     contentBase64: Buffer.from(`${name} belongs to A`).toString("base64"),
   });
   await rpc("artifacts/create", { botId: bot.id, ...file("a-notes.txt") });
-  // A role's conversation opens with its role, as the New role panel opens one.
-  const team = (await rpc("groups/get", { groupId: crew.groupId })) as {
-    members: Array<{ botId: string }>;
+  // The same call the New role panel makes: a client id, then recruiting/newRole.
+  const roleGroup = (await rpc("recruiting/newRole", { groupId: randomUUID() })) as {
+    id: string;
+    threadId: string;
   };
-  const roleGroup = (await rpc("groups/create", {
-    name: "A role",
-    botIds: team.members.map((member) => member.botId),
-    role: true,
-  })) as { id: string; threadId: string };
   await rpc("artifacts/create", { groupId: roleGroup.id, ...file("a-jd.txt") });
   await rpc("threads/send", { groupId: roleGroup.id, text: "新岗位：仓库运营经理（亚特兰大）" });
   const saved = (await rpc("recruiting/getWorkspace", { threadId: roleGroup.threadId })) as {

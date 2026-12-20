@@ -21,6 +21,7 @@
     "db:migrate": "pnpm --filter @rakazo/db migrate",
     "test": "vitest run",
     "test:compose-smoke": "bash infra/compose/run-smokes.sh",
+    "test:local": "tsx packages/testkit/src/cli/local-run.ts",
     "test:integration": "tsx packages/testkit/src/cli/harness.ts --integration",
     "test:e2e": "tsx packages/testkit/src/cli/harness.ts --e2e",
     "sim:branch": "python3 infra/modal/branch_backend.py",

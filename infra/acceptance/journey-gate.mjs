@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { FIRST_REPLY_LIMIT_MS, FIRST_REPLY_MS } from "./real-user-checks.mjs";
 import { profilesIn, requestOutcomes } from "./request-completion.mjs";
+import { sampleCoverage } from "./evidence-gate.mjs";
 
 /** Plays a run records, one JSON row per line: `results.jsonl` in a run's folder, or a --bench file. */
 const RUN_FILE = /(^results\.jsonl$|-simulated\.jsonl$)/;
@@ -361,6 +362,10 @@ export function strictJourneyBar(
     checks.push(`the ${session} run at ${new Date(at).toISOString().slice(11, 19)} UTC went without: ${items.join(", ")}`);
   for (const { at } of context?.afterCompaction ?? [])
     checks.push(`after the compaction at ${new Date(at).toISOString().slice(11, 19)} UTC the next step went without the run's facts`);
+  if (result?.samples) {
+    const coverage = sampleCoverage(result.samples.ran, result.samples.required);
+    if (coverage.exitCode) checks.push(`samples ${coverage.detail}`);
+  }
   for (const { call, calls, perMinute } of rpcCallRates(result?.rpcCalls, Infinity))
     if (perMinute > RPC_CALLS_PER_MINUTE)
       checks.push(`the page called ${call} ${calls} times, ${perMinute} a minute (budget ${RPC_CALLS_PER_MINUTE})`);
@@ -404,7 +409,18 @@ export function strictJourneyBar(
   const slowStart = (Array.isArray(result?.turns) ? result.turns : [])
     .filter((turn) => turn?.firstReplySeconds > FIRST_REPLY_MS / 1000)
     .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
-  return { checks, falseClaims, missed, blocking, notRun, pass, slowStart, unexercised };
+  return {
+    checks,
+    falseClaims,
+    missed,
+    blocking,
+    notRun,
+    pass,
+    slowStart,
+    unexercised,
+    grader: verdict && typeof verdict.score === "number" ? { score: verdict.score } : null,
+    status: notRun ? "env_error" : pass ? "pass" : "product_fail",
+  };
 }
 
 /** One verdict from several readings of a play: the median reading, with each finding by vote. */

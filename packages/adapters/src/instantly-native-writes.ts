@@ -3495,7 +3495,8 @@ async function sendCampaign(
     throw new Error(
       "Nothing was sent: this campaign has no sending mailbox, so the mail service would hold it.",
     );
-  if (!firstEmail(campaign)) throw new Error("Nothing was sent: this role has no email saved yet.");
+  if (!firstEmail(campaign))
+    throw new Error("Nothing was sent: this role has no email saved yet.");
   const leads = await allLeads(rest, campaignId);
   const templated = isTemplated(campaign);
   campaign = { ...campaign, sendingToday: await sendingToday(rest, campaign.email_list) };
