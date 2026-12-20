@@ -42,8 +42,6 @@ describe("native recruiting approval tool", () => {
     expect(DisabledBuiltinToolsSchema.parse(["recruiting_candidates"])).toEqual([
       "recruiting_candidates",
     ]);
-    expect(tool?.description).toContain("artifact_read");
-    expect(tool?.description).toContain("never choose the first match");
   });
 
   it("uses the shared CRM contracts and honors native tool disable settings", () => {

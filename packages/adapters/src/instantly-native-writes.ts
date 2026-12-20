@@ -288,7 +288,7 @@ const EnsureRoleCampaignInput = z.strictObject({
     "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
   ),
   step_number: StepNumber.describe(
-    "With recipients and one step: save its body as their own email of this number (2 is the first follow-up) instead of their first email; that email keeps the role's subject, so it stays a reply in the same thread.",
+    "With recipients and one step: save its body as their own email of this number (2 is the first follow-up) instead of their first email. Its subject is theirs too where the role's email of that number has its own subject; where the role's has none, it stays a reply in the first email's thread.",
   ),
 });
 const AddShortlistLeadsInput = z.strictObject({
@@ -4301,7 +4301,23 @@ export async function runInstantlyWrite(
       );
       return oneAtATime(prisma, lock, () =>
         addShortlistLeads(prisma, rest, context, serverId, input),
-      );
+      ).catch(async (error: unknown) => {
+        // No mailbox yet: the people still go on the role's shortlist, which needs none (Noah
+        // story 12-20, empty stage pool: "nobody can be added" left the shortlist empty).
+        if (!(error instanceof NoMailboxError) || !context.runId) throw error;
+        const role = await requireRole(prisma, context, input.role_id);
+        const keys = input.candidates.map((candidate) => candidate.candidate_key);
+        const shortlist = await shortlistRolePeopleForEmail(
+          prisma,
+          { spaceId: context.spaceId, userId: context.userId, email: "", isDeploymentOwner: false },
+          { runId: context.runId, roleId: role.id, candidateKeys: keys },
+        ).catch((failed: unknown) => ({
+          shortlisted: [] as string[],
+          notShortlisted: keys,
+          reason: failed instanceof Error ? failed.message : String(failed),
+        }));
+        return { campaignId: null, added: [], shortlist, sending: error.message };
+      });
     }
     default:
       throw new IsolationError();

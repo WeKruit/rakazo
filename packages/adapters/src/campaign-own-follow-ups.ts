@@ -29,8 +29,10 @@ import { htmlToPlainText } from "./web/keyless-http-web.js";
  * step they changed reads a lead custom variable, the way a one-person first email does
  * (POST /leads/add and PATCH /leads/{id} `custom_variables`; {{name}} in a body:
  * https://developer.instantly.ai/api-reference/lead/patch-lead). Every lead then holds that step's
- * body: their own, or the role's filled in for them. The subject stays the role's, so a follow-up
- * still goes as a reply in the first email's thread.
+ * body: their own, or the role's filled in for them. A step the role sends with no subject stays a
+ * reply in the first email's thread; a step with its own subject reads each lead's subject too, so
+ * someone with their own first email gets follow-up subjects that match it (op-set 12-20: Leo's
+ * follow-ups kept "Seattle (hybrid)" under a remote first email).
  */
 type Copy = Pick<RoleBinding, "roleSteps" | "ownSteps"> | null | undefined;
 
@@ -38,6 +40,11 @@ type Copy = Pick<RoleBinding, "roleSteps" | "ownSteps"> | null | undefined;
 const bodyVariable = (position: number) => `rk_body_${position}`;
 const templateBody = (position: number) =>
   `<p>{{${bodyVariable(position)}}}</p>`;
+const subjectVariable = (position: number) => `rk_subject_${position}`;
+const templateSubject = (position: number) => `{{${subjectVariable(position)}}}`;
+/** A step's subject as this person gets it: their own when they gave one, else the role's. */
+const subjectFor = (email: FirstEmail | undefined, role: { subject: string } | undefined) =>
+  email?.subject.trim() ? email.subject : (role?.subject ?? "");
 
 /** The positions whose step reads each lead's own body. */
 export const followUpPositions = (copy: Copy) =>
@@ -65,7 +72,15 @@ export function followUpVariables(
   return Object.fromEntries(
     followUpPositions(copy).flatMap((position) => {
       const email = followUpFor(copy, person, position);
-      return email ? [[bodyVariable(position), inlineHtml(email.body)]] : [];
+      const role = copy?.roleSteps?.[String(position)];
+      return email
+        ? [
+            [bodyVariable(position), inlineHtml(email.body)],
+            ...(role?.subject.trim()
+              ? [[subjectVariable(position), subjectFor(email, fillFor(role, person))]]
+              : []),
+          ]
+        : [];
     }),
   );
 }
@@ -87,7 +102,10 @@ export function withFollowUpTemplates<
               ? {
                   ...step,
                   variants: [
-                    { subject: role.subject, body: templateBody(at + 1) },
+                    {
+                      subject: role.subject.trim() ? templateSubject(at + 1) : role.subject,
+                      body: templateBody(at + 1),
+                    },
                   ],
                 }
               : step;
@@ -101,7 +119,7 @@ const TEMPLATED = /^<p>\{\{rk_body_(\d+)\}\}<\/p>$/;
  * Follow-ups as a person gets them, or as the role wrote them when no person is given: a
  * templated step shows its text, never the variable (agents read a variable as a blank email).
  */
-export function followUpsAs<T extends { body: string }>(
+export function followUpsAs<T extends { body: string; subject?: string }>(
   later: T[],
   copy: Copy,
   person?: Person,
@@ -109,10 +127,17 @@ export function followUpsAs<T extends { body: string }>(
   return later.map((step) => {
     const position = TEMPLATED.exec(step.body)?.[1];
     if (!position) return step;
-    const email = person
-      ? followUpFor(copy, person, Number(position))
-      : copy?.roleSteps?.[position];
-    return email ? { ...step, body: bodyHtml(email.body) } : step;
+    const role = copy?.roleSteps?.[position];
+    const email = person ? followUpFor(copy, person, Number(position)) : role;
+    return email
+      ? {
+          ...step,
+          body: bodyHtml(email.body),
+          ...(step.subject === templateSubject(Number(position))
+            ? { subject: subjectFor(email, person && role ? fillFor(role, person) : role) }
+            : {}),
+        }
+      : step;
   });
 }
 
@@ -277,6 +302,7 @@ export function namedFollowUpSteps(
             const role = copy?.roleSteps?.[position];
             return {
               ...(variant as object),
+              ...(role ? { subject: role.subject } : {}),
               body: role
                 ? bodyHtml(role.body)
                 : `Each person's own email ${position}: the role's text for it is not saved here.`,
