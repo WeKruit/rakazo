@@ -145,7 +145,10 @@ export function InterviewTab({
         </TabNotice>
       ) : calendar.data?.status === "not_checked" ? (
         <TabNotice>
-          <Trans>No interviews yet.</Trans>
+          <Trans>
+            No interviews yet. When a candidate replies yes, Kruit offers times from your calendar for
+            you to approve.
+          </Trans>
           {/* Same rule as the all-roles Interview page: no calendar source connected. */}
           {openConnections &&
           !calendar.data.connections.some((connection) => connection.status !== "needs_connection") ? (

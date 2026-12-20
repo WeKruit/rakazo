@@ -716,7 +716,7 @@ export function HomeDashboard({
                 </RetryNotice>
               ) : (
                 <p className="py-6 text-sm text-muted-foreground">
-                  <Trans>No roles yet. Paste a job description in Kruit to start one.</Trans>
+                  <Trans>No roles yet. Click New role and paste the job description, or send it to Kruit.</Trans>
                 </p>
               )
             ) : (

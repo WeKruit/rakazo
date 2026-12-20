@@ -53,10 +53,7 @@ export function SearchRequestProgress({
           {/* Each search event moves this line (round BZ 12-12: a run that sent working steps but
               no profiles left it unchanged for 80 s until 46 people landed at once). */}
           {progress.sourceProgress.steps ? (
-            <Trans>
-              Searching, step {progress.sourceProgress.steps}, {progress.sourceProgress.sources}{" "}
-              profiles read
-            </Trans>
+            <Trans>Searching, {progress.sourceProgress.sources} profiles read</Trans>
           ) : progress.sourceProgress.sources ? (
             <Trans>Searching, {progress.sourceProgress.sources} profiles read</Trans>
           ) : (
