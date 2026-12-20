@@ -5631,6 +5631,29 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(sends(f)).toEqual([]);
     });
 
+    it("stops only the follow-ups of a person whose first email is still queued, after it goes out", async () => {
+      // Stage 12-20 (operation-requests-followup-zh): "stop their follow-ups" before Ada's first
+      // email went out removed her, so she never got the first email either.
+      const { f } = await roleWithSixteen();
+      f.state.campaign.status = 1;
+      f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
+      const queued = f.result(
+        await f.run("pause_campaign", { email: ABE.email, scope: "role", follow_ups_only: true }),
+      );
+      expect(queued).toMatchObject({ email: ABE.email, firstEmailStillQueued: true });
+      expect(f.state.campaignLeads.map((person) => person.email)).toContain(ABE.email);
+      const key = `instantly-role-campaign:${SERVER.id}:role-1`;
+      expect(f.roles.rows.get(key)?.state).toMatchObject({ stopAfterFirst: [ABE.email] });
+      // Once the first email has gone out, the stop is applied for the role named by id.
+      f.state.campaignLeads[0]!.timestamp_last_contact = "2026-11-13T07:00:00Z";
+      const stopped = f.result(
+        await f.run("pause_campaign", { email: ABE.email, scope: "role", role_id: "role-1", follow_ups_only: true }),
+      );
+      expect(stopped).toMatchObject({ stopped: true, stoppedInCampaigns: [CAMPAIGN] });
+      expect(f.state.campaignLeads.map((person) => person.email)).not.toContain(ABE.email);
+      expect(f.roles.rows.get(key)?.state).not.toHaveProperty("stopAfterFirst");
+    });
+
     it("keeps dispatch blocked without confirming a provider removal that did not happen", async () => {
       const { f } = await roleWithSixteen();
       f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
@@ -6028,6 +6051,33 @@ describe("local native Instantly campaign and lead tools", () => {
           firstEmailAt: "2026-11-13T15:00:00.000Z",
           state: expect.stringContaining("first email goes out Fri Nov 13 09:00 America/Chicago"),
         });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("hours saved while a send-now still waits leave it going now, then apply", async () => {
+      // Stage 12-20: approved "now", then weekday hours for the follow-ups moved both first emails
+      // to Monday. The hours now wait for the emails sent now (send-now-hours.ts).
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NIGHT);
+      try {
+        const { f } = await roleWithSixteen();
+        await f.run("ensure_role_campaign", { send_hours: "weekdays_9_to_5" });
+        f.state.campaign.status = 1;
+        for (const lead of f.state.campaignLeads.slice(1))
+          lead.timestamp_last_contact = "2026-11-12T15:00:00Z";
+        await f.run("activate_campaign", { send_now: true });
+        const open = structuredClone(f.state.campaign.campaign_schedule);
+        f.state.requests.length = 0;
+        const held = f.result(await f.run("ensure_role_campaign", { send_hours: "weekdays_9_to_5" }));
+        expect(held).toMatchObject({ hoursStartAfterSentNow: ["abe@x.test"] });
+        expect(f.state.campaign.campaign_schedule).toEqual(open);
+        expect(f.state.requests.some((r) => r.method === "PATCH")).toBe(false);
+        // Once Abe has been emailed, the next write applies the held hours.
+        f.state.campaignLeads[0]!.timestamp_last_contact = "2026-11-13T07:00:00Z";
+        await f.run("ensure_role_campaign", {});
+        expect(f.state.campaign.campaign_schedule).not.toEqual(open);
       } finally {
         vi.useRealTimers();
       }

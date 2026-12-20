@@ -1,15 +1,16 @@
 import type { RecruitingCampaignDetails } from "@rakazo/contracts";
+import { daysBeforeSteps } from "./instantly-step-delays.js";
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 const text = (value: unknown) => (typeof value === "string" ? value : null);
-const entries = <T>(value: unknown, project: (value: Record<string, unknown>) => T) =>
+const entries = <T>(value: unknown, project: (value: Record<string, unknown>, index: number) => T) =>
   Array.isArray(value)
-    ? value.map((item) => {
+    ? value.map((item, index) => {
         const object = record(item);
-        return object ? project(object) : null;
+        return object ? project(object, index) : null;
       })
     : null;
 
@@ -35,19 +36,21 @@ export function campaignObservedDetails(
             : null,
       };
     }),
-    sequences: entries(campaign.sequences, (sequence) => ({
-      steps: entries(sequence.steps, (step) => ({
+    sequences: entries(campaign.sequences, (sequence) => {
+      const steps = Array.isArray(sequence.steps) ? (sequence.steps as { delay?: unknown }[]) : [];
+      const waits = daysBeforeSteps(steps);
+      return {
+      steps: entries(sequence.steps, (step, index) => ({
         type: text(step.type),
-        delay:
-          typeof step.delay === "number" && Number.isFinite(step.delay) && step.delay >= 0
-            ? step.delay
-            : null,
-        delayUnit: text(step.delay_unit),
+        // Days after the email before this one (the provider keeps it on the step before).
+        delay: index ? waits[index]! : null,
+        delayUnit: index ? text((steps[index - 1] as Record<string, unknown>)?.delay_unit) ?? "days" : null,
         variants: entries(step.variants, (variant) => ({
           subject: text(variant.subject),
           body: text(variant.body),
         })),
       })),
-    })),
+      };
+    }),
   };
 }

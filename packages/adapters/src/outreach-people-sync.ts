@@ -81,7 +81,7 @@ export async function syncOutreachPeople(
   if (!deps.connector) return skipped("no connector");
   const row = await deps.prisma.recruitingRoleCampaign.findFirst({
     where: { id: payload.roleCampaignId, userId: payload.userId, spaceId: payload.spaceId },
-    select: { mcpServerId: true, campaignId: true, roleId: true },
+    select: { mcpServerId: true, campaignId: true, roleId: true, state: true },
   });
   if (!row) return skipped("no role campaign");
   const assignment = await mailReadAssignment(deps.prisma, payload, row.mcpServerId);
@@ -94,14 +94,18 @@ export async function syncOutreachPeople(
     botId: assignment.botId,
     signal: AbortSignal.timeout(60_000),
   };
-  const read = async (tool: "get_campaign" | "list_leads", args: Record<string, unknown>) => {
+  const read = async (
+    tool: "get_campaign" | "list_leads" | "pause_campaign",
+    args: Record<string, unknown>,
+    on: MailAssignment = assignment,
+  ) => {
     for await (const event of deps.connector!.execute(
       {
         tool: `native_instantly_${tool}`,
         route: {
           connectorId: "mcp",
-          resourceId: assignment.server.id,
-          resourceRevision: assignment.server.revision,
+          resourceId: on.server.id,
+          resourceRevision: on.server.revision,
           toolName: `native_instantly_${tool}`,
         },
         args,
@@ -161,9 +165,44 @@ export async function syncOutreachPeople(
     people,
     now,
   );
+  await stopFollowUpsAfterFirst(deps.prisma, payload, row, people, read);
   const sending = people.some((person) => person.status === "waiting" || person.status === "sent");
   if (campaign.status === ACTIVE && sending)
     await deps.jobs.enqueue(outreachSyncJob(payload, new Date(now.getTime() + OUTREACH_SYNC_MS)));
+}
+
+/**
+ * Follow-up stops the recruiter asked for before a person's first email went out (stopAfterFirst on
+ * the role campaign, instantly-native-writes.ts stopAfterFirstEmail) are applied once this read
+ * sees that email sent, through the same pause_campaign write the agent uses. A stop that fails is
+ * logged and tried again on the next pass; it never fails the read.
+ */
+export async function stopFollowUpsAfterFirst(
+  prisma: Pick<PrismaClient, "botMcpServer">,
+  actor: { userId: string; spaceId: string },
+  row: { mcpServerId: string; roleId: string | null; state: unknown },
+  people: readonly OutreachPersonObservation[],
+  write: (
+    tool: "pause_campaign",
+    args: Record<string, unknown>,
+    on: MailAssignment,
+  ) => Promise<Record<string, unknown>>,
+) {
+  const pending = (row.state as { stopAfterFirst?: unknown } | null)?.stopAfterFirst;
+  if (!row.roleId || !Array.isArray(pending) || !pending.length) return;
+  const sent = new Set(
+    people.filter((person) => person.lastSentAt).map((person) => person.email.trim().toLowerCase()),
+  );
+  const due = pending.filter((email): email is string => typeof email === "string" && sent.has(email));
+  if (!due.length) return;
+  const writer = await mailReadAssignment(prisma, actor, row.mcpServerId, ["pause_campaign"]);
+  if (!writer) return void getLogger().warn("recruiting_outreach.stop_after_first.no_writer", { roleId: row.roleId });
+  for (const email of due)
+    try {
+      await write("pause_campaign", { email, scope: "role", role_id: row.roleId }, writer);
+    } catch (error) {
+      getLogger().warn("recruiting_outreach.stop_after_first.failed", { roleId: row.roleId, error: String(error) });
+    }
 }
 
 /**
@@ -172,11 +211,14 @@ export async function syncOutreachPeople(
  * connection with a narrower tool list, and a pass run as one of them failed every time ("MCP tool
  * is not assigned to this bot").
  */
+type MailAssignment = { botId: string; server: { id: string; revision: number } };
+
 function mailReadAssignment(
   prisma: Pick<PrismaClient, "botMcpServer">,
   actor: { userId: string; spaceId: string },
   serverId: string,
-) {
+  tools: string[] = ["get_email", "list_emails"],
+): Promise<MailAssignment | null> {
   return prisma.botMcpServer.findFirst({
     where: {
       userId: actor.userId,
@@ -191,7 +233,7 @@ function mailReadAssignment(
       },
       OR: [
         { allowAllTools: true },
-        { allowedTools: { array_contains: ["get_email", "list_emails"] } },
+        { allowedTools: { array_contains: tools } },
       ],
     },
     orderBy: { botId: "asc" },
