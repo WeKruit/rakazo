@@ -975,7 +975,8 @@ export type RoleBinding = {
   leads: Record<string, { leadId: string; email: string; emailType?: "work" | "personal" }>;
   /** True only when this product created the campaign; adopted or older bindings never get copy. */
   created?: boolean;
-  /** People added while the campaign was sending: not in it (not emailed) until a confirmed send. */
+  /** People waiting for a confirmed send that names them: not in the campaign (not emailed) until
+   * then. Added while it was sending, or given their own email before any send card. */
   staged?: Record<string, StagedLead>;
   /** The role's first email once its campaign reads lead variables (see TEMPLATE_VARIANT). */
   roleEmail?: FirstEmail;
@@ -1803,7 +1804,7 @@ function planRecipients(
   adding: Person[] = [],
 ): SendPlan {
   const status = campaign?.status;
-  const pending = [...(status === ACTIVE ? staged : []), ...adding].filter(
+  const pending = [...staged, ...adding].filter(
     (s, index, all) =>
       !leads.some((l) => sameAddress(l.email, s.email)) &&
       all.findIndex((other) => sameAddress(other.email, s.email)) === index,
@@ -2468,7 +2469,7 @@ async function ensureRoleCampaign(
             ...("held" in hours ? { heldHours: hours.held } : {}),
           });
         }
-        return { ...result, ...hours, ...(added?.length ? { addedToCampaign: added } : {}) };
+        return { ...result, ...hours, ...(added?.length ? { keptForSendCard: added } : {}) };
       }
       const patched = campaign.stop_on_reply !== true;
       const current = firstEmail(campaign);
@@ -2801,14 +2802,12 @@ async function addSavedRecipients(
       `Nothing was saved: ${noEmail.join(", ")} has no saved email yet; find_emails looks emails up.`,
     );
   if (unknown.length) throw new Error(notFound(unknown));
-  const out = await addShortlistLeads(prisma, rest, context, serverId, {
-    role_id: roleId,
-    candidates,
-  });
+  // Saving their own email keeps them for the send card; only its confirmation adds them.
+  const out = await addShortlistLeads(prisma, rest, context, serverId, { role_id: roleId, candidates }, true);
   const stopped = candidates.filter((c) => out.onHoldOrPassed.includes(c.candidate_key));
   if (stopped.length)
     throw new Error(
-      `${stopped.map((c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email).join(", ")} was not added: on hold or passed for this role, or the recruiter asked that they not be contacted again (recruiting_feedback resume puts a held or passed person back). ${candidates.length > stopped.length ? "The others named were added to the sending list; " : ""}no own email was saved and nothing was sent.`,
+      `${stopped.map((c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email).join(", ")} was not added: on hold or passed for this role, or the recruiter asked that they not be contacted again (recruiting_feedback resume puts a held or passed person back). ${candidates.length > stopped.length ? "The others named were kept for the send card; " : ""}no own email was saved and nothing was sent.`,
     );
   return candidates.map((c) => c.email!);
 }
@@ -3048,6 +3047,8 @@ async function addShortlistLeads(
   context: AdapterContext,
   serverId: string,
   input: z.output<typeof AddShortlistLeadsInput>,
+  /** Keep them staged for the send card even when the campaign is not sending (own emails). */
+  stage = false,
 ) {
   const role = await requireRole(prisma, context, input.role_id);
   // Out of the box: a role without a campaign gets one here instead of failing.
@@ -3215,6 +3216,12 @@ async function addShortlistLeads(
     counted,
   );
   pending = kept;
+  // Someone already kept here for the send card stays kept; the send that names them adds them.
+  pending = pending.filter((candidate) => {
+    if (!stagedHere.has(emailKey(candidate))) return true;
+    already.push(candidate.candidate_key);
+    return false;
+  });
   // A dry run (a send card before its confirmation) reports the same decisions and writes nothing.
   if (input.dry_run) {
     // Each as the card will read them after the add: a campaign not sending holds them as leads,
@@ -3246,7 +3253,7 @@ async function addShortlistLeads(
   const live = pending.length ? await rest("GET", `/campaigns/${binding.campaignId}`) : undefined;
   const status = live?.status;
   const templated = isTemplated(live);
-  if (status === ACTIVE)
+  if (status === ACTIVE || stage)
     for (const { candidate_key, email, email_type, ...fields } of pending) {
       staged[candidate_key] = {
         email,
@@ -3300,8 +3307,9 @@ async function addShortlistLeads(
     ...(ready.length
       ? {
           readyToSend: ready,
-          state:
-            "The campaign is already sending, so these people were not added and nothing was sent.",
+          state: stage
+            ? "Kept for the send card: they join the role's sending when a send that names them is confirmed. Nothing was sent."
+            : "The campaign is already sending, so these people were not added and nothing was sent.",
         }
       : {}),
     alreadyInCampaign: already,
@@ -3702,6 +3710,32 @@ async function sendCampaign(
         .filter((person) => !sent.includes(person.email))
         .map((person) => person.email),
     };
+  }
+  // People kept for this send (staged, or added on this card's confirmation) join it now.
+  const joining = plan.recipients.filter((person) => !leads.includes(person));
+  if (joining.length) {
+    const report = await rest("POST", "/leads/add", {
+      campaign_id: campaignId,
+      skip_if_in_workspace: false,
+      leads: joining.map((person) =>
+        newLead(person, (templated || followUpPositions(bound?.binding).length > 0) && bound?.binding),
+      ),
+    });
+    if (bound) {
+      const binding = { ...bound.binding, leads: { ...bound.binding.leads } };
+      const staged = { ...binding.staged };
+      for (const created of (report.created_leads ?? []) as { index: number; id: string }[]) {
+        const person = joining[created.index];
+        if (!person || typeof created.id !== "string") continue;
+        for (const [key, entry] of Object.entries(staged))
+          if (sameAddress(entry.email, person.email)) {
+            binding.leads[key] = { leadId: created.id, email: entry.email, ...(entry.emailType ? { emailType: entry.emailType } : {}) };
+            delete staged[key];
+          }
+      }
+      bound.binding = { ...binding, staged };
+      await save(bound.binding);
+    }
   }
   if (plan.remove.length) {
     const removed: string[] = [];
