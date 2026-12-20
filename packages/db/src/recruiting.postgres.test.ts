@@ -2990,6 +2990,30 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(IsolationError);
   });
 
+  // The company search's state: a client with roles and nothing known is being looked up until
+  // the search has been asked (lookedUpAt) or someone wrote its website or industry.
+  it("shows a client company as being looked up until the search answered", async () => {
+    const section = await prisma.botSection.create({
+      data: { userId, spaceId, name: `Lookup ${Date.now()}` },
+    });
+    const read = () => recruiting.readRecruitingClientCompany(prisma, actor, section.id);
+    expect((await read()).lookingUp).toBe(false);
+    await prisma.chatGroup.create({
+      data: { userId, spaceId, name: "Role", sectionId: section.id },
+    });
+    expect((await read()).lookingUp).toBe(true);
+    await recruiting.editRecruitingClientCompany(prisma, actor, {
+      sectionId: section.id,
+      change: { description: "Builds robots." },
+    });
+    expect((await read()).lookingUp).toBe(true);
+    await prisma.recruitingClientCompany.update({
+      where: { sectionId: section.id },
+      data: { lookedUpAt: new Date() },
+    });
+    expect((await read()).lookingUp).toBe(false);
+  });
+
   it("files a role under a client by name, reusing the client the account already has", async () => {
     const f = await researchFixture();
     const group = await prisma.chatGroup.create({ data: { userId, spaceId, name: "Role" } });

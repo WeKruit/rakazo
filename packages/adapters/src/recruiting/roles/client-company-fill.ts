@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
+import { clientCompanyLookupDue } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { findCompanyPages } from "../candidates/profile-contents.js";
 
@@ -67,9 +68,9 @@ function samePage(
  * description the role had saved kept the rest empty): the same company
  * search by name the shared company table uses (findCompanyPages), its website, industry, what it
  * does and LinkedIn page written into the client record, where the page and the role agent read
- * them and the recruiter can change them. A field someone wrote stays as written. A company the
- * search does not know gets an empty record; `tried` keeps this process from asking about the same
- * company again, so each is paid for at most once per worker start.
+ * them and the recruiter can change them. A field someone wrote stays as written. Every company
+ * asked about gets `lookedUpAt`, found or not, so each is paid for once and the page stops showing
+ * it as being looked up (clientCompanyLookupDue).
  */
 export async function fillClientCompanies(
   deps: {
@@ -78,19 +79,12 @@ export async function fillClientCompanies(
     apiKey?: string;
   },
   batch = BATCH,
-  tried: Set<string> = new Set(),
+  now = new Date(),
 ): Promise<{ filled: number; looked: number; costUsd: number }> {
   if (!(deps.apiKey ?? process.env.EXA_API_KEY?.trim()))
     return { filled: 0, looked: 0, costUsd: 0 };
   const sections = await deps.prisma.botSection.findMany({
-    where: {
-      groups: { some: {} },
-      id: { notIn: [...tried] },
-      OR: [
-        { recruitingClientCompany: null },
-        { recruitingClientCompany: { website: null, industry: null } },
-      ],
-    },
+    where: clientCompanyLookupDue,
     select: {
       id: true,
       name: true,
@@ -104,7 +98,6 @@ export async function fillClientCompanies(
     take: batch,
   });
   if (!sections.length) return { filled: 0, looked: 0, costUsd: 0 };
-  for (const section of sections) tried.add(section.id);
   const found = await findCompanyPages(
     sections.map((section) => section.name),
     deps,
@@ -131,18 +124,28 @@ export async function fillClientCompanies(
     );
     if (empty.website || empty.industry || empty.description) filled += 1;
     if (saved) {
-      if (Object.keys(empty).length)
-        await deps.prisma.recruitingClientCompany
-          .update({ where: { sectionId: section.id }, data: empty })
-          .catch(() => undefined);
+      await deps.prisma.recruitingClientCompany
+        .update({ where: { sectionId: section.id }, data: { ...empty, lookedUpAt: now } })
+        .catch(() => undefined);
       continue;
     }
     // A record written meanwhile (the page or the role agent) is the recruiter's and stays.
     await deps.prisma.recruitingClientCompany
       .create({
-        data: { sectionId: section.id, spaceId: section.spaceId, userId: section.userId, ...data },
+        data: {
+          sectionId: section.id,
+          spaceId: section.spaceId,
+          userId: section.userId,
+          ...data,
+          lookedUpAt: now,
+        },
       })
-      .catch(() => undefined);
+      // A record written meanwhile gets only the lookup's time.
+      .catch(() =>
+        deps.prisma.recruitingClientCompany
+          .update({ where: { sectionId: section.id }, data: { lookedUpAt: now } })
+          .catch(() => undefined),
+      );
   }
   getLogger().info("recruiting.client_companies.filled", {
     looked: sections.length,
