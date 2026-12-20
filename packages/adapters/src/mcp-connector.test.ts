@@ -6033,6 +6033,33 @@ describe("local native Instantly campaign and lead tools", () => {
       }
     });
 
+    it("hours saved while a send-now still waits leave it going now, then apply", async () => {
+      // Stage 12-20: approved "now", then weekday hours for the follow-ups moved both first emails
+      // to Monday. The hours now wait for the emails sent now (send-now-hours.ts).
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NIGHT);
+      try {
+        const { f } = await roleWithSixteen();
+        await f.run("ensure_role_campaign", { send_hours: "weekdays_9_to_5" });
+        f.state.campaign.status = 1;
+        for (const lead of f.state.campaignLeads.slice(1))
+          lead.timestamp_last_contact = "2026-11-12T15:00:00Z";
+        await f.run("activate_campaign", { send_now: true });
+        const open = structuredClone(f.state.campaign.campaign_schedule);
+        f.state.requests.length = 0;
+        const held = f.result(await f.run("ensure_role_campaign", { send_hours: "weekdays_9_to_5" }));
+        expect(held).toMatchObject({ hoursStartAfterSentNow: ["abe@x.test"] });
+        expect(f.state.campaign.campaign_schedule).toEqual(open);
+        expect(f.state.requests.some((r) => r.method === "PATCH")).toBe(false);
+        // Once Abe has been emailed, the next write applies the held hours.
+        f.state.campaignLeads[0]!.timestamp_last_contact = "2026-11-13T07:00:00Z";
+        await f.run("ensure_role_campaign", {});
+        expect(f.state.campaign.campaign_schedule).not.toEqual(open);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("sends the people queued for later hours now when the recruiter asks", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(NIGHT);

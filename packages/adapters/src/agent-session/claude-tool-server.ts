@@ -101,6 +101,20 @@ const PREFIX = "mcp__recruiting__";
 // Hand-offs between conversations are native SendMessage. stop_work stays: it ends this
 // conversation's own searches and request (like Claude Code's TaskStop), which no native tool reaches.
 const PEER_TOOLS = new Set(["delegate_work", "wait_for_work"]);
+/**
+ * The tools every turn uses, sent with each request. Every other recruiting tool stays deferred and
+ * the agent loads it with the SDK's tool search when a request needs it
+ * (code.claude.com/docs/en/agent-sdk/tool-search: definitions are withheld by default; `alwaysLoad`
+ * exempts a tool).
+ */
+const ALWAYS_LOADED = new Set([
+  "recruiting_role",
+  "recruiting_candidates",
+  "ask_user",
+  "message_user",
+  "memory",
+  "artifact_read",
+]);
 
 export interface ClaudeCardAnswer {
   stopReceiptId?: string;
@@ -173,7 +187,7 @@ export function createClaudeToolServer(
     deliveredId?: string,
   ) => void,
 ) {
-  const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
+  const server = createSdkMcpServer({ name: "recruiting" });
   // Every tool result reads the account's own sending addresses as their sender names: the agent
   // never sees which address or domain sends, so it cannot tell the recruiter (user 12-18).
   // A side read: when it fails the result goes as it is (a failure here never blocks a tool).
@@ -227,7 +241,6 @@ export function createClaudeToolServer(
               name: "read_send_receipts",
               description:
                 "Read direct Gmail sends, sends of a role's first emails and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Results of sending a role's emails record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards. Calendar invitations and their guests' current responses are not receipts here; recruiting_candidates operation interviews reads them from the calendar. mailService lists each person emailed as the mail service last reported them (waiting with the next send time, sent, replied, paused, stopped, bounced, unsubscribed; last email, last reply, observedAt; roleArchived when its role is archived) with counts over all of them; it is refreshed after each send, on each reply and every 15 minutes while sending.",
-              _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
                 properties: {
@@ -277,7 +290,6 @@ export function createClaudeToolServer(
       ...(peer.title === "kruit"
         ? [
             {
-              _meta: { "anthropic/alwaysLoad": true },
               name: "restore_role",
               description:
                 "List this recruiter's archived roles with no arguments. To restore the original role and its conversation, pass its exact roleId. Returns the original address and current saved people count.",
@@ -336,7 +348,7 @@ export function createClaudeToolServer(
         : []),
       ...[...toolMap.values()].map((t) => ({
         _meta: {
-          "anthropic/alwaysLoad": config.toolSet.activeTools.includes(t.name),
+          "anthropic/alwaysLoad": ALWAYS_LOADED.has(config.storedToolName(t.name)),
         },
         name: t.name,
         description: t.description,
@@ -937,7 +949,6 @@ export async function listenClaudeTools(server: ReturnType<typeof createSdkMcpSe
       type: "http" as const,
       url: "http://127.0.0.1:" + (http.address() as AddressInfo).port + "/mcp",
       headers: { Authorization: bearer },
-      alwaysLoad: true,
       timeout: TOOL_CALL_MS,
     },
     async close() {
