@@ -29,6 +29,8 @@ import {
   scopeRefusal,
   sharedInstantlyAccount,
 } from "./mcp-connector.js";
+import { z } from "zod";
+import { describeArgumentError } from "./connector-safety.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { type McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import { platformToolFailure } from "./platform-tool-text.js";
@@ -64,6 +66,17 @@ describe("scope refusals", () => {
     expect(text.startsWith(`${reason}. `)).toBe(true);
     expect(text).toContain("not a permission the recruiter lacks");
     expect(text).not.toContain("Check the current assigned connection");
+  });
+
+  it("lists each accepted shape when a field takes one of several", () => {
+    const schema = z.object({
+      send_hours: z.union([z.enum(["any_time"]), z.object({ from: z.string() })]),
+    });
+    const parsed = schema.safeParse({ send_hours: { start: "9" } });
+    const text = describeArgumentError(parsed.error!);
+    expect(text).toContain("At send_hours, one of these shapes is accepted");
+    expect(text).toContain('(1) Invalid input: expected "any_time"');
+    expect(text).toContain("(2) from: Invalid input: expected string");
   });
 
   it("says what a bare not-found means instead of nothing", () => {

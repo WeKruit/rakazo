@@ -1,6 +1,7 @@
 import { containsSecret, redactSecrets } from "@rakazo/core";
 import { isRetryableTransactionConflict } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 
 export function combineSignals(...signals: Array<AbortSignal | undefined>): AbortSignal {
   return AbortSignal.any(signals.filter((signal): signal is AbortSignal => Boolean(signal)));
@@ -112,4 +113,27 @@ export function scopeRefusal(error: Error): string {
       ? error.message
       : "Not found: an id in this call does not exist in this account's reach, was removed, or belongs to another account";
   return `${reason ? `${reason.replace(/[.\s]+$/, "")}. ` : ""}${PATH_REFUSAL_NOTE}`;
+}
+
+/**
+ * Invalid tool arguments as the agent reads them. Zod's summary says only "Invalid input" for a
+ * field that takes one of several shapes (no-blocks audit 12-20: an ensure_role_campaign call
+ * failed with "Invalid input → at send_hours"), so each shape's own failure is listed too.
+ */
+export function describeArgumentError(error: z.ZodError): string {
+  const unions = error.issues.flatMap((issue) =>
+    issue.code === "invalid_union" && issue.errors.length
+      ? [
+          `At ${issue.path.length ? issue.path.join(".") : "the top level"}, one of these shapes is accepted, and each failed: ${issue.errors
+            .map(
+              (variant, index) =>
+                `(${index + 1}) ${variant
+                  .map((inner) => `${inner.path.length ? `${inner.path.join(".")}: ` : ""}${inner.message}`)
+                  .join("; ")}`,
+            )
+            .join(" ")}`,
+        ]
+      : [],
+  );
+  return [z.prettifyError(error), ...unions].join("\n");
 }
