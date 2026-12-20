@@ -1097,7 +1097,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
     operation: z
       .literal("save_contact")
       .describe(
-        "Save one person in this role from whatever the recruiter gave: an email, a LinkedIn link, or only a name (with their company when known), such as a person read from a screenshot or file; new or on a person already saved; a CSV goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey. A person saved by name can get their LinkedIn link or email later: find it (web_search, e.g. their name, company and \"linkedin\") and save it with their candidateKey. A LinkedIn link's public profile is then read and graded against this role in the background, as for a person the search found. Does not send or shortlist.",
+        "Save one person in this role from whatever the recruiter gave: an email, a LinkedIn link, or only a name (with their company when known), such as a person read from a screenshot or file; new or on a person already saved; a CSV goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey. A link or email saved later with a by-name person's candidateKey becomes that same person's identity. A LinkedIn link's public profile is then read and graded against this role in the background, as for a person the search found. Does not send or shortlist.",
       ),
     email: z.email().max(320).optional(),
     linkedinUrl: z.string().trim().min(1).max(500).optional(),
