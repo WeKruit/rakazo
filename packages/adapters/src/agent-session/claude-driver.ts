@@ -350,6 +350,8 @@ async function runClaudeQuery(
   let withheld: { uuid: string; text: string }[] = [];
   // Answers a role already posted when its Stop hook continued the turn.
   const postedAtStop = new Set<string>();
+  // Their texts this turn: a continuation that writes no new reply ends with the same one.
+  const postedAtStopText = new Set<string>();
   const seenWhenConsumed = new Map<string, number>();
   let resumeInput: Input | undefined;
   let humanDecisionSent = false;
@@ -829,6 +831,7 @@ async function runClaudeQuery(
           const answer = structuredAnswer ?? lastAnswer;
           if (answer && run && !activeMailInput() && !isExactNoResponse(answer.text) && !postedAtStop.has(answer.uuid)) {
             postedAtStop.add(answer.uuid);
+            postedAtStopText.add(answer.text);
             withheld = withheld.filter((frame) => frame.uuid !== answer.uuid);
             await projection.postText(run.id, answer.text, answer.uuid);
           }
@@ -2299,7 +2302,7 @@ async function runClaudeQuery(
           const silentReply = m.subtype === "success" && isExactNoResponse(m.result);
           const publicAnswer = !cardOnlyCancellation && !silentReply && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
-          if (publicAnswer && m.subtype === "success" && m.result.trim() &&
+          if (publicAnswer && m.subtype === "success" && m.result.trim() && !postedAtStopText.has(m.result) &&
             !postedAtStop.has(lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid)) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
             // An approved card's send result is the paused tool call's result; the agent reports
@@ -2312,6 +2315,7 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
+        postedAtStopText.clear();
         // Each choice the reply states goes under it as a held-open question card (ask_user
         // keepWorking), the same card and answer path as a question the agent asks mid-turn;
         // several page as one stack (core stackQuestions).
