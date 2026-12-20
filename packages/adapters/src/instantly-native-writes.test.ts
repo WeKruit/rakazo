@@ -534,9 +534,12 @@ it("says queued people wait for the mailbox's daily limit once it is used up tod
             ],
           },
         };
-      if (path === "/accounts?limit=100")
-        return { items: [{ email: "sender@example.test", daily_limit: 30 }] };
-      if (path.startsWith("/accounts/analytics/daily"))
+      if (path === "/accounts/sender%40example.test")
+        return { email: "sender@example.test", daily_limit: 30 };
+      if (
+        path ===
+        "/accounts/analytics/daily?start_date=2030-01-01&end_date=2030-01-01&emails=sender%40example.test"
+      )
         return { items: [{ date: "2030-01-01", email_account: "sender@example.test", sent: 30 }] };
       return {
         items: [
@@ -680,6 +683,24 @@ describe("shared mail account isolation", () => {
     await expect(
       own("GET", "/accounts/analytics/daily?start_date=2030-01-01&end_date=2030-01-01"),
     ).resolves.toEqual({ items: [{ email_account: "mine@example.test", sent: 3 }] });
+  });
+
+  it("uses a mailbox the account took during this call, and still refuses another account's", async () => {
+    const rest = account();
+    const held = ["mine@example.test"];
+    const own = ownedInstantlyRest(rest as never, {
+      campaigns: new Set([MINE]),
+      mailboxes: new Set(held),
+      mailboxesNow: async () => held,
+    });
+    held.push("pool@example.test");
+    await expect(
+      own("PATCH", `/campaigns/${MINE}`, { email_list: ["mine@example.test", "pool@example.test"] }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(own("GET", "/accounts/pool%40example.test")).resolves.toBeDefined();
+    await expect(
+      own("PATCH", `/campaigns/${MINE}`, { email_list: ["theirs@example.test"] }),
+    ).rejects.toThrow("mailbox");
   });
 
   it("reads and changes only this account's own campaigns", async () => {
