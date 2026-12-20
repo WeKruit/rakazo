@@ -997,13 +997,17 @@ export async function executeRecruitingProfilesTool(
       items.push({ saved: true, ...summary(profile) });
     } catch (error) {
       getLogger().warn("recruiting.profiles.save.skipped", { error: String(error) });
-      items.push({ candidateKey, saved: false });
+      // The reason reaches the agent (no-blocks audit 12-20: it used to be dropped).
+      items.push({ candidateKey, saved: false, reason: error instanceof Error ? error.message : String(error) });
     }
   }
   if (input.operation === "save") {
     if (items[0]?.saved) return items[0];
+    const reason = items[0] && "reason" in items[0] ? ` It failed: ${String(items[0].reason)}` : "";
     throw new RecruitingProfileError(
-      "No profile lookup for this person in this run; a save takes a people search result for them.",
+      reason
+        ? `The profile was not saved.${reason}`
+        : "No profile lookup for this person in this run; a save takes a people search result for them.",
     );
   }
   return { items };

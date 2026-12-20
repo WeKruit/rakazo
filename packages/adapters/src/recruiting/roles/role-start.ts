@@ -195,7 +195,7 @@ export async function openRoleGroup(
           LIMIT 1`;
         if (revision)
           throw new Error(
-            "The recruiter submitted a newer answer to this card before the role opened. End this turn so the conversation can take their updated answer.",
+            "The recruiter submitted a newer answer to this card before the role opened, so the role was not opened from the earlier answer.",
           );
         roleId = (
           await openRecruitingRoleInTransaction(tx, actor, {

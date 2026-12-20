@@ -66,8 +66,10 @@ describe("scope refusals", () => {
     expect(text).not.toContain("Check the current assigned connection");
   });
 
-  it("drops the generic not-found reason", () => {
-    expect(scopeRefusal(new IsolationError())).toBe(PATH_REFUSAL_NOTE);
+  it("says what a bare not-found means instead of nothing", () => {
+    const text = scopeRefusal(new IsolationError());
+    expect(text).toContain("Not found: an id in this call does not exist");
+    expect(text.endsWith(PATH_REFUSAL_NOTE)).toBe(true);
   });
 });
 
