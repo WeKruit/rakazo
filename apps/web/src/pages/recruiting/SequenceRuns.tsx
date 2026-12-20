@@ -194,7 +194,6 @@ export function SequenceRuns({
               </th>
               {[
                 t`Full name`,
-                t`Step`,
                 t`Status`,
                 t`Response`,
                 t`Engagement`,
@@ -251,12 +250,6 @@ export function SequenceRuns({
                         .join(" · ") || lead.email}
                     </p>
                   </th>
-                  <td
-                    className="px-3 text-xs text-muted-foreground"
-                    title={t`Execution progress is not reported`}
-                  >
-                    —
-                  </td>
                   <td className="px-3">
                     <Badge variant="outline">
                       {lead.status === null

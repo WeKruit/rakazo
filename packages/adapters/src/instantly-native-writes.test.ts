@@ -1485,6 +1485,28 @@ describe("test emails from the role's saved emails", () => {
     );
   });
 
+  it("lets the shared stage put an outside person on a draft send, and refuses only its activation", async () => {
+    vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "true");
+    try {
+      const mail = new InstantlyEmulator([{ email: "me@mail.test" }], () => new Date("2026-11-20T15:00:00Z"));
+      const rest = instantlyRest((url, init) => mail.fetch(url, init), "k", new AbortController().signal);
+      const campaign = await rest("POST", "/campaigns", {
+        name: "Role",
+        email_list: ["me@mail.test"],
+        sequences: [{ steps: [{ variants: [{ subject: "Hi", body: "Hello" }] }] }],
+      });
+      const added = await rest("POST", "/leads/add", {
+        campaign_id: campaign.id,
+        leads: [{ email: "ada@gmail.com" }],
+      });
+      expect(added.created_leads).toHaveLength(1);
+      await expect(rest("POST", `/campaigns/${campaign.id}/activate`)).rejects.toThrow("@wekruit.com");
+      expect(mail.outbox()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("refuses a test to an outside address on the shared stage", () => {
     vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "true");
     try {

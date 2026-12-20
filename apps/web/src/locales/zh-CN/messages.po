@@ -7434,3 +7434,17 @@ msgstr "还没有面试。"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "No roles yet. Paste a job description in Kruit to start one."
 msgstr "还没有岗位。在 Kruit 里贴一个职位描述就能开始。"
+msgid "Initial email · Draft"
+msgstr "第一封邮件 · 草稿"
+
+msgid "Follow-up email {stepIndex} · Draft"
+msgstr "跟进邮件 {stepIndex} · 草稿"
+
+msgid "Follow-up email {index}"
+msgstr "跟进邮件 {index}"
+
+msgid "Select times"
+msgstr "选择时间"
+
+msgid "Customize invite"
+msgstr "编辑邀请"

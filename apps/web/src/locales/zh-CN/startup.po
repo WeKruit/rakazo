@@ -6609,3 +6609,9 @@ msgstr "{personName} 收到的样子"
 #: src/pages/recruiting/RoleEmailDrafts.tsx
 msgid "1 day later"
 msgstr "1 天后"
+
+msgid "Initial email"
+msgstr "第一封邮件"
+
+msgid "Follow-up email {index}"
+msgstr "跟进邮件 {index}"

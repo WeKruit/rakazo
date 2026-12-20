@@ -348,7 +348,14 @@ export function AddToSequenceDialog({
                 {saved.steps.map((step, index) => (
                   <li key={index} className="space-y-2 rounded-lg border p-3">
                     <h4 className="font-medium">
-                      <Trans>Step {index + 1}</Trans> · <Trans>{step.delay_days} days later</Trans>
+                      {index === 0 ? (
+                        <Trans>Initial email</Trans>
+                      ) : (
+                        <>
+                          <Trans>Follow-up email {index}</Trans> ·{" "}
+                          <Trans>{step.delay_days} days later</Trans>
+                        </>
+                      )}
                     </h4>
                     <p className="break-words text-sm font-medium">{step.subject}</p>
                     <p className="break-words whitespace-pre-wrap text-sm">{step.body}</p>
