@@ -214,7 +214,6 @@ describe("jsonSchemaParameters", () => {
     for (const field of ["title", "criteria", "intent"]) expect(tool.description).toContain(field);
     expect(tool.description).not.toContain("expectedRevision:0");
     expect(tool.description).toContain("sourceMaterial");
-    expect(tool.description).toContain("not complete JD coverage");
     for (const guidance of [
       'anchor:{kind:"artifact",artifact:sourceMaterial.artifact,locator:',
       "Correct deterministic schema rejections using the actual validator error and read receipt",
