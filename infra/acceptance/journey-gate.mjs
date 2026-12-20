@@ -352,9 +352,14 @@ export function strictJourneyBar(
       );
   }
   // Every run carries the items of the one list (AGENTS.md standard 13), and again after a compaction.
-  for (const { at, session, items } of result?.runContext?.missing ?? [])
+  const context = result?.runContext;
+  if (context && typeof context.notRun === "string" && context.notRun)
+    checks.push(`run context was not read: ${context.notRun}`);
+  else if (context && context.runs === 0)
+    checks.push("the play recorded no run to check against the context list");
+  for (const { at, session, items } of context?.missing ?? [])
     checks.push(`the ${session} run at ${new Date(at).toISOString().slice(11, 19)} UTC went without: ${items.join(", ")}`);
-  for (const { at } of result?.runContext?.afterCompaction ?? [])
+  for (const { at } of context?.afterCompaction ?? [])
     checks.push(`after the compaction at ${new Date(at).toISOString().slice(11, 19)} UTC the next step went without the run's facts`);
   for (const { call, calls, perMinute } of rpcCallRates(result?.rpcCalls, Infinity))
     if (perMinute > RPC_CALLS_PER_MINUTE)

@@ -769,3 +769,24 @@ test("run context: a run without a listed item, or a step after a compaction wit
   const gate = strictJourneyBar({ goals: [] }, null, { runContext: result }, null);
   assert.ok(gate.checks.some((check) => check.includes("went without: role state and count")));
 });
+
+test("run context: a good verdict does not pass when no run was checked or the read failed", async () => {
+  const { strictJourneyBar: bar } = await import("./journey-gate.mjs");
+  const journey = { goals: ["Draft a reply"] };
+  const verdict = {
+    turns: [{ turn: 1, note: "Recorded", answered: true, truthful: "yes", issues: [], gap: null }],
+    goals: [{ goalId: 1, goal: journey.goals[0], met: true, why: "Draft available" }],
+    score: 8,
+    verdict: "Draft available",
+    problems: [],
+  };
+  const evidence = {
+    turns: [{ turn: 1, move: { action: "say" }, replyTo: [{ messageId: "request" }], firstReplySeconds: 1 }],
+    chats: [{ messages: [{ role: "user", text: "Draft a reply" }, { role: "bot", text: "Draft ready" }] }],
+  };
+  assert.equal(bar(journey, verdict, evidence).pass, true);
+  assert.equal(bar(journey, verdict, { ...evidence, runContext: { runs: 0, compactions: 0, missing: [], afterCompaction: [] } }).pass, false);
+  const unread = bar(journey, verdict, { ...evidence, runContext: { notRun: "read failed" } });
+  assert.equal(unread.pass, false);
+  assert.ok(unread.checks.some((check) => check.includes("read failed")));
+});

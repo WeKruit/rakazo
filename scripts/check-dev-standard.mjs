@@ -521,6 +521,11 @@ function main(argv) {
     body,
     isReferenced: referencedAt(head),
   });
+  const skipLayers = argv.includes("--skip-layers");
+  const layers = skipLayers
+    ? { status: 0 }
+    : spawnSync("pnpm", ["check:layers"], { stdio: "inherit" });
+  if ((layers.status ?? 1) !== 0) failures.push({ rule: "layers", message: "pnpm check:layers failed" });
   if (failures.length === 0) {
     console.log("Development standard: pass");
     return 0;
