@@ -149,7 +149,7 @@ function productRoleInstructions() {
   ].join("\n\n---\n\n");
 }
 
-import { closeBrowser, dialogMoveProblem, openUi, roleForStop, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
+import { closeBrowser, deviceTimeZone, dialogMoveProblem, openUi, roleForStop, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
 
 const args = process.argv.slice(2);
 const RELEASE_CANARY = args.includes("--release-canary");
@@ -1490,7 +1490,10 @@ async function play(journey, label, owner, mailbox, out) {
       const action = [];
       const sendTracked = async (groupId, text, file) => {
         const requestedAt = Date.now();
-        const result = await send(rpc, groupId, text, file, screenLocale, journey.timeZone);
+        // Like the web composer, every message carries the device's zone (stage 12-20: without it
+        // the role asked which zone "10am my time" meant).
+        const result = await send(rpc, groupId, text, file, screenLocale,
+          journey.timeZone ?? deviceTimeZone(screenLocale?.startsWith("zh")));
         action.push({ groupId, seq: result.seq, requestedAt });
       };
       // Done before asking anything is the recruiter reading an earlier session, not a result.
