@@ -44,7 +44,7 @@ The chat saves 203,885 bytes. The separate D2 contacts-workbench fixture loads 4
 - `pnpm --filter @rakazo/web --filter @rakazo/contracts --filter @rakazo/core --filter @rakazo/chat-ui --filter @rakazo/ui-web check`: all five passed.
 - `pnpm --filter @rakazo/web test`: 1,676 passed in 144 files, 21.01 s.
 - `pnpm --filter @rakazo/contracts --filter @rakazo/core --filter @rakazo/chat-ui test`: contracts 335 passed; core 1,239 passed with five existing skips; chat-ui 155 passed. Core's local PTY fixtures require permission to use local sockets.
-- `pnpm exec vitest run apps/web/src/pages/Shell.test.tsx -t 'shows a sent message at once'`: isolated cold test passed, 208 unrelated tests skipped. Sending shows localized progress before the server answers; the no-extra-read assertion remains intact.
+- `pnpm exec vitest run apps/web/src/features/chat/Shell.test.tsx -t 'shows a sent message at once'`: isolated cold test passed, 208 unrelated tests skipped. Sending shows localized progress before the server answers; the no-extra-read assertion remains intact.
 - D2 production-preview browser acceptance repeated three times: all passed, zero duplicate requests, 17 RPC requests and eight recruiting reads each time.
 - D3 dedicated browser acceptance: three passed. For 1,000 candidates: 14 initial rows, at most 19 table rows or 36 cards; no recorded long tasks. For 1,000 messages: 17 initial rows, at most 24; no recorded long tasks. Selection, focus, distant jump, streaming tail and prepend checks passed.
 - Deferred-popup browser tests: two passed; keyboard, focus restoration, selection and dismissal retained.

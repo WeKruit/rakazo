@@ -4,12 +4,12 @@ import { Button } from "@rakazo/ui-web";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { applyUiAppearance } from "../../src/lib/ui-appearance";
-import { ResizableSidePanel } from "../../src/pages/ResizableSidePanel";
-import { RecruitingDetailPanel } from "../../src/pages/recruiting/DetailPanel";
-import type { RecruitingDetailTarget } from "../../src/pages/recruiting/detail";
-import { detailKey, useRecruitingDetailController } from "../../src/pages/recruiting/detail";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { applyUiAppearance } from "../../src/shared/ui-appearance";
+import { ResizableSidePanel } from "../../src/features/chat/ResizableSidePanel";
+import { RecruitingDetailPanel } from "../../src/features/recruiting/DetailPanel";
+import type { RecruitingDetailTarget } from "../../src/features/recruiting/detail";
+import { detailKey, useRecruitingDetailController } from "../../src/features/recruiting/detail";
 import "../../src/styles.css";
 
 // Entirely synthetic fixtures. Asset requests are fulfilled with local SVGs by Playwright.

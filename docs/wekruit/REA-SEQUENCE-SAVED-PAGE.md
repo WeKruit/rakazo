@@ -30,7 +30,7 @@ For delayed projection, the existing page request can carry at most 50 exact obs
 From the repository root with dependencies installed and the Prisma client generated:
 
 ```sh
-pnpm exec vitest run packages/adapters/src/recruiting-account-sequences.test.ts apps/web/src/pages/recruiting/AccountSequences.test.tsx apps/web/src/pages/recruiting/AccountRecruitingView.test.tsx packages/adapters/src/recruiting-account.test.ts
+pnpm exec vitest run packages/adapters/src/recruiting-account-sequences.test.ts apps/web/src/pages/recruiting/AccountSequences.test.tsx apps/web/src/features/recruiting/AccountRecruitingView.test.tsx packages/adapters/src/recruiting-account.test.ts
 SEQUENCE_TEST_DATABASE_URL='<isolated-local-postgres-url>' pnpm exec vitest run packages/db/src/recruiting-sequences.postgres.test.ts
 pnpm --filter @rakazo/web check
 pnpm --filter @rakazo/adapters check

@@ -1,9 +1,9 @@
 import type { CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
-import { PaneResizeHandle } from "../../src/components/PaneResizeHandle";
-import { bootstrapI18n } from "../../src/lib/i18n";
-import { clampWidth, usePaneWidth, useViewportWidth } from "../../src/lib/pane-width";
-import { ResizableSidePanel } from "../../src/pages/ResizableSidePanel";
+import { PaneResizeHandle } from "../../src/shared/components/PaneResizeHandle";
+import { bootstrapI18n } from "../../src/shared/i18n";
+import { clampWidth, usePaneWidth, useViewportWidth } from "../../src/shared/pane-width";
+import { ResizableSidePanel } from "../../src/features/chat/ResizableSidePanel";
 import "../../src/styles.css";
 
 // Offline layout fixture using production resize controls, persistence and responsive CSS.

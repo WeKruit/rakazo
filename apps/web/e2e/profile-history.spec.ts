@@ -6,7 +6,7 @@ import {
   rawEducationDescription,
   rawEmployerDescription,
   richProfileRow,
-} from "../src/pages/recruiting/__fixtures__/profile-history";
+} from "../src/features/recruiting/__fixtures__/profile-history";
 import { appGroupId, mockRecruitingApp } from "./fixtures/recruiting-app-data";
 
 for (const width of [1440, 390]) {

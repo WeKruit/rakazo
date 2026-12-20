@@ -6,15 +6,15 @@ import { BotAvatar, Button } from "@rakazo/ui-web";
 import { ArrowUp, Bell, LayoutGrid, Monitor, PanelLeftClose, Plus, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AskCard } from "../../src/components/AskCard";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { RecruitingPanel } from "../../src/pages/RecruitingPanel";
-import type { RoutineDraftState } from "../../src/pages/RoutineEditor";
-import { RoutineEditor } from "../../src/pages/RoutineEditor";
-import { SettingsOverlay } from "../../src/pages/SettingsOverlay";
-import { BotSettings, CreateBotForm } from "../../src/pages/shell/bot-panel";
-import { TimeSeparator } from "../../src/pages/shell/chat-context";
-import { RecruitingNavigation } from "../../src/pages/shell/RecruitingNavigation";
+import { AskCard } from "../../src/shared/components/AskCard";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { RecruitingPanel } from "../../src/features/recruiting/RecruitingPanel";
+import type { RoutineDraftState } from "../../src/features/routines/RoutineEditor";
+import { RoutineEditor } from "../../src/features/routines/RoutineEditor";
+import { SettingsOverlay } from "../../src/features/settings/SettingsOverlay";
+import { BotSettings, CreateBotForm } from "../../src/features/chat/bot-panel";
+import { TimeSeparator } from "../../src/features/chat/chat-context";
+import { RecruitingNavigation } from "../../src/features/chat/RecruitingNavigation";
 import "../../src/styles.css";
 
 const demoRpc: Record<string, unknown> = {

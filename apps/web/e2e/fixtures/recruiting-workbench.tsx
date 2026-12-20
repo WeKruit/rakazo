@@ -3,17 +3,17 @@ import type { Group, RecruitingCandidate } from "@rakazo/contracts";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { RecruitingCorrespondence } from "../../src/pages/RecruitingCorrespondence";
-import { RecruitingPanel } from "../../src/pages/RecruitingPanel";
-import { ResizableSidePanel } from "../../src/pages/ResizableSidePanel";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { RecruitingCorrespondence } from "../../src/features/recruiting/RecruitingCorrespondence";
+import { RecruitingPanel } from "../../src/features/recruiting/RecruitingPanel";
+import { ResizableSidePanel } from "../../src/features/chat/ResizableSidePanel";
 import {
   RecruitingDetailPanel,
   RecruitingDetailProvider,
   useRecruitingDetailController,
-} from "../../src/pages/recruiting";
-import type { RecruitingWorkspaceView } from "../../src/pages/shell/RecruitingNavigation";
-import { RecruitingNavigation } from "../../src/pages/shell/RecruitingNavigation";
+} from "../../src/features/recruiting/index";
+import type { RecruitingWorkspaceView } from "../../src/features/chat/RecruitingNavigation";
+import { RecruitingNavigation } from "../../src/features/chat/RecruitingNavigation";
 import "../../src/styles.css";
 
 // Synthetic fixtures only: every name, address and id below is invented for screenshots.

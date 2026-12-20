@@ -433,7 +433,7 @@ if (open?.kind === "run")
 **在我们代码里哪里调用**
 - 服务端：`apps/api/src/router.ts` `threads.subscribe` handler（:2801 起）已经按 `input.cursor` 调 `deps.events.follow(threadId, cursor, signal)`。改：每个 `yield` 包 `withEventMeta(event, { id: String(event.seq) })`，起点取 `lastEventId ?? input.cursor`。
 - 客户端：`packages/core/src/thread-subscription.ts runThreadSubscription`（:66-121）重连时既按 cursor 续收**又** `options.refresh()`（:113）。改：只续收，删 :113 和 `snapshotStale` 合并；`refresh` 只留给"服务端说 cursor 太旧"（新事件类型 `resync`）这一种情况。
-- 抽屉：`apps/web/src/pages/shell/StackedConversation.tsx`（:22 `REFRESH_MS = 3000`，:117 `setInterval`）删轮询，改用同一个 `runThreadSubscription`。
+- 抽屉：`apps/web/src/features/chat/StackedConversation.tsx`（:22 `REFRESH_MS = 3000`，:117 `setInterval`）删轮询，改用同一个 `runThreadSubscription`。
 
 **代码草图**
 ```ts

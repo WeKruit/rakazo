@@ -14,13 +14,13 @@ A Trace-Waterfall-style timeline belongs only in the developer view. The recruit
 ## What already exists (reuse, do not duplicate)
 
 - `packages/core/src/live-work.ts`: `WorkActivity` categories derived from closed tool names, `WorkSession` (start, end, steps per run, current step), `workSessionSteps`, `formatWorkClock`. This is the single source for recruiter-facing step words.
-- `apps/web/src/components/LiveWork.tsx`: live step list, shimmer headline, ticking clock, business `detail`, folds to "Worked for 1m 20s" when the turn ends.
-- `apps/web/src/components/ToolActivityDisclosure.tsx`: `ToolSteps`, the tool-activity disclosure, tools-only narration line. Live runs show only the last `LIVE_TOOL_STEP_WINDOW` steps.
-- `apps/web/src/components/ai/primitives.tsx`: `Shimmer`, `LoadingState`, `SuccessPop`, `MessageSkeleton`, `BuiCard`. Hand-ported from an MIT kit, restyled to our tokens. This is the pattern for borrowing from affectUI too.
-- `apps/web/src/components/ai/CollaborationMarker.tsx`: peer hand-off chip and `ActiveBotGlyph` (who is working).
+- `apps/web/src/shared/components/LiveWork.tsx`: live step list, shimmer headline, ticking clock, business `detail`, folds to "Worked for 1m 20s" when the turn ends.
+- `apps/web/src/shared/components/ToolActivityDisclosure.tsx`: `ToolSteps`, the tool-activity disclosure, tools-only narration line. Live runs show only the last `LIVE_TOOL_STEP_WINDOW` steps.
+- `apps/web/src/shared/components/ai/primitives.tsx`: `Shimmer`, `LoadingState`, `SuccessPop`, `MessageSkeleton`, `BuiCard`. Hand-ported from an MIT kit, restyled to our tokens. This is the pattern for borrowing from affectUI too.
+- `apps/web/src/shared/components/ai/CollaborationMarker.tsx`: peer hand-off chip and `ActiveBotGlyph` (who is working).
 - `packages/contracts/src/events.ts`: message blocks `progress` (with `phase` thinking/compacting/retrying and a user-safe `summary`), `steps`, `subagent`, `child_bot`.
-- Cost data: `UsageCostsSchema` in `packages/contracts/src/domain.ts`, run budget in `packages/core/src/run-state.ts`, shown today in settings (`apps/web/src/pages/SettingsOverlay.tsx`).
-- Tool activity on/off preference: `apps/web/src/lib/tool-activity-preference.ts`.
+- Cost data: `UsageCostsSchema` in `packages/contracts/src/domain.ts`, run budget in `packages/core/src/run-state.ts`, shown today in settings (`apps/web/src/features/settings/SettingsOverlay.tsx`).
+- Tool activity on/off preference: `apps/web/src/shared/tool-activity-preference.ts`.
 - Mobile: `apps/mobile/components/WorkingIndicator.tsx`, `apps/mobile/components/WorkClock.tsx`.
 - E2E: `apps/web/e2e/live-work.spec.ts`, `tool-activity.spec.ts`, `tool-activity-disclosure.spec.ts`, `chat-progress-messages.spec.ts`, `peer-messages.spec.ts`, `stuck-work.spec.ts`, fixtures in `apps/web/e2e/fixtures/`.
 

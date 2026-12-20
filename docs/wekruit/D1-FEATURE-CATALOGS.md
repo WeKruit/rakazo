@@ -234,7 +234,7 @@ separate design and parity verification. These are alternatives to study, not
 claims that a stack replacement is required or guaranteed to meet the target.
 
 Follow-up validation: web/chat-ui typechecks, production build and Biome passed;
-`pnpm exec vitest run apps/web/src/pages/Shell.test.tsx packages/chat-ui/src`
+`pnpm exec vitest run apps/web/src/features/chat/Shell.test.tsx packages/chat-ui/src`
 passed all 370 tests in 10 files (31.73 seconds). Existing confirmation,
 sanitization, table and Markdown assertions remain intact.
 

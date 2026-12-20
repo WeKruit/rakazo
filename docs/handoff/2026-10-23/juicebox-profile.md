@@ -13,7 +13,7 @@ states; never re-judge/re-rank Autumn's candidates; merge ourselves after local 
 
 ## Merged to main (frontend only; live after the next deploy)
 - #57 f572fb1d — Autumn "Requirement assessment" (R1: Fact/Gap …) parsed into match/gap/partial rows with verbatim evidence,
-  sources cited once, ranking scope under the recommendation, Resume button. Files: apps/web/src/pages/recruiting/profile.ts
+  sources cited once, ranking scope under the recommendation, Resume button. Files: apps/web/src/features/recruiting/profile.ts
   (requirementRows, candidateSections), AssessmentCard.tsx, profile.test.ts.
 - #59 a520a942 — Experience/education timeline with logo tiles (initials; favicon only from the field's own source host,
   no third-party logo service), dates, durations, Avg/Current/Total tenure tiles. Files: profileTimeline.ts, ProfileTimeline.tsx.

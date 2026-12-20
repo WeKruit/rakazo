@@ -482,7 +482,7 @@ Gmail 原审批可以凭发送前生成的 RFC Message-ID 核回。受控邮箱�
 | K12 | Kruit / SDK / 数据服务 | Kruit 只路由并呈现来源结果。一岗一会话，steer 修改原任务，跨设备答原卡，多项任务不会互相误停。偏好能更正撤回，私下事实限人限岗，查库按授权，重复动作受锁和回执约束。[交接](handoff-2026-11-30/bakeoff/launch-native-role-specialists.md) · [数据库](handoff-2026-11-30/bakeoff/launch-database-privileges.md) |
 | K13 | 用户技能 / 岗位 Main | 每位用户自管偏好和个人 skill。可对本人选定岗位或所有现有与新岗位生效，自主发现、起草、启停、撤回。验同工作区第二个用户、显式点名、旧会话里新版本和技能所需权限。[设计与当前接口](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) |
 | K14 | 岗位 Main / Outreach | 普通询价、条件是否可谈、反要约、部分接受分别处理；一人的私人条件不会流给其他人，外发版本回到本人原信。[谈判设计](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) |
-| K15 | Web / 数据查询 | 主聊、岗位 Results、候选人卡及已绑定 CRM 的人数与身份一致。源信、简历、名单链接能在正确岗位打开；断网重连、切标签、重登和手机均可见最新动作且没有重复卡。[卡片缓存测试](../../apps/web/src/pages/recruiting/MailReplyCards.test.tsx) · [浏览器旅程](../../apps/web/e2e/recruiting-navigation.spec.ts) |
+| K15 | Web / 数据查询 | 主聊、岗位 Results、候选人卡及已绑定 CRM 的人数与身份一致。源信、简历、名单链接能在正确岗位打开；断网重连、切标签、重登和手机均可见最新动作且没有重复卡。[卡片缓存测试](../../apps/web/src/features/recruiting/MailReplyCards.test.tsx) · [浏览器旅程](../../apps/web/e2e/recruiting-navigation.spec.ts) |
 | K16 | 产品技能维护 / 独立验收 | 引入有维护者的 Exa、招聘 intake、Gmail、Drive、排期和谈判方法。Agent 动态选技能，独立盲测遗漏和误选，技术故障修对应工具。[技能来源与路由](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) |
 | K17 | 发布 | 原审批、备份恢复演练、内部实寄、同一岗位全程 agentic 验收及生产发布检查全部取证后才发布和清理旧实现。生产 DB 受限身份单列，账号管理按用户优先级后置。[发布证据](handoff-2026-11-30/bakeoff/launch-acceptance.md) |
 | K18 | 产品设计 | 主聊/岗位分工、附件 playbook 的 11 阶段、5 项业务批准和 14 条约束已完成设计与独立走查，实装和产品证据跟相应卡。[设计](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) |

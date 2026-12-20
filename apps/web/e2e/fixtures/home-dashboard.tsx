@@ -2,9 +2,9 @@ import { I18nProvider } from "@lingui/react";
 import type { Group } from "@rakazo/contracts";
 import { streamRecruitingOverview } from "@rakazo/core";
 import { createRoot } from "react-dom/client";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { applyUiAppearance } from "../../src/lib/ui-appearance";
-import { HomeDashboard } from "../../src/pages/recruiting/HomeDashboard";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { applyUiAppearance } from "../../src/shared/ui-appearance";
+import { HomeDashboard } from "../../src/features/recruiting/HomeDashboard";
 import "../../src/styles.css";
 
 // Local synthetic records only. No application or provider requests leave this fixture.

@@ -4,10 +4,10 @@ import { Button } from "@rakazo/ui-web";
 import { Bookmark } from "lucide-react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { applyUiAppearance } from "../../src/lib/ui-appearance";
-import { CandidateDirectory } from "../../src/pages/recruiting/CandidateDirectory";
-import type { RoleCandidate } from "../../src/pages/recruiting/useRoleCandidates";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { applyUiAppearance } from "../../src/shared/ui-appearance";
+import { CandidateDirectory } from "../../src/features/recruiting/CandidateDirectory";
+import type { RoleCandidate } from "../../src/features/recruiting/useRoleCandidates";
 import "../../src/styles.css";
 
 // Synthetic records only. Every asset is served from local SVG fixtures by Playwright.

@@ -252,7 +252,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d3-virtual
 
 **Reviewer focus:** Review keyboard/focus/selection and scroll restoration with virtualized rows; synthetic fixtures do not cover manual assistive technology.
 
-**Code/evidence entry points:** `apps/web/e2e/candidate-virtualization.spec.ts`, `apps/web/e2e/fixtures/candidates.html`, `apps/web/e2e/fixtures/candidates.tsx`, `apps/web/package.json`, `apps/web/playwright.candidates.config.ts`, `apps/web/src/pages/recruiting/CandidateDirectory.tsx`, `apps/web/src/pages/recruiting/CandidateWindow.tsx`, `apps/web/src/pages/recruiting/latency.test.tsx`, `pnpm-lock.yaml`. The PR diff has 10 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/e2e/candidate-virtualization.spec.ts`, `apps/web/e2e/fixtures/candidates.html`, `apps/web/e2e/fixtures/candidates.tsx`, `apps/web/package.json`, `apps/web/playwright.candidates.config.ts`, `apps/web/src/features/recruiting/CandidateDirectory.tsx`, `apps/web/src/features/recruiting/CandidateWindow.tsx`, `apps/web/src/features/recruiting/latency.test.tsx`, `pnpm-lock.yaml`. The PR diff has 10 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -276,7 +276,7 @@ The additional 11,030 gzip bytes are measured overhead, not a first-load bundle 
 Validation on refreshed base:
 
 - `pnpm --filter @rakazo/web test`: 141 files, 1,649 tests passed (28.10 s).
-- `pnpm exec vitest run apps/web/src/pages/recruiting/latency.test.tsx --maxWorkers=2`: 16 passed.
+- `pnpm exec vitest run apps/web/src/features/recruiting/latency.test.tsx --maxWorkers=2`: 16 passed.
 - `pnpm --filter @rakazo/web check`: passed.
 - `RAKAZO_ALLOW_DEV_SECRETS=1 VITE_DEFAULT_UI_LOCALE=zh-CN pnpm --filter @rakazo/web exec vite build --manifest`: passed.
 - `D3_BASE_REF=168fcaacc pnpm --filter @rakazo/web exec playwright test -c playwright.candidates.config.ts` and the same command without D3_BASE_REF: 1/1 passed each (5.4 s / 8.3 s), including keyboard, selection and scroll restoration assertions.
@@ -303,7 +303,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d1-lazy`; 
 
 **Reviewer focus:** Review lazy-module errors and current visible content; more requests are an explicit tradeoff, not a full-budget pass.
 
-**Code/evidence entry points:** `apps/web/scripts/measure-first-load.ts`, `apps/web/scripts/measure-initial-js.mjs`, `apps/web/src/App.tsx`, `apps/web/src/components/ArtifactFileCard.tsx`, `apps/web/src/components/AskCard.tsx`, `apps/web/src/components/ErrorBoundary.test.tsx`, `apps/web/src/components/ErrorBoundary.tsx`, `apps/web/src/components/markdown-link-prompt.tsx`, `apps/web/src/lib/message-text.ts`, `apps/web/src/pages/Artifacts.tsx`, `apps/web/src/pages/Board.tsx`, `apps/web/src/pages/GroupPanel.tsx`, `apps/web/src/pages/LocalSettings.tsx`, `apps/web/src/pages/PeerMessagesOverlay.tsx`. The PR diff has 32 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/scripts/measure-first-load.ts`, `apps/web/scripts/measure-initial-js.mjs`, `apps/web/src/App.tsx`, `apps/web/src/shared/components/ArtifactFileCard.tsx`, `apps/web/src/shared/components/AskCard.tsx`, `apps/web/src/shared/components/ErrorBoundary.test.tsx`, `apps/web/src/shared/components/ErrorBoundary.tsx`, `apps/web/src/shared/components/markdown-link-prompt.tsx`, `apps/web/src/shared/message-text.ts`, `apps/web/src/features/files/Artifacts.tsx`, `apps/web/src/pages/Board.tsx`, `apps/web/src/features/chat/GroupPanel.tsx`, `apps/web/src/features/settings/LocalSettings.tsx`, `apps/web/src/features/chat/PeerMessagesOverlay.tsx`. The PR diff has 32 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -412,7 +412,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d4-release
 
 **Reviewer focus:** Review extraction boundaries and Lingui macro ownership; ensure translated labels and hooks preserve behavior.
 
-**Code/evidence entry points:** `apps/web/e2e/fixtures/recruiting-app-data.ts`, `apps/web/e2e/recruiting-app-routes.spec.ts`, `apps/web/e2e/recruiting-lingui.spec.ts`, `apps/web/scripts/check-component-size.mjs`, `apps/web/src/lib/desktop.test.ts`, `apps/web/src/lib/i18n-catalog.test.ts`, `apps/web/src/pages/ModelSettingsControls.tsx`, `apps/web/src/pages/ModelSettingsOverlay.tsx`, `apps/web/src/pages/RecruitingPanel.tsx`, `apps/web/src/pages/Shell.test.tsx`, `apps/web/src/pages/Shell.tsx`, `apps/web/src/pages/recruiting/CandidateFeedback.tsx`, `apps/web/src/pages/recruiting/CandidatePresentation.tsx`, `apps/web/src/pages/recruiting/CriteriaEditor.tsx`. The PR diff has 40 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/e2e/fixtures/recruiting-app-data.ts`, `apps/web/e2e/recruiting-app-routes.spec.ts`, `apps/web/e2e/recruiting-lingui.spec.ts`, `apps/web/scripts/check-component-size.mjs`, `apps/web/src/shared/desktop.test.ts`, `apps/web/src/shared/i18n-catalog.test.ts`, `apps/web/src/features/settings/ModelSettingsControls.tsx`, `apps/web/src/features/settings/ModelSettingsOverlay.tsx`, `apps/web/src/features/recruiting/RecruitingPanel.tsx`, `apps/web/src/features/chat/Shell.test.tsx`, `apps/web/src/features/chat/Shell.tsx`, `apps/web/src/features/recruiting/CandidateFeedback.tsx`, `apps/web/src/features/recruiting/CandidatePresentation.tsx`, `apps/web/src/features/recruiting/CriteriaEditor.tsx`. The PR diff has 40 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -424,7 +424,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d2-release
 
 **Reviewer focus:** Review cache keys/invalidation against user+Space, fresh authorization and exact-count timer regression. Caching must never become authorization caching.
 
-**Code/evidence entry points:** `apps/api/src/recruiting-read-view.test.ts`, `apps/api/src/recruiting-read-view.ts`, `apps/api/src/router.ts`, `apps/web/e2e/fixtures/recruiting-app-data.ts`, `apps/web/e2e/recruiting-query.spec.ts`, `apps/web/package.json`, `apps/web/playwright.d2.config.ts`, `apps/web/src/lib/query.test-support.ts`, `apps/web/src/lib/recruiting-read-cache.test.ts`, `apps/web/src/lib/recruiting-read-cache.ts`, `apps/web/src/lib/recruiting-read-view.test.ts`, `apps/web/src/lib/recruiting-read-view.ts`, `apps/web/src/pages/RecruitingCorrespondence.test.tsx`, `apps/web/src/pages/RecruitingCorrespondence.tsx`. The PR diff has 40 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/api/src/recruiting-read-view.test.ts`, `apps/api/src/recruiting-read-view.ts`, `apps/api/src/router.ts`, `apps/web/e2e/fixtures/recruiting-app-data.ts`, `apps/web/e2e/recruiting-query.spec.ts`, `apps/web/package.json`, `apps/web/playwright.d2.config.ts`, `apps/web/src/shared/query.test-support.ts`, `apps/web/src/shared/recruiting-read-cache.test.ts`, `apps/web/src/shared/recruiting-read-cache.ts`, `apps/web/src/shared/recruiting-read-view.test.ts`, `apps/web/src/shared/recruiting-read-view.ts`, `apps/web/src/features/recruiting/RecruitingCorrespondence.test.tsx`, `apps/web/src/features/recruiting/RecruitingCorrespondence.tsx`. The PR diff has 40 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -436,7 +436,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d3-followu
 
 **Reviewer focus:** Review streaming/tail/prepend/focus preservation. Legacy result browser coverage is limited as recorded.
 
-**Code/evidence entry points:** `apps/web/e2e/fixtures/transcript.html`, `apps/web/e2e/fixtures/transcript.tsx`, `apps/web/e2e/transcript-virtualization.spec.ts`, `apps/web/playwright.candidates.config.ts`, `apps/web/src/pages/RecruitingPanel.test.tsx`, `apps/web/src/pages/recruiting/CandidatePresentation.tsx`, `apps/web/src/pages/recruiting/CandidateWindow.tsx`, `apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx`, `apps/web/src/pages/shell/Transcript.tsx`, `apps/web/src/pages/shell/TranscriptWindow.tsx`. The PR diff has 12 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/e2e/fixtures/transcript.html`, `apps/web/e2e/fixtures/transcript.tsx`, `apps/web/e2e/transcript-virtualization.spec.ts`, `apps/web/playwright.candidates.config.ts`, `apps/web/src/features/recruiting/RecruitingPanel.test.tsx`, `apps/web/src/features/recruiting/CandidatePresentation.tsx`, `apps/web/src/features/recruiting/CandidateWindow.tsx`, `apps/web/src/features/recruiting/RecruitingEvidenceTab.tsx`, `apps/web/src/features/chat/Transcript.tsx`, `apps/web/src/features/chat/TranscriptWindow.tsx`. The PR diff has 12 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -463,7 +463,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d1-followu
 
 **Reviewer focus:** Review lazy loading/catalog readiness, locale races, fallback and public API parity; keep visible controls and validation intact. Browser measurements use synthetic auth/API, not deployed LCP.
 
-**Code/evidence entry points:** `apps/web/e2e/deferred-popup.spec.ts`, `apps/web/e2e/fixtures/deferred-popup.html`, `apps/web/e2e/fixtures/deferred-popup.tsx`, `apps/web/e2e/fixtures/recruiting-app-data.ts`, `apps/web/e2e/recruiting-contacts-cold.spec.ts`, `apps/web/scripts/measure-contacts-load.ts`, `apps/web/scripts/measure-first-load.ts`, `apps/web/src/components/DeferredMenuSurface.tsx`, `apps/web/src/components/DeferredPopover.tsx`, `apps/web/src/components/DeferredPopoverSurface.tsx`, `apps/web/src/components/ErrorBoundary.test.tsx`, `apps/web/src/components/ErrorBoundary.tsx`, `apps/web/src/components/LazyOverlay.tsx`, `apps/web/src/components/LiveWork.tsx`. The PR diff has 89 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/e2e/deferred-popup.spec.ts`, `apps/web/e2e/fixtures/deferred-popup.html`, `apps/web/e2e/fixtures/deferred-popup.tsx`, `apps/web/e2e/fixtures/recruiting-app-data.ts`, `apps/web/e2e/recruiting-contacts-cold.spec.ts`, `apps/web/scripts/measure-contacts-load.ts`, `apps/web/scripts/measure-first-load.ts`, `apps/web/src/shared/components/DeferredMenuSurface.tsx`, `apps/web/src/shared/components/DeferredPopover.tsx`, `apps/web/src/shared/components/DeferredPopoverSurface.tsx`, `apps/web/src/shared/components/ErrorBoundary.test.tsx`, `apps/web/src/shared/components/ErrorBoundary.tsx`, `apps/web/src/shared/components/LazyOverlay.tsx`, `apps/web/src/shared/components/LiveWork.tsx`. The PR diff has 89 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -503,7 +503,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d1-feature
 
 **Reviewer focus:** Review lazy loading/catalog readiness, locale races, fallback and public API parity; keep visible controls and validation intact. Browser measurements use synthetic auth/API, not deployed LCP.
 
-**Code/evidence entry points:** `apps/web/catalog-test-plugin.ts`, `apps/web/e2e/i18n-feature-catalog.spec.ts`, `apps/web/lingui.config.ts`, `apps/web/playwright.catalog.config.ts`, `apps/web/src/App.test.tsx`, `apps/web/src/App.tsx`, `apps/web/src/components/SubscriptionGate.test.tsx`, `apps/web/src/components/SubscriptionGate.tsx`, `apps/web/src/lib/i18n-catalog.test.ts`, `apps/web/src/lib/i18n-features.test.ts`, `apps/web/src/lib/i18n-startup.test.ts`, `apps/web/src/lib/i18n.ts`, `apps/web/src/pages/LocalSettings.tsx`, `apps/web/src/pages/SettingsOverlay.tsx`. The PR diff has 46 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/catalog-test-plugin.ts`, `apps/web/e2e/i18n-feature-catalog.spec.ts`, `apps/web/lingui.config.ts`, `apps/web/playwright.catalog.config.ts`, `apps/web/src/App.test.tsx`, `apps/web/src/App.tsx`, `apps/web/src/shared/components/SubscriptionGate.test.tsx`, `apps/web/src/shared/components/SubscriptionGate.tsx`, `apps/web/src/shared/i18n-catalog.test.ts`, `apps/web/src/shared/i18n-features.test.ts`, `apps/web/src/lib/i18n-startup.test.ts`, `apps/web/src/shared/i18n.ts`, `apps/web/src/features/settings/LocalSettings.tsx`, `apps/web/src/features/settings/SettingsOverlay.tsx`. The PR diff has 46 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -550,7 +550,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d1-recruit
 
 **Reviewer focus:** Review lazy loading/catalog readiness, locale races, fallback and public API parity; keep visible controls and validation intact. Browser measurements use synthetic auth/API, not deployed LCP.
 
-**Code/evidence entry points:** `apps/web/e2e/auth-client-boundary.spec.ts`, `apps/web/lingui.config.ts`, `apps/web/playwright.catalog.config.ts`, `apps/web/scripts/measure-first-load.ts`, `apps/web/src/lib/auth.ts`, `apps/web/src/pages/RecruitingPanel.tsx`, `apps/web/src/pages/Shell.tsx`, `apps/web/src/pages/recruiting/CrmWorkbench.tsx`, `apps/web/src/pages/recruiting/LazyViews.tsx`, `apps/web/src/pages/recruiting/RecruitingEvidenceTab.tsx`, `apps/web/src/pages/recruiting/RecruitingSummary.tsx`, `apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx`, `apps/web/src/pages/shell/ShellConversation.tsx`, `apps/web/src/pages/shell/ShellPanelContent.tsx`. The PR diff has 45 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/e2e/auth-client-boundary.spec.ts`, `apps/web/lingui.config.ts`, `apps/web/playwright.catalog.config.ts`, `apps/web/scripts/measure-first-load.ts`, `apps/web/src/shared/auth.ts`, `apps/web/src/features/recruiting/RecruitingPanel.tsx`, `apps/web/src/features/chat/Shell.tsx`, `apps/web/src/features/recruiting/CrmWorkbench.tsx`, `apps/web/src/features/recruiting/LazyViews.tsx`, `apps/web/src/features/recruiting/RecruitingEvidenceTab.tsx`, `apps/web/src/features/recruiting/RecruitingSummary.tsx`, `apps/web/src/features/recruiting/RecruitingSupplementaryTab.tsx`, `apps/web/src/features/chat/ShellConversation.tsx`, `apps/web/src/features/chat/ShellPanelContent.tsx`. The PR diff has 45 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -632,7 +632,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d1-link-co
 
 **Reviewer focus:** Review lazy loading/catalog readiness, locale races, fallback and public API parity; keep visible controls and validation intact. Browser measurements use synthetic auth/API, not deployed LCP.
 
-**Code/evidence entry points:** `apps/web/lingui.config.ts`, `apps/web/scripts/measure-first-load.ts`, `apps/web/scripts/verify-link-confirmation.ts`, `apps/web/src/components/markdown-link-prompt.tsx`, `apps/web/src/pages/Shell.tsx`, `apps/web/src/pages/ShellMessage.tsx`, `apps/web/src/pages/recruiting/RecruitingSupplementaryTab.tsx`, `apps/web/src/pages/shell/ShellOverlays.tsx`, `apps/web/src/pages/shell/ShellPanelContent.tsx`, `apps/web/src/pages/shell/Transcript.tsx`, `packages/chat-ui/src/external-link-alert-loader.ts`, `packages/chat-ui/src/external-link-alert.web.tsx`, `packages/chat-ui/src/link-confirmation-loading.web.test.tsx`, `packages/chat-ui/src/link-presentation.web.tsx`. The PR diff has 38 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/lingui.config.ts`, `apps/web/scripts/measure-first-load.ts`, `apps/web/scripts/verify-link-confirmation.ts`, `apps/web/src/shared/components/markdown-link-prompt.tsx`, `apps/web/src/features/chat/Shell.tsx`, `apps/web/src/features/chat/ShellMessage.tsx`, `apps/web/src/features/recruiting/RecruitingSupplementaryTab.tsx`, `apps/web/src/features/chat/ShellOverlays.tsx`, `apps/web/src/features/chat/ShellPanelContent.tsx`, `apps/web/src/features/chat/Transcript.tsx`, `packages/chat-ui/src/external-link-alert-loader.ts`, `packages/chat-ui/src/external-link-alert.web.tsx`, `packages/chat-ui/src/link-confirmation-loading.web.test.tsx`, `packages/chat-ui/src/link-presentation.web.tsx`. The PR diff has 38 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -657,7 +657,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-i18n-failu
 
 **Reviewer focus:** Review lazy loading/catalog readiness, locale races, fallback and public API parity; keep visible controls and validation intact. Browser measurements use synthetic auth/API, not deployed LCP.
 
-**Code/evidence entry points:** `apps/web/src/lib/i18n-features.test.ts`, `apps/web/src/lib/i18n.ts`. The PR diff has 3 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/src/shared/i18n-features.test.ts`, `apps/web/src/shared/i18n.ts`. The PR diff has 3 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 
@@ -775,7 +775,7 @@ Base: `claude/project-thread-f1cbzk`; head branch: `adam/architecture-d1-sandbox
 
 **Reviewer focus:** One import boundary only: ensure public re-export and recovery controls remain intact. 565 B reduction does not meet final budget.
 
-**Code/evidence entry points:** `apps/web/scripts/measure-first-load.ts`, `apps/web/scripts/verify-sandbox-recovery.ts`, `apps/web/src/pages/shell/useShellController.tsx`. The PR diff has 4 changed paths; this is the review entry list, not a complete file manifest.
+**Code/evidence entry points:** `apps/web/scripts/measure-first-load.ts`, `apps/web/scripts/verify-sandbox-recovery.ts`, `apps/web/src/features/chat/useShellController.tsx`. The PR diff has 4 changed paths; this is the review entry list, not a complete file manifest.
 
 **Change, reason, commands/results and limitations recorded for this PR:**
 

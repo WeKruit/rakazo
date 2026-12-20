@@ -859,7 +859,7 @@ CRM 的 outreach context 读工具已存在于既有工作分支，返回结构�
 ### 文件归属与集成依赖
 
 - **业务 Agent / A、G、H：** 从实际已连接 bot instructions 和 skills 开始；代码复用 `packages/adapters/src/recruiting-feedback.ts`、`recruiting-context.ts`、`recruiting-research.ts`、`recruiting-reply.ts`。Autumn 继续负责候选研究/判断；本方记录真人决定、来源及采用，不创建本地评估者。Boss/Main 负责协调；Sourcer 负责 S1–S5；补全、Instantly、workable、scheduling、executive assistant 各按已有原生交接与 playbook 职责迁入，不新增无实际用途的专家。
-- **产品 UI / B：** `apps/web/src/pages/RecruitingPanel.tsx`、候选反馈入口所在 `Shell.tsx` 区段、现有报告/Activity/导出组件。条件/filter 采用验收先于扩建编辑器；真实 provider 等级/排名排序与列表恢复、评审历史分别交付。移动端已有聊天不是移动招聘工作台，需单列适用页面验收。
+- **产品 UI / B：** `apps/web/src/features/recruiting/RecruitingPanel.tsx`、候选反馈入口所在 `Shell.tsx` 区段、现有报告/Activity/导出组件。条件/filter 采用验收先于扩建编辑器；真实 provider 等级/排名排序与列表恢复、评审历史分别交付。移动端已有聊天不是移动招聘工作台，需单列适用页面验收。
 - **原生平台 / D、E、F：** `packages/memory/src/index.ts`、`apps/api/src/memory-revisions.ts`、`packages/adapters/src/memory-context.ts`、`schedule-tools.ts`、`skill-tools.ts`；取消复用 `packages/db/src/cancel-runs.ts` / `apps/api/src/thread-target.ts`；连接复用 `packages/db/src/model-credentials.ts`、`packages/adapters/src/model-selection.ts`；卡片沿现有 Ask/MCP 入口。运行配置冻结 → 逐 bot 显式连接 → 实际 runtime 替换；human 群权限 → team memory；原生 Ask 合同 → 多字段/URL elicitation。后项可以先核查/准备，不能跳过前项授权语义直接发布。
 - **对照与验收 / C、M5：** 复用上游 benchmark 和现有私有回执/浏览器验证，维护可复现输入、未删减结果和所有失败；不改产品评分逻辑，不读另一臂结果来指导当前搜索。共享条件及原始资料可准备，正式对照须冻结所用发布与 live 配置后开始，期间不改 benchmark bot 指令。
 - `packages/contracts/src/recruiting.ts`、共享 Ask/RPC、`packages/db/src/recruiting.ts`、`schema.prisma`、`apps/api/src/router.ts`、`packages/adapters/src/executor.ts` 由主集成者统一处理；worker 只提交分配区段，避免全文件并发覆盖。A 的评审存取合同先确定，B 随即消费；不能为并行伪造返回。只补实际输出/反馈/授权所需持久字段，涉及未获准迁移时先完成可审阅版本。
@@ -1730,7 +1730,7 @@ MCP 连接身份变更另已修复两个实际代码窗口：执行共享入口�
 
 ## 任务 2：选择、自定义 input 与原卡续跑
 
-**复用：** packages/adapters/src/pi-runtime.ts、apps/web/src/components/AskCard.tsx、
+**复用：** packages/adapters/src/pi-runtime.ts、apps/web/src/shared/components/AskCard.tsx、
 apps/api/src/router.ts、packages/db/src 的现有卡片/任务持久化。
 
 - [x] 正常招聘讨论中生成原生 ask_user 的 2–4 选项，记录 card/message/run/thread ID 及待答状态。
@@ -1959,7 +1959,7 @@ Native draft-edit reconnaissance also confirms that ordinary question text input
 实际修改对应边界时，从仓库根目录选择已有检查：
 
     pnpm exec vitest run packages/memory/src/index.test.ts packages/adapters/src/memory-context.test.ts
-    pnpm exec vitest run packages/adapters/src/pi-runtime-choice.test.ts apps/web/src/components/AskCard.test.tsx
+    pnpm exec vitest run packages/adapters/src/pi-runtime-choice.test.ts apps/web/src/shared/components/AskCard.test.tsx
     pnpm exec vitest run packages/core/src/action-approval.test.ts packages/adapters/src/approval-effect.test.ts packages/adapters/src/executor-approval-replay.test.ts
 
 预期为所选检查通过；离线结果不替代真实 Codex、数据库、原卡恢复与业务服务验收。

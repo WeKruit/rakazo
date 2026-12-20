@@ -17,7 +17,7 @@ No new local-owner evidence of deployment, grants, completed dry run, synchroniz
 Code commit: `11bc10727a1b1176db1a73ebb26fd6a961bc1b32`. Serialized affected unit run: **475/475 across four files**. Actual browser routes: **8/8**, with 12 screenshots covering desktop/phone Client Feedback, conversation reading, feedback loading/retry, run error/dismiss, short viewport, typing while pending, touch targets, and 320px resizable role chat. Web TypeScript and production build passed; existing large-chunk warning remains. The 320px screenshot validates the chat surface, not completion of its adjacent Contacts loading state. Parent pixel comparison of this new chat set is pending at packaging.
 
 ```sh
-pnpm exec vitest run apps/web/src/pages/Shell.test.tsx apps/web/src/pages/RecruitingPanel.test.tsx apps/web/src/pages/RecruitingCorrespondence.test.tsx apps/web/src/pages/shell/recruiting-chat-context.test.tsx --maxWorkers=1
+pnpm exec vitest run apps/web/src/features/chat/Shell.test.tsx apps/web/src/features/recruiting/RecruitingPanel.test.tsx apps/web/src/features/recruiting/RecruitingCorrespondence.test.tsx apps/web/src/features/chat/recruiting-chat-context.test.tsx --maxWorkers=1
 pnpm exec tsc --noEmit -p apps/web/tsconfig.json
 # From apps/web, using the supplied local Chromium/loopback config:
 pnpm exec playwright test --config '<local-chat-config>'

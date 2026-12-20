@@ -8,10 +8,10 @@ import type {
 import { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { applyUiAppearance } from "../../src/lib/ui-appearance";
-import { RecruitingAnalytics } from "../../src/pages/recruiting/RecruitingAnalytics";
-import { SequenceEditor } from "../../src/pages/recruiting/SequenceEditor";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { applyUiAppearance } from "../../src/shared/ui-appearance";
+import { RecruitingAnalytics } from "../../src/features/recruiting/RecruitingAnalytics";
+import { SequenceEditor } from "../../src/features/recruiting/SequenceEditor";
 import "../../src/styles.css";
 
 // Synthetic presentation fixture. Saves stay in this component; no service or booking calls.

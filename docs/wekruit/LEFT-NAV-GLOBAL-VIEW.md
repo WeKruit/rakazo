@@ -13,7 +13,7 @@ Status: implementation on PR #597. The diagnosis below records the original base
 ## Root causes (checked against main 612d870)
 
 1. **Sequence, Interview, Inbox and Contacts history only read the legacy CRM binding.**
-   `useRoleCrm` (`apps/web/src/pages/recruiting/shared.tsx`) returns `unbound` when the role's
+   `useRoleCrm` (`apps/web/src/features/recruiting/shared.tsx`) returns `unbound` when the role's
    workspace has no `crmTarget`, and `CrmGate` turns `unbound` into "No candidate records for this
    role yet." Roles created in the product (chat → people search → Shortlist → agent-created email
    campaign) are never bound to a CRM role, so these tabs are empty even though the role has people,

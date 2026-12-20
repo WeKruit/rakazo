@@ -3,10 +3,10 @@ import type { ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
 import type { WorkSession } from "@rakazo/core";
 import { observeWorkSession, specialistWorkLabel, workStageKind } from "@rakazo/core";
 import { createRoot } from "react-dom/client";
-import { CollaborationMarker } from "../../src/components/ai/CollaborationMarker";
-import { LiveWork } from "../../src/components/LiveWork";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { reduceThreadSnapshot } from "../../src/lib/thread-events";
+import { CollaborationMarker } from "../../src/shared/components/ai/CollaborationMarker";
+import { LiveWork } from "../../src/shared/components/LiveWork";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { reduceThreadSnapshot } from "../../src/shared/thread-events";
 import "../../src/styles.css";
 
 const params = new URLSearchParams(location.search);

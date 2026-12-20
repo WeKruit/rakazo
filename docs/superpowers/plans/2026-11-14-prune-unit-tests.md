@@ -23,7 +23,7 @@ Rule going forward: AGENTS.md, Development standard 3.
 2. **The thirteen 3,000+ line test files.** For each, delete cases that duplicate another case's path
    with different data, cases for removed features, and snapshot-style assertions on copy. Keep one
    case per real branch and every regression case that names its bug. Start with
-   `apps/web/src/pages/RecruitingPanel.test.tsx` (9,364 lines) and `apps/api/src/recruiting.test.ts`
+   `apps/web/src/features/recruiting/RecruitingPanel.test.tsx` (9,364 lines) and `apps/api/src/recruiting.test.ts`
    (7,978).
 3. **Tests for code that no longer exists.** Find test files whose subject module was deleted or is
    unused (`knip` or a coverage run shows modules imported only by their tests).

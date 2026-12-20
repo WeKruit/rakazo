@@ -25,7 +25,7 @@ The recruiter chose on 2026-10-23: a round panel, and **every round shows only n
     - Merge the round's feedback into ONE reply on the same Autumn task, asking for ten new people that exclude everyone already returned.
     - Scale only after a round is accepted.
   - The tool descriptions were updated to match.
-- **UI**: `apps/web/src/pages/recruiting/CalibrationRound.tsx` sits at the top of Results and in the Client feedback view. It shows 「第 N 轮 · N 人」. Each person gets 👍/👎 and an optional reason, and there is an overall-direction box.
+- **UI**: `apps/web/src/features/recruiting/CalibrationRound.tsx` sits at the top of Results and in the Client feedback view. It shows 「第 N 轮 · N 人」. Each person gets 👍/👎 and an optional reason, and there is an overall-direction box.
   - 「发送反馈」 sends one plain message to the role conversation; the coordinator routes it.
   - 「可以，开始扩大搜索」 calls `recruiting.approveCalibrationRound`, then sends the recruiter's text 「第 N 轮这批人可以，开始扩大搜索。」.
   - RPCs: `recruiting.calibrationRound(threadTarget)` and `recruiting.approveCalibrationRound(threadTarget + round)`.

@@ -25,6 +25,6 @@ Fix commit1b927fbae: four-file465/46525.07s, web check exit0. Followup durable-e
 Initial worktree HEAD confirmed f28310991b10e04812631c89bd5114b303484858. Only Shell.test.tsx modified: prior precise shortcut diagnostic plus the same real3100ms unmounted-send regression transplanted from fixed D4 tests. No product fix or other product changes. Own-checkout @rakazo package symlinks retained.
 
 Command (cwd rakazo-shortcut-initial):
-PATH=$NODE24_BIN:$PATH pnpm exec vitest run apps/web/src/pages/Shell.test.tsx -t 'cleans up send echo refresh'
+PATH=$NODE24_BIN:$PATH pnpm exec vitest run apps/web/src/features/chat/Shell.test.tsx -t 'cleans up send echo refresh'
 
 Result: exit1;1failed209skipped; test3243ms,total5.86s. Exact assertion expected0 actual1 after unmount and3100ms wait. Log /tmp/shortcut-initial-unmount-before.log; reproducible test-only patch /tmp/shortcut-initial-unmount-test.patch. This directly establishes the same unmount defect on the original baseline, beyond source similarity. Together with D4 unpatched expected0 actual1 and patched passing cases, this is a deterministic before/after comparison. It still does not establish the cause of every historical uninstrumented shortcut failure.

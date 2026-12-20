@@ -23,16 +23,16 @@ Overall project handoff: `docs/handoff/2026-10-23/00-OVERALL-HANDOFF.md`.
 4. Migration prefixes must stay distinct and increasing: 20261023000000 (#55), 20261023153000 (#65), 20261023160000 (#72), ≥20261023170000 (#74). Never renumber an applied migration.
 
 ## Pending frontend work (in priority order, rough ETAs for one session)
-1. **Collapsed chain of thought** (~45 min). Core #67 emits `thought` (≤200 chars) on `thread.progress` and blocks with `phase:"thinking"` + `summary` (≤80). Today `reduceLiveMessageBlocks` in `packages/core/src/events.ts` keeps only text/activity/pendingToolNames/compacting, so the UI shows generic labels. Keep `summary`/`thought` there, then in `apps/web/src/components/LiveWork.tsx` render the latest line live and, when done, one collapsed "Thought for Ns" row (Workloop style) that expands to the lines. User explicitly asked for this.
+1. **Collapsed chain of thought** (~45 min). Core #67 emits `thought` (≤200 chars) on `thread.progress` and blocks with `phase:"thinking"` + `summary` (≤80). Today `reduceLiveMessageBlocks` in `packages/core/src/events.ts` keeps only text/activity/pendingToolNames/compacting, so the UI shows generic labels. Keep `summary`/`thought` there, then in `apps/web/src/shared/components/LiveWork.tsx` render the latest line live and, when done, one collapsed "Thought for Ns" row (Workloop style) that expands to the lines. User explicitly asked for this.
 2. **Hide auto-continue messages** (~30 min). #65 injects a visible user message 「继续下一步：…」 with `trigger:"follow_up"` and clientNonce `autocontinue:<runId>:<n>`. Until Core makes it hidden, render it in the transcript as a small system line, not a user bubble. Check `packages/core/src/message-visibility.ts`.
-3. **Chinese titles for every approval card** (~30 min). Outbound titles are done (#51: 确认发送首封邮件 / 确认回复 / 确认预约面试 …, `packages/adapters/src/approval-ask.ts` `OUTBOUND_TITLES`, translated in `apps/web/src/components/AskCard.tsx approvalTitle`). Still English or internal: "Confirm requirements" → 确认岗位要求, "Approve documents", "Approve calibration", any "Review CRM …" title. Grep AskCard and approval-ask for remaining titles.
+3. **Chinese titles for every approval card** (~30 min). Outbound titles are done (#51: 确认发送首封邮件 / 确认回复 / 确认预约面试 …, `packages/adapters/src/approval-ask.ts` `OUTBOUND_TITLES`, translated in `apps/web/src/shared/components/AskCard.tsx approvalTitle`). Still English or internal: "Confirm requirements" → 确认岗位要求, "Approve documents", "Approve calibration", any "Review CRM …" title. Grep AskCard and approval-ask for remaining titles.
 4. **Activation card labels** (~20 min): match #71's payload labels 岗位 / 发件人 / 收件人 (N) / 发送时间 in the card UI (payload `{campaignName, mailbox, recipients[], recipientCount, stopOnReply, schedule?}`).
-5. **Duplicate role titles** (~20 min): in `apps/web/src/pages/shell/RecruitingNavigation.tsx`, when two roles share a title, show a muted second line (created date or stage label).
+5. **Duplicate role titles** (~20 min): in `apps/web/src/features/chat/RecruitingNavigation.tsx`, when two roles share a title, show a muted second line (created date or stage label).
 6. **Results first page speed** (~60 min): `useRoleCandidates` reads everything client-side; Data Infra (134) takes 20–25 s. Switch to backend `recruiting.roleCandidates` with paging/cursor and a skeleton.
-7. "Sudden refresh while Working": diagnosed as the vite preload-recovery reload after a deploy (`apps/web/src/lib/preload-recovery.ts`), not a run-end reload. Make it wait until no run is active (or show a "new version" toast) instead of reloading mid-run.
+7. "Sudden refresh while Working": diagnosed as the vite preload-recovery reload after a deploy (`apps/web/src/shared/preload-recovery.ts`), not a run-end reload. Make it wait until no run is active (or show a "new version" toast) instead of reloading mid-run.
 
 ## File ownership
-- **Juicebox thread**: `apps/web/src/pages/recruiting/DetailPanel.tsx` contact body, `profile.ts`, AssessmentCard, ProfileTimeline, Activity/Tasks/Notes tabs, Home dashboard files. Coordinate before editing.
+- **Juicebox thread**: `apps/web/src/features/recruiting/DetailPanel.tsx` contact body, `profile.ts`, AssessmentCard, ProfileTimeline, Activity/Tasks/Notes tabs, Home dashboard files. Coordinate before editing.
 - **Haiku resize thread**: pane resize in Shell.tsx layout, `PaneResizeHandle.tsx`, `pane-width.ts`, `ResizableSidePanel.tsx`.
 - **Core**: `packages/adapters/**` (executor, turn-end-guard, approval-ask), `apps/api/src/recruiting.ts`, db.
 - **E (you)**: everything else in `apps/web` (Shell.tsx, RecruitingPanel.tsx, recruiting tabs, RecruitingNavigation, LiveWork, AskCard, RoleSetup), shared UI.
@@ -61,7 +61,7 @@ Overall project handoff: `docs/handoff/2026-10-23/00-OVERALL-HANDOFF.md`.
 - i18n: `cd apps/web && npx lingui extract --clean`, then fill zh-CN `msgstr`. On locale merge conflicts: `git checkout --theirs apps/web/src/locales`, re-extract, refill.
 - **Never run `biome --write` on Shell.tsx** (it reformats the whole file).
 - Do not run the desktop Playwright e2e locally; CI runs it.
-- Known failures on main (not yours): `apps/web/src/lib/i18n-catalog.test.ts` (2), `desktop.test.ts` "keeps conversation header controls clickable", flaky RecruitingPanel "drops cached Artifact metadata when its exact reference changes"; `apps/api/src/recruiting.test.ts` 5 cases; `packages/db/src/recruiting-brief.test.ts` 2 (crmBindingReceipt); tsc errors in credential-secrets / recruiting-role-archive / adapters wakeup tests.
+- Known failures on main (not yours): `apps/web/src/shared/i18n-catalog.test.ts` (2), `desktop.test.ts` "keeps conversation header controls clickable", flaky RecruitingPanel "drops cached Artifact metadata when its exact reference changes"; `apps/api/src/recruiting.test.ts` 5 cases; `packages/db/src/recruiting-brief.test.ts` 2 (crmBindingReceipt); tsc errors in credential-secrets / recruiting-role-archive / adapters wakeup tests.
 
 ## Security constraints (verbatim from the user's handoff)
 - 不能导出cookie/OAuth/key到prompt、截图、公共repo或交接正文。不能轮换加密密钥来"修登录"…不能复制管理员私人OAuth给新用户。

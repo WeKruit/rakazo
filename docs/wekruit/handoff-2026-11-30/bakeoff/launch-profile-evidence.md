@@ -33,7 +33,7 @@ E47 关于显式提示未核查的要求已在实际 Results 详情验证。原�
 
 P3 要求对完整履历逐项判断，并说明依据。E47 要求人多时明确指出谁尚未核查。GAP.9 还要验证语言条件独立送审，核对与该人有关的真实资料。旧的供应商响应只有选项、概率或置信度，数据库与公开 Results 也只保留了结论。无法从这些旧结论还原当时选用的原句。[P3 原文](bundle/CLAUDE.md) · [招聘者期望](plan/22-recruiter-expectations.md)
 
-通用判断现在在原来每人一次的请求中读取完整履历，并为各项判断选择最相关的原文段或「无依据」。独立语言 Worker 同样从当前人选的全文中选择。产品按选段编号取回原文，在写入这位候选人当前岗位版本的 criteria 字段前再次校对。公开 Results 沿用既有评估字段和可展开详情。旧记录或仅返回结论的语言服务会保留原状态，具名条件旁会标明未提供依据。各条件没有单独的网页链接时，招聘者仍可打开此人的整份履历。语言服务要部署本文核查的 Worker 版本，才能返回它所选的原文。[现有上游判断协议](https://api.typesafe.ai/redoc) · [通用与语言判断](../../../../packages/adapters/src/judge.ts) · [语言 Worker](../../../../infra/cloudflare/language-judge.js) · [Results 详情](../../../../apps/web/src/pages/recruiting/AssessmentCard.tsx)
+通用判断现在在原来每人一次的请求中读取完整履历，并为各项判断选择最相关的原文段或「无依据」。独立语言 Worker 同样从当前人选的全文中选择。产品按选段编号取回原文，在写入这位候选人当前岗位版本的 criteria 字段前再次校对。公开 Results 沿用既有评估字段和可展开详情。旧记录或仅返回结论的语言服务会保留原状态，具名条件旁会标明未提供依据。各条件没有单独的网页链接时，招聘者仍可打开此人的整份履历。语言服务要部署本文核查的 Worker 版本，才能返回它所选的原文。[现有上游判断协议](https://api.typesafe.ai/redoc) · [通用与语言判断](../../../../packages/adapters/src/judge.ts) · [语言 Worker](../../../../infra/cloudflare/language-judge.js) · [Results 详情](../../../../apps/web/src/features/recruiting/AssessmentCard.tsx)
 
 新建的隔离岗位 `96c75436-330d-41ec-a451-d83b0382dd58` 从真实产品入口导入 123 人。Codex 独立阅读三份可取得的原始履历并选择判断和原文。Claude Agent SDK、独立 worker、PostgreSQL、普通 Results API 和登录后的 Chrome 运行正式产品代码。判断服务的上游模型响应与资料 HTTP 站点由本地合成服务提供。两种判断均实际收到三份完整资料，每人各一次。三段被选中的原文逐字通过 PostgreSQL、Results API 和 Chrome 核对。
 

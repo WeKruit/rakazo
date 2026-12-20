@@ -4,11 +4,11 @@ import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contra
 import { isToolActivityBlock, withLiveStreamingProgress } from "@rakazo/core";
 import { DEFAULT_GROK_BOT_COLOR } from "@rakazo/ui-web";
 import { createRoot } from "react-dom/client";
-import { ActiveBotGlyph } from "../../src/components/ai/CollaborationMarker";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { setResponseStreamingPreference } from "../../src/lib/response-streaming";
-import { reduceThreadSnapshot } from "../../src/lib/thread-events";
-import { SettingsOverlay } from "../../src/pages/SettingsOverlay";
+import { ActiveBotGlyph } from "../../src/shared/components/ai/CollaborationMarker";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { setResponseStreamingPreference } from "../../src/shared/response-streaming";
+import { reduceThreadSnapshot } from "../../src/shared/thread-events";
+import { SettingsOverlay } from "../../src/features/settings/SettingsOverlay";
 import "../../src/styles.css";
 
 const params = new URLSearchParams(location.search);

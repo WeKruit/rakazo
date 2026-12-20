@@ -54,7 +54,7 @@ The prior bundle is immutable. This increment is delivered as both a new full bu
 Run with the repository toolchain and a disposable local PostgreSQL database; substitute its connection string for the placeholder. No production connection is needed.
 
 ```sh
-pnpm exec vitest run apps/web/src/pages/recruiting apps/web/src/pages/RecruitingPanel.test.tsx apps/web/src/pages/RecruitingCorrespondence.test.tsx apps/web/src/pages/Shell.test.tsx apps/web/src/pages/shell/recruiting-chat-context.test.tsx
+pnpm exec vitest run apps/web/src/pages/recruiting apps/web/src/features/recruiting/RecruitingPanel.test.tsx apps/web/src/features/recruiting/RecruitingCorrespondence.test.tsx apps/web/src/features/chat/Shell.test.tsx apps/web/src/features/chat/recruiting-chat-context.test.tsx
 pnpm exec vitest run apps/api/src/recruiting.test.ts apps/api/src/recruiting-scheduling.test.ts apps/api/src/scheduling-linked-offline.test.ts packages/adapters/src/recruiting-scheduling.test.ts packages/adapters/src/executor-effect-idempotency.test.ts packages/db/src/events.test.ts packages/core/src/recruiting-defaults.test.ts
 VERIFY_DATABASE=1 DATABASE_URL='<isolated-local-postgres-url>' pnpm exec vitest run packages/db/src/recruiting-scheduling.postgres.test.ts packages/db/src/calendar-approval.postgres.test.ts
 ```

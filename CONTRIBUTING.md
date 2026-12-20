@@ -30,8 +30,8 @@ live canaries explicitly enabled with `VERIFY_PROVIDERS` also opt into loading i
 ## Adding a UI language
 
 The web and Electron-hosted UI use Lingui catalogs. To add a locale, register it in
-`apps/web/lingui.config.ts`, `apps/web/src/lib/ui-locale.ts`, and
-`apps/web/src/lib/i18n.ts`, then run `pnpm --filter @rakazo/web intl:extract`, fill the new
+`apps/web/lingui.config.ts`, `apps/web/src/shared/ui-locale.ts`, and
+`apps/web/src/shared/i18n.ts`, then run `pnpm --filter @rakazo/web intl:extract`, fill the new
 `apps/web/src/locales/<locale>/messages.po` catalog, and validate it with
 `pnpm --filter @rakazo/web intl:compile`. Keep message IDs, placeholders, JSX markers, and
 ICU plural branches intact; do not commit generated `*.js`/`*.mjs` catalog files.

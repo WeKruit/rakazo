@@ -5,8 +5,8 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
-import type * as BootstrapApi from "./lib/bootstrap";
-import type * as RpcApi from "./lib/rpc";
+import type * as BootstrapApi from "./shared/bootstrap";
+import type * as RpcApi from "./shared/rpc";
 
 const capability = vi.hoisted(() => {
   window.history.replaceState({}, "", "/app/g/group-a");
@@ -25,7 +25,7 @@ vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
   useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
 }));
-vi.mock("./lib/bootstrap", async (importOriginal) => {
+vi.mock("./shared/bootstrap", async (importOriginal) => {
   const actual = await importOriginal<typeof BootstrapApi>();
   return {
     ...actual,
@@ -35,7 +35,7 @@ vi.mock("./lib/bootstrap", async (importOriginal) => {
     },
   };
 });
-vi.mock("./lib/auth", () => ({
+vi.mock("./shared/auth", () => ({
   authClient: {
     useSession: () => ({
       isPending: capability.sessionPending,
@@ -44,20 +44,20 @@ vi.mock("./lib/auth", () => ({
     }),
   },
 }));
-vi.mock("./lib/call-session", () => ({ discardCall: capability.discardCall }));
-vi.mock("./lib/remote-images-preference", () => ({
+vi.mock("./shared/call-session", () => ({ discardCall: capability.discardCall }));
+vi.mock("./shared/remote-images-preference", () => ({
   getRemoteImagesEnabled: () => false,
   subscribeRemoteImages: () => () => {},
 }));
-vi.mock("./lib/performance", () => ({ markOnce: () => {}, markAfterPaint: () => {} }));
-vi.mock("./lib/rpc", async (importOriginal) => ({
+vi.mock("./shared/performance", () => ({ markOnce: () => {}, markAfterPaint: () => {} }));
+vi.mock("./shared/rpc", async (importOriginal) => ({
   ...(await importOriginal<typeof RpcApi>()),
   rpc: { bootstrap: capability.bootstrap },
 }));
-vi.mock("./components/SubscriptionGate", () => ({
+vi.mock("./shared/components/SubscriptionGate", () => ({
   SubscriptionGate: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("./pages/Shell", () => ({
+vi.mock("./features/chat/Shell", () => ({
   ShellPage: () => {
     const current = `${capability.userId}:${window.localStorage.getItem("rakazo:space-id") ?? "primary"}`;
     const [owner] = useState(current);
@@ -84,7 +84,7 @@ it("uses the existing cold preload once when the first session resolves", async 
     capability.userId = "user-a";
     capability.sessionPending = false;
     await act(async () => root.render(render()));
-    const bootstrap = await vi.importActual<typeof BootstrapApi>("./lib/bootstrap");
+    const bootstrap = await vi.importActual<typeof BootstrapApi>("./shared/bootstrap");
     expect((await bootstrap.takeInitialBootstrap(undefined, "group-a")).me.userId).toBe("user-a");
     expect(capability.bootstrap).toHaveBeenCalledOnce();
     expect(capability.resetBootstrap).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ it("recreates authenticated state during render when the account or selected spa
   });
   const oldBootstrap = { me: { ticketBoardEnabled: true } } as AppBootstrap;
   capability.bootstrap.mockImplementation(() => staleResponse);
-  const actualBootstrap = await vi.importActual<typeof BootstrapApi>("./lib/bootstrap");
+  const actualBootstrap = await vi.importActual<typeof BootstrapApi>("./shared/bootstrap");
   let staleRequest: Promise<AppBootstrap> | undefined;
   try {
     await act(async () => root.render(render()));
@@ -160,9 +160,9 @@ it("recreates authenticated state during render when the account or selected spa
     vi.unstubAllGlobals();
   }
 });
-vi.mock("./pages/IntegrationSetup", () => ({ IntegrationSetupPage: () => null }));
-vi.mock("./pages/LocalSettings", () => ({ LocalSettingsPage: () => null }));
-vi.mock("./pages/McpOAuthCallback", () => ({ McpOAuthCallbackPage: () => null }));
+vi.mock("./features/chat/IntegrationSetup", () => ({ IntegrationSetupPage: () => null }));
+vi.mock("./features/settings/LocalSettings", () => ({ LocalSettingsPage: () => null }));
+vi.mock("./features/auth/McpOAuthCallback", () => ({ McpOAuthCallbackPage: () => null }));
 
 import { App, preloadFirstPage, usesSession } from "./App";
 
