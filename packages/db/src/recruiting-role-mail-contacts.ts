@@ -108,7 +108,7 @@ export function roleDirectoryMembershipSql(
   if (contacts?.length === 0)
     return Prisma.sql`directory_people AS (
     SELECT c.*, NULL::text AS "outreachEmail", false AS "outreachOnly", c."candidateKey" AS "decisionKey"
-    FROM "recruiting_candidates" c WHERE c."roleId" IN (${roleIds}) ${only(Prisma.sql`c."candidateKey"`)})`;
+    FROM "recruiting_candidates" c WHERE c."roleId" IN (${roleIds}) AND c."removedAt" IS NULL ${only(Prisma.sql`c."candidateKey"`)})`;
   const named = contacts
     ? Prisma.sql`SELECT * FROM jsonb_to_recordset(${JSON.stringify(contacts)}::jsonb) AS n("roleId" text,key text,email text,sources text[])`
     : roleMailContactsSql(roleIds);
@@ -122,7 +122,7 @@ export function roleDirectoryMembershipSql(
         coalesce(bool_or(n.key=c."candidateKey"),false) AS "outreachOnly"
       FROM recruiting_candidates c
       LEFT JOIN named_outreach n ON n."roleId"=c."roleId" AND n.person=c."candidateKey"
-      WHERE c."roleId" IN (${roleIds}) ${only(Prisma.sql`c."candidateKey"`)} AND NOT EXISTS (
+      WHERE c."roleId" IN (${roleIds}) AND c."removedAt" IS NULL ${only(Prisma.sql`c."candidateKey"`)} AND NOT EXISTS (
         SELECT 1 FROM named_outreach old WHERE old."roleId"=c."roleId" AND old.key=c."candidateKey" AND cardinality(old.sources)>0)
       GROUP BY c."roleId", c."candidateKey"
       UNION ALL

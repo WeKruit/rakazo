@@ -304,6 +304,22 @@ describe("activation card for one person's own first email", () => {
     expect((await preview()).refusal).toContain("single first email");
   });
 
+  it("shows people a send card adds on confirmation before they are in the campaign", async () => {
+    // Stage f2551dea: the send card added its people before it was confirmed, so a cancelled
+    // card left them in the role's sending. Now they are on the card from a dry run only.
+    const cy = { email: "cy@x.test", first_name: "Cy" };
+    const display = await describeCampaignActivation(read, "c-1", null, binding, ["Ada", "Cy"], false, [cy]);
+    expect(display.refusal).toBeUndefined();
+    expect(display.recipients.map((recipient) => recipient.email)).toEqual(["ada@x.test", "cy@x.test"]);
+    expect(display.recipients[1]?.firstEmail).toEqual({
+      subject: "Founding role",
+      body: expect.stringContaining("Hi Cy,"),
+    });
+    // Without that dry run, Cy is not one of the role's people and nothing is sent.
+    const before = await describeCampaignActivation(read, "c-1", null, binding, ["Ada", "Cy"]);
+    expect(before.refusal).toContain("Cy");
+  });
+
   it("refuses to email anyone whose name the email needs and nobody knows", async () => {
     // User 12-19: a lead saved with no first name would have been greeted "Hi ,".
     const nameless = {
