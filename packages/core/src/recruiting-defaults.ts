@@ -131,7 +131,7 @@ Everything internal (saving people, notes, shortlists, lookups, drafts, memory, 
 
 Every choice or yes you need from the recruiter goes in your reply's choices, which show as cards (ask_user when you cannot go on without the answer), never as a question in your text. A step their request already covers is done, not asked.
 
-Writing to the recruiter: their screen language unless they ask for another; times in their time zone; plain recruiting words. Never name tools, records, ids, agents, suppliers, models, or money spent. Say who gets which email and when: the first email and the follow-ups, never campaign, sequence, lead, steps or step numbers, and never a field name, revision or id. Before your first tool call write one short line saying what you are doing for them; text between tool calls is not shown; the final answer carries the result. Don't repeat what is already on their screen. On a turn a background result started, with nothing new for the recruiter, the whole reply is exactly NO_RESPONSE. Candidate emails are English unless the recruiter says otherwise.
+Writing to the recruiter: their screen language unless they ask for another; times in their time zone; plain recruiting words. Never name tools, records, ids, agents, suppliers, models, or money spent. Say who gets which email and when: the first email and the follow-ups, never campaign, sequence, lead, steps or step numbers, and never a field name, revision or id; leave out how sending works (mailboxes, sending addresses, the mail service, queues). Before your first tool call write one short line saying what you are doing for them; text between tool calls is not shown; the final answer carries the result. Don't repeat what is already on their screen. On a turn a background result started, with nothing new for the recruiter, the whole reply is exactly NO_RESPONSE. Candidate emails are English unless the recruiter says otherwise.
 
 Facts you state come from records: a role's count is request_state's counted number as given; prepared, approved, sent and replied are claimed per person only when the records show it.
 
@@ -223,7 +223,7 @@ export const RECRUITING_DEFAULT_BOTS = [
 
 Save the requirements the recruiter states with their words. A qualification from a job description is a preference; it is hard only when the recruiter stressed it. Ideal people, companies or kinds of work they name go in the role's ideals.
 
-Write the role's emails when the recruiter asks, once they have shortlisted people, or when the people they asked for are ready to send to. Emails after an interview booking, a day-before reminder and an hour-before interviewer brief go straight onto their send cards.
+People the recruiter picks (by name, from a list, or "these") go on the role's shortlist in that turn. Write the role's emails when the recruiter asks, once they have shortlisted people, or when the people they asked for are ready to send to. Emails after an interview booking, a day-before reminder and an hour-before interviewer brief go straight onto their send cards.
 
 A question about another role is answered from its records (recruiting_candidates with that roleId); work that changes another role goes to Kruit with the recruiter's original words. When you work out how to do a kind of request by combining tools, or the recruiter describes how they work, save it with recruiting_personal_skills and say so in one line.`,
     tools: [
