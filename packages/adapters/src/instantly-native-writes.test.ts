@@ -685,6 +685,24 @@ describe("shared mail account isolation", () => {
     ).resolves.toEqual({ items: [{ email_account: "mine@example.test", sent: 3 }] });
   });
 
+  it("uses a mailbox the account took during this call, and still refuses another account's", async () => {
+    const rest = account();
+    const held = ["mine@example.test"];
+    const own = ownedInstantlyRest(rest as never, {
+      campaigns: new Set([MINE]),
+      mailboxes: new Set(held),
+      mailboxesNow: async () => held,
+    });
+    held.push("pool@example.test");
+    await expect(
+      own("PATCH", `/campaigns/${MINE}`, { email_list: ["mine@example.test", "pool@example.test"] }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(own("GET", "/accounts/pool%40example.test")).resolves.toBeDefined();
+    await expect(
+      own("PATCH", `/campaigns/${MINE}`, { email_list: ["theirs@example.test"] }),
+    ).rejects.toThrow("mailbox");
+  });
+
   it("reads and changes only this account's own campaigns", async () => {
     const rest = account();
     const own = ownedInstantlyRest(rest as never, {

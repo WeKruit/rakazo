@@ -1330,6 +1330,8 @@ export type OwnedInstantly = {
   mailboxes: ReadonlySet<string>;
   /** Reads the campaigns again: a call running beside this one may have bound a new one since. */
   campaignsNow?: () => Promise<Iterable<string>>;
+  /** Reads the senders again: a send that ran short of room today may have taken pool addresses. */
+  mailboxesNow?: () => Promise<Iterable<string>>;
   enableReplyPush?: (campaignId: string) => Promise<void>;
 };
 
@@ -1400,14 +1402,22 @@ export function ownedInstantlyRest(rest: InstantlyRest, owned: OwnedInstantly): 
       for (const campaign of await owned.campaignsNow()) mine.add(campaign);
     if (!mine.has(id)) refuse();
   };
+  const mailboxes = new Set(owned.mailboxes);
   const sender = (email: unknown) =>
-    typeof email === "string" && owned.mailboxes.has(mailboxKey(email));
+    typeof email === "string" && mailboxes.has(mailboxKey(email));
   const senders = (list: unknown) => {
     if (list !== undefined && (!Array.isArray(list) || !list.every(sender))) refuse("mailbox");
   };
   return async (method, path, body) => {
     const [route, query = ""] = path.split("?");
     const fields = (body ?? {}) as Record<string, unknown>;
+    const named = [
+      ...(Array.isArray(fields.email_list) ? fields.email_list : []),
+      fields.eaccount,
+      route!.startsWith("/accounts/") ? decodeURIComponent(route!.slice("/accounts/".length)) : undefined,
+    ].filter((email) => typeof email === "string" && email.includes("@"));
+    if (!named.every(sender) && owned.mailboxesNow)
+      for (const email of await owned.mailboxesNow()) mailboxes.add(mailboxKey(email));
     if (route === "/campaigns" && method === "GET") return { items: [] };
     if (route === "/accounts" && method === "GET") {
       const listed = await rest(method, path, body);
