@@ -132,17 +132,18 @@ export function quickReason(findings: readonly Finding[]): string | undefined {
 
 /**
  * The person's one grade for the role (P2) from the judge's findings on the profile requirements:
- * every one confirmed is Strong, any shown unmet is Partial, more than half confirmed is Promising,
- * else Uncertain. Language requirements are left to their own check and do not enter the grade.
+ * every one confirmed is Strong, any shown unmet is Partial, else Promising. Language requirements are left to their own check and do not enter the grade.
  */
 export function quickGrade(findings: readonly Finding[]): QuickGrade {
   const judged = findings.filter((f) => f.verificationMethod !== "spoken_language");
-  if (!judged.length) return { tier: "Uncertain", score: 50 };
+  // The maintainer allows no Uncertain grade (12-20 "完全不要给uncertain…必须可以infer"): a person
+  // with no requirement shown unmet is Promising until every one is confirmed.
+  if (!judged.length) return { tier: "Promising", score: 50 };
   const confirmed = judged.filter((f) => f.status === "confirmed").length;
   const score = Math.round((100 * confirmed) / judged.length);
   if (judged.some((f) => f.status === "contradicted")) return { tier: "Partial", score };
   if (confirmed === judged.length) return { tier: "Strong", score };
-  return { tier: confirmed * 2 > judged.length ? "Promising" : "Uncertain", score };
+  return { tier: "Promising", score };
 }
 
 /**

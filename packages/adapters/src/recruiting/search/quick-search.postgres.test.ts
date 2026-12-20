@@ -165,7 +165,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(saved.map((row) => row.candidateKey).sort()).toEqual(["linkedin:/in/ada", "linkedin:/in/bo"]);
     const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
     expect(grades.get("linkedin:/in/ada")).toMatchObject({ grade: "Strong", score: 100 });
-    expect(grades.get("linkedin:/in/bo")).toMatchObject({ grade: "Uncertain", score: 0 });
+    expect(grades.get("linkedin:/in/bo")).toMatchObject({ grade: "Promising", score: 0 });
     // The grade's reason is the judge's reading of each requirement, where Results reads it.
     expect(grades.get("linkedin:/in/ada")?.reason).toBe(
       "Kubernetes in production: “Ran Kubernetes clusters in production for five years.”",
