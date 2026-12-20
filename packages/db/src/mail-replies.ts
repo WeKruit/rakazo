@@ -504,7 +504,7 @@ export async function recruitingSendReceipts(
                AND i."deliveredAt" IS NOT NULL), '[]'::jsonb) AS "questionsWhilePending",
            e.kind ~ '(^|_)activate_campaign$' AS campaign, direct.gmail AS "gmailBatch",
            e.status, e.request, e.result, e."updatedAt",
-           CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'always' THEN true
+           CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'allow_now' THEN true WHEN 'always' THEN true
              WHEN 'deny' THEN false ELSE CASE WHEN standing.recorded THEN true END
              END AS decision, COALESCE(press."createdAt", CASE WHEN standing.recorded THEN m."createdAt" END) AS "decisionAt",
            CASE WHEN press.payload IS NULL AND standing.recorded THEN COALESCE(e.result->'standingApproval',

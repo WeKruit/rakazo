@@ -212,6 +212,21 @@ async function showCard(
       label: STANDING_SEND_LABEL,
     });
   }
+  // When the saved sending hours hold this send until later, the card offers both times and the
+  // recruiter's press picks one (maintainer 2026-12-20: "Card offers both times").
+  const later = send.display?.instantlyActivation?.laterWindow;
+  const allow = block.actions?.findIndex((action) => action.id === "allow") ?? -1;
+  if (later && !send.card.mailReply && allow >= 0) {
+    const zh = send.display?.language === "zh";
+    block.actions!.splice(allow, 1, {
+      ...block.actions![allow]!,
+      label: zh ? `${later} 发送` : `Send ${later}`,
+    }, {
+      id: "allow_now",
+      label: zh ? "现在发送" : "Send now",
+      ...(block.actions![allow]!.outcome ? { outcome: block.actions![allow]!.outcome } : {}),
+    });
+  }
   const toLabel = send.display?.language === "zh" ? "收件人：" : "To: ";
   const lines = [
     send.card.recipients.length ? toLabel + send.card.recipients.join(", ") : "",

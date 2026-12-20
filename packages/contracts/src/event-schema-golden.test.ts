@@ -109,6 +109,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   48: "e4c3a70fcfdfbfb3c32fc31aafc968551d6e5bdb181ca9334955ba047b00c1c1",
   // 49: optional fromName on a mail reply (the sender name shown instead of the address).
   49: "5f1a1e03c49cb8309fc6f58ce0ed491db08e9e6c7dbec7ca78c328f3a39a4c0e",
+  // 50: a send card answer may be "allow_now" (the card offered a later sending time and now).
+  50: "37bff47be5ba81531c3f1032939ee82e1e75c749ca1b15b546469efe63d3b912",
 };
 
 const OLD_ROWS: unknown[] = [
