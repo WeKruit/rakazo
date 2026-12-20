@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   armStaleRoleCampaigns,
   outreachPersonFromLead,
+  stopFollowUpsAfterFirst,
   syncOutreachPeople,
 } from "./outreach-people-sync.js";
 
@@ -105,6 +106,33 @@ describe("syncOutreachPeople", () => {
         payload,
       ),
     ).rejects.toThrow("read failed");
+  });
+});
+
+describe("stopFollowUpsAfterFirst", () => {
+  it("stops a person's follow-ups once their first email is seen sent, and only theirs", async () => {
+    // Stage 12-20: "stop their follow-ups" before Ada's first email went out removed her, so the
+    // first email never went out. The stop now waits on the role for that email.
+    const prisma = {
+      botMcpServer: { findFirst: vi.fn(async () => ({ botId: "b1", server: { id: "m1", revision: 1 } })) },
+    };
+    const write = vi.fn(async (_tool: string, _args: Record<string, unknown>) => ({}));
+    await stopFollowUpsAfterFirst(
+      prisma as never,
+      { userId: "u1", spaceId: "s1" },
+      { mcpServerId: "m1", roleId: "r1", state: { stopAfterFirst: ["ada@x.test", "leo@x.test"] } },
+      [
+        { email: "Ada@x.test", lastSentAt: new Date("2026-12-20T03:00:00Z") },
+        { email: "leo@x.test", lastSentAt: null },
+      ] as never,
+      write,
+    );
+    expect(write.mock.calls.map(([, args]) => args)).toEqual([
+      { email: "ada@x.test", scope: "role", role_id: "r1" },
+    ]);
+    expect((prisma.botMcpServer.findFirst.mock.calls as unknown[][])[0]![0]).toMatchObject({
+      where: { OR: [{ allowAllTools: true }, { allowedTools: { array_contains: ["pause_campaign"] } }] },
+    });
   });
 });
 

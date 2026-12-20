@@ -174,6 +174,12 @@ const UpdateLeadInterestInput = z.strictObject({
     ),
 });
 const CampaignIdInput = z.strictObject({ campaign_id: Uuid });
+export const RoleId = z
+  .string()
+  .min(1)
+  .max(100)
+  .optional()
+  .describe("Recruiting role id; omit inside a role conversation (its linked role is used).");
 const PauseCampaignInput = z
   .strictObject({
     campaign_id: Uuid.optional().describe(
@@ -187,16 +193,15 @@ const PauseCampaignInput = z
       .boolean()
       .optional()
       .describe("With email: only when the recruiter says this person may be contacted again."),
+    follow_ups_only: z
+      .boolean()
+      .optional()
+      .describe("With email and scope=role: the recruiter stops only the follow-ups; a first email still queued goes out first."),
+    role_id: RoleId,
   })
-  .refine((input) => input.email ? Boolean(input.scope) : Boolean(input.campaign_id && !input.allow_again && !input.scope), {
+  .refine((input) => input.email ? Boolean(input.scope) : Boolean(input.campaign_id && !input.allow_again && !input.scope && !input.follow_ups_only), {
     message: "Pass campaign_id to pause a campaign, or email with explicit role/account scope to change contact for one person.",
   });
-export const RoleId = z
-  .string()
-  .min(1)
-  .max(100)
-  .optional()
-  .describe("Recruiting role id; omit inside a role conversation (its linked role is used).");
 const Recipients = z.array(z.string().trim().min(1).max(254)).min(1).max(1000).optional();
 const ActivateCampaignInput = z.strictObject({
   campaign_id: Uuid.optional().describe(
@@ -955,6 +960,8 @@ export type RoleBinding = {
   sentNow?: string[];
   /** Hours saved while those still waited: applied once they have gone out. */
   heldHours?: HeldHours<SendHours>;
+  /** Addresses whose follow-ups stop once their first email has gone out (stopAfterFirstEmail). */
+  stopAfterFirst?: string[];
 };
 type StagedLead = {
   email: string;
@@ -2255,6 +2262,48 @@ async function saveCampaignHours(
     schedule: describeSchedule(requested),
     ...(active ? { resumed: "Still sending in the requested hours" } : {}),
   };
+}
+
+/**
+ * "Stop their follow-ups" for a person whose first email has not gone out yet: the first email
+ * keeps its place and the stop is recorded on the role (stopAfterFirst). The outreach sync applies
+ * it once the mail service reports that email sent (outreach-people-sync.ts). Stage 12-20: the
+ * stop removed the person at once, so the first email never went out either.
+ */
+async function stopAfterFirstEmail(
+  prisma: PrismaClient,
+  rest: InstantlyRest,
+  context: AdapterContext,
+  serverId: string,
+  roleId: string,
+  email: string,
+) {
+  const bound = await readBinding(prisma, context, bindingKey(serverId, roleId));
+  if (!bound) return undefined;
+  const target = email.trim().toLowerCase();
+  const staged = Object.values(bound.binding.staged ?? {}).some(
+    (lead) => lead.email.trim().toLowerCase() === target,
+  );
+  const person = (await allLeads(rest, bound.binding.campaignId)).find(
+    (lead) => lead.email.trim().toLowerCase() === target,
+  );
+  if (person ? person.contacted : !staged) return undefined;
+  bound.binding = { ...bound.binding, stopAfterFirst: withSentNow(bound.binding.stopAfterFirst ?? [], [target]) };
+  await saveBinding(prisma, bound.row.id, bound.binding);
+  return {
+    email: target,
+    roleId,
+    firstEmailStillQueued: true,
+    state: "This person's first email has not gone out yet. It goes out as already planned, and their follow-ups in this role stop as soon as it has gone out.",
+  };
+}
+
+async function forgetStopAfterFirst(prisma: PrismaClient, context: AdapterContext, key: string, email: string) {
+  const bound = await readBinding(prisma, context, key);
+  const left = bound?.binding.stopAfterFirst?.filter((entry) => entry !== email.trim().toLowerCase());
+  if (!bound || !bound.binding.stopAfterFirst) return;
+  const { stopAfterFirst: _all, ...rest_ } = bound.binding;
+  await saveBinding(prisma, bound.row.id, left?.length ? { ...rest_, stopAfterFirst: left } : rest_);
 }
 
 /** Hours held behind a send-now, applied once its first emails have gone out. True if applied. */
@@ -4048,9 +4097,17 @@ export async function runInstantlyWrite(
     case "native_instantly_pause_campaign": {
       const input = PauseCampaignInput.parse(args);
       const { email } = input;
-      if (email)
-        return stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns,
-          input.scope === "role" ? (await requireRole(prisma, context)).id : undefined);
+      if (email) {
+        const roleId = input.scope === "role" ? (await requireRole(prisma, context, input.role_id)).id : undefined;
+        if (roleId && input.follow_ups_only && !input.allow_again) {
+          const queued = await stopAfterFirstEmail(prisma, rest, context, serverId, roleId, email);
+          if (queued) return queued;
+        }
+        const { role_id: _role, follow_ups_only: _followUps, ...stop } = input;
+        const stopped = await stopContact(prisma, rest, context, serverId, { ...stop, email }, owned?.campaigns, roleId);
+        if (roleId) await forgetStopAfterFirst(prisma, context, bindingKey(serverId, roleId), email);
+        return stopped;
+      }
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),
         state: PAUSED_STATE,
