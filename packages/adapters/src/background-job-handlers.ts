@@ -190,6 +190,7 @@ export function createBackgroundJobHandlers(deps: {
           jobs: deps.jobs,
           connector: deps.connector,
           artifacts: deps.artifacts,
+          events: deps.events,
         },
         payload,
       );

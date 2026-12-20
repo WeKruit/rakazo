@@ -6,9 +6,15 @@ import type {
 } from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { projectRecruitingInboxMessages } from "@rakazo/db";
+import {
+  campaignSendReceipt,
+  projectRecruitingInboxMessages,
+  submitConversationWakeOnce,
+} from "@rakazo/db";
+import type { RunTrigger } from "@rakazo/contracts";
+import type { ThreadEvents } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { conversationBots } from "./recruiting-checkin.js";
+import { conversationBots, SENT_MAIL_WAKE_PREFIX } from "./recruiting-checkin.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";
 import { getRecruitingCorrespondence } from "./recruiting-reads.js";
 
@@ -27,6 +33,7 @@ export async function storeSentRecruitingEmail(
     jobs: JobPublisher;
     connector?: Pick<ConnectorProvider, "execute">;
     artifacts?: ArtifactStore;
+    events?: Pick<ThreadEvents, "wakeSessions">;
   },
   payload: BackgroundJobPayloads["recruiting_inbox.sent"],
 ): Promise<void> {
@@ -89,11 +96,60 @@ export async function storeSentRecruitingEmail(
   if (read.roleId !== role.id) throw new Error("The mail read belongs to another role.");
   // Stored the way the reply check-in stores the mail it reads.
   const sent = read.emails.filter((email) => email.direction === "sent");
-  if (sent.length)
-    await projectRecruitingInboxMessages(deps.prisma, actor, {
-      roleId: role.id,
-      emails: sent,
-      observedAt: new Date(read.checkedAt ?? Date.now()),
-    });
-  else skipped("not found");
+  if (!sent.length) return skipped("not found");
+  await projectRecruitingInboxMessages(deps.prisma, actor, {
+    roleId: role.id,
+    emails: sent,
+    observedAt: new Date(read.checkedAt ?? Date.now()),
+  });
+  await wakeOnFirstApprovedSend(deps, thread, members.speaker, payload);
+}
+
+/**
+ * The recruiter approves a send and the mail service sends it later (its sending hours and each
+ * mailbox's daily limit), so the role told them it was queued. When the first email of the
+ * latest approved send leaves, the role's conversation gets that fact once, as a follow-up input
+ * (the same session input a reply check-in uses), and the agent decides what to tell them
+ * (stage 12-20: the emails left nine minutes after approval and nobody said so).
+ * https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode
+ */
+async function wakeOnFirstApprovedSend(
+  deps: { prisma: PrismaClient; events?: Pick<ThreadEvents, "wakeSessions"> },
+  thread: { id: string; spaceId: string; userId: string },
+  botId: string,
+  payload: BackgroundJobPayloads["recruiting_inbox.sent"],
+): Promise<void> {
+  const approved = await deps.prisma.externalEffect.findFirst({
+    where: {
+      spaceId: thread.spaceId,
+      status: "completed",
+      kind: { endsWith: "activate_campaign" },
+      run: { threadId: thread.id, userId: thread.userId },
+    },
+    orderBy: { updatedAt: "desc" },
+    select: { id: true, updatedAt: true, result: true },
+  });
+  const receipt = approved && campaignSendReceipt(approved.result);
+  if (!approved || !receipt || receipt.campaignId !== payload.campaignId) return;
+  const to = payload.email?.to?.trim().toLowerCase();
+  if (to && receipt.recipients.length && !receipt.recipients.some((r) => r.toLowerCase() === to))
+    return;
+  const sentAt = payload.email?.sentAt ?? new Date().toISOString();
+  const text = [
+    `The mail service sent the first email of the send the recruiter approved at ${approved.updatedAt.toISOString()}:`,
+    `to ${payload.email?.to ?? "one of its recipients"}${payload.email?.subject ? `, subject "${payload.email.subject}"` : ""}, at ${sentAt}.`,
+    `That send has ${receipt.recipients.length} recipient(s); the role's sending records show which have left.`,
+  ].join(" ");
+  const wake = await deps.prisma.$transaction((tx) =>
+    submitConversationWakeOnce(
+      tx,
+      { spaceId: thread.spaceId, userId: thread.userId, threadId: thread.id, botId },
+      {
+        kind: "followUp",
+        trigger: "recruiting_checkin" satisfies RunTrigger,
+        payload: { text, internal: true, wakeKey: `${SENT_MAIL_WAKE_PREFIX}${approved.id}` },
+      },
+    ),
+  );
+  if (wake) await deps.events?.wakeSessions([wake.sessionId]);
 }
