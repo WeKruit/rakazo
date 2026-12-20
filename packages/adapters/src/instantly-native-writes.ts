@@ -213,7 +213,7 @@ const ActivateCampaignInput = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Send now instead of waiting for the sending hours: on a role already sending, everyone queued goes now (recipients are ignored) and its card lists who is queued; on a role not sending yet, its first email goes to the recipients at once. Use when the recruiter asks to send now.",
+      "Send now instead of waiting for the sending hours: on a role already sending, everyone queued goes now (recipients are ignored) and its card lists who is queued; on a role not sending yet, its first email goes to the recipients at once. Set it whenever the recruiter asks to send without naming a time (such as send it, or go ahead): their send goes now, whatever the day; the sending hours hold only emails nobody timed.",
     ),
   resend: z
     .boolean()
