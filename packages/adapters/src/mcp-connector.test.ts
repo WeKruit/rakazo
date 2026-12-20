@@ -5259,6 +5259,24 @@ describe("local native Instantly campaign and lead tools", () => {
     });
   });
 
+  it("still shortlists people with no sending mailbox, and says why none was added to an email", async () => {
+    // Noah story 12-20 (empty stage pool): "nobody can be added" left the shortlist empty too.
+    const f = fixture();
+    f.state.accounts = [];
+    const out = f.result(
+      await f.run("add_shortlist_leads", {
+        role_id: "role-1",
+        candidates: [{ candidate_key: "abe", email: "abe@x.test", first_name: "Abe" }],
+      }),
+    );
+    expect(out).toMatchObject({
+      campaignId: null,
+      added: [],
+      shortlist: expect.anything(),
+      sending: expect.stringContaining("No sending mailbox is set up for this account yet"),
+    });
+  });
+
   it("saves the role's email with no sending mailbox and uses it once a campaign is made", async () => {
     const f = fixture();
     f.state.accounts = [];
