@@ -6726,8 +6726,9 @@ describe("role campaign read", () => {
               steps: [
                 {
                   type: "email",
-                  delay: 2,
-                  delayUnit: "days",
+                  // The first email has no wait; the provider keeps the next email's wait on it.
+                  delay: null,
+                  delayUnit: null,
                   variants: [{ subject: "Hello", body: "Observed content" }],
                 },
               ],
