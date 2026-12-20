@@ -83,6 +83,7 @@
       "includes": [
         "apps/api/**",
         "apps/worker/**",
+        "infra/updater/**",
         "packages/adapters/**",
         "packages/db/**",
         "packages/logging/**"

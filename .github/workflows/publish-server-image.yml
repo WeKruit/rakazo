@@ -48,6 +48,9 @@ jobs:
           - name: app
             dockerfile: infra/compose/Dockerfile
             context: .
+          - name: updater
+            dockerfile: infra/updater/Dockerfile
+            context: .
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -85,13 +88,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [app]
+        name: [app, updater]
         arch: [amd64, arm64]
         include:
           # Only the updater image contains the Docker CLI; the application image stays unprivileged.
           # The supervisor is not a separate published image: it runs from `app` on the internal network.
           - name: app
             dockerfile: infra/compose/Dockerfile
+            context: .
+          - name: updater
+            dockerfile: infra/updater/Dockerfile
             context: .
           - arch: amd64
             runner: ubuntu-latest
@@ -160,7 +166,6 @@ jobs:
         include:
           - name: app
           - name: updater
-          - name: computer
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
