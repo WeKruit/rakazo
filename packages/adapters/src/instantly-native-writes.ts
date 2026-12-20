@@ -3216,11 +3216,16 @@ async function addShortlistLeads(
   );
   pending = kept;
   // A dry run (a send card before its confirmation) reports the same decisions and writes nothing.
-  if (input.dry_run)
+  if (input.dry_run) {
+    // Each as the card will read them after the add: a campaign not sending holds them as leads,
+    // whose address the mail service stores lowercased; a sending one keeps them staged as given.
+    const sending = pending.length
+      ? (await rest("GET", `/campaigns/${binding.campaignId}`)).status === ACTIVE
+      : false;
     return {
       dryRun: true,
       wouldAdd: pending.map(({ candidate_key: _key, email, email_type, ...fields }) => ({
-        email,
+        email: sending ? email : email.trim().toLowerCase(),
         ...Object.fromEntries(Object.entries(fields).filter(([, value]) => text(value))),
         ...(email_type ? { emailType: email_type } : {}),
       })),
@@ -3232,6 +3237,7 @@ async function addShortlistLeads(
       notInRole: notInRole.map((c) => c.candidate_key),
       onHoldOrPassed: onHoldOrPassed.map((c) => c.candidate_key),
     };
+  }
   const added: string[] = [];
   const staged = { ...binding.staged };
   const ready: string[] = [];

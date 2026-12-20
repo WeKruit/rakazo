@@ -29,6 +29,8 @@ import {
   scopeRefusal,
   sharedInstantlyAccount,
 } from "./mcp-connector.js";
+import { z } from "zod";
+import { describeArgumentError } from "./connector-safety.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { type McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import { platformToolFailure } from "./platform-tool-text.js";
@@ -64,6 +66,17 @@ describe("scope refusals", () => {
     expect(text.startsWith(`${reason}. `)).toBe(true);
     expect(text).toContain("not a permission the recruiter lacks");
     expect(text).not.toContain("Check the current assigned connection");
+  });
+
+  it("lists each accepted shape when a field takes one of several", () => {
+    const schema = z.object({
+      send_hours: z.union([z.enum(["any_time"]), z.object({ from: z.string() })]),
+    });
+    const parsed = schema.safeParse({ send_hours: { start: "9" } });
+    const text = describeArgumentError(parsed.error!);
+    expect(text).toContain("At send_hours, one of these shapes is accepted");
+    expect(text).toContain('(1) Invalid input: expected "any_time"');
+    expect(text).toContain("(2) from: Invalid input: expected string");
   });
 
   it("says what a bare not-found means instead of nothing", () => {
@@ -5426,6 +5439,23 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(f.state.requests.find((r) => r.path === "/api/v2/leads/add")?.body).toMatchObject({
       leads: [{ email: "ada@home.test", first_name: "Ada" }],
     });
+  });
+
+  it("add_shortlist_leads dry_run changes nothing and lists people as the card reads them after", async () => {
+    // Stage 0b1271c9: the card showed "Admin1@…" from the dry run; the added lead read back
+    // lowercased, so the confirmed send was refused as changed.
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    f.state.requests.length = 0;
+    const out = f.result(
+      await f.run("add_shortlist_leads", {
+        role_id: "role-1",
+        dry_run: true,
+        candidates: [{ candidate_key: "Admin1@Example.test", email: "Admin1@Example.test", first_name: "Admin1" }],
+      }),
+    );
+    expect(out).toMatchObject({ dryRun: true, wouldAdd: [{ email: "admin1@example.test", first_name: "Admin1" }] });
+    expect(f.state.requests.some((r) => r.path === "/api/v2/leads/add")).toBe(false);
   });
 
   it("add_shortlist_leads skips people this account already has in another campaign", async () => {

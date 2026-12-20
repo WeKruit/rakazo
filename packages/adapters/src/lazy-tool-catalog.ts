@@ -1,5 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { z } from "zod";
+import { describeArgumentError } from "./connector-safety.js";
 import { localSchemaReference } from "./openai-tool-parameters.js";
 
 export const DIRECT_TOOL_LIMIT = 20;
@@ -210,7 +211,7 @@ function variantsAcceptingCall(schema: Record<string, unknown>, args: Record<str
 // Zod summarizes failed union branches as "Invalid input". Return the declared field shape
 // at that path so an agent can correct the call without guessing its nested argument names.
 function toolArgumentDiagnostic(error: z.ZodError, schema: Record<string, unknown>, root: Record<string, unknown>) {
-  const summary = z.prettifyError(error);
+  const summary = describeArgumentError(error);
   const issue = error.issues.find(i => i.code === "invalid_union" && i.path.length);
   if (!issue) return summary;
   function resolve(value: unknown): Record<string, unknown> | undefined {
