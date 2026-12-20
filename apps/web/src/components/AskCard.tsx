@@ -111,6 +111,7 @@ function approvalActionLabel(
     return t({ message: "Open role", context: "opens a new role" });
   if (id === "deny" && fallback === "Not now") return t`Not now`;
   if (id === "allow" && fallback === "Cancel interview") return t`Cancel interview`;
+  if (id === "allow" && fallback === "Save these emails") return t`Save these emails`;
   if (id === "deny" && fallback === "Keep interview") return t`Keep interview`;
   if (outcome === "created") return t`Create space`;
   if (outcome === "cancelled") return t`Cancel`;
@@ -136,6 +137,7 @@ function approvalTitle(text: string): string {
   const target = rest.length ? ` → ${rest.join(" → ")}` : "";
   const titles: Record<string, string> = {
     "Confirm sending the first email": t`Confirm sending the first email`,
+    "Change the role's emails?": t`Change the role's emails?`,
     "Confirm reply": t`Confirm reply`,
     "Sent without asking, as you chose for this role": t`Sent without asking, as you chose for this role`,
     "Create this sending address?": t`Create this sending address?`,
