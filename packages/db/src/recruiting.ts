@@ -7129,9 +7129,10 @@ export async function listRecruitingCandidates(
         total: Number(total),
         ...(searches.length > 1
           ? {
-              searches: searches.map(({ id, startedAt }) => ({
+              searches: searches.map(({ id, startedAt, people }) => ({
                 id,
                 startedAt: startedAt.toISOString(),
+                people,
               })),
               search: search?.id ?? null,
             }

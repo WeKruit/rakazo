@@ -27,6 +27,12 @@ import { noteShortlistFailure } from "./ShortlistSaveError";
 /** Candidates per numbered page. */
 const CANDIDATE_PAGE = 30;
 
+/** Equal filter values, whatever their key order or an unset key written as undefined. */
+function sameFilters(a: RecruitingPanelState["filters"], b: RecruitingPanelState["filters"]) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof typeof a>;
+  return [...keys].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+}
+
 export function useRecruitingWorkspace({
   workspaceRead,
   shortlistWeekFilter,
@@ -126,9 +132,13 @@ export function useRecruitingWorkspace({
   function setCandidateFilters(
     update: (current: RecruitingPanelState["filters"]) => RecruitingPanelState["filters"],
   ) {
+    // The same filters again (the tab already open clicked once more) are the same list: nothing
+    // is re-read, so nothing is cleared. The rows are swapped by the list-change effect below
+    // once the list really changes (prod 12-20: clicking the open search tab cleared the rows
+    // and the tabs, and no read followed, leaving "No candidates yet").
+    if (sameFilters(update(candidateList.filters), candidateList.filters)) return;
     candidateGeneration.current++;
     setContactsLimit(CANDIDATE_PAGE);
-    setCandidatePage(null);
     setCandidateList((current) => ({
       ...current,
       filters: update(current.filters),

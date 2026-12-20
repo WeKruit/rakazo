@@ -1,6 +1,7 @@
 import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
 import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
 import {
+  countBySearch,
   countRolePeople,
   listRecruitingCandidates,
   readRoleCrmDecisionPeople,
@@ -76,6 +77,17 @@ export async function readRecruitingCandidatePage(
     filtered && options.exactKeys ? filtered.filter((key) => options.exactKeys!.includes(key)) : filtered ?? options.exactKeys,
   );
   const page = rolePeople ? { ...listed, people: countRolePeople(rolePeople) } : listed;
+  if (page.searches) {
+    // Each search tab carries how many of its people the request counts, from the same people
+    // state as the header, so the tabs add up to it.
+    const people = rolePeople ?? (await readRolePeople(prisma, actor, input.roleId));
+    const counted = [...people].flatMap(([key, person]) => (person.counted ? [key] : []));
+    const bySearch = await countBySearch(prisma, input.roleId, page.searches, counted);
+    page.searches = page.searches.map((search) => ({
+      ...search,
+      counted: bySearch.get(search.id) ?? 0,
+    }));
+  }
   const storedTarget = options.contacts === undefined ? page.crmTarget?.target : undefined;
   const keys = page.items.map((person) => person.candidateKey);
   const crmKeys = storedTarget ? keys : keys.filter((key) => key.startsWith("crm-contact:"));
