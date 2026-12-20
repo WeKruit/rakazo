@@ -48,12 +48,6 @@ jobs:
           - name: app
             dockerfile: infra/compose/Dockerfile
             context: .
-          - name: updater
-            dockerfile: infra/updater/Dockerfile
-            context: .
-          - name: computer
-            dockerfile: infra/sandboxes/computer/Dockerfile
-            context: infra/sandboxes/computer
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -91,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [app, updater, computer]
+        name: [app]
         arch: [amd64, arm64]
         include:
           # Only the updater image contains the Docker CLI; the application image stays unprivileged.
@@ -99,12 +93,6 @@ jobs:
           - name: app
             dockerfile: infra/compose/Dockerfile
             context: .
-          - name: updater
-            dockerfile: infra/updater/Dockerfile
-            context: .
-          - name: computer
-            dockerfile: infra/sandboxes/computer/Dockerfile
-            context: infra/sandboxes/computer
           - arch: amd64
             runner: ubuntu-latest
           - arch: arm64

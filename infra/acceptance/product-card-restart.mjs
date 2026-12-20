@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { createApp } from "../../apps/api/src/app.ts";
-import { startEmulators } from "../../apps/sdk-proto/src/emulators.ts";
+import { startEmulators } from "./local-emulators.ts";
 import { ComposioEmulator } from "../../packages/adapters/src/index.ts";
 import { productMailTransport } from "./fixtures/product-mail-transport.mjs";
 import { createRoleCampaign, roleCampaignKey } from "../../packages/db/src/role-campaigns.ts";
