@@ -554,7 +554,6 @@ export function instantlyRest(
       const leads = payload?.leads;
       if (!Array.isArray(leads))
         throw new Error("Cannot verify the recipients: the request lists no leads.");
-      requireInternalRecipients(leads.map(row => row?.email));
       if (!payload.campaign_id) throw new Error("Cannot verify the sending settings.");
       const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
       if (settings.id !== payload.campaign_id)
@@ -562,6 +561,10 @@ export function instantlyRest(
           `Cannot verify the sending settings. Its answer: ${providerAnswer(settings)}`,
         );
       checkDeliveryCopies(settings);
+      // People added to a draft or paused campaign are not emailed until it is activated, and
+      // activation checks every recipient above: the send card can name anyone, the send cannot.
+      if (!ENROLLABLE.has(Number(settings.status)))
+        requireInternalRecipients(leads.map(row => row?.email));
     } else if (path === "/dfy-email-account-orders") {
       // The shared stage shares production's workspace and its card: it only asks for quotes.
       if ((body as { simulation?: unknown } | undefined)?.simulation !== true)
