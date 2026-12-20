@@ -1,9 +1,5 @@
 import { type AgentSkill, PersonalSkillsToolInput } from "@rakazo/contracts";
-import {
-  buildSkillMd,
-  recruitingBotKey,
-  withoutRecruitingSkillCopies,
-} from "@rakazo/core";
+import { buildSkillMd, recruitingBotKey, withoutRecruitingSkillCopies } from "@rakazo/core";
 import {
   humanMessageInclude,
   isNativeHumanMessage,
@@ -17,40 +13,28 @@ import type { ActionToolDefinition } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import { loadTurn, type RecruitingToolDeps } from "./turn.js";
 
-const containsRequest = (
-  source: SourceMessage | null,
-  quote: string,
-): source is SourceMessage =>
+const containsRequest = (source: SourceMessage | null, quote: string): source is SourceMessage =>
   Boolean(
     source &&
-    isNativeHumanMessage(source) &&
-    !source.runId &&
-    Array.isArray(source.blocks) &&
-    source.blocks.some(
-      (block) =>
-        block &&
-        typeof block === "object" &&
-        !Array.isArray(block) &&
-        block.kind === "text" &&
-        typeof block.text === "string" &&
-        block.text.includes(quote),
-    ),
+      isNativeHumanMessage(source) &&
+      !source.runId &&
+      Array.isArray(source.blocks) &&
+      source.blocks.some(
+        (block) =>
+          block &&
+          typeof block === "object" &&
+          !Array.isArray(block) &&
+          block.kind === "text" &&
+          typeof block.text === "string" &&
+          block.text.includes(quote),
+      ),
   );
 
-function publication({
-  id,
-  name,
-  description,
-  roleScope,
-  enabled,
-  revision,
-}: AgentSkill) {
+function publication({ id, name, description, roleScope, enabled, revision }: AgentSkill) {
   return { id, name, description, roleScope, enabled, revision };
 }
 
-export function personalSkillsTool(
-  deps: RecruitingToolDeps,
-): ActionToolDefinition {
+export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefinition {
   const skills = createPersonalSkillsService(deps.prisma);
   return {
     name: "recruiting_personal_skills",
@@ -106,9 +90,7 @@ export function personalSkillsTool(
         turn.run.trigger !== "user" ||
         source.clientNonce?.startsWith(roleSourceNonce(""))
       ) {
-        throw new Error(
-          "This source is not a recruiter's personal skill request.",
-        );
+        throw new Error("This source is not a recruiter's personal skill request.");
       }
       const bot = await deps.prisma.bot.findFirst({
         where: {
@@ -127,14 +109,7 @@ export function personalSkillsTool(
             spaceId: turn.actor.spaceId,
             userId: turn.actor.userId,
             source: "user",
-            ...(roleId
-              ? {
-                  OR: [
-                    { roleIds: { isEmpty: true } },
-                    { roleIds: { has: roleId } },
-                  ],
-                }
-              : {}),
+            ...(roleId ? { OR: [{ roleIds: { isEmpty: true } }, { roleIds: { has: roleId } }] } : {}),
           },
           select: {
             id: true,
@@ -149,14 +124,10 @@ export function personalSkillsTool(
           take: 51,
         });
         return {
-          skills: withoutRecruitingSkillCopies(rows.slice(0, 50)).map(
-            ({ roleIds, ...skill }) => ({
-              ...skill,
-              roleScope: roleIds.length
-                ? { kind: "selected", roleIds }
-                : { kind: "all" },
-            }),
-          ),
+          skills: withoutRecruitingSkillCopies(rows.slice(0, 50)).map(({ roleIds, ...skill }) => ({
+            ...skill,
+            roleScope: roleIds.length ? { kind: "selected", roleIds } : { kind: "all" },
+          })),
           nextOffset: rows.length > 50 ? (input.offset ?? 0) + 50 : null,
         };
       }
@@ -168,9 +139,7 @@ export function personalSkillsTool(
                 where: {
                   threadId: approval.threadId,
                   seq: { lt: approval.seq },
-                  ...(approval.replyToMessageId
-                    ? { id: approval.replyToMessageId }
-                    : {}),
+                  ...(approval.replyToMessageId ? { id: approval.replyToMessageId } : {}),
                   role: { in: ["user", "bot"] },
                 },
                 orderBy: { seq: "desc" },
@@ -181,9 +150,7 @@ export function personalSkillsTool(
           !message ||
           !Array.isArray(blocks) ||
           (input.procedureSource === "approvedProposal" &&
-            (message.role !== "bot" ||
-              !message.botId ||
-              message.externalTranscriptFor)) ||
+            (message.role !== "bot" || !message.botId || message.externalTranscriptFor)) ||
           !blocks.some(
             (block) =>
               block &&
@@ -202,20 +169,13 @@ export function personalSkillsTool(
           name: input.name,
           description: input.description,
           body: input.procedureQuote,
-          frontmatter: {
-            approvalMessageId: approval.id,
-            procedureMessageId: message.id,
-          },
+          frontmatter: { approvalMessageId: approval.id, procedureMessageId: message.id },
         });
         return publication(
-          await skills.create(turn.actor, {
-            roleScope: input.roleScope,
-            content,
-          }),
+          await skills.create(turn.actor, { roleScope: input.roleScope, content }),
         );
       }
-      if (input.operation === "author")
-        return publication(await skills.create(turn.actor, input));
+      if (input.operation === "author") return publication(await skills.create(turn.actor, input));
       const current = await skills.get(turn.actor, { skillId: input.skillId });
       if (
         current.readOnly ||
@@ -223,9 +183,7 @@ export function personalSkillsTool(
           current.roleScope.kind === "selected" &&
           !current.roleScope.roleIds.includes(roleId))
       )
-        throw new Error(
-          "This personal skill is outside the role's management scope.",
-        );
+        throw new Error("This personal skill is outside the role's management scope.");
       if (input.operation === "remove")
         return skills.remove(turn.actor, input.skillId, input.expectedRevision);
       return publication(await skills.update(turn.actor, input));
