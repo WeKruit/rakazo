@@ -40,7 +40,10 @@ export interface RoleActivity {
   /** Changes since `since`, when it was given. */
   since?: {
     at: string;
+    /** Emails that left: one per mailbox send or reply, never a campaign approval. */
     emailsSent: number;
+    /** People approved for a campaign send; the mail service sends them later (UTC day limits). */
+    emailsApprovedToSend: number;
     repliesReceived: number;
     /**
      * What the recruiter typed in this role's own chat since then, verbatim, each with the role's
@@ -118,8 +121,9 @@ function sentTo(kind: string, request: unknown, result: unknown, messages: Set<s
     return 1;
   }
   if ((result as { sent?: unknown } | null)?.sent === false) return 0;
-  if (kind.endsWith("activate_campaign"))
-    return campaignSendReceipt(result)?.recipients.length ?? 0;
+  // An approved campaign send is queued at the mail service, not sent (stage 12-20: counted as
+  // "2 emails sent" the role told the recruiter they had gone out a minute before they did).
+  if (kind.endsWith("activate_campaign")) return 0;
   const to = (request as { to?: unknown } | null)?.to;
   return Array.isArray(to) ? to.length : 1;
 }
@@ -188,6 +192,14 @@ async function sinceFacts(
   return {
     at: since.toISOString(),
     emailsSent: sends.reduce((sum, send) => sum + sentTo(send.kind, send.request, send.result, sentMessages), 0),
+    emailsApprovedToSend: sends.reduce(
+      (sum, send) =>
+        sum +
+        (send.kind.endsWith("activate_campaign") && (send.result as { sent?: unknown } | null)?.sent !== false
+          ? (campaignSendReceipt(send.result)?.recipients.length ?? 0)
+          : 0),
+      0,
+    ),
     repliesReceived: replies!.count,
     ...(roleChat.length ? { roleChat } : {}),
   };
