@@ -14,6 +14,7 @@ import {
   type accountSpend,
   currentRecruitingBotInstructions,
   parseComputerMode,
+  readOtherOpenRoleTitles,
   readRoleActivity,
   seesOperatorSpend,
 } from "@rakazo/db";
@@ -158,17 +159,19 @@ async function readThreadEffort(deps: EffortDeps, key: SessionKey) {
 
 /**
  * Every run of a conversation, the recruiter's turns and the search notices, peer hand-offs and
- * check-ins that wake it, uses that conversation's effort. Anthropic's effort guidance keeps
- * low for simple, high-volume agent steps (fewer, consolidated tool calls); measured 12-12 on
- * four replayed big-find plays, background runs at the conversation's level cost 28% less LLM
- * spend at the same scores. Balanced keeps the selected Sonnet model's own level.
+ * check-ins that wake it, uses that conversation's effort. Anthropic's effort guidance for
+ * Sonnet 5.5 starts multistep tool use at medium (platform.claude.com/docs/en/build-with-claude/effort):
+ * at low the model makes fewer tool calls and skips checks, and on stage 12-19 roles stated
+ * state they had not read (sent, still searching) instead of reading it. Maintainer 12-19
+ * 22:02: every agent runs Opus 5.5 at high ("全部走high", "opus5.5 high"); balanced keeps a level
+ * set in the agent's own settings.
  */
 export async function recruitingClaudeEffort(
   deps: EffortDeps,
   key: SessionKey,
 ): Promise<EffortLevel | undefined> {
   const { mode, agent } = await readThreadEffort(deps, key);
-  if (mode !== "balanced") return mode === "deep" ? "high" : "low";
+  if (mode !== "balanced") return "high";
   let level =
     agent?.modelProvider === "anthropic" && agent.modelId === RECRUITING_CLAUDE_MODEL
       ? agent.thinkingLevel
@@ -497,6 +500,7 @@ export async function loadSessionConfig(
         readRecruiterMailHistory: (scope) => readRoleRecruiterHistory(deps.prisma, scope),
         readRoleMail: (scope) => readRoleMailEvidence(deps.prisma, scope, { includeText: false }),
         roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
+        otherRoles: (scope) => readOtherOpenRoleTitles(deps.prisma, scope, scope.threadId),
         // The role chat's role, read when the run starts (a chat can switch roles mid-session).
         roleState: async (scope) => {
           const roleId = (
@@ -665,7 +669,7 @@ function withExposedName(
 function withForcedSkill(
   currentSkills: () => Promise<readonly SkillRecord[]>,
   facts: ReturnType<typeof runFactsFor>,
-  role?: (seen: ContextSeen) => Promise<AgentMessage | undefined>,
+  role?: (seen: ContextSeen, afterCompaction?: boolean) => Promise<AgentMessage | undefined>,
 ) {
   return async (
     prompt: AgentMessage[],
@@ -692,7 +696,7 @@ function withForcedSkill(
         : forcedSkillInvocation(text, skills);
       return expanded && expanded !== text ? [expanded] : [];
     });
-    const [loaded, roleContext] = await Promise.all([facts(prompt, signal, admittedInput), role?.(seen)]);
+    const [loaded, roleContext] = await Promise.all([facts(prompt, signal, admittedInput), role?.(seen, admittedInput?.afterCompaction)]);
     return [
       ...(roleContext ? [roleContext] : []),
       ...instructions.map((skill) => ({

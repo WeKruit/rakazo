@@ -364,7 +364,7 @@ async function activationCard(
       ? "Nothing was sent: this role has no recipients yet."
       : undefined);
   if (refusal) throw new Error(refusal);
-  const card = sendCard(display, args.send_now === true);
+  const card = sendCard(display, args.send_now === true, args.send_at);
   const repeated = [...new Set([...repeats.keys(), ...elsewhere.keys()])].sort();
   return {
     // The card shows who was already emailed, so its approval is the recruiter's resend.
@@ -500,7 +500,7 @@ export async function activationCardChanged(
     if (fresh.length)
       return `Nothing was sent: ${fresh.join(", ")} got a first email from another send after this card was shown.`;
   }
-  return campaignSendCardHash(sendCard(display, input.args.send_now === true)) === saved
+  return campaignSendCardHash(sendCard(display, input.args.send_now === true, input.args.send_at)) === saved
     ? undefined
     : "Nothing was sent: the emails or people changed after this card was shown, so it no longer shows what would go out.";
 }
