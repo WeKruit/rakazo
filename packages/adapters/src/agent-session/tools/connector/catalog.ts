@@ -37,6 +37,7 @@ import { beginOwnMailboxDelivery, ownMailboxSendRecord } from "../../../own-mail
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting/candidates/profiles.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
+import { connectorRead } from "../../../campaign-send-card.js";
 import type { SendCardInput } from "../../../send-cards.js";
 import {
   ApprovalSourceUnavailable,
@@ -762,6 +763,13 @@ export function connectorDefinitions(
             addPeople: sibling("native_instantly_add_shortlist_leads"),
           },
           (step, args, call) => runInternal(deps, step, args, call),
+          async (step, args, call) =>
+            step.route?.toolName
+              ? connectorRead(deps.connector, step.route, effectKey(call.invocationId), {
+                  ...(await deps.context(call.scope, call)),
+                  signal: call.signal,
+                })(step.route.toolName, args)
+              : undefined,
         ),
       );
     }
