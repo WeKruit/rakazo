@@ -173,3 +173,27 @@ describe("recruiting agents' own tool lists", () => {
     },
   );
 });
+
+describe("tool operations stay reachable", () => {
+  // The agent picks an operation from the tool's description; one the description leaves out is
+  // a capability it no longer sees (stage 12-20: a shortened recruiting_research description
+  // dropped save_contact, so a person named by email could no longer be added to a role).
+  const operations = (schema: unknown, out = new Set<string>()): Set<string> => {
+    if (!schema || typeof schema !== "object") return out;
+    const node = schema as Record<string, unknown>;
+    const op = (node.properties as Record<string, { const?: string; enum?: string[] }> | undefined)?.operation;
+    if (op?.const) out.add(op.const);
+    for (const value of op?.enum ?? []) out.add(value);
+    for (const key of ["anyOf", "oneOf", "allOf"])
+      for (const part of (node[key] as unknown[] | undefined) ?? []) operations(part, out);
+    return out;
+  };
+  it("names every operation a built-in tool accepts in its description", () => {
+    const missing = builtinAgentTools.flatMap((tool) =>
+      [...operations(tool.inputSchema)]
+        .filter((op) => !new RegExp(`\\b${op}\\b`, "i").test(tool.description))
+        .map((op) => `${tool.name}.${op}`),
+    );
+    expect(missing).toEqual([]);
+  });
+});
