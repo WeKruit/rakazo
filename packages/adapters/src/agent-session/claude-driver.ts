@@ -374,6 +374,7 @@ async function runClaudeQuery(
   let clockEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
+  let backgroundTasks = new Set<string>();
   let releaseResident: (() => void) | undefined;
   let run: Run | undefined;
   /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
@@ -1515,7 +1516,10 @@ async function runClaudeQuery(
         });
     };
     const idleMs = endpoint.recruiting ? RECRUITING_IDLE_MS : SESSION_HOST_TIMING.idleEvictMs;
-    const idle = () => !run && !submitted.size && Date.now() - lastActivity >= idleMs;
+    // A tool call the CLI moved to the background still owes its result: the session stays open
+    // until it lands (headless docs: keep the input open until the task ends).
+    const idle = () =>
+      !run && !submitted.size && !backgroundTasks.size && Date.now() - lastActivity >= idleMs;
     afterRenew = async () => {
       // A pending input this owner has not handed to the model by now is held by one of these
       // states; the log names which (stage 12-09: a role session kept its lease for an hour
@@ -1603,6 +1607,9 @@ async function runClaudeQuery(
         promptSuggestions: draftGrant !== null,
         env: {
           ...modelEnvironment(peer),
+          // A tool call past two minutes moves to a background task and its result arrives when it
+          // ends, instead of holding the turn (code.claude.com/docs/en/mcp#automatic-backgrounding-of-long-tool-calls).
+          CLAUDE_AUTO_BACKGROUND_TASKS: "1",
           ...(interrupted
             ? {
                 CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
@@ -2019,6 +2026,15 @@ async function runClaudeQuery(
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
           await setValue(TOOLS_VALUE, tools.catalogDigest);
         }
+        // Long tool calls move to background tasks (automatic backgrounding, CLAUDE_AUTO_BACKGROUND_TASKS);
+        // the level signal replaces the live set on every change.
+        if (m.type === "system" && m.subtype === "background_tasks_changed")
+          backgroundTasks = new Set(m.tasks.map((task) => task.task_id));
+        // A background task that settles after the turn ended starts the SDK's own next turn with
+        // its result (headless docs: a task notification can follow a result and start another
+        // turn); that turn is a run of its own, so its answer reaches the recruiter like any other.
+        if (m.type === "system" && m.subtype === "task_notification" && !run && !closing)
+          await start({ id: randomUUID() });
         if (m.type === "system" && m.subtype === "init") {
           turnStarted = true;
           getLogger().info("recruiting.sdk.ready", {
