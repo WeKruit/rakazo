@@ -55,7 +55,12 @@ describe("quickGrade", () => {
 
   it("grades from the profile requirements only", () => {
     expect(graded("strong", "strong")).toEqual({ tier: "Strong", score: 100 });
-    expect(graded("strong", "strong", "partial")).toEqual({ tier: "Promising", score: 67 });
+    // An inferred (partial) requirement counts as met unless the recruiter asked for confirmation.
+    expect(graded("strong", "strong", "partial")).toEqual({ tier: "Strong", score: 100 });
+    expect(graded("strong", "strong", "silent")).toEqual({ tier: "Promising", score: 67 });
+    expect(
+      quickGrade(quickFindings([{ id: "0", statement: "r0", confirmationRequired: true }], new Map([["0", verdict("partial", "passage")]]), url)),
+    ).toEqual({ tier: "Uncertain", score: 0 });
     expect(graded("strong", "silent")).toEqual({ tier: "Uncertain", score: 50 });
     expect(graded("strong", "opposite")).toEqual({ tier: "Partial", score: 50 });
     // A pending language check neither lowers nor raises the grade.
