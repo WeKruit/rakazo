@@ -64,6 +64,7 @@ import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
 import { standingSendKind } from "../standing-send-approval.js";
 import { gmailBatchDefinition } from "./gmail-batch.js";
 import { instantlyReplyBatchDefinition } from "./instantly-reply-batch.js";
+import { sendEmailDefinition } from "./send-email.js";
 import { reviewRoleMaterialShare } from "./material-review.js";
 
 // The connector family (plan step 5, workstream C): every `ConnectorTool` discovery returns (MCP,
@@ -742,6 +743,28 @@ export function connectorDefinitions(
             dispatchOnce(deps, tool, storedArgs(request), call, effectId, key, "intended", {}, approval),
         ),
       );
+    if (
+      effect === "send" &&
+      tool.route?.connectorId === "mcp" &&
+      tool.route.toolName === "native_instantly_activate_campaign"
+    ) {
+      const sibling = (name: string) =>
+        tools.find(
+          (other) => other.route?.resourceId === tool.route?.resourceId && other.route?.toolName === name,
+        );
+      return named(
+        sendEmailDefinition(
+          deps,
+          sendDefinition(deps, tool, exposed, endpoint),
+          {
+            activate: tool,
+            saveEmails: sibling("native_instantly_ensure_role_campaign"),
+            addPeople: sibling("native_instantly_add_shortlist_leads"),
+          },
+          (step, args, call) => runInternal(deps, step, args, call),
+        ),
+      );
+    }
     if (effect === "send") return named(sendDefinition(deps, tool, exposed, endpoint));
     if (effect === "internal") return named(internalDefinition(deps, tool, exposed));
     return named(readDefinition(deps, tool, exposed, endpoint));
