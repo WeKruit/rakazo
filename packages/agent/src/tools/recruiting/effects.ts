@@ -1,8 +1,8 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ExternalEffectStore } from "@rakazo/adapters/modules/approval-effect";
 import { claimIntendedEffect } from "@rakazo/adapters/modules/approval-effect";
-import type { ToolCall, ToolOutput } from "../contract.js";
-import { effectKey } from "../effects.js";
+import type { ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
+import { effectKey } from "../../../tools/_kit/effects.js";
 
 // One effect row per recruiting write, as the executor recorded it (`recordEffect` before the
 // call, `completeEffect` after it), now through the contract's ledger keyed by Pi's invocation

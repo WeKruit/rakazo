@@ -30,7 +30,7 @@ import {
 } from "@rakazo/adapters/modules/recruiting/scheduling/calendar-holds";
 import { htmlToPlainText } from "@rakazo/adapters/modules/web/keyless-http-web";
 import { reviewRoleMaterialShare } from "./connector/material-review.js";
-import type { SendOutcome, SendRequest, SettledSend, ToolCall, ToolScope } from "./contract.js";
+import type { SendOutcome, SendRequest, SettledSend, ToolCall, ToolScope } from "../../tools/_kit/contract.js";
 
 // A reply to a candidate's email, around the connector send (moved from the executor's
 // applyToolNow reply case): its card shows the original email and the exact reply, with the

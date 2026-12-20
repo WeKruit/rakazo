@@ -13,7 +13,7 @@ import { SESSION_HOST_TIMING } from "@rakazo/agent/runtime/session-host";
 import {
   cancelPeopleSearchRuns,
   type PeopleSearchCancelOutcome,
-} from "./recruiting/search/people-search-cancel.js";
+} from "@rakazo/providers/exa";
 
 type Deps = { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions" | "notify"> };
 

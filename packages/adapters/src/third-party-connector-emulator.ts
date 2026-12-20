@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
-import { GoogleCalendarEmulator } from "./google-calendar-emulator.js";
-import { InstantlyEmulator } from "./instantly-emulator.js";
+import { GoogleCalendarEmulator } from "@rakazo/providers/google";
+import { InstantlyEmulator } from "@rakazo/providers/instantly";
 import type { ResolveHostname } from "./remote-mcp.js";
 
 type EmulatorRecord =

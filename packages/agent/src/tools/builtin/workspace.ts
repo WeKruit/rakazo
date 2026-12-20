@@ -17,7 +17,7 @@ import {
 } from "@rakazo/adapters/modules/skill-tools";
 import { actorMayUsePrivateEndpoint } from "@rakazo/adapters/modules/web/private-endpoint";
 import { persistMessageInTransaction } from "../../runtime/run-projection.js";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 import { isUniqueViolation } from "./define.js";
 import type { BuiltinOperation, BuiltinServices } from "./services.js";
 

@@ -65,11 +65,11 @@ import {
   workspaceInstructionFor,
 } from "../prompts/system-prompt.js";
 import { loadAssignedTools } from "../tools/catalog.js";
-import type { ToolCatalog, ToolScope, ToolServices } from "../tools/contract.js";
-import type { ToolFactoryOptions } from "../tools/factory.js";
-import { buildToolSet } from "../tools/factory.js";
-import type { RunOperations } from "../tools/operation.js";
-import { parametersFor } from "../tools/parameters.js";
+import type { ToolCatalog, ToolScope, ToolServices } from "../../tools/_kit/contract.js";
+import type { ToolFactoryOptions } from "../../tools/_kit/factory.js";
+import { buildToolSet } from "../../tools/_kit/factory.js";
+import type { RunOperations } from "../../tools/_kit/operation.js";
+import { parametersFor } from "../../tools/_kit/parameters.js";
 
 export type SessionLoadDeps = ModelDeps &
   Pick<

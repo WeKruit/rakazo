@@ -23,13 +23,13 @@ import { McpConnector } from "../../adapters/src/mcp-connector.js";
 import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting/candidates/profiles.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "../../adapters/src/recruiting/roles/role-start.js";
 import type { ExaRunBinding } from "../../adapters/src/recruiting/search/exa-evidence.js";
-import { cancelPeopleSearchRuns } from "../../adapters/src/recruiting/search/people-search-cancel.js";
+import { cancelPeopleSearchRuns } from "@rakazo/providers/exa";
 import {
   callPeopleSearchRun,
   type PeopleSearchPreview,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
   readPeopleSearchEvents,
-} from "../../adapters/src/recruiting/search/people-search-runs.js";
+} from "@rakazo/providers/exa";
 import { prepareAgentRun, recordAgentRunCost } from "../../adapters/src/recruiting/search/research.js";
 import {
   recruiterRequestText,

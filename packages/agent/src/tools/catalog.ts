@@ -1,5 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import type { ToolCatalog, ToolDefinition, ToolScope } from "./contract.js";
+import type { ToolCatalog, ToolDefinition, ToolScope } from "../../tools/_kit/contract.js";
 
 // The tools one session offers: every family's catalog (workstreams A–C), narrowed to the names
 // this agent is assigned. The assignment is the agent's own list (Claude Code subagent `tools`);

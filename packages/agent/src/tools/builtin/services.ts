@@ -8,7 +8,7 @@ import type {
 import type { CloudAgentConnection } from "@rakazo/adapters/modules/cloud-agent-factory";
 import type { UnchangedVisualStreak } from "@rakazo/adapters/modules/computer-tools";
 import type { ExecutorDeps } from "@rakazo/adapters/modules/executor";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 
 // What the builtin and coordination tools call (runner workstream A). The closure in executor.ts
 // read these from its own locals; here they are one worker-wide set of services plus the facts of

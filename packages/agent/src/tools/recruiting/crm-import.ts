@@ -6,10 +6,10 @@ import {
   resolveRecruitingCrmImport,
 } from "@rakazo/db";
 import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
-import type { ActionToolDefinition, ToolOutput } from "../contract.js";
+import type { ActionToolDefinition, ToolOutput } from "../../../tools/_kit/contract.js";
 import { recruitingToolText } from "./definition.js";
 import { unknownOutcome } from "./effects.js";
-import { recruitingToolError } from "./errors.js";
+import { recruitingToolError } from "../../../tools/errors.js";
 import type { ConnectorSend } from "./sends.js";
 import { boundSend, resolveSend } from "./sends.js";
 import type { RecruitingToolDeps } from "./turn.js";

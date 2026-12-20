@@ -4,7 +4,7 @@ import { isAutomationRunTrigger } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { publishMessage } from "../../runtime/run-projection.js";
 import { isUniqueViolation } from "../builtin/define.js";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 import { loadTurn, turnLanguage, type RecruitingToolDeps } from "./turn.js";
 
 /** Show only the one original the agent explicitly selected in the recruiter's foreground turn. */

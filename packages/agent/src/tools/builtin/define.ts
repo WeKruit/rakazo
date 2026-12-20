@@ -2,7 +2,7 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { parametersFor } from "@rakazo/adapters/modules/pi-runtime";
 import { withoutUndeclaredArguments } from "@rakazo/adapters/modules/pi-runtime-limits";
 import { toolResultError } from "../../runtime/run-projection.js";
-import type { ActionToolDefinition, ToolCall, ToolFamily, ToolOutput } from "../contract.js";
+import type { ActionToolDefinition, ToolCall, ToolFamily, ToolOutput } from "../../../tools/_kit/contract.js";
 import { ARGUMENT_REPAIRS } from "./repairs.js";
 
 /**

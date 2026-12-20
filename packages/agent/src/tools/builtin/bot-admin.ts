@@ -12,7 +12,7 @@ import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
 import { archiveSpawnedBot, spawnBot } from "@rakazo/adapters/modules/child-bots";
 import { completionEmailTool, recordCompletionEmailChoice } from "@rakazo/adapters/modules/completion-email";
 import { publishMessage } from "../../runtime/run-projection.js";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
 

@@ -3,10 +3,10 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { MailReplySchema } from "@rakazo/contracts";
 import { REVIEWED_EMAIL_BODIES } from "@rakazo/adapters/modules/approval-ask";
 import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
-import type { SendOutcome, SendToolDefinition, ToolCall } from "../contract.js";
-import { effectKey, failureText, storedOutcome } from "../effects.js";
+import type { SendOutcome, SendToolDefinition, ToolCall } from "../../../tools/_kit/contract.js";
+import { effectKey, failureText, storedOutcome } from "../../../tools/_kit/effects.js";
 import { PROPOSED_TIMES_FIELD } from "@rakazo/adapters/modules/recruiting/scheduling/calendar-holds";
-import { parametersFor } from "../parameters.js";
+import { parametersFor } from "../../../tools/_kit/parameters.js";
 import type { ConnectorCatalogDeps } from "./catalog.js";
 import { personKey } from "./gmail-batch.js";
 

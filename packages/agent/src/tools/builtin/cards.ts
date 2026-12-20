@@ -28,7 +28,7 @@ import {
   showAskCard,
   TAKEOVER_PLACEHOLDER,
 } from "../ask-card.js";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
 

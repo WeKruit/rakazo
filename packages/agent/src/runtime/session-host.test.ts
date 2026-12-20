@@ -51,8 +51,8 @@ import type {
 } from "./session-host.js";
 import { inputMessage, runSessionHost, STOPPED_FACT } from "./session-host.js";
 import { createToolGate } from "./tool-gate.js";
-import type { SendToolDefinition, ToolScope, ToolServices } from "../tools/contract.js";
-import { buildToolSet } from "../tools/factory.js";
+import type { SendToolDefinition, ToolScope, ToolServices } from "../../tools/_kit/contract.js";
+import { buildToolSet } from "../../tools/_kit/factory.js";
 
 const INTERRUPTED = "Tool execution was interrupted.";
 

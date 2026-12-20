@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { GoogleCalendarEmulator } from "../../packages/adapters/src/google-calendar-emulator.ts";
-import { InstantlyEmulator } from "../../packages/adapters/src/instantly-emulator.ts";
+import { GoogleCalendarEmulator } from "../../packages/providers/google/google-calendar-emulator.ts";
+import { InstantlyEmulator } from "../../packages/providers/instantly/instantly-emulator.ts";
 
 /**
  * The repository's own mail and calendar emulators (no real sends), served over local HTTP so the

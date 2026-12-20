@@ -14,7 +14,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { recruiterRequestText, recruitingCompletionMessage } from "../../recruiting-agent-run-wait.js";
 import type { TextJudge } from "../judge/judge.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../search/people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import type { JudgedPerson } from "../search/quick-search.js";
 import {
   QUICK_SEARCH_TOOL,

@@ -566,6 +566,9 @@ importers:
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../logging
+      '@rakazo/providers':
+        specifier: workspace:*
+        version: link:../providers
       chat:
         specifier: 4.40.0
         version: 4.40.0(zod@4.6.2)
@@ -678,6 +681,9 @@ importers:
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../logging
+      '@rakazo/providers':
+        specifier: workspace:*
+        version: link:../providers
       jsdom:
         specifier: 30.0.1
         version: 30.0.1(@noble/hashes@2.3.0)
@@ -919,6 +925,40 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+    devDependencies:
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0))
+
+  packages/providers:
+    dependencies:
+      '@earendil-works/pi-ai':
+        specifier: 0.87.1
+        version: 0.87.1(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(ws@8.21.3)(zod@4.6.2)
+      '@modelcontextprotocol/client':
+        specifier: 2.3.0
+        version: 2.3.0
+      '@rakazo/adapter-kit':
+        specifier: workspace:*
+        version: link:../adapter-kit
+      '@rakazo/adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@rakazo/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@rakazo/logging':
+        specifier: workspace:*
+        version: link:../logging
+      eventsource-parser:
+        specifier: 3.1.1
+        version: 3.1.1
+      zod:
+        specifier: 4.6.2
+        version: 4.6.2
     devDependencies:
       typescript:
         specifier: 7.0.2

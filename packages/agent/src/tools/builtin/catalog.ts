@@ -1,4 +1,4 @@
-import type { ToolCall, ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
+import type { ToolCall, ToolCatalog, ToolDefinition, ToolScope } from "../../../tools/_kit/contract.js";
 import { coordinationTools } from "../coordination/index.js";
 import { botAdminTools } from "./bot-admin.js";
 import { cardTools } from "./cards.js";

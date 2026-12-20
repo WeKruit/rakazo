@@ -5,7 +5,7 @@ import {
   listBotSecrets,
   requestWithBotSecret,
 } from "@rakazo/adapters/modules/secrets/bot-secrets";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
 

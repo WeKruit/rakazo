@@ -17,7 +17,7 @@ import {
   namedNotFound,
 } from "./claude-tool-server.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
-import { parametersFor } from "../tools/parameters.js";
+import { parametersFor } from "../../tools/_kit/parameters.js";
 import { recruitingToolText } from "../tools/recruiting/definition.js";
 
 async function fixture(

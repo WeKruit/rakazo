@@ -71,7 +71,7 @@ import {
   prepareRecruitingProfileRows,
 } from "./recruiting/candidates/profiles.js";
 import { ExaRunBinding, exaAssessments } from "./recruiting/search/exa-evidence.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./recruiting/search/people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
 
 const object = (value: unknown): value is Record<string, unknown> =>

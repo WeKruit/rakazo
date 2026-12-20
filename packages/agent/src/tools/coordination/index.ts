@@ -17,7 +17,7 @@ import { waitWithCountdown } from "@rakazo/adapters/modules/work-estimate";
 import { publishMessage } from "../../runtime/run-projection.js";
 import { defineBuiltin, sourceTool } from "../builtin/define.js";
 import type { BuiltinOperation, BuiltinServices } from "../builtin/services.js";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 
 // Coordination: giving work out, waiting for it, stopping it, and a progress note to the person
 // (moved from the executor closure, `applyToolNow`; Workloop

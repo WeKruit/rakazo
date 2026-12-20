@@ -8,8 +8,8 @@ import { userProgressClientNonce } from "@rakazo/adapters/modules/user-progress"
 import type * as RunProjection from "../../runtime/run-projection.js";
 import { publishMessage } from "../../runtime/run-projection.js";
 import { selectBuiltinToolsForRun } from "../../runtime/session-tools.js";
-import type { ToolScope, ToolServices } from "../contract.js";
-import { buildToolSet } from "../factory.js";
+import type { ToolScope, ToolServices } from "../../../tools/_kit/contract.js";
+import { buildToolSet } from "../../../tools/_kit/factory.js";
 import { builtinCatalogs, builtinDefinitions } from "./catalog.js";
 import { orThrow } from "./define.js";
 import type { BuiltinOperation, BuiltinServices } from "./services.js";

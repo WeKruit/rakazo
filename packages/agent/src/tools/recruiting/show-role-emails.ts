@@ -2,7 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { publishMessage } from "../../runtime/run-projection.js";
 import { isUniqueViolation } from "../builtin/define.js";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 import { loadTurn, type RecruitingToolDeps } from "./turn.js";
 
 type SavedStep = { subject?: unknown; body?: unknown; delay_days?: unknown };

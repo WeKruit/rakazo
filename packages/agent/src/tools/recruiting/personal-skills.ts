@@ -9,7 +9,7 @@ import {
   type SourceMessage,
 } from "@rakazo/db";
 import { createPersonalSkillsService } from "@rakazo/adapters/modules/personal-skills";
-import type { ActionToolDefinition } from "../contract.js";
+import type { ActionToolDefinition } from "../../../tools/_kit/contract.js";
 import { recruitingToolText } from "./definition.js";
 import { loadTurn, type RecruitingToolDeps } from "./turn.js";
 

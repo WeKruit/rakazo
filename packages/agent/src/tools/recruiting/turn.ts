@@ -10,7 +10,7 @@ import { screenLanguage } from "@rakazo/core";
 import type { accountSpend, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
 import type { RunProjectionDeps } from "../../runtime/run-projection.js";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 
 // What a recruiting tool reads about its call, from records only: the run row (Pi's operation),
 // the thread and the message the run took in. These replace the executor closure's `run`,

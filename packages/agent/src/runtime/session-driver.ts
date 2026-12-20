@@ -43,9 +43,9 @@ import { runSessionHost } from "./session-host.js";
 import type { SessionLoadDeps, SessionRunnerTools } from "./session-load.js";
 import { loadSessionConfig } from "./session-load.js";
 import { sessionOwner } from "./stage-model-gateway.js";
-import type { ToolScope, ToolServices } from "../tools/contract.js";
-import { dispatchApproved, heldByOwnerRule } from "../tools/factory.js";
-import { createSessionRunner } from "../tools/runner.js";
+import type { ToolScope, ToolServices } from "../../tools/_kit/contract.js";
+import { dispatchApproved, heldByOwnerRule } from "../../tools/_kit/factory.js";
+import { createSessionRunner } from "../../tools/_kit/runner.js";
 
 /** A stopped run whose operation no lane is running ends here, as Stop asked. */
 export async function endStoppedSessionRun(

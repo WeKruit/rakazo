@@ -16,7 +16,7 @@ import {
   withWorkNote,
   workStartNote,
 } from "@rakazo/adapters/modules/work-estimate";
-import type { ToolCall } from "./contract.js";
+import type { ToolCall } from "../../tools/_kit/contract.js";
 
 // The executor's recruiting steps around a connector call (applyToolNow), moved beside the
 // connector catalog: the role's next people for an email lookup and its countdown before the

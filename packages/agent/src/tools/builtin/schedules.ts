@@ -13,7 +13,7 @@ import {
   listBoardTickets,
   updateTicket,
 } from "@rakazo/adapters/modules/tickets/ticket-tools";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { actorOf, defineBuiltin, orThrow, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
 

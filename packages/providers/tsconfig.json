@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true
+  },
+  "include": [
+    "exa",
+    "jev",
+    "instantly",
+    "fullenrich",
+    "contactout",
+    "leadmagic",
+    "google",
+    "anthropic-gateway",
+    "cloudflare",
+    "stripe",
+    "infisical"
+  ]
+}

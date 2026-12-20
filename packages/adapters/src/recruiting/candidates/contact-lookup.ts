@@ -7,6 +7,9 @@ import { z } from "zod";
 import type { EmailOwnerJudge } from "./email-owner.js";
 import { judgeEmailOwners } from "./email-owner.js";
 import { linkedinPersonKey } from "./profiles.js";
+import { CONTACTOUT_LINKEDIN_URL } from "@rakazo/providers/contactout";
+import { FULLENRICH_BULK_URL } from "@rakazo/providers/fullenrich";
+import { LEADMAGIC_PERSONAL_EMAIL_URL } from "@rakazo/providers/leadmagic";
 import { providerAnswer } from "../../platform-tool-text.js";
 
 /** One person to look up, as the agent reads them from the role's saved candidates. */
@@ -114,9 +117,9 @@ export type ContactLookupOptions = {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 };
 
-const FULLENRICH = "https://app.fullenrich.com/api/v1/contact/enrich/bulk";
-const CONTACTOUT = "https://api.contactout.com/v1/people/linkedin";
-const LEADMAGIC = "https://api.leadmagic.io/v1/people/personal-email-finder";
+const FULLENRICH = FULLENRICH_BULK_URL;
+const CONTACTOUT = CONTACTOUT_LINKEDIN_URL;
+const LEADMAGIC = LEADMAGIC_PERSONAL_EMAIL_URL;
 const EMAIL = z.email();
 const SEARCHED_BEFORE = "searched before; nothing found";
 const ANSWERED_BEFORE = "searched before; no other kind of address";

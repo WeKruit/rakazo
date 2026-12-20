@@ -4,7 +4,7 @@ import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { IsolationError } from "@rakazo/db";
 import { approvalRoutesMatch } from "@rakazo/adapters/modules/approval-effect";
-import type { SendRequest, ToolCall } from "../contract.js";
+import type { SendRequest, ToolCall } from "../../../tools/_kit/contract.js";
 import type { RecruitingToolDeps } from "./turn.js";
 
 // What the three recruiting sends share: each resolves to one connector call, its card and effect

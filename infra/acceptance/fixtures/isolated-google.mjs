@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { GoogleCalendarEmulator } from "../../../packages/adapters/src/google-calendar-emulator.ts";
+import { GoogleCalendarEmulator } from "../../../packages/providers/google/google-calendar-emulator.ts";
 
 import { checkMailConsent, isIsolatedAddress } from "./loopback-mail.mjs";
 

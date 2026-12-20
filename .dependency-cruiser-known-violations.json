@@ -3373,7 +3373,7 @@
         ]
       },
       {
-        "name": "packages/agent/src/tools/contract.ts",
+        "name": "packages/agent/tools/_kit/contract.ts",
         "dependencyTypes": [
           "local",
           "import",
@@ -3450,7 +3450,7 @@
         ]
       },
       {
-        "name": "packages/agent/src/tools/contract.ts",
+        "name": "packages/agent/tools/_kit/contract.ts",
         "dependencyTypes": [
           "local",
           "import",
@@ -3470,7 +3470,7 @@
   {
     "type": "cycle",
     "from": "packages/adapters/src/approval-verification.ts",
-    "to": "packages/agent/src/tools/contract.ts",
+    "to": "packages/agent/tools/_kit/contract.ts",
     "unresolvedTo": "@rakazo/agent/tools/contract",
     "dependencyTypes": [
       "undetermined",
@@ -3483,7 +3483,7 @@
     },
     "cycle": [
       {
-        "name": "packages/agent/src/tools/contract.ts",
+        "name": "packages/agent/tools/_kit/contract.ts",
         "dependencyTypes": [
           "undetermined",
           "import",
@@ -4253,7 +4253,7 @@
         ]
       },
       {
-        "name": "packages/agent/src/tools/contract.ts",
+        "name": "packages/agent/tools/_kit/contract.ts",
         "dependencyTypes": [
           "local",
           "import",
@@ -4315,7 +4315,7 @@
         ]
       },
       {
-        "name": "packages/agent/src/tools/contract.ts",
+        "name": "packages/agent/tools/_kit/contract.ts",
         "dependencyTypes": [
           "local",
           "import",
@@ -5087,7 +5087,7 @@
         ]
       },
       {
-        "name": "packages/agent/src/tools/contract.ts",
+        "name": "packages/agent/tools/_kit/contract.ts",
         "dependencyTypes": [
           "local",
           "import",
@@ -7124,6 +7124,20 @@
   },
   {
     "type": "dependency",
+    "from": "packages/providers/instantly/instantly-emulator.ts",
+    "to": "packages/adapters/src/instantly-native-writes.ts",
+    "unresolvedTo": "@rakazo/adapters/modules/instantly-native-writes",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "providers-import-up"
+    }
+  },
+  {
+    "type": "dependency",
     "from": "packages/testkit/src/cli/account-isolation.ts",
     "to": "apps/api/src/app.ts",
     "unresolvedTo": "../../../../apps/api/src/app.ts",
@@ -7492,20 +7506,6 @@
   },
   {
     "type": "dependency",
-    "from": "packages/agent/src/tools/confirmation.ts",
-    "to": "packages/db/src/index.ts",
-    "unresolvedTo": "@rakazo/db",
-    "dependencyTypes": [
-      "undetermined",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "tools-import-storage"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "packages/agent/src/tools/connector-reply.ts",
     "to": "packages/db/src/index.ts",
     "unresolvedTo": "@rakazo/db",
@@ -7606,35 +7606,6 @@
   },
   {
     "type": "dependency",
-    "from": "packages/agent/src/tools/effects.ts",
-    "to": "packages/db/src/index.ts",
-    "unresolvedTo": "@rakazo/db",
-    "dependencyTypes": [
-      "undetermined",
-      "import",
-      "type-only"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "tools-import-storage"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/agent/src/tools/operation.ts",
-    "to": "packages/db/src/index.ts",
-    "unresolvedTo": "@rakazo/db",
-    "dependencyTypes": [
-      "undetermined",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "tools-import-storage"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "packages/agent/src/tools/recruiting/catalog.ts",
     "to": "packages/db/src/index.ts",
     "unresolvedTo": "@rakazo/db",
@@ -7650,20 +7621,6 @@
   {
     "type": "dependency",
     "from": "packages/agent/src/tools/recruiting/crm-import.ts",
-    "to": "packages/db/src/index.ts",
-    "unresolvedTo": "@rakazo/db",
-    "dependencyTypes": [
-      "undetermined",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "tools-import-storage"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/agent/src/tools/recruiting/errors.ts",
     "to": "packages/db/src/index.ts",
     "unresolvedTo": "@rakazo/db",
     "dependencyTypes": [
@@ -7797,6 +7754,63 @@
       "undetermined",
       "import",
       "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/agent/tools/_kit/confirmation.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/agent/tools/_kit/effects.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import",
+      "type-only"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/agent/tools/_kit/operation.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "tools-import-storage"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/agent/tools/errors.ts",
+    "to": "packages/db/src/index.ts",
+    "unresolvedTo": "@rakazo/db",
+    "dependencyTypes": [
+      "undetermined",
+      "import"
     ],
     "rule": {
       "severity": "error",

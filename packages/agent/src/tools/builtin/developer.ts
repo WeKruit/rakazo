@@ -17,7 +17,7 @@ import {
 import { shellCommandEnvironment } from "@rakazo/adapters/modules/secrets/bot-secrets";
 import { observeShellCommand, SHELL_STILL_RUNNING_NOTICE } from "@rakazo/adapters/modules/shell-command-stream";
 import { DESKTOP_HELD_FOR_TAKEOVER_MESSAGE } from "@rakazo/adapters/modules/takeover-resume";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import { assertScreenFree, formatObservation, onScreen } from "./screen.js";
 import type { BuiltinServices } from "./services.js";

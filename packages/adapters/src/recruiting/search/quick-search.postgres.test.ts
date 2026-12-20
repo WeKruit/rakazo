@@ -7,7 +7,7 @@ import * as recruiting from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../artifacts.js";
 import type { CriterionVerdict } from "../judge/judge.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { runQuickPeopleSearch } from "./quick-search.js";
 import { gradeSuppliedPeople } from "../candidates/supplied-people.js";
 import { rejudgeSavedPeople, savedProfileTexts } from "../candidates/rejudge-saved.js";

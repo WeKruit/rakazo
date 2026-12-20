@@ -42,7 +42,7 @@ import { rejudgeSavedPeople } from "./recruiting/candidates/rejudge-saved.js";
 import { flagUserMessage } from "./user-message-flag.js";
 import { flagMissingCompanyInfo } from "./recruiting/roles/missing-company-info.js";
 import { runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
-import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
+import { readPeopleSearchEvents } from "@rakazo/providers/exa";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
 import { projectRecruitingInboxJob } from "./recruiting-reads.js";

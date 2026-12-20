@@ -1,7 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { loadRunConnections } from "../runtime/session-tools.js";
-import type { ToolCall, ToolScope } from "./contract.js";
+import type { ToolCall, ToolScope } from "../../tools/_kit/contract.js";
 
 // The adapter context of a runner tool call: the same records the executor's run setup read
 // (stored connections, Composio's live list when it must be re-read, the account-wide

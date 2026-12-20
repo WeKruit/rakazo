@@ -10,7 +10,7 @@ import {
   parseStripeWebhook,
   pickBillingSubscription,
   signStripeWebhook,
-} from "./stripe/stripe-billing.js";
+} from "@rakazo/providers/stripe";
 
 const WEBHOOK_SECRET = "billing-emulator-webhook-secret";
 

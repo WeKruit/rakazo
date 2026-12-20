@@ -48,7 +48,7 @@ import {
   peopleFromSearch,
 } from "../candidates/profiles.js";
 import { ExaRunBinding } from "./exa-evidence.js";
-import { PeopleSearchReadDeferred } from "./people-search-runs.js";
+import { PeopleSearchReadDeferred } from "@rakazo/providers/exa";
 import { roleExclusionSource } from "./source-exclusions.js";
 
 export { isRecruitingCandidateReportField, projectRecruitingCandidateReport } from "@rakazo/core";

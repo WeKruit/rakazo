@@ -1,6 +1,6 @@
 import { type RecruitingCandidateSubsetResult, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 import { candidatesTool } from "./candidates.js";
 import type { RecruitingToolDeps } from "./turn.js";
 

@@ -133,7 +133,7 @@ import {
   PeopleSearchConnectError,
   PeopleSearchReadDeferred,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-} from "./recruiting/search/people-search-runs.js";
+} from "@rakazo/providers/exa";
 import { credentialDigest } from "./secrets/credential-digest.js";
 
 export {
@@ -748,7 +748,7 @@ function directSet(tools: readonly ConnectorTool[]): Set<ConnectorTool> {
   return direct;
 }
 
-export { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./recruiting/search/people-search-runs.js";
+export { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 
 /** The platform people searches that only read; a retry costs a search, never a duplicate effect. */
 function peopleSearchRead(

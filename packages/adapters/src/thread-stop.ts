@@ -30,8 +30,8 @@ import { cancelComputerRunWork } from "./computer-idle.js";
 import { screenLeaseIdForRun } from "./computer-lifecycle.js";
 import { toComputerRef } from "./computer-support.js";
 import { observeRecruitingTerminal } from "./recruiting/search/observed-terminal.js";
-import { cancelPeopleSearchRuns } from "./recruiting/search/people-search-cancel.js";
-import { callPeopleSearchRun, peopleSearchRunEnded } from "./recruiting/search/people-search-runs.js";
+import { cancelPeopleSearchRuns } from "@rakazo/providers/exa";
+import { callPeopleSearchRun, peopleSearchRunEnded } from "@rakazo/providers/exa";
 
 function backgroundRunWhere(scope: {
   spaceId: string;

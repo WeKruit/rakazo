@@ -38,10 +38,10 @@ import {
   RecruitingProfileError,
 } from "@rakazo/adapters/modules/recruiting/candidates/profiles";
 import { verifyRoleCrmDecisionKeys } from "@rakazo/adapters/modules/recruiting-tools";
-import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
+import type { ActionToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
-import { recruitingToolError } from "./errors.js";
+import { recruitingToolError } from "../../../tools/errors.js";
 import type { RecruitingToolDeps } from "./turn.js";
 import { loadTurn } from "./turn.js";
 

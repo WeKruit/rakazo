@@ -60,6 +60,8 @@ export default defineConfig({
     include: [
       ".agents/skills/pr-watch/*.test.ts",
       "packages/*/src/**/*.test.{ts,tsx}",
+      "packages/agent/tools/**/*.test.ts",
+      "packages/providers/**/*.test.ts",
       "infra/cloudflare/*.test.mjs",
       "scripts/*.test.mjs",
       "apps/web/src/**/*.test.{ts,tsx}",

@@ -47,12 +47,12 @@ import {
 import { recruitingRoundDelivery, roundOrder } from "@rakazo/adapters/modules/turn-end-guard";
 import { withWorkNote, workEstimateAfterAgentRun } from "@rakazo/adapters/modules/work-estimate";
 import { persistMessageInTransaction } from "../../runtime/run-projection.js";
-import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
-import { effectKey } from "../effects.js";
+import type { ActionToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
+import { effectKey } from "../../../tools/_kit/effects.js";
 import { savedCandidateKeyForm } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
-import { recruitingToolError } from "./errors.js";
+import { recruitingToolError } from "../../../tools/errors.js";
 import { feedbackTool, prepareFeedbackArguments } from "./feedback.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
 import { loadTurn, turnLanguage } from "./turn.js";

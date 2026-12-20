@@ -307,7 +307,7 @@ test("a controlled candidate who answers the word null stays silent", async () =
 test("the branch provider delivers the initial outreach and accepts only an original outbound as a candidate reply anchor", async () => {
   const { tsImport } = await import("tsx/esm/api");
   const { InstantlyEmulator } = await tsImport(
-    "../../packages/adapters/src/instantly-emulator.ts",
+    "../../packages/providers/instantly/instantly-emulator.ts",
     import.meta.url,
   );
   let now = since + 1000;
@@ -654,7 +654,7 @@ test("a failed profile read remains an explicit observation and leaves the other
 });
 
 test("each candidate independently chooses silence, an older received message, or a new subject", async () => {
-  const { InstantlyEmulator } = await import("../../packages/adapters/src/instantly-emulator.ts");
+  const { InstantlyEmulator } = await import("../../packages/providers/instantly/instantly-emulator.ts");
   const provider = new InstantlyEmulator();
   const second = "two@candidate.example.test";
   const received = (id, threadId, recipient, text) => ({

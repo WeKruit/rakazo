@@ -7,7 +7,7 @@ import { requireMcpToolAssignment } from "@rakazo/adapters/modules/mcp-connector
 import { runMemoryCommand } from "@rakazo/adapters/modules/memory/memory-tools";
 import { writeScratchpadFromTool } from "@rakazo/adapters/modules/memory/scratchpad-tools";
 import { taskCatalogFromTool } from "@rakazo/adapters/modules/task-catalog";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { defineBuiltin, orThrow, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
 

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 import type { RecruitingToolDeps } from "./turn.js";
 import { showSavedRoleEmails } from "./show-role-emails.js";
 

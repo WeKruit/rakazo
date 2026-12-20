@@ -11,9 +11,9 @@ import {
   candidateAddressForCard,
   type ReviewedCandidateAddress,
 } from "@rakazo/adapters/modules/recruiting/candidates/candidate-contact-address";
-import type { SendOutcome, SendToolDefinition, ToolCall } from "../contract.js";
-import { effectKey, failureText, storedOutcome } from "../effects.js";
-import { parametersFor } from "../parameters.js";
+import type { SendOutcome, SendToolDefinition, ToolCall } from "../../../tools/_kit/contract.js";
+import { effectKey, failureText, storedOutcome } from "../../../tools/_kit/effects.js";
+import { parametersFor } from "../../../tools/_kit/parameters.js";
 import type { ConnectorCatalogDeps } from "./catalog.js";
 import { reviewRoleMaterialShare } from "./material-review.js";
 

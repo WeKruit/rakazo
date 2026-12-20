@@ -10,7 +10,7 @@ import { redactConnectorPayload } from "@rakazo/adapters/modules/connector-safet
 import { retainRecruitingWebMaterial } from "@rakazo/adapters/modules/recruiting/candidates/candidates-tool";
 import { resolveLoginFill } from "@rakazo/adapters/modules/secrets/bot-secrets";
 import { webFetchFromTool, webSearchFromTool } from "@rakazo/adapters/modules/web/web-tools";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { actorOf, defineBuiltin, orThrow, sourceTool } from "./define.js";
 import { assertScreenFree, onScreen } from "./screen.js";
 import type { BuiltinServices } from "./services.js";

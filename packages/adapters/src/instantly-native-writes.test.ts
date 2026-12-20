@@ -3,7 +3,7 @@ import { daysBeforeSteps, providerDelays } from "./instantly-step-delays.js";
 import { mailReplyState, type Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { OWN_EMAIL_STEP, ownEmailSequences } from "./campaign-own-emails.js";
-import { InstantlyEmulator } from "./instantly-emulator.js";
+import { InstantlyEmulator } from "@rakazo/providers/instantly";
 import {
   describeCampaignActivation,
   describeReplyToEmail,

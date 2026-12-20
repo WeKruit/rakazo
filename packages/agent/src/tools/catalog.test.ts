@@ -1,7 +1,7 @@
 import { Type } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { loadAssignedTools } from "./catalog.js";
-import type { ActionToolDefinition, ToolCatalog, ToolFamily } from "./contract.js";
+import type { ActionToolDefinition, ToolCatalog, ToolFamily } from "../../tools/_kit/contract.js";
 
 const scope = {
   spaceId: "space",

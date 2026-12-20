@@ -35,8 +35,8 @@ import { CARD_TOOL_NAMES } from "./session-tools.js";
 import { cancelUnavailableApproval } from "./session-driver.js";
 import { toolResultError } from "./tool-result-error.js";
 import { toolCatalogDigest } from "./claude-tool-refresh.js";
-import { queuedApprovalEffectId } from "../tools/confirmation.js";
-import type { ToolDefinition, ToolScope } from "../tools/contract.js";
+import { queuedApprovalEffectId } from "../../tools/_kit/confirmation.js";
+import type { ToolDefinition, ToolScope } from "../../tools/_kit/contract.js";
 
 /** Native discovery and the permission hook must agree on which assigned tools a specialist can read. */
 export function specialistReadAccess(

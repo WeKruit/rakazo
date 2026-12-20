@@ -1,7 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
-import type { SendToolDefinition, ToolCall, ToolOutput } from "../contract.js";
-import { parametersFor } from "../parameters.js";
+import type { SendToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
+import { parametersFor } from "../../../tools/_kit/parameters.js";
 import type { ConnectorCatalogDeps } from "./catalog.js";
 
 // One send tool for a role's email (user 12-20: "发邮件也是一个统一的流程"): who gets it (any set

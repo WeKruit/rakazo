@@ -1,6 +1,6 @@
 import type { AgentHarnessTool, AgentTool } from "@earendil-works/pi-agent-core";
 import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
-import type { ToolScope } from "../tools/contract.js";
+import type { ToolScope } from "../../tools/_kit/contract.js";
 
 /** Per-turn tool context handed to every harness tool: who and where it runs for (ids only). */
 export type RakazoToolContext = ToolScope;

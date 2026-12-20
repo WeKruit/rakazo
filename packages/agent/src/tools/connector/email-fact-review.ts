@@ -9,7 +9,7 @@ import { artifactReadFromTool } from "@rakazo/adapters/modules/artifact-read";
 import { wordsInConversation } from "@rakazo/adapters/modules/named-address";
 import type { TextJudge } from "@rakazo/adapters/modules/recruiting/judge/judge";
 import { htmlToPlainText } from "@rakazo/adapters/modules/web/keyless-http-web";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 
 /** One request holds this many questions; more are asked in batches. */
 const PER_REQUEST = 10;

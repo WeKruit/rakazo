@@ -32,7 +32,7 @@ import {
   type PeopleSearchPreview,
   peopleSearchRunEnded,
   type readPeopleSearchEvents,
-} from "./recruiting/search/people-search-runs.js";
+} from "@rakazo/providers/exa";
 import { mcpObject } from "./recruiting/search/research.js";
 import { settleRecruitingSearchReceipt } from "./recruiting/search/terminal-collection.js";
 import {

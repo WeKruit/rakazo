@@ -33,7 +33,7 @@ import {
 } from "@rakazo/adapters/modules/recruiting-scheduling";
 import { takeOpenQuestions } from "@rakazo/adapters/modules/reply-open-questions";
 import { releaseCalendarHolds, roleCalendarHolds } from "@rakazo/adapters/modules/recruiting/scheduling/calendar-holds";
-import type { SendToolDefinition, ToolCall, ToolOutput } from "../contract.js";
+import type { SendToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
 import { recruitingToolText } from "./definition.js";
 import type { ConnectorSend } from "./sends.js";
 import { boundSend, boundTarget, resolveSend, resultHas, storedEffect } from "./sends.js";

@@ -4,7 +4,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { roleMaterialSharingRefusal } from "@rakazo/adapters/modules/material-sharing";
 import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
 import { persistMessageInTransaction } from "../../runtime/run-projection.js";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 
 /** A denied material share has no approval card. Keep its limited decision in the owning role. */
 export async function reviewRoleMaterialShare(

@@ -20,8 +20,8 @@ import type {
   SendToolDefinition,
   ToolCall,
   ToolScope,
-} from "../contract.js";
-import { effectKey } from "../effects.js";
+} from "../../../tools/_kit/contract.js";
+import { effectKey } from "../../../tools/_kit/effects.js";
 import { recruitingCatalog } from "./catalog.js";
 import { schedulingTool } from "./scheduling.js";
 import { gmailReplyHeaders } from "@rakazo/adapters/modules/gmail-message";

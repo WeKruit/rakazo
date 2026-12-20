@@ -13,7 +13,7 @@ import {
 import {
   callPeopleSearchRun,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-} from "../../packages/adapters/src/recruiting/search/people-search-runs.ts";
+} from "../../packages/providers/exa/people-search-runs.ts";
 import { prepareAgentRun } from "../../packages/adapters/src/recruiting/search/research.ts";
 import { waitForRecruitingAgentRun } from "../../packages/adapters/src/recruiting-agent-run-wait.ts";
 import { boundDirectApprovalRequest } from "../../packages/core/src/action-approval.ts";

@@ -27,7 +27,7 @@ import type { ToolBlock, ToolCallFacts } from "../runtime/guardrails.js";
 import { toolResultError } from "../runtime/run-projection.js";
 import type { ToolGateInput } from "../runtime/tool-gate.js";
 import { createToolGate, runHasReadExternalText } from "../runtime/tool-gate.js";
-import type { ToolEffect } from "../tools/contract.js";
+import type { ToolEffect } from "../../tools/_kit/contract.js";
 
 // Plan step 6: the per-call checks before a call runs, as Pi hooks for the runner (Pi 0.87.1
 // `before_tool` may only block, with the reason as the call's error result; `after_tool` sees

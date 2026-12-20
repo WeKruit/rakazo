@@ -16,7 +16,7 @@ import {
 import { PEOPLE_SEARCH_AUTOSAVE_KEY, saveRecruitingPeopleSearch } from "../../recruiting-tools.js";
 import { withPublicProfiles } from "../candidates/profile-contents.js";
 import { linkedinPersonKey } from "../candidates/profiles.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { keepProfileText, searchThatFoundNobody } from "./research.js";
 import { roleExclusionSource } from "./source-exclusions.js";
 

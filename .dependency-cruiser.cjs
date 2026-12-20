@@ -55,7 +55,7 @@ module.exports = {
       comment:
         "An agent tool calls a business operation, not storage directly. Today's imports of packages/db are baselined and may only shrink.",
       severity: "error",
-      from: { path: "^packages/agent/src/tools/" },
+      from: { path: "^packages/agent/(src/)?tools/" },
       to: { path: "^packages/db/" },
     },
     {
@@ -63,7 +63,7 @@ module.exports = {
       comment:
         "An agent tool never calls a provider client directly; the business operation does, through its port.",
       severity: "error",
-      from: { path: "^packages/agent/src/tools/" },
+      from: { path: "^packages/agent/(src/)?tools/" },
       to: {
         path: "^packages/(providers/|adapters/src/(instantly-|gmail-|google-|smtp-|web/exa/|mcp-connector|composio-|pipedream-))",
       },

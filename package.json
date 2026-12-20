@@ -15,6 +15,7 @@
     "lint": "biome check .",
     "check:standard": "node scripts/check-dev-standard.mjs",
     "check:layers": "pnpm --package=dependency-cruiser@18.9.1 --package=@swc/core@1.16.32 dlx depcruise apps packages --config .dependency-cruiser.cjs --ignore-known --output-type err-long",
+    "gen:tools": "tsx scripts/gen-tools.mjs",
     "format": "biome check --write .",
     "db:generate": "pnpm --filter @rakazo/db generate",
     "db:migrate": "pnpm --filter @rakazo/db migrate",

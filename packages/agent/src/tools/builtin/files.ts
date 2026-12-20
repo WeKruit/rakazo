@@ -25,7 +25,7 @@ import { skillFileFromTool } from "@rakazo/adapters/modules/skill-tools";
 import { attachWorkspaceFileToThread, selectMessageText } from "@rakazo/adapters/modules/thread-artifacts";
 import { textContentArg } from "@rakazo/adapters/modules/tool-text";
 import { publishMessage } from "../../runtime/run-projection.js";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
 import { recordComputerAction, registerWorkspaceFile } from "./workspace.js";

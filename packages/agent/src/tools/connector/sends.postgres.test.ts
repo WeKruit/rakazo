@@ -39,10 +39,10 @@ import {
   settleUnknownOwnMailboxSends,
 } from "@rakazo/adapters/modules/own-mailbox-sends";
 import { offerCardConfirmation, sendRequestHash } from "@rakazo/adapters/modules/send-confirmation";
-import { createSendConfirmation } from "../confirmation.js";
-import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
-import { createEffectLedger, effectKey } from "../effects.js";
-import { buildToolSet, dispatchApproved } from "../factory.js";
+import { createSendConfirmation } from "../../../tools/_kit/confirmation.js";
+import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../../../tools/_kit/contract.js";
+import { createEffectLedger, effectKey } from "../../../tools/_kit/effects.js";
+import { buildToolSet, dispatchApproved } from "../../../tools/_kit/factory.js";
 import { createReplySteps, type ReplyStepsDeps } from "../connector-reply.js";
 import { fileLinkKey, openFileLink } from "@rakazo/adapters/modules/file-link";
 import { activationCardChanged } from "@rakazo/adapters/modules/send-cards";

@@ -36,6 +36,7 @@
     "@mozilla/readability": "0.6.0",
     "@observablehq/plot": "0.6.17",
     "@orpc/server": "1.15.0",
+    "@rakazo/providers": "workspace:*",
     "@rakazo/adapter-kit": "workspace:*",
     "@rakazo/agent": "workspace:*",
     "@rakazo/contracts": "workspace:*",

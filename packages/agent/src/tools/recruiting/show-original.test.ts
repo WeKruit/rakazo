@@ -1,6 +1,6 @@
 import { inboxMessagePath, inboxThreadKey } from "@rakazo/contracts";
 import { beforeEach, it, expect, vi } from "vitest";
-import type { ToolCall } from "../contract.js";
+import type { ToolCall } from "../../../tools/_kit/contract.js";
 import type { RecruitingToolDeps } from "./turn.js";
 import { showGmailOriginal } from "./show-original.js";
 

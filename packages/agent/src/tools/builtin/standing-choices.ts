@@ -2,7 +2,7 @@ import { routineJobKey } from "@rakazo/adapter-kit";
 import { listStandingChoices, removeStandingChoice } from "@rakazo/db";
 import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
 import { memoryDisplayPath } from "@rakazo/adapters/modules/memory/memory-paths";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
 

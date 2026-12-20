@@ -5,8 +5,8 @@ import { boundAgentToolResult } from "@rakazo/adapters/modules/pi-runtime";
 import type { StoredToolOutput, ToolOutputStore } from "@rakazo/adapters/modules/pi-runtime-limits";
 import { clipWithFullOutput, spillRequiredResult } from "@rakazo/adapters/modules/pi-runtime-limits";
 import { VERBATIM_TOOL_RESULTS } from "@rakazo/adapters/modules/runtime-context";
-import type { ToolCall } from "./contract.js";
-import type { ToolFactoryOptions } from "./factory.js";
+import type { ToolCall } from "../../tools/_kit/contract.js";
+import type { ToolFactoryOptions } from "../../tools/_kit/factory.js";
 
 // Result bounding and the full output store, as session-tools.ts `toAgentTool` does it today:
 // a long text result is shortened for the model and its full text kept as an artifact the model

@@ -58,10 +58,10 @@ import type {
   ToolEffect,
   ToolOutput,
   ToolScope,
-} from "../contract.js";
-import type { Ledger } from "../effects.js";
-import { effectKey, failureText, storedOutcome } from "../effects.js";
-import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
+} from "../../../tools/_kit/contract.js";
+import type { Ledger } from "../../../tools/_kit/effects.js";
+import { effectKey, failureText, storedOutcome } from "../../../tools/_kit/effects.js";
+import { normalizeAgentToolNames, parametersFor } from "../../../tools/_kit/parameters.js";
 import { standingSendKind } from "../standing-send-approval.js";
 import { gmailBatchDefinition } from "./gmail-batch.js";
 import { instantlyReplyBatchDefinition } from "./instantly-reply-batch.js";

@@ -22,9 +22,9 @@ import { recruitingRoundListText } from "@rakazo/adapters/modules/turn-end-guard
 import { attachWorkspaceFileToThread } from "@rakazo/adapters/modules/thread-artifacts";
 import { publishMessage } from "../../runtime/run-projection.js";
 import { isUniqueViolation } from "../builtin/define.js";
-import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
+import type { ActionToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
 import { recruitingToolText } from "./definition.js";
-import { recruitingToolError } from "./errors.js";
+import { recruitingToolError } from "../../../tools/errors.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
 import { loadTurn, turnLanguage } from "./turn.js";
 

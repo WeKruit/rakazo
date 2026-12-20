@@ -16,7 +16,7 @@ import { canvasOf, changeCanvas, pollOf, votePoll } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
 import { publishMessage } from "../../runtime/run-projection.js";
-import type { ToolDefinition } from "../contract.js";
+import type { ToolDefinition } from "../../../tools/_kit/contract.js";
 import { defineBuiltin, isUniqueViolation, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
 

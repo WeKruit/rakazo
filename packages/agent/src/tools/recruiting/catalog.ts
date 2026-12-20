@@ -5,7 +5,7 @@ import { isDeploymentOwnerUser, roleSearchRequirementsSnapshot } from "@rakazo/d
 import { savedProfileTexts } from "@rakazo/adapters/modules/recruiting/candidates/rejudge-saved";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
 import { type ConnectorCatalogDeps, readDefinition } from "../connector/catalog.js";
-import type { ActionToolDefinition, ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
+import type { ActionToolDefinition, ToolCatalog, ToolDefinition, ToolScope } from "../../../tools/_kit/contract.js";
 import { candidatesTool } from "./candidates.js";
 import { crmImportTool } from "./crm-import.js";
 import { recruitingToolText } from "./definition.js";

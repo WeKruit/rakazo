@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   cloudflareGatewayProviderEnv,
   withCloudflareGatewayAuth,
-} from "./cloudflare-ai-gateway.js";
+} from "@rakazo/providers/cloudflare";
 import { buildModelConnectPlaintext } from "./model-connect.js";
 import { parseModelSecret } from "./pi-oauth.js";
 
