@@ -347,10 +347,11 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       progress: { target: 10, counted: 3, remaining: 7 },
       search: null,
       waitingOnRecruiter: false,
-      since: { at: away.toISOString(), emailsSent: 4, repliesReceived: 3 },
+      since: { at: away.toISOString(), emailsSent: 2, emailsApprovedToSend: 2, repliesReceived: 3 },
     });
     expect(all.find((row) => row.roleId === other.roleId)?.since).toMatchObject({
       emailsSent: 0,
+      emailsApprovedToSend: 0,
       repliesReceived: 0,
     });
 
