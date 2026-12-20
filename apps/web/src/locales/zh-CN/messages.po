@@ -7380,6 +7380,10 @@ msgid "No open roles."
 msgstr "没有在招岗位。"
 
 #: src/pages/recruiting/CompanyContext.tsx
+msgid "Looking it up…"
+msgstr "正在查找…"
+
+#: src/pages/recruiting/CompanyContext.tsx
 msgid "Not known yet"
 msgstr "暂未知道"
 

@@ -12,6 +12,7 @@ import {
 } from "@rakazo/ui-web";
 import { PanelLeftOpen, Pencil } from "lucide-react";
 import { useId, useState } from "react";
+import { Shimmer } from "../../components/ai/primitives";
 import { rpc } from "../../lib/rpc";
 import { CompanyLogo } from "./CompanyLogo";
 import { useKeyedRead } from "./shared";
@@ -117,6 +118,7 @@ export function CompanyContext({
                     label={labels[key]}
                     value={company[key]}
                     known={SHARED.has(key) ? (company.known?.[key as SharedKey] ?? null) : null}
+                    lookingUp={SHARED.has(key) && company.lookingUp}
                     onSaved={() => setReload((value) => value + 1)}
                   />
                 ))}
@@ -149,6 +151,7 @@ export function CompanyContext({
                     label={labels.descriptor}
                     value={company.descriptor}
                     known={null}
+                    lookingUp={false}
                     onSaved={() => setReload((value) => value + 1)}
                   />
                 ) : null}
@@ -196,6 +199,7 @@ function CompanyField({
   label,
   value,
   known,
+  lookingUp,
   onSaved,
 }: {
   sectionId: string;
@@ -204,6 +208,8 @@ function CompanyField({
   value: string | null;
   /** The shared company record's value, shown while this account has none. */
   known: string | null;
+  /** The company search has not answered yet: the field may still be filled. */
+  lookingUp: boolean;
   onSaved: () => void;
 }) {
   const { t } = useLingui();
@@ -282,11 +288,17 @@ function CompanyField({
         ) : (
           <div className="flex items-start gap-1">
             <span className="min-w-0 flex-1 whitespace-pre-wrap break-words" dir="auto">
-              {value ?? known ?? (
-                <span className="text-muted-foreground">
-                  <Trans>Not known yet</Trans>
-                </span>
-              )}
+              {value ??
+                known ??
+                (lookingUp ? (
+                  <Shimmer>
+                    <Trans>Looking it up…</Trans>
+                  </Shimmer>
+                ) : (
+                  <span className="text-muted-foreground">
+                    <Trans>Not known yet</Trans>
+                  </span>
+                ))}
             </span>
             <Button
               variant="ghost"

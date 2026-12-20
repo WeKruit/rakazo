@@ -1,6 +1,6 @@
 import type { Actor, RecruitingClientCompany } from "@rakazo/contracts";
 import { EditRecruitingClientCompanyInput, RecruitingClientCompanySchema } from "@rakazo/contracts";
-import type { PrismaClient } from "./client.js";
+import type { Prisma, PrismaClient } from "./client.js";
 import { createBotSectionInTransaction } from "./repos.js";
 import { IsolationError } from "./scope.js";
 
@@ -49,6 +49,19 @@ async function knownCompany(
   return rows[0] ?? null;
 }
 
+/**
+ * Client companies whose company search is still due: roles are filed under them and no website or
+ * industry is known, and the search has not been asked yet. The fill (fillClientCompanies) looks
+ * these up, and the page shows them as being looked up meanwhile.
+ */
+export const clientCompanyLookupDue = {
+  groups: { some: {} },
+  OR: [
+    { recruitingClientCompany: null },
+    { recruitingClientCompany: { website: null, industry: null, lookedUpAt: null } },
+  ],
+} satisfies Prisma.BotSectionWhereInput;
+
 async function requireSection(db: Db, actor: Actor, sectionId: string) {
   const section = await db.botSection.findFirst({
     where: { id: sectionId, userId: actor.userId, spaceId: actor.spaceId },
@@ -77,10 +90,14 @@ export async function readRecruitingClientCompany(
     hideName: row?.hideName ?? false,
     descriptor: row?.descriptor ?? null,
   };
+  const lookingUp = await prisma.botSection.count({
+    where: { id: sectionId, ...clientCompanyLookupDue },
+  });
   return RecruitingClientCompanySchema.parse({
     sectionId,
     name: section.name,
     ...fields,
+    lookingUp: lookingUp > 0,
     known: await knownCompany(prisma, fields),
     updatedAt: row?.updatedAt.toISOString() ?? null,
   });
