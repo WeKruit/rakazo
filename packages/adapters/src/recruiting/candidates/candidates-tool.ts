@@ -347,7 +347,7 @@ export async function executeRecruitingCandidatesTool(
       }),
     });
     if (input.operation === "latest_report") {
-      const selected = roleId ?? input.roleId;
+      const selected = input.roleId ?? roleId;
       if (!selected) return noCurrentRole();
       const original = await readRoleReport(deps.prisma, trusted.actor, selected);
       succeeded = true;
@@ -355,7 +355,7 @@ export async function executeRecruitingCandidatesTool(
       return { operation: "latest_report" as const, original, ...(await resultsPageOf(deps, selected)) };
     }
     if (input.operation === "request_state") {
-      const selected = roleId ?? input.roleId;
+      const selected = input.roleId ?? roleId;
       if (!selected) return noCurrentRole();
       const state = await readRoleState(deps.prisma, trusted.actor, selected, input.detail);
       if (!state) throw new IsolationError();
@@ -468,8 +468,9 @@ export async function executeRecruitingCandidatesTool(
       };
     }
     if (input.operation === "resolve") {
-      // A role conversation resolves in its own role; elsewhere a named role narrows it.
-      const resolveRoleId = roleId ?? input.roleId;
+      // A named role of the account is read from any conversation; unnamed, a role conversation
+      // resolves in its own role (open-zh 12-20: a hand-off through Kruit never brought the answer back).
+      const resolveRoleId = input.roleId ?? roleId;
       const result = resolveRoleId
         ? await resolveRecruitingContact(
             deps,
@@ -541,7 +542,7 @@ export async function executeRecruitingCandidatesTool(
       };
     }
     if (input.operation === "directory") {
-      const selected = roleId ?? input.roleId;
+      const selected = input.roleId ?? roleId;
       if (!selected) return noCurrentRole();
       if (!deps.connector)
         throw new Error("Reading the role CRM requires its connected tool host.");
@@ -568,7 +569,7 @@ export async function executeRecruitingCandidatesTool(
       succeeded = true;
       itemCount = directory.items.length;
       // From outside the role's conversation (Kruit) the read also carries its saved requirements.
-      const roleCriteria = roleId ? undefined : await readRecruitingRoleCriteria(deps.prisma, trusted.actor, selected);
+      const roleCriteria = selected === roleId ? undefined : await readRecruitingRoleCriteria(deps.prisma, trusted.actor, selected);
       // Detailed rows only when the page still fits one result the model reads; past that the SDK
       // hands back a saved-file notice instead (round BD solo: 78 people, 55,645 characters, and
       // Kruit sent a helper to parse a file it could not open).
@@ -580,7 +581,7 @@ export async function executeRecruitingCandidatesTool(
           ? { detail: `concise: detailed rows for these ${directory.items.length} people are ${detailedChars} characters, more than one result holds` }
           : {}),
         evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
-          ...(roleId ? { crossRoleStatus: "This result covers this role only; Kruit can verify another role through its own directory." } : {}) } };
+          ...(roleId ? { crossRoleStatus: "This result covers one role; another role of the account is read by naming its roleId." } : {}) } };
     }
     // Cards are posted by the conversation's tool (agent-session/tools/recruiting/candidates.ts).
     if (input.operation === "open" || input.operation === "open_page")
@@ -754,7 +755,7 @@ export async function executeRecruitingCandidatesTool(
         roles: result.roles.filter((role) => listed.has(role.id)),
         // A role conversation reads its own role by default; the result names that coverage.
         ...(!requestedRole && roleId
-          ? { coverage: "This conversation's role only. Other roles in the account are not part of this read; the Kruit conversation reads every role." }
+          ? { coverage: "This conversation's role only. Another role of the account is read by naming its roleId; the Kruit conversation reads every role." }
           : {}),
       };
       if (operation === "roles" && !result.roles.length && !input.cursor)
@@ -822,7 +823,7 @@ export async function executeRecruitingCandidatesTool(
         brief,
         ...query
       } = input;
-      const listRoleId = roleId ?? namedRoleId;
+      const listRoleId = namedRoleId ?? roleId;
       if (brief) query.limit ??= 200;
       else query.limit = Math.min(query.limit ?? FULL_ROWS_PER_PAGE, FULL_ROWS_PER_PAGE);
       if (page !== undefined && query.cursor === undefined) {
@@ -862,7 +863,7 @@ export async function executeRecruitingCandidatesTool(
         // Read from outside the role's conversation (Kruit), the list also carries the role's
         // saved requirements: ref-12 Kruit answered "which criteria did each role use" from its
         // own memory of an earlier hand-off and named a comparison the role had since replaced.
-        const roleCriteria = !roleId && namedRoleId
+        const roleCriteria = namedRoleId && namedRoleId !== roleId
           ? await readRecruitingRoleCriteria(deps.prisma, trusted.actor, namedRoleId)
           : undefined;
         succeeded = true;
@@ -1079,7 +1080,7 @@ export async function executeRecruitingCandidatesTool(
       candidateKeys: manyKeys,
       ...paging
     } = input;
-    const sourceRoleId = roleId ?? namedSourceRoleId;
+    const sourceRoleId = namedSourceRoleId ?? roleId;
     if (!sourceRoleId) {
       succeeded = true;
       return noCurrentRole();

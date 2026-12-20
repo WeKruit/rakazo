@@ -1691,7 +1691,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     page: z.number().int().min(1).max(600).optional(),
     /** In Kruit's conversation: post this page to the recruiter in the round's list lines. */
     show: z.boolean().optional(),
-    // A role conversation always reads its own role; elsewhere the agent names one.
+    // Any role of the account by its id; unnamed, a role conversation reads its own role.
     roleId: RecruitingId.optional(),
   }),
   RecruitingCandidateSubsetScopeSchema.extend({
@@ -1713,12 +1713,12 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     /** Several people in one read, in place of candidateKey. */
     candidateKey: RecruitingId.optional(),
     candidateKeys: z.array(RecruitingId).min(1).max(1000).optional(),
-    // As for list: a role conversation always reads its own role.
+    // As for list: a named role of the account, else the conversation's own role.
     roleId: RecruitingId.optional(),
   }),
-  // A role conversation always resolves in its own role; a roleId the agent adds is ignored
+  // A named roleId resolves in that role of the account, else the conversation's own role
   // (staging 11-16: two resolves of named people were refused for carrying one). A limit is
-  // ignored the same way (staging 11-27: refused for one, and the retry cost 34 s).
+  // ignored (staging 11-27: refused for one, and the retry cost 34 s).
   z.strictObject({
     operation: z.literal("resolve"),
     nameOrEmail: Text.max(240),

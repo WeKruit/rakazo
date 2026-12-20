@@ -66,9 +66,9 @@ export interface RunFacts {
    * decisions reach each turn whole and survive a compaction (user 12-19: pass the full context).
    */
   recruiterWords?: { at: Date; text: string }[];
-  /** In a role chat, the titles of the account's other open roles (stage 12-19: a role said it
+  /** In a role chat, the account's other open roles (title and id) (stage 12-19: a role said it
    * could not see the account's other role while moving a person there). */
-  otherRoles?: string[];
+  otherRoles?: { id: string; title: string }[];
   /** Re-added after a compaction: state in brief, details one tool read away. */
   afterCompaction?: boolean;
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
@@ -290,7 +290,7 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
   }
   if (facts.otherRoles?.length)
     lines.push(
-      `The account's other open roles, each in its own conversation: ${facts.otherRoles.map((title) => JSON.stringify(title).replace(/</g, "\\u003c")).join(", ")}.`,
+      `The account's other open roles, each in its own conversation, with the roleId that reads its records: ${facts.otherRoles.map((role) => `${JSON.stringify(role.title).replace(/</g, "\\u003c")} (roleId ${role.id})`).join(", ")}.`,
     );
   const words = facts.afterCompaction ? newestWords(facts.recruiterWords ?? []) : facts.recruiterWords;
   if (words?.length)
@@ -368,8 +368,8 @@ export interface RunFactsDeps {
   ) => Promise<RoleActivity[]>;
   /** This role chat's request state and people counts (request_state's reads); null outside a role. */
   roleState?: (scope: RunFactsScope) => Promise<unknown>;
-  /** Titles of the account's other open roles, read in a role chat (`readOtherOpenRoleTitles`). */
-  otherRoles?: (scope: RunFactsScope) => Promise<string[]>;
+  /** The account's other open roles, read in a role chat (`readOtherOpenRoles`). */
+  otherRoles?: (scope: RunFactsScope) => Promise<{ id: string; title: string }[]>;
 }
 
 export interface RunFactsScope {
