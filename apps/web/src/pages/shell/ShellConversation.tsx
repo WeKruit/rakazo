@@ -1023,13 +1023,16 @@ export function ShellConversation({
               ) : !activeSnapshot ? (
                 <MessageSkeleton label={t`Loading…`} />
               ) : !showToolActivity &&
-                groupId?.startsWith("recruiting-global-") &&
+                (groupId?.startsWith("recruiting-global-") || isRoleConversation(activeGroup)) &&
                 !transcriptMessages.length &&
                 !transcriptRunning && !sendingHere &&
                 !activeSnapshot.olderCursor ? (
                 <KruitWelcome
                   onExample={(text) =>
                     composerRef.current?.insertContext({ draftKey: composerDraftKey, text })
+                  }
+                  onFiles={
+                    isRoleConversation(activeGroup) ? (files) => onAttachmentPick(files) : undefined
                   }
                 />
               ) : (

@@ -3928,8 +3928,8 @@ msgid "No interviews in progress for this role."
 msgstr "这个岗位暂无进行中的面试。"
 
 #: src/pages/recruiting/InterviewTab.tsx
-msgid "No interviews yet."
-msgstr "还没有面试。"
+msgid "No interviews yet. When a candidate replies yes, Kruit offers times from your calendar for you to approve."
+msgstr "还没有面试。候选人回复愿意后，Kruit 会从你的日历里找时间，给你确认。"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "No invitation is created by this view. Availability is the saved observation, not a reservation. Calendar records may include other roles; their role association has not been verified."
@@ -4043,8 +4043,8 @@ msgid "No roles yet."
 msgstr "还没有职位。"
 
 #: src/pages/recruiting/HomeDashboard.tsx
-msgid "No roles yet. Paste a job description in Kruit to start one."
-msgstr "还没有岗位。在 Kruit 里贴一个职位描述就能开始。"
+msgid "No roles yet. Click New role and paste the job description, or send it to Kruit."
+msgstr "还没有岗位。点 New role 贴入职位描述，或直接发给 Kruit。"
 
 #: src/pages/ActivityList.tsx
 msgid "No runs match these filters."
@@ -7398,3 +7398,31 @@ msgstr "签证担保"
 #: src/pages/recruiting/CompanyContext.tsx
 msgid "What the company does"
 msgstr "公司做什么"
+
+#: src/pages/shell/KruitWelcome.tsx
+msgid "Paste a job description to start"
+msgstr "贴入职位描述即可开始"
+
+#: src/pages/shell/KruitWelcome.tsx
+msgid "Kruit finds ten people for you to review, then refines from your feedback."
+msgstr "Kruit 先找十个人给你看，再按你的反馈调整。"
+
+#: src/pages/shell/KruitWelcome.tsx
+msgid "Use an example"
+msgstr "用示例试试"
+
+#: src/pages/shell/KruitWelcome.tsx
+msgid "Start with the job description"
+msgstr "从职位描述开始"
+
+#: src/pages/shell/KruitWelcome.tsx
+msgid "Paste it here, upload the PDF or Word file, or send a job post link. Kruit sets up the role and finds ten people for you to review."
+msgstr "直接贴在这里，或上传 PDF / Word 文件，或发职位链接。Kruit 会建好岗位，并先找十个人给你看。"
+
+#: src/pages/shell/KruitWelcome.tsx
+msgid "Upload a file"
+msgstr "上传文件"
+
+#: src/pages/shell/StackedConversation.tsx
+msgid "Ask Kruit about any of your roles here, or paste another job description to open a new one."
+msgstr "可以在这里问 Kruit 任何岗位的情况，或贴入另一份职位描述来开新岗位。"

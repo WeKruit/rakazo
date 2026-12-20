@@ -506,7 +506,7 @@ it("flags roles whose outreach could not be read and keeps the rest", async () =
 it("shows an empty overview when no role is bound yet", async () => {
   getWorkspace.mockResolvedValue(null);
   await render();
-  expect(text()).toContain("No roles yet. Paste a job description in Kruit to start one.");
+  expect(text()).toContain("No roles yet. Click New role and paste the job description, or send it to Kruit.");
   expect(listCandidates).not.toHaveBeenCalled();
 });
 

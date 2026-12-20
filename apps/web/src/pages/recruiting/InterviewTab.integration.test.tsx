@@ -107,7 +107,7 @@ it("renders the actual calendar from the existing interview read and preserves c
 });
 
 it.each([
-  ["not_checked", "No interviews yet."],
+  ["not_checked", "No interviews yet. When a candidate replies yes"],
   ["unsupported", "No calendar is connected."],
   ["failed", "Could not load interviews. Try refreshing."],
 ] as const)("keeps %s distinct from an empty calendar", async (status, message) => {
