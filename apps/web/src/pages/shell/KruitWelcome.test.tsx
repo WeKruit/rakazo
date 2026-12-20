@@ -30,3 +30,17 @@ it("tells a new recruiter what to send and fills in an example job", () => {
   expect(onExample).toHaveBeenCalledWith(expect.stringContaining("Senior Backend Engineer"));
   act(() => root.unmount());
 });
+
+it("lets a new role start from a job description file", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const onFiles = vi.fn();
+  act(() => root.render(<KruitWelcome onExample={vi.fn()} onFiles={onFiles} />));
+  expect(container.textContent).toContain("upload the PDF or Word file, or send a job post link");
+  const input = container.querySelector<HTMLInputElement>("input[type=file]")!;
+  const file = new File(["JD"], "role.pdf", { type: "application/pdf" });
+  Object.defineProperty(input, "files", { value: [file] });
+  act(() => input.dispatchEvent(new Event("change", { bubbles: true })));
+  expect(onFiles).toHaveBeenCalledWith([file]);
+  act(() => root.unmount());
+});
